@@ -86,7 +86,8 @@ jobs:
           cargo update --workspace
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "Release v$next"
+          # --allow-empty: a first release at the version Cargo.toml already has changes no file.
+          git commit -a --allow-empty -m "Release v$next"
           git tag -a "v$next" -m "Hyperbox $next"
           if [ "$DRY_RUN" = true ]; then
             echo "dry run: no push"

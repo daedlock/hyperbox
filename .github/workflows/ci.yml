@@ -197,7 +197,11 @@ jobs:
       - id: cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: target/debug/hyperbox-capture
+          # hb.py keeps the Qt version in target/qt-version; without it, it cleans the Qt
+          # crates, the binary with them.
+          path: |
+            target/debug/hyperbox-capture
+            target/qt-version
           key: ${{ steps.key.outputs.key }}
           lookup-only: true
       - name: Disk space
@@ -207,7 +211,7 @@ jobs:
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - name: Build
         if: steps.cache.outputs.cache-hit != 'true'
-        run: cargo build -p hyperbox --bin hyperbox-capture
+        run: python3 tools/hb.py build capture
 
   qml:
     needs: [orchestrate, image, capture]
@@ -229,7 +233,11 @@ jobs:
       - *checkout
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: target/debug/hyperbox-capture
+          # hb.py keeps the Qt version in target/qt-version; without it, it cleans the Qt
+          # crates, the binary with them.
+          path: |
+            target/debug/hyperbox-capture
+            target/qt-version
           key: ${{ needs.capture.outputs.key }}
           fail-on-cache-miss: true
       - name: QML tests

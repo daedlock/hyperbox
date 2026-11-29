@@ -462,10 +462,12 @@ linux_uninstall() {
         say "Removed $link"
     fi
 
-    # The launcher files: only the ones that the AppImage at this path wrote.
+    # The launcher files: only the ones that the AppImage at this path wrote (the same test as
+    # the app: a tool that edits desktop entries may drop the marker, not the path).
     owned=no
     if [ -f "$entry" ]; then
-        if grep -qx "$MARKER" "$entry" && grep -qxF "TryExec=$app" "$entry"; then
+        if grep -qxF "TryExec=$app" "$entry" || grep -qF "\"$app\"" "$entry" ||
+            { grep -qx "$MARKER" "$entry" && ! grep -q '^TryExec=' "$entry"; }; then
             owned=yes
         else
             warn "The launcher entry $entry is of another install; it stays."

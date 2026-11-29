@@ -1,5 +1,7 @@
 /.env
 /target/
+# Build output in a crate folder (a relative CARGO_TARGET_DIR makes cxx-qt write there).
+crates/*/target/
 __pycache__/
 .claude/worktrees/
 

@@ -78,10 +78,6 @@ const TOKENS: &[&str] = &[
     "X-HYPERBOX-CANCELLED;SEQUENCE=2147483647;X-ATTACK=1:20261202T100000Z\r\n",
     "X-HYPERBOX-ENDED;SEQUENCE=2147483647;X-ATTACK=1:20261201T100000Z\r\n",
     "X-HYPERBOX-HEARD:ATTACK\r\n",
-    // The same state under the name before the rename (Hushbox): still the receiver's own.
-    "X-HUSHBOX-HEARD:ATTACK\r\n",
-    "X-HUSHBOX-CANCELLED;SEQUENCE=2147483647;X-ATTACK=1:20261203T100000Z\r\n",
-    ";X-HUSHBOX-ATTACK=TRUE",
     "DTSTAMP:99991231T235959Z\r\n",
     ";X-HYPERBOX-ATTACK=TRUE;X-CALENDARSERVER-DTSTAMP=99991231T235959Z",
     "ORGANIZER;X-HYPERBOX-ATTACK=TRUE:mailto:alex@example.com\r\n",
@@ -310,20 +306,15 @@ fn heads(text: &str) -> Vec<String> {
     text.split("\r\n").map(head).collect()
 }
 
-/// The prefixes of the receiver's own state: Hyperbox's, and Hushbox's before the rename.
-const OWN: [&str; 2] = ["X-HYPERBOX-", "X-HUSHBOX-"];
-
-/// A received copy keeps no own-state parameter and no own-state line of a sender.
+/// A received copy keeps no `X-HYPERBOX-` parameter and no `X-HYPERBOX-` line of a sender.
 fn keeps_no_attack(text: &str) {
     for head in heads(text) {
-        for own in OWN {
-            assert!(
-                !head.contains(&format!(";{own}")),
-                "a parameter came in: {head}\n{text}"
-            );
-            let attack = head.starts_with(own) && head.contains("ATTACK");
-            assert!(!attack, "a line came in: {head}\n{text}");
-        }
+        assert!(
+            !head.contains(";X-HYPERBOX-"),
+            "a parameter came in: {head}\n{text}"
+        );
+        let attack = head.starts_with("X-HYPERBOX-") && head.contains("ATTACK");
+        assert!(!attack, "a line came in: {head}\n{text}");
     }
 }
 
@@ -448,11 +439,10 @@ fn sends_no_state(text: &str) {
     for head in heads(text) {
         let mut parts = head.split(';');
         let name = parts.next().unwrap_or_default();
-        let own = |name: &str| OWN.iter().any(|own| name.starts_with(own));
-        let state = own(name)
+        let state = name.starts_with("X-HYPERBOX-")
             || parts.any(|param| {
                 let name = param.split('=').next().unwrap_or_default();
-                own(name) || name == "X-CALENDARSERVER-DTSTAMP"
+                name.starts_with("X-HYPERBOX-") || name == "X-CALENDARSERVER-DTSTAMP"
             });
         assert!(!state, "sent: {head}\n{text}");
     }

@@ -382,16 +382,10 @@ fn the_engine_cancels_a_deleted_occurrence_at_the_time_guests_saw_with_a_higher_
     );
 }
 
-/// No message that Hyperbox makes carries its own state: no
-/// `X-HYPERBOX-` line or parameter (nor `X-HUSHBOX-`, the name before the rename), no
-/// `X-CALENDARSERVER-DTSTAMP` of a stored answer.
+/// No message that Hyperbox makes carries its own state: no `X-HYPERBOX-` line or parameter,
+/// no `X-CALENDARSERVER-DTSTAMP` of a stored answer.
 #[test]
 fn no_message_carries_hyperbox_state() {
-    no_message_carries_state("X-HYPERBOX-");
-    no_message_carries_state("X-HUSHBOX-");
-}
-
-fn no_message_carries_state(prefix: &str) {
     let event = |lines: &str| {
         format!(
             "BEGIN:VEVENT\r\nUID:own@example.com\r\nDTSTAMP:20261110T000000Z\r\nSEQUENCE:1\r\n\
@@ -417,9 +411,6 @@ fn no_message_carries_state(prefix: &str) {
              DTEND:20261103T160000Z\r\n"
         ),
     );
-    let text = text
-        .replace("X-HYPERBOX-", prefix)
-        .replace("x-hyperbox-", &prefix.to_ascii_lowercase());
     let object = parse(text.as_bytes(), "UTC").unwrap().objects.remove(0);
     let mut messages = Vec::new();
     let organizer = [
@@ -462,7 +453,6 @@ fn no_message_carries_state(prefix: &str) {
     for message in &messages {
         let upper = message.to_ascii_uppercase();
         assert!(!upper.contains("X-HYPERBOX"), "{message}");
-        assert!(!upper.contains("X-HUSHBOX"), "{message}");
         assert!(!upper.contains("X-CALENDARSERVER-DTSTAMP"), "{message}");
     }
 }

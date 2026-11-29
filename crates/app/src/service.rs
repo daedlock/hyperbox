@@ -1,7 +1,6 @@
 //! The mail service behind the QML bridge: one tokio runtime and one sync engine for the app.
 //!
-//! - Real mode (the app): the store and the engine's queue live in `$XDG_DATA_HOME/Hyperbox/`
-//!   (`Hushbox/` before the rename: see [`crate::rename`]).
+//! - Real mode (the app): the store and the engine's queue live in `$XDG_DATA_HOME/Hyperbox/`.
 //!   The saved Accounts start syncing at launch; each source reads its password (IMAP) or its
 //!   refresh token (Gmail, module `gmail`) from the keyring when it signs in. With no Account,
 //!   the app shows first-run setup.
@@ -68,20 +67,29 @@ pub enum Mode {
     Real { data: PathBuf, offline: bool },
 }
 
+/// `$XDG_DATA_HOME`, or its place in `$HOME`.
+pub fn data_home() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME")
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        .unwrap_or_else(std::env::temp_dir)
+}
+
 impl Mode {
     /// `$HYPERBOX_DATA_DIR`: a folder in place of the data folder (a copy of real mail).
     pub fn chosen_data() -> Option<PathBuf> {
-        hyperbox_core::env::var_os("HYPERBOX_DATA_DIR")
+        std::env::var_os("HYPERBOX_DATA_DIR")
             .filter(|d| !d.is_empty())
             .map(PathBuf::from)
     }
 
-    /// Real mode in `data` (the folder that [`crate::rename::run`] returns), or in
+    /// Real mode in `data` (the profile's folder in [`data_home`]), or in
     /// [`Mode::chosen_data`]; offline when `HYPERBOX_OFFLINE=1`.
     pub fn real(data: PathBuf) -> Self {
         Mode::Real {
             data: Self::chosen_data().unwrap_or(data),
-            offline: hyperbox_core::env::var_os("HYPERBOX_OFFLINE").is_some_and(|v| v == "1"),
+            offline: std::env::var_os("HYPERBOX_OFFLINE").is_some_and(|v| v == "1"),
         }
     }
 }
@@ -218,7 +226,8 @@ impl Service {
     /// `HYPERBOX_DEMO_STATE` every Account syncs in that state (module `staged`).
     async fn demo() -> Result<Parts> {
         let stage = staged::Stage::from_env();
-        let copies = hyperbox_core::env::var("HYPERBOX_DEMO_COPIES")
+        let copies = std::env::var("HYPERBOX_DEMO_COPIES")
+            .ok()
             .and_then(|n| n.parse::<usize>().ok())
             .filter(|&n| n > 0);
         let store = SqliteStore::in_memory()?;

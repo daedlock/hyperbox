@@ -127,15 +127,6 @@ pub fn merge(s: &Sources) -> Appearance {
     out
 }
 
-/// The environment switch `name` (`HYPERBOX_…`), else its name before the rename from Hushbox
-/// (2026-11-28): `HUSHBOX_…` still works until the release after that.
-fn env_var_os(name: &str) -> Option<std::ffi::OsString> {
-    std::env::var_os(name).or_else(|| {
-        let rest = name.strip_prefix("HYPERBOX_")?;
-        std::env::var_os(format!("HUSHBOX_{rest}"))
-    })
-}
-
 /// `$XDG_CONFIG_HOME`, or `~/.config`.
 fn config_dir() -> Option<PathBuf> {
     std::env::var_os("XDG_CONFIG_HOME")

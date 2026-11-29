@@ -2,7 +2,7 @@
 
 This file is the shared memory of the team. Every agent reads it at the start. `AGENTS.md` points here. When a rule or a lesson matters to more than one task, the session that learns it adds it here (in its PR).
 
-**The name** (owner, 2026-11-28): the product is Hyperbox; it was Hushbox until 2026-11-28. Write "Hyperbox" in sentences; the lowercase `hyperbox` is the logo only. The domain is `hyperbox.email` and the app ID `email.hyperbox.Hyperbox` (owner, 2026-11-28). The git history, the GitHub repo `daedlock/hushbox`, the project folder, the D1 database `hushbox-booking` and a few stored identifiers keep the old name (the README's "Upgrading from Hushbox" and the rename PR list them). Code that reads an old name (`HUSHBOX_…`, `X-HUSHBOX-…`, the old folders and keyring items) is compatibility: keep it until the release after the rename, then remove it in its own PR.
+**The name** (owner, 2026-11-28): the product is Hyperbox. Write "Hyperbox" in sentences; the lowercase `hyperbox` is the logo only. The domain is `hyperbox.email` and the app ID `email.hyperbox.Hyperbox`. Only external names keep the old name: the project folder (`~/code/projects/hushbox`), the D1 database `hushbox-booking`, the site repo `daedlock/hushbox-site` and the git history. Do not add the old name anywhere else (owner, 2026-11-30).
 
 ## Communication
 - Write to the owner (Hossam) in ASD-STE100 Simplified Technical English, at least 80%. Task notes, ADRs and docs use it too.
@@ -11,7 +11,7 @@ This file is the shared memory of the team. Every agent reads it at the start. `
 - **Commit and PR for every task** (owner, 2026-11-19). A task is not done until its work is committed on a task branch and a pull request to `main` on `daedlock/hyperbox` exists. This includes small fixes. The agent that does the task commits, pushes the branch, opens the PR and merges it; no other session does it. Give the PR link in the report (and in the project item if the task came from the board).
 
 ## The repo (owner, 2026-11-29)
-All work, releases and the release workflow live in the public, open-source repo `daedlock/hyperbox`: it is `origin`. The old private repo (`daedlock/hushbox`, renamed `daedlock/hyperbox-dev`) is archived: never push, commit or open a PR there. Its history is the remote `dev-archive`, for reading only. The repo is public: never commit personal data (the owner's addresses, real mail, screenshots of real accounts) or secrets; keys go in the gitignored `.env` (`.env.example`) or in GitHub Actions secrets.
+All work, releases and the release workflow live in the public, open-source repo `daedlock/hyperbox`: it is `origin`. The old private repo (`daedlock/hyperbox-dev`) is archived: never push, commit or open a PR there. Its history is the remote `dev-archive`, for reading only. The repo is public: never commit personal data (the owner's addresses, real mail, screenshots of real accounts) or secrets; keys go in the gitignored `.env` (`.env.example`) or in GitHub Actions secrets.
 
 ## A task from the owner in a new session (owner, 2026-11-20)
 The owner starts a normal session (thread) for each task or bug; there is no coordinating session. The project root (`~/code/projects/hushbox`) is always the `main` branch at `origin/main`: never edit, commit, switch branches or build there; it is where sessions start and where the tools run. Do not create a GitHub Project item for ad-hoc tasks or fixes asked for in chat: the PR holds the goal, diff, checks and status. The session does the whole task itself:
@@ -89,7 +89,7 @@ The design is not in this repo. It lives in claude.ai artifacts on the owner's p
 | --- | --- | --- |
 | Hyperbox UI | https://claude.ai/artifact/HW2ko1JQ9r1dq69Ue3k1vf | The design system: tokens, components (README, preview, `components/bundle.js`, `bundle.css`), the brand book README. |
 | Hyperbox Screens | https://claude.ai/artifact/4Y1kPZ8vNh3LLCH2FPw7nL | Every screen and state as an artboard (`project/<Name>.dc.html`). The source of truth for UI. |
-| Hyperbox Brand | https://claude.ai/artifact/1eg3c19M1vYbHsxLLs1JNX | The brand. **Current: Hyperbox** (owner, 2026-11-28): page "Hyperbox brand (current)", artboard "Hyperbox brand · hand-off" (name, icon, glyphs, colour, type, rules) and "The icon in use"; the files are in the canvas under `project/hyperbox-brand/`. Every page marked "Deprecated" (the Hushbox envelope bird and brand book, the Hyperbox explorations) is a record only. |
+| Hyperbox Brand | https://claude.ai/artifact/1eg3c19M1vYbHsxLLs1JNX | The brand. **Current: Hyperbox** (owner, 2026-11-28): page "Hyperbox brand (current)", artboard "Hyperbox brand · hand-off" (name, icon, glyphs, colour, type, rules) and "The icon in use"; the files are in the canvas under `project/hyperbox-brand/`. Every page marked "Deprecated" (the old envelope bird and brand book, the Hyperbox explorations) is a record only. |
 | Archive | https://claude.ai/artifact/MSf2DD5sCXK6A6wwRVooeU, https://claude.ai/artifact/W3mkVeKRNpUd1gYX2J9JKX, https://claude.ai/artifact/69KeN3hRSR1cVWWMv9bTgf | The first approved screens, the QML spike verdict, the early directions. Do not use for new work. |
 
 - **Read** an artifact with the Artifact tool (`read`; a file with `path`). Never guess a value: read the token, the component README or the artboard.

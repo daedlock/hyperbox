@@ -848,14 +848,10 @@ fn runtime_dir() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
 }
 
-/// Removes the files an earlier run wrote there, and in the folder of the name before the rename
-/// (`hushbox-attachments`, until the release after 2026-11-28): the app calls it once at start.
-/// Only a real, owner-only folder is removed (never through a link).
+/// Removes the files an earlier run wrote there: the app calls it once at start. Only a real,
+/// owner-only folder is removed (never through a link).
 pub fn clear_opened_files() {
     clear_dir(&open_root());
-    if hyperbox_core::profile::RELEASE {
-        clear_dir(&runtime_dir().join("hushbox-attachments"));
-    }
 }
 
 fn clear_dir(root: &Path) {

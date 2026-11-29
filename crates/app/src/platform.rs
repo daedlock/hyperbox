@@ -55,7 +55,7 @@ pub fn current() -> &'static dyn Platform {
 /// # Safety
 /// Sets environment variables: call it before any other thread starts.
 pub unsafe fn configure_qt(platform: &dyn Platform) {
-    let theme = hyperbox_core::env::var_os("HYPERBOX_PLATFORM_THEME")
+    let theme = std::env::var_os("HYPERBOX_PLATFORM_THEME")
         .or_else(|| platform.qt_platform_theme().map(Into::into));
     if let Some(theme) = theme {
         // SAFETY: the caller promises that no other thread runs yet.

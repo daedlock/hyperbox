@@ -118,7 +118,7 @@ async fn main() {
 
 /// The app's database, as the app finds it.
 fn database() -> Result<PathBuf, String> {
-    if let Some(dir) = hyperbox_core::env::var_os("HYPERBOX_DATA_DIR") {
+    if let Some(dir) = std::env::var_os("HYPERBOX_DATA_DIR") {
         return Ok(PathBuf::from(dir).join("mail.sqlite"));
     }
     let data = std::env::var_os("XDG_DATA_HOME")

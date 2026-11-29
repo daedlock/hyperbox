@@ -239,18 +239,18 @@ fn text_or_null(text: &str) -> Value {
 }
 
 /// The private property that names the request of an edit, so a retry finds its own earlier
-/// send. It is written as `hyperboxEditId`; an event edited before the rename from Hushbox
-/// (2026-11-28) has `hushboxEditId`, which a retry of an action queued then must find too.
-const EDIT_ID: [&str; 2] = ["hyperboxEditId", "hushboxEditId"];
-/// The same for a create: `hyperboxCreateId`, or `hushboxCreateId` before the rename.
-const CREATE_ID: [&str; 2] = ["hyperboxCreateId", "hushboxCreateId"];
+/// send.
+const EDIT_ID: &str = "hyperboxEditId";
+/// The same for a create.
+const CREATE_ID: &str = "hyperboxCreateId";
 
-/// Whether one of the private properties `names` of `event` is `request`.
-fn sent_by(event: &Value, names: [&str; 2], request: &str) -> bool {
-    let private = event.pointer("/extendedProperties/private");
-    names
-        .iter()
-        .any(|name| private.and_then(|p| p.get(name)).and_then(Value::as_str) == Some(request))
+/// Whether the private property `name` of `event` is `request`.
+fn sent_by(event: &Value, name: &str, request: &str) -> bool {
+    event
+        .pointer("/extendedProperties/private")
+        .and_then(|p| p.get(name))
+        .and_then(Value::as_str)
+        == Some(request)
 }
 
 fn has_meet(event: &Value) -> bool {
@@ -995,24 +995,6 @@ impl GoogleCalendar {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// An event that Hushbox changed or made before the rename carries the old key: the retry
-    /// of that request finds it under either key, and only its own request.
-    #[test]
-    fn a_request_is_found_under_the_old_key_too() {
-        let event = |key: &str| -> Value {
-            serde_json::from_str(&format!(
-                r#"{{"extendedProperties":{{"private":{{"{key}":"r1"}}}}}}"#
-            ))
-            .unwrap()
-        };
-        assert!(sent_by(&event("hyperboxEditId"), EDIT_ID, "r1"));
-        assert!(sent_by(&event("hushboxEditId"), EDIT_ID, "r1"));
-        assert!(sent_by(&event("hushboxCreateId"), CREATE_ID, "r1"));
-        assert!(!sent_by(&event("hushboxEditId"), EDIT_ID, "r2"));
-        assert!(!sent_by(&event("hushboxCreateId"), EDIT_ID, "r1"));
-        assert!(!sent_by(&Value::Null, CREATE_ID, "r1"));
-    }
 
     #[test]
     fn an_occurrence_keeps_its_master_length_in_both_time_domains() {

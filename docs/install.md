@@ -138,16 +138,3 @@ The icons are the app icon at 16 to 512 px and as an SVG (`scalable`), and the t
 - **The tray icon** is the one-color glyph: a box with paper inside while new mail waits, an empty box when the inbox is clear. The desktop gives the installed symbolic icon its panel's text color. Without the installed icons, the glyph is white on a dark desktop and black on a light one.
 
 Closing the window keeps Hyperbox running with its tray icon. Quit from the tray menu or with <kbd>Ctrl</kbd>+<kbd>Q</kbd>.
-
-## Upgrading from Hushbox
-
-Hyperbox was named Hushbox until 2026-11-28. The first start of Hyperbox moves what Hushbox left, before it opens mail or reads a secret (`crates/app/src/rename.rs`, `crates/app/src/keyring.rs`):
-
-- the mail data `$XDG_DATA_HOME/Hushbox` to `Hyperbox`, the settings `$XDG_CONFIG_HOME/Hushbox/Hushbox.conf` to `Hyperbox/Hyperbox.conf`, the OAuth client files `$XDG_CONFIG_HOME/hushbox/` to `hyperbox/` (their mode stays 600), and the cache `$XDG_CACHE_HOME/Hushbox` to `Hyperbox`;
-- the keyring secrets (`application=hushbox`) to `application=hyperbox`: each secret is copied and read back before the old item is removed;
-- the start-at-login entry that the portal made for the old app ID `dev.hushbox.Hushbox`: it is removed, and the app asks for the new one if start at login is on;
-- the desktop entry, D-Bus service file and icons of `dev.hushbox.Hushbox` in the data home, once the desktop entry of `email.hyperbox.Hyperbox` is installed there.
-
-Nothing moves while Hushbox still runs: quit Hushbox (tray menu → Quit) first. A step that fails keeps the old place in use, and the next start tries again. Until the next release, the old names also still work for the environment variables (`HUSHBOX_…`), the client files and their keys, and a matugen palette in `$XDG_CONFIG_HOME/Hushbox/material.json`.
-
-Install the new files as shown above before the first start, so that start removes the old ones. The old binary stays: remove it yourself with `rm -f "$HOME/.local/bin/hushbox"`.

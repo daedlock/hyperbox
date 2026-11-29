@@ -1549,12 +1549,8 @@ async fn draft_mirroring_targets_the_verified_draft_resource_and_reuses_a_saved_
     let mut draft = DraftMirror::new("01234567-89ab-4cde-8fab-0123456789ab", 2, [3; 32]).unwrap();
     draft.confirmed = Some((1, "immutable-1".into()));
     let id = draft.message_id();
-    let q = format!(
-        "rfc822msgid:{id} OR rfc822msgid:{}",
-        draft.previous().message_id()
-    );
     get("drafts")
-        .and(query_param("q", q))
+        .and(query_param("q", format!("rfc822msgid:{id}")))
         .respond_with(ok(json!({"drafts":[{"id":"owned"},{"id":"other"}]})))
         .expect(3)
         .mount(&server)
@@ -1616,12 +1612,8 @@ async fn draft_retry_finds_a_signed_unindexed_create_after_the_ack_was_lost() {
     let id = draft.message_id();
     let header = DraftMirror::REVISION_HEADER;
     let signed = draft.sign(format!("Message-ID: <{id}>\r\n{header}: 1\r\n\r\nHello").as_bytes());
-    let q = format!(
-        "rfc822msgid:{id} OR rfc822msgid:{}",
-        draft.previous().message_id()
-    );
     get("drafts")
-        .and(query_param("q", q))
+        .and(query_param("q", format!("rfc822msgid:{id}")))
         .respond_with(ok(json!({})))
         .expect(1)
         .mount(&server)
@@ -1647,88 +1639,4 @@ async fn draft_retry_finds_a_signed_unindexed_create_after_the_ack_was_lost() {
             .as_deref(),
         Some("message1")
     );
-}
-
-/// A draft resource saved before the rename (2026-11-28) is saved again in place with the new
-/// names: it keeps its id, nothing is deleted, and a save whose answer was lost makes no
-/// second draft.
-#[tokio::test]
-async fn draft_of_the_old_name_is_saved_again_in_its_resource() {
-    use hyperbox_core::contract::source::DraftMirror;
-    let (server, gmail) = fake_gmail().await;
-    let mut draft = DraftMirror::new("01234567-89ab-4cde-8fab-0123456789ab", 1, [3; 32]).unwrap();
-    draft.attempted = true;
-    let old = draft.previous();
-    let signed = |d: &DraftMirror| {
-        let raw = format!(
-            "Message-ID: <{}>\r\n{}: 1\r\n\r\nHello",
-            d.message_id(),
-            d.revision_header()
-        );
-        d.sign(raw.as_bytes())
-    };
-    let entry = |d: &DraftMirror, message: &str| {
-        json!({"id": "saved", "message": {"id": message, "labelIds": ["DRAFT"], "payload": {"headers": [
-            {"name": "Message-ID", "value": format!("<{}>", d.message_id())},
-            {"name": d.revision_header(), "value": "1"}]}}})
-    };
-    let q = format!(
-        "rfc822msgid:{} OR rfc822msgid:{}",
-        draft.message_id(),
-        old.message_id()
-    );
-    get("drafts")
-        .and(query_param("q", q))
-        .respond_with(ok(json!({"drafts": [{"id": "saved"}]})))
-        .expect(2)
-        .mount(&server)
-        .await;
-    // The first look sees the copy of the old name; the second the saved one.
-    get("drafts/saved")
-        .and(query_param("format", "metadata"))
-        .respond_with(ok(entry(&old, "old-1")))
-        .up_to_n_times(1)
-        .expect(1)
-        .mount(&server)
-        .await;
-    get("drafts/saved")
-        .and(query_param("format", "metadata"))
-        .respond_with(ok(entry(&draft, "new-1")))
-        .expect(1)
-        .mount(&server)
-        .await;
-    for (d, message) in [(&old, "old-1"), (&draft, "new-1")] {
-        get(&format!("messages/{message}"))
-            .and(query_param("format", "raw"))
-            .respond_with(ok(
-                json!({"id": message, "raw": URL_SAFE.encode(signed(d))}),
-            ))
-            .expect(1)
-            .mount(&server)
-            .await;
-    }
-    let bytes = signed(&draft);
-    // The save reaches Gmail, and its answer is lost.
-    Mock::given(method("PUT"))
-        .and(path(format!("{API}/drafts/saved")))
-        .and(body_json(
-            json!({"message": {"raw": URL_SAFE.encode(&bytes)}}),
-        ))
-        .respond_with(ResponseTemplate::new(503))
-        .expect(1)
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .respond_with(ResponseTemplate::new(500))
-        .expect(0)
-        .mount(&server)
-        .await;
-    Mock::given(method("DELETE"))
-        .respond_with(ResponseTemplate::new(204))
-        .expect(0)
-        .mount(&server)
-        .await;
-    assert!(gmail.mirror_draft(&draft, Some(&bytes)).await.is_err());
-    let saved = gmail.mirror_draft(&draft, Some(&bytes)).await.unwrap();
-    assert_eq!(saved.as_deref(), Some("new-1"));
 }

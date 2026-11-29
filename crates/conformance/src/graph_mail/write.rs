@@ -12,8 +12,7 @@
 //!   `ErrorAccessDenied`.
 //! - The large send, as Microsoft documents it (checked 2026-11-20):
 //!   `POST /me/mailFolders` (`displayName`, `isHidden`; 409 `ErrorFolderExists` for a name the
-//!   parent has); `PATCH /me/mailFolders/{id}` with `displayName` renames a folder (the same
-//!   409); `POST /me/mailFolders/{id}/messages` with MIME makes a draft there (201,
+//!   parent has); `POST /me/mailFolders/{id}/messages` with MIME makes a draft there (201,
 //!   413 over [`MAX_SEND_REQUEST`]); `POST /me/messages/{id}/attachments` (a `fileAttachment`,
 //!   413 over the limit); `POST /me/messages/{id}/attachments/createUploadSession` (201, an
 //!   `uploadUrl` on `outlook.office.com`; 400 `ErrorAttachmentSizeShouldNotBeLessThanMinimumSize`
@@ -43,7 +42,6 @@ pub(super) fn answer(state: &mut MailState, request: &Request, segments: &[&str]
         ("PATCH", ["v1.0", "me", "messages", id]) => patch(state, id, &body),
         ("POST", ["v1.0", "me", "messages", id, "move"]) => move_message(state, id, &body),
         ("POST", ["v1.0", "me", "mailFolders"]) => create_folder(state, &body),
-        ("PATCH", ["v1.0", "me", "mailFolders", id]) => rename_folder(state, id, &body),
         ("POST", ["v1.0", "me", "mailFolders", folder, "messages"]) => {
             create_draft(state, folder, request)
         }
@@ -105,34 +103,6 @@ fn create_folder(state: &mut MailState, body: &Value) -> Reply {
         201,
         Vec::new(),
         json!({ "id": id, "displayName": name, "isHidden": hidden }),
-    )
-}
-
-fn rename_folder(state: &mut MailState, id: &str, body: &Value) -> Reply {
-    let Some(name) = body.get("displayName").and_then(Value::as_str) else {
-        return error(400, "ErrorInvalidRequest");
-    };
-    let Some(parent) = state
-        .folders
-        .iter()
-        .find(|f| f.id == id)
-        .map(|f| f.parent.clone())
-    else {
-        return error(404, "ErrorItemNotFound");
-    };
-    let taken = state
-        .folders
-        .iter()
-        .any(|f| f.id != id && f.parent == parent && f.name.eq_ignore_ascii_case(name));
-    if taken {
-        return error(409, "ErrorFolderExists");
-    }
-    let folder = state.folders.iter_mut().find(|f| f.id == id).unwrap();
-    folder.name = name.into();
-    (
-        200,
-        Vec::new(),
-        json!({ "id": id, "displayName": name, "isHidden": folder.hidden }),
     )
 }
 

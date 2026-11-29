@@ -3,7 +3,6 @@
 pub mod contract;
 pub mod debug_fetch;
 pub mod demo;
-pub mod env;
 pub mod gmail_search;
 pub mod mail;
 pub mod profile;

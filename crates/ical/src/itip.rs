@@ -6,9 +6,7 @@
 //! message.
 
 use crate::calendar::{Object, ParseError, documents, parse};
-use crate::event::{
-    Attendee, Cancelled, Event, MAX_SEQUENCE, Mark, OWN_PREFIXES, PartStat, Person, Status,
-};
+use crate::event::{Attendee, Cancelled, Event, MAX_SEQUENCE, Mark, PartStat, Person, Status};
 use crate::expand::{next_after, occurs};
 use crate::scope::{Action, ObjectEdit, answered, apply, highest, made_override, own_occurrence};
 use crate::time::Key;
@@ -160,13 +158,10 @@ pub fn message(target: &Target, stamp: i64) -> Option<String> {
     sent(object.with_events(master, overrides), method)
 }
 
-/// Whether a property or parameter is Hyperbox's own state on a stored copy, under the current
-/// or the old prefix.
-fn own_state(name: &str) -> bool {
-    OWN_PREFIXES.iter().any(|own| {
-        name.get(..own.len())
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(own))
-    })
+/// Whether a property or parameter is Hyperbox's own state on a stored copy.
+fn hyperbox(name: &str) -> bool {
+    name.get(..11)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("X-HYPERBOX-"))
 }
 
 /// Whether a parameter is the DTSTAMP of an attendee's last answer that the organizer took.
@@ -176,7 +171,7 @@ fn answer_time(name: &str) -> bool {
 
 /// The text of an outgoing message: without Hyperbox's own state and the answer times.
 fn sent(mut object: Object, method: ICalendarMethod) -> Option<String> {
-    object.strip(&|name| own_state(name) || answer_time(name));
+    object.strip(&|name| hyperbox(name) || answer_time(name));
     object.write(Some(method))
 }
 
@@ -372,7 +367,7 @@ pub fn receive(
     // Hyperbox's own state is the receiver's: a sender never sets or clears it. The answer
     // times come only from each attendee's own REPLY.
     let mut incoming = incoming.clone();
-    incoming.strip(&|name| own_state(name) || answer_time(name));
+    incoming.strip(&|name| hyperbox(name) || answer_time(name));
     // One DTSTAMP per event; one far in the future (a wrong clock) counts as sent now.
     let limit = receipt.now_ms.saturating_add(CLOCK_SKEW_MS);
     for event in incoming.master.iter_mut().chain(&mut incoming.overrides) {

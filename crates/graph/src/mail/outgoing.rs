@@ -20,8 +20,6 @@
 //!   transfer encodings and the order of the parts change, and `Date` is the send time. The
 //!   Message-ID, In-Reply-To, References, addresses and Subject are kept.
 
-use std::sync::atomic::Ordering;
-
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use reqwest::{Method, StatusCode, Url};
@@ -35,9 +33,6 @@ use crate::split::{Part, Split};
 
 /// The hidden folder of the drafts being sent.
 const FOLDER: &str = "Hyperbox outgoing";
-/// Its name before the rename (2026-11-28). A hidden folder of that name gets [`FOLDER`] as its
-/// name, and the drafts in it stay: a rename keeps the folder's id.
-const OLD_FOLDER: &str = "Hushbox outgoing";
 /// Bytes per `PUT` of an upload session: under Microsoft's 4 MB per request
 /// (outlook-large-attachments, checked 2026-11-20), and a multiple of 320 KiB, as Microsoft asks
 /// for the upload sessions of OneDrive.
@@ -79,11 +74,7 @@ impl GraphMail {
         if let Some(id) = self.outgoing.lock().unwrap().clone() {
             return Ok(id);
         }
-        let found = match self.find_folder(FOLDER).await? {
-            Some(id) => Some(id),
-            None => self.renamed_folder().await?,
-        };
-        let id = match found {
+        let id = match self.find_folder().await? {
             Some(id) => id,
             None => {
                 let body = json!({ "displayName": FOLDER, "isHidden": true });
@@ -96,7 +87,7 @@ impl GraphMail {
                     id_of(&answer.body)?
                 } else if answer.status == StatusCode::CONFLICT && answer.busy.is_none() {
                     // Made by a try whose answer was lost, and not yet in the list: look again.
-                    self.find_folder(FOLDER)
+                    self.find_folder()
                         .await?
                         .ok_or_else(error::outgoing_folder_not_listed)?
                 } else {
@@ -112,49 +103,13 @@ impl GraphMail {
         *self.outgoing.lock().unwrap() = None;
     }
 
-    /// Once a run, at the first folder list: the hidden folder of [`OLD_FOLDER`] gets the new
-    /// name also when no large message is sent. A look that fails is made again at the next list.
-    pub(super) async fn rename_old_outgoing(&self) {
-        if self.old_outgoing_checked.load(Ordering::Relaxed) {
-            return;
-        }
-        match self.renamed_folder().await {
-            Ok(_) => self.old_outgoing_checked.store(true, Ordering::Relaxed),
-            Err(e) => log::warn!("graph: the folder of large messages was not checked: {e}"),
-        }
-    }
-
-    /// The hidden folder of [`OLD_FOLDER`], renamed to [`FOLDER`]. When Graph refuses the
-    /// rename, the folder stays in use with its old name, and the next start tries again.
-    async fn renamed_folder(&self) -> Result<Option<String>> {
-        let id = match self.find_folder(OLD_FOLDER).await {
-            Ok(Some(id)) => id,
-            // A folder of the old name that is not hidden is the person's.
-            Err(e) if e == error::outgoing_taken() => return Ok(None),
-            other => return other,
-        };
-        let url = self.api.url(&["me", "mailFolders", &id]);
-        let body = json!({ "displayName": FOLDER });
-        let answer = self
-            .api
-            .send(&Request::write(Method::PATCH, url, Some(body)))
-            .await?;
-        if !answer.is_success() {
-            log::warn!(
-                "graph: the folder of large messages keeps its old name ({})",
-                answer.status
-            );
-        }
-        Ok(Some(id))
-    }
-
-    /// The hidden folder named `name` at the top of the mailbox. A folder of that name that
+    /// The hidden folder named [`FOLDER`] at the top of the mailbox. A folder of that name that
     /// is not hidden is the person's: it is never used.
-    async fn find_folder(&self, name: &str) -> Result<Option<String>> {
+    async fn find_folder(&self) -> Result<Option<String>> {
         let mut url = self.api.url(&["me", "mailFolders"]);
         url.query_pairs_mut()
             .append_pair("includeHiddenFolders", "true")
-            .append_pair("$filter", &format!("displayName eq {}", odata_text(name)))
+            .append_pair("$filter", &format!("displayName eq {}", odata_text(FOLDER)))
             .append_pair("$select", "id,displayName,isHidden");
         let body = self
             .api
@@ -166,7 +121,7 @@ impl GraphMail {
             f.get("isHidden").and_then(Value::as_bool) == Some(true)
                 && f.get("displayName")
                     .and_then(Value::as_str)
-                    .is_some_and(|found| found.eq_ignore_ascii_case(name))
+                    .is_some_and(|name| name.eq_ignore_ascii_case(FOLDER))
         });
         match found.and_then(|f| f.get("id")).map(Value::as_str) {
             Some(Some(id)) => Ok(Some(id.to_owned())),

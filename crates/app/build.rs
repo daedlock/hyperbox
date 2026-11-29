@@ -190,8 +190,6 @@ fn qt_headers() -> (PathBuf, String) {
 /// Only the publishable CDN key is distributed in the desktop executable.
 fn embed_logo_key(app_dir: &std::path::Path) {
     const NAME: &str = "HYPERBOX_LOGO_DEV_TOKEN";
-    // The name before the rename from Hushbox (2026-11-28); read until the next release.
-    const LEGACY: &str = "HUSHBOX_LOGO_DEV_TOKEN";
     let file = app_dir.join("../../.env");
     // Cargo counts a missing watched file as changed, which reran this script and rebuilt the app
     // on every build in a checkout without `.env`. After you add `.env`, touch this file once.
@@ -199,9 +197,7 @@ fn embed_logo_key(app_dir: &std::path::Path) {
         println!("cargo:rerun-if-changed={}", file.display());
     }
     println!("cargo:rerun-if-env-changed={NAME}");
-    println!("cargo:rerun-if-env-changed={LEGACY}");
     let value = std::env::var(NAME)
-        .or_else(|_| std::env::var(LEGACY))
         .ok()
         .or_else(|| {
             if !file.exists() {
@@ -211,8 +207,7 @@ fn embed_logo_key(app_dir: &std::path::Path) {
             dotenvy::from_path_iter(&file)
                 .unwrap_or_else(|_| panic!("cannot read project .env"))
                 .map(|entry| entry.unwrap_or_else(|_| panic!("invalid entry in project .env")))
-                .filter(|(key, _)| key == NAME || key == LEGACY)
-                .min_by_key(|(key, _)| key != NAME)
+                .find(|(key, _)| key == NAME)
                 .map(|(_, value)| value)
         })
         .unwrap_or_default();

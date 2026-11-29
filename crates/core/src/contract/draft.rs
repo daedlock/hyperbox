@@ -1,30 +1,9 @@
 use super::Result;
 use sha2::{Digest, Sha256};
 
-/// The names that a server copy of a local draft carries.
-#[derive(Clone, Copy)]
-struct Names {
-    prefix: &'static str,
-    suffix: &'static str,
-    revision: &'static str,
-    proof: &'static str,
-}
-
-const NAMES: Names = Names {
-    prefix: "hyperbox-draft-",
-    suffix: "@hyperbox.invalid",
-    revision: DraftMirror::REVISION_HEADER,
-    proof: DraftMirror::PROOF_HEADER,
-};
-
-/// The names before the rename (2026-11-28). A copy saved with them is saved again with
-/// [`NAMES`], and then removed. Read until every such copy is gone.
-const OLD_NAMES: Names = Names {
-    prefix: "hushbox-draft-",
-    suffix: "@hushbox.invalid",
-    revision: "X-Hushbox-Draft-Revision",
-    proof: "X-Hushbox-Draft-Proof",
-};
+/// The Message-ID of a server copy of a local draft: the prefix, the key, the suffix.
+const PREFIX: &str = "hyperbox-draft-";
+const SUFFIX: &str = "@hyperbox.invalid";
 
 /// Identity of a local draft in its owner's Drafts folder. Mailbox UIDs and provider
 /// draft IDs must be resolved in the live folder before changing an earlier copy.
@@ -36,7 +15,6 @@ pub struct DraftMirror {
     pub confirmed: Option<(i64, String)>,
     message_id: String,
     revision: i64,
-    names: Names,
 }
 
 impl DraftMirror {
@@ -58,42 +36,18 @@ impl DraftMirror {
             signing_key,
             message_id: Self::message_id_of(key),
             revision,
-            names: NAMES,
         })
     }
 
     /// The Message-ID (without angle brackets) of the server copies of the local draft `key`.
     pub fn message_id_of(key: &str) -> String {
-        format!("{}{key}{}", NAMES.prefix, NAMES.suffix)
+        format!("{PREFIX}{key}{SUFFIX}")
     }
 
-    /// The Message-IDs of the server copies of `key`: [`Self::message_id_of`], and the one of
-    /// a copy saved before the rename (2026-11-28) that is not saved again yet.
-    pub fn message_ids_of(key: &str) -> [String; 2] {
-        [
-            Self::message_id_of(key),
-            format!("{}{key}{}", OLD_NAMES.prefix, OLD_NAMES.suffix),
-        ]
-    }
-
-    /// The local draft key in the Message-ID of a server copy (of either name); `None` for
-    /// any other Message-ID.
+    /// The local draft key in the Message-ID of a server copy; `None` for any other
+    /// Message-ID.
     pub fn key_in(message_id: &str) -> Option<&str> {
-        [NAMES, OLD_NAMES]
-            .into_iter()
-            .find_map(|n| message_id.strip_prefix(n.prefix)?.strip_suffix(n.suffix))
-    }
-
-    /// The same draft as its copies saved before the rename (2026-11-28) name it: it finds
-    /// and proves those copies, which a save replaces with a copy of [`Self::message_id_of`].
-    pub fn previous(&self) -> Self {
-        let [_, message_id] =
-            Self::message_ids_of(Self::key_in(&self.message_id).unwrap_or_default());
-        Self {
-            message_id,
-            names: OLD_NAMES,
-            ..self.clone()
-        }
+        message_id.strip_prefix(PREFIX)?.strip_suffix(SUFFIX)
     }
 
     pub fn message_id(&self) -> &str {
@@ -104,12 +58,6 @@ impl DraftMirror {
     }
     pub const REVISION_HEADER: &'static str = "X-Hyperbox-Draft-Revision";
     pub const PROOF_HEADER: &'static str = "X-Hyperbox-Draft-Proof";
-
-    /// The revision header of the copies this identity finds: [`Self::REVISION_HEADER`], or
-    /// the old name for [`Self::previous`].
-    pub fn revision_header(&self) -> &'static str {
-        self.names.revision
-    }
 
     /// HEADER searches can match substrings. Only an exact, unique header pair identifies
     /// a revision we wrote. Ambiguous or externally rewritten drafts remain untouched.
@@ -140,7 +88,7 @@ impl DraftMirror {
     pub fn sign(&self, raw: &[u8]) -> Vec<u8> {
         use hmac::Mac;
         let signature = self.mac(self.revision, raw).finalize().into_bytes();
-        let mut signed = format!("{}: {signature:x}\r\n", self.names.proof).into_bytes();
+        let mut signed = format!("{}: {signature:x}\r\n", Self::PROOF_HEADER).into_bytes();
         signed.extend_from_slice(raw);
         signed
     }
@@ -165,7 +113,7 @@ impl DraftMirror {
             let Some(colon) = line.iter().position(|b| *b == b':') else {
                 continue;
             };
-            if line[..colon].eq_ignore_ascii_case(self.names.proof.as_bytes()) {
+            if line[..colon].eq_ignore_ascii_case(Self::PROOF_HEADER.as_bytes()) {
                 if sig.is_some() {
                     return false;
                 }
@@ -223,7 +171,7 @@ impl DraftMirror {
                     | b"in-reply-to"
                     | b"references"
                     | b"mime-version"
-            ) || name.eq_ignore_ascii_case(self.names.revision.as_bytes())
+            ) || name.eq_ignore_ascii_case(Self::REVISION_HEADER.as_bytes())
                 || name.starts_with(b"content-");
             if keep {
                 let mut header = name;
@@ -250,9 +198,10 @@ mod tests {
     const KEY: &str = "01234567-89ab-4cde-8fab-0123456789ab";
 
     /// A copy as the sync writes it: the revision header, the MIME, then the proof.
-    fn copy(draft: &DraftMirror, revision_header: &str) -> Vec<u8> {
+    fn copy(draft: &DraftMirror) -> Vec<u8> {
         let raw = format!(
-            "{revision_header}: {}\r\nMessage-ID: <{}>\r\nSubject: Plans\r\n\r\nHello",
+            "{}: {}\r\nMessage-ID: <{}>\r\nSubject: Plans\r\n\r\nHello",
+            DraftMirror::REVISION_HEADER,
             draft.revision(),
             draft.message_id()
         );
@@ -260,62 +209,29 @@ mod tests {
     }
 
     #[test]
-    fn a_new_copy_has_the_new_names() {
+    fn a_copy_has_the_draft_names_and_its_proof() {
         let draft = DraftMirror::new(KEY, 2, [5; 32]).unwrap();
         assert_eq!(
             draft.message_id(),
             format!("hyperbox-draft-{KEY}@hyperbox.invalid")
         );
         assert_eq!(DraftMirror::key_in(draft.message_id()), Some(KEY));
-        let bytes = copy(&draft, DraftMirror::REVISION_HEADER);
+        let bytes = copy(&draft);
         assert!(bytes.starts_with(b"X-Hyperbox-Draft-Proof: "));
         assert!(draft.matches_bytes(2, &bytes));
-        assert!(!draft.previous().matches_bytes(2, &bytes));
-    }
-
-    /// A copy saved before the rename is found and proved only as the previous identity.
-    #[test]
-    fn the_previous_identity_proves_a_copy_of_the_old_names() {
-        let draft = DraftMirror::new(KEY, 2, [5; 32]).unwrap();
-        let old = draft.previous();
-        assert_eq!(
-            old.message_id(),
-            format!("hushbox-draft-{KEY}@hushbox.invalid")
-        );
-        assert_eq!(old.revision_header(), "X-Hushbox-Draft-Revision");
-        assert_eq!(DraftMirror::key_in(old.message_id()), Some(KEY));
-        assert_eq!(
-            DraftMirror::message_ids_of(KEY),
-            [draft.message_id(), old.message_id()]
-        );
-        assert_eq!(old.previous().message_id(), old.message_id());
-        let bytes = copy(&old, "X-Hushbox-Draft-Revision");
-        assert!(bytes.starts_with(b"X-Hushbox-Draft-Proof: "));
-        assert!(old.matches_bytes(2, &bytes));
-        assert!(!draft.matches_bytes(2, &bytes));
-        assert!(!old.matches_bytes(1, &bytes));
         // Another draft's signing key proves nothing.
-        let other = DraftMirror::new(KEY, 2, [6; 32]).unwrap().previous();
+        let other = DraftMirror::new(KEY, 2, [6; 32]).unwrap();
         assert!(!other.matches_bytes(2, &bytes));
-        let header = format!("<{}>", old.message_id());
-        assert_eq!(
-            old.owned_revision([header.as_str()].into_iter(), ["2"].into_iter()),
-            Some(2)
-        );
-        assert_eq!(
-            draft.owned_revision([header.as_str()].into_iter(), ["2"].into_iter()),
-            None
-        );
     }
 
     /// The revision header is part of the proof: a copy whose revision was changed fails.
     #[test]
     fn a_changed_revision_header_breaks_the_proof() {
-        let old = DraftMirror::new(KEY, 2, [5; 32]).unwrap().previous();
-        let bytes = copy(&old, "X-Hushbox-Draft-Revision");
+        let draft = DraftMirror::new(KEY, 2, [5; 32]).unwrap();
+        let bytes = copy(&draft);
         let changed = String::from_utf8(bytes)
             .unwrap()
             .replace("Revision: 2", "Revision: 3");
-        assert!(!old.matches_bytes(2, changed.as_bytes()));
+        assert!(!draft.matches_bytes(2, changed.as_bytes()));
     }
 }

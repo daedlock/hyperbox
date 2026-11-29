@@ -179,7 +179,7 @@ pub(crate) fn bookings() -> &'static Bookings {
             }
             _ => {
                 let now = demo_now(s);
-                let on = hyperbox_core::env::var("HYPERBOX_DEMO_BOOKING").as_deref() != Some("off");
+                let on = std::env::var("HYPERBOX_DEMO_BOOKING").ok().as_deref() != Some("off");
                 let demo = Arc::new(demo_service(now.unwrap_or(0), on));
                 (
                     demo.clone() as Arc<dyn Wire>,
@@ -1274,7 +1274,7 @@ impl Bookings {
 }
 
 fn on_in_demo() -> bool {
-    hyperbox_core::env::var("HYPERBOX_DEMO_BOOKING").as_deref() != Some("off")
+    std::env::var("HYPERBOX_DEMO_BOOKING").ok().as_deref() != Some("off")
 }
 
 /// What booking links start with: the demo's `book.<domain>`, else the service's host.

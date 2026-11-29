@@ -19,7 +19,8 @@ pub const DEFAULT_URL: &str = concat!("https://book.", env!("HYPERBOX_DOMAIN"));
 
 /// The base URL: `HYPERBOX_BOOKING_URL`, else [`DEFAULT_URL`].
 pub fn base_url() -> String {
-    hyperbox_core::env::var("HYPERBOX_BOOKING_URL")
+    std::env::var("HYPERBOX_BOOKING_URL")
+        .ok()
         .map(|v| v.trim().trim_end_matches('/').to_owned())
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| DEFAULT_URL.to_owned())

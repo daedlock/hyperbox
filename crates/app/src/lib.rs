@@ -31,7 +31,6 @@ pub use notifications::{notify_once, send_test_notification};
 pub mod plain;
 pub mod platform;
 pub mod qml_dev;
-pub mod rename;
 pub mod sandbox;
 pub mod sender_photo;
 pub mod service;

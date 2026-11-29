@@ -137,19 +137,12 @@ pub(super) async fn refresh(s: &Service, qt: &CxxQtThread<qobject::Composer>) {
 
 pub(super) async fn refresh_owned(s: &Service, qt: &CxxQtThread<qobject::Composer>) {
     if let Ok(locations) = s.engine.owned_draft_locations().await {
-        // An imported copy (no key) has no Message-ID of a local draft. A copy saved before
-        // the rename (2026-11-28) has the old Message-ID until the sync saves it again.
+        // An imported copy (no key) has no Message-ID of a local draft.
         let owned: Vec<_> = locations
             .iter()
-            .flat_map(|l| {
-                let ids = if l.key.is_empty() {
-                    vec![None]
-                } else {
-                    DraftMirror::message_ids_of(&l.key).map(Some).into()
-                };
-                ids.into_iter().map(|id| {
-                    serde_json::json!({"account": l.account, "messageId": id, "location": l.location})
-                })
+            .map(|l| {
+                let id = (!l.key.is_empty()).then(|| DraftMirror::message_id_of(&l.key));
+                serde_json::json!({"account": l.account, "messageId": id, "location": l.location})
             })
             .collect();
         let json = to_json(&owned);

@@ -35,18 +35,6 @@ pub(crate) async fn mirror(
             present = true;
         }
     }
-    // Copies saved before the rename (2026-11-28): this save replaces them.
-    let mut renamed = Vec::new();
-    for (uid, rev, _) in owned(session, &draft.previous(), &folder.remote_id, epoch)
-        .await?
-        .1
-    {
-        if rev <= draft.revision() {
-            renamed.push(uid);
-        } else {
-            present = true;
-        }
-    }
 
     if let Some(bytes) = raw
         && !present
@@ -115,10 +103,6 @@ pub(crate) async fn mirror(
             }
         }
     }
-    // An old-name copy goes only once a copy of the new name holds its content.
-    if raw.is_none() || present || accepted.is_some() {
-        superseded.extend(renamed);
-    }
     if !superseded.is_empty() {
         let uids = superseded.into_iter().collect();
         if session.has("UIDPLUS") {
@@ -149,7 +133,7 @@ async fn owned(
     if hits.is_empty() {
         return Ok((hits, copies));
     }
-    let header = draft.revision_header().to_ascii_uppercase();
+    let header = DraftMirror::REVISION_HEADER.to_ascii_uppercase();
     let fields = if session.gmail() {
         format!("(UID X-GM-MSGID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID {header})])")
     } else {
@@ -166,7 +150,7 @@ async fn owned(
             continue;
         }
         let ids = headers::values(header, "Message-ID");
-        let revisions = headers::values(header, draft.revision_header());
+        let revisions = headers::values(header, DraftMirror::REVISION_HEADER);
         let Some(rev) = draft.owned_revision(
             ids.iter().map(String::as_str),
             revisions.iter().map(String::as_str),

@@ -4,9 +4,6 @@
 //! [`client_id_var`](crate::OAuthProfile::client_id_var) and, for a client with a secret, its
 //! secret variable), else the client file `$XDG_CONFIG_HOME/hyperbox/<file>` (or
 //! `~/.config/hyperbox/<file>`; `Hyperbox/` also works): `KEY=VALUE` lines with the same names.
-//! Until the release after the rename from Hushbox (2026-11-28), the old names still work when the
-//! new ones are not there: `HUSHBOX_…` variables and keys, and the folders `hushbox/` and
-//! `Hushbox/` (the app moves them to the new name at start).
 //! Google's file is `google.env` ([`CLIENT_ID_VAR`], [`CLIENT_SECRET_VAR`]); Microsoft's is
 //! `microsoft.env` ([`MICROSOFT_CLIENT_ID_VAR`](crate::MICROSOFT_CLIENT_ID_VAR)). The file must
 //! be private (mode 600): a file that other users can read is refused.
@@ -96,7 +93,7 @@ impl OAuthClient {
     pub fn from_config_for(
         profile: &'static OAuthProfile,
     ) -> std::result::Result<Self, ClientError> {
-        let var = hyperbox_core::env::var;
+        let var = |name: &str| std::env::var(name).ok();
         let dir = |name: &str| std::env::var_os(name).map(PathBuf::from);
         Self::load(
             profile,
@@ -168,9 +165,7 @@ impl OAuthClient {
                 .find(|(k, _)| k == name)
                 .map(|(_, v)| v.clone())
         };
-        let get =
-            |name: &str| value(name).or_else(|| value(&hyperbox_core::env::legacy_name(name)?));
-        Self::from_vars(profile, get)
+        Self::from_vars(profile, value)
             .map_err(|_| unreadable(format!("it has no {} line", profile.client_id_var)))
     }
 }
@@ -188,7 +183,7 @@ impl GoogleClient {
 
     /// From [`CLIENT_ID_VAR`] and [`CLIENT_SECRET_VAR`].
     pub fn from_env() -> Result<OAuthClient> {
-        OAuthClient::from_vars(&GOOGLE, hyperbox_core::env::var)
+        OAuthClient::from_vars(&GOOGLE, |name| std::env::var(name).ok())
     }
 
     pub fn from_config() -> std::result::Result<OAuthClient, ClientError> {
@@ -255,16 +250,15 @@ impl From<ClientError> for Error {
     }
 }
 
-/// Where a client file `name` can be: `hyperbox/<name>`, then `Hyperbox/<name>`, then the old
-/// `hushbox/<name>` and `Hushbox/<name>`, in `$XDG_CONFIG_HOME` (when it is an absolute path) or
-/// else in `$HOME/.config`.
+/// Where a client file `name` can be: `hyperbox/<name>`, then `Hyperbox/<name>`, in
+/// `$XDG_CONFIG_HOME` (when it is an absolute path) or else in `$HOME/.config`.
 fn client_files(name: &str, config_home: Option<PathBuf>, home: Option<PathBuf>) -> Vec<PathBuf> {
     let base = config_home.filter(|d| d.is_absolute()).or_else(|| {
         home.filter(|h| !h.as_os_str().is_empty())
             .map(|h| h.join(".config"))
     });
     base.map(|b| {
-        ["hyperbox", "Hyperbox", "hushbox", "Hushbox"]
+        ["hyperbox", "Hyperbox"]
             .iter()
             .map(|d| b.join(d).join(name))
             .collect()
@@ -423,9 +417,7 @@ mod tests {
             files,
             [
                 PathBuf::from("/cfg/hyperbox/google.env"),
-                PathBuf::from("/cfg/Hyperbox/google.env"),
-                PathBuf::from("/cfg/hushbox/google.env"),
-                PathBuf::from("/cfg/Hushbox/google.env")
+                PathBuf::from("/cfg/Hyperbox/google.env")
             ]
         );
         // An empty or relative XDG_CONFIG_HOME is ignored, as the XDG spec says.
@@ -454,27 +446,6 @@ mod tests {
         dir.client_file("Hyperbox", FILE, 0o400);
         let client = OAuthClient::load(&GOOGLE, vars(&[]), &dir.files()).unwrap();
         assert_eq!(client.id, "fake-id.apps.example.com");
-    }
-
-    /// A client file made before the rename from Hushbox: the old folder and the old keys.
-    #[test]
-    fn the_old_folder_and_the_old_keys_still_work() {
-        let dir = TempDir::new("legacy");
-        let old = "HUSHBOX_GOOGLE_CLIENT_ID=old-id.apps.example.com\n\
-            HUSHBOX_GOOGLE_CLIENT_SECRET=old-secret\n";
-        dir.client_file("hushbox", old, 0o600);
-        let client = OAuthClient::load(&GOOGLE, vars(&[]), &dir.files()).unwrap();
-        assert_eq!(client.id, "old-id.apps.example.com");
-        assert_eq!(client.secret.as_deref(), Some("old-secret"));
-        // The new folder comes first, and in a file a new key comes before an old one.
-        dir.client_file(
-            "hyperbox",
-            &format!("HUSHBOX_GOOGLE_CLIENT_ID=old-id\n{FILE}"),
-            0o600,
-        );
-        let client = OAuthClient::load(&GOOGLE, vars(&[]), &dir.files()).unwrap();
-        assert_eq!(client.id, "fake-id.apps.example.com");
-        assert_eq!(client.secret.as_deref(), Some("fake-secret"));
     }
 
     #[test]

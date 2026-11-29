@@ -15,7 +15,8 @@ The installer (`packaging/install.sh`, attached to each release; `hyperbox.email
 3. It installs the AppImage as `~/.local/share/hyperbox/Hyperbox.AppImage` (a folder you can write to, so the app updates itself there) and links `~/.local/bin/hyperbox` to it.
 4. It runs `Hyperbox.AppImage --register`, which writes the desktop entry, the D-Bus service file and the icons and exits, so Hyperbox is in your launcher before the first start. (The AppImage of 0.1.0 does not have `--register`; with it, the first start does this.)
 5. It checks what the AppImage needs from the system: FUSE (it shows the package for apt, dnf, zypper or pacman), the libraries (like `ldd`), and on Ubuntu 23.10 and later the AppArmor profile for the mail reader's sandbox. It shows the profile command and asks before it runs it with `sudo`; without a terminal, it only shows it.
-6. On Arch Linux, it shows the AUR package first. It tells you how to put `~/.local/bin` on your `PATH` (bash, zsh, fish) when it is not there.
+6. It tells you when `gapplication` (GLib) is missing: the launcher entry uses it to open a running Hyperbox at once (a few ms); without it, a launch starts the AppImage, which hands over to the running Hyperbox (seconds). Debian and Ubuntu: `libglib2.0-bin`; Fedora and Arch: `glib2`; openSUSE: `glib2-tools`.
+7. On Arch Linux, it shows the AUR package first. It tells you how to put `~/.local/bin` on your `PATH` (bash, zsh, fish) when it is not there.
 
 Options (after `sh -s --`):
 

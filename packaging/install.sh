@@ -288,6 +288,7 @@ linux_install() {
         fuse_help
     fi
     appimagelauncher_help
+    gapplication_help
     path_help
     session_help
     printf '\n'
@@ -455,6 +456,19 @@ appimagelauncher_help() {
     done
 }
 
+# The launcher entry asks a running Hyperbox over D-Bus with gapplication (GLib); without it, a
+# launch starts the AppImage, which then hands over to the running Hyperbox: seconds, not ms.
+gapplication_help() {
+    have gapplication && return 0
+    warn "gapplication (GLib) is missing: Hyperbox starts, but opening it while it runs is slower."
+    if have apt-get; then cmd "sudo apt install libglib2.0-bin"
+    elif have dnf; then cmd "sudo dnf install glib2"
+    elif have zypper; then cmd "sudo zypper install glib2-tools"
+    elif have pacman; then cmd "sudo pacman -S glib2"
+    else cmd "the package that gives gapplication (GLib)"
+    fi
+}
+
 path_help() {
     case ":$PATH:" in
         *":$bin_dir:"*) return ;;
@@ -485,8 +499,8 @@ session_help() {
 # --- uninstall --------------------------------------------------------------------------------
 
 linux_uninstall() {
-    # The running app has the AppImage's path in its command line, not the name "hyperbox".
-    if have pgrep && pgrep -f -- "$app" >/dev/null 2>&1; then
+    # The running app's command line starts with the AppImage's path; its name is not "hyperbox".
+    if have pgrep && pgrep -f -- "^$app( |\$)" >/dev/null 2>&1; then
         err "Hyperbox is running." "Quit it first (tray menu > Quit, or Ctrl+Q), then run this again."
     fi
     removed=0

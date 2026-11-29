@@ -2,7 +2,7 @@
 # A smoke check of the AppImage on a clean Ubuntu 24.04 with a desktop's base libraries (the ones
 # the AppImage leaves to the system: GL, X11, fontconfig, Wayland, ALSA). Every library resolves,
 # and the binary starts. Run it as root in ubuntu:24.04:
-#   docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/packaging:/p:ro" ubuntu:24.04 /p/appimage/smoke.sh /dist/Hyperbox-<version>-x86_64.AppImage
+#   docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/packaging:/p:ro" ubuntu:24.04 /p/appimage/smoke.sh /dist/appimage/Hyperbox.AppImage
 set -euo pipefail
 appimage=$1
 apt-get update -qq
@@ -14,4 +14,9 @@ missing=$(find squashfs-root \( -name '*.so*' -o -path '*/usr/bin/hyperbox' -o -
   -exec ldd {} + 2>/dev/null | grep 'not found' | sort -u || true)
 if [ -n "$missing" ]; then echo "missing libraries:"; echo "$missing"; exit 1; fi
 echo "libraries: all found"
+# The Velopack install context: without it the AppImage never updates (docs/adr/0017).
+for f in UpdateNix sq.version; do
+  [ -f "squashfs-root/usr/bin/$f" ] || { echo "missing usr/bin/$f: not packed by vpk"; exit 1; }
+done
+echo "updater: present"
 APPIMAGE=$appimage squashfs-root/AppRun --apparmor-profile

@@ -1,17 +1,27 @@
 #!/usr/bin/env bash
-# Builds dist/Hyperbox-<version>-x86_64.AppImage. Runs in the image of the Dockerfile next to this
-# file (packaging/appimage/docker.sh starts it on a developer machine; the release workflow in CI).
+# The one Linux build of a release, for the architecture of this machine (x86_64 or aarch64): one
+# cargo build, one AppDir, and from that AppDir (docs/adr/0017):
+#   dist/hyperbox-<version>-<arch>.tar.gz   the AppDir in opt/hyperbox, for the AUR package
+#   dist/appimage/                          Hyperbox-linux-<arch>.AppImage, its Velopack update
+#                                           packages and feed (made by vpk)
+# Runs in the image of the Dockerfile next to this file (packaging/appimage/docker.sh starts it on
+# a developer machine; the release workflow in CI).
 # The OAuth clients and the logo key come from the environment (see docs/release.md).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+arch=$(uname -m)
 out=${OUT:-dist}
-appdir=$(mktemp -d)/AppDir
+# vpk takes a folder whose name ends in .AppDir as a finished AppDir.
+appdir=$(mktemp -d)/Hyperbox.AppDir
 target=${CARGO_TARGET_DIR:-target}
 
-# No sccache in the image. A value built in from the environment must not come from a cache.
-export CARGO_BUILD_RUSTC_WRAPPER=""
+# The release workflow passes sccache (CARGO_BUILD_RUSTC_WRAPPER and RUSTC_WRAPPER, which cc uses
+# for the C++ of cxx-qt); without it, no wrapper (.cargo/config.toml names sccache for local
+# builds). sccache hashes every file a crate reads, also the sign-in clients that
+# crates/auth/build.rs writes, so a changed value compiles again.
+export CARGO_BUILD_RUSTC_WRAPPER=${CARGO_BUILD_RUSTC_WRAPPER:-}
 cargo build --release --locked -p hyperbox --bin hyperbox
 
 data=crates/desktop/data
@@ -28,7 +38,7 @@ export EXTRA_PLATFORM_PLUGINS="libqwayland.so"
 export EXTRA_QT_MODULES="waylandclient"
 # NSS (Qt WebEngine's TLS keys and certificates) loads its modules at run time from the folder of
 # libnss3 (Debian's build also from its nss/ subfolder), so linuxdeploy cannot find them itself.
-nss=/usr/lib/x86_64-linux-gnu/nss
+nss=/usr/lib/$arch-linux-gnu/nss
 nss_modules=()
 for lib in "$nss"/*.so; do nss_modules+=(--library "$lib"); done
 linuxdeploy --appdir "$appdir" \
@@ -49,6 +59,25 @@ linuxdeploy --appdir "$appdir" --deploy-deps-only "$appdir/usr/plugins/wayland-g
 ln -s . "$appdir/usr/lib/nss"
 
 mkdir -p "$out"
-file="$out/Hyperbox-$version-x86_64.AppImage"
-ARCH=x86_64 appimagetool --no-appstream "$appdir" "$file"
-echo "built $file"
+# The AUR package installs the same files in /opt/hyperbox. vpk below works on a copy of the
+# AppDir, so the tarball has no Velopack install context and its updater stays off.
+tarball="$out/hyperbox-$version-$arch.tar.gz"
+tar -C "$(dirname "$appdir")" --transform "s,^$(basename "$appdir"),opt/hyperbox," \
+  --owner=0 --group=0 --numeric-owner -czf "$tarball" "$(basename "$appdir")"
+echo "built $tarball"
+
+# vpk adds its updater (usr/bin/UpdateNix) and the version file (usr/bin/sq.version), then makes
+# Hyperbox-linux-<arch>.AppImage, the full package, a delta from the last release when that
+# release's full package is in the folder, and the feed releases.linux-<arch>.json. Each
+# architecture is its own channel, so an AppImage only gets packages of its own architecture.
+# The pack ID and the channels name the packages and the updater's folders: never change them.
+releases="$out/appimage"
+channel="linux-$arch"
+mkdir -p "$releases"
+if [ -n "${PREVIOUS_RELEASES:-}" ]; then
+  vpk download github --repoUrl "$PREVIOUS_RELEASES" --channel "$channel" --outputDir "$releases" \
+    || echo "no earlier release in $PREVIOUS_RELEASES: no delta package"
+fi
+vpk pack --yes --skip-updates --packId Hyperbox --packTitle Hyperbox --packVersion "$version" \
+  --channel "$channel" --packDir "$appdir" --mainExe hyperbox --outputDir "$releases"
+echo "built $releases"

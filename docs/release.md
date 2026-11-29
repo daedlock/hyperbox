@@ -1,19 +1,38 @@
 # Make a Linux release
 
-The release workflow (`.github/workflows/release.yml`, [ADR 0017](adr/0017-distribution-and-updates.md)) builds two files from a tag `vX.Y.Z`:
+The release workflow (`.github/workflows/release.yml`, [ADR 0017](adr/0017-distribution-and-updates.md)) makes a release in one run: it sets the version, tags it, builds Hyperbox once for each architecture, each on a native runner (x86_64 now; aarch64 is ready but off, see below). Each build job runs **one** cargo build in an Ubuntu 22.04 container with Qt 6.12.0 from Qt's own builds (`packaging/appimage/build.sh`). linuxdeploy puts Qt and Qt WebEngine next to the binary in an AppDir, and the job makes all of the architecture's files from that one AppDir:
 
-| File | Built in | For |
-| --- | --- | --- |
-| `Hyperbox-X.Y.Z-x86_64.AppImage` | Ubuntu 22.04 container with Qt 6.12.0 from Qt's own builds (`packaging/appimage/`) | Ubuntu, Debian, Fedora, other Linux |
-| `hyperbox-X.Y.Z-x86_64.tar.gz` | Arch Linux container with Arch's Qt 6 (`packaging/aur/tarball.sh`) | The AUR package `hyperbox-bin` |
+| File | For |
+| --- | --- |
+| `Hyperbox-linux-<arch>.AppImage` | Ubuntu, Debian, Fedora, other Linux. Made by `vpk pack` (Velopack). |
+| `Hyperbox-X.Y.Z-linux-<arch>-full.nupkg`, `…-delta.nupkg`, `releases.linux-<arch>.json`, `assets.linux-<arch>.json` | The AppImage's updates: the packages and the feed that installed AppImages read. |
+| `hyperbox-X.Y.Z-<arch>.tar.gz` | The AUR package `hyperbox-bin`: the same AppDir in `opt/hyperbox`. |
 
-It adds `SHA256SUMS` and makes a **draft** release. You publish the draft.
+It adds `SHA256SUMS` and publishes the GitHub release with all the files and notes made from the merged pull requests. Installed AppImages see the release when it is published, so they update at once.
+
+## Updates (Velopack)
+
+The feed is the GitHub releases of `daedlock/hyperbox`: the app asks GitHub's API for the latest releases and reads `releases.linux-<arch>.json` from them (`crates/app/src/updater.rs`). Each architecture is a Velopack channel (`linux-x86_64`, `linux-aarch64`). The pack ID `Hyperbox` and the channel names are in every installed AppImage: never change them.
+
+- Before it packs, the build downloads the last published release's full package (`vpk download github`), so `vpk pack` also makes a delta package from it. The first release has no delta.
+- The `publish` job uploads this version's AppImages, update packages and feeds, the AUR tarballs and `SHA256SUMS` with `gh release create`. The last release's full package (downloaded for the delta) stays out.
+- A pre-release is not in the feed. To take back a bad release, delete it or mark it a pre-release; an AppImage that already updated stays on that version until a newer one comes.
+- The tarball has no Velopack files (`usr/bin/UpdateNix`, `usr/bin/sq.version`), so the AUR package never updates itself; the Arch source package (`PKGBUILD.source`) is built without the `updater` feature.
+
+### Test an update before a release
+
+`HYPERBOX_UPDATE_FEED` points the app at another feed: a folder or a URL. Pack two versions into one folder, start the older AppImage with the variable, and quit it:
+
+```sh
+HYPERBOX_UPDATE_FEED=/path/to/feed ./Hyperbox-linux-x86_64.AppImage
+```
+
 
 The workflow runs in the repo `daedlock/hyperbox`, where all work happens, so each binary is built from the source that people can see (GPL-3.0).
 
 ## Secrets
 
-The values are in the public repo, in the environment `release` (Settings → Environments). Only a tag `v*` may use that environment, so a branch or a pull request never sees them, and a pull request from a fork gets no secrets at all. Nobody can read a secret back, and logs show it as `***`.
+The values are in the public repo, in the environment `release` (Settings → Environments). Only `main` and tags `v*` may use that environment, and the workflow asks for it only for a release (not for a dry run), so a branch or a pull request never sees them, and a pull request from a fork gets no secrets at all. Nobody can read a secret back, and logs show it as `***`.
 
 | Secret | Value |
 | --- | --- |
@@ -28,47 +47,82 @@ None of these is confidential: a client ID is in every sign-in URL, and anyone c
 
 ## Make the release
 
-1. Set the version in the root `Cargo.toml` (`[workspace.package] version`) and merge it to `main`.
-2. Tag that `main` and push the tag:
+1. Open Actions → **Release** → **Run workflow**, on `main`.
+2. Choose `bump` (`patch`, `minor` or `major`), or write the exact `version` (for example `0.2.0`; it wins over `bump`). Leave `dry_run` off. Run it.
 
-   ```sh
-   git fetch origin && git tag -a v0.1.0 -m "Hyperbox 0.1.0" origin/main
-   git push origin v0.1.0
-   ```
+The run does the rest:
 
-3. When the run is green, open the draft release, check the notes, and publish it.
-4. Update the AUR package (below).
+| Job | What it does |
+| --- | --- |
+| `prepare` | Reads the version in the root `Cargo.toml` (`[workspace.package] version`; every crate uses it), sets the next one, runs `cargo update --workspace` for `Cargo.lock`, commits "Release vX.Y.Z" as `github-actions[bot]`, tags `vX.Y.Z`, and pushes both to `main`. |
+| `build (x86_64)` (and `build (aarch64)` when it is on) | Check out that commit and build (see above). |
+| `publish` | Makes the GitHub release `vX.Y.Z` (published, not a draft) with all the files and `SHA256SUMS`. |
 
-To build the files without a release, run the workflow by hand (Actions → Release → Run workflow). The files are the run's artifacts.
+**Dry run:** run it with `dry_run` on, from any branch. `prepare` makes the commit and the tag but pushes nothing (the build jobs get the commit from the run), the builds use no secrets, and there is no release. The files are the run's artifacts: download them to test an AppImage or the AUR package.
+
+**A tag by hand** also works: push a tag `vX.Y.Z` on a commit whose `Cargo.toml` says `X.Y.Z`. `prepare` then only checks the version.
+
+If a build fails after `prepare` pushed, the commit and the tag stay: use "Re-run failed jobs" when the cause was outside the code (the jobs use the same commit). When the code must change, merge the fix and run the workflow again: the next version replaces the failed one.
+
+Nothing remains by hand: the `aur` job updates the AUR package `hyperbox-bin` after `publish` (below). A release is one click.
+
+## aarch64 (off)
+
+The matrix has an aarch64 entry, commented out. Qt's aarch64 build of 6.12 (with WebEngine, from aqtinstall) needs glibc 2.38, and the build image is Ubuntu 22.04 (glibc 2.35): qmake does not start there (seen in the first dry run, 2026-11-29). To turn it on: give the Dockerfile an Ubuntu 24.04 base for arm64 (its package names differ, for example `libasound2t64`), then remove the `#` from the two matrix lines. An aarch64 AppImage then needs Ubuntu 24.04, Debian 13 or later. The scripts, the channels (`linux-aarch64`) and the PKGBUILD already handle it.
+
+## Runners and caches
+
+The build jobs run on `${{ vars.RUNNER_X64 || 'ubuntu-latest' }}` and `${{ vars.RUNNER_ARM64 || 'ubuntu-22.04-arm' }}`: GitHub's free runners (ARM runners are free in public repos). To use faster runners, set the repo variables (Settings → Secrets and variables → Actions → Variables). For Blacksmith (after its GitHub app is installed), for example:
+
+| Variable | Value |
+| --- | --- |
+| `RUNNER_X64` | `blacksmith-16vcpu-ubuntu-2404` |
+| `RUNNER_ARM64` | `blacksmith-16vcpu-ubuntu-2404-arm` |
+
+The build runs in its own Ubuntu 22.04 container, so the runner's Ubuntu version does not change the files. Remove the variables to go back to GitHub's runners.
+
+Caches keep a release run from compiling everything again:
+
+- **The build image** (Ubuntu 22.04, Qt, linuxdeploy, vpk with .NET; `packaging/appimage/Dockerfile`) is in GHCR: `ghcr.io/daedlock/hyperbox-build:<qt-version>-<arch>-<Dockerfile hash>`. A run pulls it; only a changed Dockerfile builds and pushes a new tag (once for each architecture). vpk and .NET are in the image, so no run downloads them.
+- **Compiled code: sccache** with the GitHub Actions cache (`mozilla-actions/sccache-action`). The container runs the runner's sccache binary with the cache token, and both Rust and the C++ that cxx-qt compiles through `cc` go through it (`RUSTC_WRAPPER`, `CARGO_BUILD_RUSTC_WRAPPER`). sccache hashes every file a crate reads, also the sign-in clients that `crates/auth/build.rs` writes, so a changed secret compiles again. The end of the build step prints `sccache --show-stats` (hit rate).
+- **Downloaded crates: `Swatinem/rust-cache`** with `cache-targets: false` (the registry and git sources only, no multi-GB `target/`), one key for each architecture.
+
+Each job has a `timeout-minutes` and only the permissions it needs (`prepare` and `publish`: contents write; `build`: packages write for GHCR). Runs do not overlap (`concurrency: release`).
+
+The caches work on Blacksmith too: Blacksmith serves the GitHub Actions cache from its own storage. Blacksmith's own drop-ins (`useblacksmith/cache`, its Docker layer cache) are optional.
 
 ## Build on your machine
 
 ```sh
-packaging/appimage/docker.sh      # dist/Hyperbox-<version>-x86_64.AppImage, needs Docker
-packaging/aur/tarball.sh          # dist/hyperbox-<version>-x86_64.tar.gz, on Arch Linux
+packaging/appimage/docker.sh      # dist/appimage/ and dist/hyperbox-<version>-<arch>.tar.gz, needs Docker
 ```
 
-Both read the same names as the workflow, from the environment or from the project's `.env`.
+It builds for the machine's architecture and reads the same names as the workflow, from the environment or from the project's `.env`.
 
 ## AUR
 
-The AUR package needs an AUR account with your SSH key (https://aur.archlinux.org/account). The first time:
+The `aur` job (an Arch Linux container) clones `hyperbox-bin` from the AUR, runs `packaging/aur/publish.sh` (it sets `pkgver`, `pkgrel=1` and the checksums of the tarballs, leaves out an architecture without a tarball, writes `.SRCINFO` and commits as "Hyperbox Release Bot <hello@hyperbox.email>"), and pushes to `master`. The first push creates the package. In a dry run it stops before the push and shows the commit.
+
+It needs, in the public repo:
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `AUR_SSH_PRIVATE_KEY` | secret of the `release` environment | An ed25519 key used only for this. Its public key is on the AUR account `dlock` (https://aur.archlinux.org/account). |
+| `AUR_KNOWN_HOSTS` | repo variable | The output of `ssh-keyscan aur.archlinux.org`. The push checks the host against it (`StrictHostKeyChecking=yes`). |
+
+By hand (the same script):
 
 ```sh
 git clone ssh://aur@aur.archlinux.org/hyperbox-bin.git ~/aur/hyperbox-bin
+packaging/aur/publish.sh 0.1.0 ~/aur/hyperbox-bin   # reads the release's SHA256SUMS, commits
+cd ~/aur/hyperbox-bin && makepkg -si && git push
 ```
 
-For each published release:
+`hyperbox-bin` installs the release tarball in `/opt/hyperbox`, with its own Qt: an Arch Qt upgrade does not break it. It depends only on the system libraries that the bundled Qt leaves out.
 
-```sh
-packaging/aur/publish.sh 0.1.0 ~/aur/hyperbox-bin   # sets pkgver and the checksum, commits
-cd ~/aur/hyperbox-bin && makepkg -si                 # install it once from the AUR files
-git push                                             # publishes on the AUR
-```
-
-`hyperbox-bin` uses Arch's Qt. The compiled QML can use Qt's private API, so a new Qt minor version on Arch (6.13) can need a binary built against it: make a new release when Arch moves to a new Qt minor version.
+`packaging/aur/PKGBUILD.source` is a draft of a source package `hyperbox` that builds against Arch's Qt 6 on the person's machine. It is not published.
 
 ## Not in this release
 
-- The Velopack updater (a later slice). The AppImage does not update itself yet: a person downloads the new file.
+- A screen for updates (Settings › About, "Restart to update"): no artboard yet. The AppImage updates without asking.
 - Windows and macOS packages.

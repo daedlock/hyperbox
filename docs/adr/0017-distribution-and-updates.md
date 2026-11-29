@@ -12,7 +12,7 @@ The owner chose the channels and rejected Flatpak (2026-11-21).
 
   | System | Package | Updates |
   | --- | --- | --- |
-  | Arch Linux | AUR `hyperbox-bin` | pacman. The build turns the updater off. |
+  | Arch Linux | AUR `hyperbox-bin`: the AppImage's files in `/opt/hyperbox` (2026-11-29) | pacman. The updater finds no Velopack install and does nothing. |
   | Other Linux | AppImage (made by Velopack) | Velopack |
   | Windows | `Setup.exe` (made by Velopack): per-user install, no admin prompt | Velopack |
   | macOS | DMG. We put the `.app` from Velopack's portable zip into a DMG. | Velopack (the `.app` holds its updater) |
@@ -21,7 +21,7 @@ The owner chose the channels and rejected Flatpak (2026-11-21).
   - `VelopackApp::build().run()` is the first call in `main()`, before `configure_rendering()`. On a normal launch it only reads the arguments for install and update hooks.
   - The update check is one HTTP request for the release feed. It runs on a worker thread (docs/adr/0008), never on the GUI thread.
   - An update applies on restart or quit. Nothing runs while the app is idle.
-  - A cargo feature `updater` (on by default) includes it. The AUR build turns it off.
+  - A cargo feature `updater` (on by default) includes it. A build against the system Qt (the draft source package) turns it off; `hyperbox-bin` has it, but finds no Velopack install.
 - **One app ID on every system:** `email.hyperbox.Hyperbox` (docs/adr/0009). It is the Windows AppUserModelID (notifications) and the macOS bundle ID.
 - **Release pipeline:** a git tag `vX.Y.Z` starts a GitHub Actions matrix (`ubuntu`, `windows-latest`, `macos-latest`). Each job builds the release binary, collects Qt (`linuxdeploy` or Velopack, `windeployqt`, `macdeployqt`), signs, notarizes on macOS and packs with `vpk`. A tag run is an exception to the "checks only when the owner asks" rule. The AUR package is updated from the release.
 - **Builds run on each system.** We do not cross-compile from Linux: WebEngine on Windows needs MSVC, and the macOS SDK, signing and notarization need Apple systems. Windows builds by hand in the `win11` VM; macOS builds only in CI.
@@ -35,10 +35,19 @@ The owner chose the channels and rejected Flatpak (2026-11-21).
 2. `crates/app/src/sandbox.rs`: when `kernel.apparmor_restrict_unprivileged_userns` is 1, the app tries a user namespace with a mount namespace in a child process before Qt WebEngine starts. If that fails, it shows a notification with the fix and stops: Chromium would stop the app anyway ("No usable sandbox"). `hyperbox --apparmor-profile` prints a profile for the AppImage's path (`userns,` with `flags=(unconfined)`, as Ubuntu's profiles for Chromium-based browsers); the person installs it once (docs/install.md). Qt WebEngine has no setuid sandbox helper, so a profile is the only safe path. A process that the profile's file starts keeps the profile when no other profile matches its path, so the app and its `QtWebEngineProcess` children may make namespaces. Not yet tested on a real Ubuntu 24.04 with AppArmor (containers share the host kernel).
 - Release steps: docs/release.md.
 
+### Updates and the build (2026-11-29)
+- `crates/app/src/updater.rs`: `VelopackApp` runs first in `main()`. A worker thread asks the feed at start and every 6 hours, and downloads in the background. The update applies when the app quits (`wait_exit_then_apply_updates` after the event loop ends); if the app did not quit cleanly, the next start applies it first. Errors are one line on stderr. Without `usr/bin/UpdateNix`, `usr/bin/sq.version` and `$APPIMAGE` (a source build, the AUR package) nothing runs.
+- **Feed:** the GitHub releases of the public repo `daedlock/hyperbox` (Velopack's GitHub source; unauthenticated, 60 requests an hour per address). Pack ID `Hyperbox`; one channel per architecture: `linux-x86_64`, `linux-aarch64`. Files: `Hyperbox-linux-<arch>.AppImage`, full and delta `.nupkg`, `releases.linux-<arch>.json`. `HYPERBOX_UPDATE_FEED` (a folder or URL) replaces the feed for tests.
+- Velopack replaces the AppImage at its path, so the launcher files (`appimage.rs`) and the AppArmor profile (which names the path) stay right.
+- **One build per architecture**, on a native runner (x86_64 now; aarch64 is ready but off: Qt's aarch64 build needs glibc 2.38, so it needs an Ubuntu 24.04 build image, docs/release.md): one cargo build, one AppDir; `vpk pack` makes the AppImage from it, and the AUR tarball is the same AppDir. `hyperbox-bin` brings its own Qt, so it does not break when Arch upgrades Qt. A source package against Arch's Qt (`packaging/aur/PKGBUILD.source`, built with the `updater` feature off) is a draft.
+- Caches: the build image (Docker, GitHub Actions cache) and the Rust dependencies (rust-cache). Runner labels are repo variables (docs/release.md).
+- No update screen: the Hyperbox Screens canvas has no artboard for an update state, so the app shows nothing. A "Restart to update" item or an About line needs an artboard first.
+
 ## Open points (the owner decides)
 - **Source for GPL-3.0:** people who get a binary must be able to get its source. The repo, or a source archive for each release, must be public when the first binary ships, or the owner picks another license.
 - **Signing:** the Apple Developer Program (about $99 a year) and a Windows code-signing certificate (Azure Trusted Signing, about $10 a month). Without them, Windows SmartScreen warns and macOS refuses to open the app.
-- **Where releases live:** the public repo `daedlock/hyperbox` hosts the release files (2026-11-29, docs/release.md). The Velopack feed URL is still open.
+- **Where releases live:** the public repo `daedlock/hyperbox` hosts the release files and the Velopack feed (2026-11-29, docs/release.md).
+- **An update screen:** see above; it needs an artboard.
 - **Launch order** of the channels.
 
 ## Consequences

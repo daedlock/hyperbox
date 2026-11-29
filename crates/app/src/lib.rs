@@ -36,6 +36,8 @@ pub mod sender_photo;
 pub mod service;
 pub mod thread_list_model;
 pub mod tray;
+#[cfg(feature = "updater")]
+pub mod updater;
 pub mod view;
 mod webengine;
 pub mod wheel;

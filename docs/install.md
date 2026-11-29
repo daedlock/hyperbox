@@ -1,6 +1,6 @@
 # Install
 
-Hyperbox runs on Linux (x86_64). Each release is on the [releases page](https://github.com/daedlock/hyperbox/releases), with a `SHA256SUMS` file. The channels are in [ADR 0017](adr/0017-distribution-and-updates.md).
+Hyperbox runs on Linux (x86_64; aarch64 later). Each release is on the [releases page](https://github.com/daedlock/hyperbox/releases), with a `SHA256SUMS` file. The channels are in [ADR 0017](adr/0017-distribution-and-updates.md).
 
 | System | Package |
 | --- | --- |
@@ -13,40 +13,45 @@ Hyperbox runs on Linux (x86_64). Each release is on the [releases page](https://
 yay -S hyperbox-bin        # or: paru -S hyperbox-bin
 ```
 
-The package uses Arch's Qt 6 and installs the desktop entry, the D-Bus service file and the icons. pacman updates it.
+The package holds the same files as the AppImage, with their own Qt and Qt WebEngine, in `/opt/hyperbox`, and installs the desktop entry, the D-Bus service file and the icons. pacman updates it; the app does not update itself.
 
 ## AppImage (Ubuntu, Debian, Fedora and others)
 
-1. Download `Hyperbox-<version>-x86_64.AppImage` from the [releases page](https://github.com/daedlock/hyperbox/releases).
+1. Download `Hyperbox-linux-x86_64.AppImage` from the [releases page](https://github.com/daedlock/hyperbox/releases).
 2. Put it in a folder that stays, for example `~/Applications`, and make it executable:
 
    ```sh
-   mkdir -p ~/Applications && mv ~/Downloads/Hyperbox-*-x86_64.AppImage ~/Applications/
-   chmod +x ~/Applications/Hyperbox-*-x86_64.AppImage
+   mkdir -p ~/Applications && mv ~/Downloads/Hyperbox-linux-x86_64.AppImage ~/Applications/
+   chmod +x ~/Applications/Hyperbox-linux-x86_64.AppImage
    ```
 
-3. Start it once: `~/Applications/Hyperbox-<version>-x86_64.AppImage`. The first start adds Hyperbox to your launcher: it writes the desktop entry, the D-Bus service file and the icons in `~/.local/share` with the AppImage's path. When you move the AppImage, start it once from its new place.
+3. Start it once: `~/Applications/Hyperbox-linux-x86_64.AppImage`. The first start adds Hyperbox to your launcher: it writes the desktop entry, the D-Bus service file and the icons in `~/.local/share` with the AppImage's path. When you move the AppImage, start it once from its new place.
 
 The AppImage brings its own Qt and Qt WebEngine. It needs FUSE to mount itself: Ubuntu 22.04 and later have it. If it does not start and says FUSE is missing, install `fuse3` (Ubuntu and Debian: `sudo apt install fuse3`; Fedora: `sudo dnf install fuse3`). It does not need `libfuse2`.
+
+### Updates
+
+The AppImage updates itself. It looks for a new version at start and every 6 hours (one request to the releases of `daedlock/hyperbox`), downloads it in the background, and replaces the AppImage file when Hyperbox quits. If Hyperbox did not quit (for example, you logged out), the next start puts the new version in place first. The file keeps its name and its folder, so the launcher entry and the AppArmor profile stay right. If the AppImage is in a folder that you cannot write to, the update asks for your password (`pkexec`). Downloads wait in `/var/tmp/velopack/Hyperbox`.
 
 ### Ubuntu 23.10 and later: allow the mail reader's sandbox once
 
 Hyperbox shows HTML mail in a sandbox (Chromium's, in Qt WebEngine), and the sandbox needs user namespaces. Ubuntu 23.10 and later (and distributions based on them) let a program use them only with an AppArmor profile. Hyperbox never turns the sandbox off. If your system blocks it, Hyperbox shows a notification and stops at start. Install its AppArmor profile once:
 
 ```sh
-app=~/Applications/Hyperbox-<version>-x86_64.AppImage
+app=~/Applications/Hyperbox-linux-x86_64.AppImage
 "$app" --apparmor-profile | sudo tee /etc/apparmor.d/hyperbox >/dev/null
 sudo apparmor_parser -r /etc/apparmor.d/hyperbox
 ```
 
-The profile names the AppImage's path. It lets that file, and the processes it starts, make user namespaces, and it adds no other rule (`flags=(unconfined)`, as Ubuntu's profiles for Chromium-based browsers do). Do it again when you move the AppImage or put a new version in a new file name. To remove it: `sudo apparmor_parser -R /etc/apparmor.d/hyperbox && sudo rm /etc/apparmor.d/hyperbox`.
+The profile names the AppImage's path. It lets that file, and the processes it starts, make user namespaces, and it adds no other rule (`flags=(unconfined)`, as Ubuntu's profiles for Chromium-based browsers do). Do it again when you move the AppImage or rename it; an update keeps the path. To remove it: `sudo apparmor_parser -R /etc/apparmor.d/hyperbox && sudo rm /etc/apparmor.d/hyperbox`.
 
 Do not use `--no-sandbox` or turn off `kernel.apparmor_restrict_unprivileged_userns`: Hyperbox shows mail from strangers.
 
 ### Remove the AppImage
 
 ```sh
-rm ~/Applications/Hyperbox-*-x86_64.AppImage
+rm ~/Applications/Hyperbox-linux-x86_64.AppImage
+rm -rf /var/tmp/velopack/Hyperbox
 rm ~/.local/share/applications/email.hyperbox.Hyperbox.desktop ~/.local/share/dbus-1/services/email.hyperbox.Hyperbox.service
 ```
 

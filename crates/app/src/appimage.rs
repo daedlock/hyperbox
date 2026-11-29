@@ -3,6 +3,9 @@
 //! file (docs/adr/0009) and the icons into the data home, with the AppImage's path. A file that is
 //! already right is not written again, so a normal start writes nothing.
 //!
+//! The installer (`packaging/install.sh`) runs `--register`, which does only this and exits, so the
+//! launcher entry is there before the first start.
+//!
 //! A desktop entry that another install wrote (from source, docs/install.md) has no
 //! [`MARKER`] and stays: the AppImage does not take over the launcher of another binary.
 
@@ -38,21 +41,32 @@ impl AppImage {
     }
 }
 
+/// What [`integrate`] did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Integration {
+    /// Every file is right.
+    Done,
+    /// The desktop entry of another install is there; nothing was written.
+    OtherInstall,
+    /// A file could not be written, or the path cannot be in a desktop entry (logged).
+    Failed,
+}
+
 /// Writes what is missing or out of date in `data_home`. Failures are logged; the app still runs.
-pub fn integrate(app: &AppImage, data_home: &Path) {
+pub fn integrate(app: &AppImage, data_home: &Path) -> Integration {
     let Some(path) = app.path.to_str().filter(|p| quotable(p)) else {
         eprintln!(
             "hyperbox: the AppImage's path has a character that a desktop entry cannot hold \
              (\" ` $ \\ % or a line break); move it to get a launcher entry: {}",
             app.path.display()
         );
-        return;
+        return Integration::Failed;
     };
     let entry = data_home.join(format!("applications/{APP_ID}.desktop"));
     if let Ok(text) = fs::read_to_string(&entry)
         && !text.lines().any(|l| l == MARKER)
     {
-        return;
+        return Integration::OtherInstall;
     }
     let service = format!("[D-BUS Service]\nName={APP_ID}\nExec=\"{path}\" --background\n");
     let files = [
@@ -71,11 +85,14 @@ pub fn integrate(app: &AppImage, data_home: &Path) {
             ))
         });
     // The desktop entry goes last: it is what the launcher shows, and it names the others.
+    let mut outcome = Integration::Done;
     for (file, bytes) in icons.chain(files) {
         if let Err(e) = write_if_changed(&file, &bytes) {
             eprintln!("hyperbox: cannot write {}: {e}", file.display());
+            outcome = Integration::Failed;
         }
     }
+    outcome
 }
 
 /// The installed desktop entry with each `Exec=hyperbox` naming the AppImage.
@@ -155,12 +172,12 @@ mod tests {
             }
         }
 
-        fn run(&self, path: &str) {
+        fn run(&self, path: &str) -> Integration {
             let app = AppImage {
                 path: path.into(),
                 dir: self.mount.clone(),
             };
-            integrate(&app, &self.data);
+            integrate(&app, &self.data)
         }
 
         fn read(&self, rel: &str) -> String {
@@ -179,7 +196,10 @@ mod tests {
     #[test]
     fn the_first_start_installs_the_launcher_files_with_the_appimage_path() {
         let s = Setup::new();
-        s.run("/home/me/Apps/Hyperbox x86_64.AppImage");
+        assert_eq!(
+            s.run("/home/me/Apps/Hyperbox x86_64.AppImage"),
+            Integration::Done
+        );
         let entry = s.entry();
         assert!(
             entry.contains("\nExec=\"/home/me/Apps/Hyperbox x86_64.AppImage\"\n"),
@@ -226,7 +246,7 @@ mod tests {
         let entry = s.data.join(format!("applications/{APP_ID}.desktop"));
         fs::create_dir_all(entry.parent().unwrap()).unwrap();
         fs::write(&entry, DESKTOP_ENTRY).unwrap();
-        s.run("/opt/a/Hyperbox.AppImage");
+        assert_eq!(s.run("/opt/a/Hyperbox.AppImage"), Integration::OtherInstall);
         assert_eq!(s.entry(), DESKTOP_ENTRY);
         assert_eq!(s.service(), "");
     }
@@ -239,7 +259,7 @@ mod tests {
             "/x/100%/H.AppImage",
         ] {
             let s = Setup::new();
-            s.run(path);
+            assert_eq!(s.run(path), Integration::Failed, "{path}");
             assert_eq!(
                 (s.entry(), s.service()),
                 (String::new(), String::new()),

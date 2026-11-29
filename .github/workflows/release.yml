@@ -1,44 +1,127 @@
-# Linux release (docs/adr/0017, docs/release.md). It runs in the public repo daedlock/hyperbox, so
-# each binary is built from public source. A tag vX.Y.Z builds the AppImage and the AUR tarball
-# and makes a draft GitHub release with them. Run it by hand (workflow_dispatch) to build the
-# files without a release: they are this run's artifacts.
-# A tag run is the one exception to "checks only when the owner asks" (ADR 0017).
+# Linux release (docs/adr/0017, docs/release.md). One run does all of it:
+#   Actions → Release → Run workflow (on main): `prepare` sets the next version in Cargo.toml,
+#   commits "Release vX.Y.Z", tags it and pushes both; `build` compiles once for each
+#   architecture on a native runner and makes the AppImage, its Velopack update files and the AUR
+#   tarball from that one build; `publish` makes the GitHub release with every file.
+#   A dry run does the same without a push and without a release: the files are the run's
+#   artifacts. A tag vX.Y.Z pushed by hand also starts a release (prepare only checks the version).
+# A tag pushed with the workflow's token starts no other workflow, so all of it stays in this one.
+# A release run is the one exception to "checks only when the owner asks" (ADR 0017).
 name: Release
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version goes up
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: The exact version (for example 0.2.0); it wins over bump
+        type: string
+        required: false
+      dry_run:
+        description: Build only; no commit, tag or release
+        type: boolean
+        default: false
 permissions:
   contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
 env:
   CARGO_TERM_COLOR: always
-  # A release build compiles once: no cache, no incremental data. A value built in from the
-  # environment (the OAuth clients) must never come from a cache.
+  # No sccache, no incremental data. rust-cache keeps only the dependencies: Hyperbox's own crates
+  # compile in each run, so a value built in from the environment (the OAuth clients) never comes
+  # from a cache.
   CARGO_BUILD_RUSTC_WRAPPER: ""
   CARGO_INCREMENTAL: "0"
 jobs:
-  version:
+  prepare:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       version: ${{ steps.v.outputs.version }}
+      sha: ${{ steps.v.outputs.sha }}
+      # Gets the sign-in clients: a tag, or a release from main (the "release" environment allows
+      # only these two).
+      secrets: ${{ steps.v.outputs.secrets }}
     steps:
       - uses: actions/checkout@v4
       - id: v
-        name: The tag matches the version in Cargo.toml
+        name: Version
+        env:
+          BUMP: ${{ inputs.bump }}
+          VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::tag $GITHUB_REF_NAME, but Cargo.toml says $version"; exit 1
+          current=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            if [ "$GITHUB_REF_NAME" != "v$current" ]; then
+              echo "::error::tag $GITHUB_REF_NAME, but Cargo.toml says $current"; exit 1
+            fi
+            { echo "version=$current"; echo "sha=$GITHUB_SHA"; echo "secrets=true"; } >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::a release runs on main; this run is on $GITHUB_REF_NAME (a dry run may run anywhere)"; exit 1
+          fi
+          if [ -n "$VERSION" ]; then
+            next=$VERSION
+          else
+            IFS=. read -r major minor patch <<<"$current"
+            case "$BUMP" in
+              major) next=$((major + 1)).0.0 ;;
+              minor) next=$major.$((minor + 1)).0 ;;
+              *) next=$major.$minor.$((patch + 1)) ;;
+            esac
+          fi
+          [[ "$next" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version $next is not X.Y.Z"; exit 1; }
+          if git ls-remote --exit-code --tags origin "refs/tags/v$next" >/dev/null; then
+            echo "::error::tag v$next exists already"; exit 1
+          fi
+          # The workspace version is the first top-level `version =` line ([workspace.package]).
+          sed -i "0,/^version = \".*\"/s//version = \"$next\"/" Cargo.toml
+          cargo update --workspace
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Release v$next"
+          git tag -a "v$next" -m "Hyperbox $next"
+          if [ "$DRY_RUN" = true ]; then
+            echo "dry run: no push"
+            secrets=false
+          else
+            git push origin HEAD:main "v$next"
+            secrets=true
+          fi
+          # The build jobs take this commit from the bundle: a dry run pushes nothing.
+          git bundle create release.bundle "$GITHUB_SHA..HEAD"
+          { echo "version=$next"; echo "sha=$(git rev-parse HEAD)"; echo "secrets=$secrets"; } >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-commit
+          path: release.bundle
 
-  appimage:
-    needs: version
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    # The sign-in clients and the logo key: secrets of the "release" environment, which only tags
-    # v* may use. A run by hand gets the repo's secrets, if it has them.
-    environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Runner labels: repo variables RUNNER_X64 and RUNNER_ARM64 (docs/release.md), or GitHub's.
+          - arch: x86_64
+            runner: ${{ vars.RUNNER_X64 || 'ubuntu-latest' }}
+          - arch: aarch64
+            runner: ${{ vars.RUNNER_ARM64 || 'ubuntu-22.04-arm' }}
+    name: build (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    # The sign-in clients and the logo key: secrets of the "release" environment.
+    environment: ${{ needs.prepare.outputs.secrets == 'true' && 'release' || '' }}
     env:
       HYPERBOX_GOOGLE_CLIENT_ID: ${{ secrets.HYPERBOX_GOOGLE_CLIENT_ID }}
       HYPERBOX_GOOGLE_CLIENT_SECRET: ${{ secrets.HYPERBOX_GOOGLE_CLIENT_SECRET }}
@@ -53,102 +136,83 @@ jobs:
       - name: Free disk
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
       - uses: actions/checkout@v4
-      - name: Build environment
-        run: docker build -t hyperbox-appimage packaging/appimage
-      - name: AppImage
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/download-artifact@v4
+        with:
+          name: release-commit
+      - name: The release commit
+        if: github.event_name == 'workflow_dispatch'
         run: |
+          git fetch release.bundle HEAD && git checkout --detach FETCH_HEAD && rm release.bundle
+          test "$(git rev-parse HEAD)" = "${{ needs.prepare.outputs.sha }}"
+      # The build environment with Qt, from the GitHub Actions cache when the Dockerfile is the same.
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: packaging/appimage
+          tags: hyperbox-appimage
+          load: true
+          cache-from: type=gha,scope=image-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=image-${{ matrix.arch }}
+      # rust-cache reads the host's toolchain for its key; the build uses the container's.
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.arch }}
+      - name: Build
+        run: |
+          mkdir -p ~/.cargo/registry ~/.cargo/git
           docker run --rm -v "$PWD:/src" \
+            -v "$HOME/.cargo/registry:/root/.cargo/registry" -v "$HOME/.cargo/git:/root/.cargo/git" \
             -e CARGO_TERM_COLOR -e CARGO_BUILD_RUSTC_WRAPPER -e CARGO_INCREMENTAL \
             -e HYPERBOX_GOOGLE_CLIENT_ID -e HYPERBOX_GOOGLE_CLIENT_SECRET \
             -e HYPERBOX_MICROSOFT_CLIENT_ID -e HYPERBOX_LOGO_DEV_TOKEN \
             -e PREVIOUS_RELEASES="https://github.com/$GITHUB_REPOSITORY" \
             hyperbox-appimage packaging/appimage/build.sh
+          # The container wrote as root; rust-cache saves as the runner's user.
+          sudo chown -R "$(id -u):$(id -g)" target dist ~/.cargo
       - name: Smoke check on Ubuntu 24.04
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/packaging:/p:ro" ubuntu:24.04 \
-            /p/appimage/smoke.sh /dist/appimage/Hyperbox.AppImage
+            /p/appimage/smoke.sh /dist/appimage/Hyperbox-linux-${{ matrix.arch }}.AppImage
       - uses: actions/upload-artifact@v4
         with:
-          name: appimage
-          path: dist/appimage/
+          name: linux-${{ matrix.arch }}
+          path: |
+            dist/appimage/
+            dist/*.tar.gz
           if-no-files-found: error
 
-  aur-tarball:
-    needs: version
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    # The sign-in clients and the logo key: secrets of the "release" environment, which only tags
-    # v* may use. A run by hand gets the repo's secrets, if it has them.
-    environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
-    env:
-      HYPERBOX_GOOGLE_CLIENT_ID: ${{ secrets.HYPERBOX_GOOGLE_CLIENT_ID }}
-      HYPERBOX_GOOGLE_CLIENT_SECRET: ${{ secrets.HYPERBOX_GOOGLE_CLIENT_SECRET }}
-      HYPERBOX_MICROSOFT_CLIENT_ID: ${{ secrets.HYPERBOX_MICROSOFT_CLIENT_ID }}
-      HYPERBOX_LOGO_DEV_TOKEN: ${{ secrets.HYPERBOX_LOGO_DEV_TOKEN }}
-    container:
-      image: archlinux:latest
-      # The host's preinstalled SDKs, mounted only to delete them for disk space.
-      volumes:
-        - /usr/share/dotnet:/host/dotnet
-        - /usr/local/lib/android:/host/android
-        - /opt/ghc:/host/ghc
-        - /opt/hostedtoolcache/CodeQL:/host/codeql
-    steps:
-      - name: Free disk
-        run: rm -rf /host/dotnet/* /host/android/* /host/ghc/* /host/codeql/* && df -h /
-      - name: System packages
-        run: |
-          pacman -Syu --noconfirm --needed base-devel git clang rustup \
-            qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-wayland qt6-webengine qt6-multimedia
-          rustup default stable
-          pacman -Scc --noconfirm
-      - uses: actions/checkout@v4
-      - name: Tarball
-        run: packaging/aur/tarball.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: aur-tarball
-          path: dist/*.tar.gz
-          if-no-files-found: error
-
-  release:
-    needs: [version, appimage, aur-tarball]
-    if: github.ref_type == 'tag'
+  publish:
+    needs: [prepare, build]
+    if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: appimage
-          path: dist/appimage
-      - uses: actions/download-artifact@v4
-        with:
-          name: aur-tarball
+          pattern: linux-*
           path: dist
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "8.0.x"
-      - name: vpk
-        # The same version as in packaging/appimage/Dockerfile.
-        run: dotnet tool install -g vpk --version 1.2.161
-      - name: Draft release
+          merge-multiple: true
+      - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.version.outputs.version }}
-        # vpk uploads this version's AppImage, its update packages and the feed
-        # (releases.linux.json) that installed AppImages read (docs/adr/0017).
+          VERSION: ${{ needs.prepare.outputs.version }}
+        # The AppImages, this version's update packages and the feeds (releases.linux-<arch>.json)
+        # that installed AppImages read (docs/adr/0017), and the AUR tarballs. The earlier
+        # release's full package (downloaded for the delta) stays out.
         run: |
-          vpk upload github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
-            --outputDir dist/appimage --tag "v$VERSION" --releaseName "Hyperbox $VERSION" \
-            --targetCommitish "$GITHUB_SHA"
-          assets=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
-          mkdir sums
-          for name in $assets; do cp "dist/appimage/$name" sums/; done
-          cp dist/hyperbox-"$VERSION"-x86_64.tar.gz sums/
-          (cd sums && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
-          gh release upload "v$VERSION" dist/hyperbox-"$VERSION"-x86_64.tar.gz sums/SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY"
-          gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+          mkdir files
+          for f in dist/appimage/*; do
+            case "$(basename "$f")" in
+              *.nupkg) [[ "$(basename "$f")" == Hyperbox-"$VERSION"-* ]] || continue ;;
+            esac
+            cp "$f" files/
+          done
+          cp dist/hyperbox-"$VERSION"-*.tar.gz files/
+          (cd files && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+          gh release create "v$VERSION" files/* \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Hyperbox $VERSION" --generate-notes \
             --notes "Install: https://github.com/$GITHUB_REPOSITORY#install. Check the files against SHA256SUMS. An installed AppImage updates itself."

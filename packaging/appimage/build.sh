@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
-# Builds the AppImage and its Velopack update files in dist/appimage/ (docs/adr/0017). Runs in the image of the Dockerfile next to this
-# file (packaging/appimage/docker.sh starts it on a developer machine; the release workflow in CI).
+# The one Linux build of a release, for the architecture of this machine (x86_64 or aarch64): one
+# cargo build, one AppDir, and from that AppDir (docs/adr/0017):
+#   dist/hyperbox-<version>-<arch>.tar.gz   the AppDir in opt/hyperbox, for the AUR package
+#   dist/appimage/                          Hyperbox-linux-<arch>.AppImage, its Velopack update
+#                                           packages and feed (made by vpk)
+# Runs in the image of the Dockerfile next to this file (packaging/appimage/docker.sh starts it on
+# a developer machine; the release workflow in CI).
 # The OAuth clients and the logo key come from the environment (see docs/release.md).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+arch=$(uname -m)
 out=${OUT:-dist}
 # vpk takes a folder whose name ends in .AppDir as a finished AppDir.
 appdir=$(mktemp -d)/Hyperbox.AppDir
@@ -29,7 +35,7 @@ export EXTRA_PLATFORM_PLUGINS="libqwayland.so"
 export EXTRA_QT_MODULES="waylandclient"
 # NSS (Qt WebEngine's TLS keys and certificates) loads its modules at run time from the folder of
 # libnss3 (Debian's build also from its nss/ subfolder), so linuxdeploy cannot find them itself.
-nss=/usr/lib/x86_64-linux-gnu/nss
+nss=/usr/lib/$arch-linux-gnu/nss
 nss_modules=()
 for lib in "$nss"/*.so; do nss_modules+=(--library "$lib"); done
 linuxdeploy --appdir "$appdir" \
@@ -49,16 +55,26 @@ linuxdeploy --appdir "$appdir" --deploy-deps-only "$appdir/usr/plugins/wayland-g
   --deploy-deps-only "$appdir/usr/plugins/wayland-decoration-client"
 ln -s . "$appdir/usr/lib/nss"
 
-# vpk adds its updater (usr/bin/UpdateNix) and the version file (usr/bin/sq.version), then
-# makes Hyperbox.AppImage, Hyperbox-<version>-full.nupkg, a delta from the last release when
-# that release's full package is in the folder, and the feed releases.linux.json.
-# The pack ID names the packages and the updater's folders: never change it.
+mkdir -p "$out"
+# The AUR package installs the same files in /opt/hyperbox. vpk below works on a copy of the
+# AppDir, so the tarball has no Velopack install context and its updater stays off.
+tarball="$out/hyperbox-$version-$arch.tar.gz"
+tar -C "$(dirname "$appdir")" --transform "s,^$(basename "$appdir"),opt/hyperbox," \
+  --owner=0 --group=0 --numeric-owner -czf "$tarball" "$(basename "$appdir")"
+echo "built $tarball"
+
+# vpk adds its updater (usr/bin/UpdateNix) and the version file (usr/bin/sq.version), then makes
+# Hyperbox-linux-<arch>.AppImage, the full package, a delta from the last release when that
+# release's full package is in the folder, and the feed releases.linux-<arch>.json. Each
+# architecture is its own channel, so an AppImage only gets packages of its own architecture.
+# The pack ID and the channels name the packages and the updater's folders: never change them.
 releases="$out/appimage"
+channel="linux-$arch"
 mkdir -p "$releases"
 if [ -n "${PREVIOUS_RELEASES:-}" ]; then
-  vpk download github --repoUrl "$PREVIOUS_RELEASES" --outputDir "$releases" \
+  vpk download github --repoUrl "$PREVIOUS_RELEASES" --channel "$channel" --outputDir "$releases" \
     || echo "no earlier release in $PREVIOUS_RELEASES: no delta package"
 fi
 vpk pack --yes --skip-updates --packId Hyperbox --packTitle Hyperbox --packVersion "$version" \
-  --packDir "$appdir" --mainExe hyperbox --outputDir "$releases"
+  --channel "$channel" --packDir "$appdir" --mainExe hyperbox --outputDir "$releases"
 echo "built $releases"

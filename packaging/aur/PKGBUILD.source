@@ -1,0 +1,48 @@
+# Maintainer: Hossam Saraya
+# The source of this file is packaging/aur/PKGBUILD.source in https://github.com/daedlock/hyperbox.
+# A draft of the AUR package `hyperbox`: it builds Hyperbox on the person's machine against Arch's
+# Qt 6 (hyperbox-bin brings its own Qt). Not published yet (docs/release.md).
+pkgname=hyperbox
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Open-source mail, calendar and booking for Linux'
+arch=('x86_64' 'aarch64')
+url='https://hyperbox.email'
+license=('GPL-3.0-or-later')
+depends=(
+  'gcc-libs' 'glibc' 'hicolor-icon-theme' 'icu'
+  'qt6-base' 'qt6-declarative' 'qt6-multimedia' 'qt6-svg' 'qt6-wayland' 'qt6-webengine'
+)
+makedepends=('cargo' 'clang' 'git' 'qt6-shadertools')
+optdepends=(
+  'gnome-keyring: keeps account secrets (or another Secret Service, such as KeePassXC or kwallet)'
+  'xdg-desktop-portal: start at login and background permission'
+)
+provides=('hyperbox')
+conflicts=('hyperbox-bin')
+options=('!lto')
+source=("${pkgname}-${pkgver}.tar.gz::https://github.com/daedlock/hyperbox/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "${pkgname}-${pkgver}"
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "${pkgname}-${pkgver}"
+  export CARGO_TARGET_DIR=target CARGO_BUILD_RUSTC_WRAPPER=
+  # No updater: pacman updates this package (docs/adr/0017).
+  cargo build --frozen --release -p hyperbox --bin hyperbox --no-default-features
+}
+
+package() {
+  cd "${pkgname}-${pkgver}"
+  local data=crates/desktop/data
+  install -Dm755 target/release/hyperbox "${pkgdir}/usr/bin/hyperbox"
+  install -Dm644 "${data}/email.hyperbox.Hyperbox.desktop" "${pkgdir}/usr/share/applications/email.hyperbox.Hyperbox.desktop"
+  install -Dm644 "${data}/email.hyperbox.Hyperbox.service" "${pkgdir}/usr/share/dbus-1/services/email.hyperbox.Hyperbox.service"
+  install -d "${pkgdir}/usr/share/icons"
+  cp -r "${data}/icons/hicolor" "${pkgdir}/usr/share/icons/"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

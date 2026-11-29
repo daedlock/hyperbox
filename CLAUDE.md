@@ -102,7 +102,7 @@ The design is not in this repo. It lives in claude.ai artifacts on the owner's p
 ## Tasks (updated 2026-11-20)
 - Do not create a GitHub Project item for ad-hoc tasks or fixes asked for in chat: the PR holds the goal, diff, checks and status.
 - Use the private project only when working on an existing `HB-NNN` backlog item or when the owner asks to track a planned item. Follow `tasks/README.md` for those items (set In Progress, Review, Done). Keep private planning details in the project.
-- Do not log time in `tasks/timelog.csv` or add `## Time` sections. Ask the owner questions in chat, not in a separate board item.
+- Do not log time or add `## Time` sections. Ask the owner questions in chat, not in a separate board item.
 
 ## Design rules (from the owner)
 - Look: Vercel/Geist monochrome, polished like Linear, dark-first, one electric-indigo accent. Radii 4/6/8/12/16. Accounts show a colored dot.

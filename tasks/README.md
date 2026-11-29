@@ -28,4 +28,4 @@ When a task cites an architecture decision, link its entry in the private [decis
 
 ## Repository records
 
-Planned tasks live in the private project. The old HB Markdown files, the generated board and the questions file were removed on 2026-11-20; read them at commit `bd3f40d2` (`git show bd3f40d2:tasks/HB-…`) or through the pinned links in the project items. `plans/` holds the program plans. Time logging (`timelog.csv`, `timelog.py`, `checklog.py`, `check.sh`) is retired: do not add new rows or `## Time` sections.
+Planned tasks live in the private project. The old HB Markdown files, the generated board and the questions file were removed on 2026-11-20; read them at commit `bd3f40d2` (`git show bd3f40d2:tasks/HB-…`) or through the pinned links in the project items. `plans/` holds the program plans. Do not log time or add `## Time` sections.

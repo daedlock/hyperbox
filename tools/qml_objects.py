@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The QML objects the window makes at start, for Settings, for a new message and for Settings ›
-Booking (HB-137's method: qmlprofiler's "creating" events on a debug build). Runs the capture driver
+Booking (the method: qmlprofiler's "creating" events on a debug build). Runs the capture driver
 crates/app/tests/capture/ObjectCount.qml on a private D-Bus and prints each phase's count:
 
     python3 tools/qml_objects.py

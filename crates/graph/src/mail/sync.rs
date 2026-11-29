@@ -21,7 +21,7 @@
 //!   `Folders`, and any other answer is an error (the page comes again). A removal
 //!   is never a blind delete: a move that one folder's page gives before the other's would
 //!   otherwise lose the message.
-//! - With a sync window (`GraphMail::with_window`, HB-265), a folder's first request asks
+//! - With a sync window (`GraphMail::with_window`), a folder's first request asks
 //!   only for mail received on or after the window edge (`$filter=receivedDateTime ge …`, the
 //!   one filter Microsoft documents for message delta), and its delta link keeps that filter.
 //!   The cursor keeps the window's days: a cursor made with other days (or none) is

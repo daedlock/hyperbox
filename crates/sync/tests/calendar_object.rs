@@ -200,7 +200,7 @@ fn this_changes_one_override_and_leaves_the_master_and_the_other_exceptions() {
     let series = weekly();
     let before = &series.overrides;
 
-    // An exception: its own guest list (without z@) stays (HB-192).
+    // An exception: its own guest list (without z@) stays.
     let change = rename("Planning", &["me@example.com", "a@example.com"]);
     let edited = put(edit(
         &series,
@@ -311,7 +311,7 @@ fn deleting_following_ends_the_series_a_second_before_the_occurrence() {
     );
 }
 
-/// HB-192: a split keeps every exception after the split point, where it was, with its own
+/// A split keeps every exception after the split point, where it was, with its own
 /// guest list.
 #[test]
 fn a_following_split_moves_the_later_exceptions_to_the_new_series() {

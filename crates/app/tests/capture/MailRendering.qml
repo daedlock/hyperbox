@@ -4,7 +4,7 @@ import QtWebEngine
 import Hyperbox
 import Hyperbox.Ui
 
-// Capture driver for mail rendering (HB-083): plain text (a newsletter text part, a reply chain
+// Capture driver for mail rendering: plain text (a newsletter text part, a reply chain
 // folded and open), a Gmail HTML reply that is only text, and the demo's designed newsletter.
 //   hyperbox-capture file://$PWD/crates/app/tests/capture/MailRendering.qml out.png 1900 1200 dark
 // The blocks and the document are copies of what `plain::blocks` and `html::document` give for

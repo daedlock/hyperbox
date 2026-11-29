@@ -5,7 +5,7 @@ import Hyperbox.Ui
 // Settings › Accounts › one account (S2 of product/journeys/settings.md; artboards AccountPage,
 // AccountProvider microsoft and signIn for the Sign-in row of a Microsoft account, and
 // FixOutlookImap, FixFastmailPlan and FixAdminConsent for an account that needs the person, with
-// its Services row: HB-238; AccountProvider proton and FixBridgeCert for Proton Mail Bridge: HB-235):
+// its Services row; AccountProvider proton and FixBridgeCert for Proton Mail Bridge):
 // "Back", the header, Name, Color, the provider's rows and Remove account, last. The owner saves:
 //     AccountPage { account: …; accounts: …; onRenamed: name => …; onColorChosen: tone => … }
 // Name: Enter or leaving the field saves; Enter on an empty field says "Enter a name." and keeps
@@ -32,7 +32,7 @@ ColumnLayout {
     // The account's calendars, for the Services row.
     property int calendars: 0
 
-    // The card for what the account needs (HB-238): outlookImap | fastmailPlan |
+    // The card for what the account needs: outlookImap | fastmailPlan |
     // adminConsent | bridgeCert, else "". A fix that runs keeps its card: the account syncs (no card)
     // before it answers.
     property string fix: ""
@@ -320,7 +320,7 @@ ColumnLayout {
         }
     }
 
-    // HB-235: Bridge has a new certificate (FixBridgeCert). The new certificate is trusted only
+    // Bridge has a new certificate (FixBridgeCert). The new certificate is trusted only
     // by a click; "Do not trust" keeps the block.
     SettingRow {
         visible: root.fix === "bridgeCert"
@@ -380,7 +380,7 @@ ColumnLayout {
         }
     }
 
-    // HB-238: the fix, in the Sign-in row.
+    // The fix, in the Sign-in row.
     SettingRow {
         visible: root.fix !== "" && root.fix !== "bridgeCert"
         title: qsTr("Sign-in")

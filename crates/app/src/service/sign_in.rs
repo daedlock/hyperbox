@@ -286,7 +286,7 @@ impl SignInError {
             SignInError::Failed(Error::Offline(_)) => {
                 "You’re offline. Connect to the internet.".into()
             }
-            // Microsoft's "Need admin approval" (HB-265): the contract's text for it.
+            // Microsoft's "Need admin approval": the contract's text for it.
             SignInError::Failed(Error::Blocked { reason, .. }) => reason.to_string(),
             SignInError::Failed(_) => "Hyperbox couldn’t finish the sign-in. Try again.".into(),
         }

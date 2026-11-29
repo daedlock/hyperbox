@@ -344,7 +344,7 @@ async fn a_message_over_the_limit_is_refused_before_any_request() {
     let fake = FakeGraphMail::start().await;
     let mail = source(&fake);
     // Base64 makes 3 bytes 4: 3,000,000 bytes are Graph's 4,000,000-byte request. A larger
-    // message goes through a draft (HB-247), but text without attachments cannot be cut.
+    // message goes through a draft, but text without attachments cannot be cut.
     let largest = vec![b'a'; 3_000_000];
     let larger = vec![b'a'; 3_000_001];
 

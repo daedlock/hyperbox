@@ -5,7 +5,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs (HB-223; artboard FixFastmailPlan). The demo's Fastmail account
+// Run by crates/app/tests/qml.rs (artboard FixFastmailPlan). The demo's Fastmail account
 // is a password account whose server refuses the app password: its first sync and the first new
 // password fail, the second password works (service/staged.rs, `fix-fastmail`). Real clicks on
 // the banner's Fix, Open Fastmail plans, Sign in again, Sign in (twice) and Cancel, on the real

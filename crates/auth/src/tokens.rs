@@ -43,7 +43,7 @@ pub struct Tokens {
     /// and does not ask again.
     refreshes: Vec<AtomicU64>,
     state: Mutex<State>,
-    /// A personal Microsoft account, by the `tid` of the last `id_token` (HB-265): the sign-in
+    /// A personal Microsoft account, by the `tid` of the last `id_token`: the sign-in
     /// gives one, and so does each refresh, which asks for `openid`.
     personal: SyncMutex<Option<bool>>,
 }

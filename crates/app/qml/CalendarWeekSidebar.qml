@@ -171,7 +171,7 @@ Rectangle {
             id: rowContent
             anchors { left: parent.left; right: parent.right; leftMargin: calendarRow.indent }
             spacing: 3
-            // The calendar's color (HB-201): its server color or the person's pick, else the account shade.
+            // The calendar's color: its server color or the person's pick, else the account shade.
             Checkbox {
                 id: visibilityCheck
                 checked: !side.hiddenCalendars.includes(calendarRow.modelData.key)

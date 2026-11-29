@@ -3,7 +3,7 @@ import Hyperbox.Ui
 
 QtObject {
     // The range's accounts and their calendars. A calendar with a server color or a pick brings
-    // its own seven colors, made in Rust for the theme in use (HB-205, CalendarColors).
+    // its own seven colors, made in Rust for the theme in use (CalendarColors).
     property var accounts: []
     // The bar colors of the hues a person can pick (CalendarColorMenu).
     property var picks: []

@@ -34,16 +34,16 @@
 //!   with an id it does not know, of a calendar with converted series (a mark in the cursor),
 //!   becomes a `Window` snapshot, which removes what the server no longer has.
 //! - A master that Graph answers with 404 while its occurrences are live, or refuses with
-//!   another 4xx, makes its instances skipped (the sweep waits, HB-191 H1); a 403 or a master
+//!   another 4xx, makes its instances skipped (the sweep waits); a 403 or a master
 //!   that does not read keeps the server's instances; a transient failure (5xx, 429, offline)
 //!   fails the page, so the engine reads it again with the same cursor. None of them removes
 //!   the series.
 //! - Graph also sends `@removed` for events outside the window that changed there; the key then
 //!   deletes the row only when the store holds it, and a later read of that week brings it back.
 //! - An event this crate cannot read is left out and counted in `skipped`, never taken as a
-//!   removal; the store does not sweep a snapshot with skips (HB-191 H1).
+//!   removal; the store does not sweep a snapshot with skips.
 //! - A page Graph does not answer is an error (`Server`, `Offline`, …), never an empty page:
-//!   an outage never looks like an empty calendar (HB-191 M2).
+//!   an outage never looks like an empty calendar.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, MutexGuard};
@@ -162,7 +162,7 @@ impl CalendarSource for Graph {
     }
 }
 
-/// `err`, with `page` (the admin-consent page of the client, HB-265) as the `help` of a
+/// `err`, with `page` (the admin-consent page of the client) as the `help` of a
 /// refused consent that names none.
 pub(crate) fn with_page(err: Error, page: Option<&crate::ConsentPage>) -> Error {
     match err {

@@ -137,7 +137,7 @@ impl AccountTokens {
     }
 
     /// Whether the account is a personal Microsoft account, by the `tid` of its newest
-    /// `id_token` (HB-265); `None` before a sign-in or refresh said it.
+    /// `id_token`; `None` before a sign-in or refresh said it.
     pub(crate) fn personal(&self) -> Option<bool> {
         self.current().and_then(|tokens| tokens.personal())
     }

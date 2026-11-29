@@ -3,7 +3,7 @@ import QtTest
 import Hyperbox
 import Hyperbox.Ui
 
-// HB-165 capture: quick create (left) and the editor (right), each with three guests entered
+// Guests capture: quick create (left) and the editor (right), each with three guests entered
 // through the real keys. hyperbox-capture file://…/CalendarGuests.qml out.png 1280 800 dark
 Rectangle {
     id: root

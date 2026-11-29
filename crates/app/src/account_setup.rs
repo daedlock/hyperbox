@@ -859,7 +859,7 @@ mod tests {
         assert_eq!(request.settings.imap.port, 993);
     }
 
-    /// The preset ids and names that `AddAccount.qml` knows, as before profiles (HB-215).
+    /// The preset ids and names that `AddAccount.qml` knows, as before profiles.
     #[test]
     fn found_json_names_each_preset_as_before() {
         for (address, known, name) in [

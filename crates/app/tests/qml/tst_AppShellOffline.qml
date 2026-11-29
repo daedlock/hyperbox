@@ -5,7 +5,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs (HB-079). The demo's first sync gets Gmail's quota answer (wait
+// Run by crates/app/tests/qml.rs. The demo's first sync gets Gmail's quota answer (wait
 // 60 s): no banner (a server wait is not a failure, triage.md H8); the footer says the server asks
 // to wait (not "Offline"), the list says no mail is here yet and the reader says why (artboard
 // Offline; LoadingEmptyKit). When the wait ends the mail comes and the newest thread opens.

@@ -1,4 +1,4 @@
-//! `ThreadListModel`: a mailbox (a View, HB-059) or a search from the store, as a Qt list model
+//! `ThreadListModel`: a mailbox (a View) or a search from the store, as a Qt list model
 //! for `ListPane`. Its counts come from the store's count call (contract v9), not from the rows.
 //! Pages load off the GUI thread (`fetchMore`) on the app's own read connection (docs/adr/0008).
 //! When the engine reports changed Threads, the loaded rows reload (at most a few times a second
@@ -184,7 +184,7 @@ pub mod qobject {
         #[cxx_name = "moreServerResults"]
         fn more_server_results(self: Pin<&mut ThreadListModel>);
 
-        /// Shows a mailbox (HB-059): `account` is an Account id, or -1 for all Accounts;
+        /// Shows a mailbox: `account` is an Account id, or -1 for all Accounts;
         /// `mailbox` is `inbox`, `starred`, `sent`, `drafts`, `archive`, `spam` or `trash`;
         /// a `folder` name, when not empty, shows that Folder instead.
         #[qinvokable]
@@ -196,7 +196,7 @@ pub mod qobject {
             folder: &QString,
         );
 
-        /// View options (HB-132) for the mailbox on screen: `group` is none, date, sender or
+        /// View options for the mailbox on screen: `group` is none, date, sender or
         /// account; `filters` the "Show only" names (unread, starred, files) joined by commas.
         /// A filter change reads the store again; a grouping change only orders the rows.
         #[qinvokable]

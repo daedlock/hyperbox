@@ -1,4 +1,4 @@
-//! `GraphMail::message_keys` (HB-263) on the fake Graph mail service: every message by its
+//! `GraphMail::message_keys` on the fake Graph mail service: every message by its
 //! id, Message-ID and folder, page by page; a cut list goes on from its saved link; a folder
 //! deleted during the list; a link this crate did not make; Message-IDs that are not one token.
 use std::collections::BTreeSet;

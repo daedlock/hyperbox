@@ -1,5 +1,5 @@
 //! Every message of the mailbox by its id, Message-ID and folder: the list the move of an IMAP
-//! account to Graph pairs the stored messages with (HB-263). It asks for `id`,
+//! account to Graph pairs the stored messages with. It asks for `id`,
 //! `internetMessageId` and `parentFolderId` only, about 200 bytes a message where the sync's
 //! headers are about 2 KB, so the move does not download the headers twice.
 //!

@@ -9,7 +9,7 @@ import Hyperbox.Ui
 // An option is a string or { value, label, disabled, reason }. Tab lands on the selected option;
 // the arrow keys move the selection and apply it (focus follows the selection), past a disabled
 // option. A disabled option says its `reason` in a tooltip.
-// `manual` (the invitation answer, HB-266): the arrows move the focus only, and Enter or Space
+// `manual` (the invitation answer): the arrows move the focus only, and Enter or Space
 // picks the focused option. `value` may match no option: then no thumb shows, and Tab lands on
 // the first option. A pick does not set `value`: the owner binds it to its data.
 T.Control {

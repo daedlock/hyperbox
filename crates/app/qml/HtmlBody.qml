@@ -91,7 +91,7 @@ Item {
     // largest size every desktop GPU supports.
     readonly property int maxHeight: 16384
     // The smallest scale for a page wider than the view: Chromium's own limit. A wide page is never
-    // cut (owner, HB-156): a 900 px newsletter in a 384 px card shows at 0.43.
+    // cut (owner): a 900 px newsletter in a 384 px card shows at 0.43.
     readonly property real minZoom: 0.25
     // The card animates changes in the measured body height. Reserve the placeholder
     // geometry immediately so the first visible frame uses the final inset.
@@ -204,7 +204,7 @@ Item {
                 property bool verifying: false
                 property real echo: -1
                 // A page wider than the view (a fixed-width newsletter in a narrow reader) is scaled
-                // down until it fits: never cut, never scrolled sideways (HB-156). The scale is set
+                // down until it fits: never cut, never scrolled sideways. The scale is set
                 // only in a measure (after a load, and once the width settles), from the page's width
                 // at full size; while the width moves, the text keeps its size (owner, 2026-11-18).
                 zoomFactor: 1

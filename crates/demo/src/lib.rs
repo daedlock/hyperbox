@@ -1,4 +1,4 @@
-//! The demo mail source (HB-047): the approved demo Accounts and threads
+//! The demo mail source: the approved demo Accounts and threads
 //! (`hyperbox_core::demo`, `fixtures/demo.json`) as a [`MailSource`] that serves RFC 5322 mail.
 //! The app, its tests and the design captures run the whole pipeline (sync → MIME → store → UI)
 //! with it and no real account. No network: everything is in memory.
@@ -73,7 +73,7 @@ pub struct DemoSource {
 }
 
 /// The Folders of the demo Account with `tone`, as the Gmail source lists labels: the system
-/// labels, and the user labels of the sidebar artboards (HB-086 Main). The first Account also
+/// labels, and the user labels of the sidebar artboards (Main). The first Account also
 /// has Gmail's inbox categories.
 fn folders(tone: u8) -> Vec<RemoteFolder> {
     let folder = |remote_id: &str, name: &str, role| RemoteFolder {

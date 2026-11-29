@@ -1,4 +1,4 @@
-//! A model test of `itip::receive` (HB-184 fix round 10, CTO): every sequence of messages
+//! A model test of `itip::receive`: every sequence of messages
 //! from a small alphabet, up to a length, for both holders, with these invariants after each
 //! step:
 //!
@@ -9,7 +9,7 @@
 //!   refuses as `Older` is also `Older` on a copy that took only the organizer's messages
 //!   (and those of a delegate on a confirmed copy, which act for the organizer).
 //! - I3: the other way: each organizer message that the organizer-only copy refuses as
-//!   `Older` is `Older` on the copy too. Known gap (HB-211): an unconfirmed delegate can
+//!   `Older` is `Older` on the copy too. Known gap: an unconfirmed delegate can
 //!   still replace or remove the organizer's own events and CANCEL records; such sequences
 //!   are counted, not checked.
 //! - I4: no stored answer time is more than a day after the receive time.
@@ -210,7 +210,7 @@ fn pieces(state: Option<&Object>) -> Vec<(String, bool)> {
     pieces
 }
 
-/// Whether a message replaced or removed a piece of the organizer (HB-211): an event or a
+/// Whether a message replaced or removed a piece of the organizer: an event or a
 /// record without the delegate's sign whose text is no longer in the copy. A mark alone is
 /// not a loss.
 fn organizer_piece_lost(before: Option<&Object>, after: Option<&Object>) -> bool {

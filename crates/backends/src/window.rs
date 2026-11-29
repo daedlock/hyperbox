@@ -3,7 +3,7 @@
 use hyperbox_core::contract::model::Account;
 
 /// Days of mail a first sync downloads (owner, 2026-11-11: as GNOME Geary does). Older mail
-/// comes when a list reaches its end. The Account's `sync_days` setting changes it (HB-065).
+/// comes when a list reaches its end. The Account's `sync_days` setting changes it.
 pub const SYNC_DAYS: u32 = 14;
 const SYNC_DAYS_KEY: &str = "sync_days";
 /// The `sync_days` value for all mail.

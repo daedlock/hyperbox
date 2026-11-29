@@ -123,7 +123,7 @@ CREATE TABLE imip_sent (
 
 pub(crate) const IMIP_MARK_DAYS: i64 = 30;
 
-/// Version 8 (HB-259): the items of a calendar conflict whose own answer the person gave in
+/// Version 8: the items of a calendar conflict whose own answer the person gave in
 /// Hyperbox (`recurrence_id` '' for the master or single event). "Keep mine" writes the own
 /// answer of these items only; every other own answer is the provider's. A mark is set when a
 /// change ends in a conflict, and goes when "Keep mine" ends.
@@ -1174,7 +1174,7 @@ mod tests {
         assert_eq!(queue.outbox().unwrap().len(), 2);
     }
 
-    /// The own-answer marks of a calendar conflict (HB-259) survive a restart; a conflict that
+    /// The own-answer marks of a calendar conflict survive a restart; a conflict that
     /// stays open adds to them, a new conflict replaces them, and the end of "Keep mine" clears
     /// them. A schema-7 file takes the table.
     #[test]

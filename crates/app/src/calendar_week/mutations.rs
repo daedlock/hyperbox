@@ -440,7 +440,7 @@ fn account_of(
         .map(|c| c.account))
 }
 
-/// "Keep mine" on the conflict of the object `uid` (HB-251): queued, then sent by the engine.
+/// "Keep mine" on the conflict of the object `uid`: queued, then sent by the engine.
 pub(super) async fn keep(
     calendar_key: String,
     uid: String,

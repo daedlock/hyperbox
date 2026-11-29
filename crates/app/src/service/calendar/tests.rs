@@ -1177,7 +1177,7 @@ fn service_with(
     (service, id, secrets)
 }
 
-/// HB-248: a week two years ahead reads through `Backends::calendar` for a Google account
+/// A week two years ahead reads through `Backends::calendar` for a Google account
 /// (its read session on FakeGoogle).
 #[test]
 fn a_week_two_years_ahead_shows_the_events_of_a_google_account() {
@@ -1212,7 +1212,7 @@ fn a_week_two_years_ahead_shows_the_events_of_a_google_account() {
     });
 }
 
-/// HB-248: the same for a Fastmail account on FakeCalDav.
+/// The same for a Fastmail account on FakeCalDav.
 #[test]
 fn a_week_two_years_ahead_shows_the_events_of_a_caldav_account() {
     use hyperbox_conformance::caldav::{FakeCalDav, PASSWORD};
@@ -1305,7 +1305,7 @@ fn microsoft_service(
     (service, id, graph, tokens)
 }
 
-/// HB-248: the same for a Microsoft account on FakeGraph.
+/// The same for a Microsoft account on FakeGraph.
 #[test]
 fn a_week_two_years_ahead_shows_the_events_of_a_microsoft_account() {
     use hyperbox_conformance::graph::single;
@@ -1332,7 +1332,7 @@ fn a_week_two_years_ahead_shows_the_events_of_a_microsoft_account() {
     });
 }
 
-/// HB-248 with HB-192 M1: a week read whose answer has no master (the series has no
+/// A week read whose answer has no master (the series has no
 /// occurrence that week) keeps the series that an earlier week read saved.
 #[test]
 fn a_graph_week_read_without_the_master_keeps_the_series() {

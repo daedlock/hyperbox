@@ -53,7 +53,7 @@ pub enum ProfileId {
     Fastmail,
     Icloud,
     Yahoo,
-    /// Proton Mail through Proton Mail Bridge on this computer (contract v13c note, HB-235).
+    /// Proton Mail through Proton Mail Bridge on this computer (contract v13c note).
     Proton,
     Generic,
 }
@@ -64,7 +64,7 @@ impl ProfileId {
         match self {
             ProfileId::Google => Some(Issuer::Google),
             ProfileId::Microsoft => Some(Issuer::Microsoft),
-            // Its native clients register themselves (contract v16e, HB-233).
+            // Its native clients register themselves (contract v16e).
             ProfileId::Fastmail => Some(Issuer::Fastmail),
             ProfileId::Icloud | ProfileId::Yahoo | ProfileId::Proton | ProfileId::Generic => None,
         }
@@ -78,7 +78,7 @@ pub enum Issuer {
     Google,
     Microsoft,
     /// Fastmail: each device registers its own public client (RFC 7591), and one access token
-    /// opens IMAP, SMTP and CalDAV (contract v16e, HB-233).
+    /// opens IMAP, SMTP and CalDAV (contract v16e).
     Fastmail,
 }
 

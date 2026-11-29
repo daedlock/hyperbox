@@ -1,4 +1,4 @@
-//! iTIP messages from mail on the account's calendar (contract v16d, P-19, HB-199): a REPLY
+//! iTIP messages from mail on the account's calendar (contract v16d, P-19): a REPLY
 //! or CANCEL that came by mail, and the account's own answer to an invitation that Hyperbox
 //! writes to its calendar. Only a server without scheduling (`Scheduling::Imip`) needs this:
 //! another server or provider applies the message itself, and the action ends with nothing
@@ -185,7 +185,7 @@ fn next(
         Some(organizer) if same(&organizer, own) => Holder::Organizer,
         _ => Holder::Attendee,
     };
-    // A guest's answer goes to the organizer's copy only (HB-199 review 1, L1).
+    // A guest's answer goes to the organizer's copy only.
     if method == ItipMethod::Reply && holder != Holder::Organizer {
         return Ok(Next::Nothing);
     }

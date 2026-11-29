@@ -1,4 +1,4 @@
-//! The HB-038 speed check: 100,000 Messages in a file database. Run it with
+//! The store speed check: 100,000 Messages in a file database. Run it with
 //! `cargo test --release -p hyperbox-store --test speed -- --ignored --nocapture`.
 
 use std::time::{Duration, Instant};

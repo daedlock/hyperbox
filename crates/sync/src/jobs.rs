@@ -150,7 +150,7 @@ impl Queue {
 
     /// A move or trash kept the Message's `remote_id` (`Applied::Unchanged`). A full sync in
     /// progress may have read the destination before the move and the origin after it, so no
-    /// page gives the Message: its sweep keeps it (HB-256).
+    /// page gives the Message: its sweep keeps it.
     pub fn moved_in_place(&mut self, account: AccountId, remote_id: &str) -> Result<()> {
         keep_in_full_sync(&self.conn, account, remote_id)
     }

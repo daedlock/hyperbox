@@ -5,7 +5,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs (HB-226; artboard FixAdminConsent). The demo's Work account is
+// Run by crates/app/tests/qml.rs (artboard FixAdminConsent). The demo's Work account is
 // a Microsoft 365 account whose mail waits for an approval (`Blocked::AdminConsent`): its first
 // sync and the first Try again are blocked, the second Try again syncs (`fix-consent`,
 // service/staged.rs). Real clicks on the banner's Fix, Copy link, Try again (twice) and Sign in

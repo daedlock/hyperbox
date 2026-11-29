@@ -3,7 +3,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. The list density (HB-097): Compact rows are one line, Comfortable
+// Run by crates/app/tests/qml.rs. The list density: Compact rows are one line, Comfortable
 // rows have a larger avatar and a second line. A change keeps the open thread and the top row.
 Item {
     id: test
@@ -50,7 +50,7 @@ Item {
             const row = view.itemAtIndex(i)
             check(row && row.height === height, density + ": row " + i + " is " + height + " px high, got " + (row && row.height))
             if (!row) continue
-            // Both densities show the sender's avatar (HB-125): 20 px in Compact, 32 px in Comfortable.
+            // Both densities show the sender's avatar: 20 px in Compact, 32 px in Comfortable.
             const avatar = find(row, c => c.initials !== undefined && c.visible)
             const avatarSize = comfortable ? 32 : 20
             check(avatar && avatar.name === row.from && avatar.width === avatarSize,

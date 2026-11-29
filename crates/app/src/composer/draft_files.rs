@@ -83,7 +83,7 @@ pub(super) async fn selection(
     state: &mut Value,
     discarded: Option<&hyperbox_sync::DiscardedEditor>,
 ) -> Result<Option<Selection>> {
-    // The chips, then the inline images of a quoted HTML original (HB-161): those keep their
+    // The chips, then the inline images of a quoted HTML original: those keep their
     // Content-ID and have no chip.
     let chips = state["attachments"].as_array().cloned();
     let inline = state["inlineFiles"].as_array().cloned();

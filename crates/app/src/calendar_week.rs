@@ -111,7 +111,7 @@ pub mod qobject {
             request: QString,
             message: QString,
         );
-        /// "Keep mine" on the conflict of the object `uid` of the calendar "c:N" (HB-251).
+        /// "Keep mine" on the conflict of the object `uid` of the calendar "c:N".
         #[qinvokable]
         #[cxx_name = "keepMine"]
         fn keep_mine(
@@ -271,7 +271,7 @@ use std::{
 };
 use tokio::sync::oneshot;
 
-/// How long "Use <Provider>'s" can be undone: the toast's life (HB-251, owner 2026-11-19).
+/// How long "Use <Provider>'s" can be undone: the toast's life (owner 2026-11-19).
 const UNDO_TIME: std::time::Duration = std::time::Duration::from_secs(6);
 
 const WRITE_PERMISSION: &str = "Google Calendar needs permission to save your changes.";

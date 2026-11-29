@@ -101,7 +101,7 @@ Item {
 
             // CommandPalette: a raised popover; the active item has the raised selected fill and an
             // accent bar; a disabled item is fg-subtle; a match has the highlight fill. Rows exist
-            // only while the palette shows (HB-137), so it opens.
+            // only while the palette shows, so it opens.
             const p = make(`CommandPalette { query: "ar"; groups: [{ title: "Folders", items: [{ label: "Archive", account: 2 }, { label: "Travel", current: true }] }] }`)
             p.open()
             check(same(p.contentItem.background.color, Theme.surfaceRaised) && p.contentItem.background.level === Theme.shadow.popover && p.contentItem.background.radius === Theme.radiusXl, `${id} palette is a raised popover, radius-xl`)
@@ -117,7 +117,7 @@ Item {
             p.destroy()
 
             // ShortcutSheet: a raised popover, radius-xl, 720 px wide; keys on the raised key face.
-            // Rows exist only while the sheet shows (HB-137), so it opens.
+            // Rows exist only while the sheet shows, so it opens.
             const k = make(`ShortcutSheet {}`)
             k.open()
             check(same(k.contentItem.background.color, Theme.surfaceRaised) && k.contentItem.background.level === Theme.shadow.popover && k.implicitWidth === 720, `${id} shortcut sheet is a raised popover, 720 px wide`)
@@ -437,7 +437,7 @@ Item {
 
     // Every animator in an enter or exit transition targets an Item of the popup (its card, or the
     // menu's card and list): one with no target gets the Popup, which is not an Item, and does
-    // nothing (HB-049).
+    // nothing.
     function step12() {
         for (const o of transitionChecks) {
             const parts = [o.contentItem, o.background].filter(i => i)

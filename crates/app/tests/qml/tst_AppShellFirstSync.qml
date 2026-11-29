@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs (HB-079). The first load: the demo's first sync answers after
+// Run by crates/app/tests/qml.rs. The first load: the demo's first sync answers after
 // 1.5 s. The list shows skeleton rows after delay-skeleton and account progress in the footer, the reader says
 // mail is on its way, then the rows replace the skeleton with a crossfade and the newest thread
 // opens (artboards FirstSync, ImapFirstSync; LoadingEmptyKit).

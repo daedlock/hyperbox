@@ -4,7 +4,7 @@ import QtTest
 import Hyperbox.Ui
 import "support"
 
-// Run by crates/app/tests/qml.rs. Autocomplete in the ComposeSheet's To (HB-077), with real keys and
+// Run by crates/app/tests/qml.rs. Autocomplete in the ComposeSheet's To, with real keys and
 // the pointer: typing shows people, 44 px each, with the typed text marked in the name and the
 // address and the account's mark; the first is the keyboard's option (the tick); a pointer on
 // another only fills it and does not move the keyboard's option; a click picks it

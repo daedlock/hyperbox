@@ -1,5 +1,5 @@
 //! The calendar action queue on the Google adapter and [`FakeGoogle`] when the save after a
-//! send fails (HB-236): the provider has the change, so only the save is tried again.
+//! send fails: the provider has the change, so only the save is tried again.
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread::JoinHandle;

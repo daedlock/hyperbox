@@ -5,7 +5,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs (HB-235; artboards FixBridgeCert, AccountProvider proton). The
+// Run by crates/app/tests/qml.rs (artboards FixBridgeCert, AccountProvider proton). The
 // demo's third account is a Proton account on Proton Mail Bridge whose Bridge shows a new
 // certificate (`Blocked::TrustChanged`): its first sync is blocked, and "Trust the new
 // certificate" syncs it (service/staged.rs, `fix-bridge`). Real clicks on the banner's Review,

@@ -368,7 +368,7 @@ impl SignIn {
         let redirect_uri = self.redirect_uri;
         let code = self.loopback.code(&self.state).await.map_err(|e| match e {
             Error::Auth(m) => SignInFailure::Refused(m),
-            // "Need admin approval": the admin-consent page fixes it (HB-265).
+            // "Need admin approval": the admin-consent page fixes it.
             e => SignInFailure::Other(self.oauth.with_help(e)),
         })?;
         // The first access token is for the first resource.
@@ -510,7 +510,7 @@ impl Grant {
     }
 
     /// Whether the account is a personal Microsoft account (the `tid` of the sign-in's
-    /// `id_token`, HB-265); `None` for an issuer that does not say.
+    /// `id_token`); `None` for an issuer that does not say.
     pub fn personal(&self) -> Option<bool> {
         self.personal
     }

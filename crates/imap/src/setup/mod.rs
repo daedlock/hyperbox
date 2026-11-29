@@ -168,7 +168,7 @@ mod tests {
         );
     }
 
-    /// The presets of setup by address before profiles (HB-215): the same servers, login and
+    /// The presets of setup by address before profiles: the same servers, login and
     /// Sent copy for each domain.
     #[test]
     fn presets_are_the_same_as_before_profiles() {

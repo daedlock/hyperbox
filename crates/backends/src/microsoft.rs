@@ -54,7 +54,7 @@ pub fn microsoft_profile(address: &str) -> &'static Profile {
 }
 
 /// The Microsoft profile of a signed-in account: Outlook.com when the sign-in's `tid` says it
-/// is a personal account, Microsoft 365 when it says work or school (HB-265); by the address
+/// is a personal account, Microsoft 365 when it says work or school; by the address
 /// when it does not say.
 pub fn signed_in_profile(address: &str, personal: Option<bool>) -> &'static Profile {
     match personal {

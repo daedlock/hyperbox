@@ -505,7 +505,7 @@ mod queue {
         }
     }
 
-    /// HB-199 review 1, M1: an iTIP message from mail drops the calendar's cursor (the next
+    /// An iTIP message from mail drops the calendar's cursor (the next
     /// read is full) only when its write deleted the object; a written object comes with the
     /// next changes.
     #[test]
@@ -690,9 +690,9 @@ mod queue {
         );
     }
 
-    /// CalDAV rows have no `instance`: the week and the queue name them by their uid (HB-191).
+    /// CalDAV rows have no `instance`: the week and the queue name them by their uid.
     /// An edit and a delete keep the real row as it was, so the provider's copy has the event,
-    /// a sync keeps the changes, and a refusal gives the event back (HB-195 review M1).
+    /// a sync keeps the changes, and a refusal gives the event back.
     #[test]
     fn caldav_rows_without_an_instance_keep_their_before_copy() {
         let mut store = SqliteStore::in_memory().unwrap();
@@ -784,7 +784,7 @@ mod queue {
     }
 
     /// Another connection holds the write lock for a moment while a sent action ends. The end
-    /// reads before it writes, and it still waits for the lock (HB-236).
+    /// reads before it writes, and it still waits for the lock.
     #[test]
     fn an_action_end_waits_for_a_short_write_lock() {
         let dir = tempfile::tempdir().unwrap();

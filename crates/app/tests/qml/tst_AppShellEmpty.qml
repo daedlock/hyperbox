@@ -5,7 +5,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs (HB-079). A sync that finds no mail: the list says "Inbox clear"
+// Run by crates/app/tests/qml.rs. A sync that finds no mail: the list says "Inbox clear"
 // with the time of the sync under the brand's empty box, the reader stays empty, and a real click
 // on Compose opens the sheet (artboard InboxClear).
 Item {
@@ -57,7 +57,7 @@ Item {
               } },
             { what: "Compose opens the sheet", until: () => shell.compose.sheet.visible,
               then: () => shell.compose.sheet.close() },
-            // The window must not close while the sheet is open or fades out (HB-141).
+            // The window must not close while the sheet is open or fades out.
             { what: "the sheet closes", until: () => !shell.compose.sheet.visible },
         ]
     }

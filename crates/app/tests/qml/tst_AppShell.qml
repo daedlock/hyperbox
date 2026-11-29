@@ -137,7 +137,7 @@ Item {
             { what: "a refused action shows a toast", until: () => shell.toast.visible,
               then: () => { check(shell.toast.message === "The server refused the change.", "the toast says what the engine said")
                            check(shell.toast.error, "a refused action is an error toast") } },
-            // The test must not end while a popup is open (HB-141).
+            // The test must not end while a popup is open.
             { what: "the toast closes", then: () => shell.toast.dismiss() },
             { what: "the toast is closed", until: () => !shell.toast.visible },
         ]

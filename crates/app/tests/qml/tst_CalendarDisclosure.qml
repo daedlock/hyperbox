@@ -6,7 +6,7 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Exercise the shipped popups and keyboard controls, including a second input during the fade.
-// The event editor has no disclosure since HB-165 (96e63a5a): its guests are chips, as on the
+// The event editor has no disclosure since 96e63a5a: its guests are chips, as on the
 // EventCreate artboard.
 // The height is set once per change (docs/adr/0012): full at the start of an opening, given back
 // at the end of a closing; the content fades, and a reversal starts from the opacity on screen.

@@ -1,4 +1,4 @@
-//! Invitations from mail on a CalDAV calendar (contract v16d, P-19, HB-199) through the
+//! Invitations from mail on a CalDAV calendar (contract v16d, P-19) through the
 //! engine. On a server without scheduling (the old Nextcloud layout) the engine applies a
 //! guest's REPLY to the organizer's copy and the organizer's CANCEL to the guest's copy, and
 //! the person's Yes writes the invitation to the calendar with the answer (No after it removes
@@ -8,7 +8,7 @@
 //! answer. CalDAV learns who schedules at its first calendar list (ADR 0006 v16c): a queued
 //! message goes after a restart with no other write.
 //!
-//! The account's receiving server (HB-199 review 1): the cases put the account on Google's
+//! The account's receiving server: the cases put the account on Google's
 //! profile ([`google`]), which documents `mx.google.com`. On a profile that documents none
 //! (Fastmail) the engine fails closed: no mail changes the calendar, also after a burst of
 //! mails that name one server; a look-alike or lower Authentication-Results header vouches
@@ -545,7 +545,7 @@ ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{USER}\r\n"
     run.stop().await;
 }
 
-/// HB-199 review 1, H1: the sender writes a header with a look-alike authserv-id under the
+/// The sender writes a header with a look-alike authserv-id under the
 /// receiving server's own result (DMARC fail). The organizer's CANCEL that it carries
 /// changes nothing.
 #[tokio::test]
@@ -574,7 +574,7 @@ async fn a_look_alike_authserv_id_changes_nothing() {
     }
 }
 
-/// HB-199 review 1, H1: a lower header with the server's exact id under the server's own
+/// A lower header with the server's exact id under the server's own
 /// result (DMARC fail) is the sender's: it changes nothing.
 #[tokio::test]
 async fn a_lower_header_with_the_exact_id_changes_nothing() {
@@ -598,7 +598,7 @@ async fn a_lower_header_with_the_exact_id_changes_nothing() {
     run.stop().await;
 }
 
-/// HB-199 review 1, H1: a profile that documents no receiving server (Fastmail) and a mail
+/// A profile that documents no receiving server (Fastmail) and a mail
 /// server that writes no Authentication-Results. The organizer's CANCEL with a header that
 /// says DMARC pass changes nothing. The invitation still shows, not verified.
 #[tokio::test]
@@ -632,7 +632,7 @@ Message-ID: <plain-{n}@example.com>\r\n\r\nHello\r\n",
     run.stop().await;
 }
 
-/// HB-199 re-review 1, H1b: on a profile that documents no receiving server, a burst of 20
+/// On a profile that documents no receiving server, a burst of 20
 /// mails from 5 domains that all name the attacker's server with DMARC pass teaches nothing.
 /// The forged CANCEL of Boss's event after it shows unverified, and the calendar keeps the
 /// event.
@@ -673,7 +673,7 @@ Message-ID: <burst-{n}@example.com>\r\n\r\nHello\r\n"
     run.stop().await;
 }
 
-/// HB-199 review 1, H2: a vouched stranger sends a REQUEST with the UID of Boss's event. The
+/// A vouched stranger sends a REQUEST with the UID of Boss's event. The
 /// person answers it No, then Yes: Boss's event does not change, and no mail goes to Boss;
 /// the answers go to the stranger.
 #[tokio::test]
@@ -724,7 +724,7 @@ ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{USER}\r\n"
     run.stop().await;
 }
 
-/// HB-199 review 1, L1: a guest's REPLY changes only a copy that the account organizes:
+/// A guest's REPLY changes only a copy that the account organizes:
 /// Boss answers for himself on the account's guest copy of his event, and nothing changes.
 #[tokio::test]
 async fn a_reply_never_changes_the_accounts_guest_copy() {
@@ -753,7 +753,7 @@ ATTENDEE;PARTSTAT=DECLINED:mailto:{BOSS}\r\n"
     run.stop().await;
 }
 
-/// HB-199 review 1, L2: a Yes to an invitation from mail says which calendar holds the copy
+/// A Yes to an invitation from mail says which calendar holds the copy
 /// only when the calendar took it: a server that schedules itself (Fastmail) writes nothing,
 /// and the invitation names no calendar after the send.
 #[tokio::test]

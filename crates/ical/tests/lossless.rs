@@ -1,4 +1,4 @@
-//! A write patches the object as the server wrote it (CTO, HB-183): an edit of one field
+//! A write patches the object as the server wrote it (CTO): an edit of one field
 //! changes only that field's line, in every provider export.
 
 use hyperbox_core::contract::calendar::When;
@@ -291,7 +291,7 @@ fn a_range_override_keeps_its_range_when_it_moves() {
     );
 }
 
-/// HB-184 fix round 8 (found by the fuzz): a parameter with a broken name (here a byte in
+/// Found by the fuzz test: a parameter with a broken name (here a byte in
 /// place of `=`) is not written. Written as it is, its quote takes the rest of the line, and
 /// the written object no longer reads back.
 #[test]
@@ -313,7 +313,7 @@ fn a_parameter_with_a_broken_name_is_not_written() {
     assert!(written.contains("SUMMARY;LANGUAGE=en:Call"), "{written}");
 }
 
-/// HB-184 fix round 9 (N5): an unknown parameter name with `_` is written back: calcard reads
+/// An unknown parameter name with `_` is written back: calcard reads
 /// it, and other clients write such names.
 #[test]
 fn a_parameter_name_with_an_underscore_is_written() {

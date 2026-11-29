@@ -380,7 +380,7 @@ RRULE:FREQ=WEEKLY\r\nSUMMARY:Series\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     f.put("a", "A", now + DAY_MS);
     let mut run = Run::start(&f).await;
     run.refreshed().await;
-    // The master shows as its occurrences (HB-192), one row per week.
+    // The master shows as its occurrences, one row per week.
     let shown = run.titles();
     assert_eq!(shown.get("a").map(String::as_str), Some("A"));
     assert!(

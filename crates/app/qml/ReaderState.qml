@@ -13,7 +13,7 @@ QtObject {
     // A visit lasts from the thread's first observe until another thread is observed. The fold
     // plan (FoldRule) runs once per visit and is then frozen: new mail never folds a message you
     // can see. The visit follows observe, not threadId: a cached thread is observed before the
-    // threadId binding updates, and a plan keyed to threadId was then dropped (HB-152, real mail).
+    // threadId binding updates, and a plan keyed to threadId was then dropped (real mail).
     property real observed: -1
     // The plan ({ items, open, unread }) of the thread on screen, or null until it is observed.
     readonly property var plan: current?.plan ?? null

@@ -114,7 +114,7 @@ impl Api {
     }
 
     /// [`Api::get_in`] for a download ahead of need: `None`, with nothing sent, when the
-    /// lane's quota units are not there now. It never waits for units (HB-150).
+    /// lane's quota units are not there now. It never waits for units.
     pub(crate) async fn try_get_in<T: DeserializeOwned>(
         &self,
         lane: Lane,

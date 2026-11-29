@@ -28,7 +28,7 @@ Item {
     onNameChanged: if (name !== "" && !(name in Icons.paths) && !(name in Icons.brands)) console.warn("Icon: no icon named " + name)
 
     // The paths exist only while the icon shows: rows and buttons hold hidden icons (health,
-    // trailing chevrons) from the start, and each path is triangulated on the CPU (HB-137).
+    // trailing chevrons) from the start, and each path is triangulated on the CPU.
     Repeater {
         model: root.visible ? root.brand ?? [] : []
         Shape {

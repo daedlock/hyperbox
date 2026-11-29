@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. Proton Mail Bridge setup (HB-235; artboards SetupAddress proton
+// Run by crates/app/tests/qml.rs. Proton Mail Bridge setup (artboards SetupAddress proton
 // and SetupProton looking, notRunning, password, trust, trustDetails) on the real AccountSetup in
 // the demo. The demo never connects to Bridge, so the test sends AccountSetup's answers
 // (`found` for a custom domain, `bridgeFound`, `checked`) and clicks the real buttons. A custom

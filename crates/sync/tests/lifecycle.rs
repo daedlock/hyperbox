@@ -158,7 +158,7 @@ async fn a_send_in_progress_at_shutdown_needs_review_and_is_sent_once_after_a_re
     let engine = Engine::open(file_store(&dir), &queue, DEFAULT_UNDO_WINDOW)
         .await
         .unwrap();
-    // The delivery may have happened: the user checks Sent before a retry (HB-076).
+    // The delivery may have happened: the user checks Sent before a retry.
     let item = engine.outbox().await.unwrap().remove(0);
     assert_eq!(
         item.state,

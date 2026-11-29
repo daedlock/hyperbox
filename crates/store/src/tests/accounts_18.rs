@@ -150,7 +150,7 @@ fn step_18_keeps_every_value_of_gmail_google_imap_and_imap() {
 
 /// A row without its whole typed record would lose where it connects: the step stops and the
 /// store stays at schema 17 with every row and column. A service that is `null` or an empty
-/// object, and a profile this step does not know, are not whole records (HB-214 review L1).
+/// object, and a profile this step does not know, are not whole records.
 #[test]
 fn step_18_stops_on_an_account_without_its_record() {
     for broken in [

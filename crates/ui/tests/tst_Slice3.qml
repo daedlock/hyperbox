@@ -3,7 +3,7 @@ import QtTest
 import Hyperbox.Ui
 import "support"
 
-// Run by crates/app/tests/qml.rs. HB-077 slice 3, with real clicks, keys and the pointer:
+// Run by crates/app/tests/qml.rs. The mail list slice, with real clicks, keys and the pointer:
 // - ReaderToolbar and SelectionBar `place`: Move to Inbox outside the Inbox, Delete forever in Trash;
 //   a click on them sends archiveClicked and deleteClicked.
 // - A disabled Button shows its `tooltip` on hover; SelectionBar's blocked Move shows its reason at

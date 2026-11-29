@@ -19,7 +19,7 @@ pub const MICROSOFT_CALENDAR_SCOPE: &str = "https://graph.microsoft.com/Calendar
 /// Send mail through Microsoft Graph: an account whose mail is on Graph, or one on IMAP whose
 /// tenant turned SMTP AUTH off.
 pub const MICROSOFT_SEND_SCOPE: &str = "https://graph.microsoft.com/Mail.Send";
-/// Read and change mail through Microsoft Graph (an account whose mail is on Graph, HB-258).
+/// Read and change mail through Microsoft Graph (an account whose mail is on Graph).
 pub const MICROSOFT_MAIL_SCOPE: &str = "https://graph.microsoft.com/Mail.ReadWrite";
 
 /// A service that an access token is for. Microsoft gives one access token per resource, each
@@ -43,7 +43,7 @@ pub static MICROSOFT_MAIL: Resource = Resource {
 };
 
 /// The calendar and `sendMail` on `graph.microsoft.com`, for an account whose mail is on IMAP.
-/// Its refresh asks for no `Mail.ReadWrite`: a grant from before HB-258 has no consent for it,
+/// Its refresh asks for no `Mail.ReadWrite`: a grant from before the move to Graph has no consent for it,
 /// and Microsoft refuses a refresh that asks for a scope the person did not allow.
 pub static MICROSOFT_GRAPH: Resource = Resource {
     audience: "https://graph.microsoft.com",
@@ -51,7 +51,7 @@ pub static MICROSOFT_GRAPH: Resource = Resource {
 };
 
 /// Mail, sending and the calendar on `graph.microsoft.com`, for an account whose mail is on
-/// Graph. Every sign-in since HB-258 allows its scopes.
+/// Graph. Every sign-in since the move to Graph allows its scopes.
 pub static MICROSOFT_GRAPH_MAIL: Resource = Resource {
     audience: "https://graph.microsoft.com",
     scopes: &[
@@ -87,7 +87,7 @@ pub const JMAP_SCOPES: [&str; 3] = [
     "urn:ietf:params:jmap:submission",
 ];
 
-/// JMAP on Fastmail (HB-234). The same access token: the sign-in asks for these scopes next to
+/// JMAP on Fastmail. The same access token: the sign-in asks for these scopes next to
 /// the mail scope, so an account can move to JMAP without a new consent. A sign-in that does
 /// not get them still opens IMAP and SMTP.
 pub static FASTMAIL_JMAP: Resource = Resource {

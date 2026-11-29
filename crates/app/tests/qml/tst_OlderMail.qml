@@ -5,7 +5,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. Older mail at the list's end (HB-134, old-mail.md O2–O6),
+// Run by crates/app/tests/qml.rs. Older mail at the list's end (old-mail.md O2–O6),
 // with real input: wheel notches through Qt's platform path (WheelInput) scroll the Unified
 // Inbox to its end; the older pages load with skeleton rows; the first server page of each
 // account fails once ("Older Work mail did not load." · Try again) and the rows that came

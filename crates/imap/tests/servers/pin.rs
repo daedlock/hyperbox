@@ -171,7 +171,7 @@ async fn a_named_host_keeps_the_ca_check_whatever_the_pin_says() {
 /// trusts another certificate, a new connection to the old server must still be refused
 /// before any sign-in, from the same source and submission (a running loop keeps them). An old
 /// server that speaks only TLS 1.2 resumes with a session id, not a ticket: turning off only
-/// TLS 1.2 tickets would let it through (HB-235 re-review L1).
+/// TLS 1.2 tickets would let it through.
 #[tokio::test]
 async fn a_new_connection_checks_the_pin_again_after_a_trust() {
     for (mode, old) in [

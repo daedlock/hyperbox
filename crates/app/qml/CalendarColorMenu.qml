@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// The color of one calendar (HB-201, design-system page CalendarColorMenu). It opens from "Color"
+// The color of one calendar (design-system page CalendarColorMenu). It opens from "Color"
 // in the calendar menu, in the place of that menu: the server's color, the account color, or one
 // of twelve hues. The choice is kept on this computer only; Hyperbox does not send it.
 // Up and Down move between the two rows and the hue grid; in the grid Left and Right move by cell.

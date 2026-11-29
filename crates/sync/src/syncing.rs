@@ -782,7 +782,7 @@ enum Read {
 struct ParsedPage {
     steps: Vec<Step>,
     arrivals: HashMap<String, Option<Timestamp>>,
-    /// The iMIP parts of the new Messages (HB-199).
+    /// The iMIP parts of the new Messages.
     invitations: Vec<crate::invitations::Mail>,
 }
 

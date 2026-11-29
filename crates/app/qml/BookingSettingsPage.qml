@@ -295,7 +295,7 @@ Rectangle {
         onFailed: text => { turnOff.item.busy = false; turnOff.item.close(); root.toast(text, "alert") }
     }
     // J5 and the toasts are made when they first show: a popup makes its content when it is
-    // made (HB-137).
+    // made.
     Loader {
         id: turnOff
         active: false

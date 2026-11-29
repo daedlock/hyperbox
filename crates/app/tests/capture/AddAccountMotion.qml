@@ -2,7 +2,7 @@ import QtQuick
 import Hyperbox
 import Hyperbox.Ui
 
-// Frame capture of the Add account transitions (HB-249; the HB-245 motion spec (Hyperbox Screens)). The out file's name picks the scene:
+// Frame capture of the Add account transitions (the Add account motion spec on Hyperbox Screens). The out file's name picks the scene:
 //   hyperbox-capture file://$PWD/crates/app/tests/capture/AddAccountMotion.qml <dir>/<scene>-<theme>.png 1280 800 <theme>
 // Scenes: T1 (Next: chooser to Other provider), T2 (Back), T4 (looking), T5 (Fastmail found after
 // the checks), T5g (Google found before delay-spinner), T6 (a refused app password), T7 (the

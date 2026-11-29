@@ -4,7 +4,7 @@ import QtQml.Models
 import Hyperbox
 import Hyperbox.Ui
 
-// The invitation card of one message (HB-266): the engine's data (InvitationModel) and the
+// The invitation card of one message: the engine's data (InvitationModel) and the
 // person's day (the calendar's day layout) as the card's state. Yes, Maybe and No call
 // `answer_invitation`; the REPLY waits the undo-send time, so a changed answer sends one mail.
 ColumnLayout {

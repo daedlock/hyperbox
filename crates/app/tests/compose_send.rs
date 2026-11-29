@@ -203,7 +203,7 @@ async fn sending_now_preserves_the_original_reply_after_a_server_delete() {
     engine.shutdown().await;
 }
 
-/// HB-161: an HTML forward saved as a draft keeps its HTML and inline image across a restart,
+/// An HTML forward saved as a draft keeps its HTML and inline image across a restart,
 /// and the send is the MIME the server draft had.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_html_forward_draft_survives_a_restart_and_sends_its_server_draft_mime() {

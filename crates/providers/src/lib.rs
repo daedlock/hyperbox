@@ -86,7 +86,7 @@ pub struct Profile {
     pub calendar: Option<Calendar>,
     /// The authserv-id of the Authentication-Results header that the provider's receiving
     /// server writes (RFC 8601), when the provider documents it. `None`: no mail is trusted to
-    /// change the calendar; invitations show unverified (HB-199).
+    /// change the calendar; invitations show unverified.
     pub authserv_id: Option<&'static str>,
     pub help: Help,
 }
@@ -367,7 +367,7 @@ mod tests {
         assert_eq!(by_address("lina@pm.me").id, ProfileId::Proton);
     }
 
-    /// The domains that setup sent to the Microsoft sign-in before profiles (HB-215).
+    /// The domains that setup sent to the Microsoft sign-in before profiles.
     #[test]
     fn microsoft_domains_are_the_same_as_before_profiles() {
         let before = [

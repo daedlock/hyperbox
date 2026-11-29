@@ -19,7 +19,7 @@ Row {
     Accessible.name: keys
 
     Repeater {
-        // Only while it shows: menus and rows hold hidden key hints from the start (HB-137).
+        // Only while it shows: menus and rows hold hidden key hints from the start.
         model: root.visible ? root.keys.split(" ").filter(k => k !== "") : []
         delegate: T.Control {
             id: cap

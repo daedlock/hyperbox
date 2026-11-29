@@ -1,5 +1,5 @@
-//! Hands a file to the desktop through the XDG desktop portal's OpenURI interface (HB-142,
-//! attachments.md): "Open in app" (the default app, read-only), "Open with" (the desktop's app
+//! Hands a file to the desktop through the XDG desktop portal's OpenURI interface
+//! (attachments.md): "Open in app" (the default app, read-only), "Open with" (the desktop's app
 //! chooser) and "Show in folder" (the file manager, with the file selected). The portal gets an
 //! open file descriptor, never a path or a URL, so it works in a sandbox too.
 

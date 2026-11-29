@@ -3,7 +3,7 @@ import QtTest
 import Hyperbox
 import Hyperbox.Ui
 
-// HB-165 capture on the app's week page and the demo store (no real account): quick create from
+// Guests capture on the app's week page and the demo store (no real account): quick create from
 // a dragged slot with three guests, or (an out file name with "edit") the editor of a saved event
 // with three guests. The page's own wiring gives the account address, so typing it gets the
 // organizer note before the guests go in. Prints "WALK: …" lines; a failed check is an error.

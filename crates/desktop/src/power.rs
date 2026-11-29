@@ -1,6 +1,6 @@
 //! Whether the desktop's power profile is power-saver, from power-profiles-daemon (or tuned-ppd)
 //! on the system bus. In power-saver mode the background calendar sync and attachment prefetch
-//! wait (HB-206).
+//! wait.
 
 use futures_util::StreamExt;
 use zbus::{Connection, Proxy};

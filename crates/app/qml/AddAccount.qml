@@ -6,11 +6,11 @@ import Hyperbox.Ui
 
 // Adding an account: first-run setup and "add account" (journey spec
 // product/journeys/first-run-imap.md, F1–F14 and "Guided setup for every provider in P8").
-// Artboards (HB-245): SetupChooser (three choices) and SetupAddress (Other provider: the address,
+// Artboards: SetupChooser (three choices) and SetupAddress (Other provider: the address,
 // looking, what Hyperbox found, connecting, failed, done); ImapCustom (server settings),
 // ImapLimits; SetupCalendar (notFound, checking, notCalendar, otherHost, password); Connecting
 // for "Continue with Google"; SetupMicrosoft (waiting, done); SetupAddress proton and SetupProton
-// (Proton Mail Bridge: looking, notRunning, password, trust; HB-235). Motion: the HB-245 motion spec (Hyperbox Screens)
+// (Proton Mail Bridge: looking, notRunning, password, trust). Motion: the Add account motion spec (Hyperbox Screens)
 // (OnboardCard, OnboardRow).
 //
 // One card whose rows follow `step`, `busy` and `problem`. Google and Microsoft sign in in the
@@ -20,8 +20,8 @@ import Hyperbox.Ui
 // or no settings. Proton reads Bridge's certificate with no sign-in (AccountSetup.findBridge); the
 // person trusts it, and the check and the saved account accept only that certificate.
 // AccountSetup tests the servers, finds the CalDAV calendar (no pick step: every calendar found
-// is connected) and saves the account; the Google and Microsoft paths call MailService (HB-068,
-// HB-225). A step change slides (OnboardCard); everything inside a step changes in place.
+// is connected) and saves the account; the Google and Microsoft paths call MailService.
+// A step change slides (OnboardCard); everything inside a step changes in place.
 // The capture driver and the tests set the state properties directly.
 Rectangle {
     id: root
@@ -275,8 +275,7 @@ Rectangle {
             }
         case "proton":
             // A custom domain found by its mail server records: DNS has no proof, so the
-            // person says yes to Bridge on this computer before Hyperbox connects to it
-            // (HB-235 review L6).
+            // person says yes to Bridge on this computer before Hyperbox connects to it.
             return known ? {
                 icon: "check", tone: "success", title: qsTr("Proton account found"), subtitle: qsTr("From the known providers"),
                 text: qsTr("Proton Mail works in Hyperbox through Proton Mail Bridge, an app from Proton that runs on this computer. The next step shows how to set it up."),
@@ -479,7 +478,7 @@ Rectangle {
             break
         case "microsoftConfirm":
             // Escape: the sign-in is dropped (nothing was saved) and the step before the
-            // browser shows; the browser never opens again (CTO, HB-225 review L3).
+            // browser shows; the browser never opens again.
             MailService.discardMicrosoftSignIn()
             microsoftSignedIn = null
             googleError = null
@@ -689,13 +688,13 @@ Rectangle {
         Qt.callLater(() => (focusSmtp ? smtpHostField : imapHostField).input.forceActiveFocus())
     }
 
-    // "Continue with Google" (HB-068): the keyring first (F12), so the browser never opens for a
+    // "Continue with Google": the keyring first (F12), so the browser never opens for a
     // sign-in that cannot be kept.
     function continueWithGoogle() {
         startBrowserSignIn("google")
     }
 
-    // "Continue with Microsoft" (HB-225): the same keyring check, then the browser sign-in and
+    // "Continue with Microsoft": the same keyring check, then the browser sign-in and
     // "Add this account?".
     function continueWithMicrosoft() {
         startBrowserSignIn("microsoft")
@@ -867,7 +866,7 @@ Rectangle {
         }
     }
 
-    // HB-068: the browser sign-in for "Continue with Google" (`account` -1 is a new account).
+    // The browser sign-in for "Continue with Google" (`account` -1 is a new account).
     // `done` says "<name> added."; any other end goes back to Welcome with Google's words.
     Connections {
         target: MailService
@@ -896,7 +895,7 @@ Rectangle {
             }
         }
 
-        // HB-225: "Continue with Microsoft" (`account` -1 is a new account). `signedIn` shows
+        // "Continue with Microsoft" (`account` -1 is a new account). `signedIn` shows
         // "Add this account?"; `done` (after "Add account") says "<name> added."; any other end
         // shows Microsoft's words on the waiting card.
         function onMicrosoftSignIn(account, state, json) {
@@ -1244,7 +1243,7 @@ Rectangle {
             }
 
             // "Add this account?" (SetupMicrosoft done): the parts and their servers. Hyperbox
-            // reads the primary calendar alone (Graph's delta has no other, HB-228).
+            // reads the primary calendar alone (Graph's delta has no other).
             OnboardRow {
                 card: card
                 shown: root.step === "microsoftConfirm"

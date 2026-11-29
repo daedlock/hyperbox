@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. Hold and drag on the checkboxes (HB-166) on the demo engine,
+// Run by crates/app/tests/qml.rs. Hold and drag on the checkboxes on the demo engine,
 // with mouse events through the window: a drag from an unchecked box checks the rows it passes,
 // a drag back gives rows back, a drag from a checked box unchecks, a drag on the rest of the row
 // checks nothing, and the list scrolls when the pointer holds at its bottom edge.

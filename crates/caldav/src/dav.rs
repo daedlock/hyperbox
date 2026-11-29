@@ -38,7 +38,7 @@ enum Password {
     Typed(String),
     /// Read before each request that sends it, and never kept (ADR 0016 D7).
     Source(Arc<dyn PasswordSource>),
-    /// An access token for each request, sent as `Bearer` (Fastmail, HB-233).
+    /// An access token for each request, sent as `Bearer` (Fastmail).
     Bearer(Arc<dyn TokenSource>),
 }
 

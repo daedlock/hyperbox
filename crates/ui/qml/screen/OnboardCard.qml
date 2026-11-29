@@ -5,7 +5,7 @@ import Hyperbox.Ui
 // The first-run card (.hb-onboard): the brand icon and "Hyperbox", then the step: a title and a
 // line, and the step's own rows (OnboardRow), 24 px apart. 440 px wide; the server form sets 560.
 //     OnboardCard { step: flow.step; title: qsTr("Add an account"); body: qsTr("…"); OnboardRow { card: card; … } }
-// One transition system (HB-245, the HB-245 motion spec (Hyperbox Screens)):
+// One transition system (the Add account motion spec on Hyperbox Screens):
 // - A step change (T1 Next, T2 Back: set `backward` first) slides the whole step: the last frame
 //   of the old step moves push-offset away and fades over duration-exit; then the new step, laid
 //   out in its final place from the start, comes from push-offset the other way and fades in
@@ -222,7 +222,7 @@ Item {
         clip: true
 
         // The brand: the 48 px app icon, the indigo box (Hyperbox Brand hand-off), 10 px, and the
-        // name in text-heading with letter spacing −3% (HB-073); the app UI keeps Geist.
+        // name in text-heading with letter spacing −3%; the app UI keeps Geist.
         RowLayout {
             x: 32
             y: 32

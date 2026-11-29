@@ -291,7 +291,7 @@ impl ImapSource {
     /// The command connection for a download ahead of need: only while sync leaves it free,
     /// and never while the server allows no reader connection of its own. Then a person's body
     /// uses the command connection too, and a long background FETCH there would make the
-    /// person wait (HB-150).
+    /// person wait.
     fn free_for_background(&self) -> Option<tokio::sync::MutexGuard<'_, Option<Session>>> {
         if self.reader_slots == 0 || self.readers_share.load(Ordering::Relaxed) {
             return None;

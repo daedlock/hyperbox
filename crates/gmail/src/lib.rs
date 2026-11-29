@@ -192,7 +192,7 @@ impl GmailSource {
 
     /// The bytes of one attachment. A person's request uses [`Lane::Now`]; a download
     /// ahead of need uses [`Lane::Background`], below the sync and every request a
-    /// person waits for (HB-142, HB-144). `progress` follows the attachment's own request.
+    /// person waits for. `progress` follows the attachment's own request.
     async fn fetch_attachment_in(
         &self,
         lane: Lane,

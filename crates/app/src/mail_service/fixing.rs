@@ -1,4 +1,4 @@
-//! The account page's fixes (HB-223, HB-226): a new app password, "Try again" on a blocked
+//! The account page's fixes: a new app password, "Try again" on a blocked
 //! service, and a Microsoft sign-in again. Each one waits for the Account's next answer, so the
 //! card can say whether the fix worked.
 

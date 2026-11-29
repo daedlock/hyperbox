@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. "Continue with Microsoft" (HB-225; artboards SetupChooser,
+// Run by crates/app/tests/qml.rs. "Continue with Microsoft" (artboards SetupChooser,
 // SetupMicrosoft waiting and done, AccountProvider microsoft and signIn) on the real MailService
 // in the demo service: no browser, no keyring, no network. Real clicks on "Continue with
 // Microsoft", "Add account" and "Use another account" reach the Rust service, which answers that

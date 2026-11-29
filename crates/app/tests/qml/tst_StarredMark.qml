@@ -5,7 +5,7 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. The S key stars the open thread: its row shows the filled yellow
-// star, and the reader toolbar's Star is on, filled and yellow (HB-139). S again takes them away.
+// star, and the reader toolbar's Star is on, filled and yellow. S again takes them away.
 Item {
     id: test
     readonly property bool busy: driver.busy

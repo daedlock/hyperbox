@@ -24,7 +24,7 @@ pub(super) fn fixture(accounts: &[Account]) -> Result<SqliteStore> {
     let mut by_name = HashMap::new();
     for account in accounts {
         let id = store.add_account(account)?;
-        // The server colors of the CalendarWeek artboard (HB-201): Google, Fastmail and a
+        // The server colors of the CalendarWeek artboard: Google, Fastmail and a
         // Nextcloud blue near Personal; On call has none.
         let names: &[(&str, Option<&str>)] = match account.tone {
             1 => &[
@@ -240,12 +240,12 @@ pub(super) fn fixture(accounts: &[Account]) -> Result<SqliteStore> {
 }
 
 /// `HYPERBOX_DEMO_CONFLICT`: "edit", "deleted" (gone on the server) or "deletedHere" (deleted
-/// here, changed on the server). The QML tests and the HB-251 captures use it.
+/// here, changed on the server). The QML tests and the conflict captures use it.
 fn conflict_case() -> Option<String> {
     hyperbox_core::env::var("HYPERBOX_DEMO_CONFLICT")
 }
 
-/// A conflict on Product sync as the engine makes one (HB-251): a queued change, then a newer
+/// A conflict on Product sync as the engine makes one: a queued change, then a newer
 /// server copy as the Google adapter reads it, so the store keeps both.
 fn conflict(store: &mut SqliteStore, calendar: i64, case: &str) -> Result<()> {
     use hyperbox_core::contract::calendar::{

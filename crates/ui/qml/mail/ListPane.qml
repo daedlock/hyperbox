@@ -355,7 +355,7 @@ T.Control {
             Layout.fillWidth: true
             Layout.fillHeight: false
             // When its last item hides (a Banner's `shown: false`), the column's implicit height
-            // drops to 0 but the pane kept the old height (Qt 6.11, seen in HB-079). The explicit
+            // drops to 0 but the pane kept the old height (seen in Qt 6.11). The explicit
             // hint makes the pane lay out again.
             Layout.preferredHeight: implicitHeight
             spacing: 0

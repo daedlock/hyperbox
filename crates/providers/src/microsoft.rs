@@ -1,7 +1,7 @@
 //! Microsoft: Outlook.com (personal) and Microsoft 365 (work and school). Both sign in with
 //! Microsoft only: the IMAP servers refuse passwords.
 //!
-//! Accounts added since HB-258 read, send and read the calendar on Microsoft Graph (owner
+//! Accounts added since the move to Graph read, send and read the calendar on Microsoft Graph (owner
 //! decision 2026-11-19); the IMAP and SMTP servers here are for the accounts added before.
 //!
 //! Sources (checked 2026-11-19):

@@ -4,7 +4,7 @@ import QtTest
 import Hyperbox
 import "../../../ui/tests/support"
 
-// HB-251: the server deleted an event that the person changed. "Keep mine" asks first, as an
+// The server deleted an event that the person changed. "Keep mine" asks first, as an
 // edit with guests does; "Send" queues the person's copy, and the event waits to be sent.
 Item {
     id: test

@@ -192,7 +192,7 @@ async fn microsoft_sign_in_asks_for_both_resources_in_one_consent() {
     assert_eq!(mail.access_token().await.unwrap(), "mail-from-sign-in");
 }
 
-/// HB-258: a grant from before `Mail.ReadWrite` (an IMAP account with its Graph calendar) keeps
+/// A grant from before `Mail.ReadWrite` (an IMAP account with its Graph calendar) keeps
 /// its Graph token: the IMAP account's Graph resource never asks for the new scope, which
 /// Microsoft refuses for a grant without consent for it. Only an account whose mail is on Graph
 /// asks for it; its next sign-in (above) allows it.
@@ -268,7 +268,7 @@ async fn an_id_token_for_another_client_is_refused() {
     );
 }
 
-/// HB-265: a tenant that blocks user consent stops the sign-in at "Need admin approval", and
+/// A tenant that blocks user consent stops the sign-in at "Need admin approval", and
 /// Microsoft sends the browser back with AADSTS90094. The sign-in is `Blocked(AdminConsent)`
 /// with the admin-consent page, and no code is traded.
 #[tokio::test]

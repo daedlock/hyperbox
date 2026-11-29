@@ -1,4 +1,4 @@
-//! The attachment cache and downloads (HB-144, contract v11): progress, the cache on disk after
+//! The attachment cache and downloads (contract v11): progress, the cache on disk after
 //! a restart, cancel, the interrupted cases (offline mid-download, a quit mid-download, a full
 //! cache) and the background prefetch rules.
 

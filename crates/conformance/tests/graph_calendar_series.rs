@@ -505,7 +505,7 @@ async fn a_failed_master_read_never_removes_the_series() {
         f.put("b", "B", now_ms() + DAY_MS);
     }
 
-    // A skipped change waits for a snapshot that reads every event (as HB-191 H1).
+    // A skipped change waits for a snapshot that reads every event (as in `graph_calendar_suite`).
     f.delete("b");
     f.expire_cursors();
     run.refresh().await;

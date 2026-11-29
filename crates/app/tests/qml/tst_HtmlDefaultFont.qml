@@ -5,7 +5,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// HB-163: HTML mail that sets no font (the demo's "Photos from the weekend") reads in the app's
+// HTML mail that sets no font (the demo's "Photos from the weekend") reads in the app's
 // Geist at the Theme body size, as Geary gives it the desktop's document font; mail with its own
 // font ("Lease renewal": Calibri, Arial) keeps it. Read back from the pages.
 Item {

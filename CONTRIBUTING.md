@@ -30,7 +30,6 @@ Thank you for your help. This file tells you how the code is set up, how to buil
 | `crates/demo/`, `crates/conformance/` | Demo data, and the test suite and fakes that every backend passes. |
 | `services/booking/` | The booking web service (Cloudflare Workers, D1). See `services/booking/API.md`. |
 | `docs/adr/` | Architecture decisions. |
-| `product/` | Product specs: user journeys, copy rules. |
 | `tools/` | Dev tools: `hb.py` (fast build, check, QML tests, captures), `bench.py` (frame times). |
 
 The web domain is set in two places only: `HYPERBOX_DOMAIN` in `.cargo/config.toml` for the app (an environment variable of the same name wins at build time), and the `vars` in `services/booking/wrangler.jsonc` for the booking service. DNS and mail routing are in [`docs/domain.md`](docs/domain.md).
@@ -83,7 +82,7 @@ HYPERBOX_CAPTURE_TZ=Europe/Berlin python3 tools/hb.py capture crates/app/tests/c
 - **Colors come from tokens**, authored in OKLCH. Text meets 7:1 contrast on every surface; `python3 tools/hb.py test hyperbox-tokens audit` checks it.
 - **Design every state**: hover, pressed, focus, selected, disabled, loading, empty, error.
 - **Full keyboard support**, but shortcuts show only in tooltips, menus, the command palette and the <kbd>?</kbd> sheet.
-- **Copy** follows [`product/copy.md`](product/copy.md): short sentences, no contractions, lowercase glossary words.
+- **Copy**: short sentences, no contractions, lowercase glossary words (CLAUDE.md, "Design rules").
 
 ## License
 

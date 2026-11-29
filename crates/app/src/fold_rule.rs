@@ -1,5 +1,5 @@
 //! `FoldRule` (QML singleton): which Messages of a long thread show and which fold into a
-//! ThreadFold row (`product/journeys/reading.md` R11, ThreadFold README "What folds").
+//! ThreadFold row (ThreadFold README "What folds").
 //! The reader runs the rule when a thread opens and keeps the plan until you leave the thread
 //! (`ReaderState`); a later call with that plan as `frozen` only adds new mail and drops deleted
 //! Messages, so a Message you can see never folds.

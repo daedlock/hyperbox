@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import Hyperbox
 import Hyperbox.Ui
 
-// The page of one Settings section (journey spec product/journeys/settings.md): the area
+// The page of one Settings section: the area
 // right of the section list. Artboards Settings (Appearance), Accounts, Notifications, AccountPage and
 // RemoveAccount. It fills its parent, so a sidebar that shows SettingsNav can place it next to
 // the nav. Changes apply at once and show no toast; an error shows an error toast.
@@ -24,7 +24,7 @@ Item {
     required property QtObject privacy
     required property QtObject notifications
     required property QtObject desktop
-    // UpdateFlow (Main.qml): Settings › About (product/journeys/updates.md).
+    // UpdateFlow (Main.qml): Settings › About.
     required property QtObject updates
     // The section to show: one of `sections`.
     property string section: sections[0]
@@ -695,7 +695,7 @@ Item {
         }
     }
 
-    // Settings › About (product/journeys/updates.md; artboard Updates): the update status with its
+    // Settings › About (artboard Updates): the update status with its
     // control, the two switches (only where they can act), what is new in this version, the
     // version and the source code.
     SectionPage {

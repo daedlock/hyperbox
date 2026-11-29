@@ -5,7 +5,7 @@ import Hyperbox
 import Hyperbox.Ui
 
 // Adding an account: first-run setup and "add account" (journey spec
-// product/journeys/first-run-imap.md, F1–F14 and "Guided setup for every provider in P8").
+// the guided setup for every provider).
 // Artboards: SetupChooser (three choices) and SetupAddress (Other provider: the address,
 // looking, what Hyperbox found, connecting, failed, done); ImapCustom (server settings),
 // ImapLimits; SetupCalendar (notFound, checking, notCalendar, otherHost, password); Connecting

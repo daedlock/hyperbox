@@ -125,7 +125,7 @@ pub struct FakeObject {
     pub fails: bool,
 }
 
-/// Faults of real servers (docs/research/providers/provider-facts-fastmail-caldav.md).
+/// Faults of real servers (docs/providers/fastmail-caldav.md).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ServerQuirks {
     /// The collection sends a sync token, but the REPORT answers 501.

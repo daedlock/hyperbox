@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import Hyperbox
 import Hyperbox.Ui
 
-// Settings › About, the Updates row's control (product/journeys/updates.md; artboard Updates): a
+// Settings › About, the Updates row's control (artboard Updates): a
 // status (an icon and two lines) and one 32 px slot under it with the state's control, so a
 // change never moves the rows below. A change of state fades out (duration-exit, ease-exit), then
 // in (duration-base, ease-standard); two texts never overlap (M2). When only the caption changes

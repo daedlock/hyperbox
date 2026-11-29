@@ -1,7 +1,7 @@
 import QtQuick
 import Hyperbox
 
-// The update journey (product/journeys/updates.md; artboard Updates) for every surface: the
+// The update journey (artboard Updates) for every surface: the
 // More dot and menu item, the palette, Settings › About and the toasts at start. It reads the
 // `Updates` bridge (`source`; tests pass a fake) and keeps the two switches and the last check
 // between runs in `prefs` (QtCore Settings, category "updates").

@@ -1,5 +1,4 @@
-//! `AccountSetup` (QML singleton): adding an IMAP Account (journey spec
-//! `product/journeys/first-run-imap.md`). It finds the server settings for an address, tests
+//! `AccountSetup` (QML singleton): adding an IMAP Account. It finds the server settings for an address, tests
 //! them with the password before anything is saved, saves the Account with its password in the
 //! keyring, and reports the first sync. The password is never logged or kept here.
 //!

@@ -2,7 +2,7 @@
 
 The single contract between the Worker (`services/booking/src`), the public web pages (`services/booking/web`) and the desktop app (`crates/booking`). Change it only in the integration branch `feat/booking-service`, and tell the other parts.
 
-Spec: `product/journeys/booking.md`. Shapes: `src/model.ts`.
+Shapes: `src/model.ts`.
 
 Conventions:
 - JSON bodies, `content-type: application/json`. Times are ISO 8601 UTC strings (`2026-11-25T14:00:00Z`) on the wire. Dates are `YYYY-MM-DD`. Zones are IANA names. Durations and buffers are minutes.

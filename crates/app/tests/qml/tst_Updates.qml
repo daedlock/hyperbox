@@ -6,7 +6,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Runs the Updates UI journey (product/journeys/updates.md) on Main.qml with a fake Updates bridge:
+// Runs the Updates UI journey on Main.qml with a fake Updates bridge:
 // More › Update now opens Settings › About and downloads, switches persist and forward settings,
 // checking disables both switches, Check for updates calls checkNow, Copy version shows Copied,
 // source/unsupported hides the update controls, and More › Restart to update sets restartVersion.

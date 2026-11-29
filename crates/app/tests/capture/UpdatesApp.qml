@@ -7,7 +7,7 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Captures of the Updates artboard's states (Hyperbox Screens canvas, artboard Updates;
-// product/journeys/updates.md) on the real window (Main.qml) in the demo, islands layout, with a
+// artboard Updates) on the real window (Main.qml) in the demo, islands layout, with a
 // fake update source in place of the `Updates` bridge (no network, no Velopack). The out file's
 // name picks the state, the theme and the window size:
 //   hyperbox-capture file://$PWD/crates/app/tests/capture/UpdatesApp.qml <dir>/ready-dark-1440x900.png 1440 900 dark

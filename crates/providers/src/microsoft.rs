@@ -12,7 +12,7 @@
 //!   https://learn.microsoft.com/exchange/mail-flow-best-practices/how-to-set-up-a-multifunction-device-or-application-to-send-email-using-microsoft-365-or-office-365
 //! - OAuth for IMAP and SMTP: https://learn.microsoft.com/exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth
 //! - MX of Microsoft 365 domains: https://learn.microsoft.com/exchange/security-and-compliance/how-dane-secures-email
-//! - Limits (3 connections, a poll of 120 s): docs/adr/0016 D2, docs/research/providers/provider-facts-microsoft.md
+//! - Limits (3 connections, a poll of 120 s): docs/adr/0016 D2, docs/providers/microsoft.md
 //! - IMAP bytes (checked 2026-11-19): Microsoft publishes no IMAP read limit. The Exchange Online
 //!   limits page (https://learn.microsoft.com/office365/servicedescriptions/exchange-online-service-description/exchange-online-limits,
 //!   updated 2026-11-11) has none, and a Microsoft answer says there is no public article

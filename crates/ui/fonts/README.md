@@ -6,5 +6,5 @@ Geist and Geist Mono, the faces of the Hyperbox UI design system, at the weights
 License 1.1, in `OFL.txt`.
 
 `build.rs` puts every `.ttf` here into the `Hyperbox.Ui` resources; `hyperbox_ui::register_fonts()`
-adds them to Qt's font database. The design references (`design/review/qml_diff.py`,
-`design/review/build.py`) load the same files with `@font-face`, so both sides use one font.
+adds them to Qt's font database. The Hyperbox UI design-system artifact loads the same fonts with `@font-face`, so both sides
+use one font.

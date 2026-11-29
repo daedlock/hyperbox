@@ -32,7 +32,7 @@ The workflow runs in the repo `daedlock/hyperbox`, where all work happens, so ea
 
 ## For distribution packagers
 
-A package manager updates a packaged Hyperbox, so the package must not update itself. Hyperbox finds how it was installed when it starts (`crates/app/src/install.rs`, `product/journeys/updates.md`). All the settings below apply at build time. There is no run-time setting that changes the install kind.
+A package manager updates a packaged Hyperbox, so the package must not update itself. Hyperbox finds how it was installed when it starts (`crates/app/src/install.rs`). All the settings below apply at build time. There is no run-time setting that changes the install kind.
 
 ### Turn off the updater
 

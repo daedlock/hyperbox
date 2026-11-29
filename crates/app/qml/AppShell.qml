@@ -19,7 +19,7 @@ AppFrame {
     readonly property alias readerActions: actions
     readonly property alias messageStack: stack
     readonly property alias listPane: list
-    // compact | comfortable (Appearance, product/journeys/settings.md). Kept between runs.
+    // compact | comfortable (Settings › Appearance). Kept between runs.
     // compact | comfortable (Settings › Appearance).
     property alias density: list.density
     // Previews: the snippet line (Settings › Appearance). View options asks for a change of
@@ -149,7 +149,7 @@ AppFrame {
              busy: qsTr("Waiting for the server"), failed: qsTr("Sync failed"), signIn: qsTr("Sign in needed"),
              blocked: qsTr("Mail paused") })[scopeState.state] ?? ""
     // The account problem the banner shows: one at a time, the one that matters most first (no
-    // network, then a server that fails or asks to wait, then a failed sync; docs/research/geary.md).
+    // network, then a server that fails or asks to wait, then a failed sync, as Geary orders them).
     readonly property var problem: ["offline", "signIn", "blocked", "busy", "failed"].map(k => syncStates.find(a => a.state === k && (scope < 0 || a.id === scope))).find(a => a !== undefined) ?? null
     // A problem the account page's card fixes, in the footer: the account and the short cause.
     readonly property string fixStatus: !problem || !problem.fix ? ""
@@ -517,7 +517,7 @@ AppFrame {
             setMailbox(account, "inbox", "", false)
     }
 
-    // The sidebar and its counts (product/journeys/sidebar.md).
+    // The sidebar and its counts.
     Mailboxes { id: boxes }
     readonly property var nav: JSON.parse(boxes.json)
     // One account only (S8): its mailboxes are the top section, and "Unified Inbox" never shows.

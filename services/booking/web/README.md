@@ -1,6 +1,6 @@
 # Hyperbox Booking — Public Web Pages
 
-Zero-dependency, zero-build ES module frontend for Hyperbox Booking (`book.hyperbox.email`). Built against [services/booking/API.md](../API.md) and [product/journeys/booking.md](../../../product/journeys/booking.md).
+Zero-dependency, zero-build ES module frontend for Hyperbox Booking (`book.hyperbox.email`). Built against [services/booking/API.md](../API.md).
 
 ## Structure
 

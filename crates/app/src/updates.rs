@@ -1,5 +1,5 @@
 //! `Updates`: a QML singleton with the update state for Settings › About, the rail's More dot,
-//! the More menu and the palette (product/journeys/updates.md; artboard Updates). A worker
+//! the More menu and the palette (artboard Updates). A worker
 //! thread does the checks and downloads: Velopack for an AppImage (`updater.rs`), one request to
 //! GitHub's latest release for a package install, nothing for a source build (`install.rs`).
 //!

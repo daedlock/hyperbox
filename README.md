@@ -111,10 +111,16 @@ Type your address, and Hyperbox finds the servers. For a custom domain, it reads
 
 ## Install
 
-Hyperbox runs on Linux (x86_64). Download it from the [releases page](https://github.com/daedlock/hyperbox/releases).
+Hyperbox runs on Linux (x86_64). Install it for your user with one line:
 
-- **Arch Linux** and Arch-based systems: `yay -S hyperbox-bin` (AUR).
-- **Ubuntu, Debian, Fedora and other Linux:** the AppImage. Make it executable and start it once; it adds itself to your launcher. On Ubuntu 23.10 and later, allow the mail reader's sandbox once with an AppArmor profile.
+```sh
+curl -fsSL https://hyperbox.email/install.sh | sh
+```
+
+It downloads the AppImage of the latest release, checks it against the release's `SHA256SUMS`, adds Hyperbox to your launcher, and tells you each step your system needs (FUSE, the AppArmor profile on Ubuntu 23.10 and later, your `PATH`). The app then updates itself. Run it again to repair; `sh -s -- --uninstall` removes it.
+
+- **Arch Linux** and Arch-based systems: `yay -S hyperbox-bin` (AUR); pacman updates it.
+- **By hand:** the AppImage from the [releases page](https://github.com/daedlock/hyperbox/releases). Make it executable and start it once; it adds itself to your launcher.
 - **Tiling window managers** (Sway, Hyprland, i3): start a Secret Service keyring (gnome-keyring or KeePassXC) before you add an account.
 
 The steps for each system are in [docs/install.md](docs/install.md). Windows and macOS packages are planned ([ADR 0017](docs/adr/0017-distribution-and-updates.md)).
@@ -198,7 +204,7 @@ The decisions behind the design are in [`docs/adr/`](docs/adr/), and the crate m
 | Document | Content |
 | --- | --- |
 | [User guide](docs/guide.md) | Google Calendar, sender photos, notifications, the system theme. |
-| [Install](docs/install.md) | The AUR package, the AppImage, the keyring, a source install, and upgrading from Hushbox. |
+| [Install](docs/install.md) | The installer, the AUR package, the AppImage, the keyring, a source install, and upgrading from Hushbox. |
 | [Release](docs/release.md) | How a Linux release is built and published: the secrets, the tag, the AUR. |
 | [Contributing](CONTRIBUTING.md) | The crates, the dev tools, and the rules for a good change. |
 | [Decisions](docs/adr/) | Architecture decision records. |

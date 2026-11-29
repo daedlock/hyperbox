@@ -71,6 +71,12 @@ echo "built $tarball"
 # release's full package is in the folder, and the feed releases.linux-<arch>.json. Each
 # architecture is its own channel, so an AppImage only gets packages of its own architecture.
 # The pack ID and the channels name the packages and the updater's folders: never change them.
+# AppImageLauncher and other tools that read X-AppImage-Integrate (libappimage) add no launcher
+# entry of their own ("Hyperbox (1)"): the app writes its own, with the app ID that D-Bus
+# activation needs (crates/app/src/appimage.rs). The AppImage's top-level desktop file links to
+# this one. Only the AppImage gets the key; the tarball above has the plain file.
+sed -i '/^\[Desktop Entry\]$/a X-AppImage-Integrate=false' \
+  "$appdir/usr/share/applications/email.hyperbox.Hyperbox.desktop"
 releases="$out/appimage"
 channel="linux-$arch"
 mkdir -p "$releases"

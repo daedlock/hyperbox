@@ -4,7 +4,8 @@
 #
 # The tarball holds the files of the AppImage (the same build): Hyperbox with its own Qt and
 # Qt WebEngine, in /opt/hyperbox. The system gives only the libraries the AppImage leaves out.
-# Its updater does nothing here (no Velopack install context): pacman updates it.
+# Its updater does nothing here (no Velopack install context, and the package marker
+# /opt/hyperbox/package.json): pacman updates it.
 pkgname=hyperbox-bin
 pkgver=0.1.0
 pkgrel=1
@@ -35,6 +36,9 @@ package() {
   local app=opt/hyperbox share="${srcdir}/opt/hyperbox/usr/share"
   install -d "${pkgdir}/opt"
   cp -a "${srcdir}/${app}" "${pkgdir}/opt/"
+  # The package marker (docs/release.md): the app never updates itself and names this command.
+  printf '{"manager":"pacman","package":"%s","update":"yay -Syu %s"}\n' "${pkgname}" "${pkgname}" \
+    > "${pkgdir}/${app}/package.json"
   install -d "${pkgdir}/usr/bin"
   ln -s "/${app}/AppRun" "${pkgdir}/usr/bin/hyperbox"
   install -Dm644 "${share}/applications/email.hyperbox.Hyperbox.desktop" \

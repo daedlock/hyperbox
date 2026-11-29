@@ -2,10 +2,58 @@
 
 Hyperbox runs on Linux (x86_64; aarch64 later). Each release is on the [releases page](https://github.com/daedlock/hyperbox/releases), with a `SHA256SUMS` file. The channels are in [ADR 0017](adr/0017-distribution-and-updates.md).
 
+## One line (all systems)
+
+```sh
+curl -fsSL https://hyperbox.email/install.sh | sh
+```
+
+The installer (`packaging/install.sh`, attached to each release; `hyperbox.email/install.sh` sends you to the latest one) does these steps for your user. It never uses `sudo` without asking you, and does not run as root.
+
+1. It finds your system and architecture. It stops with a clear message on aarch64 and macOS (not out yet) and on a system without glibc 2.35 (Ubuntu 22.04, Debian 12, Fedora 36 and later have it).
+2. It downloads `Hyperbox-linux-x86_64.AppImage` and `SHA256SUMS` from the release, and stops if the checksum is wrong. A file that is installed and correct is not downloaded again.
+3. It installs the AppImage as `~/.local/share/hyperbox/Hyperbox.AppImage` (a folder you can write to, so the app updates itself there) and links `~/.local/bin/hyperbox` to it.
+4. It runs `Hyperbox.AppImage --register`, which writes the desktop entry, the D-Bus service file and the icons and exits, so Hyperbox is in your launcher before the first start. (The AppImage of 0.1.0 does not have `--register`; with it, the first start does this.)
+5. It checks what the AppImage needs from the system: FUSE (it shows the package for apt, dnf, zypper or pacman), the libraries (like `ldd`), and on Ubuntu 23.10 and later the AppArmor profile for the mail reader's sandbox. It shows the profile command and asks before it runs it with `sudo`; without a terminal, it only shows it.
+6. It tells you when `gapplication` (GLib) is missing: the launcher entry uses it to open a running Hyperbox at once (a few ms); without it, a launch starts the AppImage, which hands over to the running Hyperbox (seconds). Debian and Ubuntu: `libglib2.0-bin`; Fedora and Arch: `glib2`; openSUSE: `glib2-tools`.
+7. On Arch Linux, it shows the AUR package first. It tells you how to put `~/.local/bin` on your `PATH` (bash, zsh, fish) when it is not there.
+
+Options (after `sh -s --`):
+
+| Option | What |
+| --- | --- |
+| `--version X.Y.Z` (or `HYPERBOX_VERSION=X.Y.Z`) | Install that release, not the latest. The app then updates itself to the latest. |
+| `--uninstall` | Remove the AppImage, the link, and the launcher entry, D-Bus service file, icons and start-at-login entry that this AppImage wrote; it also removes waiting updates and asks before it removes the AppArmor profile. Your mail, settings and secrets stay; it shows where they are. |
+| `--help` | The options. |
+
+Environment variables (all optional):
+
+| Variable | What |
+| --- | --- |
+| `HYPERBOX_VERSION=X.Y.Z` | The same as `--version`. |
+| `HYPERBOX_RELEASE_BASE_URL` | A mirror of `https://github.com/daedlock/hyperbox/releases` with the same layout: `latest/download/<file>` and `download/vX.Y.Z/<file>`, each folder with its `SHA256SUMS`. A local folder works as `file:///path` (curl). |
+| `HYPERBOX_INSTALL_DIR` | The AppImage's folder (default `~/.local/share/hyperbox`). It must be a folder you can write to, or the app cannot update itself. |
+| `HYPERBOX_BIN_DIR` | Where the `hyperbox` link goes (default `~/.local/bin`). |
+| `NO_COLOR=1` | No colors. |
+
+A relative folder is taken from the current folder, and trailing slashes are removed. Give `--uninstall` the same `HYPERBOX_INSTALL_DIR` and `HYPERBOX_BIN_DIR`, for example:
+
+```sh
+curl -fsSL https://hyperbox.email/install.sh | HYPERBOX_INSTALL_DIR=~/Applications/hyperbox sh
+```
+
+Run the installer again to update or repair an install. For example, to remove Hyperbox:
+
+```sh
+curl -fsSL https://hyperbox.email/install.sh | sh -s -- --uninstall
+```
+
+The other ways:
+
 | System | Package |
 | --- | --- |
 | Arch Linux and Arch-based (Manjaro, EndeavourOS, CachyOS) | AUR: `hyperbox-bin` |
-| Ubuntu 22.04 and later, Debian 12 and later, Fedora, openSUSE, others | AppImage |
+| Ubuntu 22.04 and later, Debian 12 and later, Fedora, openSUSE, others | AppImage, by hand |
 
 ## Arch Linux (AUR)
 
@@ -15,7 +63,7 @@ yay -S hyperbox-bin        # or: paru -S hyperbox-bin
 
 The package holds the same files as the AppImage, with their own Qt and Qt WebEngine, in `/opt/hyperbox`, and installs the desktop entry, the D-Bus service file and the icons. pacman updates it; the app does not update itself.
 
-## AppImage (Ubuntu, Debian, Fedora and others)
+## AppImage by hand (Ubuntu, Debian, Fedora and others)
 
 1. Download `Hyperbox-linux-x86_64.AppImage` from the [releases page](https://github.com/daedlock/hyperbox/releases).
 2. Put it in a folder that stays, for example `~/Applications`, and make it executable:

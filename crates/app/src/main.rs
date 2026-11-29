@@ -23,6 +23,10 @@ fn main() {
     if std::env::args().any(|a| a == "--apparmor-profile") {
         std::process::exit(print_apparmor_profile());
     }
+    // The installer (packaging/install.sh): the AppImage's launcher files, then exit.
+    if std::env::args().any(|a| a == "--register") {
+        std::process::exit(register());
+    }
     // Before any thread exists (it forks), and before Qt WebEngine: Chromium stops the whole app
     // when its sandbox cannot start.
     if let Some(text) = hyperbox::sandbox::check() {
@@ -107,6 +111,28 @@ fn main() {
     hyperbox::updater::apply_on_quit();
     hyperbox::updates::after_quit();
     std::process::exit(code);
+}
+
+/// `--register`: 0 when the launcher files are right, 2 when another install's desktop entry
+/// stays, 1 on a failure.
+fn register() -> i32 {
+    use hyperbox::appimage::{AppImage, Integration, integrate};
+    let Some(appimage) = AppImage::from_env() else {
+        eprintln!("hyperbox: --register works only in the AppImage");
+        return 1;
+    };
+    let data_home = hyperbox::rename::Folders::from_env().data_home;
+    match integrate(&appimage, &data_home) {
+        Integration::Done => 0,
+        Integration::OtherInstall => {
+            eprintln!(
+                "hyperbox: {} has the desktop entry of another install; it stays",
+                data_home.join("applications").display()
+            );
+            2
+        }
+        Integration::Failed => 1,
+    }
 }
 
 /// The AppArmor profile for this AppImage (or this binary), on stdout.

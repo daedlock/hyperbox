@@ -1,4 +1,4 @@
-//! Changes to one message (P-26b), as Graph makes them:
+//! Changes to one message, as Graph makes them:
 //!
 //! - `PATCH /me/messages/{id}` with `isRead` and `flag.flagStatus`.
 //! - `POST /me/messages/{id}/move` with `destinationId`, a folder id or a well-known name; the

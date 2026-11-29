@@ -1,4 +1,4 @@
-//! Schema 18 (contract v13, P-05c): `provider` and the settings keys that the typed record holds
+//! Schema 18 (contract v13): `provider` and the settings keys that the typed record holds
 //! (`imap`, `smtp`, `user`, `auth`, `google_calendar`) go. Every value they held is in the typed
 //! columns of step 16; nothing else changes. The checks read the columns at schema 18, and the
 //! records after step 19 (`accounts_19`), as the app reads them.

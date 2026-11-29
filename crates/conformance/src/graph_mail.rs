@@ -1,4 +1,4 @@
-//! A fake Microsoft Graph mail service for `GraphMail` (`hyperbox-graph`, P-26a): one local
+//! A fake Microsoft Graph mail service for `GraphMail` (`hyperbox-graph`): one local
 //! wiremock server with a small state machine, beside the calendar fake (`graph.rs`).
 //!
 //! - `GET /me/mailFolders` and `/me/mailFolders/{id}/childFolders`, in pages of
@@ -19,7 +19,7 @@
 //! - `GET /me/messages/{id}`: the message, with the folder it is in now (`parentFolderId`), or 404;
 //!   [`MailState::failed_message_reads`] fails the next ones with
 //!   [`MailState::message_read_failure`] (503 when it is `None`).
-//! - `GET /me/messages/{id}/$value`: the message as MIME (P-26c), the bytes of
+//! - `GET /me/messages/{id}/$value`: the message as MIME, the bytes of
 //!   [`FakeGraphMail::set_mime`] or a small message made from its fields; 404
 //!   `ErrorItemNotFound` when it is gone.
 //!   A first round takes `$filter=receivedDateTime ge {time}`, and its delta link

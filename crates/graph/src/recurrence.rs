@@ -1,4 +1,4 @@
-//! Graph's `patternedRecurrence` as RRULE (docs/adr/0016 D5, plan P-20b): a series master
+//! Graph's `patternedRecurrence` as RRULE (docs/adr/0016 D5): a series master
 //! becomes a `Master` item that `hyperbox-ical` expands, but only when the pattern maps
 //! exactly. Every other series keeps the server's instances (`ServerInstance` rows): no lossy
 //! master is written.
@@ -364,7 +364,7 @@ fn relative(pattern: &Value) -> Option<(String, impl Fn(Date) -> bool)> {
     Some((by_day, test))
 }
 
-/// The `patternedRecurrence` of a series whose first occurrence is `when` (P-20d): the inverse
+/// The `patternedRecurrence` of a series whose first occurrence is `when`: the inverse
 /// of [`rules`], for one RRULE without RDATE and EXDATE (the caller deletes the excluded
 /// occurrences). `None` when Outlook cannot hold the rule exactly: the pattern is written only
 /// when [`rules`] reads it back as the same occurrences.

@@ -1,6 +1,6 @@
 //! The calendar read model (docs/adr/0016 D5, D10): `calendar_objects` holds one iCalendar
 //! resource with its revision, `calendar_items` one uid and recurrence id. The items are the
-//! only copy of the events (schema 14, P-14b).
+//! only copy of the events (schema 14).
 //!
 //! A sync saves the items of a page by their key (contract v15). An item's `instance` is the
 //! provider's event id: the `uid` of a [`CalendarEvent`] and the key of the action queue. Its
@@ -8,7 +8,7 @@
 //! its cards by it. An item that a queued action removed stays as `deleted`, to keep its key for
 //! a roll back; no reader sees it.
 //!
-//! A series (P-15) is a `master` item and its `exception` items; its occurrences are in
+//! A series is a `master` item and its `exception` items; its occurrences are in
 //! `calendar_series`. A deleted occurrence is an exception marked `removed`, so the master's
 //! expansion keeps it hidden.
 use hyperbox_core::contract::calendar::{
@@ -121,7 +121,7 @@ impl Row {
 
 /// The event id of a row: the uid the week shows and the queue keeps. It is the row's
 /// `instance`; a row without one (CalDAV) is named by its uid, and an exception of it by
-/// `<uid>_<RECURRENCE-ID>`, the id of the occurrence it replaces (P-18a).
+/// `<uid>_<RECURRENCE-ID>`, the id of the occurrence it replaces.
 pub(crate) const EVENT_ID: &str = "coalesce(instance,
     uid || CASE WHEN recurrence_id = '' THEN '' ELSE '_' || recurrence_id END)";
 
@@ -894,7 +894,7 @@ struct ObjectRow {
     removed: bool,
 }
 
-/// The object `uid` and its items (P-16a, contract v16b), for an edit of the whole object.
+/// The object `uid` and its items (contract v16b), for an edit of the whole object.
 /// `Local`: as a reader sees them. `Sent`: each row that a queued action holds as it was
 /// before the first of them (a row that action made, or an occurrence that had no row of its
 /// own, is left out), with the revision that action is based on (the stored one when it was

@@ -1,7 +1,7 @@
-//! Migration 18 as it ships (P-05c), frozen: never edit it. Contract v13 (docs/adr/0016 D2,
+//! Migration 18 as it ships, frozen: never edit it. Contract v13 (docs/adr/0016 D2,
 //! D10): the typed columns of step 16 become the only record of where and how an account
 //! connects. `provider` goes, and `settings` loses the keys that step 16 copied into the typed
-//! columns; what is left are preferences (`sync_days`) and `sent_copy` (until P-08a).
+//! columns; what is left are preferences (`sync_days`) and `sent_copy` (until schema 19).
 use hyperbox_core::contract::{Error, Result};
 use rusqlite::Connection;
 

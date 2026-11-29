@@ -1,4 +1,4 @@
-//! The account's IMAP limits (P-09a): the connection cap of `semantics.max_connections`, the
+//! The account's IMAP limits: the connection cap of `semantics.max_connections`, the
 //! profile's byte and command budget, and `[THROTTLED]`. A provider that sees more connections
 //! than it allows refuses them or locks the account, so the cap is counted on the server.
 

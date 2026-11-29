@@ -1,4 +1,4 @@
-//! Proton Mail, through Proton Mail Bridge on this computer (docs/adr/0016 D9, plan P-24).
+//! Proton Mail, through Proton Mail Bridge on this computer (docs/adr/0016 D9).
 //!
 //! Sources:
 //! - Servers and ports: docs/adr/0016 D9 (Bridge's defaults: IMAP 127.0.0.1:1143 and SMTP

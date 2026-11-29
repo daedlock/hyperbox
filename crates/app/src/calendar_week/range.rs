@@ -335,7 +335,7 @@ pub(super) fn read_days(
 
 /// The name in the color menu's "<provider>’s color" and the conflict card's "Use
 /// <provider>’s"; empty when the app does not know it. Microsoft covers Outlook.com and
-/// Microsoft 365 (P-20d).
+/// Microsoft 365.
 fn provider(account: &hyperbox_core::contract::model::Account) -> &'static str {
     use hyperbox_core::contract::model::ProfileId;
     match account.profile {

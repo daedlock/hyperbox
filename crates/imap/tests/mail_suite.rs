@@ -25,7 +25,7 @@ struct Fixture {
 async fn build(caps: &[&str]) -> Fixture {
     build_capped(caps, None).await
 }
-/// With IDLE on several connections: Fastmail's cap of 8 leaves 5 for IDLE (P-09a).
+/// With IDLE on several connections: Fastmail's cap of 8 leaves 5 for IDLE.
 async fn build_push(caps: &[&str]) -> Fixture {
     build_capped(caps, Some(8)).await
 }

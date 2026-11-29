@@ -13,8 +13,8 @@
 //! each object with `put` or `delete`, the stored copy as `previous`. A newer provider copy is
 //! a conflict: the person's copy stays and both are kept for the person to pick
 //! ([`Event::CalendarConflict`]). A guest's answer and remove go by the event the person saw
-//! until P-16d. A source that cannot write yet keeps every change queued. When the source's
-//! server does not send invitations and answers (`Scheduling::Imip`, P-18b), the engine
+//! until the conflict choices (contract v16c). A source that cannot write yet keeps every change queued. When the source's
+//! server does not send invitations and answers (`Scheduling::Imip`), the engine
 //! queues the iTIP messages of each change the provider took in the account's Outbox, once
 //! per change (`imip.rs`), and applies the REPLY and CANCEL that come by mail, and the
 //! person's answer to an invitation from mail, to the provider's copy (`received.rs`).

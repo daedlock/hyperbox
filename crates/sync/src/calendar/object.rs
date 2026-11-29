@@ -1,10 +1,10 @@
-//! The object builder (P-16a, docs/adr/0016 D5, D6): one iCalendar object from its item rows,
+//! The object builder (docs/adr/0016 D5, D6): one iCalendar object from its item rows,
 //! and an action on it as whole-object writes through `hyperbox_ical::scope`, the same for
-//! every backend; the new object of a create. Pure; the drain (P-16c) calls it.
+//! every backend; the new object of a create. Pure; the drain calls it.
 //!
 //! A uid with a master is a series: its exceptions are its overrides, and server instances
 //! of it are rows of older reads, left out (D5). A uid known only by server instances (Google
-//! before P-15, a Graph pattern the converter does not map) has no rules to edit: `This`
+//! before series masters, a Graph pattern the converter does not map) has no rules to edit: `This`
 //! changes the instance that its `instance` names, `All` goes to the series by `handle`, and
 //! `Following` is refused.
 //!

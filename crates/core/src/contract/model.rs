@@ -44,7 +44,7 @@ pub struct Account {
 }
 
 /// The provider an Account was set up for (docs/adr/0016 D2). It gives the OAuth issuer, and
-/// P-06a gives each one its setup, help pages and semantics.
+/// the provider profiles give each one its setup, help pages and semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProfileId {

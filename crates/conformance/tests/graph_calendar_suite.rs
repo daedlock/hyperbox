@@ -75,7 +75,7 @@ async fn delta_requests_ask_for_immutable_ids_utc_and_pages_of_fifty() {
     run.stop().await;
 }
 
-/// Occurrences of a series whose pattern does not convert (day 31, P-20b) are kept as the
+/// Occurrences of a series whose pattern does not convert (day 31) are kept as the
 /// server's instances with their series; a cancelled occurrence leaves, and the others stay.
 #[tokio::test]
 async fn occurrences_are_server_instances_and_a_cancelled_one_leaves() {

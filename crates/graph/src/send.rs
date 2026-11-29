@@ -1,6 +1,6 @@
 //! Mail submission (docs/adr/0016 D3): `POST /me/sendMail` with the whole RFC 5322 message in
 //! base64 (`Content-Type: text/plain`, Graph's MIME send): the submission of an account whose
-//! mail is on Graph (`GraphMail`, P-26d1), and of a Microsoft 365 account on IMAP whose tenant
+//! mail is on Graph (`GraphMail`), and of a Microsoft 365 account on IMAP whose tenant
 //! turned SMTP AUTH off (`Graph`). The message goes out as the composer built it: headers,
 //! Message-ID, attachments. Exchange saves the one sent copy in Sent Items itself ("This
 //! method saves the message in the Sent Items folder", user-sendmail, checked 2026-11-20), so

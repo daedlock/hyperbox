@@ -1,4 +1,4 @@
--- The schema of a Hyperbox store at version 13 (before the calendar items of P-14b), made by
+-- The schema of a Hyperbox store at version 13 (before the calendar items of schema 14), made by
 -- the store's own migrations: tests open it to check an upgrade.
 CREATE TABLE accounts (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

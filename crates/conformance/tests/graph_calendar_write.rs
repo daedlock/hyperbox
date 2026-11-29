@@ -1,4 +1,4 @@
-//! Graph writes (P-20d, contract v16c) on [`FakeGraph`]: through the engine (creates, edits,
+//! Graph writes (contract v16c) on [`FakeGraph`]: through the engine (creates, edits,
 //! deletes, answers, the conflict choices and the interrupted cases of the slice), and on the
 //! source itself where the engine has no way to ask (a cleared place, a Teams meeting). A
 //! write's answer is lost after Graph stored it (`lose_answers`, `lose_next_create`); the

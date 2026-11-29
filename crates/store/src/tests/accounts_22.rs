@@ -1,4 +1,4 @@
-//! Schema 22 (contract v16e, P-22): `oauth_grants` is made again so that `issuer` may
+//! Schema 22 (contract v16e): `oauth_grants` is made again so that `issuer` may
 //! be `fastmail`. Every row and column stays byte-equal, the keys, index and foreign key stay,
 //! and a cut step leaves schema 21 with every row.
 use super::accounts_16::grants;

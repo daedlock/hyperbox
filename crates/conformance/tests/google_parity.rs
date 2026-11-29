@@ -1,4 +1,4 @@
-//! Parity (P-15): the local expansion of Google's series equals Google's own
+//! Parity: the local expansion of Google's series equals Google's own
 //! `singleEvents=true` list, to the minute, all-day rules included. Each fixture in
 //! `fixtures/google_parity` holds both reads of one calendar for one window (README.md there).
 //! The series read goes through the real adapter and the store; the week rows are compared

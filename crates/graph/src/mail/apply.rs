@@ -1,4 +1,4 @@
-//! Changes to one message (P-26b): read, flag, move, archive and trash.
+//! Changes to one message: read, flag, move, archive and trash.
 //!
 //! - A flag change is one `PATCH /me/messages/{id}` with only the flags that changed, so a
 //!   change made in another client stays. Graph v1.0 has no "answered" state to write, and the

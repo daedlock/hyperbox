@@ -1,4 +1,4 @@
-//! One account's IMAP budget (P-09a): every connection of the account shares it.
+//! One account's IMAP budget: every connection of the account shares it.
 //!
 //! Each command first passes the account's [`Gate`] and takes one unit of the command limiter
 //! and the byte debt of the byte limiter; the bytes of each answer line are counted when they

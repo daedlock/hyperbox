@@ -1,4 +1,4 @@
-//! Invitations from mail (iMIP in, RFC 6047; P-19). The `text/calendar` part of each
+//! Invitations from mail (iMIP in, RFC 6047). The `text/calendar` part of each
 //! received mail goes through `hyperbox_ical::itip::receive` into the account's copy of the
 //! event, in the queue file, once per mail (by its Message-ID). The sender is the address
 //! that the account's receiving server vouches for (`hyperbox_mime::Authentication`), never the

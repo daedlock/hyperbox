@@ -30,7 +30,7 @@ pub struct CalDavFixture {
     pub quirks: Quirks,
     host: &'static str,
     page_size: AtomicUsize,
-    /// The engine gets the source itself, which writes (P-18a), not [`ReadOnly`].
+    /// The engine gets the source itself, which writes, not [`ReadOnly`].
     writes: bool,
     /// The account's address: [`USER`], or an alias of it.
     address: &'static str,
@@ -202,7 +202,7 @@ impl CalendarFixture for CalDavFixture {
 }
 
 /// A source with the suite's write answers: the suite's fakes answer a write with a retry, so
-/// a queued change stays while a case reads (Graph writes come in P-20d). This wrapper does the
+/// a queued change stays while a case reads (the suite came before Graph writes). This wrapper does the
 /// same for a source that writes; the CalDAV write cases use the source itself.
 pub struct ReadOnly<S>(pub S);
 

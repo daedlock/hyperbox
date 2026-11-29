@@ -1,4 +1,4 @@
-//! The pinned certificate of an Account on Proton Bridge (contract v14d note, plan P-24). The
+//! The pinned certificate of an Account on Proton Bridge (contract v14d note). The
 //! first connect trusts Bridge's certificate, and this saves its fingerprint in the record.
 //! After Bridge is installed again, "Trust the new certificate" saves the new one and tries the
 //! blocked services once. "Do not trust" calls nothing: the block stays, and the mail view's

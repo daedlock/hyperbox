@@ -1,6 +1,6 @@
-//! The contracts of the mail core (plan P5, docs/adr/0006): the domain model, the search query,
-//! and the traits that storage and mail providers implement. Every P5 crate builds against these;
-//! a change here is a CTO decision and needs an ADR note.
+//! The contracts of the mail core (docs/adr/0006): the domain model, the search query,
+//! and the traits that storage and mail providers implement. Every mail core crate builds
+//! against these; a change here is a CTO decision and needs an ADR note.
 //!
 //! - [`model`]: Accounts, Folders, Messages and Threads as Hyperbox stores them.
 //! - [`query`]: the search and View query language (`from:lina is:unread flight`).

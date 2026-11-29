@@ -254,8 +254,8 @@ const MIGRATIONS: &[Migration] = &[
     ),
     // 13: The calendar read model (docs/adr/0016 D5, D10). An object is one iCalendar resource
     // with its revision; an item is one uid and recurrence id ('' for a single event or a
-    // master). A sync writes these next to `calendar_events` until the readers move (P-14b).
-    // `calendar_sync_tokens` stays: Google keeps one token per range until P-14c.
+    // master). A sync writes these next to `calendar_events` until the readers move.
+    // `calendar_sync_tokens` stays: Google keeps one token per range until schema 15.
     Sql(r#"
     -- The color the server gives the calendar, as its provider string; a sync may overwrite it.
     -- A color the person picks gets its own column in the slice that adds the picker.
@@ -326,9 +326,9 @@ const MIGRATIONS: &[Migration] = &[
     ) WITHOUT ROWID;
     "#),
     // 14: `calendar_items` becomes the only copy of the events; `calendar_events` goes
-    // (docs/adr/0016 D10, P-14b). Its code is frozen in `m14`.
+    // (docs/adr/0016 D10). Its code is frozen in `m14`.
     Code(m14::upgrade),
-    // 15: Contract v15 (docs/adr/0016 D5, D10, P-14c). One opaque cursor per calendar replaces
+    // 15: Contract v15 (docs/adr/0016 D5, D10). One opaque cursor per calendar replaces
     // the per-range tokens; a windowed backend keeps its window inside the cursor. The range
     // tokens cannot be converted, so the next sync is one window snapshot, and a staged refresh
     // of the old shape is dropped with them. Items get a stable id: AUTOINCREMENT never reuses
@@ -384,8 +384,8 @@ const MIGRATIONS: &[Migration] = &[
     CREATE INDEX calendar_item_day_end ON calendar_items(ends_date, starts_date)
         WHERE ends_date IS NOT NULL;
     "#),
-    // 16: Contract v13 (docs/adr/0016 D2, D10, P-05a). The typed Account record, made once from
-    // `provider` and `settings`, which stay until their last reader moves (P-05c); and
+    // 16: Contract v13 (docs/adr/0016 D2, D10). The typed Account record, made once from
+    // `provider` and `settings`, which stay until their last reader moves; and
     // `oauth_grants`, which names the keyring secret of each OAuth grant. Frozen in `m16`.
     Code(m16::upgrade),
     // 17: The color a person picks for a calendar in Hyperbox (docs/adr/0016 "Owner
@@ -396,22 +396,22 @@ const MIGRATIONS: &[Migration] = &[
     ALTER TABLE calendars ADD COLUMN picked_color TEXT
         CHECK (picked_color IS NULL OR picked_color = 'account' OR picked_color GLOB 'oklch(*)');
     "#),
-    // 18: Contract v13 completed (docs/adr/0016 D2, D10, P-05c). The typed columns are the
+    // 18: Contract v13 completed (docs/adr/0016 D2, D10). The typed columns are the
     // only record of an account's services: `provider` and the settings keys they hold go.
     // Frozen in `m18`.
     Code(m18::upgrade),
-    // 19: Contract v14a (docs/adr/0016 D3, P-08a). Whether the SMTP server keeps the Sent copy
+    // 19: Contract v14a (docs/adr/0016 D3). Whether the SMTP server keeps the Sent copy
     // moves from the `sent_copy` setting into the typed submit service. Frozen in `m19`.
     Code(m19::upgrade),
-    // 20: Contract v16b (docs/adr/0016 D6, P-16c). Each queued calendar action names its item
+    // 20: Contract v16b (docs/adr/0016 D6). Each queued calendar action names its item
     // by key (`uid`, `recurrence_id`), and `etag` is the object's revision its write is based
     // on. Frozen in `m20`.
     Code(m20::upgrade),
-    // 21: CalDAV writes (P-18a). A CalDAV change that a build before the contract v16b fix queued
+    // 21: CalDAV writes. A CalDAV change that a build before the contract v16b fix queued
     // with no copy of the event before it is refused: the object is read again from the
     // server. Frozen in `m21`.
     Code(m21::upgrade),
-    // 22: Contract v16e (P-22). `oauth_grants.issuer` may also be `fastmail`: the table
+    // 22: Contract v16e. `oauth_grants.issuer` may also be `fastmail`: the table
     // is made again with the new CHECK and every row. Frozen in `m22`.
     Code(m22::upgrade),
     // 23: The Bcc recipients a Message's header names, shown in the message details.

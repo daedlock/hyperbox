@@ -1,4 +1,4 @@
-//! The engine's read of one calendar (docs/adr/0016 D5, P-17d), page by page:
+//! The engine's read of one calendar (docs/adr/0016 D5), page by page:
 //!
 //! - Snapshot (no cursor, or the engine's window moved): `sync-collection` with an empty token
 //!   for the token first, then a `calendar-query` of the window for the hrefs, then their bodies

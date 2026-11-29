@@ -1,4 +1,4 @@
-//! NOTIFY (RFC 5465) and COMPRESS=DEFLATE (RFC 4978) against a scripted fake server (P-21):
+//! NOTIFY (RFC 5465) and COMPRESS=DEFLATE (RFC 4978) against a scripted fake server:
 //! one connection watches every folder, a server that offers an extension and then refuses it,
 //! a cut connection, and a decompression bomb.
 

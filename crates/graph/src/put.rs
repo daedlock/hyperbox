@@ -1,5 +1,5 @@
-//! The engine's writes on the primary Outlook calendar (contract v16, docs/adr/0016 D6, plan
-//! P-20d): `put`, `delete` and `respond` of `CalendarSource for Graph`, on the helpers of
+//! The engine's writes on the primary Outlook calendar (contract v16, docs/adr/0016 D6):
+//! `put`, `delete` and `respond` of `CalendarSource for Graph`, on the helpers of
 //! `write.rs`.
 //!
 //! - Keys: a create sends `transactionId = hb1.<request>.<uid>` (`source.rs` keys the event by

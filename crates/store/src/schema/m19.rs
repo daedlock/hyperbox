@@ -1,4 +1,4 @@
-//! Migration 19 as it ships (P-08a), frozen: never edit it. Contract v14a (docs/adr/0016 D3):
+//! Migration 19 as it ships, frozen: never edit it. Contract v14a (docs/adr/0016 D3):
 //! whether the SMTP server keeps its own Sent copy moves from the `sent_copy` setting into the
 //! typed submit service, as `saves_sent` with the opposite value. The sync engine read the
 //! setting as "the server keeps the copy" only when it was the JSON `false`; every other value,

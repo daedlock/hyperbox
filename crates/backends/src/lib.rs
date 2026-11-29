@@ -657,7 +657,7 @@ impl Plan {
             (MailBackend::Graph, SubmitBackend::Graph) if sign_in == SignIn::Microsoft => {
                 Mail::Graph { window }
             }
-            // JMAP is not wired yet (P-23d): a Jmap record is refused here.
+            // JMAP is not wired yet: a Jmap record is refused here.
             _ => {
                 return Err(Error::Invalid(
                     "This account's mail and sending servers do not fit together.".into(),

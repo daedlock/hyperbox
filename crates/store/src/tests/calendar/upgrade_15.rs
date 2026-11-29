@@ -1,4 +1,4 @@
-//! Schema 15 (P-14c): one cursor per calendar replaces the per-range tokens, and items get a
+//! Schema 15: one cursor per calendar replaces the per-range tokens, and items get a
 //! stable id. A store of schema 14 keeps every row and every queued action.
 use super::read_model::{dump, snapshot};
 use super::*;

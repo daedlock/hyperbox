@@ -1,6 +1,6 @@
-//! The object builder (P-16a): an object from its item rows, and scope edits through
+//! The object builder: an object from its item rows, and scope edits through
 //! `hyperbox_ical::scope` that give what `gmail/calendar/actions/series.rs` sends today. The
-//! fixtures in `fixtures/objects` are shared with P-16b and P-16c.
+//! fixtures in `fixtures/objects` are for the drain tests too.
 use hyperbox_conformance::engine::gmail_account;
 use hyperbox_core::contract::Error;
 use hyperbox_core::contract::calendar::*;
@@ -404,7 +404,7 @@ fn all_edits_the_master_and_keeps_each_exception_in_place() {
 }
 
 /// A change of one occurrence (or of the following ones) whose key names the whole series is
-/// refused: it would change every occurrence (P-18a). The whole series by its key is the
+/// refused: it would change every occurrence. The whole series by its key is the
 /// object's change.
 #[test]
 fn an_occurrence_change_with_the_series_key_is_never_written() {

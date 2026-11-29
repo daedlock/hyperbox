@@ -32,7 +32,7 @@ pub fn zone(name: &str) -> Option<&'static str> {
     })
 }
 
-/// The zone of a timed series: a Windows name the fake knows, or an IANA name (P-20d: Hyperbox
+/// The zone of a timed series: a Windows name the fake knows, or an IANA name (Hyperbox
 /// writes IANA names).
 pub fn series_zone(master: &Value) -> Option<TimeZone> {
     let name = master["originalStartTimeZone"].as_str()?;

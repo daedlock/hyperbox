@@ -1,4 +1,4 @@
-//! Schema 21 (P-18a): a CalDAV change that a build before the contract v16b fix queued with no copy of
+//! Schema 21: a CalDAV change that a build before the contract v16b fix queued with no copy of
 //! the event before it is refused, and its object is read again from the server. Every other
 //! queued change stays as it was.
 use super::*;

@@ -1,5 +1,5 @@
-//! Hyperbox mail backend over JMAP (RFC 8620 core, RFC 8621 mail; docs/adr/0016, contract v17,
-//! P-23). It has:
+//! Hyperbox mail backend over JMAP (RFC 8620 core, RFC 8621 mail; docs/adr/0016, contract v17).
+//! It has:
 //!
 //! - [`Jmap::connect`]: reads the session resource and checks it (`session.rs`): the primary
 //!   mail account, every URL on the pinned hosts, the request limits clamped.
@@ -11,7 +11,7 @@
 //! origin, a body-size limit, no URL, id or token in an error's text. The method calls of one
 //! request follow the session's limits, and a rate limiter holds the account (`api.rs`).
 //! Errors are the contract kinds (`error.rs` has the table). The actions, sending and the
-//! EventSource push come in P-23c and P-23d. This crate does not store, sleep or retry.
+//! EventSource push come later. This crate does not store, sleep or retry.
 
 mod api;
 mod body;
@@ -108,7 +108,7 @@ impl MailSource for Jmap {
         Box::pin(async move {
             Jmap::connect(self).await?;
             Ok(MailCapabilities {
-                // `apply` comes in P-23c and the EventSource push in P-23d.
+                // `apply` and the EventSource push come later.
                 moves: false,
                 object_ids: true,
                 delta: DeltaKind::History,

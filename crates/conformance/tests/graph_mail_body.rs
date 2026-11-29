@@ -1,4 +1,4 @@
-//! `GraphMail` bodies and attachments (P-26c) on the fake Graph mail service: the MIME of
+//! `GraphMail` bodies and attachments on the fake Graph mail service: the MIME of
 //! `$value` reaches the parser byte for byte (hostile bytes too), attachments by their part
 //! path, the size limit, the error kinds, and the automated-mail headers of the sync (and the
 //! sync without them when Graph refuses the field).

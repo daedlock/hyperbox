@@ -1,6 +1,6 @@
-//! [`Graph`] as the engine's calendar source (contract v15, docs/adr/0016 D5, plan P-20a): the
+//! [`Graph`] as the engine's calendar source (contract v15, docs/adr/0016 D5): the
 //! read of the primary calendar through `calendarView/delta`, one engine page per Graph page.
-//! The writes (P-20d) are in `put.rs`.
+//! The writes are in `put.rs`.
 //!
 //! - Keys: an event is keyed by its own immutable id, except an event that Hyperbox made: its
 //!   `transactionId` (`hb1.<request>.<uid>`, `put.rs`) holds the client id the engine stored the
@@ -19,7 +19,7 @@
 //! - A single event is a `Single` item keyed by its own immutable id, with that id as
 //!   `instance`: `@removed` carries only the id, so a removal names the same key and the store
 //!   deletes only a SYNCED row of it.
-//! - Series (P-20b): Graph sends occurrences and exceptions, never masters. For each series an
+//! - Series: Graph sends occurrences and exceptions, never masters. For each series an
 //!   occurrence or an exception names, the source GETs the master once per page set and
 //!   converts its pattern (`recurrence.rs`). A converted series is a `Master` item keyed by the
 //!   master's id (the store expands it); its exceptions, and occurrences Outlook marks
@@ -69,7 +69,7 @@ use crate::{put, recurrence};
 
 /// How often the engine reads the window when nothing wakes it (as Google).
 const POLL: Duration = Duration::from_secs(120);
-/// `graph3` (P-20b): an older cursor keyed series by their instances, so its first read is a
+/// `graph3`: an older cursor keyed series by their instances, so its first read is a
 /// `Window` snapshot whose sweep removes them.
 const CURSOR_TAG: &str = "graph3";
 /// At most this many occurrences are kept in memory; past it the memory starts again empty.
@@ -695,7 +695,7 @@ fn parse_page(body: &Value) -> Result<Raw> {
 
 /// The items of a page, with the masters read for it (`fetched`, kept in the memo for the
 /// rest of the page set): a converted series as its master and its exceptions, any other event
-/// as P-20a reads it.
+/// as the delta read gives it.
 fn assemble(raw: Raw, memo: &mut Memo, fetched: &[(String, Master)]) -> Read {
     // A second event with the key of another (a create Graph made twice) keeps its own id.
     let mut own = Vec::with_capacity(fetched.len());
@@ -1076,7 +1076,7 @@ mod tests {
         let mail = CalendarCursor(cursor.0.replace("/me/calendarView/delta", "/me/messages"));
         assert_eq!(Position::decode(&mail), None);
         assert!(cursor.0.starts_with("graph3 ") && cursor.0.contains(" window 1 "));
-        // A P-20a cursor (no series mark) starts a snapshot.
+        // A `graph2` cursor (no series mark) starts a snapshot.
         let old = CalendarCursor(cursor.0.replace("graph3", "graph2").replace(" 1 ", " "));
         assert_eq!(Position::decode(&old), None);
         let bad_mark = CalendarCursor(cursor.0.replace(" window 1 ", " window 2 "));

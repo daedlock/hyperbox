@@ -1,0 +1,332 @@
+import QtQuick
+import QtQuick.Layouts
+import Hyperbox
+import Hyperbox.Ui
+
+// Settings › About, the Updates row's control (product/journeys/updates.md; artboard Updates): a
+// status (an icon and two lines) and one 32 px slot under it with the state's control, so a
+// change never moves the rows below. A change of state fades out (duration-exit, ease-exit), then
+// in (duration-base, ease-standard); two texts never overlap (M2). When only the caption changes
+// (a check that found nothing, M2b), only the caption fades and the button stays.
+ColumnLayout {
+    id: root
+
+    required property QtObject flow
+    // Seams for tests: the browser and the clipboard.
+    property var openUrl: url => Qt.openUrlExternally(url)
+
+    readonly property QtObject source: flow.source
+    readonly property string status: flow.status
+    readonly property bool packaged: flow.packaged
+    readonly property string version: flow.newVersion
+    // For the tests and the About page's focus moves.
+    readonly property alias checkButton: checkButton
+    readonly property alias primaryButton: primaryButton
+    readonly property alias commandField: commandField
+    readonly property alias statusItem: statusItem
+    readonly property alias notesLink: notesLink
+
+    readonly property string releasesUrl: "https://github.com/daedlock/hyperbox/releases"
+
+    spacing: 14
+    Layout.fillWidth: true
+    Layout.maximumWidth: 440
+
+    function clock(ms) {
+        return new Date(ms).toLocaleTimeString(Qt.locale(), Locale.ShortFormat)
+    }
+    function megabytes(bytes) {
+        return Qt.locale().toString(bytes / 1048576, "f", 1)
+    }
+    function checked() {
+        return source.lastChecked > 0 ? qsTr("Checked %1").arg(Format.displayTime(Math.floor(source.lastChecked / 1000))) : qsTr("Not checked yet")
+    }
+
+    // What the state shows: { icon, tone ("", "warning", "danger"), dot, title, caption, code, slot }.
+    // slot: "check", "bar", "update", "restart", "command", "notes" or "".
+    readonly property var view: {
+        const v = version
+        switch (status) {
+        case "unsupported":
+            return { icon: "info", title: qsTr("This copy was built from source"), caption: qsTr("Update it with"), code: true, slot: "" }
+        case "checking":
+        case "idle":
+            if (source.lastCheckFailed && status === "idle")
+                return { icon: "info", title: qsTr("Up to date as of %1").arg(Format.displayTime(Math.floor(source.lastChecked / 1000))),
+                         caption: source.nextCheck > 0 ? qsTr("The last check didn’t finish. Hyperbox tries again at %1.").arg(clock(source.nextCheck))
+                                                       : qsTr("The last check didn’t finish."), slot: "check" }
+            return { icon: "check", title: qsTr("Hyperbox is up to date"), caption: checked(), slot: "check" }
+        case "checkOff":
+            return { icon: "info", title: qsTr("Automatic checks are off"),
+                     caption: source.lastChecked > 0 ? qsTr("Last checked %1").arg(Format.displayTime(Math.floor(source.lastChecked / 1000))) : qsTr("Not checked yet"), slot: "check" }
+        case "offline":
+            return { icon: "wifi-off", title: qsTr("You’re offline"), caption: qsTr("Hyperbox checks when you’re back online."), slot: "check" }
+        case "failed":
+            return { icon: "alert", tone: "warning", title: qsTr("Couldn’t check for updates"),
+                     caption: source.nextCheck > 0 ? qsTr("GitHub didn’t answer. Hyperbox tries again at %1.").arg(clock(source.nextCheck))
+                                                   : qsTr("GitHub didn’t answer."), slot: "check" }
+        case "downloading": {
+            const size = source.newSize
+            const amount = size > 0 ? qsTr("%1 of %2 MB").arg(megabytes(size * source.progress)).arg(megabytes(size)) : ""
+            return { icon: "download", title: qsTr("Downloading Hyperbox %1").arg(v),
+                     caption: flow.offline ? (amount ? qsTr("%1 · continues when you’re back online").arg(amount) : qsTr("Continues when you’re back online")) : amount,
+                     slot: "bar" }
+        }
+        case "available":
+            if (packaged) {
+                const p = source
+                return { dot: true, title: qsTr("Hyperbox %1 is available").arg(v),
+                         caption: p.explanation !== "" ? p.explanation : p.command !== "" ? qsTr("Update it with your package manager:") : qsTr("Update it with your package manager."),
+                         slot: p.explanation === "" && p.command !== "" ? "command" : "notes" }
+            }
+            return { dot: true, title: qsTr("Hyperbox %1 is available").arg(v),
+                     caption: [source.released !== "" ? qsTr("Released %1").arg(Qt.locale().toString(new Date(source.released), "d MMMM yyyy")) : "",
+                               source.newSize > 0 ? qsTr("%1 MB to download").arg(megabytes(source.newSize)) : ""].filter(t => t).join(" · "),
+                     slot: "update" }
+        case "ready":
+            return { dot: true, title: qsTr("Hyperbox %1 is ready").arg(v),
+                     caption: source.installsOnQuit ? qsTr("It installs when you quit. Restart now to use it.") : qsTr("It installs when you press Restart to update."),
+                     slot: "restart" }
+        case "installed":
+            return { dot: true, title: qsTr("Hyperbox %1 is installed").arg(v), caption: qsTr("Restart Hyperbox to use it."), slot: "restart" }
+        case "restarting":
+            return { dot: true, title: qsTr("Restarting Hyperbox"), caption: qsTr("Opens again in a few seconds."), slot: "restart" }
+        case "installFailed":
+            return { icon: "alert", tone: "danger", title: qsTr("Hyperbox %1 didn’t install").arg(flow.prefs.restartVersion),
+                     caption: qsTr("Hyperbox keeps %1 for now and tries again when you quit.").arg(flow.version), slot: "restart" }
+        }
+        return { icon: "check", title: "", caption: "", slot: "" }
+    }
+
+    // What shows now; it follows `view` through the out-then-in change.
+    property var shown: view
+    property bool _ready: false
+    Component.onCompleted: { shown = view; _ready = true }
+    onViewChanged: {
+        if (!_ready) return
+        const old = shown
+        const next = view
+        // The focus was on a control that goes away: it moves to the status (no Tab stop), and
+        // from the status to "Restart to update" when the download ends (updates.md, focus).
+        const focusWasIn = slot.activeFocusInside()
+        const focusOnStatus = statusItem.activeFocus
+        if (old.slot === next.slot && old.title === next.title && old.icon === next.icon && old.dot === next.dot) {
+            captionChange.next = next
+            captionChange.restart()
+            return
+        }
+        change.next = next
+        change.focusWasIn = focusWasIn && old.slot !== next.slot
+        change.focusOnStatus = focusOnStatus
+        change.restart()
+    }
+
+    SequentialAnimation {
+        id: change
+        property var next
+        property bool focusWasIn: false
+        property bool focusOnStatus: false
+        NumberAnimation { target: root; property: "contentOpacity"; to: 0; duration: Theme.duration.exit; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit }
+        ScriptAction {
+            script: {
+                root.shown = change.next
+                if (change.focusWasIn || change.focusOnStatus) Qt.callLater(root.moveFocus, change.focusOnStatus)
+            }
+        }
+        NumberAnimation { target: root; property: "contentOpacity"; to: 1; duration: Theme.duration.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.standard }
+    }
+    SequentialAnimation {
+        id: captionChange
+        property var next
+        NumberAnimation { target: caption; property: "opacity"; to: 0; duration: Theme.duration.exit; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit }
+        ScriptAction { script: root.shown = captionChange.next }
+        NumberAnimation { target: caption; property: "opacity"; to: 1; duration: Theme.duration.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.standard }
+    }
+    property real contentOpacity: 1
+
+    // After a change that removed the focused control: the slot's main control if there is one
+    // ("Update now", "Restart to update", "Copy", "Check again"), else the status.
+    function moveFocus(fromStatus) {
+        const target = shown.slot === "restart" || shown.slot === "update" ? primaryButton
+            : shown.slot === "command" ? commandField.button
+            : shown.slot === "check" ? checkButton
+            : shown.slot === "notes" ? notesLink : null
+        if (fromStatus && shown.slot !== "restart") return
+        if (target && target.visible) target.forceActiveFocus(Qt.TabFocusReason)
+        else statusItem.forceActiveFocus(Qt.TabFocusReason)
+    }
+
+    // The status: a 16 px icon (or the update dot) and two lines, as a polite live region.
+    Item {
+        id: statusItem
+        Layout.fillWidth: true
+        implicitHeight: statusRow.implicitHeight
+        activeFocusOnTab: false
+        opacity: root.contentOpacity
+        Accessible.role: Accessible.StatusBar
+        Accessible.name: root.status === "restarting" ? qsTr("Restarting Hyperbox") : root.shown.title + ". " + root.shown.caption
+
+        RowLayout {
+            id: statusRow
+            width: Math.min(parent.width, implicitWidth)
+            spacing: 10
+
+            Item {
+                Layout.alignment: Qt.AlignTop
+                implicitWidth: 16
+                implicitHeight: 18
+                Icon {
+                    visible: !root.shown.dot
+                    anchors.centerIn: parent
+                    name: root.shown.icon ?? "check"
+                    size: 16
+                    color: root.shown.tone === "warning" ? Theme.warning : root.shown.tone === "danger" ? Theme.danger : Theme.fgMuted
+                }
+                Rectangle {
+                    visible: !!root.shown.dot
+                    anchors.centerIn: parent
+                    width: 8
+                    height: 8
+                    radius: 4
+                    color: Theme.fg
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Label {
+                    Layout.fillWidth: true
+                    // .up__title: 500 13px/18px.
+                    style: Theme.TextStyle {
+                        font: Qt.font({ family: Theme.fontSans, pixelSize: 13, weight: 500 })
+                        lineHeight: 18
+                    }
+                    color: Theme.fg
+                    font.features: { "tnum": 1 }
+                    wrapMode: Text.WordWrap
+                    text: root.shown.title
+                }
+                RowLayout {
+                    id: caption
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Label {
+                        Layout.fillWidth: !root.shown.code
+                        style: Theme.text.caption
+                        color: Theme.fgMuted
+                        font.features: { "tnum": 1 }
+                        wrapMode: Text.WordWrap
+                        text: root.shown.caption
+                    }
+                    // A source build's command, as a typed thing: Geist Mono on a chip.
+                    Rectangle {
+                        visible: !!root.shown.code
+                        implicitWidth: codeLabel.implicitWidth + 10
+                        implicitHeight: codeLabel.implicitHeight + 2
+                        radius: Theme.radiusXs
+                        color: Theme.surfaceSelected
+                        Label {
+                            id: codeLabel
+                            anchors.centerIn: parent
+                            style: Theme.TextStyle {
+                                font: Qt.font({ family: Theme.fontMono, pixelSize: 12, weight: 500 })
+                                lineHeight: 16
+                            }
+                            color: Theme.fg
+                            text: "git pull"
+                        }
+                    }
+                    Label {
+                        visible: !!root.shown.code
+                        Layout.fillWidth: true
+                        style: Theme.text.caption
+                        color: Theme.fgMuted
+                        text: qsTr("and a new build.")
+                    }
+                }
+            }
+        }
+        // The focus ring hugs the status: 6 px left of the icon, 8 px past the longer line.
+        FocusRing {
+            visible: statusItem.activeFocus && root.keyboardFocus
+            x: -6
+            y: -4
+            width: statusRow.width + 14
+            height: statusRow.height + 8
+            radius: Theme.radiusMd
+        }
+    }
+    // The ring shows for keyboard focus only (a mouse click moves the focus with no ring).
+    property bool keyboardFocus: true
+
+    // The slot: one 32 px row, indented to the text.
+    RowLayout {
+        id: slot
+        visible: root.shown.slot !== ""
+        Layout.leftMargin: 26
+        Layout.fillWidth: true
+        Layout.preferredHeight: 32
+        spacing: 16
+        opacity: root.contentOpacity
+
+        function activeFocusInside() {
+            return checkButton.activeFocus || primaryButton.activeFocus || commandField.button.activeFocus || notesLink.activeFocus
+        }
+
+        ProgressLine {
+            id: progress
+            visible: root.shown.slot === "bar"
+            Layout.fillWidth: true
+            implicitHeight: 4
+            value: root.source.progress
+            // Paused while offline: the fill turns fg-subtle until the download goes on.
+            fillColor: root.flow.offline ? Theme.fgSubtle : Theme.accentSolid
+        }
+        Button {
+            id: checkButton
+            objectName: "checkForUpdates"
+            visible: root.shown.slot === "check"
+            icon.name: "refresh"
+            text: root.status === "failed" ? qsTr("Check again") : qsTr("Check for updates")
+            loading: root.status === "checking"
+            loadingLabel: qsTr("Checking…")
+            enabled: root.status !== "offline"
+            onClicked: {
+                root.keyboardFocus = visualFocus
+                root.flow.check()
+            }
+        }
+        Button {
+            id: primaryButton
+            objectName: "updatePrimary"
+            visible: root.shown.slot === "update" || root.shown.slot === "restart"
+            variant: "primary"
+            text: root.shown.slot === "update" ? qsTr("Update now") : qsTr("Restart to update")
+            loading: root.status === "restarting"
+            loadingLabel: qsTr("Restarting…")
+            onClicked: {
+                root.keyboardFocus = visualFocus
+                if (root.shown.slot === "update") root.flow.updateNow()
+                else root.flow.restart()
+            }
+        }
+        CopyField {
+            id: commandField
+            visible: root.shown.slot === "command"
+            compact: true
+            value: root.source.command
+            action: qsTr("Copy")
+        }
+        RowLayout {
+            visible: ["update", "restart", "command", "notes"].includes(root.shown.slot) && root.status !== "restarting" && root.version !== ""
+            spacing: 4
+            TextLink {
+                id: notesLink
+                text: qsTr("What’s new in %1").arg(root.version)
+                onClicked: root.openUrl(root.releasesUrl + "/tag/v" + root.version)
+            }
+            Icon { name: "external"; size: 12; color: Theme.accent }
+        }
+        Item { Layout.fillWidth: root.shown.slot !== "bar" }
+    }
+}

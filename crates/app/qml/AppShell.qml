@@ -218,6 +218,8 @@ AppFrame {
     signal addAccount()
     // Opens Settings (Main.qml): the rail's settings button.
     signal openSettings(int reason)
+    // The update journey (UpdateFlow in Main.qml): More's update item and the palette's commands.
+    property QtObject updates: null
     signal openAccountSettings(real account)
 
     onAddedAccountChanged: announceAdded()
@@ -1245,6 +1247,21 @@ AppFrame {
         MenuItem { text: qsTr("Command palette"); icon.name: "command"; kbd: "Ctrl K"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => moreMenu.workspacePage ? moreMenu.workspacePage.openPalette() : root.openCommandPalette()) } }
         MenuItem { text: qsTr("Keyboard shortcuts"); icon.name: "keyboard"; kbd: "?"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => moreMenu.workspacePage ? moreMenu.workspacePage.openShortcuts() : root.openShortcutSheet()) } }
         MenuSeparator {}
+        // updates.md: "Update now" (U15) or "Restart to update" (U5, U11, P4) above Quit.
+        MenuItem {
+            objectName: "moreUpdateItem"
+            readonly property string updateAction: root.updates?.menuAction ?? ""
+            visible: updateAction !== ""
+            height: visible ? implicitHeight : 0
+            text: updateAction === "update" ? qsTr("Update now") : qsTr("Restart to update")
+            icon.name: "download"
+            meta: root.updates?.newVersion ?? ""
+            onTriggered: {
+                moreMenu.restoreOpener = false
+                if (updateAction === "update") root.updates.aboutRequested("updateNow")
+                else root.updates.restart()
+            }
+        }
         MenuItem { text: qsTr("Quit"); kbd: "Ctrl Q"; onTriggered: if (compose.mayQuit()) compose.quit() }
     }
 

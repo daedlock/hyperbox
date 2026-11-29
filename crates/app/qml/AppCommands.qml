@@ -35,7 +35,20 @@ Item {
             { label: qsTr("Settings"), icon: "settings", kbd: "Ctrl ,", run: () => commands.shell.openSettings(Qt.TabFocusReason) },
             { label: qsTr("Check for new mail"), icon: "refresh", run: () => MailService.retry() },
             { label: qsTr("Keyboard shortcuts"), icon: "keyboard", kbd: "?", run: () => commands.openShortcuts() }
-        ]
+        ].concat(updateItems)
+        // updates.md, the palette: one of "Restart to update", "Update now", "Check for updates".
+        readonly property var updateItems: {
+            const u = commands.shell.updates
+            if (!u || u.status === "unsupported") return []
+            const version = u.newVersion
+            if (u.menuAction === "restart")
+                return [{ label: qsTr("Restart to update"), hint: (u.status === "installed" ? qsTr("Hyperbox %1 is installed") : qsTr("Hyperbox %1 is ready")).arg(version), icon: "download", run: () => u.restart() }]
+            if (u.menuAction === "update")
+                return [{ label: qsTr("Update now"), hint: qsTr("Hyperbox %1 is available").arg(version), icon: "download", run: () => u.aboutRequested("updateNow") }]
+            if (["idle", "failed", "checkOff", "available"].includes(u.status))
+                return [{ label: qsTr("Check for updates"), hint: qsTr("Opens Settings › About"), icon: "refresh", run: () => u.aboutRequested("check") }]
+            return []
+        }
         // Built while the palette shows: at start and while it is closed, nothing reads the
         // folders or the booking state.
         groups: {

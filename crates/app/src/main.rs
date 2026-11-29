@@ -10,9 +10,12 @@ fn main() {
     )
     .init();
     // Before anything else (docs/adr/0017): an install hook exits here, and an update that the
-    // last run downloaded but did not apply is applied now (the new version then starts).
+    // last run downloaded but did not apply is applied now (the new version then starts). A
+    // package install, or a build with HYPERBOX_DISABLE_AUTOUPDATE=1, runs no Velopack code.
     #[cfg(feature = "updater")]
-    hyperbox::updater::startup();
+    if !hyperbox::install::autoupdate_disabled() && !hyperbox::install::is_package() {
+        hyperbox::updater::startup();
+    }
     // A check of the desktop's notifications; it never opens or wakes the running Hyperbox.
     if std::env::args().any(|a| a == "--test-notification") {
         std::process::exit(hyperbox::send_test_notification());
@@ -66,8 +69,6 @@ fn main() {
         hyperbox::service::Mode::Demo => None,
     };
     hyperbox::service::set_mode(mode);
-    #[cfg(feature = "updater")]
-    hyperbox::updater::watch();
     let qml_preview = hyperbox::qml_dev::requested();
     if qml_preview {
         hyperbox::qml_dev::enable_debugging();
@@ -104,6 +105,7 @@ fn main() {
     }
     #[cfg(feature = "updater")]
     hyperbox::updater::apply_on_quit();
+    hyperbox::updates::after_quit();
     std::process::exit(code);
 }
 

@@ -15,6 +15,7 @@ pub mod composer;
 pub mod desktop_theme;
 pub mod fold_rule;
 pub mod html;
+pub mod install;
 pub mod instance;
 mod invitation_card;
 pub mod keyring;
@@ -38,6 +39,7 @@ pub mod thread_list_model;
 pub mod tray;
 #[cfg(feature = "updater")]
 pub mod updater;
+pub mod updates;
 pub mod view;
 mod webengine;
 pub mod wheel;

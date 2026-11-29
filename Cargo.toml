@@ -4,7 +4,7 @@ default-members = ["crates/app"]
 members = ["crates/avatars", "crates/core", "crates/store", "crates/tokens", "crates/desktop", "crates/ui", "crates/app", "crates/gmail", "crates/imap", "crates/providers", "crates/mime", "crates/auth", "crates/demo", "crates/sync", "crates/net", "crates/caldav", "crates/ical", "crates/graph", "crates/jmap", "crates/backends", "crates/conformance", "crates/booking", "crates/spikes/html"]
 
 [workspace.package]
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.89"

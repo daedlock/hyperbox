@@ -216,7 +216,7 @@ linux_install() {
     # A folder next to the AppImage: the download goes in place with one rename, and a large
     # download does not fill /tmp.
     tmp=$(mktemp -d "$install_dir/.install.XXXXXX")
-    trap 'rm -rf "$tmp"' EXIT
+    trap 'rm -rf "$tmp"; rmdir "$install_dir" 2>/dev/null || true' EXIT
     trap 'exit 130' INT TERM
 
     if ! fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS" 2>"$tmp/error"; then
@@ -254,6 +254,7 @@ linux_install() {
     else
         fuse_help
     fi
+    appimagelauncher_help
     path_help
     session_help
     printf '\n'
@@ -379,8 +380,10 @@ register() {
 # shows the same command (crates/app/src/sandbox.rs).
 check_sandbox() {
     [ -r "$USERNS_SYSCTL" ] && [ "$(cat "$USERNS_SYSCTL")" = 1 ] || return 0
-    profile=$("$app" --apparmor-profile 2>/dev/null) || {
-        warn "Cannot make the AppArmor profile for $app."
+    profile=$("$app" --apparmor-profile 2>"$tmp/apparmor") || {
+        warn "Cannot make the AppArmor profile for $app:"
+        head -n 3 "$tmp/apparmor" | sed 's/^/      /'
+        note "Hyperbox shows the command at its first start."
         return 0
     }
     if [ -r "$APPARMOR_PROFILE" ] && [ "$(cat "$APPARMOR_PROFILE")" = "$profile" ]; then
@@ -406,6 +409,17 @@ check_sandbox() {
     else
         note "Run it before the first start; Hyperbox does not start its mail reader without it."
     fi
+}
+
+# AppImageLauncher added its own entry for an AppImage before 0.1.1, which says
+# X-AppImage-Integrate=false (packaging/appimage/build.sh): a second "Hyperbox" in the launcher.
+# It is the person's file; only show it.
+appimagelauncher_help() {
+    for old in "$data_home"/applications/appimagekit_*-Hyperbox.desktop; do
+        [ -f "$old" ] || continue
+        warn "AppImageLauncher added a second Hyperbox entry to your launcher. To remove it:"
+        cmd "rm \"$old\""
+    done
 }
 
 path_help() {

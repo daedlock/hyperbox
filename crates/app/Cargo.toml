@@ -40,6 +40,8 @@ serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 lol_html = "2"
 encoding_rs = "0.8"
+# Updates of the AppImage (docs/adr/0017). The same version as the `vpk` that packs the release.
+velopack = { version = "=1.2.161", optional = true }
 
 [dev-dependencies]
 # Graph on FakeGraph (`Backends::with_graph_origin`).
@@ -64,3 +66,8 @@ path = "src/bin/hyperbox-capture.rs"
 [[bin]]
 name = "hyperbox-bench"
 path = "src/bin/hyperbox-bench.rs"
+
+[features]
+default = ["updater"]
+# The AppImage updates itself; the AUR build turns this off (pacman updates it).
+updater = ["dep:velopack"]

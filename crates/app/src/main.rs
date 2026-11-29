@@ -4,7 +4,15 @@ const MAIN_QML: &str = "qrc:/qt/qml/Hyperbox/qml/Main.qml";
 
 fn main() {
     // Engine reports (sync failures, account states) on stderr; RUST_LOG changes the level.
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    // Velopack logs each step of its start at info.
+    env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or("info,velopack=warn"),
+    )
+    .init();
+    // Before anything else (docs/adr/0017): an install hook exits here, and an update that the
+    // last run downloaded but did not apply is applied now (the new version then starts).
+    #[cfg(feature = "updater")]
+    hyperbox::updater::startup();
     // A check of the desktop's notifications; it never opens or wakes the running Hyperbox.
     if std::env::args().any(|a| a == "--test-notification") {
         std::process::exit(hyperbox::send_test_notification());
@@ -58,6 +66,8 @@ fn main() {
         hyperbox::service::Mode::Demo => None,
     };
     hyperbox::service::set_mode(mode);
+    #[cfg(feature = "updater")]
+    hyperbox::updater::watch();
     let qml_preview = hyperbox::qml_dev::requested();
     if qml_preview {
         hyperbox::qml_dev::enable_debugging();
@@ -92,6 +102,8 @@ fn main() {
     if let Some(primary) = &instance {
         primary.stop_accepting();
     }
+    #[cfg(feature = "updater")]
+    hyperbox::updater::apply_on_quit();
     std::process::exit(code);
 }
 

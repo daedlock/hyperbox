@@ -61,15 +61,16 @@ jobs:
             -e CARGO_TERM_COLOR -e CARGO_BUILD_RUSTC_WRAPPER -e CARGO_INCREMENTAL \
             -e HYPERBOX_GOOGLE_CLIENT_ID -e HYPERBOX_GOOGLE_CLIENT_SECRET \
             -e HYPERBOX_MICROSOFT_CLIENT_ID -e HYPERBOX_LOGO_DEV_TOKEN \
+            -e PREVIOUS_RELEASES="https://github.com/$GITHUB_REPOSITORY" \
             hyperbox-appimage packaging/appimage/build.sh
       - name: Smoke check on Ubuntu 24.04
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/packaging:/p:ro" ubuntu:24.04 \
-            /p/appimage/smoke.sh /dist/Hyperbox-${{ needs.version.outputs.version }}-x86_64.AppImage
+            /p/appimage/smoke.sh /dist/appimage/Hyperbox.AppImage
       - uses: actions/upload-artifact@v4
         with:
           name: appimage
-          path: dist/*.AppImage
+          path: dist/appimage/
           if-no-files-found: error
 
   aur-tarball:
@@ -120,16 +121,34 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          name: appimage
+          path: dist/appimage
+      - uses: actions/download-artifact@v4
+        with:
+          name: aur-tarball
           path: dist
-          merge-multiple: true
-      - name: Checksums
-        run: cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: vpk
+        # The same version as in packaging/appimage/Dockerfile.
+        run: dotnet tool install -g vpk --version 1.2.161
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
+        # vpk uploads this version's AppImage, its update packages and the feed
+        # (releases.linux.json) that installed AppImages read (docs/adr/0017).
         run: |
-          gh release create "v$VERSION" dist/* \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-            --title "Hyperbox $VERSION" \
-            --notes "Install: https://github.com/$GITHUB_REPOSITORY#install. Check the files against SHA256SUMS."
+          vpk upload github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN" \
+            --outputDir dist/appimage --tag "v$VERSION" --releaseName "Hyperbox $VERSION" \
+            --targetCommitish "$GITHUB_SHA"
+          assets=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          mkdir sums
+          for name in $assets; do cp "dist/appimage/$name" sums/; done
+          cp dist/hyperbox-"$VERSION"-x86_64.tar.gz sums/
+          (cd sums && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+          gh release upload "v$VERSION" dist/hyperbox-"$VERSION"-x86_64.tar.gz sums/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY"
+          gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --notes "Install: https://github.com/$GITHUB_REPOSITORY#install. Check the files against SHA256SUMS. An installed AppImage updates itself."

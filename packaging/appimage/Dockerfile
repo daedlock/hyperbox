@@ -23,17 +23,24 @@ RUN python3 -m venv /opt/aqt && /opt/aqt/bin/pip install --no-cache-dir aqtinsta
   && rm -rf /opt/qt/Docs /opt/qt/Examples /opt/aqt /root/.cache \
   # The GPS-over-serial position plugin needs QtSerialPort; nothing in Hyperbox uses it.
   && rm /opt/qt/${QT_VERSION}/gcc_64/plugins/position/libqtposition_nmea.so
+# vpk (Velopack's packer, docs/adr/0017) makes the AppImage, the update packages and the feed.
+# The same version as the velopack crate in crates/app/Cargo.toml.
+ARG VPK_VERSION=1.2.161
+ENV DOTNET_ROOT=/usr/lib/dotnet DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+RUN apt-get update && apt-get install -y --no-install-recommends dotnet-sdk-8.0 \
+  && rm -rf /var/lib/apt/lists/* \
+  && dotnet tool install --tool-path /opt/vpk vpk --version "$VPK_VERSION" \
+  && rm -rf /root/.nuget /tmp/*
 RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 # Pinned tools. linuxdeploy-plugin-qt has no tagged release since 2025-02; its continuous build is
 # the one that knows Qt 6.10+ plugin folders.
 RUN mkdir -p /opt/tools && cd /opt/tools \
   && curl -sSfLo linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage \
   && curl -sSfLo linuxdeploy-plugin-qt https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage \
-  && curl -sSfLo appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage \
-  && chmod +x linuxdeploy linuxdeploy-plugin-qt appimagetool
+  && chmod +x linuxdeploy linuxdeploy-plugin-qt
 ENV QT_DIR=/opt/qt/${QT_VERSION}/gcc_64
 ENV QMAKE=${QT_DIR}/bin/qmake \
-    PATH=/opt/tools:${QT_DIR}/bin:/root/.cargo/bin:${PATH} \
+    PATH=/opt/tools:/opt/vpk:${QT_DIR}/bin:/root/.cargo/bin:${PATH} \
     LD_LIBRARY_PATH=${QT_DIR}/lib \
     APPIMAGE_EXTRACT_AND_RUN=1
 WORKDIR /src

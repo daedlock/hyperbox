@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds dist/Hyperbox-<version>-x86_64.AppImage. Runs in the image of the Dockerfile next to this
+# Builds the AppImage and its Velopack update files in dist/appimage/ (docs/adr/0017). Runs in the image of the Dockerfile next to this
 # file (packaging/appimage/docker.sh starts it on a developer machine; the release workflow in CI).
 # The OAuth clients and the logo key come from the environment (see docs/release.md).
 set -euo pipefail
@@ -7,7 +7,8 @@ cd "$(dirname "$0")/../.."
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
 out=${OUT:-dist}
-appdir=$(mktemp -d)/AppDir
+# vpk takes a folder whose name ends in .AppDir as a finished AppDir.
+appdir=$(mktemp -d)/Hyperbox.AppDir
 target=${CARGO_TARGET_DIR:-target}
 
 # No sccache in the image. A value built in from the environment must not come from a cache.
@@ -48,7 +49,16 @@ linuxdeploy --appdir "$appdir" --deploy-deps-only "$appdir/usr/plugins/wayland-g
   --deploy-deps-only "$appdir/usr/plugins/wayland-decoration-client"
 ln -s . "$appdir/usr/lib/nss"
 
-mkdir -p "$out"
-file="$out/Hyperbox-$version-x86_64.AppImage"
-ARCH=x86_64 appimagetool --no-appstream "$appdir" "$file"
-echo "built $file"
+# vpk adds its updater (usr/bin/UpdateNix) and the version file (usr/bin/sq.version), then
+# makes Hyperbox.AppImage, Hyperbox-<version>-full.nupkg, a delta from the last release when
+# that release's full package is in the folder, and the feed releases.linux.json.
+# The pack ID names the packages and the updater's folders: never change it.
+releases="$out/appimage"
+mkdir -p "$releases"
+if [ -n "${PREVIOUS_RELEASES:-}" ]; then
+  vpk download github --repoUrl "$PREVIOUS_RELEASES" --outputDir "$releases" \
+    || echo "no earlier release in $PREVIOUS_RELEASES: no delta package"
+fi
+vpk pack --yes --skip-updates --packId Hyperbox --packTitle Hyperbox --packVersion "$version" \
+  --packDir "$appdir" --mainExe hyperbox --outputDir "$releases"
+echo "built $releases"

@@ -11,9 +11,10 @@ out=${OUT:-dist}
 target=${CARGO_TARGET_DIR:-target}
 root=$(mktemp -d)/hyperbox
 
-# A value built in from the environment must not come from a cache.
+# A value built in from the environment must not come from a cache. No updater: pacman updates
+# this package (docs/adr/0017).
 export CARGO_BUILD_RUSTC_WRAPPER=""
-cargo build --release --locked -p hyperbox --bin hyperbox
+cargo build --release --locked -p hyperbox --bin hyperbox --no-default-features
 
 data=crates/desktop/data
 install -Dm755 "$target/release/hyperbox" "$root/usr/bin/hyperbox"

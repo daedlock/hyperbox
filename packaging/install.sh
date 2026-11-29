@@ -6,6 +6,15 @@
 # your launcher. Run it again to update or repair; `sh -s -- --uninstall` removes it.
 # docs/install.md has the same steps by hand. Everything runs from main() at the end, so a cut
 # download runs nothing.
+#
+# Environment (all optional):
+#   HYPERBOX_VERSION=X.Y.Z      install this release, not the latest (the same as --version)
+#   HYPERBOX_RELEASE_BASE_URL   a mirror of https://github.com/daedlock/hyperbox/releases, with
+#                               the same layout: latest/download/<file>, download/vX.Y.Z/<file>
+#   HYPERBOX_INSTALL_DIR        the AppImage's folder (default ~/.local/share/hyperbox)
+#   HYPERBOX_BIN_DIR            where the `hyperbox` link goes (default ~/.local/bin)
+#   NO_COLOR=1                  no colors
+# Use the same HYPERBOX_INSTALL_DIR and HYPERBOX_BIN_DIR for --uninstall.
 set -eu
 
 REPO="daedlock/hyperbox"
@@ -32,8 +41,13 @@ Options:
   -h, --help        show this help
 
 Environment:
-  HYPERBOX_VERSION=X.Y.Z   the same as --version
-  NO_COLOR=1               no colors
+  HYPERBOX_VERSION=X.Y.Z      the same as --version
+  HYPERBOX_RELEASE_BASE_URL   a mirror of https://github.com/daedlock/hyperbox/releases
+                              (latest/download/<file>, download/vX.Y.Z/<file>)
+  HYPERBOX_INSTALL_DIR        the AppImage's folder (default ~/.local/share/hyperbox)
+  HYPERBOX_BIN_DIR            where the hyperbox link goes (default ~/.local/bin)
+  NO_COLOR=1                  no colors
+Give --uninstall the same HYPERBOX_INSTALL_DIR and HYPERBOX_BIN_DIR.
 
 Run it again to update or repair an install.
 EOF
@@ -108,6 +122,23 @@ sha256() {
     fi
 }
 
+# dir_path NAME VALUE: VALUE without trailing slashes and absolute (from the current folder), so
+# the paths that the installer writes and compares have no `//`. The AppImage's path goes into a
+# desktop entry and an AppArmor profile, which cannot hold some characters.
+dir_path() {
+    p=$2
+    while [ "${p%/}" != "$p" ] && [ "$p" != / ]; do p=${p%/}; done
+    case "$p" in
+        "") err "$1 is empty." "Unset it, or give it a folder." ;;
+        /*) ;;
+        *) p="$PWD/$p" ;;
+    esac
+    case "$p" in
+        *[\"\`\$\\%*?[{}^]* | *]*) err "$1 has a character Hyperbox cannot use in a path: $p" "Choose a folder without \" \` \$ \\ % * ? [ ] { } ^." ;;
+    esac
+    printf '%s\n' "$p"
+}
+
 # version_ge A B: A is B or later (X.Y.Z).
 version_ge() {
     printf '%s\n%s\n' "$2" "$1" | sort -t. -k1,1n -k2,2n -k3,3n -C
@@ -177,9 +208,9 @@ linux_main() {
     fi
     data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
     config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
-    install_dir="$HOME/.local/share/hyperbox"
+    install_dir=$(dir_path HYPERBOX_INSTALL_DIR "${HYPERBOX_INSTALL_DIR:-$HOME/.local/share/hyperbox}") || exit 1
     app="$install_dir/Hyperbox.AppImage"
-    bin_dir="$HOME/.local/bin"
+    bin_dir=$(dir_path HYPERBOX_BIN_DIR "${HYPERBOX_BIN_DIR:-$HOME/.local/bin}") || exit 1
     link="$bin_dir/hyperbox"
     entry="$data_home/applications/$APP_ID.desktop"
     service="$data_home/dbus-1/services/$APP_ID.service"
@@ -203,16 +234,18 @@ linux_install() {
         say "Installing the AppImage."
     fi
 
+    releases="${HYPERBOX_RELEASE_BASE_URL:-https://github.com/$REPO/releases}"
+    while [ "${releases%/}" != "$releases" ]; do releases=${releases%/}; done
     if [ -n "$version" ]; then
-        base="https://github.com/$REPO/releases/download/v$version"
+        base="$releases/download/v$version"
         label="Hyperbox $version"
     else
-        base="https://github.com/$REPO/releases/latest/download"
+        base="$releases/latest/download"
         label="the latest Hyperbox"
     fi
     asset="Hyperbox-linux-$arch.AppImage"
 
-    mkdir -p "$install_dir" || err "Cannot make $install_dir." "Check that you own $HOME/.local/share."
+    mkdir -p "$install_dir" || err "Cannot make $install_dir." "Check that you can write to its parent folder."
     # A folder next to the AppImage: the download goes in place with one rename, and a large
     # download does not fill /tmp.
     tmp=$(mktemp -d "$install_dir/.install.XXXXXX")
@@ -428,10 +461,15 @@ path_help() {
     esac
     [ -L "$link" ] || return 0
     warn "$bin_dir is not on your PATH, so \"hyperbox\" does not run from a terminal yet. Add it:"
+    # \$HOME in the line that goes in the shell's config, when the folder is in the home folder.
+    shown=$bin_dir
+    case "$bin_dir" in
+        "$HOME"/*) shown="\$HOME${bin_dir#"$HOME"}" ;;
+    esac
     case "${SHELL:-}" in
-        */zsh) cmd "echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.zshrc && . ~/.zshrc" ;;
-        */fish) cmd "fish_add_path -U ~/.local/bin" ;;
-        *) cmd "echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.bashrc && . ~/.bashrc" ;;
+        */zsh) cmd "echo 'export PATH=\"$shown:\$PATH\"' >> ~/.zshrc && . ~/.zshrc" ;;
+        */fish) cmd "fish_add_path -U \"$bin_dir\"" ;;
+        *) cmd "echo 'export PATH=\"$shown:\$PATH\"' >> ~/.bashrc && . ~/.bashrc" ;;
     esac
 }
 

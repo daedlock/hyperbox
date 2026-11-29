@@ -25,6 +25,22 @@ Options (after `sh -s --`):
 | `--uninstall` | Remove the AppImage, the link, and the launcher entry, D-Bus service file, icons and start-at-login entry that this AppImage wrote; it also removes waiting updates and asks before it removes the AppArmor profile. Your mail, settings and secrets stay; it shows where they are. |
 | `--help` | The options. |
 
+Environment variables (all optional):
+
+| Variable | What |
+| --- | --- |
+| `HYPERBOX_VERSION=X.Y.Z` | The same as `--version`. |
+| `HYPERBOX_RELEASE_BASE_URL` | A mirror of `https://github.com/daedlock/hyperbox/releases` with the same layout: `latest/download/<file>` and `download/vX.Y.Z/<file>`, each folder with its `SHA256SUMS`. A local folder works as `file:///path` (curl). |
+| `HYPERBOX_INSTALL_DIR` | The AppImage's folder (default `~/.local/share/hyperbox`). It must be a folder you can write to, or the app cannot update itself. |
+| `HYPERBOX_BIN_DIR` | Where the `hyperbox` link goes (default `~/.local/bin`). |
+| `NO_COLOR=1` | No colors. |
+
+A relative folder is taken from the current folder, and trailing slashes are removed. Give `--uninstall` the same `HYPERBOX_INSTALL_DIR` and `HYPERBOX_BIN_DIR`, for example:
+
+```sh
+curl -fsSL https://hyperbox.email/install.sh | HYPERBOX_INSTALL_DIR=~/Applications/hyperbox sh
+```
+
 Run the installer again to update or repair an install. For example, to remove Hyperbox:
 
 ```sh

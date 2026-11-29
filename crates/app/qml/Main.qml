@@ -188,9 +188,11 @@ Window {
             window.openNotification(kind, account, target, detail)
         }
     }
+    // Ends the app. A seam for tests that walk a quit (tst_Updates: "Restart to update").
+    property var quitApp: () => Qt.quit()
     Connections {
         target: shell.item?.compose ?? null
-        function onQuitRequested() { Qt.quit() }
+        function onQuitRequested() { window.quitApp() }
     }
     // The tray glyph is the status (Hyperbox Brand hand-off): paper in the box while the Unified
     // Inbox has new mail (the sidebar's count), an empty box when it is clear. A bar that takes
@@ -270,6 +272,81 @@ Window {
             settingsView.item?.nav.focusCurrent()
         })
     }
+    // Updates (product/journeys/updates.md): the two switches of Settings › About, the last good
+    // check, and the versions that decide the toast at start (U8, U11).
+    Settings {
+        id: updatePrefs
+        category: "updates"
+        property bool checkAutomatically: true
+        property bool installAutomatically: true
+        property real lastChecked: 0
+        property string lastRunVersion: ""
+        // "Restart to update" was pressed for this version; cleared once it runs.
+        property string restartVersion: ""
+        // The "didn't install" toast showed for this version.
+        property string failToastFor: ""
+        // The release notes the feed gave, by version (UpdateFlow.installedNotes).
+        property string notesJson: "{}"
+    }
+    readonly property alias updates: updateFlow
+    UpdateFlow {
+        id: updateFlow
+        prefs: updatePrefs
+        offline: MailService.status === "Offline"
+        // Through the normal quit path (C16 asks about the Outbox); the update applies only when
+        // the quit really happens. It waits for the popup that asked (More, the palette) to
+        // finish its exit: a window torn down during an exit transition crashes Qt (HB-141).
+        onQuitRequested: restartAfterPopups.restart()
+    }
+    Timer {
+        id: restartAfterPopups
+        interval: Theme.duration.exit + 50
+        onTriggered: {
+            if (!shell.item) {
+                updateFlow.prepare()
+                return window.quitApp()
+            }
+            window.settingsOpen = false
+            const compose = shell.item.compose
+            compose.restarting = true
+            compose.beforeRestart = () => updateFlow.prepare()
+            if (compose.mayQuit()) compose.quit()
+            else window.bringToFront()
+        }
+    }
+    Connections {
+        target: updateFlow
+        function onAboutRequested(focus) {
+            window.openSettingsSection(qsTr("About"))
+            Qt.callLater(() => settingsView.item?.pages.focusAbout(focus))
+        }
+    }
+    Connections {
+        target: shell.item?.compose ?? null
+        // Cancel in the quit dialog: no restart, and the version is not "tried".
+        function onRestartingChanged() { if (!shell.item.compose.restarting && !updateFlow.restarting) updateFlow.cancelRestart() }
+    }
+    // The toast at start (U8 "updated", U11 "didn't install"), once, when the window shows and
+    // no compose sheet is open.
+    Timer {
+        interval: 1200
+        repeat: true
+        running: updateFlow.startToast !== "" && !!shell.item && window.visible && window.lookingAtMail && !window.settingsOpen
+        onTriggered: {
+            const compose = shell.item.compose
+            if (compose.sheet.visible) return
+            if (updateFlow.startToast === "updated")
+                compose.showToast({ message: qsTr("Hyperbox is updated to %1").arg(updateFlow.version), action: qsTr("What’s new") },
+                                  () => updateFlow.aboutRequested("notes"))
+            else
+                compose.showToast({ message: qsTr("Hyperbox %1 didn’t install").arg(updatePrefs.restartVersion), action: qsTr("Details"), tone: "error" },
+                                  () => updateFlow.aboutRequested("restart"))
+            updateFlow.startToastShown()
+        }
+    }
+    // P4: a package manager may have installed a newer version while Hyperbox ran.
+    onActiveChanged: if (active && updateFlow.packaged) updateFlow.source.refreshInstalled()
+
     Settings {
         id: bookingPrefs
         category: "booking"
@@ -468,6 +545,7 @@ Window {
             scopeIndex: shell.item?.scopeIndex ?? -1
             panelShown: stage.page?.panelShown ?? true
             showToggle: !window.settingsOpen
+            moreNote: !updateFlow.dot ? "" : updateFlow.menuAction === "update" ? qsTr("update available") : qsTr("update ready")
             contextEnabled: !window.adding && !window.calendarPending
             onMailRequested: reason => {
                 if (window.settingsOpen) window.closeSettings()
@@ -502,6 +580,7 @@ Window {
             onLoaded: window.explainDenial()
             sourceComponent: AppShell {
                 rememberMailbox: true
+                updates: updateFlow
                 windowHandlesClose: true
                 appRail: windowRail
                 frameWidth: stage.width
@@ -616,6 +695,7 @@ Window {
             onLoaded: window.routeSettingsAccount()
             sourceComponent: SettingsView {
                 appearance: appearanceSettings
+                updates: updateFlow
                 notifications: notificationPrefs
                 desktop: window.desktop
                 privacy: privacySettings
@@ -733,6 +813,7 @@ Window {
 
     // Dark and Light need nothing from the desktop: the first frame has them.
     Component.onCompleted: {
+        if (updateFlow.startToast === "") updateFlow.firstRun()
         if (appearanceSettings.theme !== "system") applyTheme()
         desktopStarted = true
         Booking.setNotify(bookingPrefs.notify)

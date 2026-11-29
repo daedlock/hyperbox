@@ -37,6 +37,8 @@ cxx-qt.workspace = true
 cxx-qt-lib.workspace = true
 serde = "1"
 serde_json = "1"
+# One request to GitHub's latest release for a package install (`updates.rs`).
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 lol_html = "2"
 encoding_rs = "0.8"
@@ -69,5 +71,5 @@ path = "src/bin/hyperbox-bench.rs"
 
 [features]
 default = ["updater"]
-# The AppImage updates itself; the AUR build turns this off (pacman updates it).
+# The AppImage updates itself. Off: no Velopack code (as HYPERBOX_DISABLE_AUTOUPDATE=1).
 updater = ["dep:velopack"]

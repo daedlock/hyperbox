@@ -10,6 +10,8 @@ Rectangle {
     id: root
 
     property real value: -1
+    // The fill; a paused transfer (updates.md U4 offline) draws it in fg-subtle.
+    property color fillColor: Theme.accentSolid
     readonly property bool known: value >= 0
 
     implicitHeight: 2
@@ -23,7 +25,7 @@ Rectangle {
         width: root.width * Math.min(1, root.value) // a progress fill: a share of the track
         height: root.height
         radius: root.radius
-        color: Theme.accentSolid
+        color: root.fillColor
     }
     Rectangle {
         id: sweep

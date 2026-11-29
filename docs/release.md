@@ -27,8 +27,72 @@ The feed is the GitHub releases of `daedlock/hyperbox`: the app asks GitHub's AP
 HYPERBOX_UPDATE_FEED=/path/to/feed ./Hyperbox-linux-x86_64.AppImage
 ```
 
-
 The workflow runs in the repo `daedlock/hyperbox`, where all work happens, so each binary is built from the source that people can see (GPL-3.0).
+
+## For distribution packagers
+
+A package manager updates a packaged Hyperbox, so the package must not update itself. Hyperbox finds how it was installed when it starts (`crates/app/src/install.rs`, `product/journeys/updates.md`). All the settings below apply at build time. There is no run-time setting that changes the install kind.
+
+### Turn off the updater
+
+- **The cargo feature `updater`** (on by default). Build with `--no-default-features` to remove it: the binary then has no Velopack code.
+- **`HYPERBOX_DISABLE_AUTOUPDATE=1`** in the build environment. It has the same effect as the feature off, for a build that keeps the default features (as Telegram's `TDESKTOP_DISABLE_AUTOUPDATE`). Only the value `1` turns the updater off.
+
+### Tell the person how to update
+
+- **`HYPERBOX_UPDATE_EXPLANATION="text"`** in the build environment (as Zed's `ZED_UPDATE_EXPLANATION`). The updater is then off, also when the `updater` feature is in the build. Settings › About shows the package state with this text in place of an update command. Keep the text short: it wraps, and a text of more than 3 lines is a packaging bug. A text of only spaces counts as no text.
+- **The marker `/opt/hyperbox/package.json`**, for a package that installs the release build in `/opt/hyperbox` (the AUR package `hyperbox-bin` writes it). Hyperbox reads it only when the running program is in `/opt/hyperbox`, so an AppImage on the same computer stays an AppImage. Each field is optional:
+
+  | Field | What About shows |
+  | --- | --- |
+  | `manager` | Nothing. It names the package manager for people who read the file. |
+  | `label` | The tag next to the version ("AUR"). Without it: "distribution package". |
+  | `source` | Where the package came from: "Installed from the AUR." Without it: "Packaged by your distribution." |
+  | `update` | The exact command that updates Hyperbox, with a copy button. Without it: no command. |
+  | `version` | The installed package version. When the package manager installs a newer version than the one that runs, About shows "Restart to update". |
+
+  Example:
+
+  ```json
+  {"manager": "pacman", "label": "AUR", "source": "the AUR", "update": "yay -Syu hyperbox-bin", "version": "0.1.0"}
+  ```
+
+  A marker that is not valid JSON still makes the install a package, with no command.
+
+### Detection order
+
+The first rule that matches wins:
+
+1. `HYPERBOX_UPDATE_EXPLANATION` is set and not blank: a package.
+2. `/opt/hyperbox/package.json` exists and the running program is in `/opt/hyperbox`: a package.
+3. Velopack's install context (an AppImage that `vpk pack` made), and the updater is in the build and not turned off: an AppImage that updates itself.
+4. Anything else: a source build. It does no update checks.
+
+### What a package install does on the network
+
+A package install never downloads an update and never replaces its files. It asks GitHub for the latest release of `daedlock/hyperbox` (one request every 6 hours, and when the person presses "Check for updates") to say that a newer version exists. The person can stop the automatic checks with the "Check for new versions" switch in Settings › About.
+
+### Examples
+
+Fedora (RPM spec, `%build`):
+
+```sh
+export HYPERBOX_DISABLE_AUTOUPDATE=1
+export HYPERBOX_UPDATE_EXPLANATION="Update Hyperbox with your package manager: sudo dnf upgrade hyperbox"
+cargo build --release --locked -p hyperbox
+```
+
+Debian (`debian/rules`), with the feature off:
+
+```make
+export HYPERBOX_UPDATE_EXPLANATION = Update Hyperbox with your package manager: sudo apt upgrade hyperbox
+
+override_dh_auto_build:
+	cargo build --release --locked -p hyperbox --no-default-features
+```
+
+`HYPERBOX_UPDATE_EXPLANATION` alone also turns the updater off. Set `HYPERBOX_DISABLE_AUTOUPDATE=1` or remove the feature too, so that the binary has no Velopack code.
+
 
 ## Secrets
 

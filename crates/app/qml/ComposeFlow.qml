@@ -264,6 +264,10 @@ Item {
     property bool quitWhenSent: false
     property var failuresWhenQuitting: []
     property bool quitting: false
+    // "Restart to update" asked for this quit (updates.md U7): the dialog says restart, and
+    // `beforeRestart` runs only when the quit really happens.
+    property bool restarting: false
+    property var beforeRestart: null
     property bool quitAfterDialog: false
     // The app must end: Main.qml quits; a test counts it.
     signal quitRequested()
@@ -711,6 +715,7 @@ Item {
     }
     function quit() {
         if (!flushDrafts()) return
+        if (restarting && beforeRestart) beforeRestart()
         quitting = true
         window.close()
         // Closing ends the app only when the window shows. Hidden in the background (the tray,
@@ -1211,14 +1216,18 @@ Item {
                 : flow.offline
                 ? (flow.waiting === 1 ? qsTr("You are offline. It is sent the next time you open Hyperbox while online.")
                                       : qsTr("You are offline. They are sent the next time you open Hyperbox while online."))
+                : flow.restarting
+                ? (flow.waiting === 1 ? qsTr("If you restart now, it is sent when Hyperbox opens again.")
+                                      : qsTr("If you restart now, they are sent when Hyperbox opens again."))
                 : (flow.waiting === 1 ? qsTr("If you quit now, it is sent the next time you open Hyperbox.")
                                       : qsTr("If you quit now, they are sent the next time you open Hyperbox.")),
             flow.failedCount === 0 ? ""
                 : flow.failedCount === 1 ? qsTr("1 message needs attention in the Outbox.")
                 : qsTr("%1 messages need attention in the Outbox.").arg(flow.failedCount),
         ].filter(line => line !== "").join(" ")
-        confirmText: canSendNow ? qsTr("Send now and quit") : qsTr("Quit anyway")
-        alternativeText: canSendNow ? qsTr("Quit anyway") : ""
+        confirmText: flow.restarting ? (canSendNow ? qsTr("Send now and restart") : qsTr("Restart anyway"))
+            : canSendNow ? qsTr("Send now and quit") : qsTr("Quit anyway")
+        alternativeText: !canSendNow ? "" : flow.restarting ? qsTr("Restart anyway") : qsTr("Quit anyway")
         enterConfirms: false
         closeOnConfirm: false
         busy: flow.sendingNow || flow.quitWhenSent
@@ -1233,7 +1242,10 @@ Item {
             Composer.sendNow()
         }
         onAlternativeChosen: flow.quit()
-        onRejected: flow.stopQuit()
+        onRejected: {
+            flow.restarting = false
+            flow.stopQuit()
+        }
         onClosed: if (flow.quitAfterDialog) {
             flow.quitAfterDialog = false
             flow.quitRequested()

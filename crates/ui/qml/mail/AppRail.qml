@@ -25,6 +25,9 @@ T.Pane {
     property bool settingsCurrent: false
     // False while the screen behind the rail cannot take a choice (a dialog, a pending page).
     property bool contextEnabled: true
+    // An update waits for the person (updates.md): a dot on More, and its words for the tooltip
+    // ("update ready" or "update available"); "" for no dot.
+    property string moreNote: ""
 
     signal mailRequested(int reason)
     signal calendarRequested(int reason)
@@ -79,6 +82,8 @@ T.Pane {
         id: button
         property string kbd
         property bool current: false
+        // The new-mail dot of the account marks (S9) on this button, for an update (updates.md M1).
+        property bool dot: false
         readonly property color fill: down ? Theme.navPressed : hovered && !current ? Theme.navHover : "transparent"
         Layout.alignment: Qt.AlignHCenter
         implicitWidth: 40
@@ -104,6 +109,46 @@ T.Pane {
             color: button.fill
             StateFade on color { instant: () => button.hovered || button.down }
             FocusRing { visible: button.visualFocus; radius: Theme.radiusMd }
+        }
+        // Its 2 px ring takes the button's fill, so it never shows a halo on hover or press. In:
+        // scale 0 → 1 (duration-pop, ease-enter); out (M1x): fades and shrinks to 0.6
+        // (duration-exit, ease-exit). Reduced motion: fades only.
+        Rectangle {
+            id: dotRing
+            anchors { top: parent.top; right: parent.right; topMargin: 5; rightMargin: 5 }
+            width: 12
+            height: 12
+            radius: 6
+            visible: opacity > 0
+            color: button.fill.a > 0 ? button.fill : Theme.navGround
+            opacity: 0
+            scale: 0.6
+            Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: Theme.fg }
+            states: State {
+                name: "shown"
+                when: button.dot
+                PropertyChanges { dotRing.opacity: 1; dotRing.scale: 1 }
+            }
+            transitions: [
+                Transition {
+                    to: "shown"
+                    SequentialAnimation {
+                        PropertyAction { target: dotRing; property: "scale"; value: Theme.motionScale > 0 ? 0 : 1 }
+                        PropertyAction { target: dotRing; property: "opacity"; value: Theme.motionScale > 0 ? 1 : 0 }
+                        ParallelAnimation {
+                            NumberAnimation { target: dotRing; property: "scale"; duration: Theme.duration.pop * Theme.motionScale; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter }
+                            NumberAnimation { target: dotRing; property: "opacity"; duration: Theme.motionScale > 0 ? 0 : Theme.duration.exit }
+                        }
+                    }
+                },
+                Transition {
+                    from: "shown"
+                    ParallelAnimation {
+                        NumberAnimation { target: dotRing; property: "opacity"; duration: Theme.duration.exit; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit }
+                        NumberAnimation { target: dotRing; property: "scale"; to: Theme.motionScale > 0 ? 0.6 : 1; duration: Theme.duration.exit * Theme.motionScale; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit }
+                    }
+                }
+            ]
         }
         Tooltip {
             x: button.width + Theme.space2
@@ -349,7 +394,9 @@ T.Pane {
                 objectName: "workspaceMore"
                 enabled: root.contextEnabled
                 icon.name: "more"
-                text: qsTr("More")
+                text: root.moreNote !== "" ? qsTr("More · %1").arg(root.moreNote) : qsTr("More")
+                Accessible.name: root.moreNote !== "" ? qsTr("More, %1").arg(root.moreNote) : qsTr("More")
+                dot: root.moreNote !== ""
                 onClicked: root.moreRequested(this)
             }
             RailButton {

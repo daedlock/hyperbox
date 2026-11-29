@@ -20,6 +20,7 @@
 //! | `fix-smtp` | the Work Account is Microsoft 365 on IMAP and SMTP, and sends through Graph: its tenant turned SMTP AUTH off (HB-226). Every Account syncs |
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use hyperbox_core::contract::model::{
@@ -304,10 +305,18 @@ pub struct Staged {
     sync_ready: AtomicBool,
     body_attempts: AtomicUsize,
     /// The syncs left that fail in a `fix-` stage (0 for the other Accounts).
-    refusals: AtomicUsize,
+    refusals: Mutex<usize>,
 }
 
 impl Staged {
+    /// Spends one of the syncs left that fail: false when none is left.
+    fn refuse(&self) -> bool {
+        let mut left = self.refusals.lock().unwrap_or_else(PoisonError::into_inner);
+        let refused = *left > 0;
+        *left = left.saturating_sub(1);
+        refused
+    }
+
     pub fn new(stage: Stage, tone: u8) -> Self {
         let demo = match stage {
             Stage::Empty => DemoSource::repeated(tone, 0),
@@ -323,7 +332,7 @@ impl Staged {
             sent_opened: AtomicBool::new(false),
             sync_ready: AtomicBool::new(false),
             body_attempts: AtomicUsize::new(0),
-            refusals: AtomicUsize::new(match stage {
+            refusals: Mutex::new(match stage {
                 Stage::Fix(fix) if fix.tone() == tone => fix.refusals(),
                 _ => 0,
             }),
@@ -347,10 +356,7 @@ impl MailSource for Staged {
     ) -> BoxFuture<'a, Result<Changes>> {
         Box::pin(async move {
             if let Stage::Fix(fix) = self.stage
-                && self
-                    .refusals
-                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-                    .is_ok()
+                && self.refuse()
             {
                 return Err(fix.error());
             }

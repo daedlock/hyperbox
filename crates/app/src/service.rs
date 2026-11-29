@@ -357,11 +357,14 @@ impl Service {
         address: &str,
         name: &str,
         profile: ProfileId,
-        settings: ImapSettings,
-        password: String,
+        login: ImapLogin,
         calendar: Option<NewCalendar>,
-        certificate: Option<bridge::Trusted>,
     ) -> Result<Account> {
+        let ImapLogin {
+            settings,
+            password,
+            certificate,
+        } = login;
         let secrets = self
             .secrets
             .clone()
@@ -770,6 +773,14 @@ struct Parts {
 
 /// A new IMAP Account with a password (id 0 until the store saves it). Gmail servers typed
 /// in the form give the Google profile, without Gmail labels, as before contract v13.
+/// How a new IMAP Account signs in: its servers, its password and, for Proton Bridge, the
+/// certificate the person trusted in setup.
+pub struct ImapLogin {
+    pub settings: ImapSettings,
+    pub password: String,
+    pub certificate: Option<bridge::Trusted>,
+}
+
 /// The CalDAV calendar of a new Account, as setup found it.
 pub struct NewCalendar {
     /// The calendar home (`CalendarBackend::CalDav`).
@@ -1034,9 +1045,11 @@ mod tests {
                 "kept@example.com",
                 "Kept",
                 ProfileId::Generic,
-                settings,
-                "app-password".into(),
-                None,
+                ImapLogin {
+                    settings: settings,
+                    password: "app-password".into(),
+                    certificate: None,
+                },
                 None,
             ))
             .unwrap();
@@ -1081,9 +1094,11 @@ mod tests {
                         address,
                         address,
                         ProfileId::Generic,
-                        settings,
-                        "test".into(),
-                        None,
+                        ImapLogin {
+                            settings: settings,
+                            password: "test".into(),
+                            certificate: None,
+                        },
                         None,
                     )
                     .await
@@ -1136,10 +1151,12 @@ mod tests {
                         address,
                         address,
                         ProfileId::Fastmail,
-                        settings,
-                        "mail-app-password".into(),
+                        ImapLogin {
+                            settings: settings,
+                            password: "mail-app-password".into(),
+                            certificate: None,
+                        },
                         Some(calendar),
-                        None,
                     )
                     .await
                     .unwrap();
@@ -1201,9 +1218,11 @@ mod tests {
             "me@example.com",
             "example.com",
             ProfileId::Generic,
-            settings.clone(),
-            "app-password".into(),
-            None,
+            ImapLogin {
+                settings: settings.clone(),
+                password: "app-password".into(),
+                certificate: None,
+            },
             None,
         ));
         assert!(matches!(result, Err(Error::Storage(_))));
@@ -1223,9 +1242,11 @@ mod tests {
                 " me@example.com ",
                 "example.com",
                 ProfileId::Fastmail,
-                settings,
-                "app-password".into(),
-                None,
+                ImapLogin {
+                    settings: settings,
+                    password: "app-password".into(),
+                    certificate: None,
+                },
                 None,
             ))
             .unwrap();

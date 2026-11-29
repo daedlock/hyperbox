@@ -39,11 +39,12 @@ pub(super) struct Row {
     pub long: bool,
 }
 
-/// The open conflicts by local calendar and object uid. A conflict whose "Keep mine" waits to
-/// be sent is not shown: the event shows the sync mark instead.
-pub(super) fn open(
-    conflicts: Vec<StoredConflict>,
-) -> (HashMap<(i64, String), Conflict>, Vec<(i64, String)>) {
+/// An event by its local calendar and object uid.
+pub(super) type EventKey = (i64, String);
+
+/// The open conflicts by event, and the events whose "Keep mine" waits to be sent: those show
+/// the sync mark instead.
+pub(super) fn open(conflicts: Vec<StoredConflict>) -> (HashMap<EventKey, Conflict>, Vec<EventKey>) {
     let mut shown = HashMap::new();
     let mut keeping = Vec::new();
     for c in conflicts {

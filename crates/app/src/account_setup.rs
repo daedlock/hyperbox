@@ -160,7 +160,7 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::service::bridge::Trusted;
-use crate::service::{NewCalendar, service};
+use crate::service::{ImapLogin, NewCalendar, service};
 
 pub struct AccountSetupRust {
     needed: bool,
@@ -522,10 +522,12 @@ impl qobject::AccountSetup {
                     &address,
                     &name,
                     profile,
-                    settings,
-                    password,
+                    ImapLogin {
+                        settings,
+                        password,
+                        certificate,
+                    },
                     calendar,
-                    certificate,
                 )
                 .await;
             let json = match result {

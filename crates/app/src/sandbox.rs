@@ -13,9 +13,14 @@ const RESTRICT: &str = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
 /// The profile name in `/etc/apparmor.d`.
 pub const PROFILE_NAME: &str = "hyperbox";
 
-/// Why the sandbox cannot start, as a text for the person. `None`: it can start.
+/// Why the sandbox cannot start, as a text for the person. `None`: it can start, or Qt's own
+/// switch `QTWEBENGINE_DISABLE_SANDBOX` turned it off (a container that runs as root, such as
+/// CI): then Chromium uses no namespaces and AppArmor's block does not apply.
 /// Call before any thread exists: it forks.
 pub fn check() -> Option<String> {
+    if std::env::var_os("QTWEBENGINE_DISABLE_SANDBOX").is_some() {
+        return None;
+    }
     if std::fs::read_to_string(RESTRICT).is_ok_and(|v| v.trim() == "1") && !namespaces_work() {
         return Some(match std::env::var_os("APPIMAGE") {
             Some(path) => format!(

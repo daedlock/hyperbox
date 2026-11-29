@@ -97,9 +97,12 @@ async fn google(server: &MockServer) -> GoogleOAuth {
     oauth_for_base(base)
 }
 
+/// The Google client of these tests.
+const TEST_CLIENT: &str = "calendar-test.apps.example.com";
+
 fn oauth_for_base(base: Url) -> GoogleOAuth {
     GoogleOAuth::new(
-        GoogleClient::new("calendar-test.apps.example.com", Some("test-secret".into())).unwrap(),
+        GoogleClient::new(TEST_CLIENT, Some("test-secret".into())).unwrap(),
         Endpoints {
             authorize: base.join("/authorize").unwrap(),
             token: base.join("/token").unwrap(),
@@ -804,6 +807,10 @@ fn app_starts_offline_after_upgrade_with_its_events() {
          ALTER TABLE accounts DROP COLUMN semantics;
          ALTER TABLE accounts ADD COLUMN provider TEXT NOT NULL DEFAULT 'gmail';
          UPDATE accounts SET settings = '{\"google_calendar\":true}';
+         ALTER TABLE messages DROP COLUMN bcc_list;
+         DROP TABLE calendar_reminders_fired;
+         DROP TABLE calendar_seen;
+         DROP TABLE calendar_seen_horizons;
          PRAGMA user_version = 13;",
     )
     .unwrap();
@@ -1057,8 +1064,18 @@ impl Secrets for ReadGrant {
     fn store<'a>(&'a self, _: AccountId, _: SecretKind, _: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
-    fn load(&self, _: AccountId, _: SecretKind) -> BoxFuture<'_, Result<Option<String>>> {
-        Box::pin(async { Ok(Some("read-grant".into())) })
+    fn load(&self, _: AccountId, kind: SecretKind) -> BoxFuture<'_, Result<Option<String>>> {
+        // Every grant is the read grant, and its client record names the test client
+        // (`grants::load` drops a grant of another client).
+        let value = if grants::CALENDAR
+            .iter()
+            .any(|k| k.client_record() == Some(kind))
+        {
+            TEST_CLIENT
+        } else {
+            "read-grant"
+        };
+        Box::pin(async move { Ok(Some(value.into())) })
     }
     fn delete(&self, _: AccountId, _: SecretKind) -> BoxFuture<'_, Result<()>> {
         Box::pin(async { Ok(()) })

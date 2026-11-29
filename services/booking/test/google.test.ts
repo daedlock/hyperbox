@@ -71,6 +71,27 @@ test("revoked refresh tokens are auth errors", async (t) => {
   await assert.rejects(googleClient(cfg, { refreshToken: "rt-revoked", readRefreshToken: null }, "UTC").check(), (e: unknown) => e instanceof CalendarError && e.kind === "auth");
 });
 
+test("a refused read grant names its field; the reason goes to the log, never the token", async (t) => {
+  stub(t, async (req) => {
+    const body = new URLSearchParams(await req.text());
+    return body.get("refresh_token") === "rt-old-read" ? json(400, { error: "unauthorized_client" }) : json(200, { access_token: "at", expires_in: 3600 });
+  });
+  const logged: unknown[][] = [];
+  const warn = console.warn;
+  console.warn = (...args: unknown[]) => void logged.push(args);
+  t.after(() => {
+    console.warn = warn;
+  });
+  await assert.rejects(
+    googleClient(cfg, { refreshToken: "rt-events", readRefreshToken: "rt-old-read" }, "UTC").check(),
+    (e: unknown) => e instanceof CalendarError && e.kind === "auth" && e.field === "readRefreshToken",
+  );
+  assert.deepEqual(logged, [["google token refused", 400, "unauthorized_client"]]);
+  // The events grant itself: no field, the route names `refreshToken`.
+  stub(t, () => json(400, { error: "invalid_grant" }));
+  await assert.rejects(googleClient(cfg, { refreshToken: "rt-old-events", readRefreshToken: null }, "UTC").check(), (e: unknown) => e instanceof CalendarError && e.field === undefined);
+});
+
 test("5xx is retried once, then the calendar is unreachable; 501-like answers are not retried", async (t) => {
   let n = 0;
   stub(t, (req) => tokenOk(req) ?? (n++, json(503, {})));

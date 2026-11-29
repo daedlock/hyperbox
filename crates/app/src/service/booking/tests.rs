@@ -641,3 +641,216 @@ fn which_access_an_account_gives() {
     );
     assert_eq!(calendar_kind(&account(None, CredentialRef::Password)), None);
 }
+
+/// A Google grant that another client issued: the booking service checks each grant with
+/// Google, which refuses it, and answers 422 `invalid` on the grant's field.
+struct RefusingService {
+    demo: Arc<DemoService>,
+    /// Grants Google refuses, and the field the service names for each.
+    dead: Vec<(&'static str, &'static str)>,
+    puts: std::sync::atomic::AtomicUsize,
+}
+
+impl Wire for RefusingService {
+    fn send(&self, request: Request) -> BoxFuture<'_, hyperbox_booking::Result<Reply>> {
+        if request.method == reqwest::Method::PUT
+            && request.path.starts_with("/api/v1/connections/")
+        {
+            self.puts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let body: serde_json::Value =
+                serde_json::from_slice(request.body.as_deref().unwrap_or_default()).unwrap();
+            for (grant, field) in &self.dead {
+                if body["refreshToken"] == *grant || body["readRefreshToken"] == *grant {
+                    let refusal = serde_json::json!({
+                        "error": "invalid", "field": field,
+                        "message": "The calendar refused this sign-in.",
+                    });
+                    return Box::pin(std::future::ready(Ok(Reply::json(
+                        reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+                        &refusal,
+                    ))));
+                }
+            }
+        }
+        self.demo.send(request)
+    }
+}
+
+/// The keyring's Google grants of one account; each consent issues the next grant of its kind.
+#[derive(Default)]
+struct FakeGrants {
+    kept: StdMutex<BTreeMap<&'static str, String>>,
+    issued: StdMutex<Vec<(&'static str, &'static str)>>,
+    consents: std::sync::atomic::AtomicUsize,
+}
+
+const EVENTS: &str = "events";
+const READ: &str = "read";
+
+impl FakeGrants {
+    fn new(kept: &[(&'static str, &str)], issued: &[(&'static str, &'static str)]) -> Self {
+        Self {
+            kept: StdMutex::new(kept.iter().map(|(k, v)| (*k, (*v).to_owned())).collect()),
+            issued: StdMutex::new(issued.to_vec()),
+            ..Default::default()
+        }
+    }
+
+    fn grant(&self, kind: &'static str) -> Option<String> {
+        if let Some(grant) = self.kept.lock().unwrap().get(kind) {
+            return Some(grant.clone());
+        }
+        // An account without a grant of its own for reading asks for none.
+        let mut issued = self.issued.lock().unwrap();
+        let next = issued.iter().position(|(k, _)| *k == kind)?;
+        self.consents
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let grant = issued.remove(next).1.to_owned();
+        self.kept.lock().unwrap().insert(kind, grant.clone());
+        Some(grant)
+    }
+}
+
+impl Access for FakeGrants {
+    fn credential<'a>(
+        &'a self,
+        _: AccountId,
+        _: &'a dyn Consent,
+    ) -> BoxFuture<'a, Answer<Credential>> {
+        let credential = self
+            .grant(EVENTS)
+            .ok_or_else(|| Refusal::text("no consent"))
+            .map(|refresh_token| Credential::Google {
+                account: "person@example.com".into(),
+                refresh_token,
+                read_refresh_token: self.grant(READ),
+            });
+        Box::pin(std::future::ready(credential))
+    }
+
+    fn forget(&self, _: AccountId, grant: SecretKind) -> BoxFuture<'_, Answer<()>> {
+        let kind = match grant {
+            SecretKind::CalendarWriteRefreshToken => EVENTS,
+            SecretKind::CalendarRefreshToken => READ,
+            other => panic!("booking never forgets {other:?}"),
+        };
+        self.kept.lock().unwrap().remove(kind);
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn cancel(&self) {}
+}
+
+async fn refusing(
+    dead: &[(&'static str, &'static str)],
+    grants: FakeGrants,
+) -> (Arc<RefusingService>, Arc<FakeGrants>, Bookings) {
+    let (demo, mut bookings) = on().await;
+    let service = Arc::new(RefusingService {
+        demo,
+        dead: dead.to_vec(),
+        puts: Default::default(),
+    });
+    let grants = Arc::new(grants);
+    bookings.access = grants.clone();
+    bookings.state.lock().await.client = Client::new(service.clone()).with_key(DEMO_KEY);
+    (service, grants, bookings)
+}
+
+fn count(n: &std::sync::atomic::AtomicUsize) -> usize {
+    n.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+#[test]
+fn a_refused_google_grant_is_asked_for_once_more_and_the_access_goes_up() {
+    run(async {
+        for (field, kind) in [("refreshToken", EVENTS), ("readRefreshToken", READ)] {
+            let grants = FakeGrants::new(
+                &[(EVENTS, "old-events"), (READ, "old-read")],
+                &[(kind, "new-grant")],
+            );
+            let dead = if kind == EVENTS {
+                "old-events"
+            } else {
+                "old-read"
+            };
+            let (service, grants, bookings) = refusing(&[(dead, field)], grants).await;
+            let id = service_account();
+            let connection = bookings.add_access(id, &NoBrowser).await.unwrap();
+            assert_eq!(connection.id, id.0.to_string());
+            // One consent for the refused grant only; the other grant stays.
+            assert_eq!(count(&grants.consents), 1, "{field}");
+            assert_eq!(count(&service.puts), 2, "{field}");
+            let kept = grants.kept.lock().unwrap().clone();
+            assert_eq!(kept[kind], "new-grant", "{field}");
+            assert_eq!(kept.len(), 2, "{field}");
+        }
+    });
+}
+
+#[test]
+fn two_refused_grants_are_each_asked_for_once() {
+    run(async {
+        let grants = FakeGrants::new(
+            &[(EVENTS, "old-events"), (READ, "old-read")],
+            &[(EVENTS, "new-events"), (READ, "new-read")],
+        );
+        let dead = [
+            ("old-events", "refreshToken"),
+            ("old-read", "readRefreshToken"),
+        ];
+        let (service, grants, bookings) = refusing(&dead, grants).await;
+        bookings
+            .add_access(service_account(), &NoBrowser)
+            .await
+            .unwrap();
+        assert_eq!(count(&grants.consents), 2);
+        assert_eq!(count(&service.puts), 3);
+    });
+}
+
+#[test]
+fn a_second_refusal_names_the_account_and_asks_no_more() {
+    run(async {
+        let grants = FakeGrants::new(&[(EVENTS, "old-events")], &[(EVENTS, "new-events")]);
+        let dead = [
+            ("old-events", "refreshToken"),
+            ("new-events", "refreshToken"),
+        ];
+        let (service, grants, bookings) = refusing(&dead, grants).await;
+        let refused = bookings
+            .add_access(service_account(), &NoBrowser)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            refused.text,
+            "Gmail · person@example.com: Google refused this calendar sign-in."
+        );
+        assert_eq!(
+            (refused.code.as_str(), refused.field.as_str()),
+            ("invalid", "refreshToken")
+        );
+        assert_eq!(count(&grants.consents), 1);
+        assert_eq!(count(&service.puts), 2);
+    });
+}
+
+#[test]
+fn another_refusal_asks_for_no_grant() {
+    run(async {
+        let grants = FakeGrants::new(&[(EVENTS, "events")], &[(EVENTS, "new-events")]);
+        // The service refuses the account, not a grant.
+        let (service, grants, bookings) = refusing(&[("events", "account")], grants).await;
+        let refused = bookings
+            .add_access(service_account(), &NoBrowser)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.field, "account");
+        assert_eq!(count(&grants.consents), 0);
+        assert_eq!(count(&service.puts), 1);
+    });
+}
+
+fn service_account() -> AccountId {
+    service().accounts()[0].id
+}

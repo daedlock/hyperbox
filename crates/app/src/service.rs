@@ -294,6 +294,8 @@ impl Service {
                     SecretKind::RefreshToken,
                     SecretKind::CalendarRefreshToken,
                     SecretKind::CalendarWriteRefreshToken,
+                    SecretKind::CalendarRefreshTokenClient,
+                    SecretKind::CalendarWriteRefreshTokenClient,
                 ] {
                     let _ = secrets.delete(account.id, kind).await;
                 }
@@ -450,6 +452,8 @@ impl Service {
                 SecretKind::RefreshToken,
                 SecretKind::CalendarRefreshToken,
                 SecretKind::CalendarWriteRefreshToken,
+                SecretKind::CalendarRefreshTokenClient,
+                SecretKind::CalendarWriteRefreshTokenClient,
             ] {
                 if let Err(e) = secrets.delete(id, kind).await {
                     eprintln!("hyperbox: a removed account's secret stays in the keyring: {e}");

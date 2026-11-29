@@ -35,13 +35,13 @@ Item {
             { what: "the submenu opens", until: () => app.all(i => i.objectName === "bookingInsertLink").length === 3, then: () => {
                 app.click(app.all(i => i.objectName === "bookingInsertLink").find(i => i.text === "30 min meeting"))
               } },
-            { what: "the link is in the draft", until: () => draft().includes(kit.eventTypes.find(t => t.title === "30 min meeting").url), then: () => {
+            { what: "the link is in the draft", until: () => draft().includes(kit.eventTypes.find(t => t.title === "30 min meeting").url) && app.menusClosed(), then: () => {
                 check(!linkItem(), "the menus closed")
                 app.click(app.named("replyMore"))
               } },
             { what: "More opens again", until: () => !!linkItem(), then: () => app.hover(linkItem()) },
             { what: "the single-use link", until: () => !!app.named("bookingInsertSingleUse"), then: () => app.click(app.named("bookingInsertSingleUse")) },
-            { what: "a second link is in the draft", until: () => count(draft(), qsTr("Book a time with me: ")) === 2, then: () => {
+            { what: "a second link is in the draft", until: () => count(draft(), qsTr("Book a time with me: ")) === 2 && app.menusClosed(), then: () => {
                 test.before = draft()
                 app.click(app.named("replyMore"))
               } },

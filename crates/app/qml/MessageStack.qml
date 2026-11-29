@@ -1042,7 +1042,7 @@ ColumnLayout {
             snippet: message ? message.snippet : ""
             attachments: message ? message.attachments.map(a => root.tileOf(messageId, a)) : []
             narrowFiles: root.Window.width < Theme.widthMedium
-            readonly property bool imagesBlocked: !!message && message.html && message.remote_content && !images
+            readonly property bool imagesBlocked: !!(message && message.html && message.remote_content && !images)
             // The invitation card (HB-266) over the body, and the blocked images banner.
             notice: message && !message.loading ? notices : imagesBlocked ? imagesNotice : null
             // A body not here yet (HB-082, old-mail.md R2–R6): the snippet and a line about it.

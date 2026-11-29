@@ -58,6 +58,9 @@ Item {
         return out
     }
     function named(name) { return find(i => i.objectName === name) }
+    // No popup shows, also none in its exit fade: a click then reaches the window, not a closing
+    // menu's overlay (which takes the click and closes it again).
+    function menusClosed() { return !probe.overlay || probe.overlay.children.every(c => !c.visible) }
     // The item is all inside the window (a bar that rises has arrived).
     function inWindow(item) {
         if (!item || !main) return false

@@ -94,7 +94,8 @@ Item {
                   check(details[1].value === test.now && details[1].mono, "the new fingerprint: " + JSON.stringify(details[1]))
                   test.click(test.card.actionButton(2))
               } },
-            { what: "Do not trust keeps the block", until: () => test.proton()?.declined === true && test.card.actionButton(0)?.activeFocus,
+            { what: "Do not trust keeps the block", until: () => test.proton()?.declined === true && test.card.actionButton(0)?.activeFocus
+                && !test.banner?.visible,
               then: () => {
                   check(test.proton().fix === "bridgeCert" && test.proton().blocked.mail !== undefined, "still blocked")
                   check(test.page.declined && test.card.actionButton(0).text === "Trust the new certificate" && test.card.actionButton(0).variant === "secondary",

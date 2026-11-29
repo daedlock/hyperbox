@@ -26,7 +26,8 @@ T.ToolTip {
         TooltipState.open += 1
     }
     onClosed: release()
-    Component.onDestruction: release()
+    // Inline, not release(): when the engine tears down, the object's functions are gone first.
+    Component.onDestruction: if (counted) TooltipState.open -= 1
     // 8 px from its anchor: below and centered by default. A control at a window edge (the rail,
     // a pane border) sets x and y to open beside it.
     x: Math.round((parent ? parent.width - width : 0) / 2)

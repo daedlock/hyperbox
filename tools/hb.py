@@ -5,6 +5,7 @@
     hb build [app|capture|bench]  build only these binaries (default: app)
     hb test <crate> [filter]      cargo test -p <crate> [filter]
     hb qmltest <tst_Name> ...     run QML tests from the source tree: no cargo build
+    hb qmltest --all [-j N]       every tst_*.qml, N at a time (default: the CPU count); CI runs this
     hb capture <file.qml> <out.png> [w h theme]   screenshot a driver, QML from the source tree
     hb run [args]                 start the app (default --demo), QML from the source tree
     hb run --fresh                the real app with no account (first-run setup), in a new temp
@@ -22,6 +23,7 @@ the packages that compile Qt's headers, so no build links C++ of two Qt versions
 
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 import subprocess
 import sys
 import tempfile
@@ -32,7 +34,8 @@ ROOT = Path(__file__).resolve().parent.parent
 BINS = {"app": "hyperbox", "capture": "hyperbox-capture", "bench": "hyperbox-bench"}
 CARGO_ENV = {**os.environ, "CARGO_BUILD_JOBS": os.environ.get("CARGO_BUILD_JOBS", "4")}
 
-# Lines that are not test failures; the same lists as crates/app/tests/qml.rs.
+# Lines that are not test failures: how Qt WebEngine starts without a GPU (tst_Reader; the GLX line
+# on Xvfb), Chromium as root in CI's container, and a private bus with no tray host.
 NOT_FAILURES = (
     "This plugin does not support createPlatformVulkanInstance",
     "QVulkanInstance: Failed to initialize Vulkan",
@@ -155,36 +158,65 @@ def run_fresh(meta):
     sys.exit(run_private(["sh", "-c", script, binary("app", meta)], env))
 
 
+QML_TESTS = (ROOT / "crates/ui/tests", ROOT / "crates/app/tests/qml")
+# A test process that runs longer than this is killed and fails: a layout loop that never leaves
+# the GUI thread starves capture.qml's own QML timer (31 minutes in CI, HB-213).
+TEST_LIMIT = 90
+
+
 def find_test(name):
     stem = name.removesuffix(".qml")
-    for d in (ROOT / "crates/ui/tests", ROOT / "crates/app/tests/qml"):
+    for d in QML_TESTS:
         if (d / f"{stem}.qml").exists():
             return d / f"{stem}.qml"
     sys.exit(f"hb: no test {stem}.qml in crates/ui/tests or crates/app/tests/qml")
 
 
+def run_qml_test(capture, test):
+    """Runs one tst_*.qml; returns (passed, seconds, failure lines). A test passes when it exits 0
+    and prints nothing: a failed check, a QML error and a QML warning all print to stderr. A
+    first line `// env: KEY=VALUE` sets that variable for the test."""
+    first = test.read_text().splitlines()[0] if test.stat().st_size else ""
+    env = [first.removeprefix("// env: ").strip().split("=", 1)] if first.startswith("// env: ") else []
+    # Its own temp folder: settings and the window state start fresh for every test.
+    with tempfile.TemporaryDirectory() as scratch:
+        start = time.monotonic()
+        log = Path(scratch) / "stderr.log"  # a file, not a pipe: bus services keep a pipe open
+        with log.open("w") as err:
+            cmd = [capture, f"file://{test}", str(Path(scratch) / "out.png"), "1280", "800"]
+            code = run_private(cmd, {**qml_env(env), "TMPDIR": scratch}, stderr=err, timeout=TEST_LIMIT)
+        stderr = log.read_text(errors="replace")
+        if code is None:
+            code, stderr = -1, f"killed: still running after {TEST_LIMIT} s\n{stderr}"
+    lines = [l for l in stderr.splitlines() if l.strip() and not l.strip().startswith(NOT_FAILURES)]
+    return code == 0 and not lines, time.monotonic() - start, lines
+
+
 def qmltest(names, meta):
+    jobs = os.cpu_count() or 2
+    if "-j" in names:
+        i = names.index("-j")
+        jobs = int(names[i + 1])
+        names = names[:i] + names[i + 2:]
+    if names == ["--all"]:
+        tests = sorted(t for d in QML_TESTS for t in d.glob("tst_*.qml"))
+    else:
+        tests = [find_test(n) for n in names]
     capture = binary("capture", meta)
-    failed = 0
-    for name in names:
-        test = find_test(name)
-        first = test.read_text().splitlines()[0] if test.stat().st_size else ""
-        env = [first.removeprefix("// env: ").strip().split("=", 1)] if first.startswith("// env: ") else []
-        with tempfile.TemporaryDirectory() as scratch:
-            start = time.monotonic()
-            log = Path(scratch) / "stderr.log"  # a file, not a pipe: bus services keep a pipe open
-            with log.open("w") as err:
-                cmd = [capture, f"file://{test}", str(Path(scratch) / "out.png"), "1280", "800"]
-                code = run_private(cmd, {**qml_env(env), "TMPDIR": scratch}, stderr=err, timeout=90)
-            stderr = log.read_text(errors="replace")
-            if code is None:
-                code, stderr = -1, f"killed: still running after 90 s\n{stderr}"
-        lines = [l for l in stderr.splitlines() if l.strip() and not l.strip().startswith(NOT_FAILURES)]
-        ok = code == 0 and not lines
-        failed += not ok
-        print(f"{'pass' if ok else 'FAIL'}  {test.name}  {time.monotonic() - start:.1f} s")
+    start = time.monotonic()
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        results = list(pool.map(lambda t: (t, *run_qml_test(capture, t)), tests))
+    failed = [r for r in results if not r[1]]
+    for test, ok, seconds, lines in results:
+        if not ok or len(tests) <= 10:
+            print(f"{'pass' if ok else 'FAIL'}  {test.name}  {seconds:.1f} s")
         for line in lines:
             print(f"      {line}")
+    if len(tests) > 10:
+        slowest = sorted(results, key=lambda r: -r[2])[:5]
+        print("slowest: " + ", ".join(f"{t.stem} {s:.1f} s" for t, _, s, _ in slowest))
+    print(f"hb: {len(tests) - len(failed)} of {len(tests)} QML tests pass, {jobs} at a time, "
+          f"in {time.monotonic() - start:.0f} s")
     sys.exit(1 if failed else 0)
 
 

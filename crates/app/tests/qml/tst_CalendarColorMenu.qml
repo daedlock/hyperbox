@@ -30,6 +30,16 @@ Item {
     function check(ok, text) {
         if (!ok) throw new Error(text)
     }
+    function accountOf(name) {
+        for (const account of week.accounts)
+            if (account.calendars.some(c => c.name === name)) return account
+        return null
+    }
+    // The head of the account's group in the sidebar: the rows show only in an open group.
+    function groupHead(name) {
+        const group = find(week, i => i.visible && i.toggled !== undefined && i.text === accountOf(name)?.name)
+        return find(group, i => i.toggle !== undefined && i.clicked !== undefined)
+    }
     function calendarOf(name) {
         for (const account of week.accounts)
             for (const c of account.calendars) if (c.name === name) return c
@@ -55,6 +65,8 @@ Item {
         id: driver
         interval: 50
         steps: [
+            { what: "Family's account opens", until: () => clickable(groupHead("Family")),
+              then: () => click(groupHead("Family")) },
             { what: "Family starts in Google's color", until: () => family()?.colors && brunch() && clickable(more()),
               then: () => {
                   test.serverBar = family().colors.bar

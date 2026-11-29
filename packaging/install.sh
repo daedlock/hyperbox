@@ -20,7 +20,7 @@ set -eu
 REPO="daedlock/hyperbox"
 APP_ID="email.hyperbox.Hyperbox"
 # The first version whose AppImage has `--register`. An older one starts the whole app with it.
-REGISTER_SINCE="0.1.1"
+REGISTER_SINCE="0.1.2"
 # The AppImage is built on Ubuntu 22.04.
 GLIBC_MIN="2.35"
 USERNS_SYSCTL="/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
@@ -445,7 +445,7 @@ check_sandbox() {
     fi
 }
 
-# AppImageLauncher added its own entry for an AppImage before 0.1.1, which says
+# AppImageLauncher added its own entry for an AppImage before 0.1.2, which says
 # X-AppImage-Integrate=false (packaging/appimage/build.sh): a second "Hyperbox" in the launcher.
 # It is the person's file; only show it.
 appimagelauncher_help() {

@@ -1,8 +1,67 @@
 # Install
 
-Hyperbox has no packages yet. Build it from source as the [README](../README.md#build-from-source) shows, then install it for your user with the steps below. The planned packages (AUR, AppImage, Windows, macOS) are in [ADR 0017](adr/0017-distribution-and-updates.md).
+Hyperbox runs on Linux (x86_64). Each release is on the [releases page](https://github.com/daedlock/hyperbox/releases), with a `SHA256SUMS` file. The channels are in [ADR 0017](adr/0017-distribution-and-updates.md).
 
-## Install for your user
+| System | Package |
+| --- | --- |
+| Arch Linux and Arch-based (Manjaro, EndeavourOS, CachyOS) | AUR: `hyperbox-bin` |
+| Ubuntu 22.04 and later, Debian 12 and later, Fedora, openSUSE, others | AppImage |
+
+## Arch Linux (AUR)
+
+```sh
+yay -S hyperbox-bin        # or: paru -S hyperbox-bin
+```
+
+The package uses Arch's Qt 6 and installs the desktop entry, the D-Bus service file and the icons. pacman updates it.
+
+## AppImage (Ubuntu, Debian, Fedora and others)
+
+1. Download `Hyperbox-<version>-x86_64.AppImage` from the [releases page](https://github.com/daedlock/hyperbox/releases).
+2. Put it in a folder that stays, for example `~/Applications`, and make it executable:
+
+   ```sh
+   mkdir -p ~/Applications && mv ~/Downloads/Hyperbox-*-x86_64.AppImage ~/Applications/
+   chmod +x ~/Applications/Hyperbox-*-x86_64.AppImage
+   ```
+
+3. Start it once: `~/Applications/Hyperbox-<version>-x86_64.AppImage`. The first start adds Hyperbox to your launcher: it writes the desktop entry, the D-Bus service file and the icons in `~/.local/share` with the AppImage's path. When you move the AppImage, start it once from its new place.
+
+The AppImage brings its own Qt and Qt WebEngine. It needs FUSE to mount itself: Ubuntu 22.04 and later have it. If it does not start and says FUSE is missing, install `fuse3` (Ubuntu and Debian: `sudo apt install fuse3`; Fedora: `sudo dnf install fuse3`). It does not need `libfuse2`.
+
+### Ubuntu 23.10 and later: allow the mail reader's sandbox once
+
+Hyperbox shows HTML mail in a sandbox (Chromium's, in Qt WebEngine), and the sandbox needs user namespaces. Ubuntu 23.10 and later (and distributions based on them) let a program use them only with an AppArmor profile. Hyperbox never turns the sandbox off. If your system blocks it, Hyperbox shows a notification and stops at start. Install its AppArmor profile once:
+
+```sh
+app=~/Applications/Hyperbox-<version>-x86_64.AppImage
+"$app" --apparmor-profile | sudo tee /etc/apparmor.d/hyperbox >/dev/null
+sudo apparmor_parser -r /etc/apparmor.d/hyperbox
+```
+
+The profile names the AppImage's path. It lets that file, and the processes it starts, make user namespaces, and it adds no other rule (`flags=(unconfined)`, as Ubuntu's profiles for Chromium-based browsers do). Do it again when you move the AppImage or put a new version in a new file name. To remove it: `sudo apparmor_parser -R /etc/apparmor.d/hyperbox && sudo rm /etc/apparmor.d/hyperbox`.
+
+Do not use `--no-sandbox` or turn off `kernel.apparmor_restrict_unprivileged_userns`: Hyperbox shows mail from strangers.
+
+### Remove the AppImage
+
+```sh
+rm ~/Applications/Hyperbox-*-x86_64.AppImage
+rm ~/.local/share/applications/email.hyperbox.Hyperbox.desktop ~/.local/share/dbus-1/services/email.hyperbox.Hyperbox.service
+```
+
+Your mail data stays in `~/.local/share/Hyperbox`.
+
+## Keyring (all systems)
+
+Hyperbox keeps account passwords and sign-in tokens in the Secret Service keyring. GNOME and KDE Plasma start one. On a tiling window manager (Sway, Hyprland, i3, niri) or another desktop without one, install and start a keyring before you add an account:
+
+- `gnome-keyring`: start it with your session, for example `exec gnome-keyring-daemon --start --components=secrets` in your compositor's config, or through PAM (see your distribution's wiki);
+- or KeePassXC with "Secret Service integration" on.
+
+The tray icon needs a StatusNotifierItem tray (Waybar's `tray` module, KDE, GNOME with the AppIndicator extension). Notifications need a notification service (mako, dunst, swaync, the desktop's own).
+
+## Install a source build for your user
 
 Run these lines from the project root after `cargo build --release -p hyperbox`. They install the binary, the desktop entry, the D-Bus service file and the icons:
 
@@ -15,7 +74,7 @@ sed "s|/usr/bin/hyperbox|$bin_dir/hyperbox|" crates/desktop/data/email.hyperbox.
 mkdir -p "$data_dir/icons" && cp -r crates/desktop/data/icons/hicolor "$data_dir/icons/"
 ```
 
-`$bin_dir` must be on your desktop session's `PATH` for launchers that run `Exec=hyperbox`.
+`$bin_dir` must be on your desktop session's `PATH` for launchers that run `Exec=hyperbox`. An AppImage does not replace this desktop entry: remove it first if you change to the AppImage.
 
 The icons are the app icon at 16 to 512 px and as an SVG (`scalable`), and the tray glyphs (`symbolic`). They replace the icons of an earlier install.
 

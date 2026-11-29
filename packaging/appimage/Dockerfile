@@ -1,0 +1,39 @@
+# The AppImage build environment: Ubuntu 22.04 (glibc 2.35), so the AppImage runs on Ubuntu 22.04
+# and later, Debian 12, Fedora and current Arch. Qt comes from Qt's own builds (aqtinstall): no
+# Ubuntu release has Qt 6.12. Qt 6.12.0, not 6.12.1: Qt has no 6.12.1 WebEngine build yet.
+# Build: docker build -t hyperbox-appimage packaging/appimage
+FROM ubuntu:22.04
+ARG QT_VERSION=6.12.0
+ENV DEBIAN_FRONTEND=noninteractive
+# Build tools and headers, then the libraries that Qt's plugins and WebEngine load: linuxdeploy
+# reads each one's dependencies and copies them, so they must be on this system.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential pkg-config curl ca-certificates git file python3 python3-venv \
+      libicu-dev libwayland-dev libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libfontconfig1-dev \
+      libfreetype6-dev libdbus-1-3 libnss3 libnspr4 libxcomposite1 libxdamage1 libxrandr2 \
+      libxtst6 libxkbfile1 libasound2 libdrm2 libgbm1 libxshmfence1 libxkbcommon-x11-0 \
+      libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+      libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcb-glx0 libxcb-xfixes0 \
+      libxcb-sync1 libxcb-util1 libwayland-client0 libwayland-cursor0 libwayland-egl1 \
+      libvulkan1 libpulse0 libgssapi-krb5-2 squashfs-tools desktop-file-utils patchelf \
+  && rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv /opt/aqt && /opt/aqt/bin/pip install --no-cache-dir aqtinstall==3.3.0 \
+  && /opt/aqt/bin/aqt install-qt -O /opt/qt linux desktop "$QT_VERSION" linux_gcc_64 \
+       -m qtwebengine qtpdf qtwebchannel qtpositioning qtmultimedia qtshadertools \
+  && rm -rf /opt/qt/Docs /opt/qt/Examples /opt/aqt /root/.cache \
+  # The GPS-over-serial position plugin needs QtSerialPort; nothing in Hyperbox uses it.
+  && rm /opt/qt/${QT_VERSION}/gcc_64/plugins/position/libqtposition_nmea.so
+RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+# Pinned tools. linuxdeploy-plugin-qt has no tagged release since 2025-02; its continuous build is
+# the one that knows Qt 6.10+ plugin folders.
+RUN mkdir -p /opt/tools && cd /opt/tools \
+  && curl -sSfLo linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage \
+  && curl -sSfLo linuxdeploy-plugin-qt https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage \
+  && curl -sSfLo appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage \
+  && chmod +x linuxdeploy linuxdeploy-plugin-qt appimagetool
+ENV QT_DIR=/opt/qt/${QT_VERSION}/gcc_64
+ENV QMAKE=${QT_DIR}/bin/qmake \
+    PATH=/opt/tools:${QT_DIR}/bin:/root/.cargo/bin:${PATH} \
+    LD_LIBRARY_PATH=${QT_DIR}/lib \
+    APPIMAGE_EXTRACT_AND_RUN=1
+WORKDIR /src

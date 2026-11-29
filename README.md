@@ -109,9 +109,17 @@ The screenshots use the demo accounts (`--demo`) and switch with your GitHub the
 
 Type your address, and Hyperbox finds the servers. For a custom domain, it reads the domain's mail records.
 
-## Build from source
+## Install
 
-Hyperbox has no packages yet. Packages for Arch Linux (AUR), other Linux systems (AppImage), Windows and macOS are planned in [ADR 0017](docs/adr/0017-distribution-and-updates.md).
+Hyperbox runs on Linux (x86_64). Download it from the [releases page](https://github.com/daedlock/hyperbox/releases).
+
+- **Arch Linux** and Arch-based systems: `yay -S hyperbox-bin` (AUR).
+- **Ubuntu, Debian, Fedora and other Linux:** the AppImage. Make it executable and start it once; it adds itself to your launcher. On Ubuntu 23.10 and later, allow the mail reader's sandbox once with an AppArmor profile.
+- **Tiling window managers** (Sway, Hyprland, i3): start a Secret Service keyring (gnome-keyring or KeePassXC) before you add an account.
+
+The steps for each system are in [docs/install.md](docs/install.md). Windows and macOS packages are planned ([ADR 0017](docs/adr/0017-distribution-and-updates.md)).
+
+## Build from source
 
 ### 1. Install the dependencies
 
@@ -140,11 +148,11 @@ cargo run --release               # then with your own mail
 
 ### 3. Install for your user
 
-To start Hyperbox from your launcher and get notifications and the tray icon, install the binary, the desktop entry, the D-Bus service and the icons as [docs/install.md](docs/install.md) shows.
+To start Hyperbox from your launcher and get notifications and the tray icon, install the binary, the desktop entry, the D-Bus service and the icons as [docs/install.md](docs/install.md#install-a-source-build-for-your-user) shows.
 
 ### Sign-in clients for source builds
 
-Google and Microsoft sign-in need an OAuth client. A source build reads it from the environment or from a private file (mode 600) in `~/.config/hyperbox/`:
+Google and Microsoft sign-in need an OAuth client. The release packages have one built in. For a source build, copy `.env.example` to `.env` and fill in your own client: the build reads it, and `tools/slot.py` copies it to each build slot. Rebuild after a change. Hyperbox also reads the same names from the environment, or from a private file (mode 600) in `~/.config/hyperbox/`, at run time; these come before the built-in client:
 
 | Provider | File | Keys |
 | --- | --- | --- |
@@ -190,7 +198,8 @@ The decisions behind the design are in [`docs/adr/`](docs/adr/), and the crate m
 | Document | Content |
 | --- | --- |
 | [User guide](docs/guide.md) | Google Calendar, sender photos, notifications, the system theme. |
-| [Install](docs/install.md) | Desktop integration, and upgrading from Hushbox. |
+| [Install](docs/install.md) | The AUR package, the AppImage, the keyring, a source install, and upgrading from Hushbox. |
+| [Release](docs/release.md) | How a Linux release is built and published: the secrets, the tag, the AUR. |
 | [Contributing](CONTRIBUTING.md) | The crates, the dev tools, and the rules for a good change. |
 | [Decisions](docs/adr/) | Architecture decision records. |
 | [Glossary](CONTEXT.md) | The words Hyperbox uses in code and UI. |

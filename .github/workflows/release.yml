@@ -213,6 +213,13 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The installer (packaging/install.sh) of the release commit: hyperbox.email/install.sh
+      # sends people to the latest release's copy.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          sparse-checkout: packaging/install.sh
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
           pattern: linux-*
@@ -223,7 +230,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
         # The AppImages, this version's update packages and the feeds (releases.linux-<arch>.json)
-        # that installed AppImages read (docs/adr/0017), and the AUR tarballs. The earlier
+        # that installed AppImages read (docs/adr/0017), the AUR tarballs and install.sh. The earlier
         # release's full package (downloaded for the delta) stays out.
         run: |
           mkdir files
@@ -234,11 +241,12 @@ jobs:
             cp "$f" files/
           done
           cp dist/hyperbox-"$VERSION"-*.tar.gz files/
+          cp packaging/install.sh files/install.sh
           (cd files && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
           gh release create "v$VERSION" files/* \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Hyperbox $VERSION" --generate-notes \
-            --notes "Install: https://github.com/$GITHUB_REPOSITORY#install. Check the files against SHA256SUMS. An installed AppImage updates itself."
+            --notes "Install: curl -fsSL https://hyperbox.email/install.sh | sh (or see https://github.com/$GITHUB_REPOSITORY#install). Check the files against SHA256SUMS. An installed AppImage updates itself."
 
   aur:
     needs: [prepare, build, publish]

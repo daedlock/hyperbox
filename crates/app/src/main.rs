@@ -10,15 +10,22 @@ fn main() {
     )
     .init();
     // Before anything else (docs/adr/0017): an install hook exits here, and an update that the
-    // last run downloaded but did not apply is applied now (the new version then starts).
+    // last run downloaded but did not apply is applied now (the new version then starts). A
+    // package install, or a build with HYPERBOX_DISABLE_AUTOUPDATE=1, runs no Velopack code.
     #[cfg(feature = "updater")]
-    hyperbox::updater::startup();
+    if !hyperbox::install::autoupdate_disabled() && !hyperbox::install::is_package() {
+        hyperbox::updater::startup();
+    }
     // A check of the desktop's notifications; it never opens or wakes the running Hyperbox.
     if std::env::args().any(|a| a == "--test-notification") {
         std::process::exit(hyperbox::send_test_notification());
     }
     if std::env::args().any(|a| a == "--apparmor-profile") {
         std::process::exit(print_apparmor_profile());
+    }
+    // The installer (packaging/install.sh): the AppImage's launcher files, then exit.
+    if std::env::args().any(|a| a == "--register") {
+        std::process::exit(register());
     }
     // Before any thread exists (it forks), and before Qt WebEngine: Chromium stops the whole app
     // when its sandbox cannot start.
@@ -66,8 +73,6 @@ fn main() {
         hyperbox::service::Mode::Demo => None,
     };
     hyperbox::service::set_mode(mode);
-    #[cfg(feature = "updater")]
-    hyperbox::updater::watch();
     let qml_preview = hyperbox::qml_dev::requested();
     if qml_preview {
         hyperbox::qml_dev::enable_debugging();
@@ -104,7 +109,30 @@ fn main() {
     }
     #[cfg(feature = "updater")]
     hyperbox::updater::apply_on_quit();
+    hyperbox::updates::after_quit();
     std::process::exit(code);
+}
+
+/// `--register`: 0 when the launcher files are right, 2 when another install's desktop entry
+/// stays, 1 on a failure.
+fn register() -> i32 {
+    use hyperbox::appimage::{AppImage, Integration, integrate};
+    let Some(appimage) = AppImage::from_env() else {
+        eprintln!("hyperbox: --register works only in the AppImage");
+        return 1;
+    };
+    let data_home = hyperbox::rename::Folders::from_env().data_home;
+    match integrate(&appimage, &data_home) {
+        Integration::Done => 0,
+        Integration::OtherInstall => {
+            eprintln!(
+                "hyperbox: {} has the desktop entry of another install; it stays",
+                data_home.join("applications").display()
+            );
+            2
+        }
+        Integration::Failed => 1,
+    }
 }
 
 /// The AppArmor profile for this AppImage (or this binary), on stdout.

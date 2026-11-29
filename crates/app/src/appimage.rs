@@ -3,6 +3,9 @@
 //! file (docs/adr/0009) and the icons into the data home, with the AppImage's path. A file that is
 //! already right is not written again, so a normal start writes nothing.
 //!
+//! The installer (`packaging/install.sh`) runs `--register`, which does only this and exits, so the
+//! launcher entry is there before the first start.
+//!
 //! A desktop entry that another install wrote (from source, docs/install.md) has no
 //! [`MARKER`] and stays: the AppImage does not take over the launcher of another binary.
 
@@ -38,21 +41,32 @@ impl AppImage {
     }
 }
 
+/// What [`integrate`] did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Integration {
+    /// Every file is right.
+    Done,
+    /// The desktop entry of another install is there; nothing was written.
+    OtherInstall,
+    /// A file could not be written, or the path cannot be in a desktop entry (logged).
+    Failed,
+}
+
 /// Writes what is missing or out of date in `data_home`. Failures are logged; the app still runs.
-pub fn integrate(app: &AppImage, data_home: &Path) {
+pub fn integrate(app: &AppImage, data_home: &Path) -> Integration {
     let Some(path) = app.path.to_str().filter(|p| quotable(p)) else {
         eprintln!(
             "hyperbox: the AppImage's path has a character that a desktop entry cannot hold \
              (\" ` $ \\ % or a line break); move it to get a launcher entry: {}",
             app.path.display()
         );
-        return;
+        return Integration::Failed;
     };
     let entry = data_home.join(format!("applications/{APP_ID}.desktop"));
     if let Ok(text) = fs::read_to_string(&entry)
-        && !text.lines().any(|l| l == MARKER)
+        && !ours(&text, path)
     {
-        return;
+        return Integration::OtherInstall;
     }
     let service = format!("[D-BUS Service]\nName={APP_ID}\nExec=\"{path}\" --background\n");
     let files = [
@@ -71,19 +85,51 @@ pub fn integrate(app: &AppImage, data_home: &Path) {
             ))
         });
     // The desktop entry goes last: it is what the launcher shows, and it names the others.
+    let mut outcome = Integration::Done;
     for (file, bytes) in icons.chain(files) {
         if let Err(e) = write_if_changed(&file, &bytes) {
             eprintln!("hyperbox: cannot write {}: {e}", file.display());
+            outcome = Integration::Failed;
         }
     }
+    outcome
 }
 
-/// The installed desktop entry with each `Exec=hyperbox` naming the AppImage.
+/// An entry that this AppImage wrote: it has the [`MARKER`], or it names the AppImage (a tool that
+/// edits desktop entries may drop the marker, and then `DBusActivatable` too).
+fn ours(entry: &str, path: &str) -> bool {
+    entry
+        .lines()
+        .any(|l| l == MARKER || l == format!("TryExec={path}"))
+        || entry.contains(&format!("\"{path}\""))
+}
+
+/// The installed desktop entry, with each `Exec=hyperbox` naming the AppImage.
+///
+/// A launcher that ignores `DBusActivatable` runs `Exec`. Starting the AppImage (mount, load,
+/// find the running Hyperbox, hand over) takes seconds, so `Exec` asks the running Hyperbox over
+/// D-Bus first (`gapplication`, about 3 ms; the bus starts Hyperbox with the service file when it
+/// does not run) and starts the AppImage only when that fails, also when `gapplication` is
+/// missing. The script is one double-quoted argument: desktop entries quote only with `"`, and
+/// in it `"` and `$` are `\\"` and `\\$` (the string escape, then the quoting escape). The path is
+/// `$0`, so it needs no quoting in the script.
 fn desktop_entry(path: &str) -> String {
     let mut out = String::new();
     for line in DESKTOP_ENTRY.lines() {
         match line.strip_prefix("Exec=hyperbox") {
-            Some(args) => out.push_str(&format!("Exec=\"{path}\"{args}")),
+            Some(args) => {
+                let bus = match args {
+                    "" => Some(format!("launch {APP_ID}")),
+                    " --compose" => Some(format!("action {APP_ID} compose")),
+                    _ => None,
+                };
+                out.push_str(&match bus {
+                    Some(bus) => format!(
+                        "Exec=sh -c \"gapplication {bus} 2>/dev/null || exec \\\\\"\\\\$0\\\\\"{args}\" \"{path}\""
+                    ),
+                    None => format!("Exec=\"{path}\"{args}"),
+                });
+            }
             None => out.push_str(line),
         }
         out.push('\n');
@@ -155,12 +201,12 @@ mod tests {
             }
         }
 
-        fn run(&self, path: &str) {
+        fn run(&self, path: &str) -> Integration {
             let app = AppImage {
                 path: path.into(),
                 dir: self.mount.clone(),
             };
-            integrate(&app, &self.data);
+            integrate(&app, &self.data)
         }
 
         fn read(&self, rel: &str) -> String {
@@ -179,13 +225,21 @@ mod tests {
     #[test]
     fn the_first_start_installs_the_launcher_files_with_the_appimage_path() {
         let s = Setup::new();
-        s.run("/home/me/Apps/Hyperbox x86_64.AppImage");
+        assert_eq!(
+            s.run("/home/me/Apps/Hyperbox x86_64.AppImage"),
+            Integration::Done
+        );
         let entry = s.entry();
+        let app = "\"/home/me/Apps/Hyperbox x86_64.AppImage\"";
         assert!(
-            entry.contains("\nExec=\"/home/me/Apps/Hyperbox x86_64.AppImage\"\n"),
+            entry.contains(&format!(
+                "\nExec=sh -c \"gapplication launch {APP_ID} 2>/dev/null || exec \\\\\"\\\\$0\\\\\"\" {app}\n"
+            )),
             "{entry}"
         );
-        assert!(entry.contains("Exec=\"/home/me/Apps/Hyperbox x86_64.AppImage\" --compose"));
+        assert!(entry.contains(&format!(
+            "\nExec=sh -c \"gapplication action {APP_ID} compose 2>/dev/null || exec \\\\\"\\\\$0\\\\\" --compose\" {app}\n"
+        )));
         assert!(entry.contains("TryExec=/home/me/Apps/Hyperbox x86_64.AppImage\n"));
         assert!(entry.contains("DBusActivatable=true"));
         assert!(!entry.contains("Exec=hyperbox"));
@@ -212,7 +266,7 @@ mod tests {
         assert_eq!(fs::metadata(&entry).unwrap().modified().unwrap(), written);
 
         s.run("/opt/b/Hyperbox.AppImage");
-        assert!(s.entry().contains("Exec=\"/opt/b/Hyperbox.AppImage\""));
+        assert!(s.entry().contains("\" \"/opt/b/Hyperbox.AppImage\"\n"));
         assert!(!s.entry().contains("/opt/a/"));
         assert!(
             s.service()
@@ -226,9 +280,139 @@ mod tests {
         let entry = s.data.join(format!("applications/{APP_ID}.desktop"));
         fs::create_dir_all(entry.parent().unwrap()).unwrap();
         fs::write(&entry, DESKTOP_ENTRY).unwrap();
-        s.run("/opt/a/Hyperbox.AppImage");
+        assert_eq!(s.run("/opt/a/Hyperbox.AppImage"), Integration::OtherInstall);
         assert_eq!(s.entry(), DESKTOP_ENTRY);
         assert_eq!(s.service(), "");
+    }
+
+    #[test]
+    fn an_entry_that_a_tool_rewrote_is_written_again() {
+        let s = Setup::new();
+        s.run("/opt/a/Hyperbox.AppImage");
+        let entry = s.data.join(format!("applications/{APP_ID}.desktop"));
+        let edited = s
+            .entry()
+            .lines()
+            .filter(|l| *l != MARKER && *l != "DBusActivatable=true")
+            .collect::<Vec<_>>()
+            .join("\n");
+        fs::write(&entry, edited).unwrap();
+        fs::write(
+            s.data.join(format!("dbus-1/services/{APP_ID}.service")),
+            "[D-BUS Service]\nExec=/home/me/.local/bin/hyperbox --background\n",
+        )
+        .unwrap();
+        assert_eq!(s.run("/opt/a/Hyperbox.AppImage"), Integration::Done);
+        assert!(s.entry().contains("\nDBusActivatable=true\n"));
+        assert!(s.entry().contains(&format!("\n{MARKER}\n")));
+        assert!(
+            s.service()
+                .contains("Exec=\"/opt/a/Hyperbox.AppImage\" --background")
+        );
+    }
+
+    /// The arguments of an `Exec` value as the desktop entry spec reads them: the string escapes,
+    /// then the quoting. It fails on what the spec does not allow (GLib rejects the entry).
+    fn exec_argv(value: &str) -> Vec<String> {
+        let mut text = String::new();
+        let mut chars = value.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => match chars.next() {
+                    Some('\\') => text.push('\\'),
+                    Some('s') => text.push(' '),
+                    other => panic!("not a string escape: \\{other:?} in {value}"),
+                },
+                c => text.push(c),
+            }
+        }
+        let (mut args, mut arg, mut quoted, mut started) = (vec![], String::new(), false, false);
+        let mut chars = text.chars();
+        while let Some(c) = chars.next() {
+            match (quoted, c) {
+                (true, '"') => quoted = false,
+                (true, '\\') => match chars.next() {
+                    Some(c @ ('"' | '`' | '$' | '\\')) => arg.push(c),
+                    other => panic!("not a quoting escape: \\{other:?} in {value}"),
+                },
+                (true, '`' | '$') => panic!("unescaped {c} in a quoted argument: {value}"),
+                (true, c) => arg.push(c),
+                (false, '"') => (quoted, started) = (true, true),
+                (false, ' ') if started => {
+                    args.push(std::mem::take(&mut arg));
+                    started = false;
+                }
+                (false, ' ') => {}
+                (false, c) => {
+                    arg.push(c);
+                    started = true;
+                }
+            }
+        }
+        assert!(!quoted, "an open quote: {value}");
+        if started {
+            args.push(arg);
+        }
+        args
+    }
+
+    /// Runs each `Exec` of the entry with a fake `gapplication` (or none) and a fake AppImage, in
+    /// an environment with only a private PATH: no session bus, so no real Hyperbox is reached.
+    #[test]
+    fn exec_asks_the_running_hyperbox_first_and_falls_back_to_the_appimage() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = |path: &Path, body: &str| {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let log = dir.path().join("log");
+        let app = dir.path().join("My Apps/Hyperbox.AppImage");
+        script(
+            &app,
+            &format!("echo \"appimage $*\" >> '{}'", log.display()),
+        );
+        let entry = desktop_entry(app.to_str().unwrap());
+        let execs: Vec<&str> = entry
+            .lines()
+            .filter_map(|l| l.strip_prefix("Exec="))
+            .collect();
+        assert_eq!(execs.len(), 2, "{entry}");
+
+        for (gapplication, expected) in [
+            (
+                Some("exit 0"),
+                ["gapplication launch", "gapplication action"],
+            ),
+            (Some("exit 1"), ["appimage ", "appimage --compose"]),
+            (None, ["appimage ", "appimage --compose"]),
+        ] {
+            let bin = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink("/bin/sh", bin.path().join("sh")).unwrap();
+            if let Some(body) = gapplication {
+                let body = format!("echo \"gapplication $*\" >> '{}'; {body}", log.display());
+                script(&bin.path().join("gapplication"), &body);
+            }
+            for (exec, expected) in execs.iter().zip(expected) {
+                let _ = fs::remove_file(&log);
+                let argv = exec_argv(exec);
+                let status = std::process::Command::new(&argv[0])
+                    .args(&argv[1..])
+                    .env_clear()
+                    .env("PATH", bin.path())
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "{exec}");
+                let ran = fs::read_to_string(&log).unwrap();
+                let last = ran.lines().last().unwrap_or_default();
+                assert!(last.starts_with(expected), "{exec}: {ran:?}");
+                assert_eq!(
+                    ran.lines().count(),
+                    1 + usize::from(gapplication == Some("exit 1"))
+                );
+            }
+        }
     }
 
     #[test]
@@ -239,7 +423,7 @@ mod tests {
             "/x/100%/H.AppImage",
         ] {
             let s = Setup::new();
-            s.run(path);
+            assert_eq!(s.run(path), Integration::Failed, "{path}");
             assert_eq!(
                 (s.entry(), s.service()),
                 (String::new(), String::new()),

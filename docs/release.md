@@ -7,6 +7,7 @@ The release workflow (`.github/workflows/release.yml`, [ADR 0017](adr/0017-distr
 | `Hyperbox-linux-<arch>.AppImage` | Ubuntu, Debian, Fedora, other Linux. Made by `vpk pack` (Velopack). |
 | `Hyperbox-X.Y.Z-linux-<arch>-full.nupkg`, `…-delta.nupkg`, `releases.linux-<arch>.json`, `assets.linux-<arch>.json` | The AppImage's updates: the packages and the feed that installed AppImages read. |
 | `hyperbox-X.Y.Z-<arch>.tar.gz` | The AUR package `hyperbox-bin`: the same AppDir in `opt/hyperbox`. |
+| `install.sh` | The one-line installer (`packaging/install.sh` of the release commit). `https://hyperbox.email/install.sh` redirects to the latest release's copy (`_redirects` in `daedlock/hushbox-site`). |
 
 It adds `SHA256SUMS` and publishes the GitHub release with all the files and notes made from the merged pull requests. Installed AppImages see the release when it is published, so they update at once.
 
@@ -27,8 +28,72 @@ The feed is the GitHub releases of `daedlock/hyperbox`: the app asks GitHub's AP
 HYPERBOX_UPDATE_FEED=/path/to/feed ./Hyperbox-linux-x86_64.AppImage
 ```
 
-
 The workflow runs in the repo `daedlock/hyperbox`, where all work happens, so each binary is built from the source that people can see (GPL-3.0).
+
+## For distribution packagers
+
+A package manager updates a packaged Hyperbox, so the package must not update itself. Hyperbox finds how it was installed when it starts (`crates/app/src/install.rs`, `product/journeys/updates.md`). All the settings below apply at build time. There is no run-time setting that changes the install kind.
+
+### Turn off the updater
+
+- **The cargo feature `updater`** (on by default). Build with `--no-default-features` to remove it: the binary then has no Velopack code.
+- **`HYPERBOX_DISABLE_AUTOUPDATE=1`** in the build environment. It has the same effect as the feature off, for a build that keeps the default features (as Telegram's `TDESKTOP_DISABLE_AUTOUPDATE`). Only the value `1` turns the updater off.
+
+### Tell the person how to update
+
+- **`HYPERBOX_UPDATE_EXPLANATION="text"`** in the build environment (as Zed's `ZED_UPDATE_EXPLANATION`). The updater is then off, also when the `updater` feature is in the build. Settings › About shows the package state with this text in place of an update command. Keep the text short: it wraps, and a text of more than 3 lines is a packaging bug. A text of only spaces counts as no text.
+- **The marker `/opt/hyperbox/package.json`**, for a package that installs the release build in `/opt/hyperbox` (the AUR package `hyperbox-bin` writes it). Hyperbox reads it only when the running program is in `/opt/hyperbox`, so an AppImage on the same computer stays an AppImage. Each field is optional:
+
+  | Field | What About shows |
+  | --- | --- |
+  | `manager` | Nothing. It names the package manager for people who read the file. |
+  | `label` | The tag next to the version ("AUR"). Without it: "distribution package". |
+  | `source` | Where the package came from: "Installed from the AUR." Without it: "Packaged by your distribution." |
+  | `update` | The exact command that updates Hyperbox, with a copy button. Without it: no command. |
+  | `version` | The installed package version. When the package manager installs a newer version than the one that runs, About shows "Restart to update". |
+
+  Example:
+
+  ```json
+  {"manager": "pacman", "label": "AUR", "source": "the AUR", "update": "yay -Syu hyperbox-bin", "version": "0.1.0"}
+  ```
+
+  A marker that is not valid JSON still makes the install a package, with no command.
+
+### Detection order
+
+The first rule that matches wins:
+
+1. `HYPERBOX_UPDATE_EXPLANATION` is set and not blank: a package.
+2. `/opt/hyperbox/package.json` exists and the running program is in `/opt/hyperbox`: a package.
+3. Velopack's install context (an AppImage that `vpk pack` made), and the updater is in the build and not turned off: an AppImage that updates itself.
+4. Anything else: a source build. It does no update checks.
+
+### What a package install does on the network
+
+A package install never downloads an update and never replaces its files. It asks GitHub for the latest release of `daedlock/hyperbox` (one request every 6 hours, and when the person presses "Check for updates") to say that a newer version exists. The person can stop the automatic checks with the "Check for new versions" switch in Settings › About.
+
+### Examples
+
+Fedora (RPM spec, `%build`):
+
+```sh
+export HYPERBOX_DISABLE_AUTOUPDATE=1
+export HYPERBOX_UPDATE_EXPLANATION="Update Hyperbox with your package manager: sudo dnf upgrade hyperbox"
+cargo build --release --locked -p hyperbox
+```
+
+Debian (`debian/rules`), with the feature off:
+
+```make
+export HYPERBOX_UPDATE_EXPLANATION = Update Hyperbox with your package manager: sudo apt upgrade hyperbox
+
+override_dh_auto_build:
+	cargo build --release --locked -p hyperbox --no-default-features
+```
+
+`HYPERBOX_UPDATE_EXPLANATION` alone also turns the updater off. Set `HYPERBOX_DISABLE_AUTOUPDATE=1` or remove the feature too, so that the binary has no Velopack code.
+
 
 ## Secrets
 
@@ -119,6 +184,22 @@ cd ~/aur/hyperbox-bin && makepkg -si && git push
 ```
 
 `hyperbox-bin` installs the release tarball in `/opt/hyperbox`, with its own Qt: an Arch Qt upgrade does not break it. It depends only on the system libraries that the bundled Qt leaves out.
+
+### The package marker
+
+A package that a package manager installs writes `package.json` next to `AppRun` (for `hyperbox-bin`: `/opt/hyperbox/package.json`). It tells the app that the package manager updates it: the app never updates itself, even with the `updater` feature built in, and About shows the update command. One line of JSON:
+
+```json
+{"manager":"pacman","package":"hyperbox-bin","update":"yay -Syu hyperbox-bin"}
+```
+
+| Key | Value |
+| --- | --- |
+| `manager` | The package manager: `pacman`, later `apt`, `dnf`. |
+| `package` | The package name. |
+| `update` | The command that a person runs to update it, shown as it is. |
+
+A deb or rpm package writes the same file with its own values (for example `{"manager":"apt","package":"hyperbox","update":"sudo apt update && sudo apt install hyperbox"}`). The AppImage and the installer (`install.sh`) write no marker: the AppImage updates itself. The app reads the marker in the update screen (not in this release).
 
 `packaging/aur/PKGBUILD.source` is a draft of a source package `hyperbox` that builds against Arch's Qt 6 on the person's machine. It is not published.
 

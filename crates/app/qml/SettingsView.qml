@@ -17,6 +17,8 @@ AppFrame {
     required property QtObject privacy
     required property QtObject notifications
     required property QtObject desktop
+    // UpdateFlow (Main.qml): Settings › About.
+    required property QtObject updates
 
     readonly property alias section: pages.section
     readonly property alias pages: pages
@@ -65,6 +67,7 @@ AppFrame {
         attention: BookingKit.paused ? { [qsTr("Booking")]: qsTr("Booking is paused") }
             : BookingKit.brokenConnection ? { [qsTr("Booking")]: qsTr("A calendar needs you to sign in again") } : ({})
         current: pages.section
+        // updates.md: no mark on "About"; the rail's More dot is the one mark.
         onSectionActivated: name => pages.openSection(name)
         onBackClicked: root.closed()
     }
@@ -81,6 +84,7 @@ AppFrame {
         privacy: root.privacy
         notifications: root.notifications
         desktop: root.desktop
+        updates: root.updates
         onAdded: (name, calendars) => root.added(name, calendars)
         onOpenOutbox: root.openOutbox()
         onBookingRequested: view => root.bookingRequested(view)

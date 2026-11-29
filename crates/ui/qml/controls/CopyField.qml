@@ -15,6 +15,9 @@ T.Control {
     property string label
     property string value
     property string hint
+    // The compact form for a value inside a row (updates.md P2, the update command): no label, a
+    // 32 px box at the value's own width, a 24 px button whose focus ring stays inside the box.
+    property bool compact: false
     property string action: qsTr("Copy link")
 
     readonly property bool showCopied: copiedTimer.running
@@ -50,6 +53,7 @@ T.Control {
         spacing: 6
 
         Label {
+            visible: root.label !== ""
             Layout.fillWidth: true
             style: Theme.text.label
             color: Theme.fg
@@ -59,17 +63,19 @@ T.Control {
 
         // .hb-copyfield .hb-field__box: 40px, surface, control-off border, padding 0 4px 0 12px.
         Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 40
+            Layout.fillWidth: !root.compact
+            implicitWidth: boxRow.implicitWidth + boxRow.anchors.leftMargin + boxRow.anchors.rightMargin
+            implicitHeight: root.compact ? 32 : 40
             radius: Theme.radiusMd
             color: Theme.surface
             border.width: 1
             border.color: Theme.controlOff
 
             RowLayout {
+                id: boxRow
                 anchors.fill: parent
-                anchors.leftMargin: 13
-                anchors.rightMargin: 5
+                anchors.leftMargin: root.compact ? 11 : 13
+                anchors.rightMargin: root.compact ? 4 : 5
                 spacing: 8
 
                 // .hb-copyfield__value: 400 12px/16px Geist Mono, cut at its end.
@@ -93,11 +99,12 @@ T.Control {
                 Button {
                     id: button
                     Layout.minimumWidth: 92
+                    Binding on implicitHeight { when: root.compact; value: 24 }
                     variant: "ghost"
                     size: "sm"
                     icon.name: root.showCopied ? "check" : "copy"
                     text: root.showCopied ? qsTr("Copied") : root.action
-                    Accessible.name: root.action + ": " + root.label
+                    Accessible.name: root.label !== "" ? root.action + ": " + root.label : root.action
                     Accessible.description: root.showCopied ? qsTr("Copied") : ""
                     Keys.onPressed: event => {
                         if (event.matches(StandardKey.Copy)) {

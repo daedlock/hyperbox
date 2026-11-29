@@ -24,6 +24,8 @@ Item {
     required property QtObject privacy
     required property QtObject notifications
     required property QtObject desktop
+    // UpdateFlow (Main.qml): Settings › About (product/journeys/updates.md).
+    required property QtObject updates
     // The section to show: one of `sections`.
     property string section: sections[0]
     // "Add account" runs in place of the section.
@@ -31,7 +33,7 @@ Item {
     // The account whose page shows (S2); -1 for the account list.
     property real accountId: -1
 
-    readonly property var sections: [qsTr("Appearance"), qsTr("Accounts"), qsTr("Notifications"), qsTr("Booking")]
+    readonly property var sections: [qsTr("Appearance"), qsTr("Accounts"), qsTr("Notifications"), qsTr("Booking"), qsTr("About")]
     readonly property var accounts: JSON.parse(MailService.accountsJson)
     readonly property var states: JSON.parse(MailService.accountStatesJson)
     readonly property var account: accounts.find(a => a.id === accountId) ?? null
@@ -100,7 +102,27 @@ Item {
     }
     // The stack follows `section` and `account`: a section replaces it, with the motion's
     // direction from the menu order; an account's page opens on top of Accounts.
-    readonly property var sectionPages: [appearancePage, accountsPage, notificationsPage, bookingPage]
+    readonly property var sectionPages: [appearancePage, accountsPage, notificationsPage, bookingPage, aboutPage]
+    readonly property alias aboutPage: aboutPage
+    readonly property alias updateStatus: updateStatus
+
+    // From the More menu, the palette and the toasts (updates.md, focus): "updateNow" starts the
+    // download with the focus on the status; "check" starts a check; "restart" and "notes" put
+    // the focus on "Restart to update" or "All release notes".
+    function focusAbout(focus) {
+        if (section !== qsTr("About")) openSection(qsTr("About"))
+        if (focus === "updateNow") {
+            updates.updateNow()
+            updateStatus.statusItem.forceActiveFocus(Qt.TabFocusReason)
+        } else if (focus === "check") {
+            updates.check()
+            updateStatus.checkButton.forceActiveFocus(Qt.TabFocusReason)
+        } else if (focus === "restart") {
+            updateStatus.primaryButton.forceActiveFocus(Qt.TabFocusReason)
+        } else if (focus === "notes") {
+            allNotes.forceActiveFocus(Qt.TabFocusReason)
+        }
+    }
     function syncStack() {
         const page = sectionPages[sections.indexOf(section)]
         const base = stack.pages[0] ?? null
@@ -670,6 +692,168 @@ Item {
             onOpenBridge: root.openBridge()
             onFixChanged: if (fix === "bridgeCert" && root.accountId >= 0) MailService.bridgeCertificates(root.accountId)
             onRemoveClicked: root.askRemove(root.account)
+        }
+    }
+
+    // Settings › About (product/journeys/updates.md; artboard Updates): the update status with its
+    // control, the two switches (only where they can act), what is new in this version, the
+    // version and the source code.
+    SectionPage {
+        id: aboutPage
+        title: qsTr("About")
+        lede: qsTr("The version of Hyperbox on this computer, and how it stays up to date.")
+
+        readonly property QtObject flow: root.updates
+        readonly property string kind: flow.kind
+        readonly property string tag: kind === "appimage" ? qsTr("stable")
+            : kind === "package" ? (flow.source.packageLabel !== "" ? flow.source.packageLabel : qsTr("distribution package"))
+            : qsTr("source build")
+        readonly property var notes: flow.installedNotes
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+
+            SettingRow {
+                title: qsTr("Updates")
+                description: aboutPage.kind === "appimage" ? qsTr("Installed as an AppImage. Updates come from GitHub releases.")
+                    : aboutPage.kind === "package" ? (aboutPage.flow.source.packageSource !== ""
+                        ? qsTr("Installed from %1. Your package manager updates Hyperbox.").arg(aboutPage.flow.source.packageSource)
+                        : qsTr("Packaged by your distribution. Your package manager updates Hyperbox."))
+                    : qsTr("Hyperbox can’t update this copy itself.")
+                UpdateStatus {
+                    id: updateStatus
+                    flow: aboutPage.flow
+                    openUrl: root.openUrl
+                }
+            }
+            SettingRow {
+                visible: aboutPage.kind !== "source"
+                title: qsTr("Check for new versions")
+                description: qsTr("Asks GitHub every few hours. When this is off, Hyperbox checks only when you press “Check\u00a0for\u00a0updates”.")
+                Switch {
+                    objectName: "checkAutomaticallySwitch"
+                    text: qsTr("Check for new versions")
+                    hideLabel: true
+                    checked: aboutPage.flow.prefs.checkAutomatically
+                    enabled: aboutPage.flow.status !== "checking" && aboutPage.flow.status !== "restarting"
+                    onToggled: aboutPage.flow.prefs.checkAutomatically = checked
+                }
+            }
+            SettingRow {
+                visible: aboutPage.kind === "appimage"
+                title: qsTr("Install updates automatically")
+                description: qsTr("Downloads new versions in the background. They install when you quit. When this is off, Hyperbox shows the new version and waits for you.")
+                Switch {
+                    objectName: "installAutomaticallySwitch"
+                    text: qsTr("Install updates automatically")
+                    hideLabel: true
+                    checked: aboutPage.flow.prefs.installAutomatically
+                    enabled: aboutPage.flow.status !== "checking" && aboutPage.flow.status !== "restarting"
+                    onToggled: aboutPage.flow.prefs.installAutomatically = checked
+                }
+            }
+            SettingRow {
+                title: qsTr("What’s new")
+                description: qsTr("Hyperbox %1").arg(aboutPage.flow.version)
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 480
+                    spacing: 6
+                    Repeater {
+                        model: aboutPage.notes.length
+                        RowLayout {
+                            required property int index
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Item {
+                                Layout.alignment: Qt.AlignTop
+                                implicitWidth: 26
+                                implicitHeight: 18
+                                Rectangle { x: 6; y: 7; width: 4; height: 4; radius: 2; color: Theme.fgSubtle }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                style: Theme.text.row
+                                color: Theme.fgMuted
+                                wrapMode: Text.WordWrap
+                                text: aboutPage.notes[index]
+                            }
+                        }
+                    }
+                    RowLayout {
+                        Layout.topMargin: aboutPage.notes.length > 0 ? 6 : 0
+                        spacing: 4
+                        TextLink {
+                            id: allNotes
+                            text: qsTr("All release notes")
+                            onClicked: root.openUrl(updateStatus.releasesUrl)
+                        }
+                        Icon { name: "external"; size: 12; color: Theme.accent }
+                    }
+                }
+            }
+            SettingRow {
+                title: qsTr("Version")
+                description: qsTr("Give this number when you report a problem.")
+                RowLayout {
+                    spacing: 12
+                    RowLayout {
+                        spacing: 4
+                        Label {
+                            style: Theme.text.label
+                            color: Theme.fg
+                            font.features: { "tnum": 1 }
+                            text: aboutPage.flow.version
+                        }
+                        Label {
+                            style: Theme.text.control
+                            color: Theme.fgMuted
+                            text: "· " + aboutPage.tag
+                        }
+                    }
+                    // The kit CopyField swap: "Copied" with a check for duration-copied, at the
+                    // same width, the focus kept; no toast.
+                    Button {
+                        id: copyVersion
+                        objectName: "copyVersion"
+                        variant: "ghost"
+                        size: "sm"
+                        Layout.minimumWidth: 118
+                        readonly property bool copied: copiedTimer.running
+                        icon.name: copied ? "check" : "copy"
+                        text: copied ? qsTr("Copied") : qsTr("Copy version")
+                        Accessible.description: copied ? qsTr("Copied") : ""
+                        onClicked: {
+                            versionClipboard.text = qsTr("Hyperbox %1 (%2)").arg(aboutPage.flow.version)
+                                .arg(aboutPage.kind === "appimage" ? "AppImage" : aboutPage.kind === "package" ? aboutPage.tag : qsTr("source build"))
+                            versionClipboard.selectAll()
+                            versionClipboard.copy()
+                            versionClipboard.clear()
+                            copiedTimer.restart()
+                        }
+                        Timer { id: copiedTimer; interval: Theme.timing.durationCopied }
+                        TextEdit { id: versionClipboard; visible: false }
+                    }
+                }
+            }
+            SettingRow {
+                title: qsTr("Source code")
+                description: qsTr("Free software under the GNU General Public License, version 3 or later.")
+                RowLayout {
+                    spacing: 16
+                    RowLayout {
+                        spacing: 4
+                        TextLink { text: "github.com/daedlock/hyperbox"; onClicked: root.openUrl("https://github.com/daedlock/hyperbox") }
+                        Icon { name: "external"; size: 12; color: Theme.accent }
+                    }
+                    RowLayout {
+                        spacing: 4
+                        TextLink { text: qsTr("Report a problem"); onClicked: root.openUrl("https://github.com/daedlock/hyperbox/issues/new") }
+                        Icon { name: "external"; size: 12; color: Theme.accent }
+                    }
+                }
+            }
         }
     }
 

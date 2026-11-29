@@ -1,4 +1,4 @@
-//! Invitations from mail on a CalDAV calendar (contract v16d, P-19) through the
+//! Invitations from mail on a CalDAV calendar (contract v16d) through the
 //! engine. On a server without scheduling (the old Nextcloud layout) the engine applies a
 //! guest's REPLY to the organizer's copy and the organizer's CANCEL to the guest's copy, and
 //! the person's Yes writes the invitation to the calendar with the answer (No after it removes

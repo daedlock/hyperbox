@@ -1,4 +1,4 @@
-//! `GraphMail::apply` (P-26b) on the fake Graph mail service: read, flag, move, archive and
+//! `GraphMail::apply` on the fake Graph mail service: read, flag, move, archive and
 //! trash; errors by kind; the interrupted cases (a change Graph stored but did not confirm,
 //! offline, an old cursor, an app restart); and, through the engine, a refused sign-in that
 //! stops the queue and a move during a full sync's sweep.

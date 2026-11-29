@@ -1,4 +1,4 @@
-//! The drain on whole-object writes (contract v16b, P-16c) through the Google adapter and
+//! The drain on whole-object writes (contract v16b) through the Google adapter and
 //! [`FakeGoogle`]: the interrupted cases of the slice (an upgrade with queued changes, a create
 //! cut after its request, a 412, an expired cursor while an edit waits) and the deletes of a
 //! series as the person makes them.

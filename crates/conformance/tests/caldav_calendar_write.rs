@@ -1,4 +1,4 @@
-//! CalDAV writes through the engine (P-18a, contract v16b) on [`FakeCalDav`] with the Fastmail
+//! CalDAV writes through the engine (contract v16b) on [`FakeCalDav`] with the Fastmail
 //! and iCloud layouts: creates, edits and deletes of single events and of series occurrences,
 //! and the interrupted cases of the slice. A write's answer is lost before its status line
 //! (`lose_answers`) or after it (`cut_after_status`); the replay sends the same precondition

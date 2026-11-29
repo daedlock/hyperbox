@@ -47,7 +47,7 @@ struct Server {
     sending: AtomicBool,
     /// A window read came while a stuck send had not stopped.
     overlapped: AtomicBool,
-    /// The source cannot write yet (CalDAV before P-18a, Graph before P-20d).
+    /// The source cannot write yet (as CalDAV and Graph were before Hyperbox wrote to them).
     read_only: AtomicBool,
     /// Items have no `instance`, as CalDAV reads them.
     caldav: AtomicBool,

@@ -929,7 +929,7 @@ mod queue {
     }
 
     /// A newer provider copy: the action and the later one on the object are dropped unsent,
-    /// the person's copy stays in the state `conflict`, and both copies are stored (P-16c).
+    /// the person's copy stays in the state `conflict`, and both copies are stored.
     #[test]
     fn a_conflict_keeps_the_local_copy_and_stores_both() {
         let mut store = SqliteStore::in_memory().unwrap();

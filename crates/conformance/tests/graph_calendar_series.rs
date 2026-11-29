@@ -1,7 +1,7 @@
-//! Graph series masters (P-20b, docs/adr/0016 D5): the parity test of the converted patterns
+//! Graph series masters (docs/adr/0016 D5): the parity test of the converted patterns
 //! against FakeGraph's own expansion, and the cases around a series: a pattern that does not
 //! convert, a master read that fails or is cut, a deleted series, a cancelled occurrence before
-//! and after a restart, rows of the P-20a cursor (`graph2`) when masters arrive, a series that
+//! and after a restart, rows of the first Graph cursor (`graph2`) when masters arrive, a series that
 //! stops converting and converts again, and one that converts after the snapshot.
 use std::collections::BTreeSet;
 
@@ -646,7 +646,7 @@ async fn a_cut_between_the_master_read_and_the_page_restarts_cleanly() {
     run.stop().await;
 }
 
-/// The cursor tag question from P-20a (`graph2` → `graph3`): rows of a P-20a read keep series
+/// The cursor tag question (`graph2` → `graph3`): rows of a `graph2` read keep series
 /// as instances keyed by their own ids. With the new tag the first read is a snapshot: every
 /// series gets its master at once, each occurrence shows once, and the sweep removes the old
 /// rows. Without it (a cursor the source still takes), a series converts only when a delta
@@ -660,7 +660,7 @@ async fn old_id_keyed_rows_leave_when_masters_arrive() {
         weekly_standup(today().checked_sub(20.days()).unwrap()),
         horizon(),
     );
-    // A P-20a read: the master is not read, so the occurrences are server instances.
+    // A `graph2` read: the master is not read, so the occurrences are server instances.
     f.fake.state().hidden.insert("standup".into());
     let mut run = Run::start(&f).await;
     run.refreshed().await;

@@ -148,7 +148,7 @@ pub enum Action {
 }
 
 /// The Message's id after an [`Action`] (contract v13, docs/adr/0016 D3). It replaces the
-/// `Option<String>` of [`MailSource::apply`] (P-05b), where `None` meant two things.
+/// `Option<String>` of [`MailSource::apply`], where `None` meant two things.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Applied {
     /// The id did not change.

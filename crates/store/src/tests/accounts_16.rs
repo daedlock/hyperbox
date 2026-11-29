@@ -1,8 +1,8 @@
-//! Schema 16 (contract v13, P-05a): the typed Account record. The step fills `profile`,
+//! Schema 16 (contract v13): the typed Account record. The step fills `profile`,
 //! `identities`, `mail`, `submit`, `calendar` and `semantics` from `provider` + `settings`, and
 //! `oauth_grants` names the keyring secrets the accounts have. Nothing else changes. Step 18
-//! (P-05c, `accounts_18`) then drops `provider` and the settings keys the record holds, and
-//! step 19 (P-08a, `accounts_19`) moves `sent_copy` into the submit service.
+//! (`accounts_18`) then drops `provider` and the settings keys the record holds, and
+//! step 19 (`accounts_19`) moves `sent_copy` into the submit service.
 use super::*;
 use hyperbox_auth::{MemorySecrets, SecretKind, Secrets};
 use hyperbox_core::contract::model::{
@@ -58,7 +58,7 @@ fn semantics(labels: bool) -> MailSemantics {
 }
 
 /// The three records of docs/adr/0016 D2, written out by hand, as step 19 leaves them: the
-/// preferences in the settings, and `sent_copy` as `saves_sent` (P-08a).
+/// preferences in the settings, and `sent_copy` as `saves_sent`.
 pub(super) fn d2_records() -> Vec<Account> {
     let oauth = |grant| CredentialRef::OAuth { grant };
     let json = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
@@ -176,8 +176,8 @@ fn a_schema_15_store_migrates_gmail_google_imap_and_imap_to_the_d2_records() {
     assert_eq!(grants(&store.conn), d2_grants());
 }
 
-/// The record `Account::from_settings` made at contract v13 (P-05a) from `provider` and
-/// `settings`, before P-05c removed it: the rules a migrated account must keep.
+/// The record `Account::from_settings` made at contract v13 from `provider` and
+/// `settings`, before schema 18 removed it: the rules a migrated account must keep.
 fn v13_record(
     id: AccountId,
     provider: &str,
@@ -219,7 +219,7 @@ fn v13_record(
     } else {
         (
             MailBackend::Imap(endpoint("imap")),
-            // Step 19 (P-08a): only the JSON `false` said that the server keeps the Sent copy.
+            // Step 19: only the JSON `false` said that the server keeps the Sent copy.
             SubmitBackend::Smtp(Smtp {
                 endpoint: endpoint("smtp"),
                 saves_sent: settings["sent_copy"] == false,

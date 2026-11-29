@@ -1,4 +1,4 @@
-//! iTIP messages from mail on the account's calendar (contract v16d, P-19): a REPLY
+//! iTIP messages from mail on the account's calendar (contract v16d): a REPLY
 //! or CANCEL that came by mail, and the account's own answer to an invitation that Hyperbox
 //! writes to its calendar. Only a server without scheduling (`Scheduling::Imip`) needs this:
 //! another server or provider applies the message itself, and the action ends with nothing

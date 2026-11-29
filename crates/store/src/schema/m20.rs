@@ -1,10 +1,10 @@
-//! Migration 20 as it ships (P-16c), frozen: never edit it. Contract v16b (docs/adr/0016 D6):
+//! Migration 20 as it ships, frozen: never edit it. Contract v16b (docs/adr/0016 D6):
 //! the queue keeps each action with the item it names, as the engine writes whole objects. A
 //! row named its event by the provider's id (`instance`) and the version the person saw; now
 //! `uid` and `recurrence_id` are the item's key and `etag` is the object's revision. The action
 //! JSON stays as the person asked for it.
 //!
-//! The key, in this order (ADR 0016 D6, the P-15 rule): the item whose `instance` is the id,
+//! The key, in this order (ADR 0016 D6, the series master rule): the item whose `instance` is the id,
 //! unless it is a server instance; else the occurrence of a stored master whose id starts the
 //! instance id (`<master>_<RECURRENCE-ID>`); else the server-instance item with that id; else
 //! the id itself (a create: the client id, which is the new object's uid). The revision of an

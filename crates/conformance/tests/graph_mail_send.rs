@@ -1,4 +1,4 @@
-//! `GraphMail` as the account's submission (P-26d1, `SubmitBackend::Graph`) on the fake Graph
+//! `GraphMail` as the account's submission (`SubmitBackend::Graph`) on the fake Graph
 //! mail service: the message goes out unchanged through `sendMail`, Exchange keeps the one
 //! Sent Items copy, and the interrupted cases (an answer lost after Graph took the message,
 //! offline, 401, 429, a message over the limit, a token without `Mail.Send`) never send it

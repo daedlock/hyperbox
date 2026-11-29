@@ -1,4 +1,4 @@
-//! Schema 14 (P-14b): the events move from `calendar_events` to `calendar_items`, and the
+//! Schema 14: the events move from `calendar_events` to `calendar_items`, and the
 //! week reads the items.
 use super::*;
 use crate::calendar_queue::{ActionEnd, NextAction};

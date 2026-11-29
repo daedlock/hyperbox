@@ -1,4 +1,4 @@
-//! A Proton Bridge Account through the engine (contract v14d note, plan P-24): Bridge's IMAP
+//! A Proton Bridge Account through the engine (contract v14d note): Bridge's IMAP
 //! and SMTP on 127.0.0.1, each fake with its own self-signed certificate. The Account is built
 //! by `Backends` from its record, as the app does: Mozilla's roots, and the pins from
 //! `discovered`.

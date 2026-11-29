@@ -109,7 +109,7 @@ ALTER TABLE outbox_v5 RENAME TO outbox;
 CREATE INDEX outbox_by_account ON outbox (account, state, send_at);
 ";
 
-/// Version 7 (P-18b): the calendar changes whose iMIP mails entered the Outbox, by the
+/// Version 7: the calendar changes whose iMIP mails entered the Outbox, by the
 /// change's request. A replay of the change finds its mark and queues no mail again. Marks
 /// older than [`IMIP_MARK_DAYS`] go: a calendar change is not replayed that late.
 const SCHEMA_7: &str = "

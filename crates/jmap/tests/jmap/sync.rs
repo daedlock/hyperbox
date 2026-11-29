@@ -1,4 +1,4 @@
-//! The read sync, bodies and attachments against the fake (P-23b).
+//! The read sync, bodies and attachments against the fake.
 
 use std::collections::{BTreeMap, BTreeSet};
 

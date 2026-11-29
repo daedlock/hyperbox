@@ -1,4 +1,4 @@
-//! The calendar conformance suite v1 (docs/adr/0016 D5, plan P-14d): the engine's saving rules
+//! The calendar conformance suite v1 (docs/adr/0016 D5): the engine's saving rules
 //! on a backend's real [`CalendarSource`] over its fake server. A backend runs it with
 //! `calendar_suite!(|| async { Fixture::start().await })`; each case runs the engine on a new
 //! profile with real time (no paused clock, so a fake HTTP server works), and restarts it to

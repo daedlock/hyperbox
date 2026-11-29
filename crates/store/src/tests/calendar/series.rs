@@ -1,4 +1,4 @@
-//! Series in the read model (P-15): a master's occurrences come from its rules, exceptions and
+//! Series in the read model: a master's occurrences come from its rules, exceptions and
 //! removed occurrences hide them, server instances of a series with a master are left out, and
 //! a local change of one occurrence (or of the series) is shown at once and rolled back whole.
 use super::*;
@@ -888,7 +888,7 @@ fn a_long_occurrence_shows_in_the_week_it_starts() {
     assert_eq!(titles, ["Shift", "Shift", "Trip"]);
 }
 
-/// The week query stays inside its budget (P-14b: 5 ms) over the engine's window of daily
+/// The week query stays inside its budget (5 ms) over the engine's window of daily
 /// series (about 32,000 occurrences): it reads the week's occurrences, not every later one.
 #[test]
 fn a_week_query_over_30_000_occurrences_takes_under_5_ms() {
@@ -1049,7 +1049,7 @@ fn weekly(store: &SqliteStore, calendar: i64, copy: ObjectCopy) -> Vec<(Option<S
 }
 
 /// A CalDAV exception has its own event id, `<uid>_<RECURRENCE-ID>`, as the occurrence it
-/// replaces (P-18a). A rename and then a delete of the moved occurrence change only that
+/// replaces. A rename and then a delete of the moved occurrence change only that
 /// occurrence: the master row stays as it was, each change is queued with the occurrence's
 /// key, and `Sent` holds the exception as it was before the first of them.
 #[test]

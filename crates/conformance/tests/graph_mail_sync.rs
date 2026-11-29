@@ -1,4 +1,4 @@
-//! `GraphMail` (P-26a) on the fake Graph mail service: the folder list, the first sync, a
+//! `GraphMail` on the fake Graph mail service: the folder list, the first sync, a
 //! second sync from the delta links (adds, changes, moves and deletes), an expired cursor, paging,
 //! throttling, a refused sign-in, an interrupted first sync, folders deleted mid-round, and
 //! both link forms Graph sends.

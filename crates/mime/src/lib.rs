@@ -1,4 +1,4 @@
-//! Mail as bytes, both ways (plan P5, docs/adr/0006).
+//! Mail as bytes, both ways (docs/adr/0006).
 //!
 //! - [`parse`]: raw RFC 5322 bytes from a `MailSource` into a [`MessageMeta`] and a
 //!   [`MessageBody`] for the store.

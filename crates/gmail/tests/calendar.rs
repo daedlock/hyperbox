@@ -624,7 +624,7 @@ async fn occurrences_are_keyed_by_their_original_start() {
     );
 }
 
-/// P-15: a series comes as its master with its rules, a changed occurrence as an exception
+/// A series comes as its master with its rules, a changed occurrence as an exception
 /// of the series, and a deleted occurrence as a removed key, in a snapshot as in a delta. A
 /// master starts before the window (Google's bounds decide which series are in it).
 #[tokio::test]
@@ -715,7 +715,7 @@ async fn masters_exceptions_and_deleted_occurrences() {
     assert_eq!(parts(&snapshot.cursor)["masters"], true);
 }
 
-/// A cursor of expanded reads (before P-15) cannot continue: its deltas would bring server
+/// A cursor of expanded reads (before series masters) cannot continue: its deltas would bring server
 /// instances. The next read is a snapshot of masters; a page set in flight expires.
 #[tokio::test]
 async fn a_cursor_of_expanded_reads_starts_a_snapshot_of_masters() {

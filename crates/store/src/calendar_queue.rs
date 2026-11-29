@@ -300,7 +300,7 @@ impl SqliteStore {
     /// The provider's copy of the object is newer than the one the action `id` was based on
     /// (`None`: it is gone). The action and every later action on the object are dropped
     /// unsent; the person's copy stays as it is, its changed rows in the state `conflict`, and
-    /// `calendar_conflicts` keeps both copies until the person picks one (P-16d). Nothing rolls
+    /// `calendar_conflicts` keeps both copies until the person picks one. Nothing rolls
     /// back. Returns the dropped requests.
     fn conflict(&mut self, id: i64, remote: Option<CalendarObject>) -> Result<Vec<String>> {
         let tx = write(&mut self.conn)?;

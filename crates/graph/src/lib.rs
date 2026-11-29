@@ -10,11 +10,11 @@
 //!   [`respond`](Graph::respond), [`cancel`](Graph::cancel): the writes.
 //! - [`Graph::send_mime`]: sends a whole message when the tenant turned SMTP AUTH off.
 //! - [`GraphMail`] (`mail/`): Microsoft mail: the folders and the headers-first sync with a
-//!   `messages/delta` link per folder (P-26a), bodies and attachments as MIME (P-26c), and
-//!   its `MailSubmission` through `sendMail` (P-26d1).
+//!   `messages/delta` link per folder, bodies and attachments as MIME, and
+//!   its `MailSubmission` through `sendMail`.
 //! - `CalendarSource for Graph` (`source.rs`): the engine's read of the primary calendar,
-//!   one Graph delta page per engine page (P-20a), with series masters converted to RRULE
-//!   where the pattern maps (`recurrence.rs`, P-20b), and its writes (`put.rs`, P-20d): `put`,
+//!   one Graph delta page per engine page, with series masters converted to RRULE
+//!   where the pattern maps (`recurrence.rs`), and its writes (`put.rs`): `put`,
 //!   `delete` and `respond`, with RRULE written back as `patternedRecurrence`.
 //!
 //! The transport is `hyperbox_net::Http`: rustls and HTTPS only, redirects only on the same

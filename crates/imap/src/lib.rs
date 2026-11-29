@@ -20,7 +20,7 @@
 //! IDLE connection each, as the cap allows (contract v14c).
 //! Cancelling a command drops its socket so the next call starts with a clean protocol stream.
 //!
-//! Limits (P-09a, [`ImapSource::with_limits`]): the profile's `max_connections` caps the
+//! Limits ([`ImapSource::with_limits`]): the profile's `max_connections` caps the
 //! command connection, the reader connections and the IDLE connections together. One command
 //! connection always; then up to two readers, leaving one connection for IDLE; the rest is for
 //! IDLE. Microsoft's 3 is one command, one reader and one IDLE connection; a second body at
@@ -376,7 +376,7 @@ impl MailSource for ImapSource {
             let notify = session.notifies() && !self.notify_refused.load(Ordering::Relaxed);
             self.notify.store(notify, Ordering::Relaxed);
             *slot = Some(session);
-            // The connection cap leaves `idle_slots` for IDLE (P-09a).
+            // The connection cap leaves `idle_slots` for IDLE.
             if let PushKind::Idle { many } = &mut capabilities.push {
                 *many = notify || self.idle_slots > 1;
                 if self.idle_slots == 0 {

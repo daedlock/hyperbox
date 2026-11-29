@@ -1,4 +1,4 @@
-//! Bodies and attachments (P-26c): `GET /me/messages/{id}/$value` gives the whole message as
+//! Bodies and attachments: `GET /me/messages/{id}/$value` gives the whole message as
 //! MIME (Microsoft: "Get MIME content of a message"), so the engine's parser and reader work
 //! as they do for IMAP and Gmail. An attachment is one part of the same MIME, by the part path
 //! that the parser gave it (`hyperbox_mime::part`).

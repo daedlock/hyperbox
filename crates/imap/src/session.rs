@@ -306,7 +306,7 @@ impl Session {
             // OBJECTID would allow it, but outside Gmail mode a remote id is a mailbox UID.
             object_ids: self.gmail(),
             delta,
-            // The connection cap of the profile limits how many (P-09a); NOTIFY needs one.
+            // The connection cap of the profile limits how many; NOTIFY needs one.
             push: if self.has("IDLE") {
                 PushKind::Idle { many: true }
             } else {

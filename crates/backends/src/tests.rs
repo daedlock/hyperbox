@@ -455,7 +455,7 @@ fn each_calendar_record_builds_its_source() {
         calendar: Some(ServiceConfig::google_calendar()),
         ..google_imap()
     };
-    // Discovery's quirks, as P-17c saves them in `discovered`.
+    // Discovery's quirks, as the calendar setup saves them in `discovered`.
     let mut saved = fastmail(CredentialRef::CalendarPassword);
     if let Some(calendar) = saved.calendar.as_mut() {
         calendar.discovered =

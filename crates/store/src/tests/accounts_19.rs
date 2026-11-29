@@ -1,4 +1,4 @@
-//! Schema 19 (contract v14a, P-08a): `sent_copy` leaves the settings and becomes
+//! Schema 19 (contract v14a): `sent_copy` leaves the settings and becomes
 //! `saves_sent` (the opposite value) in the SMTP submit service. Only the JSON `false` meant
 //! "the server keeps the copy"; nothing else changes.
 use super::accounts_16::{counts, d2_grants, d2_records, grants};

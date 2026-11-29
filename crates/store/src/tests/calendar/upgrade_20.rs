@@ -1,4 +1,4 @@
-//! Schema 20 (contract v16b, P-16c): each queued calendar action names its item by key, and
+//! Schema 20 (contract v16b): each queued calendar action names its item by key, and
 //! its `etag` is the object's revision. A store of schema 19 keeps the provider id of the event
 //! the person acted on and the version they saw.
 use super::*;

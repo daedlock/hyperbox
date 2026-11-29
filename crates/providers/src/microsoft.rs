@@ -96,7 +96,7 @@ pub const OUTLOOK: Profile = Profile {
     },
 };
 
-/// Work and school accounts are on custom domains: found by MX (or by the tenant lookup, P-06b).
+/// Work and school accounts are on custom domains: found by MX (or by the tenant lookup).
 pub const MICROSOFT_365: Profile = Profile {
     key: "microsoft365",
     id: ProfileId::Microsoft,

@@ -1,4 +1,4 @@
-//! Series in the read model (P-15, docs/adr/0016 D5, D10). A `master` item keeps the series'
+//! Series in the read model (docs/adr/0016 D5, D10). A `master` item keeps the series'
 //! rules; `hyperbox-ical` expands them into `calendar_occurrences` for the window that a sync
 //! read, as a cache made again from the master. The week shows an occurrence unless an item
 //! holds its key: an exception (a changed occurrence, or a deleted one kept as a removed
@@ -6,7 +6,7 @@
 //! out (rows of older reads, D5).
 //!
 //! An occurrence has no row of its own. It is shown and acted on as a [`CalendarEvent`] whose
-//! `uid` is `<master instance>_<RECURRENCE-ID>`: the queue's key for it until v16 (P-16c), and
+//! `uid` is `<master instance>_<RECURRENCE-ID>`: the queue's key for it until v16, and
 //! the id Google gives the instance. A local change makes it an exception row.
 use hyperbox_core::contract::Result;
 use hyperbox_core::contract::calendar::{

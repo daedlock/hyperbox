@@ -1,4 +1,4 @@
-//! Google Calendar window sync and event mutations. Reads are not expanded (P-15): a series
+//! Google Calendar window sync and event mutations. Reads are not expanded: a series
 //! comes as its master with `recurrence[]`, which `hyperbox-ical` expands locally, and its
 //! changed or deleted occurrences come as exceptions keyed by the series and their original
 //! start. Google is a windowed backend (docs/adr/0016 D5): a sync token keeps the bounds of the

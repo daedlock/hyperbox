@@ -1,4 +1,4 @@
-//! The Hyperbox sync engine (plan P5, docs/adr/0006): one loop per Account on tokio, user
+//! The Hyperbox sync engine (docs/adr/0006): one loop per Account on tokio, user
 //! actions that change the store at once and reach the server later, and the Outbox.
 //!
 //! The app owns one [`Engine`]. It works with any [`MailSource`], [`MailSubmission`] and
@@ -208,7 +208,7 @@ pub enum Event {
     },
     /// A change met a newer provider copy of the object `uid` of the local calendar `calendar`
     /// (contract v16b): both copies are stored, and the person's stays shown until they pick
-    /// one (P-16d).
+    /// one.
     CalendarConflict {
         account: AccountId,
         calendar: i64,

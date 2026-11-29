@@ -1,4 +1,4 @@
-//! Migration 16 as it ships (P-05a), frozen: never edit it. Contract v13 (docs/adr/0016 D2,
+//! Migration 16 as it ships, frozen: never edit it. Contract v13 (docs/adr/0016 D2,
 //! D10): each account gets its typed services, made once from `provider` and `settings`, and
 //! `oauth_grants` names the keyring secrets the accounts have today. `provider` and `settings`
 //! stay as they are. The JSON it reads (the old settings) and writes ([`json`]) is frozen here,
@@ -9,7 +9,7 @@ use rusqlite::{Connection, params};
 
 use crate::{Db, codec};
 
-/// The account values of contract v13 (`hyperbox_core::contract::model` at P-05a), with only
+/// The account values of contract v13 (`hyperbox_core::contract::model` at schema 16), with only
 /// what this step writes.
 mod json {
     use serde::Serialize;

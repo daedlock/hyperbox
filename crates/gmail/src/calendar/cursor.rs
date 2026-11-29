@@ -16,7 +16,7 @@ pub(super) struct Position {
     /// The next page of this page set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<String>,
-    /// The token reads series as masters (`singleEvents=false`, P-15). A token of expanded
+    /// The token reads series as masters (`singleEvents=false`). A token of expanded
     /// reads cannot continue: its deltas would bring server instances.
     #[serde(default)]
     pub masters: bool,

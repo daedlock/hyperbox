@@ -330,7 +330,7 @@ impl Draft {
 }
 
 /// Graph's "no value" for a field: `null` for `recurrence` (documented, event: update) and
-/// `location` (P-20d: a cleared place is sent as `null`); every other field takes its own empty
+/// `location` (a cleared place is sent as `null`); every other field takes its own empty
 /// or default value. ASSUMPTION for `location`: not checked on a real account.
 fn cleared(key: &str) -> Option<Value> {
     Some(match key {

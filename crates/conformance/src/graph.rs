@@ -1314,7 +1314,7 @@ fn patch(state: &mut GraphState, id: &str, if_match: Option<&str>, body: Value) 
 }
 
 /// ASSUMPTION (Graph documents `null` only for `recurrence`; Hyperbox clears `location` with
-/// `null`, P-20d): any other `null`, also an attendee's `"type": null`, is a bad request.
+/// `null`): any other `null`, also an attendee's `"type": null`, is a bad request.
 fn patchable(body: &Value) -> bool {
     let Some(fields) = body.as_object() else {
         return false;

@@ -1,4 +1,4 @@
-//! A store of the expanded Google reads (contract v15 before P-15: every occurrence a
+//! A store of the expanded Google reads (contract v15 before series masters: every occurrence a
 //! `ServerInstance` row) meets the first read of masters: leftover rows never show next to the
 //! master's occurrences, and an edit queued offline on one occurrence is sent once and kept.
 use std::time::Duration;
@@ -22,7 +22,7 @@ fn starts() -> Vec<i64> {
     (0..4).map(|i| first + i * 7 * DAY_MS).collect()
 }
 
-/// The `ServerInstance` row an expanded read (P-14c) saved for the occurrence at `start`,
+/// The `ServerInstance` row an expanded read saved for the occurrence at `start`,
 /// keyed by the series or, from the schema-14 upgrade, by its own id.
 fn server_instance(start: i64, etag: &str, by_series: bool) -> CalendarItem {
     let instance = format!("weekly_{}", basic(start));
@@ -60,7 +60,7 @@ fn server_instance(start: i64, etag: &str, by_series: bool) -> CalendarItem {
 }
 
 /// Saves `items` as the last expanded read of the window, with that read's cursor (no
-/// `masters` mark), as a P-14c build left the store.
+/// `masters` mark), as a build of schema 15 left the store.
 fn expanded_read(run: &Run<'_, FakeGoogle>, items: Vec<CalendarItem>) {
     let mut store = run.store();
     let window = calendar_window(jiff::Timestamp::now().as_millisecond()).unwrap();
@@ -166,7 +166,7 @@ async fn next_outcome(run: &Run<'_, FakeGoogle>) -> CalendarOutcome {
     .expect("the queued action did not end")
 }
 
-/// The interrupted case (ADR 0016 D6, P-15): an edit queued offline on an occurrence while the
+/// The interrupted case (ADR 0016 D6): an edit queued offline on an occurrence while the
 /// store holds `ServerInstance` rows; the app upgrades and the series comes back as one master
 /// and an exception. The drain resolves the action's instance id to one key and sends it once;
 /// the edit shows once, at once; a second drain sends nothing.
@@ -404,7 +404,7 @@ async fn an_edit_of_an_occurrence_changed_on_another_device_is_a_conflict() {
             assert_eq!(exception["summary"], "Theirs: 1:1 with Sam");
             assert_eq!(exception["start"]["dateTime"], rfc3339(moved));
         }
-        // The person's copy stays shown; the provider's copy waits next to it (P-16c).
+        // The person's copy stays shown; the provider's copy waits next to it.
         assert!(
             shown(&run).contains(&(starts[2], "Planning".to_owned(), third.clone())),
             "the person's copy shows"
@@ -546,7 +546,7 @@ async fn an_edit_of_an_occurrence_that_a_guest_answered_is_sent() {
 /// An edit waits on a moved occurrence (an exception) while the server deletes the series. The
 /// delta keeps the row of the waiting edit; the send then reads the cancelled exception: the
 /// event is gone, so the edit is a conflict with nothing on the provider's side. The person's
-/// copy stays until they pick one (P-16c), also after the next read.
+/// copy stays until they pick one, also after the next read.
 #[tokio::test]
 async fn an_edit_of_an_exception_of_a_deleted_series_keeps_the_persons_copy_as_a_conflict() {
     use hyperbox_conformance::google_calendar::rfc3339;

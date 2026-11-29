@@ -337,7 +337,7 @@ fn sync_state(state: AccountState) -> (&'static str, String, u64) {
         AccountState::Idle => Ok(Refresh::Synced { failed: Vec::new() }),
         AccountState::SignInNeeded => Err(Error::Auth(String::new())),
         AccountState::Offline(error) | AccountState::Failed(error) => Err(error),
-        // The Blocked cards come in P-11b; until then it shows as a failed refresh.
+        // Until the account error cards show Blocked, it shows as a failed refresh.
         AccountState::Blocked { reason, help } => Err(Error::Blocked { reason, help }),
     })
 }

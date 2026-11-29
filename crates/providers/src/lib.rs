@@ -4,7 +4,7 @@
 //! official pages its values come from. Check them again before a release.
 //!
 //! The profiles are data. [`discovery`] finds the settings of an address from them and from the
-//! network (P-06b).
+//! network.
 
 mod address;
 mod aol;

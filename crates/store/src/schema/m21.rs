@@ -1,4 +1,4 @@
-//! Migration 21 as it ships (P-18a), frozen: never edit it. CalDAV changes that a build
+//! Migration 21 as it ships, frozen: never edit it. CalDAV changes that a build
 //! before contract v16b's fix (schema 20 on `main` 1e3b4808) queued while
 //! CalDAV could not write: the change kept no copy of the event before it, and its local save
 //! gave the event's row an `instance` and the state `created` (a master became a single

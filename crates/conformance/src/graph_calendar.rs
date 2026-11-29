@@ -19,7 +19,7 @@ pub const MAIN: &str = "cal-main";
 
 pub struct GraphFixture {
     pub fake: FakeGraph,
-    /// The engine gets the source itself, which writes (P-20d), not [`ReadOnly`].
+    /// The engine gets the source itself, which writes, not [`ReadOnly`].
     writes: bool,
 }
 
@@ -37,7 +37,7 @@ impl GraphFixture {
         self
     }
 
-    /// The source as the app will build it (P-20c), on the fake.
+    /// The source as the app will build it, on the fake.
     pub fn graph(&self) -> Graph {
         Graph::routed(FakeToken::new(TOKEN), &self.fake.uri())
             .unwrap()

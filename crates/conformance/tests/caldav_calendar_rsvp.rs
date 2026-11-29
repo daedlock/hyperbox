@@ -1,4 +1,4 @@
-//! Answers to invitations on CalDAV (P-18b, contract v16c) through the engine, the RSVP cases
+//! Answers to invitations on CalDAV (contract v16c) through the engine, the RSVP cases
 //! that Google passes (`google_calendar_conflict.rs`
 //! `an_answer_goes_through_respond_in_both_etag_models`): `respond` sets only the account's
 //! own PARTSTAT on the server's current copy, the organizer's and the other guests' lines

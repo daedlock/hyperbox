@@ -116,7 +116,7 @@ The design is not in this repo. It lives in claude.ai artifacts on the owner's p
 
 ## Engineering rules
 - Clean, modular, reusable code. No slop: no dead code, no speculative options, comments only where they say why.
-- **No private task numbers in code** (owner, 2026-11-30). The repo is public and the board is private. Code and comments never name a task number (`HB-NNN`) or a private plan id: a comment says the reason in words. The task number goes in the commit message or the PR.
+- **No private task numbers in code** (owner, 2026-11-30). The repo is public and the board is private. Code and comments never name a task number (`HB-NNN`) or a private plan id (a slice such as `P-18a`, a program such as `P8`): a comment says the reason in words. The task number goes in the commit message or the PR.
 - **Think Qt/QML, not web.** The product is the QML app; the React/CSS design system is the reference only.
 - **Layouts, not geometry.** RowLayout/ColumnLayout/GridLayout, anchors, padding and spacing. No hand-computed `x`, `y`, `width`, `height`, except in a modal or a case the ADR names (docs/adr/0003).
 - **GPU and frame rate.** Everything renders on the GPU through RHI with the threaded render loop; every frame fits the display refresh (240 Hz on the dev machine: 4.17 ms). docs/adr/0002, 0004.

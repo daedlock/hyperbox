@@ -734,7 +734,7 @@ async fn save_here(service: &Service, id: AccountId) {
 }
 
 /// The app starts offline on the store of a schema 13 build (the events in `calendar_events`,
-/// no item yet) and its week shows the same events (P-14b).
+/// no item yet) and its week shows the same events.
 #[test]
 fn app_starts_offline_after_upgrade_with_its_events() {
     let dir = tempfile::tempdir().unwrap();

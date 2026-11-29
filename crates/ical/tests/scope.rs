@@ -1,7 +1,7 @@
 //! Scope edits on whole objects (ADR 0016 D6). The `Following` split cases are the ones of
 //! `crates/gmail/tests/calendar_actions.rs`
 //! (`removing_following_uses_original_position_and_replays_without_touching_prior_dates`),
-//! which `series.rs` served for Google before P-16d.
+//! which `series.rs` served for Google before the conflict choices (contract v16c).
 
 use chrono::DateTime;
 use hyperbox_core::contract::Error;

@@ -1,6 +1,6 @@
-//! [`CalDav`] as the engine's calendar source: the calendar list (P-17b), the read (P-17d,
-//! `read.rs`), the writes of whole objects (P-18a, `change.rs`) and a guest's answer (P-18b,
-//! `respond.rs`). Each calendar list and each write first asks who sends the invitations and
+//! [`CalDav`] as the engine's calendar source: the calendar list, the read
+//! (`read.rs`), the writes of whole objects (`change.rs`) and a guest's answer
+//! (`respond.rs`). Each calendar list and each write first asks who sends the invitations and
 //! answers, until the server answers (`scheduling.rs`): `capabilities` gives it from then on,
 //! `None` before. So the first list after an app start teaches it, and a queued change that
 //! needs it does not wait for another write.

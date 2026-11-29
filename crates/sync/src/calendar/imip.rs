@@ -1,4 +1,4 @@
-//! iMIP (RFC 6047, P-18b). A source whose server stores events only
+//! iMIP (RFC 6047). A source whose server stores events only
 //! (`Scheduling::Imip`) leaves the invitations and answers to the engine: after the provider
 //! took a change, each iTIP message of it (`hyperbox_ical::scope` gives them) goes as one mail
 //! through the account's Outbox. A REQUEST or a CANCEL goes from the organizer to the guests,

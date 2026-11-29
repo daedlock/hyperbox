@@ -1,4 +1,4 @@
-//! The conflict choices (contract v16c, P-16d) through the Google adapter and
+//! The conflict choices (contract v16c) through the Google adapter and
 //! [`FakeGoogle`], with their interrupted cases: "Keep mine" cut after Google stored it, "Use
 //! Google's" undone and the app killed, a conflict across a snapshot and a delete on Google,
 //! and an answer to an invitation through `respond` in both etag models.

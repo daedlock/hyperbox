@@ -1,5 +1,5 @@
 //! `MailSource::watch` (contract v14c): one IDLE connection per folder, in order, while the
-//! connection cap has IDLE room (P-09a). The other folders are polled.
+//! connection cap has IDLE room. The other folders are polled.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

@@ -1,4 +1,4 @@
-//! A guest's answer (contract v16c, P-18b): [`CalendarSource::respond`] sets the account's own
+//! A guest's answer (contract v16c): [`CalendarSource::respond`] sets the account's own
 //! PARTSTAT on the server's current copy of the object and writes it under its etag, so the
 //! changes of another device stay. The organizer's and the other guests' lines stay as the
 //! server has them.

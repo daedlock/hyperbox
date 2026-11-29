@@ -158,7 +158,7 @@ pub enum ConferenceKind {
     /// Google Meet: the provider makes it on request (`CalendarCapabilities::conferences`).
     Meet,
     /// A Microsoft Teams meeting: Graph makes it on request, on a calendar that allows it
-    /// (contract v16c note, P-20d).
+    /// (contract v16c note).
     Teams,
     /// A room of another service that the provider shows (a Google add-on such as Zoom).
     /// Hyperbox only opens it.
@@ -348,7 +348,7 @@ pub enum ItemKind {
     /// A RECURRENCE-ID override of a master.
     Exception,
     /// An occurrence the server expanded. Kept only for a uid that has no master item (Google
-    /// before P-15; Graph patterns the converter does not map). Never expanded locally.
+    /// before series masters; Graph patterns the converter does not map). Never expanded locally.
     ServerInstance,
 }
 
@@ -482,10 +482,10 @@ pub enum Scheduling {
     /// Nobody: the source cannot invite.
     None,
     /// The server sends them for each event it stores (CalDAV with `calendar-auto-schedule`,
-    /// RFC 6638): the engine only writes the event (P-18b).
+    /// RFC 6638): the engine only writes the event.
     Server,
     /// The server stores events only: the engine sends REQUEST, REPLY and CANCEL by mail
-    /// through the account's Outbox (iMIP, RFC 6047; P-18b).
+    /// through the account's Outbox (iMIP, RFC 6047).
     Imip,
 }
 
@@ -498,7 +498,7 @@ pub struct CalendarCapabilities {
     /// How often the engine reads the window when nothing wakes it.
     pub poll: Duration,
     /// The source sends changes (contract v16b). `false`: the queued changes wait on this
-    /// computer, none is sent and none is dropped (CalDAV until P-18a, Graph until P-20d).
+    /// computer, none is sent and none is dropped (as CalDAV and Graph were before Hyperbox wrote to them).
     pub writes: bool,
 }
 
@@ -560,7 +560,7 @@ pub enum Change {
     /// copy that [`Store::calendar_conflict`](super::store::Store::calendar_conflict) keeps;
     /// over no copy, it is made again; a copy deleted here deletes the provider's.
     Keep,
-    /// An iTIP message from mail (contract v16d, P-19) for a calendar that the engine schedules
+    /// An iTIP message from mail (contract v16d) for a calendar that the engine schedules
     /// by mail ([`Scheduling::Imip`]): at send time the engine applies it with
     /// `hyperbox_ical::itip::receive` to the provider's current copy and writes the result at
     /// that copy's revision; a newer copy is read and the message applied again. `ics` is the
@@ -724,7 +724,7 @@ pub enum ActionEnd {
     Rejected,
     /// The provider's copy is newer (`None`: it is gone): the action and every later action on
     /// its object are dropped, the local rows stay as they are with the state `conflict`, and
-    /// both copies are kept until the person picks one (P-16d).
+    /// both copies are kept until the person picks one.
     Conflict(Option<Box<CalendarObject>>),
 }
 

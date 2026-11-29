@@ -1,4 +1,4 @@
-//! The engine's writes (contract v16b, docs/adr/0016 D6, P-18a): [`CalendarSource::put`] and
+//! The engine's writes (contract v16b, docs/adr/0016 D6): [`CalendarSource::put`] and
 //! [`CalendarSource::delete`] over [`CalDav::put`] and [`CalDav::delete`]. The engine sends the
 //! whole object with its iCalendar text; `previous` names the stored copy, whose href and etag
 //! guard the write.

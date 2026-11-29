@@ -12,8 +12,8 @@
 //! - `CalendarSource for CalDav`: the engine's calendar source. It lists the calendars and
 //!   reads each one in pages (`read.rs`: a window snapshot, then `sync-collection` deltas, or
 //!   the ctag and a listing of every object where the server has no `sync-collection`; items
-//!   from `hyperbox-ical`), writes whole objects (`change.rs`, P-18a), and sets the account's
-//!   own answer to an invitation (`respond.rs`, P-18b).
+//!   from `hyperbox-ical`), writes whole objects (`change.rs`), and sets the account's
+//!   own answer to an invitation (`respond.rs`).
 //!
 //! The transport is `hyperbox_net::Http` with this crate's limiter: rustls and HTTPS only, a
 //! body-size limit per kind of answer, no URL, href, user name or password in an error's text.

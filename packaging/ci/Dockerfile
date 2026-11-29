@@ -12,5 +12,8 @@ RUN pacman -Syu --noconfirm --needed base-devel git clang mold rustup cargo-next
       qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-webengine qt6-multimedia \
       xorg-server-xvfb mesa ttf-dejavu sqlite dbus \
   && pacman -Scc --noconfirm
+# GitHub runs a container job with HOME=/github/home: rustup's home and the version must not
+# depend on HOME.
+ENV RUSTUP_HOME=/opt/rustup RUSTUP_TOOLCHAIN=$RUST_VERSION
 RUN rustup toolchain install "$RUST_VERSION" --profile minimal -c clippy -c rustfmt \
   && rustup default "$RUST_VERSION"

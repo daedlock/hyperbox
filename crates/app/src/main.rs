@@ -53,7 +53,12 @@ fn main() {
         hyperbox::appimage::integrate(&appimage, &folders.data_home);
     }
     let chosen = hyperbox::service::Mode::chosen_data();
-    let data = hyperbox::rename::run(&folders, !demo && chosen.is_none());
+    // A dev profile has its own folders, and nothing of the old name to move.
+    let data = if hyperbox_core::profile::RELEASE {
+        hyperbox::rename::run(&folders, !demo && chosen.is_none())
+    } else {
+        folders.data_home.join(hyperbox_core::profile::FOLDER)
+    };
     let mode = if demo {
         hyperbox::service::Mode::Demo
     } else {

@@ -11,7 +11,9 @@ use zbus::proxy::SignalStream;
 use zbus::zvariant::Value;
 use zbus::{Connection, MatchRule, MessageStream, Proxy};
 
-use super::{APP_ID, Capabilities, ICON, Notice, NoticeEvent, NoticeId, Notifier, Result};
+use super::{
+    APP_ID, Capabilities, ICON, ICON_NAME, Notice, NoticeEvent, NoticeId, Notifier, Result,
+};
 
 pub(super) const SERVICE: &str = "org.freedesktop.Notifications";
 pub(super) const PATH: &str = "/org/freedesktop/Notifications";
@@ -143,7 +145,7 @@ impl Notifier for Freedesktop {
                 &(
                     "Hyperbox",
                     replaces_id,
-                    APP_ID,
+                    ICON_NAME,
                     notice.summary.replace(['\0', '\n', '\r'], " "),
                     body,
                     actions,

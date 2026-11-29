@@ -50,7 +50,7 @@ impl Fake {
         timeout: i32,
     ) -> u32 {
         assert_eq!(app, "Hyperbox");
-        assert_eq!(icon, APP_ID);
+        assert_eq!(icon, ICON_NAME);
         assert_eq!(summary, "Lina · Work");
         assert_eq!(body, "&lt;img&gt; R&amp;D");
         assert_eq!(actions, ["default", "Open Hyperbox", "join", "Join"]);

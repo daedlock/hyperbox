@@ -8,7 +8,7 @@ use ashpd::desktop::Icon;
 use ashpd::desktop::notification::{Action, Button, Notification, NotificationProxy, Priority};
 use futures_util::{Stream, StreamExt};
 
-use super::{APP_ID, Capabilities, Notice, NoticeEvent, NoticeId, Notifier, Result};
+use super::{Capabilities, ICON_NAME, Notice, NoticeEvent, NoticeId, Notifier, Result};
 
 const SERVICE: &str = "portal";
 
@@ -60,7 +60,7 @@ impl Notifier for Portal {
         let notification = notice.buttons.iter().fold(
             Notification::new(&notice.summary.replace(['\0', '\n', '\r'], " "))
                 .body(notice.body.replace('\0', "").as_str())
-                .icon(Icon::with_names([APP_ID]))
+                .icon(Icon::with_names([ICON_NAME]))
                 .priority(Priority::Normal)
                 .default_action("default"),
             |n, (action, label)| n.button(Button::new(label, action)),

@@ -1,75 +1,214 @@
-<img src="crates/desktop/data/icons/hicolor/scalable/apps/email.hyperbox.Hyperbox.svg" width="96" height="96" alt="">
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/banner-light.png">
+    <img src="docs/images/banner-dark.png" alt="hyperbox. Mail, unboxed. Open-source mail, calendar and booking for Linux." width="880">
+  </picture>
+</p>
 
-# Hyperbox
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-5a49f0?style=flat-square" alt="License: GPL-3.0-or-later"></a>
+  <img src="https://img.shields.io/badge/platform-Linux-5a49f0?style=flat-square&logo=linux&logoColor=white" alt="Platform: Linux">
+  <img src="https://img.shields.io/badge/Rust-2024-5a49f0?style=flat-square&logo=rust&logoColor=white" alt="Rust 2024 edition">
+  <img src="https://img.shields.io/badge/Qt-6%20%C2%B7%20QML-5a49f0?style=flat-square&logo=qt&logoColor=white" alt="Qt 6 and QML">
+</p>
 
-A local-first email client for Linux. Qt Quick (QML) UI, Rust core.
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#build-from-source">Install</a> ·
+  <a href="#keyboard">Keyboard</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
-Hyperbox was named Hushbox until 2026-11-28. The git history, the GitHub repository (`daedlock/hushbox`) and the booking service's D1 database (`hushbox-booking`) still have the old name. See [Upgrading from Hushbox](#upgrading-from-hushbox).
+<br>
 
-The domain is `hyperbox.email`, and the app ID is its reverse, `email.hyperbox.Hyperbox` (owner, 2026-11-28). The domain is set in two places only: `HYPERBOX_DOMAIN` in `.cargo/config.toml` for the app (an environment variable of the same name overrides it at build time), and the `vars` in `services/booking/wrangler.jsonc` (`PUBLIC_URL`, `MAIL_FROM`, `SITE_URL`) for the booking service. The DNS, the routes and the mail aliases of the domain are in [`docs/domain.md`](docs/domain.md).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark-inbox.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/light-inbox.png">
+  <img src="docs/images/dark-inbox.png" alt="The Hyperbox window: the app rail, the sidebar with three accounts and their folders, the Unified Inbox, and an open thread with a PDF attachment.">
+</picture>
 
-| Path | Content |
-| --- | --- |
-| `CONTEXT.md` | Domain glossary. Use these words in code and UI. |
-| `crates/avatars/` | `hyperbox-avatars` resolves sender photos and stores thumbnails for offline use. It has no Qt dependency. |
-| `crates/core/` | `hyperbox-core`: the mail core. No Qt. |
-| `crates/tokens/` | `hyperbox-tokens`: reads `tokens.json`, OKLCH to sRGB, writes `Theme.qml` and `Icons.qml` into `crates/ui/qml/foundation/`. At run time: the System palette engine and the color audit (`docs/adr/0005`). |
-| `crates/desktop/` | `hyperbox-desktop`: reads the desktop's appearance (XDG portal, `kdeglobals`, a matugen palette file). No Qt. `matugen/` has the template. |
-| `crates/ui/` | `hyperbox-ui`: the QML module `Hyperbox.Ui`, the kit that screens are built from. See `crates/ui/README.md`. |
-| `crates/booking/` | `hyperbox-booking`: the client of the booking service's Desktop API (`services/booking/API.md`), the local copy of event types and bookings with its queue of edits, and an in-memory demo service. No Qt. |
-| `crates/app/` | `hyperbox`: the QML app, the cxx-qt bridge, and the dev tools `hyperbox-capture` and `hyperbox-bench`. See `docs/adr/0001-workspace-layout.md`. |
-| `tools/` | Dev tools: `hb.py` (build, check, QML tests), `slot.py` (build slots), `disk_clean.py`, `bench.py` (frame times). |
-| `tasks/` | Live work is in the [private Hyperbox project](https://github.com/users/daedlock/projects/4). See [task instructions](tasks/README.md) for agent access and archived notes. |
-| `CLAUDE.md` | Instructions that Claude Code reads at the start of each session. |
-| Design | Not in this repo: the Hyperbox UI design system, the Hyperbox Screens artboards and the Hyperbox Brand book are claude.ai artifacts (links in `CLAUDE.md`). The landing page is the `daedlock/hushbox-site` repo. |
-| `docs/adr/` | Decisions that are hard to change. |
+<br>
 
-## Google Calendar
+**Hyperbox** is a native mail and calendar app for the Linux desktop. It shows every account in one calm window, keeps your mail on your computer, and works offline. The core is Rust. The interface is Qt Quick, drawn on the GPU at your display's refresh rate. There is no Electron, and there is no Hyperbox server between you and your mail.
 
-Run `cargo run`, open **Calendar** in the sidebar, and select your Gmail or Google Workspace account. Click **Connect** next to its address and approve read-only calendar access in your browser. This also works when the account uses a Gmail IMAP app password. Each account has its own calendar permission.
+## Features
 
-Choose **Day**, **Week** or **Month** to see your primary and shared calendars. Click an event to see guests and join a meeting. Click or drag an empty time slot in Day or Week to create an event. Add guests by email and select **Add Google Meet** if needed. Open an event you organize and choose **Edit** to change its details or guest list.
+**One inbox for every account.** Gmail, Outlook, Fastmail, iCloud, Proton and any IMAP server in one Unified Inbox. Each account has its own color dot, so you can tell them apart at a glance. Open one account on its own when you need to.
 
-The first save asks for Google permission to write events. Saving guest changes sends invitation updates through Google. Open a new date range or choose **Refresh calendars** to fetch changes. You can read previously fetched dates offline. Saving changes currently requires a connection.
+**Local-first.** Hyperbox reads only its local store. An action changes the store first and the server after. Read, write, archive and search on a train; the Outbox sends when you are online again. Made a mistake? Press <kbd>Z</kbd> to undo.
 
-Choose **Does not repeat** in the new-event card to set a repeat schedule. For a custom schedule, choose the interval and when it ends. To act on an existing event, open its card, right-click it, or focus it and press **Shift+F10**. Invited guests can answer Yes, Maybe or No. Organizers can delete one occurrence, this and following occurrences, or the whole series. Removing an invitation from your own calendar is a separate action. For a future-only response on an open-ended invitation that has already started, use **Open in Google Calendar**. Hyperbox can apply the response directly to a finite invitation with up to 730 outstanding changes.
+**Search as you type.** Full-text search over all your mail runs locally on SQLite FTS5, so results come with each key you press.
 
-For a development build, enable **Google Calendar API** in the Google Cloud project that owns the Hyperbox desktop OAuth client. The app uses the same desktop client configuration as Gmail sign-in. If the OAuth app is in Testing, use an account listed under its test users. [Google Calendar API setup](https://developers.google.com/workspace/calendar/api/quickstart/python#enable_the_api)
+**A calendar next to your mail.** Day, week and month views for Google Calendar, Microsoft 365 and CalDAV calendars. Drag to make an event, add guests and Google Meet, set repeat rules, and answer invitations from the mail that brings them.
 
-## Sender photos
+**Booking links.** Share one link, and people book a time when you are free. Event types, working hours, questions and approvals are all set in the app.
 
-The thread list and message headers share one avatar cache in the mail profile at `cache/avatars/avatars.sqlite3`. Hyperbox checks the sender's address against local Evolution address books. Building with the `libebook-1.2` development files enables that source on Linux. Initials appear while a lookup runs or when no photo is available.
+**Keyboard-capable.** Every action has a key, and <kbd>Ctrl</kbd>+<kbd>K</kbd> opens a command palette for the rest. The keys stay out of the way: they show only in tooltips, menus, the palette and the <kbd>?</kbd> sheet.
 
-In **Settings → Accounts**, turn on **Company logos** to look up company domains or **Gravatar photos** to look up a hash of the sender's address. Both switches start off. Builds read `HYPERBOX_LOGO_DEV_TOKEN` from the project-root `.env` file (or the build environment in CI). Only the Logo.dev publishable key (`pk_…`) is included in the executable. Users can enable company logos without setting up a key. [Logos provided by Logo.dev](https://www.logo.dev).
+**Private by design.** Mail is stored only on your computer. Passwords and tokens stay in the system keyring. HTML mail runs no JavaScript, and links open in your browser. One switch blocks all remote content, with a per-sender allow list.
 
-## Desktop notifications
+**At home on your desktop.** Hyperbox follows your desktop's light or dark mode and its accent color (GNOME, KDE, and [matugen](https://github.com/InioX/matugen) palettes). Native Wayland, a tray icon that shows when mail waits, desktop notifications, and start at login.
 
-Hyperbox sends new-mail alerts to the Linux notification service. The desktop controls their appearance, sound and Do Not Disturb. Use **Settings → Notifications** to change which accounts can send alerts.
+## Screenshots
 
-For an unpackaged installation, install the binary, the desktop entry, the D-Bus service file and the icons. The desktop entry is `DBusActivatable`: a launcher or dock reaches a running Hyperbox over D-Bus and opens its window at once; when Hyperbox does not run, the bus starts it. The portal also uses the desktop entry to identify Hyperbox for notifications, the background permission and start at login. Closing the window keeps Hyperbox running with its tray icon; quit from the tray menu or with Ctrl+Q. The tray icon is the one-color glyph: a box with paper inside while new mail waits, an empty box when the inbox is clear. The desktop gives the installed symbolic icon its panel's text color; without the installed icons, the glyph is white on a dark desktop and black on a light one. Run from the project root after `cargo build --release -p hyperbox`.
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark-calendar.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/light-calendar.png">
+        <img src="docs/images/dark-calendar.png" alt="The calendar week view with events from three accounts.">
+      </picture>
+      <p align="center"><b>Calendar.</b> Every account's calendars in one week.</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark-booking.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/light-booking.png">
+        <img src="docs/images/dark-booking.png" alt="Booking settings: the booking link, event types, hours and calendars.">
+      </picture>
+      <p align="center"><b>Booking.</b> Your link, your event types, your hours.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark-palette.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/light-palette.png">
+        <img src="docs/images/dark-palette.png" alt="The command palette over an open thread, with Reply, Archive and Move to folder.">
+      </picture>
+      <p align="center"><b>Command palette.</b> Every action, one key away.</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark-settings.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/light-settings.png">
+        <img src="docs/images/dark-settings.png" alt="Appearance settings: theme, layout, density, timestamps and motion.">
+      </picture>
+      <p align="center"><b>Appearance.</b> Your desktop's colors, two layouts, two densities.</p>
+    </td>
+  </tr>
+</table>
+
+The screenshots use the demo accounts (`--demo`) and switch with your GitHub theme. They are rendered from the running app by [`crates/app/tests/capture/Readme.qml`](crates/app/tests/capture/Readme.qml).
+
+## Accounts
+
+| Provider | Sign-in | Mail | Calendar |
+| --- | --- | --- | --- |
+| Gmail and Google Workspace | Google sign-in or app password | IMAP, SMTP | Google Calendar |
+| Outlook.com and Microsoft 365 | Microsoft sign-in | IMAP, SMTP or Microsoft Graph | Microsoft Graph |
+| Fastmail | Fastmail sign-in or app password | IMAP, SMTP | CalDAV |
+| iCloud | App password | IMAP, SMTP | CalDAV |
+| Yahoo, AOL, Zoho, GMX, WEB.DE, Yandex | App password | IMAP, SMTP | CalDAV |
+| Proton Mail | [Proton Mail Bridge](https://proton.me/mail/bridge) password | IMAP, SMTP through Bridge | — |
+| Any other server | Password | IMAP, SMTP, found from your address | CalDAV, when the server publishes it |
+
+Type your address, and Hyperbox finds the servers. For a custom domain, it reads the domain's mail records.
+
+## Build from source
+
+Hyperbox has no packages yet. Packages for Arch Linux (AUR), other Linux systems (AppImage), Windows and macOS are planned in [ADR 0017](docs/adr/0017-distribution-and-updates.md).
+
+### 1. Install the dependencies
+
+You need Rust 1.89 or later, Qt 6 with Qt Quick, Qt WebEngine (it shows HTML mail), Qt Multimedia (it plays attachments), and clang. On Arch Linux:
 
 ```sh
-bin_dir="$HOME/.local/bin"
-data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
-install -Dm755 target/release/hyperbox "$bin_dir/hyperbox"
-install -Dm644 crates/desktop/data/email.hyperbox.Hyperbox.desktop "$data_dir/applications/email.hyperbox.Hyperbox.desktop"
-sed "s|/usr/bin/hyperbox|$bin_dir/hyperbox|" crates/desktop/data/email.hyperbox.Hyperbox.service | install -Dm644 /dev/stdin "$data_dir/dbus-1/services/email.hyperbox.Hyperbox.service"
-mkdir -p "$data_dir/icons" && cp -r crates/desktop/data/icons/hicolor "$data_dir/icons/"
+sudo pacman -S --needed base-devel git clang rustup sqlite \
+    qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-webengine qt6-multimedia
+rustup default stable
 ```
 
-The icons are the app icon at 16 to 512 px and as an SVG (`scalable`), and the tray glyphs (`symbolic`). They replace the icons of an earlier install.
+On other systems, install the same Qt 6 modules from your package manager. Optional: the `libebook-1.2` development files let Hyperbox show photos from your Evolution address books.
 
-`$bin_dir` must be on your desktop session's `PATH` for launchers that run `Exec=hyperbox`.
+The build uses [sccache](https://github.com/mozilla/sccache) to share compiled crates between builds. Install it with `cargo install sccache --locked`, or build without it: `export CARGO_BUILD_RUSTC_WRAPPER=""`.
 
-## Upgrading from Hushbox
+### 2. Build and run
 
-The first start of Hyperbox moves what Hushbox left, before it opens mail or reads a secret (`crates/app/src/rename.rs`, `crates/app/src/keyring.rs`):
+```sh
+git clone https://github.com/daedlock/hyperbox.git
+cd hyperbox
+cargo run --release -- --demo     # try it with demo accounts first
+cargo run --release               # then with your own mail
+```
 
-- the mail data `$XDG_DATA_HOME/Hushbox` to `Hyperbox`, the settings `$XDG_CONFIG_HOME/Hushbox/Hushbox.conf` to `Hyperbox/Hyperbox.conf`, the OAuth client files `$XDG_CONFIG_HOME/hushbox/` to `hyperbox/` (their mode stays 600), and the cache `$XDG_CACHE_HOME/Hushbox` to `Hyperbox`;
-- the keyring secrets (`application=hushbox`) to `application=hyperbox`: each secret is copied and read back before the old item is removed;
-- the start-at-login entry that the portal made for the old app ID `dev.hushbox.Hushbox`: it is removed, and the app asks for the new one if start at login is on;
-- the desktop entry, D-Bus service file and icons of `dev.hushbox.Hushbox` in the data home, once the desktop entry of `email.hyperbox.Hyperbox` is installed there.
+`--demo` shows demo accounts and never touches your real data. The first build compiles Qt bindings and takes several minutes.
 
-Nothing moves while Hushbox still runs: quit Hushbox (tray menu → Quit) first. A step that fails keeps the old place in use, and the next start tries again. Until the next release, the old names also still work for the environment variables (`HUSHBOX_…`), the client files and their keys, and a matugen palette in `$XDG_CONFIG_HOME/Hushbox/material.json`.
+### 3. Install for your user
 
-Install the new files as shown above before the first start, so that start removes the old ones. The old binary stays: remove it yourself with `rm -f "$HOME/.local/bin/hushbox"`.
+To start Hyperbox from your launcher and get notifications and the tray icon, install the binary, the desktop entry, the D-Bus service and the icons as [docs/install.md](docs/install.md) shows.
+
+### Sign-in clients for source builds
+
+Google and Microsoft sign-in need an OAuth client. A source build reads it from the environment or from a private file (mode 600) in `~/.config/hyperbox/`:
+
+| Provider | File | Keys |
+| --- | --- | --- |
+| Google | `google.env` | `HYPERBOX_GOOGLE_CLIENT_ID`, `HYPERBOX_GOOGLE_CLIENT_SECRET` |
+| Microsoft | `microsoft.env` | `HYPERBOX_MICROSOFT_CLIENT_ID` |
+
+Make a "Desktop app" client in your own Google Cloud project (enable the Gmail API and the Google Calendar API), or a public client in Microsoft Entra. Accounts with an app password need no client.
+
+## Keyboard
+
+Press <kbd>?</kbd> in the app to see every shortcut.
+
+| Navigate | | Act | | Write | |
+| --- | --- | --- | --- | --- | --- |
+| Next / previous | <kbd>J</kbd> <kbd>K</kbd> | Archive | <kbd>E</kbd> | Compose | <kbd>C</kbd> |
+| Open / back | <kbd>Enter</kbd> <kbd>Esc</kbd> | Move to folder | <kbd>V</kbd> | Reply | <kbd>R</kbd> |
+| Search | <kbd>/</kbd> | Star | <kbd>S</kbd> | Reply all | <kbd>Shift</kbd> <kbd>R</kbd> |
+| Command palette | <kbd>Ctrl</kbd> <kbd>K</kbd> | Read or unread | <kbd>U</kbd> | Forward | <kbd>F</kbd> |
+| Go to account 1–9 | <kbd>G</kbd> <kbd>1</kbd>–<kbd>9</kbd> | Delete | <kbd>#</kbd> | Send | <kbd>Ctrl</kbd> <kbd>Enter</kbd> |
+| Mail / calendar | <kbd>G</kbd> <kbd>M</kbd> · <kbd>G</kbd> <kbd>C</kbd> | Undo | <kbd>Z</kbd> | Settings | <kbd>Ctrl</kbd> <kbd>,</kbd> |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["QML UI<br/><sub>Hyperbox.Ui kit · screens</sub>"] <-->|cxx-qt bridge| APP["App<br/><sub>Rust</sub>"]
+    APP --> STORE[("Local store<br/><sub>SQLite · FTS5</sub>")]
+    APP --> SYNC["Sync engine<br/><sub>queue · retry · cursors</sub>"]
+    SYNC --> STORE
+    SYNC --> B["Backends<br/><sub>IMAP · SMTP · Gmail · Graph · CalDAV</sub>"]
+    B --> NET["Providers' servers"]
+```
+
+- **The UI reads only the local store.** The sync engine brings server changes into the store and sends queued actions out, with retry and backoff. A backend never sleeps, retries or stores: the engine owns every policy.
+- **Rust core, thin bridge.** The mail core, the store, sync and every protocol are plain Rust crates with no Qt. A thin [cxx-qt](https://github.com/KDAB/cxx-qt) bridge connects them to QML.
+- **Every frame on time.** Qt Quick renders on the GPU through RHI with the threaded render loop. Blocking work never runs on the GUI thread.
+- **HTML mail in a sandbox.** Qt WebEngine shows HTML mail with JavaScript off and Chromium's sandbox on.
+
+The decisions behind the design are in [`docs/adr/`](docs/adr/), and the crate map is in [CONTRIBUTING.md](CONTRIBUTING.md#the-repository).
+
+## Documentation
+
+| Document | Content |
+| --- | --- |
+| [User guide](docs/guide.md) | Google Calendar, sender photos, notifications, the system theme. |
+| [Install](docs/install.md) | Desktop integration, and upgrading from Hushbox. |
+| [Contributing](CONTRIBUTING.md) | The crates, the dev tools, and the rules for a good change. |
+| [Decisions](docs/adr/) | Architecture decision records. |
+| [Glossary](CONTEXT.md) | The words Hyperbox uses in code and UI. |
+
+Hyperbox was named Hushbox until November 2026. If you used Hushbox, the first start of Hyperbox moves your mail, settings and keyring items: see [Upgrading from Hushbox](docs/install.md#upgrading-from-hushbox).
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: it explains how to build fast, how to test QML without a build, and what we check in a review.
+
+## License
+
+Hyperbox is free software under the [GNU General Public License v3.0 or later](LICENSE).
+
+The interface uses [Geist and Geist Mono](https://github.com/vercel/geist-font), and the logo uses [Space Grotesk](https://github.com/floriankarsten/space-grotesk), all under the SIL Open Font License 1.1. Company logos are [provided by Logo.dev](https://www.logo.dev).
+
+<br>
+
+<p align="center">
+  <img src="crates/desktop/data/icons/hicolor/64x64/apps/email.hyperbox.Hyperbox.png" width="32" height="32" alt="">
+</p>

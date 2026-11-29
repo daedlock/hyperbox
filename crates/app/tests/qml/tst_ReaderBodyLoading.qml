@@ -21,7 +21,7 @@ Item {
         reader: reader
         messages: test.headersOnly ? test.snapshot.map(m => Object.assign({}, m, {
             loading: true, html: false, designed: false, attachments: []
-        // Graph v1.0 gives no message size: 0 is "not known" (HB-258).
+        // Graph v1.0 gives no message size: 0 is "not known".
         })) : test.snapshot.map(m => Object.assign({}, m, { size: 0 }))
         openMessages: messages.length ? ({ [messages[0].id]: true }) : ({})
         blockRemoteImages: true

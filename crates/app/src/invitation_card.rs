@@ -1,4 +1,4 @@
-//! The invitation card in the reader (HB-266): what `Engine::invitation` says about one mail,
+//! The invitation card in the reader: what `Engine::invitation` says about one mail,
 //! as JSON for `InvitationView.qml`, and the answer through `Engine::answer_invitation`.
 
 #[cxx_qt::bridge]

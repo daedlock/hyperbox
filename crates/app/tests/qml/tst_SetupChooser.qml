@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. Add account with three choices (HB-249; artboards
+// Run by crates/app/tests/qml.rs. Add account with three choices (artboards
 // SetupChooser, SetupAddress) on the real AccountSetup, in the demo service: no network and no
 // keyring. Real clicks on each control: the chooser's three buttons, Continue, Type settings,
 // Back, Edit, Use these servers, Connect, Cancel and Continue with Google. The demo finds

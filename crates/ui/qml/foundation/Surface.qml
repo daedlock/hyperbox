@@ -18,7 +18,7 @@ Item {
     // CSS paints the first layer on top, so each list is drawn in reverse.
     Repeater {
         // Shadows, rings and the highlight exist only while the surface shows: hidden popups
-        // (menus, the palette) hold surfaces from the start (HB-137).
+        // (menus, the palette) hold surfaces from the start.
         model: root.visible && root.level ? root.level.layers.slice().reverse() : []
         delegate: BoxShadow {
             required property var modelData

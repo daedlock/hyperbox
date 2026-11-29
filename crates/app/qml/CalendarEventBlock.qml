@@ -22,7 +22,7 @@ T.AbstractButton {
     signal dragEnded(point delta, bool resizing)
     signal dragCanceled()
     readonly property bool faded: past && !selected
-    // HB-251: changed here and on the provider; the block shows the person's version.
+    // Changed here and on the provider; the block shows the person's version.
     readonly property bool conflicted: !!occurrence.conflict
     // Deleted here and changed on the provider: the provider's copy, struck.
     readonly property bool declined: occurrence.response === "no" || occurrence.cancelled || occurrence.conflict?.kind === "deletedHere"
@@ -32,7 +32,7 @@ T.AbstractButton {
     text: occurrence.title
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
-    // The account shows here, not as a dot on the block (HB-201): "Team · Fastmail".
+    // The account shows here, not as a dot on the block: "Team · Fastmail".
     Accessible.name: text + ", " + timeLabel + ", " + [occurrence.calendar, occurrence.account].filter((n, i, all) => n && all.indexOf(n) === i).join(" · ") + responseLabel
                      + (conflicted ? ", " + qsTr("changed in two places") : occurrence.pending ? ", " + qsTr("Waiting to sync") : "")
                      + (booked ? ", " + qsTr("Booking") : "")

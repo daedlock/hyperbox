@@ -3,7 +3,7 @@ import QtWebEngine
 import Hyperbox
 import "../../../ui/tests/support"
 
-// HB-156: a page wider than the reader (a 900 px newsletter in a 600 px card) is scaled
+// A page wider than the reader (a 900 px newsletter in a 600 px card) is scaled
 // down to fit: never cut at the right edge, also after a theme change and "Show images" (new
 // documents). A wider reader shows it at full size again.
 Item {

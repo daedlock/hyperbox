@@ -477,7 +477,7 @@ fn fastest(run: impl Fn()) -> Duration {
         .unwrap_or_default()
 }
 
-/// HB-184 third re-review: one parse groups VEVENTs by UID in linear time (50,000 UIDs took
+/// One parse groups VEVENTs by UID in linear time (50,000 UIDs took
 /// 7 s in a debug build when each UID was looked up in a list).
 #[test]
 fn fifty_thousand_uids_parse_in_linear_time() {
@@ -499,7 +499,7 @@ fn fifty_thousand_uids_parse_in_linear_time() {
     assert!(took < Duration::from_secs(3), "{took:?}");
 }
 
-/// The costly inputs of the HB-183 review: 17 s, 5 s and 29 s before their limits.
+/// The costly inputs a review found: 17 s, 5 s and 29 s before their limits.
 #[test]
 fn costly_rules_and_zones_end_within_100_ms() {
     let list =
@@ -903,7 +903,7 @@ fn day(i: i64) -> String {
         .to_string()
 }
 
-/// HB-184 fourth re-review: an organizer can grow a guest's copy with override-only
+/// An organizer can grow a guest's copy with override-only
 /// REQUESTs; one This delete took 16 s at 20,000 overrides in a debug build.
 #[test]
 fn an_action_on_twenty_thousand_overrides_is_linear() {
@@ -927,7 +927,7 @@ fn an_action_on_twenty_thousand_overrides_is_linear() {
     );
 }
 
-/// HB-184 fourth re-review: a REPLY with 500 answers for far occurrences walked the rule
+/// A REPLY with 500 answers for far occurrences walked the rule
 /// once for each (10 s), and a CANCEL with 500 THISANDFUTURE ids split the series 500 times
 /// (25 s).
 #[test]

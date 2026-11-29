@@ -19,7 +19,7 @@ pub mod qobject {
             CONSTANT,
             cxx_name = "companyLogosAvailable"
         )]
-        /// Started with `--background` (start at login, HB-136): the window loads but does not
+        /// Started with `--background` (start at login): the window loads but does not
         /// show until the user opens Hyperbox.
         #[qproperty(bool, start_hidden, READ, CONSTANT, cxx_name = "startHidden")]
         type AppInfo = super::AppInfoRust;

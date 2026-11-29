@@ -1,5 +1,5 @@
 //! The address in an OpenID Connect `id_token` (Microsoft's identity claim), and whether the
-//! account is a personal Microsoft account (its `tid`, HB-265).
+//! account is a personal Microsoft account (its `tid`).
 //!
 //! The token comes straight from the token endpoint over TLS, so its signature is not checked
 //! (OpenID Connect Core 3.1.3.7, item 6). Its audience must be this client.
@@ -118,7 +118,7 @@ mod tests {
         assert_eq!(email(&t, "client"), None);
     }
 
-    /// HB-265: the tenant says "personal", not the address: a personal account on its own
+    /// The tenant says "personal", not the address: a personal account on its own
     /// domain or on gmail.com is personal, and a work account is not.
     #[test]
     fn the_consumer_tenant_is_a_personal_account_whatever_the_address() {

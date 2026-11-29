@@ -1,5 +1,5 @@
 //! `HYPERBOX_DEMO_STATE`: the demo in one sync state, for the tests and captures of the main
-//! window's loading, offline and empty states (HB-079). The demo Accounts then sync from a
+//! window's loading, offline and empty states. The demo Accounts then sync from a
 //! [`Staged`] source in place of the plain demo source:
 //!
 //! | Value | The first sync |
@@ -11,13 +11,13 @@
 //! | `paged` | answers after [`SLOW`] with its first [`PAGED`] Messages (of ten copies of the demo mail), then never again: a first sync that has filled the list and goes on |
 //! | `empty` | answers with no mail |
 //! | `body-retry` | folder headers arrive. The first two foreground body requests fail offline and at the server, then succeed |
-//! | `slow-files` | the mail at once; each attachment arrives over [`SLOW_FILE`] with progress (HB-144) |
+//! | `slow-files` | the mail at once; each attachment arrives over [`SLOW_FILE`] with progress |
 //! | `folders` | account sync stays pending. Opening a folder returns headers; reopening Sent reveals a second batch |
 //! | `older` | account sync stays pending; folders page from the server. The first older page fails at the server once ("Try again" gets it), then the pages go on to the folder's end |
 //! | `body-slow`, `body-offline`, `body-failed`, `body-busy`, `body-deleted` | the first sync brings headers only (with their previews); an opened message's body then takes 6 s, or fails: no network (the account goes offline), at the server, a server that asks to wait 60 s, gone from the server |
 //! | `older-offline`, `older-busy`, `older-signin` | as `older`, but every older page fails: no network, a server that asks to wait 60 s, a sign-in that expired |
-//! | `fix-outlook`, `fix-fastmail`, `fix-consent`, `fix-bridge` | one Account needs the person (HB-223, HB-226, HB-235; see [`Fix`]); the others sync as the demo |
-//! | `fix-smtp` | the Work Account is Microsoft 365 on IMAP and SMTP, and sends through Graph: its tenant turned SMTP AUTH off (HB-226). Every Account syncs |
+//! | `fix-outlook`, `fix-fastmail`, `fix-consent`, `fix-bridge` | one Account needs the person (see [`Fix`]); the others sync as the demo |
+//! | `fix-smtp` | the Work Account is Microsoft 365 on IMAP and SMTP, and sends through Graph: its tenant turned SMTP AUTH off. Every Account syncs |
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -189,8 +189,8 @@ impl Fix {
                 super::bridge::record_trusted(&mut account, &trusted);
                 account
             }
-            // An Outlook.com Account from before HB-258: still on IMAP and SMTP until its move
-            // to Graph (HB-263), which is where Outlook's IMAP switch can stop it.
+            // An Outlook.com Account from before the move to Graph: still on IMAP and SMTP until its move
+            // to Graph, which is where Outlook's IMAP switch can stop it.
             Fix::Outlook => imap_microsoft("you@outlook.com", "Outlook", demo.tone),
             // A Microsoft 365 Account on IMAP and SMTP, whose sends go through Graph.
             Fix::Smtp => imap_microsoft("you@work.example.com", "Work", demo.tone),
@@ -208,7 +208,7 @@ impl Fix {
     }
 }
 
-/// A Microsoft Account on IMAP and SMTP (Outlook.com from before HB-258, or Microsoft 365).
+/// A Microsoft Account on IMAP and SMTP (Outlook.com from before the move to Graph, or Microsoft 365).
 fn imap_microsoft(address: &str, name: &str, tone: u8) -> Account {
     let (mail, submit) =
         hyperbox_backends::microsoft_settings(address).services(CredentialRef::OAuth {

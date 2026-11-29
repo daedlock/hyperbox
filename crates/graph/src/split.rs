@@ -1,5 +1,5 @@
 //! A message too large for one Graph request, cut into a skeleton and its largest attachments
-//! (HB-247): the skeleton is the person's own bytes with whole attachment parts taken out, so
+//!: the skeleton is the person's own bytes with whole attachment parts taken out, so
 //! every header, the body and the other parts stay as the composer built them. The parts that
 //! are taken out go to Graph one by one as attachments of the draft.
 //!

@@ -442,7 +442,7 @@ async fn a_half_done_following_split_is_undone() {
     run.stop().await;
 }
 
-/// Two quick edits of one event, E1 then E2 (HB-236). The server took E1, and another
+/// Two quick edits of one event, E1 then E2. The server took E1, and another
 /// connection holds the store's write lock while the engine saves it (`lock`), or the save
 /// fails for a second (not `lock`). The save is tried again, never the send: each edit goes
 /// once, E2 ends on the server and in the store, and nothing is a conflict.

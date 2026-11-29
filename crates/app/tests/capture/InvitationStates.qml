@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "InvitationStates.js" as Board
 
-// HB-266 capture: every state of the invitation card, as the InvitationStates board shows them
+// Invitation capture: every state of the invitation card, as the InvitationStates board shows them
 // (a message card of the full-window reader width: the card is 784 px).
 // hyperbox-capture file://…/InvitationStates.qml out.png 1800 3840 dark
 Rectangle {

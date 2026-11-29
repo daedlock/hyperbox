@@ -37,7 +37,7 @@ fn now() -> i64 {
 }
 
 /// The editor state as a saved draft. Its content is the body that a send builds, with the
-/// `original` it answers or forwards quoted (HB-161), so the server draft is the sent MIME.
+/// `original` it answers or forwards quoted, so the server draft is the sent MIME.
 fn snapshot(
     key: String,
     revision: i32,

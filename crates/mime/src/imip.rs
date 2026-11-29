@@ -1,6 +1,6 @@
 //! The iMIP part of a received mail (RFC 6047) and the sender that the receiving server
 //! vouches for. An invitation changes a calendar copy only when its sender is vouched for:
-//! the ORGANIZER and ATTENDEE text of the part is the sender's own claim (HB-184 reviews).
+//! the ORGANIZER and ATTENDEE text of the part is the sender's own claim.
 
 use mail_parser::{MessageParser, MimeHeaders, PartType};
 
@@ -52,7 +52,7 @@ pub fn invitation(raw: &[u8]) -> Option<Invitation> {
 }
 
 /// The From address and the Authentication-Results headers of a received mail: what the
-/// sender's trust needs (HB-199).
+/// sender's trust needs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Authentication {
     /// The From address in lowercase; `None` when the mail has not exactly one.
@@ -287,7 +287,7 @@ mod tests {
         assert_eq!(vouched(&raw, "bimi.icloud.com"), None);
     }
 
-    /// HB-199 review 1, H1: a look-alike authserv-id is the sender's own header.
+    /// A look-alike authserv-id is the sender's own header.
     #[test]
     fn a_look_alike_authserv_id_vouches_for_nobody() {
         for (server, spoof) in [

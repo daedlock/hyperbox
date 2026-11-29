@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs (HB-268). Settings moves between pages in one NavStack, with real
+// Run by crates/app/tests/qml.rs. Settings moves between pages in one NavStack, with real
 // clicks in the demo: a section in the menu replaces the page with a motion and keeps the focus in
 // the menu; an account row opens the account's page on top (a push) and moves the focus into it;
 // its "Accounts" button goes back (a pop) and returns the focus to where it was. With reduced

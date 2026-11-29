@@ -1,4 +1,4 @@
-//! Schema 17 (HB-205): a calendar keeps the color the person picks, on this computer only. A
+//! Schema 17: a calendar keeps the color the person picks, on this computer only. A
 //! store of schema 16 keeps every calendar with its server color and has no pick.
 use super::*;
 use crate::calendar::CalendarPick;

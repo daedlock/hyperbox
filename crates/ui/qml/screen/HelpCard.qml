@@ -5,7 +5,7 @@ import Hyperbox.Ui
 
 // What account setup must tell or ask (design system HelpCard; artboards SetupAppPassword,
 // SetupAddress): a provider found from the address, the numbered how-to for an app password,
-// servers to check before the password goes to them. On an account page (HB-238, artboards
+// servers to check before the password goes to them. On an account page (artboards
 // Fix*) it holds the fix in the Sign-in row.
 //     HelpCard { title: qsTr("App password needed"); headAction: qsTr("Open Fastmail"); text: …; steps: [[qsTr("Open "), { path: "Settings › …" }, "."], …] }
 // Every part is optional, in this order: the head (tone icon, title, second line, one small

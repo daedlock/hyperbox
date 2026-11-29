@@ -172,7 +172,7 @@ fn thread_one_is_the_approved_reader() {
 }
 
 /// Five rows are HTML mail, as real mail is (a newsletter, a receipt, a personal note, a note
-/// with old-style colors, a notice with its own dark scheme for themed mail, HB-046): the newest
+/// with old-style colors, a notice with its own dark scheme for themed mail): the newest
 /// Message has an HTML part next to its text, and the attachment keeps its part number. The rows
 /// stay as approved (`unified_inbox_is_the_approved_list`).
 #[test]

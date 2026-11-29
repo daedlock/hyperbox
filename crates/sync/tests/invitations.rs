@@ -1,4 +1,4 @@
-//! Invitations from mail through the engine (HB-199): a synced mail and a downloaded body
+//! Invitations from mail through the engine: a synced mail and a downloaded body
 //! become invitations, and the answer goes to the organizer once, through the Outbox.
 
 use hyperbox_conformance::engine::*;

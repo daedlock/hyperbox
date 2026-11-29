@@ -234,7 +234,7 @@ fn messages_match_their_rows() {
                 assert!(text.starts_with(&summary.snippet), "{text:?}");
             }
             // The newest Message has the row's file (thread 1: the itinerary). "Contract draft
-            // v3" also has one file of each kind the previewer shows (HB-142), after the row's.
+            // v3" also has one file of each kind the previewer shows, after the row's.
             let previewer: &[&str] = if summary.subject == "Contract draft v3" {
                 &[
                     "balcony.jpg",

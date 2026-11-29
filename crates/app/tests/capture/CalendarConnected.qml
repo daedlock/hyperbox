@@ -2,7 +2,7 @@ import QtQuick
 import Hyperbox
 import Hyperbox.Ui
 
-// Capture driver for HB-190 (artboard CalendarConnected): the inbox right after a Fastmail
+// Capture driver for the calendar step's end (artboard CalendarConnected): the inbox right after a Fastmail
 // account was added with its calendars, on the demo service (no real account). The out file's
 // name picks the colors: a name with "none" (no server colors: account shades), else mixed (three server
 // colors and one without).

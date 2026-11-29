@@ -1139,7 +1139,7 @@ fn a_change_of_one_moved_caldav_occurrence_changes_only_that_occurrence() {
 
 /// On CalDAV, "delete following" and "delete all" from the moved occurrence hide every
 /// occurrence they delete on this computer: the master's own ones and the moved exception
-/// (HB-195 L5). The master row stays for "following" and is deleted for "all".
+/// The master row stays for "following" and is deleted for "all".
 #[test]
 fn caldav_deletes_of_following_and_all_hide_what_they_delete() {
     let moved = "weekly_20261109T080000Z";

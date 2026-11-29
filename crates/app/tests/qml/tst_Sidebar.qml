@@ -5,7 +5,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs (HB-059). The rail and the mail panel with real clicks and keys
+// Run by crates/app/tests/qml.rs. The rail and the mail panel with real clicks and keys
 // (product/journeys/sidebar.md, direction B): an account's mark in the rail opens its Inbox and the
 // panel shows its mailboxes and folders, a folder opens, G S stays in the account, G I goes back to
 // the Unified Inbox, the rail's sidebar button and L show and hide the panel, and a group's chevron

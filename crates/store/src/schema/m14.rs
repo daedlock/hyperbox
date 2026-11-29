@@ -1,5 +1,5 @@
 //! Migration 14 as it shipped (P-14b), frozen: it and the functions it calls keep their
-//! behaviour for a schema-13 store while the live store code changes (HB-187). Never edit it.
+//! behaviour for a schema-13 store while the live store code changes. Never edit it.
 //! The JSON it reads and writes is frozen too: [`json`] holds the contract types of schema 14
 //! with their serde, so a later contract change cannot change what this step writes.
 use hyperbox_core::contract::Result;
@@ -356,7 +356,7 @@ fn drop_empty_objects(db: &Connection, calendar: i64) -> Result<()> {
 }
 
 /// Schema 14 (docs/adr/0016 D10, P-14b). A `calendar_events` row that has no item yet (the
-/// HB-185 dual write never saw it) gets one under the fallback key `(uid, "")`; an event that
+/// earlier dual write never saw it) gets one under the fallback key `(uid, "")`; an event that
 /// a queued action removed gets a `deleted` item from that action's `before` row, so a roll
 /// back finds its key. Rows whose instance or fallback key is taken are left alone: a plain
 /// insert never meets the unique `instance` index. The sync tokens go, so the next full read

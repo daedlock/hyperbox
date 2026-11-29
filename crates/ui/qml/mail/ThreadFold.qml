@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// The fold in a long thread (HB-147, Hyperbox UI ThreadFold README): a run of read
+// The fold in a long thread (Hyperbox UI ThreadFold README): a run of read
 // messages between the messages that always show. It has no card surface: a dashed line on the
 // avatar axis joins the card above to the card below, through the 6 px gaps.
 //     ThreadFold { Layout.fillWidth: true; count: 21; senders: ["Omar Farouk", "Sara Nabil", "You"] }
@@ -59,7 +59,7 @@ Item {
     implicitHeight: Math.max(touch ? 48 : 40, row.implicitHeight)
 
     // .hb-fold__axis: 1 px at 33 px, 6 px into the gaps above and below, 3 px on and 3 px off
-    // in control-off, over the fold's fill. Rectangles, not a Shape: cheap in a moving list (HB-137).
+    // in control-off, over the fold's fill. Rectangles, not a Shape: cheap in a moving list.
     Item {
         id: axis
         anchors { left: parent.left; leftMargin: 33; top: parent.top; topMargin: -6; bottom: parent.bottom; bottomMargin: -6 }

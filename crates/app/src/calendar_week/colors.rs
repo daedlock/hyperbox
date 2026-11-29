@@ -1,4 +1,4 @@
-//! Calendar colors for the calendar views (HB-205): each calendar's seven event colors in the
+//! Calendar colors for the calendar views: each calendar's seven event colors in the
 //! theme in use, from the person's pick or the server's color, by the CalendarColors rule
 //! (`hyperbox_tokens::calendar`). A calendar with neither keeps the account shades, which QML
 //! reads from the theme. The colors are made with the range layout, off the GUI thread, once per
@@ -53,7 +53,7 @@ pub(crate) fn colors(calendars: &[Calendar], grounds: Option<&Grounds>) -> Color
     ordered.sort_by_key(|c| (c.account.0, !c.primary, c.id));
     let server = |c: &Calendar| c.color.as_deref().and_then(rule::read);
     // A stored pick counts only when it is one of the menu's hues: any other value (a damaged
-    // row, a hand edit) shows the account color, as "account" does (CTO, HB-205 review).
+    // row, a hand edit) shows the account color, as "account" does.
     let pick = |c: &Calendar| match &c.pick {
         None => None,
         Some(CalendarPick::Color(color)) => Some(pick_index(color).ok_or("account")),

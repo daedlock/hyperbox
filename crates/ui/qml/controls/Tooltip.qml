@@ -40,7 +40,7 @@ T.ToolTip {
     // not an Item: an animator in its transition with no Item target animates nothing.
     // The card exists only while the tooltip shows. A popup makes its content item when it is made,
     // not when it opens: every control has a tooltip, and made at start their cards cost about
-    // 0.5 ms each (HB-137).
+    // 0.5 ms each.
     contentItem: Loader {
         id: card
         active: control.visible

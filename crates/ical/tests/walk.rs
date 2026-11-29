@@ -384,7 +384,7 @@ fn a_guests_own_carrier_follows_another_organizer_client() {
     assert_eq!(walk.guest(KIM), expected);
 }
 
-/// HB-184 fix round 6b (CTO): another organizer client ends the series at 6 November with a
+/// Another organizer client ends the series at 6 November with a
 /// CANCEL whose override (5) is above its master (3). The organizer's next full REQUEST from
 /// Hyperbox has a master (4) below that override: every guest takes it.
 #[test]

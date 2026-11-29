@@ -1,5 +1,5 @@
 //! `HYPERBOX_DEBUG_FETCH=1`: each body download writes its stages and their times to stderr
-//! (HB-150). A line names a body by a short hash of its id, salted per run, so a log never
+//!. A line names a body by a short hash of its id, salted per run, so a log never
 //! holds an id, a subject, an address, a token or a URL.
 
 use std::fmt::{self, Display};

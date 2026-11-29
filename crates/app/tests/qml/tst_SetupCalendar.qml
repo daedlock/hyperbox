@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. The calendar step of account setup (HB-190; artboard
+// Run by crates/app/tests/qml.rs. The calendar step of account setup (artboard
 // SetupCalendar; calendar.md K1–K3, K6) on the real AccountSetup, in the demo service: no
 // network and no keyring. The demo never answers a calendar check, so the test sends
 // AccountSetup's answers (`checked`, `calendarFound`, `saved`) and clicks the real buttons:

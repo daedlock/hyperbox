@@ -861,7 +861,7 @@ impl<N: Notifier> Delivery<N> {
             self.arrivals.remove(&account);
         }
         if let Some((token, action)) = activation {
-            // Yes, Maybe, No: the answer goes to the queue like the event card's (HB-155);
+            // Yes, Maybe, No: the answer goes to the queue like the event card's;
             // the window stays where it is.
             if let (
                 Key::Event(id),

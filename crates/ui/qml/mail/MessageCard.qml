@@ -7,7 +7,7 @@ import Hyperbox.Ui
 // One message of a thread. Collapsed: sender, one line, time; click to expand. Open: the header
 // with sender, recipients, time, Reply and More, then the body: a `bodyComponent` (the app's mail
 // page, plain text and HTML alike: docs/adr/0015). `reply`: the reply box (or its draft line) joined to the bottom
-// of the card, under a 1px line (HB-107; InlineReply README).
+// of the card, under a 1px line (InlineReply README).
 T.Control {
     id: root
 
@@ -20,13 +20,13 @@ T.Control {
     property bool collapsed: false
     // The message has a star: a filled star before the time.
     property bool starred: false
-    // A collapsed row that was unread when the thread opened (HB-147): a 6 px accent-solid dot
+    // A collapsed row that was unread when the thread opened: a 6 px accent-solid dot
     // before the time, until you leave the thread.
     property bool unread: false
     // The one line a collapsed card shows.
     property string snippet
     // [{ name, size, kind, source, phase, progress, offline, runsCode, menuOpen, dragging }]:
-    // AttachmentTile's properties (HB-142).
+    // AttachmentTile's properties.
     property var attachments: []
     // One tile per row at the card's width, with a 140px thumbnail (a window under width-medium).
     property bool narrowFiles: false
@@ -52,7 +52,7 @@ T.Control {
     signal bodyRetryClicked()
     // The body is an HTML mail: edge to edge under a 1px line; last in the
     // card, it takes the card's bottom corners (.hb-msg__body--html). The app no longer uses it
-    // (HB-156: every body sits in the card padding); the designer updates the README.
+    // (every body sits in the card padding); the designer updates the README.
     property bool html: false
     // Your own unsent mail (the Outbox): no Reply, Reply all, More or details.
     property bool readOnly: false
@@ -568,7 +568,7 @@ T.Control {
                 }
 
                 // .hb-msg__tilerow: the tiles wrap in a row, 8px apart, and never grow; "Save all (n)"
-                // sits at the right, 10px above the bottom, with 2 or more files (HB-142). Narrow:
+                // sits at the right, 10px above the bottom, with 2 or more files. Narrow:
                 // one tile per row at the card's width (.hb-tiles-stack).
                 GridLayout {
                     id: files

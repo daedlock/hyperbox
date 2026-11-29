@@ -1,4 +1,4 @@
-//! The files a reply or forward carries from its original (HB-161): the attachments, which a
+//! The files a reply or forward carries from its original: the attachments, which a
 //! forward offers as file chips, and the images its HTML shows by `cid:`, which go with the
 //! quoted HTML. The bytes come from the server once and wait in private files until the draft
 //! writer imports them like any added file.

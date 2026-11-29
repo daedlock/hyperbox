@@ -6,8 +6,8 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. Attachment tiles and the previewer (HB-142,
-// product/journeys/attachments.md, artboards AttachmentChips and AttachmentPreview) on the demo
+// Run by crates/app/tests/qml.rs. Attachment tiles and the previewer
+// (product/journeys/attachments.md, artboards AttachmentChips and AttachmentPreview) on the demo
 // thread "Contract draft v3", which has one file of each kind. It uses real input: the tile's
 // preview icon, Space on a focused tile, Left and Right, the header's Next, Ctrl S, Esc, and
 // presses on the scrim. Opened folders are recorded, not launched.

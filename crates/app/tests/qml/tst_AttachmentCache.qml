@@ -6,7 +6,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. HB-144: real progress, cancel and the attachment cache, on the
+// Run by crates/app/tests/qml.rs. Real progress, cancel and the attachment cache, on the
 // demo thread "Contract draft v3" whose files each take 4 s to arrive (`slow-files`). The tile
 // shows "40%" and the previewer "Downloading · 12 KB of 29 KB" while the image arrives; closing
 // the previewer on the PDF cancels its download; a second reader (as after a restart: it has

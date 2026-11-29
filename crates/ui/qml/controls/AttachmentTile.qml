@@ -5,7 +5,7 @@ import QtQuick.Pdf
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// A file on a message as a tile with a thumbnail (HB-142, components/AttachmentPreview README
+// A file on a message as a tile with a thumbnail (components/AttachmentPreview README
 // "Tiles", attachments.md C1–C16):
 //     AttachmentTile { name: "balcony.jpg"; size: "29 KB"; kind: "image"; source: localCopy }
 // `source` is the file on this computer: an image or a PDF then shows its thumbnail, made off the
@@ -21,7 +21,7 @@ T.Control {
     property string kind: "other"
     // The file on this computer (a file URL), else empty.
     property url source
-    // Its cached thumbnail (a PNG made on this computer, HB-144), else empty: shown even when
+    // Its cached thumbnail (a PNG made on this computer), else empty: shown even when
     // the file itself is not here.
     property url thumbnailSource
     // rest | downloading | saved | failed | gone (named `phase`, as `state` is Item's own)
@@ -406,7 +406,7 @@ T.Control {
                     anchors.fill: pageLoader
                     color: "white"
                 }
-                // The cached page 1 (HB-144); Qt PDF renders it only when there is none.
+                // The cached page 1; Qt PDF renders it only when there is none.
                 Loader {
                     id: pageLoader
                     anchors { left: parent.left; right: parent.right; top: parent.top }

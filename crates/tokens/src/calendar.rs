@@ -1,4 +1,4 @@
-//! Calendar server colors (HB-201; docs/adr/0016 "Owner decisions (2026-11-18)"): how the color a
+//! Calendar server colors (docs/adr/0016 "Owner decisions (2026-11-18)"): how the color a
 //! server gives a calendar (CalDAV `calendar-color`, Google `backgroundColor`, Graph `hexColor`)
 //! becomes its seven event colors in one theme. The rule and its reasons are on the CalendarColors
 //! design-system page; the tests compare this code with the reference values in

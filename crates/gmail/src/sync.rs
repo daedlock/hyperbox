@@ -330,7 +330,7 @@ pub async fn body(api: &Api, remote_id: &str, lane: Lane) -> Result<Vec<u8>> {
 }
 
 /// The whole message for a download ahead of need: `None`, with nothing sent, while the sync
-/// lane has no units for it (HB-150). A body that waited for units would hold its claim, and a
+/// lane has no units for it. A body that waited for units would hold its claim, and a
 /// person who opens it would wait behind a long first sync.
 pub async fn try_body(api: &Api, remote_id: &str) -> Result<Option<Vec<u8>>> {
     let message: Option<Message> = api

@@ -776,7 +776,7 @@ async fn visible_body_batches_overlap_with_one_shared_limit_and_one_collapsed_pr
     t.engine.shutdown().await;
 }
 
-/// HB-150: a body that stalls ends with a retry state within the reader's budget, never an
+/// A body that stalls ends with a retry state within the reader's budget, never an
 /// endless skeleton.
 #[tokio::test(start_paused = true)]
 async fn a_stalled_body_ends_with_retry_within_the_budget() {

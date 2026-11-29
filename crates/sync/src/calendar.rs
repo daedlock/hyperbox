@@ -781,7 +781,7 @@ async fn settle(
 }
 
 /// Before a conflict drops the queued changes on the object `uid`, marks the items whose own
-/// answer they gave (HB-259): "Keep mine" writes those answers, and no other. The store's copy
+/// answer they gave: "Keep mine" writes those answers, and no other. The store's copy
 /// "as sent" holds the rows as they were before the first queued change, so the marks do not
 /// depend on the stored text, which a sync during the conflict replaces. A conflict that opens
 /// replaces the object's older marks; a conflict that stays open (a "Keep mine" that met a
@@ -996,8 +996,8 @@ async fn refresh(worker: &Worker, source: &dyn CalendarSource) -> Result<Option<
         };
         cp = saved;
     }
-    // The provider events each calendar's backend could not read (HB-172 removed the app's
-    // count): one line per calendar. A calendar's name can be an address, so the line has
+    // The provider events each calendar's backend could not read (the app no longer
+    // counts them): one line per calendar. A calendar's name can be an address, so the line has
     // the count only.
     let skipped: Vec<usize> = cp
         .updates

@@ -1,4 +1,4 @@
-//! What an attachment is, for its tile and the previewer (HB-142, attachments.md): the kind its
+//! What an attachment is, for its tile and the previewer (attachments.md): the kind its
 //! name and MIME type declare, checked against its first bytes, and the size of an image read
 //! from its header. Nothing here decodes a whole file.
 

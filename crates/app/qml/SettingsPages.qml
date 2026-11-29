@@ -3,10 +3,10 @@ import QtQuick.Layouts
 import Hyperbox
 import Hyperbox.Ui
 
-// The page of one Settings section (HB-065; journey spec product/journeys/settings.md): the area
+// The page of one Settings section (journey spec product/journeys/settings.md): the area
 // right of the section list. Artboards Settings (Appearance), Accounts, Notifications, AccountPage and
 // RemoveAccount. It fills its parent, so a sidebar that shows SettingsNav can place it next to
-// the nav (HB-059). Changes apply at once and show no toast; an error shows an error toast.
+// the nav. Changes apply at once and show no toast; an error shows an error toast.
 //
 // Not shown until the app can honor them (spec rule 3, no dead controls): Accent and Quiet mode
 // (Appearance), "Allowed senders" (no allow list yet), the account page's
@@ -178,7 +178,7 @@ Item {
     // An account's sync health in the words of triage.md: [status, detail].
     function health(id) {
         const s = states.find(a => a.id === id)
-        // HB-238: the short cause of a card.
+        // The short cause of a card.
         const fix = ({ outlookImap: qsTr("IMAP is off"), fastmailPlan: qsTr("Password not accepted"),
                        adminConsent: qsTr("Mail needs approval"), bridgeCert: qsTr("Bridge certificate changed") })[s?.fix ?? ""]
         if (fix) return ["error", fix]
@@ -227,7 +227,7 @@ Item {
         function onSyncWindowSaved(error) {
             if (error !== "") root.showToast(error, true)
         }
-        // A card's new app password or "Try again" (HB-238).
+        // A card's new app password or "Try again".
         function onFixFinished(account, state, text) {
             const name = root.accounts.find(a => a.id === account)?.name ?? ""
             if (account === root.accountId) {
@@ -270,7 +270,7 @@ Item {
         }
     }
 
-    // The section pages and an account's page (S2) in one NavStack (HB-268): a section from the
+    // The section pages and an account's page (S2) in one NavStack: a section from the
     // menu replaces the stack; an account opens on top of Accounts.
     NavStack {
         id: stack
@@ -559,7 +559,7 @@ Item {
             Layout.maximumWidth: 880
             spacing: 0
 
-            // Settings › Notifications artboard (HB-159): one choice for all accounts, then
+            // Settings › Notifications artboard: one choice for all accounts, then
             // one for each account when there is more than one.
             SettingRow {
                 id: scopeRow
@@ -921,7 +921,7 @@ Item {
     Dialog {
         id: removeDialog
         property int unsent: 0
-        // Drafts only on this computer: none until drafts are saved (HB-062).
+        // Drafts only on this computer: none until drafts are saved.
         property int localDrafts: 0
         readonly property string name: root.removing ? root.removing.name : ""
         title: qsTr("Remove %1?").arg(name)

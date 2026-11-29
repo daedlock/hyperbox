@@ -583,7 +583,7 @@ impl Engine {
     }
 
     /// A request that is not done within [`bodies::READER_BUDGET`] stops with `Server`, so the
-    /// reader offers Retry and never shows the skeleton without end (HB-150).
+    /// reader offers Retry and never shows the skeleton without end.
     async fn fetch_missing_bodies(
         &self,
         thread: ThreadId,
@@ -998,7 +998,7 @@ impl Engine {
         Ok(id)
     }
 
-    /// What the mail `message` did as an invitation (HB-199); `None` when it holds none.
+    /// What the mail `message` did as an invitation; `None` when it holds none.
     pub async fn invitation(&self, message: MessageId) -> Result<Option<Invitation>> {
         self.inner
             .db
@@ -1022,9 +1022,9 @@ impl Engine {
             .await
     }
 
-    /// Answers the invitation copy `id` ([`Invitation::id`]) of `account` (HB-199, contract
+    /// Answers the invitation copy `id` ([`Invitation::id`]) of `account` (contract
     /// v16d). The REPLY mail waits the undo-send time in the Outbox; a changed answer in that
-    /// time takes it out, so Yes then No sends one mail (HB-266). An event that a calendar of the account holds is answered there
+    /// time takes it out, so Yes then No sends one mail. An event that a calendar of the account holds is answered there
     /// (`Change::Answer`, `CalendarSource::respond`), unless Hyperbox wrote it there on an
     /// earlier Yes: then the copy with the new answer is written there again, and No removes
     /// it. Else a Yes or a Maybe writes the copy with the answer to the account's primary

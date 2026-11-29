@@ -1,5 +1,5 @@
-//! `AttachmentFiles` (QML): fetch, preview, open and save a Message's attachments (HB-060,
-//! HB-142, HB-144). The files come from the engine's attachment cache in the profile
+//! `AttachmentFiles` (QML): fetch, preview, open and save a Message's attachments.
+//! The files come from the engine's attachment cache in the profile
 //! (`Engine::attachment_file`: downloaded with progress when they are not there, kept after a
 //! restart): the tiles' thumbnails and the previewer read that file, Open in app hands its URL to
 //! the desktop, and Save copies it where the user chose. Thumbnails are made here, off the GUI

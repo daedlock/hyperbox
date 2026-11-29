@@ -1,4 +1,4 @@
-//! `Tray`: the tray icon (HB-136), a QML singleton. Main.qml starts it with the translated words
+//! `Tray`: the tray icon, a QML singleton. Main.qml starts it with the translated words
 //! and handles its signals: a click shows or hides the window, and the menu opens the window,
 //! starts a new message or quits. `available` is true while the desktop shows the icon; the
 //! window then hides on close, because the tray can always bring it back. `setIcon` sets the

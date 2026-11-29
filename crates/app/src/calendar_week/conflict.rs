@@ -1,4 +1,4 @@
-//! The conflict state of the Event card (HB-251, contract v16c): what differs between the
+//! The conflict state of the Event card (contract v16c): what differs between the
 //! person's copy and the provider's, in the card's words. The store keeps both copies; this
 //! picks the item the card shows, lists only the fields that differ, and names the case.
 use hyperbox_core::contract::calendar::{

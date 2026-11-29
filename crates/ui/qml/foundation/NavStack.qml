@@ -1,7 +1,7 @@
 import QtQuick
 import Hyperbox.Ui
 
-// The one navigation controller (HB-268): a stack of pages with the motion of the design system
+// The one navigation controller: a stack of pages with the motion of the design system
 // (README "Layout", push and pop). Every screen that moves between pages uses it.
 //     NavStack { id: nav; anchors.fill: parent }
 //     nav.show(appearancePage, forward)  // a menu choice: replaces the whole stack

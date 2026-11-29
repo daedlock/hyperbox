@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// The in-app previewer (HB-142, components/AttachmentPreview README, attachments.md): a large
+// The in-app previewer (components/AttachmentPreview README, attachments.md): a large
 // centered modal, Quick Look style. 85% of the window, at most 1440 × 960, over the scrim; under
 // width-medium (892px) it fills the window. It grows from the tile it came from (`origin`) and
 // shrinks back toward the tile of the file now shown.

@@ -240,7 +240,7 @@ Flickable {
                 }
             }
         }
-        // Made while it shows: a popup makes its content when it is made (HB-137).
+        // Made while it shows: a popup makes its content when it is made.
         Loader {
             id: linkMenu
             active: false

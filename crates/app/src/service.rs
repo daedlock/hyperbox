@@ -3,7 +3,7 @@
 //! - Real mode (the app): the store and the engine's queue live in `$XDG_DATA_HOME/Hyperbox/`.
 //!   The saved Accounts start syncing at launch; each source reads its password (IMAP) or its
 //!   refresh token (Gmail, module `gmail`) from the keyring when it signs in. With no Account,
-//!   the app shows first-run setup (HB-058).
+//!   the app shows first-run setup.
 //! - Demo mode (`--demo`, the capture and bench tools, tests): the demo Accounts sync from
 //!   `hyperbox-demo` into an in-memory store, so the demo never touches real data.
 //! - Dev switches, to test on a copy of real mail: `HYPERBOX_DATA_DIR=<folder>` uses that folder
@@ -145,7 +145,7 @@ pub fn service() -> &'static Service {
     service
 }
 
-/// Only Accounts whose loops run move to Graph (HB-263): real mode, not offline.
+/// Only Accounts whose loops run move to Graph: real mode, not offline.
 fn moves_run() -> bool {
     matches!(MODE.get(), Some(Mode::Real { offline: false, .. }))
 }
@@ -422,7 +422,7 @@ impl Service {
     }
 
     /// Saves a new password for a password Account whose server refused the old one (the
-    /// account page, HB-223) and wakes its loop, which signs in with it at once. The old
+    /// account page) and wakes its loop, which signs in with it at once. The old
     /// password no longer works, so nothing is lost when the new one is refused too. The demo
     /// has no keyring: its loop just tries again.
     pub async fn change_password(&self, id: AccountId, password: &str) -> Result<()> {
@@ -665,7 +665,7 @@ impl Service {
 }
 
 /// Account marks: four dots, then four rings in the same colors.
-/// The attachment cache (HB-144, product/decisions.md 2026-11-12): at most 1 GB; files of
+/// The attachment cache (product/decisions.md 2026-11-12): at most 1 GB; files of
 /// 5 MB or less download in the background, never a file that runs a program.
 fn file_options(dir: PathBuf) -> hyperbox_sync::FileOptions {
     hyperbox_sync::FileOptions {

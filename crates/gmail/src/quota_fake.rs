@@ -211,7 +211,7 @@ async fn a_first_sync_of_10000_messages_stays_within_the_quota() {
     );
 }
 
-/// HB-150, the worst case: a long first sync, the open folder's bodies downloading ahead, files
+/// The worst case: a long first sync, the open folder's bodies downloading ahead, files
 /// downloading ahead, and a person who opens messages meanwhile. A download ahead of need never
 /// waits for quota units (it would hold its body, and a person who opens that message would
 /// wait behind the whole sync), and each opened body arrives at once.

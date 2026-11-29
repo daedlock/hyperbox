@@ -80,7 +80,7 @@ pub fn to_iana(tzid: &str, vtimezone: Option<&VTimezone>) -> Option<String> {
 
 /// The rule sets one `parse` may match to a zone. Each rule set costs one match the first time
 /// the parse meets it, also when an earlier parse cached its result: a stored `When` then
-/// does not depend on what the process read before (HB-183 re-review).
+/// does not depend on what the process read before.
 pub(crate) struct Budget {
     left: usize,
     charged: Vec<Vec<Observance>>,
@@ -826,7 +826,7 @@ mod tests {
     #[test]
     fn a_written_yearly_rule_makes_every_change_of_the_zone_also_after_the_written_years() {
         // Asia/Jerusalem starts daylight time on the Friday before the last Sunday of March:
-        // the last Friday in most years, but not in all (HB-183 re-review).
+        // the last Friday in most years, but not in all.
         let (first, last) = (2026, 2046);
         for name in [
             "Asia/Jerusalem",

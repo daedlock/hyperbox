@@ -252,7 +252,7 @@ fn texts_that_are_no_supported_message_are_refused() {
     assert!(read(two.as_bytes(), "UTC").unwrap().answers().is_empty());
 }
 
-/// The HB-184 review's series: daily at 09:00 UTC, ten times; from 3 November at 12:00.
+/// A review's series: daily at 09:00 UTC, ten times; from 3 November at 12:00.
 fn ranged() -> Object {
     let text = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:ranged@example.com\r\n\
         DTSTART:20261101T090000Z\r\nDTEND:20261101T100000Z\r\nRRULE:FREQ=DAILY;COUNT=10\r\n\
@@ -382,8 +382,8 @@ fn the_engine_cancels_a_deleted_occurrence_at_the_time_guests_saw_with_a_higher_
     );
 }
 
-/// HB-184 fix round 6b (CTO): no message that Hyperbox makes carries its own state: no
-/// `X-HYPERBOX-` line or parameter, no `X-CALENDARSERVER-DTSTAMP` of a stored answer.
+/// No message that Hyperbox makes carries its own state: no `X-HYPERBOX-` line or parameter,
+/// no `X-CALENDARSERVER-DTSTAMP` of a stored answer.
 #[test]
 fn no_message_carries_hyperbox_state() {
     let event = |lines: &str| {

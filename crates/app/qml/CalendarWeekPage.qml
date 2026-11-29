@@ -322,7 +322,7 @@ FocusScope {
                 if (cal.writable && (!scope || account.key === scope || cal.key === scope))
                     choices.push({value: cal.key, label: cal.name, hint: cal.name.trim().toLowerCase() === account.name.trim().toLowerCase() ? "" : account.name,
                         account: account.tone, accountKey: account.key, address: account.address ?? "", primary: cal.primary, shade: cal.shade,
-                        // The calendar's color, as the sidebar shows it (HB-201).
+                        // The calendar's color, as the sidebar shows it.
                         color: eventPalette.eventColors(account.tone, cal.shade, cal.key).bar})
             }
         }
@@ -446,7 +446,7 @@ FocusScope {
         actionToast.message = message
         actionToast.show()
     }
-    // HB-251: the conflict choices by request (what the person picked, on which event), and the
+    // The conflict choices by request (what the person picked, on which event), and the
     // conflicts the engine found since the last read, for one toast.
     readonly property var conflictChoices: new Map()
     // The open Event card (a popup is not in the item tree): its tests read it.
@@ -483,7 +483,7 @@ FocusScope {
         if (block) showDetails(block, event)
         return !!block
     }
-    // A notification's click (HB-160): the event's day, then its card once its block is laid
+    // A notification's click: the event's day, then its card once its block is laid
     // out. The events can come before their blocks, so it looks again for up to 2 s.
     property string openingKey: ""
     function openEvent(key, date) {
@@ -761,7 +761,7 @@ FocusScope {
     }
     property bool browserFailed: false
     CalendarPalette { id: eventPalette; accounts: root.accounts; picks: root.week.picks ?? [] }
-    // The calendar colors are made for the grounds of the theme in use (HB-205).
+    // The calendar colors are made for the grounds of the theme in use.
     readonly property var themeGrounds: [Theme.pageGround, Theme.surface, Theme.surfaceHover, Theme.calOffHours].map(String)
     onThemeGroundsChanged: if (ready) weekModel.setTheme?.(...themeGrounds)
     Component.onCompleted: {
@@ -816,7 +816,7 @@ FocusScope {
         lastKey = { name: name, at: now }
         return result
     }
-    // The undo of "Use <Provider>'s" (HB-251), while its toast shows.
+    // The undo of "Use <Provider>'s", while its toast shows.
     Shortcut {
         sequence: "Z"
         enabled: root.activePage && conflictToast.visible && conflictToast.kbd === "Z"

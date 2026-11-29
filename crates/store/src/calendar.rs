@@ -103,7 +103,7 @@ impl SqliteStore {
         Ok(count == 1)
     }
 
-    /// Which of these reminders fired already (HB-160 CR5).
+    /// Which of these reminders fired already (calendar.md CR5).
     pub fn fired_reminders(&self, reminders: &[String]) -> Result<HashSet<String>> {
         let mut stmt = self
             .conn
@@ -137,7 +137,7 @@ impl SqliteStore {
         tx.commit().db()
     }
 
-    /// The calendar as the last notification pass saw it (HB-160): each event's state, and each
+    /// The calendar as the last notification pass saw it: each event's state, and each
     /// calendar's horizon. Both opaque to the store.
     pub fn seen_calendar(&self) -> Result<(Vec<(i64, String)>, Vec<(i64, i64)>)> {
         let mut events = self

@@ -8,11 +8,11 @@
 //!
 //! - Graph takes at most about 4 MB per request (413 above it), and base64 makes the message a
 //!   third larger. A larger message goes through a hidden draft, its largest attachments added
-//!   one by one, then `send` (`GraphMail` only, `mail/outgoing.rs`, HB-247): that needs
+//!   one by one, then `send` (`GraphMail` only, `mail/outgoing.rs`): that needs
 //!   `Mail.ReadWrite`, which the fallback client `Graph` has not, so `Graph` refuses it before
 //!   any request.
 //! - A send is never sent again after Graph may have taken it: a 5xx, or an answer cut before
-//!   or after a non-2xx status line, is `SendUnconfirmed` (the HTTP form of HB-076's SMTP
+//!   or after a non-2xx status line, is `SendUnconfirmed` (the HTTP form of the SMTP
 //!   rule). Only a whole 503 with `Retry-After` is "busy, not taken" (`Server`); its answer
 //!   cut after the headers is `SendUnconfirmed` too. Only a whole 401, which one token refresh
 //!   repairs, sends it a second time.

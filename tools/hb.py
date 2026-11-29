@@ -11,7 +11,7 @@
                                   folder with its own keyring: your data and keyring stay untouched
 
 QML commands run on a private D-Bus session: a Hyperbox that already runs on the desktop owns the
-app's bus name, and a second copy waited for it until its time limit (33 min lost in HB-268).
+app's bus name, and a second copy waited for it until its time limit (33 min lost once).
 They read QML from crates/*/qml (HYPERBOX_QML_SOURCE=1, debug builds), so a QML edit needs
 no build: run the command again. They build the binary once if it is missing. Rust edits need
 `hb build`. Every cargo run is niced and uses 4 jobs, and prints its time.

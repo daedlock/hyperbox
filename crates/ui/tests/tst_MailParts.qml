@@ -1,7 +1,7 @@
 import QtQuick
 import Hyperbox.Ui
 
-// Run by crates/app/tests/qml.rs. The mail parts of HB-027: the state colors, texts and accessible
+// Run by crates/app/tests/qml.rs. The mail parts: the state colors, texts and accessible
 // properties that pixels cannot prove, against the rules in the Hyperbox UI bundle.css.
 Item {
     id: root
@@ -55,7 +55,7 @@ Item {
             check(same(unread.subjectColor, Theme.fg) && unread.nameWeight === 600, `${id} unread subject fg at 600`)
             const read = make(`ThreadRow { ${row}; dimReadThreads: false }`)
             check(same(read.subjectColor, Theme.fgMuted) && read.nameWeight === 400, `${id} read subject fg-muted at 400`)
-            // .hb-thread--dim-read (HB-126, on by default): a resting read row's text is fg at the
+            // .hb-thread--dim-read (on by default): a resting read row's text is fg at the
             // palette's --read-opacity; under the pointer it is fg-subtle at full strength.
             const readOpacity = { "dark": 0.625, "system-dark": 0.635, "light": 0.69, "system-light": 0.745 }[id]
             const dim = make(`ThreadRow { ${row} }`)

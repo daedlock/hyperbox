@@ -136,9 +136,8 @@ pub(crate) fn created(key: &ItemKey, new: &NewEvent, account: &str) -> Result<Ca
 /// that only the provider's copy holds stays. The rows decide who is invited, but not what a
 /// guest answered: a guest's ATTENDEE line is the provider's, where the server put the guest's
 /// reply after the person's edit. The account's own answer is the rows' only on the items
-/// `answered` (by RECURRENCE-ID), whose answer the person gave in Hyperbox (the engine's mark,
-/// HB-259). Else it is the provider's too, so an answer given on another device stays (HB-197
-/// L5).
+/// `answered` (by RECURRENCE-ID), whose answer the person gave in Hyperbox (the engine's mark).
+/// Else it is the provider's too, so an answer given on another device stays.
 pub(crate) fn over(
     object: &mut CalendarObject,
     base: Option<String>,
@@ -805,7 +804,7 @@ mod tests {
         rids.iter().map(|r| r.map(String::from)).collect()
     }
 
-    /// "Keep mine" over the provider's copy (HB-197 L5): the account's own answer is the
+    /// "Keep mine" over the provider's copy: the account's own answer is the
     /// person's only on an item the engine marked as answered here; an answer given on
     /// another device stays. A guest's answer is always the provider's.
     #[test]
@@ -835,7 +834,7 @@ mod tests {
         assert_eq!(partstat(&gone, ME), ical::PartStat::Accepted);
     }
 
-    /// HB-198 review L1: a sync during the conflict replaced the stored text with the
+    /// A sync during the conflict replaced the stored text with the
     /// provider's text, which has the person's answer too; then the provider's copy changed
     /// again. The person answered here, so "Keep mine" writes the person's answer.
     #[test]
@@ -851,7 +850,7 @@ mod tests {
         );
     }
 
-    /// HB-198 review L1: a sync during the conflict replaced the stored text with the
+    /// A sync during the conflict replaced the stored text with the
     /// provider's text, where the person accepted on the phone. The rows still have the old
     /// answer, which the person did not give here: "Keep mine" keeps the provider's PARTSTAT.
     #[test]

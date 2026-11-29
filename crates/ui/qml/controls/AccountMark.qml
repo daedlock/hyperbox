@@ -8,7 +8,7 @@ Row {
     id: root
 
     property int tone: 1
-    // A calendar's own color (HB-201), a dot in place of the tone's mark.
+    // A calendar's own color, a dot in place of the tone's mark.
     property color color: "transparent"
     property string label
     property int dotSize: 8

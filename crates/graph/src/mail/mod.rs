@@ -2,7 +2,7 @@
 //! (`folders.rs`), the headers-first sync with a delta link per folder (`sync.rs`,
 //! `message.rs`, P-26a), changes to a message (`apply.rs`, P-26b), and bodies and attachments
 //! as MIME (`body.rs`, P-26c), and sending (`MailSubmission`, `send.rs`, P-26d1; a message
-//! over Graph's request limit through a hidden draft, `outgoing.rs`, HB-247). Every request
+//! over Graph's request limit through a hidden draft, `outgoing.rs`). Every request
 //! goes through the mailbox's [`MailboxLimit`], the same one as the calendar's, and carries
 //! `Prefer: IdType="ImmutableId"`, so a message keeps its id when it moves.
 //!
@@ -73,7 +73,7 @@ impl GraphMail {
     }
 
     /// `page`, the admin-consent page of the client, is the `help` of a mail sync that the
-    /// tenant refused (`Blocked(AdminConsent)`, HB-265), as a send's is.
+    /// tenant refused (`Blocked(AdminConsent)`), as a send's is.
     pub fn with_consent_page(self, page: crate::ConsentPage) -> Self {
         Self {
             consent_page: Some(page),

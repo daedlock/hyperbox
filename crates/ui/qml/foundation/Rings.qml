@@ -13,7 +13,7 @@ Item {
     anchors.fill: parent
 
     Repeater {
-        // Only while it shows: focus rings stay hidden until keyboard focus (HB-137).
+        // Only while it shows: focus rings stay hidden until keyboard focus.
         model: root.visible ? root.rings.slice().reverse() : []
         delegate: Rectangle {
             required property var modelData

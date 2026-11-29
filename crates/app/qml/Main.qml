@@ -20,7 +20,7 @@ Window {
     property bool adding: false
     // Add account fades out: the keys go back to the workspace at once.
     onAddingChanged: if (!adding) Qt.callLater(restoreWorkspaceFocus)
-    // The account just added, for the inbox's welcome (HB-058).
+    // The account just added, for the inbox's welcome.
     property string added: ""
     // The calendars it connected ([{ name, color }]): the welcome lists them (CalendarConnected).
     property var addedCalendars: []
@@ -119,14 +119,14 @@ Window {
     Settings {
         id: notificationPrefs
         category: "notifications"
-        // "Notify me about" for all accounts: "all", "people" or "nothing" (HB-159).
+        // "Notify me about" for all accounts: "all", "people" or "nothing".
         property string scope: "people"
         // JSON: account key → that account's own choice; "Same as all accounts" has no entry.
         property string accountScopes: "{}"
         property bool login: false
         property bool explainedBackground: false
         property bool explainedDenial: false
-        // Version 1 moved the HB-067 switches (`people`, `muted`) to the choices above.
+        // Version 1 moved the old notification switches (`people`, `muted`) to the choices above.
         property int version: 0
         property bool people: true
         property var muted: []
@@ -295,7 +295,7 @@ Window {
         offline: MailService.status === "Offline"
         // Through the normal quit path (C16 asks about the Outbox); the update applies only when
         // the quit really happens. It waits for the popup that asked (More, the palette) to
-        // finish its exit: a window torn down during an exit transition crashes Qt (HB-141).
+        // finish its exit: a window torn down during an exit transition crashes Qt.
         onQuitRequested: restartAfterPopups.restart()
     }
     Timer {
@@ -405,7 +405,7 @@ Window {
         const pages = settingsView.item.pages
         pages.openSection(qsTr("Accounts"))
         pages.openAccount(settingsAccount)
-        // The banner's and the account row's "Fix" (HB-238): the card's first action.
+        // The banner's and the account row's "Fix": the card's first action.
         pages.focusFix()
         if (reconnectFromNotification) pages.reconnect()
         reconnectFromNotification = false
@@ -420,7 +420,7 @@ Window {
     }
 
     // A start at login (--background) loads the window and waits: the tray, a launch or a
-    // notification opens it (HB-136).
+    // notification opens it.
     function openAtStart() {
         if (!AppInfo.startHidden) openWindow()
     }
@@ -478,7 +478,7 @@ Window {
     onClosing: close => {
         savePlacement()
         if (shell.item?.compose.quitting) return
-        // The tray (HB-136) or the desktop's background permission keeps Hyperbox running.
+        // The tray or the desktop's background permission keeps Hyperbox running.
         if (shell.item && (Tray.available || desktop.liveProfile && desktop.backgroundAllowed)) {
             close.accepted = false
             if (!shell.item.compose.flushDrafts()) return

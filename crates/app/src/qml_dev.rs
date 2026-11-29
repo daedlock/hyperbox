@@ -1,4 +1,4 @@
-//! QML live preview with Qt's `qmlpreview` tool (HB-111). Debug builds only: `qmlpreview` starts
+//! QML live preview with Qt's `qmlpreview` tool. Debug builds only: `qmlpreview` starts
 //! the app with `-qmljsdebugger=…`, and then the app reads its QML from the source folders, so an
 //! edited file shows in the running app without a build. Run `qmlpreview target/debug/hyperbox --demo`.
 

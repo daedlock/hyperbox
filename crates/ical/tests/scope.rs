@@ -633,7 +633,7 @@ fn a_floating_series_gets_a_floating_until() {
     );
 }
 
-/// The HB-184 review's series: daily at 09:00 UTC from 1 November, ten times; the override of
+/// A review's series: daily at 09:00 UTC from 1 November, ten times; the override of
 /// 3 November moves it and every later occurrence (RANGE=THISANDFUTURE) to 12:00.
 const RANGED: &str = "BEGIN:VEVENT\r\nUID:ranged@example.com\r\nDTSTAMP:20200101T000000Z\r\n\
     DTSTART:20261101T090000Z\r\nDTEND:20261101T100000Z\r\nRRULE:FREQ=DAILY;COUNT=10\r\n\
@@ -1259,7 +1259,7 @@ fn an_answer_stamps_an_event_without_a_dtstamp() {
     assert_eq!(stamped(&answered).len(), 1);
 }
 
-/// An organizer's change that guests must see raises SEQUENCE once (HB-196 L5): a title, a
+/// An organizer's change that guests must see raises SEQUENCE once: a title, a
 /// guest or a time change of an override, of a single event and of a series. Guests' calendars
 /// and a server that schedules take an update only when it is newer (RFC 5546 2.1.4). An edit
 /// that changes nothing raises nothing, and a time change raises only once.

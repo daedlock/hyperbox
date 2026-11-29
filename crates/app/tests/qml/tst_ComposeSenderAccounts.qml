@@ -83,7 +83,7 @@ Item {
                 key(Qt.Key_Return, Qt.ControlModifier)
             }},
             // The sheet's exit ends first: the capture host deletes the window when the test ends, and
-            // Qt crashes when a popup is still in its exit transition then (HB-141).
+            // Qt crashes when a popup is still in its exit transition then.
             {until: () => outbox.some(m => m.subject === "Retain after removal") && !sheet.visible, then: () => {
                 check(outbox.find(m => m.subject === "Retain after removal").account === first.id, "reselected sender queues the retained draft")
             }},

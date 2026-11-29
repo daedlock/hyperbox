@@ -271,7 +271,7 @@ impl Backends {
     }
 
     /// The help page of a mail sync or calendar call that Microsoft refused for want of
-    /// consent (HB-265): the admin-consent page for a work or school account, as a send's.
+    /// consent: the admin-consent page for a work or school account, as a send's.
     fn consent_page(&self, account: &Account, tokens: Arc<AccountTokens>) -> ConsentPage {
         let consent = self.consent(account, tokens);
         Arc::new(move || consent.page())
@@ -307,9 +307,9 @@ impl Backends {
     }
 
     /// The Graph mail client of a Microsoft Account still on IMAP, for its move to Graph
-    /// (HB-263, docs/adr/0016): the token source of its running loop, with the scopes of an
+    /// (docs/adr/0016): the token source of its running loop, with the scopes of an
     /// Account on Graph (`graph_resource`), and the mailbox's one limit. `Error::Invalid` for
-    /// any other Account. A grant from before HB-258 has no consent for `Mail.ReadWrite`: its
+    /// any other Account. A grant from before the move to Graph has no consent for `Mail.ReadWrite`: its
     /// refresh is refused, and the move waits for a new sign-in; IMAP and SMTP go on.
     pub fn graph_move(&self, account: &Account) -> Result<GraphMail> {
         if !moves_to_graph(account) {
@@ -347,7 +347,7 @@ impl Backends {
     /// The Account's calendar: `None` until its calendar is connected, and in the demo. The
     /// engine's source and the app's week read outside the window both come from here. A Graph
     /// or CalDAV calendar is a new source on each call, so a week read never touches the
-    /// engine source's memory of series (HB-229 L4); a Graph one takes the token source of the
+    /// engine source's memory of series; a Graph one takes the token source of the
     /// Account's running loop and the mailbox's shared limit.
     pub fn calendar(&self, account: &Account) -> Option<Arc<dyn CalendarSource>> {
         Plan::calendar(account).and_then(|calendar| {
@@ -569,7 +569,7 @@ enum Mail {
     },
     /// Microsoft mail on Graph (docs/adr/0016, owner decision 2026-11-19): one `GraphMail`
     /// reads and sends, and Exchange keeps the Sent copy. Its first sync takes each folder
-    /// newest first, inside the window (HB-265).
+    /// newest first, inside the window.
     Graph { window: SyncWindow },
 }
 

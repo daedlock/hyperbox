@@ -131,7 +131,7 @@ AppFrame {
         if (!selecting && readerOnScreen) markRead.restart()
     }
 
-    // HB-058: the account just added (its name), until the app restarts. The newest thread does
+    // The account just added (its name), until the app restarts. The newest thread does
     // not open by itself then: the reader says what happens (artboards ImapFirstSync, ImapDone).
     property string addedAccount: ""
     // The calendars it connected ([{ name, color }]), listed under "… is ready"
@@ -141,7 +141,7 @@ AppFrame {
     readonly property var accountSyncs: JSON.parse(AccountSetup.syncing)
     property var firstSyncs: accountSyncs.filter(a => scope < 0 || a.id === scope)
     readonly property bool showAdded: addedAccount !== "" && thread === null
-    // HB-079. Each account's sync state: [{ id, name, tone, state, reason, retryAt, retryEvery }].
+    // Each account's sync state: [{ id, name, tone, state, reason, retryAt, retryEvery }].
     readonly property var syncStates: JSON.parse(MailService.accountStatesJson)
     readonly property var scopeState: scope < 0 ? null : syncStates.find(a => a.id === scope) ?? null
     readonly property string viewStatus: scopeState === null ? MailService.status
@@ -151,7 +151,7 @@ AppFrame {
     // The account problem the banner shows: one at a time, the one that matters most first (no
     // network, then a server that fails or asks to wait, then a failed sync; docs/research/geary.md).
     readonly property var problem: ["offline", "signIn", "blocked", "busy", "failed"].map(k => syncStates.find(a => a.state === k && (scope < 0 || a.id === scope))).find(a => a !== undefined) ?? null
-    // HB-238: a problem the account page's card fixes, in the footer: the account and the short cause.
+    // A problem the account page's card fixes, in the footer: the account and the short cause.
     readonly property string fixStatus: !problem || !problem.fix ? ""
         : ({ outlookImap: qsTr("%1: IMAP is off"), fastmailPlan: qsTr("%1: password not accepted"),
              adminConsent: qsTr("%1: mail paused"),
@@ -361,7 +361,7 @@ AppFrame {
         collapseRows.restart()
         const n = r.rows.length
         const threads = n === 1 ? qsTr("1 thread") : qsTr("%1 threads").arg(n.toLocaleString(Format.locale, "f", 0))
-        // Undo for these actions comes with the engine's undo call (HB-063 undo slice).
+        // Undo for these actions comes with the engine's undo call.
         compose.showToast({ message: ({ archive: qsTr("Archived %1").arg(threads), delete: qsTr("Moved %1 to Trash").arg(threads),
                                         inbox: qsTr("Moved %1 to Inbox").arg(threads),
                                         move: qsTr("Moved %1 to %2").arg(threads).arg(r.name) })[r.kind],
@@ -445,7 +445,7 @@ AppFrame {
         markLabel: root.selection.unread ? qsTr("Mark as read") : qsTr("Mark as unread")
         starLabel: root.selection.starred ? qsTr("Unstar") : qsTr("Star")
         moveBlocked: (root.selection.accounts?.length ?? 0) > 1 ? qsTr("Pick threads from one account to move them.") : ""
-        // Delete forever needs the engine's call (HB-063 notes, CTO).
+        // Delete forever needs the engine's call.
         deleteBlocked: place === "trash" ? qsTr("Delete forever is not available yet.") : ""
         menuOpen: actions.menu.visible && actions.fromBar
         onClearClicked: inbox.clearChecked()
@@ -457,7 +457,7 @@ AppFrame {
         onMenuRequested: actions.showSelection(contentItem)
     }
 
-    // Compose, reply and forward (HB-061): the sheet, the reply in the reader, the undo toast and
+    // Compose, reply and forward: the sheet, the reply in the reader, the undo toast and
     // the quit warning. It has no pane, so it sits outside the frame's row.
     ComposeFlow {
         id: compose
@@ -488,7 +488,7 @@ AppFrame {
         value: compose.replying ? stack.byId[compose.replyMessage]?.can_reply_all === true : root.newestCanReplyAll
     }
 
-    // HB-059: the mailbox on screen. `scope` is an account id, or -1 for all accounts; `mailbox`
+    // The mailbox on screen. `scope` is an account id, or -1 for all accounts; `mailbox`
     // a key (inbox, starred, sent, drafts, archive, spam, trash); `folder` a folder name.
     property real scope: -1
     property string mailbox: "inbox"
@@ -761,7 +761,7 @@ AppFrame {
         }
     }
 
-    // The width class (the Hyperbox UI README "Layout", HB-008): expanded from width-expanded
+    // The width class (the Hyperbox UI README "Layout"): expanded from width-expanded
     // (the sidebar docks), medium from width-medium (the rail, the list and the reader; the
     // sidebar opens over the list), compact below it (one page at a time: the nav stack).
     // The window's width: Main.qml puts the shell beside the rail.
@@ -1484,7 +1484,7 @@ AppFrame {
             : inbox.threadCount === 1 ? qsTr("1 thread") : qsTr("%1 threads").arg(inbox.threadCount.toLocaleString(Format.locale, "f", 0))
         count: inbox.searching || root.draftsView || root.outboxView || inbox.unreadCount === 0 ? ""
             : qsTr("%1 unread").arg(inbox.unreadCount.toLocaleString(Format.locale, "f", 0))
-        // View options (HB-132). The Drafts list is its own model: no options there yet.
+        // View options. The Drafts list is its own model: no options there yet.
         viewOptions: !root.draftsView && !root.outboxView
         viewModified: listOptions.modified
         viewOpen: listOptions.opened
@@ -1504,7 +1504,7 @@ AppFrame {
 
         // .hb-listpane slot: padding 0 12px 10px.
         afterHead: [
-            // HB-079: an account that cannot sync, why, and when it tries again (artboard Offline).
+            // An account that cannot sync, why, and when it tries again (artboard Offline).
             Banner {
                 id: offline
                 // A server wait is not a failure (triage.md H8): the footer and the reader say it.
@@ -1515,7 +1515,7 @@ AppFrame {
                 Layout.leftMargin: 12
                 Layout.rightMargin: 12
                 Layout.bottomMargin: 10
-                // HB-238: a problem that the account page fixes says so: danger, and "Fix".
+                // A problem that the account page fixes says so: danger, and "Fix".
                 tone: root.problem?.fix ? "danger" : "warning"
                 primary: !!root.problem?.fix
                 text: root.problem === null ? inbox.folderError : (root.problem.reason + " " + root.nextTry(root.problem, nextTryClock.now)).trim()
@@ -1536,7 +1536,7 @@ AppFrame {
                 }
             },
             // Ctrl A (artboard Selection, state all): every loaded thread is checked. The offer
-            // to select the whole mailbox waits for the bulk-by-query contract (HB-130).
+            // to select the whole mailbox waits for the bulk-by-query contract.
             Rectangle {
                 visible: root.selecting && inbox.checkedCount > 1 && inbox.checkedCount === list.listView.count
                 Layout.fillWidth: true
@@ -1586,7 +1586,7 @@ AppFrame {
         return { subject: inbox.data(index, 0x0100 + 2), tone: account?.tone ?? 1,
                  account: account?.name ?? "", address: account?.address ?? "" }
     }
-    // HB-134: the list's end (artboard OldMail, old-mail.md Part 1).
+    // The list's end (artboard OldMail, old-mail.md Part 1).
     readonly property var listEnd: JSON.parse(inbox.listEndJson || "{}")
     // J on the last row: the cursor moves to the first older row when it arrives.
     property bool nextWaits: false
@@ -1628,7 +1628,7 @@ AppFrame {
             onSignInClicked: root.openAccountSettings(root.listEnd.accountId)
         }
     }
-    // HB-079: a sync that finished with no thread (artboard InboxClear).
+    // A sync that finished with no thread (artboard InboxClear).
     Component {
         id: inboxClear
         EmptyState {
@@ -1641,7 +1641,7 @@ AppFrame {
             onActionClicked: compose.newMessage()
         }
     }
-    // HB-059: an empty mailbox (reading.md "Mailboxes"), and one account's empty Inbox (S7,
+    // An empty mailbox (reading.md "Mailboxes"), and one account's empty Inbox (S7,
     // artboard AccountClear).
     Component {
         id: mailboxEmpty
@@ -1676,7 +1676,7 @@ AppFrame {
             onActionClicked: root.go(-1, "inbox", "")
         }
     }
-    // HB-079: no thread, and an account cannot sync (LoadingEmptyKit, offline pane); the banner
+    // No thread, and an account cannot sync (LoadingEmptyKit, offline pane); the banner
     // above says why.
     Component {
         id: noMailYet
@@ -1749,8 +1749,8 @@ AppFrame {
     }
 
     // F15 and F18: after an account is added, until a thread is picked (artboards ImapFirstSync,
-    // ImapDone); HB-079: in a first load. It takes the reader's place, with the reader's width
-    // rule. HB-079: also with no thread while an account cannot sync.
+    // ImapDone); in a first load. It takes the reader's place, with the reader's width
+    // rule. Also with no thread while an account cannot sync.
     Item {
         id: addedPane
         enabled: root.mailContentActive
@@ -1919,7 +1919,7 @@ AppFrame {
             folders: root.thread ? root.thread.folders : []
             starred: root.messages.some(m => m.starred)
         }
-        // HB-079: a thread that takes longer than delay-skeleton to load (LoadingEmptyKit,
+        // A thread that takes longer than delay-skeleton to load (LoadingEmptyKit,
         // "Loading thread").
         ReaderLoadStatus {
             thread: root.currentThread
@@ -1928,7 +1928,7 @@ AppFrame {
             Layout.fillWidth: true
             Layout.topMargin: 14
         }
-        // The messages (HB-060): plain and HTML mail, remote images, attachments.
+        // The messages: plain and HTML mail, remote images, attachments.
         MessageStack {
             matchHtmlMail: root.matchHtmlMail
             activeThreadId: root.currentThread

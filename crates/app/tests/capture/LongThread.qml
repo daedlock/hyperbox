@@ -3,7 +3,7 @@ import QtTest
 import Hyperbox
 import Hyperbox.Ui
 
-// Capture driver for the long thread fold (HB-152, artboards LongThread, LongThreadNarrow): the
+// Capture driver for the long thread fold (artboards LongThread, LongThreadNarrow): the
 // demo's "Q4 offsite" thread (26 messages, in Gmail's Travel folder) in the whole app. The out file's name
 // picks the scenario, and the driver saves its stills and motion frames next to it:
 //   hyperbox-capture file://$PWD/crates/app/tests/capture/LongThread.qml /tmp/lt/<scenario>.png 1280 800 dark

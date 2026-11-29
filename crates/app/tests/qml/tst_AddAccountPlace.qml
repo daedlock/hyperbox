@@ -4,7 +4,7 @@ import QtTest
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. Where the first-run card sits and how it moves (HB-249, motion
+// Run by crates/app/tests/qml.rs. Where the first-run card sits and how it moves (motion
 // spec T0–T2, Hyperbox Screens): centered across; its top set by the chooser
 // (the chooser's center at 45% of the window height, never closer than 24 px to the top, and room
 // below for the tallest usual step). The top stays for every step, so the lockup never moves, the

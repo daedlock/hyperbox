@@ -106,7 +106,7 @@ fn saved(address: &str) -> Account {
     microsoft_account(address.into(), "Microsoft 365".into(), 1)
 }
 
-/// HB-258: a new Microsoft Account reads, sends and reads its calendar on Graph, Outlook.com
+/// A new Microsoft Account reads, sends and reads its calendar on Graph, Outlook.com
 /// and Microsoft 365 alike: no IMAP switch, and an admin's IMAP block does not stop it.
 #[test]
 fn a_new_account_is_on_graph_with_its_limits_and_its_graph_calendar() {
@@ -151,7 +151,7 @@ fn a_new_account_is_on_graph_with_its_limits_and_its_graph_calendar() {
     );
 }
 
-/// HB-265: the `tid` of the sign-in says "personal", not the address: a personal Microsoft
+/// The `tid` of the sign-in says "personal", not the address: a personal Microsoft
 /// account on gmail.com is named as Outlook.com, a work account as Microsoft 365.
 #[test]
 fn a_new_account_is_named_by_the_tenant_of_its_sign_in() {
@@ -519,7 +519,7 @@ fn microsofts_trace_and_client_ids_stay_out_of_text_details_and_log() {
     }
 }
 
-/// HB-265: "Need admin approval" in the browser is not the person's no: the sign-in says
+/// "Need admin approval" in the browser is not the person's no: the sign-in says
 /// that the admin must allow Hyperbox, and Details has the admin-consent page to give them.
 #[test]
 fn a_sign_in_that_needs_admin_approval_gives_the_admin_page() {
@@ -572,7 +572,7 @@ fn every_error_names_microsoft_where_google_named_google() {
     );
 }
 
-/// A submission whose first send has a grant without `Mail.Send` (HB-224 review 1, M1): SMTP
+/// A submission whose first send has a grant without `Mail.Send`: SMTP
 /// AUTH is off, and the Graph token request gives `AADSTS65001`. Every later send goes out.
 #[derive(Default)]
 struct NoMailSendFirst {

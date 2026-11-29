@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. HB-108: Reply on a message opens the reply box inside that
+// Run by crates/app/tests/qml.rs. Reply on a message opens the reply box inside that
 // message's card, with real clicks and keys. Reply on the middle message of the demo thread, type,
 // then Reply on the first message: the box moves there with its text, and the toast offers Undo.
 // Ctrl Enter sends the reply to the first message; the box closes, focus goes back to that

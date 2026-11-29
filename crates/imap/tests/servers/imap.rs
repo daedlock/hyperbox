@@ -1560,7 +1560,7 @@ async fn a_server_refusing_a_third_connection_can_still_serve_the_reader() {
     assert_eq!(source.body("INBOX/101:1").await.unwrap(), wire.as_bytes());
     assert_eq!(world.imap.lock().connections, 3);
     // The person's bodies share the command connection: a download ahead of need (a body or
-    // a file of up to 5 MB) never holds it, though it is free now (HB-150).
+    // a file of up to 5 MB) never holds it, though it is free now.
     assert!(
         source
             .try_prefetch_body("INBOX/101:1")

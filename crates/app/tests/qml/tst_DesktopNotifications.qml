@@ -128,7 +128,7 @@ Item {
               } },
             { what: "the other account's Inbox opens", until: () => test.shell.scope === test.shell.nav.accounts[1].id,
               then: () => portal.activated("today", -1, -1, "", "") },
-            // Calendar reminders (HB-160): the missed-reminders summary opens today, a
+            // Calendar reminders: the missed-reminders summary opens today, a
             // reminder opens its event card.
             { what: "the calendar opens on today", until: () => main.displayingCalendar && test.calendar?.events.some(e => e.startMs),
               then: () => {
@@ -160,7 +160,7 @@ Item {
                   portal.backgroundAllowed = false
                   main.close()
                   test.check(!main.visible && !test.shell.compose.quitDialog.visible, "closing without background permission saves the draft and exits")
-                  // The test must not end while a popup is open (HB-141). A hidden window never
+                  // The test must not end while a popup is open. A hidden window never
                   // lays out, so the composer closes in the shown window.
                   main.show()
               } },

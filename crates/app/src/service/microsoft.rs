@@ -8,9 +8,9 @@
 //!   in the service until "Add account" saves it or "Use another account" drops it. Nothing is
 //!   saved before.
 //! - The Account: the `microsoft` profile, `OAuth{Mail}` for mail and sending, both on Graph
-//!   (HB-258: no IMAP switch to turn on, and an admin's IMAP block does not stop it), the
+//!   (no IMAP switch to turn on, and an admin's IMAP block does not stop it), the
 //!   profile's semantics (a poll of 120 s), and its calendar on Graph with the same refresh token
-//!   (`SameAsMail`). Accounts added before HB-258 stay on IMAP and SMTP.
+//!   (`SameAsMail`). Accounts added before Hyperbox used Graph for mail stay on IMAP and SMTP.
 //! - Sign in again: [`Service::reconnect`], as for Google.
 
 use std::future::Future;
@@ -118,7 +118,7 @@ impl Service {
         if self.account_with_address(&address).is_some() {
             return Err(SignInError::AlreadyAdded(address));
         }
-        // The `tid` of the sign-in says personal or work, whatever the address (HB-265).
+        // The `tid` of the sign-in says personal or work, whatever the address.
         let profile = signed_in_profile(&address, grant.personal());
         let (name, tone) = self.new_account_look(&address, profile.name);
         let account = microsoft_account(address, name, tone);

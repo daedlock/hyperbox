@@ -3,7 +3,7 @@ import QtTest
 import Hyperbox
 import "../../../ui/tests/support"
 
-// HB-266: the invitation card's real controls. A click on Yes, Maybe and No answers through the
+// The invitation card's real controls. A click on Yes, Maybe and No answers through the
 // model (Engine::answer_invitation); the keyboard moves the focus with the arrows and answers with
 // Enter only; a refused answer shows its words and locks the answer; "Open in calendar" on a guest's
 // answer asks for the calendar.

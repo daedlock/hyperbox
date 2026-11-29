@@ -155,7 +155,7 @@ fn invitation_line(line: &str) -> bool {
 }
 
 /// Mutates only the temporary row read for this week. The cache retains the provider's input.
-/// The join link of an invitation from mail (HB-266): a known meeting link in its URL, its
+/// The join link of an invitation from mail: a known meeting link in its URL, its
 /// location or its notes, with the meeting's name ("Google Meet").
 pub(crate) fn meeting(url: &str, location: &str, notes: &str) -> Option<(String, &'static str)> {
     https(url)

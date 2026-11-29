@@ -1,4 +1,4 @@
-//! The HTML part of a reply or forward of an HTML Message (HB-161): the person's text as
+//! The HTML part of a reply or forward of an HTML Message: the person's text as
 //! paragraphs, the attribution or forward header, then the original HTML with its layout and
 //! without active content. The reader can show active content safely (no JavaScript, a content
 //! policy); a recipient's mail program may not, so a reply or forward never sends it on.

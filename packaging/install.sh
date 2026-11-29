@@ -15,8 +15,10 @@
 #                               the same layout: latest/download/<file>, download/vX.Y.Z/<file>
 #   HYPERBOX_INSTALL_DIR        the AppImage's folder (default ~/.local/share/hyperbox)
 #   HYPERBOX_BIN_DIR            where the `hyperbox` link goes (default ~/.local/bin)
-#   NO_COLOR=1                  no colors
+#   NO_COLOR=1                  no colors and no animation
 # Use the same HYPERBOX_INSTALL_DIR and HYPERBOX_BIN_DIR for --uninstall.
+# On a terminal with UTF-8 and 256 colors, it animates (the icon, spinners, a progress bar); in a
+# pipe or a log it writes plain lines.
 set -eu
 
 REPO="daedlock/hyperbox"
@@ -49,7 +51,7 @@ Environment:
                               (latest/download/<file>, download/vX.Y.Z/<file>)
   HYPERBOX_INSTALL_DIR        the AppImage's folder (default ~/.local/share/hyperbox)
   HYPERBOX_BIN_DIR            where the hyperbox link goes (default ~/.local/bin)
-  NO_COLOR=1                  no colors
+  NO_COLOR=1                  no colors and no animation
 Give --uninstall the same HYPERBOX_INSTALL_DIR and HYPERBOX_BIN_DIR.
 
 Run it again to update or repair an install.
@@ -58,17 +60,70 @@ EOF
 
 # --- output -----------------------------------------------------------------------------------
 
+# Colors on a terminal. `fancy` (UTF-8 and 256 colors or more) adds the animations; `depth` is 24
+# for true color, else 256; `cols` is the terminal's width.
 setup_colors() {
+    fancy=no depth=256 cols=80 esc="" hide="" show="" spin_pid="" dl_pid=""
+    sign_say=">" sign_ok=">" sign_warn="!" sign_err="x"
     if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != dumb ]; then
-        bold=$(printf '\033[1m') dim=$(printf '\033[2m') reset=$(printf '\033[0m')
-        green=$(printf '\033[32m') yellow=$(printf '\033[33m') red=$(printf '\033[31m')
-        accent=$(printf '\033[38;5;105m')
+        esc=$(printf '\033')
+        bold="$esc[1m" dim="$esc[2m" reset="$esc[0m"
+        green="$esc[32m" yellow="$esc[33m" red="$esc[31m"
+        accent="$esc[38;5;105m"
     else
         bold="" dim="" reset="" green="" yellow="" red="" accent=""
+        return 0
     fi
+    case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+        *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*) ;;
+        *) return 0 ;;
+    esac
+    case "${COLORTERM:-}" in
+        truecolor | 24bit) depth=24 ;;
+        *)
+            case "$TERM" in
+                *256col* | *kitty* | alacritty* | foot* | *ghostty* | wezterm*) ;;
+                *) return 0 ;;
+            esac
+            ;;
+    esac
+    fancy=yes hide="$esc[?25l" show="$esc[?25h"
+    sign_say="›" sign_ok="✓" sign_warn="▲" sign_err="✗"
+    rgb 138 128 255
+    accent=$rgb
+    size=$(stty size 2>/dev/null </dev/tty) || size=""
+    cols=${size#* }
+    case "$cols" in
+        "" | *[!0-9]*) cols=80 ;;
+    esac
+}
+
+# rgb R G B: sets `rgb` to the escape for that text color (or the nearest of the 256 colors).
+rgb() {
+    if [ "$depth" = 24 ]; then
+        rgb="$esc[38;2;$1;$2;${3}m"
+        return
+    fi
+    set -- "$(level "$1")" "$(level "$2")" "$(level "$3")"
+    rgb="$esc[38;5;$((16 + 36 * $1 + 6 * $2 + $3))m"
+}
+level() { if [ "$1" -lt 48 ]; then echo 0; elif [ "$1" -lt 115 ]; then echo 1; else echo $((($1 - 35) / 40)); fi; }
+
+# gradient I N: `rgb` for step I of N on the icon's front, from its light rim to its face.
+gradient() {
+    rgb $((169 - 63 * $1 / $2)) $((162 - 71 * $1 / $2)) $((255 - 10 * $1 / $2))
 }
 
 header() {
+    if [ "$fancy" = yes ] && [ "$cols" -ge 52 ]; then
+        # Ctrl-C in the intro: show the cursor again. linux_install sets its own trap later.
+        trap 'printf "%s" "$reset$show"' EXIT
+        trap 'exit 130' INT TERM
+        printf '\n'
+        intro
+        printf '\n'
+        return
+    fi
     printf '\n'
     printf '   %s┌───────┐%s\n' "$accent" "$reset"
     printf '   %s│ ┌───┐ │%s  %sHyperbox%s installer\n' "$accent" "$reset" "$bold" "$reset"
@@ -76,15 +131,420 @@ header() {
     printf '\n'
 }
 
-say() { printf '  %s>%s %s\n' "$green" "$reset" "$1"; }
+# The brand's icon (crates/desktop/data/icons/brand/hyperbox.svg) at 12x12 pixels builds up from
+# its base, then the floor of the box lights up; beside it the wordmark (10 pixels high) writes
+# itself in behind a bright edge. A cell holds two pixels (▀ and ▄), about square, so the icon
+# keeps its even hexagon. A terminal under 80 columns gets the name in text.
+intro() {
+    printf '%s' "$hide"
+    wide=0
+    [ "$cols" -lt 80 ] || wide=1
+    awk -v depth="$depth" -v wide="$wide" \
+        -v tag1="hyper fast email and calendar" -v tag2="software for the modern human" \
+        -v tag3="written in rust" '
+        function sq(x) { return x * x }
+        # The nearest of the 256 colors: of the cube colors around it, the one with the least
+        # distance in each channel and in the hue (r - g, g - b), so indigo does not turn purple.
+        function c256(r, g, b,    key, i, j, k, cr, cg, cb, d, best, pick) {
+            key = r "," g "," b
+            if (key in memo) return memo[key]
+            best = -1
+            for (i = 0; i < 2; i++) for (j = 0; j < 2; j++) for (k = 0; k < 2; k++) {
+                cr = lv(r, i); cg = lv(g, j); cb = lv(b, k)
+                d = sq(r - cv(cr)) + sq(g - cv(cg)) + sq(b - cv(cb)) + sq(r - g - cv(cr) + cv(cg)) + sq(g - b - cv(cg) + cv(cb))
+                if (best < 0 || d < best) { best = d; pick = 16 + 36 * cr + 6 * cg + cb }
+            }
+            return memo[key] = pick
+        }
+        # lv(x, up): the cube level just under x, or the one just over it.
+        function lv(x, up,    l) {
+            for (l = 5; l > 0 && cv(l) > x; l--) ;
+            return up && l < 5 ? l + 1 : l
+        }
+        function cv(i) { return i ? 55 + 40 * i : 0 }
+        function col(layer, r, g, b) {
+            r = int(r + .5); g = int(g + .5); b = int(b + .5)
+            if (depth == 24) return "\033[" layer ";2;" r ";" g ";" b "m"
+            return "\033[" layer ";5;" c256(r, g, b) "m"
+        }
+        function mix(a, b, t) { return a + (b - a) * t }
+        function clamp(v) { return v < 0 ? 0 : (v > 1 ? 1 : v) }
+        # pixel(x, y, f): 1 and R G B when the icon pixel shows at frame f. A new pixel flashes.
+        function pixel(x, y, f,    c, k, a) {
+            c = substr(icon[y], x + 1, 1)
+            if (c == "." || c == "" || f < due[x, y]) return 0
+            R = pr[c]; G = pg[c]; B = pb[c]
+            if (lit[x, y]) {
+                k = clamp((f - 9) / 8)
+                R = mix(52, R, k); G = mix(38, G, k); B = mix(170, B, k)
+            }
+            a = f - due[x, y]
+            if (a < 2) {
+                k = 0.7 * (1 - a / 2)
+                R = mix(R, 255, k); G = mix(G, 255, k); B = mix(B, 255, k)
+            }
+            return 1
+        }
+        function typed(text, f, start,    n) {
+            n = f < last ? int((f - start) * 4) : length(text)
+            return n > 0 ? substr(text, 1, n) : ""
+        }
+        # One row of cells of the wordmark: the bright edge cools to the text color behind it.
+        function wordrow(r, f,    s, x, front, d, cur, want, t, b, ch) {
+            if (r == wh / 2) return "\033[2m" typed(tag1 " " tag2, f, 14)
+            if (r == wh / 2 + 1) return "\033[2m" typed(tag3, f, 22)
+            if (r >= wh / 2) return ""
+            front = (f - 7) * 4.5
+            s = ""; cur = ""
+            for (x = 0; x < ww && x <= front; x++) {
+                t = substr(word[2 * r], x + 1, 1) == "#"
+                b = substr(word[2 * r + 1], x + 1, 1) == "#"
+                ch = t && b ? "█" : (t ? "▀" : (b ? "▄" : " "))
+                d = front - x
+                want = d < 10 ? col(38, mix(235, 138, d / 10), mix(232, 128, d / 10), 255) : "\033[39m"
+                if (ch != " " && want != cur) { s = s want; cur = want }
+                s = s ch
+            }
+            return s
+        }
+        function textrow(r, f) {
+            if (r == 1) return "\033[1m" typed("Hyperbox", f, 7)
+            if (r == 2) return "\033[2m" typed(tag1, f, 10)
+            if (r == 3) return "\033[2m" typed(tag2, f, 12)
+            if (r == 4) return "\033[2m" typed(tag3, f, 14)
+            if (r == 6) return col(38, 138, 128, 255) typed("hyperbox.email", f, 16)
+            return ""
+        }
+        $1 == "P" { pr[$2] = $3; pg[$2] = $4; pb[$2] = $5 }
+        $1 == "I" { icon[ih++] = $2 }
+        $1 == "W" { word[wh++] = $2 }
+        END {
+            last = 28
+            srand(7)
+            # One more row under the icon for the last line of text.
+            iw = length(icon[0]); ww = length(word[0]); rows = ih / 2 + 1
+            for (y = 0; y < ih; y++) for (x = 0; x < iw; x++) {
+                due[x, y] = (ih - 1 - y) * 0.55 + rand() * 3
+                c = substr(icon[y], x + 1, 1)
+                lit[x, y] = c != "." && 0.3 * pr[c] + 0.59 * pg[c] + 0.11 * pb[c] > 170
+            }
+            for (f = 0; f <= last; f++) {
+                out = f ? "\033[" rows "A" : ""
+                for (r = 0; r < rows; r++) {
+                    line = "\r  "
+                    for (x = 0; x < iw; x++) {
+                        t = pixel(x, 2 * r, f); tr = R; tg = G; tb = B
+                        b = pixel(x, 2 * r + 1, f)
+                        if (t && b) line = line col(38, tr, tg, tb) col(48, R, G, B) "▀\033[0m"
+                        else if (t) line = line col(38, tr, tg, tb) "▀\033[0m"
+                        else if (b) line = line col(38, R, G, B) "▄\033[0m"
+                        else line = line " "
+                    }
+                    line = line "    " (wide ? wordrow(r, f) : textrow(r, f))
+                    out = out line "\033[0m\033[K\n"
+                }
+                printf "%s", out
+                fflush()
+                if (f < last) system("sleep 0.03")
+            }
+        }' <<'EOF'
+P a 238 237 254
+P b 167 160 243
+P c 149 142 220
+P d 131 120 251
+P e 111 97 245
+P f 107 92 246
+P g 102 87 238
+P h 97 82 235
+P i 77 64 190
+P j 64 48 195
+P k 60 44 193
+P l 50 35 172
+I .....cc.....
+I ...cillic...
+I .bhllccllib.
+I dbicaaaacidh
+I eedbaaaabejj
+I eeefdbbhkkjj
+I feeeffjkjjjj
+I ffffffjkkkkj
+I geggfgjkkkjk
+I .ggfghjkjkk.
+I ...hgfjkk...
+I .....il.....
+W ##................................##..................
+W ##................................##..................
+W ######.##..##.######.######.#####.######.######.##..##
+W ######.##..##.######.##..##.#####.######.######.##..##
+W ##..##.##..##.##..##.######.##....##..##.##..##..####.
+W ##..##.##..##.##..##.##.....##....##..##.##..##..####.
+W ##..##.######.######.######.##....######.######.##..##
+W ##..##.######.######.######.##....######.######.##..##
+W ...........##.##......................................
+W .......######.##......................................
+EOF
+    printf '%s' "$show"
+}
+
+say() { spin_stop; printf '  %s%s%s %s\n' "$accent" "$sign_say" "$reset" "$1"; }
+# ok: a step that is done.
+ok() { spin_stop; printf '  %s%s%s %s\n' "$green" "$sign_ok" "$reset" "$1"; }
 note() { printf '    %s\n' "$1"; }
-warn() { printf '  %s!%s %s\n' "$yellow" "$reset" "$1"; }
+warn() { spin_stop; printf '  %s%s%s %s\n' "$yellow" "$sign_warn" "$reset" "$1"; }
 cmd() { printf '\n      %s%s%s\n\n' "$bold" "$1" "$reset"; }
 # err WHAT [NEXT STEP]: stops the installer.
 err() {
-    printf '  %sx%s %s\n' "$red" "$reset" "$1" >&2
+    spin_stop
+    printf '  %s%s%s %s\n' "$red" "$sign_err" "$reset" "$1" >&2
     [ -z "${2:-}" ] || printf '    %s\n' "$2" >&2
     exit 1
+}
+
+# spin_start LABEL: a spinner and LABEL with a light that runs over it, until spin_stop (or the
+# next line of output). The work runs in the foreground meanwhile and writes nothing.
+spin_start() {
+    [ "$fancy" = yes ] || return 0
+    spin_stop
+    printf '%s' "$hide"
+    (
+        i=0
+        while :; do
+            case $((i % 10)) in
+                0) f='⠋' ;; 1) f='⠙' ;; 2) f='⠹' ;; 3) f='⠸' ;; 4) f='⠼' ;;
+                5) f='⠴' ;; 6) f='⠦' ;; 7) f='⠧' ;; 8) f='⠇' ;; *) f='⠏' ;;
+            esac
+            light=$((i % (${#1} + 12) - 4))
+            line="" rest=$1 j=0
+            while [ -n "$rest" ]; do
+                c=${rest%"${rest#?}"}
+                rest=${rest#?}
+                if [ $j -ge $((light - 1)) ] && [ $j -le $((light + 1)) ]; then
+                    line="$line$reset$c"
+                else
+                    line="$line$dim$c"
+                fi
+                j=$((j + 1))
+            done
+            printf '\r  %s%s%s %s%s%s' "$accent" "$f" "$reset" "$line" "$reset" "$esc[K"
+            i=$((i + 1))
+            sleep 0.08
+        done
+    ) &
+    spin_pid=$!
+}
+
+spin_stop() {
+    [ -n "${spin_pid:-}" ] || return 0
+    kill "$spin_pid" 2>/dev/null || true
+    wait "$spin_pid" 2>/dev/null || true
+    spin_pid=""
+    printf '\r%s%s%s' "$reset" "$esc[K" "$show"
+}
+
+# stop_output: stops the spinner and the download and shows the cursor (the EXIT trap).
+stop_output() {
+    spin_stop
+    if [ -n "${dl_pid:-}" ]; then
+        kill "$dl_pid" 2>/dev/null || true
+        wait "$dl_pid" 2>/dev/null || true
+        dl_pid=""
+        [ "${frame:-0}" = 0 ] || printf '\r%s%s' "$esc[1A" "$esc[J"
+    fi
+    printf '%s' "$show"
+}
+
+# clock: sets `now` to the time since boot in centiseconds.
+clock() {
+    now=0
+    read -r up _ </proc/uptime || return 0
+    secs=${up%.*} cs=${up#*.}
+    cs=${cs#0}
+    now=$((secs * 100 + ${cs:-0}))
+}
+
+# mb BYTES: sets `mb` to BYTES in MB with one decimal.
+mb() { mb="$(($1 / 1048576)).$(($1 % 1048576 * 10 / 1048576)) MB"; }
+
+# download URL FILE: fetch with a progress bar (a light runs over it), the size, the speed and the
+# time left. Sets `got` to the size and `took` to the time.
+download() {
+    spin_stop
+    if [ "$fancy" = no ]; then
+        say "Downloading $label..."
+        fetch "$1" "$2"
+        return
+    fi
+    : >"$tmp/headers"
+    dl_file=$2
+    fetch "$1" "$2" "$tmp/headers" 2>"$tmp/error" &
+    dl_pid=$!
+    # The bar takes the width that the numbers leave; a narrow terminal gets no speed and time.
+    if [ "$cols" -ge 80 ]; then bw=$((cols - 58)); else bw=$((cols - 33)); fi
+    [ $bw -le 40 ] || bw=40
+    [ $bw -ge 10 ] || bw=10
+    i=0
+    while [ $i -lt $bw ]; do
+        gradient $i $bw
+        eval "bar_$i=\$rgb"
+        i=$((i + 1))
+    done
+    total=0 got=0 frame=0 speed=0
+    clock
+    start=$now mark_t=$now mark_b=0
+    printf '%s' "$hide"
+    while kill -0 "$dl_pid" 2>/dev/null; do
+        progress
+        sleep 0.1
+    done
+    status=0
+    wait "$dl_pid" || status=$?
+    dl_pid=""
+    [ $status != 0 ] || { [ "$total" = 0 ] || got=$total; progress; }
+    [ $frame = 0 ] || printf '\r%s%s' "$esc[1A" "$esc[J"
+    printf '%s' "$show"
+    clock
+    took="$(((now - start) / 100)).$(((now - start) % 100 / 10)) s"
+    return $status
+}
+
+# One frame of the download: two lines, drawn over the last frame.
+progress() {
+    got=0
+    [ ! -f "$dl_file" ] || got=$(wc -c <"$dl_file")
+    got=$((got + 0))
+    if [ "$total" = 0 ] && [ "$got" -gt 0 ]; then
+        total=$(awk '{ k = tolower($1) } k == "content-length:" { n = $2 + 0 } END { print n + 0 }' "$tmp/headers")
+    fi
+    clock
+    if [ $((now - mark_t)) -ge 50 ]; then
+        rate=$(((got - mark_b) * 100 / (now - mark_t)))
+        if [ "$speed" = 0 ]; then speed=$rate; else speed=$(((2 * speed + rate) / 3)); fi
+        mark_t=$now mark_b=$got
+    fi
+    case $((frame % 10)) in
+        0) f='⠋' ;; 1) f='⠙' ;; 2) f='⠹' ;; 3) f='⠸' ;; 4) f='⠼' ;;
+        5) f='⠴' ;; 6) f='⠦' ;; 7) f='⠧' ;; 8) f='⠇' ;; *) f='⠏' ;;
+    esac
+    bar="" i=0
+    if [ "$total" -gt 0 ]; then
+        units=$((got * bw * 8 / total))
+        [ $units -le $((bw * 8)) ] || units=$((bw * 8))
+        full=$((units / 8))
+        light=$((frame % (full + 16) - 8))
+        while [ $i -lt $full ]; do
+            if [ $i -ge $((light - 1)) ] && [ $i -le $((light + 1)) ]; then
+                c="$esc[38;5;255m"
+                [ "$depth" != 24 ] || c="$esc[38;2;226;223;255m"
+            else
+                eval "c=\$bar_$i"
+            fi
+            bar="$bar$c█"
+            i=$((i + 1))
+        done
+        if [ $i -lt $bw ] && [ $((units % 8)) -gt 0 ]; then
+            case $((units % 8)) in
+                1) p='▏' ;; 2) p='▎' ;; 3) p='▍' ;; 4) p='▌' ;; 5) p='▋' ;; 6) p='▊' ;; *) p='▉' ;;
+            esac
+            eval "c=\$bar_$i"
+            bar="$bar$c$p"
+            i=$((i + 1))
+        fi
+        mb "$got"
+        info="$(printf '%3d%%' $((got * 100 / total)))  $mb"
+        mb "$total"
+        info="$info / $mb"
+    else
+        # No size: a light that goes to and fro.
+        pos=$((frame % (2 * bw - 12)))
+        [ $pos -lt $((bw - 6)) ] || pos=$((2 * bw - 12 - pos))
+        while [ $i -lt $bw ]; do
+            if [ $i -ge $pos ] && [ $i -lt $((pos + 6)) ]; then
+                eval "c=\$bar_$i"
+                bar="$bar$c█"
+            else
+                bar="$bar$reset$dim─"
+            fi
+            i=$((i + 1))
+        done
+        mb "$got"
+        info=$mb
+    fi
+    bar="$bar$reset$dim"
+    while [ $i -lt $bw ]; do
+        bar="$bar─"
+        i=$((i + 1))
+    done
+    if [ "$speed" -gt 0 ] && [ "$cols" -ge 80 ]; then
+        mb "$speed"
+        info="$info  $dim·$reset  $mb/s"
+        if [ "$total" -gt "$got" ]; then
+            left=$(((total - got) / speed))
+            if [ $left -ge 60 ]; then
+                info="$info  $dim·$reset  $((left / 60))m $(printf '%02d' $((left % 60)))s"
+            else
+                info="$info  $dim·$reset  ${left}s"
+            fi
+        fi
+    fi
+    [ $frame = 0 ] || printf '%s' "$esc[1A"
+    printf '\r  %s%s%s %sDownloading %s%s%s\n' "$accent" "$f" "$reset" "$bold" "$label" "$reset" "$esc[K"
+    printf '\r    %s%s  %s%s' "$bar" "$reset" "$info" "$esc[K"
+    frame=$((frame + 1))
+}
+
+# ready_card TITLE LINE...: the last words, in a box in the brand colors. The text is ASCII.
+ready_card() {
+    w=0
+    for text in "$@"; do
+        [ ${#text} -le $w ] || w=${#text}
+    done
+    w=$((w + 10))
+    if [ $((w + 4)) -gt "$cols" ]; then
+        ok "$1"
+        shift
+        for text in "$@"; do
+            note "$text"
+        done
+        return
+    fi
+    edge="" i=0
+    while [ $i -lt $w ]; do
+        gradient $i $w
+        edge="$edge$rgb─"
+        i=$((i + 1))
+    done
+    gradient 0 $w
+    left=$rgb
+    gradient $((w - 1)) $w
+    right=$rgb
+    title=$1
+    shift
+    printf '%s' "$hide"
+    card_line "$left╭$edge$right╮"
+    card_text ""
+    card_line "$left│$reset  $accent✦$reset  $bold$title$reset$(pad $((w - 5 - ${#title})))$right│"
+    card_text ""
+    for text in "$@"; do
+        card_text "$text"
+    done
+    card_text ""
+    card_line "$left╰$edge$right╯"
+    # The star twinkles.
+    up=$(($# + 4))
+    for star in '✧' '✦' '✧' '✦' '✧' '✦'; do
+        printf '%s\r%s%s%s%s%s' "$esc[${up}A" "$esc[5C" "$accent" "$star" "$reset" "$esc[${up}B"
+        sleep 0.09
+    done
+    printf '\r%s' "$show"
+}
+card_line() { printf '  %s%s\n' "$1" "$reset"; sleep 0.025; }
+card_text() { card_line "$left│$reset     $1$(pad $((w - 5 - ${#1})))$right│"; }
+pad() {
+    p="" n=$1
+    while [ "$n" -gt 0 ]; do
+        p="$p " n=$((n - 1))
+    done
+    printf '%s' "$p"
 }
 
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -104,12 +564,16 @@ ask() {
 
 # --- downloads --------------------------------------------------------------------------------
 
-# fetch URL FILE: retries, a connect timeout, and a stop when the transfer stalls for a minute.
+# fetch URL FILE [HEADERS]: retries, a connect timeout, and a stop when the transfer stalls for a
+# minute. With HEADERS, it writes the response headers there for the progress bar, and it runs in
+# the background (download): exec, so that a kill of its pid stops the transfer.
 fetch() {
     if have curl; then
-        if [ -t 2 ]; then progress="-#"; else progress="-sS"; fi
-        curl -fL "$progress" --retry 3 --retry-delay 2 --connect-timeout 15 \
+        if [ -t 2 ] && [ -z "${3:-}" ]; then progress="-#"; else progress="-sS"; fi
+        ${3:+exec} curl -fL "$progress" -D "${3:-/dev/null}" --retry 3 --retry-delay 2 --connect-timeout 15 \
             --speed-limit 1024 --speed-time 60 --proto-redir =https -o "$2" "$1"
+    elif [ -n "${3:-}" ]; then
+        exec wget -S --tries=3 --timeout=60 -O "$2" "$1" 2>"$3"
     else
         wget -q --tries=3 --timeout=60 -O "$2" "$1"
     fi
@@ -253,9 +717,10 @@ linux_install() {
     # download does not fill /tmp.
     tmp=$(mktemp -d "$install_dir/.install.XXXXXX")
     mount_pid="" mount_dir=""
-    trap 'unmount; rm -rf "$tmp"; rmdir "$install_dir" 2>/dev/null || true' EXIT
+    trap 'stop_output; unmount; rm -rf "$tmp"; rmdir "$install_dir" 2>/dev/null || true' EXIT
     trap 'exit 130' INT TERM
 
+    spin_start "Finding $label"
     if ! fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS" 2>"$tmp/error"; then
         if [ -n "$version" ]; then
             err "Cannot download Hyperbox $version." "Check the version on https://github.com/$REPO/releases and your network, then run this again."
@@ -265,21 +730,26 @@ linux_install() {
     expected=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$tmp/SHA256SUMS")
     [ -n "$expected" ] || err "The release has no $asset." "Pick another version, or see https://github.com/$REPO/releases"
 
+    [ ! -f "$app" ] || spin_start "Checking the installed copy"
     if [ -f "$app" ] && [ "$(sha256 "$app")" = "$expected" ]; then
-        say "$label is installed already; checking the rest."
+        ok "$label is installed already; checking the rest."
     else
-        say "Downloading $label..."
-        fetch "$base/$asset" "$tmp/$asset" ||
+        download "$base/$asset" "$tmp/$asset" ||
             err "The download did not finish." "Check your network, then run this again: it starts from the beginning."
+        if [ "$fancy" = yes ]; then
+            mb "$got"
+            ok "Downloaded $label ($mb in $took)."
+        fi
+        spin_start "Checking the SHA-256 of the download"
         actual=$(sha256 "$tmp/$asset")
         if [ "$actual" != "$expected" ]; then
             err "The download is not the file of the release (SHA-256 is $actual, the release says $expected). Nothing was installed." \
                 "Run this again. If it happens again, tell us: https://github.com/$REPO/issues"
         fi
-        say "Checksum OK."
+        ok "Checksum OK."
         chmod 755 "$tmp/$asset"
         mv -f "$tmp/$asset" "$app"
-        say "Installed $app"
+        ok "Installed $app"
     fi
 
     install_link
@@ -296,13 +766,24 @@ linux_install() {
     path_help
     session_help
     printf '\n'
-    if [ "$registered" = yes ]; then
-        say "${bold}Hyperbox is ready.${reset} Start it from your launcher, or run: hyperbox"
+    if [ "$fancy" = yes ]; then
+        name="Hyperbox${app_version:+ $app_version}"
+        if [ "$registered" = yes ]; then
+            ready_card "$name is ready." "Start it from your launcher, or run: hyperbox" \
+                "It updates itself. Run this installer again to repair it."
+        else
+            ready_card "$name is installed." "Run: hyperbox" "The first start adds Hyperbox to your launcher." \
+                "It updates itself. Run this installer again to repair it."
+        fi
     else
-        say "${bold}Hyperbox is installed.${reset} Run: hyperbox"
-        note "The first start adds Hyperbox to your launcher."
+        if [ "$registered" = yes ]; then
+            say "${bold}Hyperbox is ready.${reset} Start it from your launcher, or run: hyperbox"
+        else
+            say "${bold}Hyperbox is installed.${reset} Run: hyperbox"
+            note "The first start adds Hyperbox to your launcher."
+        fi
+        note "It updates itself. Run this installer again to repair it."
     fi
-    note "It updates itself. Run this installer again to repair it."
     if [ -n "$others" ] || [ "$aur" = yes ]; then
         printf '\n'
         warn "Two copies of Hyperbox are installed now, and each one updates itself. Keep only one."
@@ -468,6 +949,7 @@ fuse_help() {
 # Mounts the AppImage once: its version, and the system libraries it needs (like `ldd`).
 inspect() {
     app_version=""
+    spin_start "Checking the libraries"
     "$app" --appimage-mount >"$tmp/mount" 2>/dev/null &
     mount_pid=$!
     tries=0
@@ -494,12 +976,13 @@ inspect() {
                 fi
                 note "Install them, or Hyperbox will not start."
             else
-                say "Libraries: all found."
+                ok "Libraries: all found."
             fi
         fi
     else
         warn "Cannot mount the AppImage to check it; FUSE may not work here."
     fi
+    spin_stop
     unmount
 }
 
@@ -524,10 +1007,11 @@ register() {
     if [ -z "$app_version" ] || ! version_ge "$app_version" "$REGISTER_SINCE"; then
         return
     fi
+    spin_start "Adding Hyperbox to your launcher"
     status=0
     "$app" --register >"$tmp/register" 2>&1 || status=$?
     case "$status" in
-        0) registered=yes; say "Added Hyperbox to your launcher." ;;
+        0) registered=yes; ok "Added Hyperbox to your launcher." ;;
         2)
             warn "Your launcher has the entry of another Hyperbox install; it stays:"
             note "$entry"
@@ -553,7 +1037,7 @@ check_sandbox() {
         return 0
     }
     if [ -r "$APPARMOR_PROFILE" ] && [ "$(cat "$APPARMOR_PROFILE")" = "$profile" ]; then
-        say "AppArmor profile: in place."
+        ok "AppArmor profile: in place."
         return 0
     fi
     # Another rule may allow it already: test as Chromium does (a user namespace, then a mount
@@ -568,7 +1052,7 @@ check_sandbox() {
     if have sudo && ask "Run it now with sudo?"; then
         if printf '%s\n' "$profile" | sudo tee "$APPARMOR_PROFILE" >/dev/null &&
             sudo apparmor_parser -r "$APPARMOR_PROFILE"; then
-            say "AppArmor profile installed."
+            ok "AppArmor profile installed."
             return 0
         fi
         warn "The command did not finish; run it yourself."
@@ -638,13 +1122,13 @@ linux_uninstall() {
     removed=0
     if [ -e "$app" ]; then
         rm -f "$app"
-        say "Removed $app"
+        ok "Removed $app"
         removed=1
     fi
     rmdir "$install_dir" 2>/dev/null || true
     if [ -L "$link" ] && [ "$(readlink "$link")" = "$app" ]; then
         rm -f "$link"
-        say "Removed $link"
+        ok "Removed $link"
     fi
 
     # The launcher files: only the ones that the AppImage at this path wrote (the same test as
@@ -665,25 +1149,25 @@ linux_uninstall() {
         for icon in "$data_home"/icons/hicolor/*/apps/"$APP_ID".* "$data_home"/icons/hicolor/*/apps/"$APP_ID"-*; do
             [ -f "$icon" ] && rm -f "$icon"
         done
-        say "Removed the launcher entry, the D-Bus service file and the icons."
+        ok "Removed the launcher entry, the D-Bus service file and the icons."
         removed=1
     fi
     autostart="$config_home/autostart/$APP_ID.desktop"
     if [ -f "$autostart" ] && grep -qF "$app" "$autostart"; then
         rm -f "$autostart"
-        say "Removed the start-at-login entry."
+        ok "Removed the start-at-login entry."
     fi
     # Updates that the app downloaded and did not apply.
     if [ -d /var/tmp/velopack/Hyperbox ] && [ -w /var/tmp/velopack/Hyperbox ]; then
         rm -rf /var/tmp/velopack/Hyperbox
-        say "Removed the waiting updates in /var/tmp/velopack/Hyperbox"
+        ok "Removed the waiting updates in /var/tmp/velopack/Hyperbox"
     fi
     if [ -f "$APPARMOR_PROFILE" ] && grep -qF "\"$app\"" "$APPARMOR_PROFILE"; then
         warn "The AppArmor profile for Hyperbox is still installed. To remove it:"
         cmd "sudo apparmor_parser -R $APPARMOR_PROFILE && sudo rm $APPARMOR_PROFILE"
         if have sudo && ask "Run it now with sudo?"; then
             sudo apparmor_parser -R "$APPARMOR_PROFILE" && sudo rm -f "$APPARMOR_PROFILE" &&
-                say "Removed the AppArmor profile."
+                ok "Removed the AppArmor profile."
         fi
     fi
 
@@ -691,7 +1175,7 @@ linux_uninstall() {
         say "Hyperbox was not installed by this installer; nothing to remove."
     else
         printf '\n'
-        say "${bold}Hyperbox is removed.${reset}"
+        ok "${bold}Hyperbox is removed.${reset}"
     fi
     note "Your mail, settings and secrets stay. To remove them too (this cannot be undone):"
     note "  mail data:  rm -rf \"$data_home/Hyperbox\""

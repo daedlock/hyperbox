@@ -34,7 +34,7 @@ Environment variables (all optional):
 | `HYPERBOX_RELEASE_BASE_URL` | A mirror of `https://github.com/daedlock/hyperbox/releases` with the same layout: `latest/download/<file>` and `download/vX.Y.Z/<file>`, each folder with its `SHA256SUMS`. A local folder works as `file:///path` (curl). |
 | `HYPERBOX_INSTALL_DIR` | The AppImage's folder (default `~/.local/share/hyperbox`). It must be a folder you can write to, or the app cannot update itself. |
 | `HYPERBOX_BIN_DIR` | Where the `hyperbox` link goes (default `~/.local/bin`). |
-| `NO_COLOR=1` | No colors. |
+| `NO_COLOR=1` | No colors and no animation. |
 
 A relative folder is taken from the current folder, and trailing slashes are removed. Give `--uninstall` the same `HYPERBOX_INSTALL_DIR` and `HYPERBOX_BIN_DIR`, for example:
 

@@ -106,44 +106,39 @@ impl Preferences {
 /// `hyperbox --test-notification`: one notification titled "Hyperbox test" through the
 /// same notifier as new mail, to check the desktop shows Hyperbox's notifications.
 pub fn send_test_notification() -> i32 {
-    use hyperbox_desktop::notifications::{self as desktop, Category, Notice, Notifier};
-    let runtime = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(runtime) => runtime,
+    match notify_once("Hyperbox test", "Desktop notifications work.") {
+        Ok(sent) => {
+            println!("Sent a test notification ({sent}).");
+            0
+        }
         Err(e) => {
             eprintln!("hyperbox: {e}");
-            return 1;
+            1
         }
-    };
+    }
+}
+
+/// One notification before the app starts, through the same notifier as new mail. Returns
+/// the notifier's kind and the notification's id.
+pub fn notify_once(summary: &str, body: &str) -> Result<String, String> {
+    use hyperbox_desktop::notifications::{self as desktop, Category, Notice, Notifier};
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
     runtime.block_on(async {
-        let mut notifier = match desktop::connect().await {
-            Ok(notifier) => notifier,
-            Err(e) => {
-                eprintln!("hyperbox: no desktop notification service: {e}");
-                return 1;
-            }
-        };
+        let mut notifier = desktop::connect()
+            .await
+            .map_err(|e| format!("no desktop notification service: {e}"))?;
         let notice = Notice {
-            summary: "Hyperbox test",
-            body: "Desktop notifications work.",
+            summary,
+            body,
             category: Category::Mail,
             buttons: &[],
         };
         match notifier.show(None, &notice).await {
-            Ok(id) => {
-                println!(
-                    "Sent a test notification ({}, id {}).",
-                    notifier.kind(),
-                    id.number()
-                );
-                0
-            }
-            Err(e) => {
-                eprintln!("hyperbox: the test notification failed: {e}");
-                1
-            }
+            Ok(id) => Ok(format!("{}, id {}", notifier.kind(), id.number())),
+            Err(e) => Err(format!("the notification failed: {e}")),
         }
     })
 }

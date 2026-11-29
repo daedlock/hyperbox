@@ -39,6 +39,22 @@ Google asks for an annual assessment when restricted data is reachable "from or 
 
 If Google still asks for CASA, the owner decides about the cost before we start one.
 
+### Form text as sent (2026-11-29)
+
+The owner wants these in a plain, first-person voice. Paste them as they are; the boxes take 1,000 characters.
+
+**Gmail use:** Email client.
+
+**Sensitive scopes (calendar):**
+
+> I'm building Hyperbox, a mail and calendar app for Linux desktops. Most people who use it have a Google account and want their calendar next to their inbox. I use calendar.readonly to show their calendars and events in the app, and to check when they're free. I use calendar.events so they can create a meeting, move it, cancel it, or reply Yes/No to an invite without opening a browser. I only ask for these when someone turns on the calendar for an account, and I ask for write access the first time they actually change an event. calendar.events on its own can't list calendars or show free/busy, and I don't want the full calendar scope. Everything stays on the user's machine. The one exception is an optional booking page the user can turn on: it uses the calendar permission only to check free time and add the booked meeting, and it never gets access to mail. Source: https://github.com/daedlock/hyperbox
+
+**Restricted scope (Gmail):**
+
+> Hyperbox is a full email client, so people use it instead of the Gmail website: reading, replying, sending, moving mail between labels, archiving and emptying the trash. The app talks to Gmail over IMAP and SMTP, and those only accept the https://mail.google.com/ scope. I checked gmail.modify, but it can't be used with IMAP and it can't permanently delete mail, which people expect when they empty their trash. The read-only and send-only scopes don't cover a mail client either. Mail goes straight from Google to the user's computer and stays there, so search and offline work. I don't run a server that sees mail, I don't store anyone's messages, and nothing is used for ads, analytics or AI training. Sign-in tokens live in the system keyring, and removing the account in the app deletes the local copy. The code is open source: https://github.com/daedlock/hyperbox
+
+The Data access page saves only with the YouTube link, so keep the texts here until the video exists.
+
 ### Demo video (unlisted YouTube)
 
 Google wants one video that shows the full consent flow and each scope in use. Record it from a release build at 1080p, English UI, no real mail of other people (use a test Gmail account with written fixture mail).

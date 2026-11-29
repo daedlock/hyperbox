@@ -4,6 +4,7 @@
 
 pub mod account_setup;
 pub mod app_info;
+pub mod appimage;
 pub mod attachment_files;
 pub mod attachment_kind;
 mod booking;
@@ -25,11 +26,12 @@ mod menu_actions;
 mod notifications;
 mod outbox;
 
-pub use notifications::send_test_notification;
+pub use notifications::{notify_once, send_test_notification};
 pub mod plain;
 pub mod platform;
 pub mod qml_dev;
 pub mod rename;
+pub mod sandbox;
 pub mod sender_photo;
 pub mod service;
 pub mod thread_list_model;

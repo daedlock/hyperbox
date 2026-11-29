@@ -10,6 +10,8 @@
 //! Google's file is `google.env` ([`CLIENT_ID_VAR`], [`CLIENT_SECRET_VAR`]); Microsoft's is
 //! `microsoft.env` ([`MICROSOFT_CLIENT_ID_VAR`](crate::MICROSOFT_CLIENT_ID_VAR)). The file must
 //! be private (mode 600): a file that other users can read is refused.
+//! Without either, a release build uses the client it was built with ([`BUILT_IN`]): the release
+//! pipeline sets the same variables at build time.
 
 use std::fmt;
 use std::os::unix::fs::PermissionsExt;
@@ -25,6 +27,10 @@ pub const CLIENT_ID_VAR: &str = "HYPERBOX_GOOGLE_CLIENT_ID";
 /// The environment variable with the client secret Google issues to that client. Google says it
 /// is not a secret for installed apps, but its token endpoint asks for it.
 pub const CLIENT_SECRET_VAR: &str = "HYPERBOX_GOOGLE_CLIENT_SECRET";
+
+/// The clients this build carries: (variable, value) pairs from the build environment (`build.rs`).
+/// Empty in a build without them.
+const BUILT_IN: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/built_in_clients.rs"));
 
 /// Google requires this scope for IMAP and SMTP XOAUTH2.
 pub const GMAIL_SCOPE: &str = "https://mail.google.com/";
@@ -97,6 +103,22 @@ impl OAuthClient {
             var,
             &client_files(profile.client_file, dir("XDG_CONFIG_HOME"), dir("HOME")),
         )
+        .or_else(|e| match e {
+            ClientError::NotSetUp { .. } => Self::built_in(profile, BUILT_IN).ok_or(e),
+            e => Err(e),
+        })
+    }
+
+    /// The client of a release build, when it was built with one for `profile`. A file that is
+    /// there but wrong stays an error: the person meant to use it.
+    fn built_in(profile: &'static OAuthProfile, pairs: &[(&str, &str)]) -> Option<Self> {
+        let value = |name: &str| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| (*v).to_owned())
+        };
+        Self::from_vars(profile, value).ok()
     }
 
     /// From the variables when they name a client id, else from the first of `files` that is
@@ -311,7 +333,7 @@ impl Endpoints {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::issuers::MICROSOFT;
+    use crate::issuers::{MICROSOFT, MICROSOFT_CLIENT_ID_VAR};
 
     fn vars<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
         move |name| {
@@ -499,6 +521,25 @@ mod tests {
             }
             other => panic!("expected NotSetUp, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_built_in_client_is_found_by_its_profiles_variables() {
+        let pairs = [
+            (CLIENT_ID_VAR, "built-in.apps.example.com"),
+            (CLIENT_SECRET_VAR, "built-in-secret"),
+            (MICROSOFT_CLIENT_ID_VAR, "ms-built-in"),
+        ];
+        let google = OAuthClient::built_in(&GOOGLE, &pairs).unwrap();
+        assert_eq!(google.id, "built-in.apps.example.com");
+        assert_eq!(google.secret.as_deref(), Some("built-in-secret"));
+        let microsoft = OAuthClient::built_in(&MICROSOFT, &pairs).unwrap();
+        assert_eq!(
+            (microsoft.id.as_str(), microsoft.secret),
+            ("ms-built-in", None)
+        );
+        assert!(OAuthClient::built_in(&GOOGLE, &pairs[2..]).is_none());
+        assert!(OAuthClient::built_in(&GOOGLE, &[]).is_none());
     }
 
     #[test]

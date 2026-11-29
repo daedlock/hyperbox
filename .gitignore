@@ -6,3 +6,5 @@ __pycache__/
 # Booking web screenshots (local only)
 services/booking/web/dev/shots/
 .wrangler/
+/dist/
+aqtinstall.log

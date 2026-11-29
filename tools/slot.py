@@ -97,8 +97,10 @@ def main():
 
 def copy_env(repo, slot):
     env = repo / ".env"  # local keys (gitignored); a checkout without it builds a different app
-    if env.exists() and not (slot / ".env").exists():
-        shutil.copy2(env, slot / ".env")
+    copy = slot / ".env"
+    # Again when the project's .env changed (a new key): an old copy builds without it.
+    if env.exists() and (not copy.exists() or copy.stat().st_mtime < env.stat().st_mtime):
+        shutil.copy2(env, copy)
 
 
 def warm(repo, busy):

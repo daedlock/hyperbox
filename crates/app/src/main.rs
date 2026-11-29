@@ -9,6 +9,18 @@ fn main() {
     if std::env::args().any(|a| a == "--test-notification") {
         std::process::exit(hyperbox::send_test_notification());
     }
+    if std::env::args().any(|a| a == "--apparmor-profile") {
+        std::process::exit(print_apparmor_profile());
+    }
+    // Before any thread exists (it forks), and before Qt WebEngine: Chromium stops the whole app
+    // when its sandbox cannot start.
+    if let Some(text) = hyperbox::sandbox::check() {
+        eprintln!("hyperbox: {text}");
+        if let Err(e) = hyperbox::notify_once("Hyperbox cannot start its mail reader", &text) {
+            eprintln!("hyperbox: {e}");
+        }
+        std::process::exit(1);
+    }
     // SAFETY: no other thread exists yet.
     unsafe {
         hyperbox::configure_rendering();
@@ -20,11 +32,13 @@ fn main() {
     let compose = std::env::args().any(|a| a == "--compose");
     // Before anything opens a store, a setting or a secret, the folders of the name before the
     // rename move to Hyperbox's. The demo and a chosen data folder leave the mail data as it is.
+    let folders = hyperbox::rename::Folders::from_env();
+    // An AppImage installs its launcher files, before the rename looks for the new desktop entry.
+    if let Some(appimage) = hyperbox::appimage::AppImage::from_env() {
+        hyperbox::appimage::integrate(&appimage, &folders.data_home);
+    }
     let chosen = hyperbox::service::Mode::chosen_data();
-    let data = hyperbox::rename::run(
-        &hyperbox::rename::Folders::from_env(),
-        !demo && chosen.is_none(),
-    );
+    let data = hyperbox::rename::run(&folders, !demo && chosen.is_none());
     let mode = if demo {
         hyperbox::service::Mode::Demo
     } else {
@@ -79,4 +93,25 @@ fn main() {
         primary.stop_accepting();
     }
     std::process::exit(code);
+}
+
+/// The AppArmor profile for this AppImage (or this binary), on stdout.
+fn print_apparmor_profile() -> i32 {
+    let path = std::env::var_os("APPIMAGE")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::current_exe().ok());
+    match path
+        .as_deref()
+        .and_then(|p| p.to_str())
+        .and_then(hyperbox::sandbox::apparmor_profile)
+    {
+        Some(profile) => {
+            print!("{profile}");
+            0
+        }
+        None => {
+            eprintln!("hyperbox: move Hyperbox to a path without \" * ? [ ] {{ }} ^ \\ first");
+            1
+        }
+    }
 }

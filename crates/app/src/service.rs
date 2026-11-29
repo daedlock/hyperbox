@@ -1046,7 +1046,7 @@ mod tests {
                 "Kept",
                 ProfileId::Generic,
                 ImapLogin {
-                    settings: settings,
+                    settings,
                     password: "app-password".into(),
                     certificate: None,
                 },
@@ -1095,7 +1095,7 @@ mod tests {
                         address,
                         ProfileId::Generic,
                         ImapLogin {
-                            settings: settings,
+                            settings,
                             password: "test".into(),
                             certificate: None,
                         },
@@ -1152,7 +1152,7 @@ mod tests {
                         address,
                         ProfileId::Fastmail,
                         ImapLogin {
-                            settings: settings,
+                            settings,
                             password: "mail-app-password".into(),
                             certificate: None,
                         },
@@ -1243,7 +1243,7 @@ mod tests {
                 "example.com",
                 ProfileId::Fastmail,
                 ImapLogin {
-                    settings: settings,
+                    settings,
                     password: "app-password".into(),
                     certificate: None,
                 },

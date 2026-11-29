@@ -44,16 +44,17 @@ pub mod view;
 mod webengine;
 pub mod wheel;
 
-/// Names the app for Qt, so settings are stored under it (~/.config/Hyperbox/Hyperbox.conf).
+/// Names the app for Qt, so settings are stored under it: ~/.config/Hyperbox/Hyperbox.conf, or
+/// ~/.config/Hyperbox-<profile>/Hyperbox-<profile>.conf in a dev profile.
 pub fn set_identity(app: std::pin::Pin<&mut cxx_qt_lib::QGuiApplication>) {
     use cxx_qt_lib::QString;
     let mut app = app;
     app.as_mut()
-        .set_organization_name(&QString::from("Hyperbox"));
+        .set_organization_name(&QString::from(hyperbox_core::profile::FOLDER));
     app.as_mut()
         .set_organization_domain(&QString::from(hyperbox_core::DOMAIN));
     app.as_mut()
-        .set_application_name(&QString::from("Hyperbox"));
+        .set_application_name(&QString::from(hyperbox_core::profile::FOLDER));
 }
 
 /// Names the app for the desktop: the Wayland app ID and X11 class, so the desktop matches the

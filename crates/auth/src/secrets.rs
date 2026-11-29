@@ -138,7 +138,8 @@ impl Secrets for MemorySecrets {
 
 /// The desktop keyring through `oo7`: the Secret Service on the host (GNOME Keyring, KWallet),
 /// or the Secret portal's file keyring inside a Flatpak. Each secret is an item in the default
-/// collection with the attributes `xdg:schema=org.hyperbox.Account`, `application=hyperbox`,
+/// collection with the attributes `xdg:schema=org.hyperbox.Account`, `application=hyperbox` (or
+/// `hyperbox-<profile>` in a dev profile),
 /// `account=<id>` and `kind=<kind>`.
 ///
 /// Hyperbox was named Hushbox until 2026-11-28, and the secrets saved before then carry the old
@@ -167,6 +168,9 @@ impl SecretService {
     /// [`move_secrets`]) and returns how many it copied. On an error the rest stay under the old
     /// names, where they are still read: a later call finishes the move.
     pub async fn move_legacy(&self) -> Result<usize> {
+        if !hyperbox_core::profile::RELEASE {
+            return Ok(0);
+        }
         self.keyring.unlock().await.map_err(keyring_error)?;
         let items = self
             .keyring
@@ -201,12 +205,18 @@ impl Secrets for SecretService {
 
     fn load(&self, account: AccountId, kind: SecretKind) -> BoxFuture<'_, Result<Option<String>>> {
         Box::pin(async move {
+            if !hyperbox_core::profile::RELEASE {
+                return self.named(&NAMES).load_secret(account, kind).await;
+            }
             load_renamed(&self.named(&NAMES), &self.named(&LEGACY), account, kind).await
         })
     }
 
     fn delete(&self, account: AccountId, kind: SecretKind) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move {
+            if !hyperbox_core::profile::RELEASE {
+                return self.named(&NAMES).delete_secret(account, kind).await;
+            }
             delete_renamed(&self.named(&NAMES), &self.named(&LEGACY), account, kind).await
         })
     }
@@ -275,14 +285,16 @@ struct Names {
     label: &'static str,
 }
 
-/// The names of Hyperbox items.
+/// The names of Hyperbox items. A dev profile (`hyperbox_core::profile`) has its own
+/// `application` and label, so it never reads or changes the release app's secrets.
 const NAMES: Names = Names {
     schema: "org.hyperbox.Account",
-    application: "hyperbox",
-    label: "Hyperbox",
+    application: hyperbox_core::profile::SLUG,
+    label: hyperbox_core::profile::FOLDER,
 };
 
-/// The names before the rename from Hushbox (2026-11-28).
+/// The names before the rename from Hushbox (2026-11-28). Only the release app reads them: a dev
+/// profile's account ids are not the ones those secrets belong to.
 const LEGACY: Names = Names {
     schema: "org.hushbox.Account",
     application: "hushbox",
@@ -400,7 +412,7 @@ mod tests {
         let attrs = NAMES.attributes(AccountId(7), SecretKind::Password);
         assert_eq!(attrs.len(), 4);
         assert_eq!(attrs["xdg:schema"], "org.hyperbox.Account");
-        assert_eq!(attrs["application"], "hyperbox");
+        assert_eq!(attrs["application"], hyperbox_core::profile::SLUG);
         assert_eq!(attrs["account"], "7");
         assert_eq!(attrs["kind"], "password");
         assert_eq!(

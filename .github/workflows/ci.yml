@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      NO_QT: --exclude hyperbox --exclude hyperbox-ui --exclude hyperbox-html-spike
+      NO_QT: --exclude hyperbox --exclude hyperbox-ui
     steps:
       - uses: actions/checkout@v4
       - uses: rui314/setup-mold@v1

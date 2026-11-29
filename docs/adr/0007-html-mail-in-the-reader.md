@@ -8,10 +8,10 @@ Date: 2026-11-11. Status: accepted. Task: HB-019.
 - **Views exist only near the screen.** An open card outside the visible area plus one screen shows a box of its last measured height instead of a view; the height is cached per Message, so the reader never changes size while scrolling. A list may manage these cards only with cached heights (see Why).
 - **No one view per thread.** It needs the cards, headers, hover and keyboard states rebuilt in HTML, and its content draws at 60 Hz.
 - **Safety, for every view:** JavaScript off, images and remote content off until the user allows them per sender (HB-046 and the reader task build the control), `about:blank` base URL, an off-the-record profile, no navigation inside the view (links open in the desktop browser).
-- `QtWebEngineQuick::initialize()` runs before the app object, in the app binary (as `crates/spikes/html` does); the web processes start only when the first HTML card opens.
+- `QtWebEngineQuick::initialize()` runs before the app object, in the app binary (as the HTML spike did; it is in git history before `a6f824c6`); the web processes start only when the first HTML card opens.
 
 ## Why
-Measured with `crates/spikes/html` and `design/review/html_spike.py` on the dev machine (240 Hz, NVIDIA RTX 5080, Wayland). Mail: newsletter (600 px tables), personal note, receipt, in turn. Frames: median / p99 / max ms (missed refreshes) while the reader scrolls 3000 px/s. PSS: the whole process tree.
+Measured with the HTML spike (`crates/spikes/html`, removed after `a6f824c6`) and `design/review/html_spike.py` on the dev machine (240 Hz, NVIDIA RTX 5080, Wayland). Mail: newsletter (600 px tables), personal note, receipt, in turn. Frames: median / p99 / max ms (missed refreshes) while the reader scrolls 3000 px/s. PSS: the whole process tree.
 
 | Mode | Messages | PSS MB | Processes | QML frames | Page frames |
 | --- | ---: | ---: | ---: | --- | --- |

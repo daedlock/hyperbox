@@ -1897,18 +1897,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hyperbox-html-spike"
-version = "0.1.4"
-dependencies = [
- "cxx",
- "cxx-qt",
- "cxx-qt-build",
- "cxx-qt-lib",
- "hyperbox",
- "hyperbox-ui",
-]
-
-[[package]]
 name = "hyperbox-ical"
 version = "0.1.4"
 dependencies = [

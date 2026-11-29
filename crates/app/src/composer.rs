@@ -1,4 +1,4 @@
-//! `Composer` (QML singleton): new messages, replies and forwards into the Outbox (HB-061). It
+//! `Composer` (QML singleton): new messages, replies and forwards into the Outbox. It
 //! reads the original Message from the store, builds the Draft (`compose`), hands it to the sync
 //! engine (undo window), takes it back on Undo, and shows the Outbox as JSON with its events.
 
@@ -85,7 +85,7 @@ pub mod qobject {
         /// What the composer opens with (`compose::Start` as JSON), after `start`.
         #[qsignal]
         fn started(self: Pin<&mut Composer>, json: QString);
-        /// The files of `message` that a reply or forward carries (HB-161), after `started`:
+        /// The files of `message` that a reply or forward carries, after `started`:
         /// JSON `[{ name, mimeType, size, sourceUrl, contentId? }]`; an entry with `contentId`
         /// is an image its HTML shows. `error` is for people when they could not be read.
         #[qsignal]

@@ -82,7 +82,7 @@ const ITINERARY: File = File {
 };
 
 /// More files on the newest Message of "Contract draft v3", one of each kind the previewer shows
-/// (HB-142): a photo, a PDF of three pages with a link, prose, code, a script, audio and an
+///: a photo, a PDF of three pages with a link, prose, code, a script, audio and an
 /// attached message. Made for the demo; no real person's data.
 const CONTRACT_FILES: [File; 7] = [
     real(
@@ -256,7 +256,7 @@ pub fn mail(demo: &Demo, tone: u8, owner: &str) -> Vec<DemoMessage> {
     out
 }
 
-/// The long thread of the LongThread board (HB-147, reading.md R11): 26 read Messages in the
+/// The long thread of the LongThread board (reading.md R11): 26 read Messages in the
 /// first Account's Travel folder (not in the Inbox, so the approved Inbox keeps its 16 rows). It
 /// opens folded.
 pub const LONG_THREAD: &str = "Q4 offsite: venue and agenda";

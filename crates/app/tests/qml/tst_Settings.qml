@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs (HB-065). The real window in the demo: a real click on the rail's
+// Run by crates/app/tests/qml.rs. The real window in the demo: a real click on the rail's
 // Settings button opens Settings, a click on "Light" changes the theme at once, a click on
 // "Comfortable" changes the list's rows at once, the account
 // options open the remove dialog, Cancel keeps the account, and Esc goes back to the mail. The

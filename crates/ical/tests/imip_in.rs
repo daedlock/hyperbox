@@ -1,4 +1,4 @@
-//! The helpers that the engine uses around `itip::receive` for invitations from mail (HB-199):
+//! The helpers that the engine uses around `itip::receive` for invitations from mail:
 //! the trusted delegate, the receiver check, the version a removed copy keeps, and the own
 //! answer.
 

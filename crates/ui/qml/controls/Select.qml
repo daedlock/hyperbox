@@ -38,7 +38,7 @@ T.Control {
     property string forceState: ""
     readonly property alias trigger: trigger
     // The list, made on the first open and then kept: a popup makes its content when it is
-    // made (HB-137), and most selects are never opened. Null until then.
+    // made, and most selects are never opened. Null until then.
     readonly property Listbox list: listLoader.item
     readonly property bool open: (list?.visible ?? false) || forceState === "open"
     // The options as the list shows them.

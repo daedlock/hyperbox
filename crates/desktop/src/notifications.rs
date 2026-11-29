@@ -21,7 +21,7 @@ pub use portal::Portal;
 pub const APP_ID: &str = hyperbox_core::profile::APP_ID;
 /// The installed icon's name: the release app ID, also in a dev profile, which installs no icon.
 pub const ICON_NAME: &str = "email.hyperbox.Hyperbox";
-/// The command-line flag for a start without a window, as start at login uses it (HB-136).
+/// The command-line flag for a start without a window, as start at login uses it.
 pub const BACKGROUND_FLAG: &str = "--background";
 pub(crate) static ICON: LazyLock<image::RgbaImage> = LazyLock::new(|| {
     image::load_from_memory(include_bytes!("../../ui/images/hyperbox-icon@2x.png"))

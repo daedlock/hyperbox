@@ -1,4 +1,4 @@
-//! Invitations from mail (iMIP in, RFC 6047; P-19, HB-199). The `text/calendar` part of each
+//! Invitations from mail (iMIP in, RFC 6047; P-19). The `text/calendar` part of each
 //! received mail goes through `hyperbox_ical::itip::receive` into the account's copy of the
 //! event, in the queue file, once per mail (by its Message-ID). The sender is the address
 //! that the account's receiving server vouches for (`hyperbox_mime::Authentication`), never the
@@ -16,10 +16,9 @@
 //!   cancellation for it.
 //! - A REPLY is recorded with its answers for the reader.
 //!
-//! The account's receiving server (HB-199 review 1): only the topmost Authentication-Results
+//! The account's receiving server: only the topmost Authentication-Results
 //! header whose authserv-id is exactly the server's counts (`hyperbox_mime::Authentication`).
-//! The id comes only from the provider profile, when the provider documents it (HB-199
-//! re-review 1: an id learned from the mails, which senders write, can be taught by a burst
+//! The id comes only from the provider profile, when the provider documents it (an id learned from the mails, which senders write, can be taught by a burst
 //! of mails). Without it the engine fails closed: the From address names the sender of the
 //! copy for the reader (`Invitation::verified` is false), and no mail changes the account's
 //! calendar; the person acts on the invitation.
@@ -34,7 +33,7 @@
 //! PARTSTAT there (No removes it); an event that a calendar holds otherwise is answered there
 //! (`Change::Answer`); else Yes and Maybe write the copy to the account's primary writable
 //! calendar. Except on the `Change::Answer` path, the iMIP REPLY goes through the Outbox, once
-//! per request (the mark of `imip_sent`, HB-198).
+//! per request (the mark of `imip_sent`).
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -53,7 +52,7 @@ use crate::OutboxId;
 use crate::db::State;
 use crate::queue::{Db, IMIP_MARK_DAYS, NewOutbox, Queue, insert_outbox, json, parse};
 
-/// Version 9 of the queue file (HB-199).
+/// Version 9 of the queue file.
 pub(crate) const SCHEMA: &str = "
 CREATE TABLE invitations (
     id INTEGER PRIMARY KEY,
@@ -90,7 +89,7 @@ CREATE TABLE invitation_mails (
 );
 ";
 
-/// Version 11 of the queue file (HB-266): the card's event when no copy is left, and the held
+/// Version 11 of the queue file: the card's event when no copy is left, and the held
 /// answer.
 pub(crate) const SCHEMA_11: &str = "
 -- The mail's own event as iCalendar text (a CANCEL, a REPLY): the card's title and time.
@@ -538,7 +537,7 @@ impl Queue {
 
     /// The calendar took the account's answer to its copy `id` (`Change::Answer`): the copy
     /// keeps it, and the held REPLY mails of an earlier answer by mail leave the Outbox, so a
-    /// changed answer sends one answer (HB-266 review M1). Returns the dropped Outbox ids.
+    /// changed answer sends one answer. Returns the dropped Outbox ids.
     fn invitation_answered(
         &mut self,
         account: AccountId,
@@ -779,7 +778,7 @@ pub(crate) fn answer(
     let target = match written {
         Some(target) => Some(target),
         None => {
-            // An event of another organizer with the same UID (HB-199 review 1, H2) is never
+            // An event of another organizer with the same UID is never
             // answered and never written over: the answer goes by mail only.
             let holding = holder(s.store.as_ref(), account, &held.uid);
             let other = holding
@@ -1829,7 +1828,7 @@ mod tests {
         Box::new(store)
     }
 
-    /// HB-199 re-review 1, H2b: on Google and Graph the organizer comes from the items. A
+    /// On Google and Graph the organizer comes from the items. A
     /// stranger's REQUEST that reuses the UID of Boss's event, answered No, never answers
     /// Boss's event: the REPLY goes to the stranger by mail. Boss's own REQUEST is answered on
     /// the calendar (`Change::Answer`).
@@ -1922,7 +1921,7 @@ mod tests {
         assert_eq!(queue.outbox().unwrap().len(), 1);
     }
 
-    /// HB-266: a CANCEL and a REPLY leave no copy, but the card still names the event: the
+    /// A CANCEL and a REPLY leave no copy, but the card still names the event: the
     /// mail's own title, time and UID.
     #[test]
     fn a_cancel_and_a_reply_give_the_card_their_event() {
@@ -1941,7 +1940,7 @@ mod tests {
         assert_eq!(request.event, request.copy);
     }
 
-    /// HB-266: an answer waits the undo-send time in the Outbox. A changed answer in that time
+    /// An answer waits the undo-send time in the Outbox. A changed answer in that time
     /// takes the waiting REPLY out, so Yes then No sends one mail; after that time the first
     /// REPLY is on its way and stays.
     #[test]
@@ -1979,7 +1978,7 @@ mod tests {
         assert_eq!(queue.outbox().unwrap().len(), 2);
     }
 
-    /// HB-266 review M1: No goes by mail and waits; in the hold time a calendar takes the
+    /// No goes by mail and waits; in the hold time a calendar takes the
     /// event, and Yes goes through the calendar. The waiting No leaves the Outbox, so only the
     /// calendar's answer goes. A REPLY on its way stays.
     #[test]

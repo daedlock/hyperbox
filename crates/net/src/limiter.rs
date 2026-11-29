@@ -9,8 +9,8 @@
 //! Three lanes share the bucket. A [`Lane::Now`] request (a body the reader waits for) spends at
 //! once and waits only for units that are already spent; a [`Lane::Sync`] request spends only
 //! when the units are there, so it yields to every `Now` request that comes while it waits (a
-//! download ahead of need asks with [`Limiter::try_take`] and never waits, HB-150); a
-//! [`Lane::Background`] request (an attachment downloaded ahead, HB-142) spends only when no
+//! download ahead of need asks with [`Limiter::try_take`] and never waits); a
+//! [`Lane::Background`] request (an attachment downloaded ahead) spends only when no
 //! `Sync` request waits and half the burst stays in the bucket after it, so it never delays the
 //! sync or a person.
 //!
@@ -144,7 +144,7 @@ impl Limiter {
 
     /// Spends `units` of a `Sync` or `Background` lane only if its rule lets it spend them
     /// now; never waits. A download ahead of need asks this way, so it never holds a body that
-    /// a person may open while it waits for units (HB-150).
+    /// a person may open while it waits for units.
     pub async fn try_take(&self, units: u32, lane: Lane) -> bool {
         let mut bucket = self.bucket.lock().await;
         self.refill(&mut bucket);

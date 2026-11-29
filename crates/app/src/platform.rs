@@ -1,11 +1,11 @@
 //! What differs between operating systems. Each system has one [`Platform`]; [`current`] gives
-//! it. The tray and the start at login come here too (HB-136).
+//! it. The tray and the start at login come here too.
 
 /// Choices that depend on the operating system.
 pub trait Platform: Sync {
     /// The Qt platform theme plugin to load, or `None` for Qt's own choice.
     fn qt_platform_theme(&self) -> Option<&'static str>;
-    /// Whether Hyperbox can show a tray icon here (HB-136).
+    /// Whether Hyperbox can show a tray icon here.
     fn has_tray(&self) -> bool;
 }
 

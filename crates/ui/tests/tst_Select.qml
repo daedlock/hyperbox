@@ -3,7 +3,7 @@ import QtTest
 import Hyperbox.Ui
 import "support"
 
-// Run by crates/app/tests/qml.rs. Select (HB-077): every row of its README's interaction table
+// Run by crates/app/tests/qml.rs. Select: every row of its README's interaction table
 // with real clicks and keys: a click, Space, Enter, Up and Down open the list on the value; Up,
 // Down, Home and End skip a disabled option; letters jump; Enter and a click choose and give the
 // focus back; a disabled option ignores its click; Esc keeps the value; Tab closes and moves on.
@@ -63,7 +63,7 @@ Item {
         Select { id: shortValue; width: 330; label: "Short"; options: ["14 days"]; value: "14 days" }
         Select { id: placeholder; width: 330; label: "Empty"; options: ["Gmail"]; placeholder: "Choose an account" }
         Select { id: withHint; width: 330; label: "Hint"; options: [{ value: 1, label: "Work", hint: "work@example.com", account: 3 }]; value: 1 }
-        // Calendars of one account (HB-201): each option's mark has the calendar's own color, a
+        // Calendars of one account: each option's mark has the calendar's own color, a
         // filled dot even for a ring tone.
         Select {
             id: colored; width: 330; label: "Calendar"; value: "c:1"

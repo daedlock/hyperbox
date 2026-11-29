@@ -1,4 +1,4 @@
-//! Migration 22 as it ships (P-22, HB-233), frozen: never edit it. Contract v16e: Fastmail is
+//! Migration 22 as it ships (P-22), frozen: never edit it. Contract v16e: Fastmail is
 //! an OAuth issuer, so `oauth_grants.issuer` may also be `fastmail`. SQLite cannot change a
 //! CHECK in place: the table is made again with the new CHECK and every row (its rowid too),
 //! in the one transaction of the version step. Nothing refers to `oauth_grants`, and its only

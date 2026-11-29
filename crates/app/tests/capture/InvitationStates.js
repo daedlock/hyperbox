@@ -1,4 +1,4 @@
-// The states of the HB-264 InvitationStates board (Hyperbox Screens),
+// The states of the InvitationStates board (Hyperbox Screens),
 // as the capture driver feeds them to InvitationCard. Made with that script; do not edit.
 .pragma library
 

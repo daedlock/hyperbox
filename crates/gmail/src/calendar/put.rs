@@ -6,7 +6,7 @@
 //! An occurrence is Google's instance `<series>_<RECURRENCE-ID>`. Hyperbox shows an occurrence
 //! without an exception with its master's etag. When the instance has another etag, the
 //! write goes only while the master is still at that etag and the instance still has the
-//! master's start, length, title, place, notes and guests (`series_at`, HB-192); else the
+//! master's start, length, title, place, notes and guests (`series_at`); else the
 //! result is a conflict with the server copy. Occurrences are written before the master, whose
 //! etag they are checked against.
 use super::actions::{absent, etag, good_id, strong_tag};

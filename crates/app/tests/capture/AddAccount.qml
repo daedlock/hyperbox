@@ -2,8 +2,8 @@ import QtQuick
 import Hyperbox
 import Hyperbox.Ui
 
-// Capture driver for account setup (HB-249; artboards SetupChooser, SetupAddress; HB-225:
-// SetupMicrosoft; HB-190: SetupCalendar; ImapCustom, ImapLimits): the out file's name picks the
+// Capture driver for account setup (artboards SetupChooser, SetupAddress,
+// SetupMicrosoft, SetupCalendar, ImapCustom, ImapLimits): the out file's name picks the
 // state.
 //   hyperbox-capture file://$PWD/crates/app/tests/capture/AddAccount.qml /tmp/setup/<board>-<state>-dark.png 1280 800 dark
 // States: SetupChooser-first, -adding, -hover, -pressed, -focus, -addingFocus; SetupAddress-empty,

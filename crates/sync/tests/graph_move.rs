@@ -1,4 +1,4 @@
-//! The move of an IMAP Microsoft Account to Graph (HB-263): nothing lost, nothing doubled,
+//! The move of an IMAP Microsoft Account to Graph: nothing lost, nothing doubled,
 //! no body downloaded again, and each interrupted case.
 
 use std::collections::VecDeque;
@@ -17,7 +17,7 @@ use hyperbox_sync::{
     DEFAULT_POLL, DEFAULT_UNDO_WINDOW, Engine, KeyListing, KeyPage, MessageKey, Switched,
 };
 
-/// An Outlook.com Account as a build before HB-258 saved it: mail and sending on IMAP.
+/// An Outlook.com Account as a build before the move to Graph saved it: mail and sending on IMAP.
 fn outlook() -> hyperbox_core::contract::model::Account {
     let oauth = CredentialRef::OAuth {
         grant: GrantId::Mail,

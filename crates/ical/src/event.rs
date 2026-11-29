@@ -1,6 +1,6 @@
 //! The event model: one VEVENT, a series master or one of its overrides. The fields Hyperbox
 //! reads are typed; every property keeps its line as the server wrote it. A write patches
-//! those lines (CTO, HB-183): a field that did not change keeps its line with its parameters,
+//! those lines (CTO): a field that did not change keeps its line with its parameters,
 //! a changed field gets a new value in its own line, and a field the source did not have is
 //! added at the end. Sub-components (VALARM) are written back unchanged.
 

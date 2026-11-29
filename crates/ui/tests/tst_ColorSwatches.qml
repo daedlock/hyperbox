@@ -3,7 +3,7 @@ import QtTest
 import Hyperbox.Ui
 import "support"
 
-// Run by crates/app/tests/qml.rs. ColorSwatches (HB-077, artboard AccountPage): one tab stop; Left,
+// Run by crates/app/tests/qml.rs. ColorSwatches (artboard AccountPage): one tab stop; Left,
 // Right, Home and End move the focus without choosing; Space and Enter choose; a click chooses; a
 // mark in use names its account and says it swaps. Rings for tones 5 … 8 (AccountMark). With
 // `colors`: one 28 px circle per color, and a ring around the chosen one (.ed__swatch).

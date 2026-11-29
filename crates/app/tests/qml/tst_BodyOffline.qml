@@ -6,7 +6,7 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. A message whose body is not on this computer, offline
-// (HB-134, old-mail.md R3 and "Actions on a Message without a body"), with real input: a click
+// (old-mail.md R3 and "Actions on a Message without a body"), with real input: a click
 // opens the thread; the card shows the snippet and the offline line, never an empty card;
 // Forward is disabled with its reason; a click on Reply opens the reply box with the note that
 // the reply is sent without the quote, and its Forward mode is disabled.

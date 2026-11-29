@@ -3,7 +3,7 @@ import QtTest
 import Hyperbox.Ui
 import "support"
 
-// Run by crates/app/tests/qml.rs. The error Toast (HB-077): the alert icon in danger, Dismiss,
+// Run by crates/app/tests/qml.rs. The error Toast: the alert icon in danger, Dismiss,
 // duration-toast-error-life, an alert for screen readers, at most two lines of 560 px; F6 moves the
 // focus to the action (or Dismiss) and pauses the time; Esc closes it and gives the focus back; a
 // click on Dismiss closes it.

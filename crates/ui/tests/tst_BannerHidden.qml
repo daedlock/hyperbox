@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Hyperbox.Ui
 
-// Run by crates/app/tests/qml.rs (HB-213). A hidden banner is out of its layout and takes its
+// Run by crates/app/tests/qml.rs. A hidden banner is out of its layout and takes its
 // implicit width. During a server wait its text counts down each second, and with some texts the
 // label's width and the banner's width fed each other in one polish pass that never ended: the app
 // hung at 100% CPU. Each text must settle in one frame, on one line.

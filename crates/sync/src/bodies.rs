@@ -21,7 +21,7 @@ use tokio::time::Instant;
 /// Bodies the reader downloads at once.
 pub const AT_ONCE: usize = 4;
 /// The longest a person waits for the bodies they opened; then the reader offers Retry
-/// (HB-150). A transfer that is still running ends with it.
+///. A transfer that is still running ends with it.
 pub const READER_BUDGET: Duration = Duration::from_secs(30);
 /// Bytes of bodies per background chunk; a larger body goes alone.
 const CHUNK_BYTES: u64 = 512 * 1024;

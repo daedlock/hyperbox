@@ -22,20 +22,20 @@
 //! - `GET /me/messages/{id}/$value`: the message as MIME (P-26c), the bytes of
 //!   [`FakeGraphMail::set_mime`] or a small message made from its fields; 404
 //!   `ErrorItemNotFound` when it is gone.
-//!   A first round takes `$filter=receivedDateTime ge {time}` (HB-265), and its delta link
+//!   A first round takes `$filter=receivedDateTime ge {time}`, and its delta link
 //!   keeps it: rounds from it give only messages received from then on.
-//! - `GET /me/messages` (HB-265): the messages of every folder, newest first, with
+//! - `GET /me/messages`: the messages of every folder, newest first, with
 //!   `$filter=receivedDateTime lt {time}`, in pages of `$top` (10 when it is missing) with
 //!   `$skip` in the next link.
 //! - A delta page gives `internetMessageHeaders` only when `$select` names it, as Graph does.
 //!   [`MailState::refused_fields`] makes a delta request whose `$select` names one of them a 400.
 //! - Without `Prefer: IdType="ImmutableId"` message ids come back in another (mutable) form.
 //! - `PATCH /me/messages/{id}`, `POST /me/messages/{id}/move` and `POST /me/sendMail`, and
-//!   the large send (HB-247: hidden folders, drafts from MIME, attachments, upload sessions,
+//!   the large send (hidden folders, drafts from MIME, attachments, upload sessions,
 //!   `send`, `permanentDelete`): see `write.rs`. A folder list shows a hidden folder only with
 //!   `includeHiddenFolders=true`, and takes `$filter=displayName eq '…'`;
 //!   `GET /me/mailFolders/{id}/messages` takes `$filter=internetMessageId eq '…'`, and
-//!   without it lists the folder's messages in pages (`$top`, `$skip`; HB-263).
+//!   without it lists the folder's messages in pages (`$top`, `$skip`).
 //! - Faults: queued answers (a 429 with `Retry-After`, a 503) for the next requests, whatever
 //!   they are; a request without the fake's token (or [`NO_SEND_TOKEN`]) is a 401. A one-request
 //!   server next to it cuts a send: [`FakeGraphMail::close_before_status`] takes the message
@@ -620,7 +620,7 @@ fn messages_with_id(state: &MailState, folder: &str, query: &HashMap<String, Str
     ok(json!({ "value": value }))
 }
 
-/// A page of a folder's message list (HB-263, HB-269): live messages in `folder`, newest
+/// A page of a folder's message list: live messages in `folder`, newest
 /// first when `$orderby=receivedDateTime desc`, from `$skip`, at most `$top` (10 when it is
 /// missing, capped by `max_page`); the next link carries the query with the next `$skip`.
 fn message_list(state: &MailState, folder: &str, query: &HashMap<String, String>) -> Reply {
@@ -679,7 +679,7 @@ fn message_list(state: &MailState, folder: &str, query: &HashMap<String, String>
     ok(body)
 }
 
-/// A page of `GET /me/messages` (HB-265): every live message received before the
+/// A page of `GET /me/messages`: every live message received before the
 /// `receivedDateTime lt` edge, newest first, from `$skip`, at most `$top`.
 fn all_messages(state: &MailState, query: &HashMap<String, String>) -> Reply {
     let Some(before) = query

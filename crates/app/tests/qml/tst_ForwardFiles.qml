@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. HB-161: Forward on the demo HTML receipt, with real clicks and
+// Run by crates/app/tests/qml.rs. Forward on the demo HTML receipt, with real clicks and
 // keys, carries its PDF as a file chip once the original's files arrive. Delete on the chip removes
 // it, and the saved draft no longer has it. Reply carries no files. The demo mail has no `cid:`
 // images, so no chip may be an inline image and the box holds none. Mail stays in the demo source.

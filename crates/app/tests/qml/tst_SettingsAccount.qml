@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs (HB-065 slice 2). The real window in the demo, with real clicks
+// Run by crates/app/tests/qml.rs. The real window in the demo, with real clicks
 // and keys: Density and Motion apply at once; a click on an account opens its page; an empty name
 // is refused and Esc puts the name back; a new name and a color in use (a swap) are saved by the
 // engine; the sync window is saved for every account; "Block remote images" reaches the reader.

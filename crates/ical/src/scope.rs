@@ -837,7 +837,7 @@ fn before_cut(cut: Key) -> Result<Key> {
 
 /// An edit of one event: an override, a single event, or an override of an invitation. A
 /// change raises its SEQUENCE once: guests' calendars (and a server that schedules) take an
-/// update only when it is newer than what they have (RFC 5546 2.1.4, HB-196 L5).
+/// update only when it is newer than what they have (RFC 5546 2.1.4).
 fn edit_event(event: &mut Event, edit: &EventEdit) -> Result<()> {
     let before = event.clone();
     if let Some(title) = &edit.title {
@@ -887,7 +887,7 @@ fn change_series(object: &mut Object, id: Option<&str>, edit: &EventEdit) -> Res
         master.title = title.clone();
     }
     // The editor sends the master's guest list. An override that dropped a guest keeps it
-    // dropped: only guests new to the series reach the overrides (HB-192).
+    // dropped: only guests new to the series reach the overrides.
     let invited = |guest: &String| {
         let is = |email: &str| email.eq_ignore_ascii_case(guest.trim());
         master.attendees.iter().any(|a| is(&a.person.email))

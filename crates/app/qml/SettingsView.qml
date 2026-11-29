@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import Hyperbox
 import Hyperbox.Ui
 
-// Settings (HB-065; journey spec product/journeys/settings.md): the section list in the sidebar
+// Settings (journey spec product/journeys/settings.md): the section list in the sidebar
 // column (sidebar.md S13) and the section's page (SettingsPages). Esc, Ctrl , or "Back to mail"
 // goes back to the mail.
 AppFrame {

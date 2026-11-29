@@ -1,4 +1,4 @@
-//! Calendar reminders (HB-160, calendar.md "Notifications" C1, C1a, C1b, C2, C2b): which
+//! Calendar reminders (calendar.md "Notifications" C1, C1a, C1b, C2, C2b): which
 //! reminder is due now, its words, and when the next one is. No IO: the delivery loop reads
 //! the events and the fired marks from the store and shows the result.
 use std::collections::HashSet;

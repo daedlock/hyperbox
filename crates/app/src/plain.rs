@@ -1,5 +1,5 @@
 //! Plain-text mail for the reader, as Geary renders it (docs/adr/0015): [`html`] makes the page
-//! body, and [`blocks`] the StyledText that a reply quotes (HB-083; docs/research/geary.md items
+//! body, and [`blocks`] the StyledText that a reply quotes (docs/research/geary.md items
 //! 6-8). The sender's line breaks stay, links are links with short labels, quotes keep their depth, the
 //! signature is apart, and long quotes fold. `format=flowed` text arrives unwrapped
 //! (`hyperbox_mime::parse`).
@@ -458,7 +458,7 @@ mod tests {
 
     #[test]
     fn a_newsletter_text_part_shows_labels_and_short_links() {
-        // As html-to-text tools write a newsletter (fixture modeled on a real one, HB-083).
+        // As html-to-text tools write a newsletter (fixture modeled on a real one).
         let text = "View in browser ( https://click.news.example.com/?qs=4f1a9c0e7d2b4a6f8e1c3b5d7f9a2c4e6b8d0f1a3c5e7a9b )\n\
                     \n\
                     Trade 250+ coins with zero fees.\n\

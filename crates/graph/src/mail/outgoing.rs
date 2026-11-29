@@ -1,4 +1,4 @@
-//! A message too large for `sendMail` (HB-247): a draft from the person's MIME, its largest
+//! A message too large for `sendMail`: a draft from the person's MIME, its largest
 //! attachments added one by one, then `send`.
 //!
 //! - The draft is in a hidden folder, `Hyperbox outgoing` (made with `isHidden: true`). The

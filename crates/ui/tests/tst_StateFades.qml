@@ -5,9 +5,9 @@ import Hyperbox.Ui
 
 // Run by crates/app/tests/qml.rs. State colors (StateFade) with a real pointer and motion on: hover
 // and press show their color at once, and leaving eases back over duration-fast. A duration bound
-// to the state alone raced the color binding and faded the hover color in (HB-052). In every
+// to the state alone raced the color binding and faded the hover color in. In every
 // theme, the fade out stays between its two ends as seen on the surface: a fade to clear black
-// passed through a gray darker than the pressed fill in the light themes (HB-098).
+// passed through a gray darker than the pressed fill in the light themes.
 // (Switch, Checkbox, Segmented and TextField: tst_Inputs pointerStates.)
 Item {
     id: root

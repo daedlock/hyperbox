@@ -471,7 +471,7 @@ impl Series {
     /// A start for the walk of a YEARLY or MONTHLY rule without COUNT: whole periods
     /// (FREQ × INTERVAL) after DTSTART, the last one at least one period before `from`, on a
     /// date that exists (29 February, a 31st). Such a rule makes the same starts from there,
-    /// so a birthday from year 1 costs a few periods, not 2,000 years (HB-183 re-review).
+    /// so a birthday from year 1 costs a few periods, not 2,000 years.
     fn walk_start(&self, rule: &ICalendarRecurrenceRule, from: NaiveDateTime) -> NaiveDateTime {
         let months = match rule.freq {
             ICalendarFrequency::Yearly => 12,
@@ -822,7 +822,7 @@ mod tests {
     #[test]
     fn yearly_and_monthly_series_from_any_year_expand_without_the_refusal() {
         let window = ("2026-01-01", "2027-01-01");
-        // A birthday from year 1 walked 741,000 candidates and was refused (HB-183 re-review).
+        // A birthday from year 1 walked 741,000 candidates and was refused.
         let birthday = run(&rule("FREQ=YEARLY", "00010314T000000Z"), window.0, window.1);
         assert_eq!(birthday.refused, None);
         assert_eq!(ids(&birthday.occurrences), [("20260314T000000Z", None)]);
@@ -953,7 +953,7 @@ mod tests {
 
     #[test]
     fn rules_with_long_time_lists_are_refused_at_once() {
-        // The two rules of the HB-183 review: 17 s and 5 s of walking before this limit.
+        // The two rules a review found: 17 s and 5 s of walking before this limit.
         let minutes = (0..60).map(|m| m.to_string()).collect::<Vec<_>>().join(",");
         let hours = (0..24).map(|h| h.to_string()).collect::<Vec<_>>().join(",");
         let days = (1..32).map(|d| d.to_string()).collect::<Vec<_>>().join(",");

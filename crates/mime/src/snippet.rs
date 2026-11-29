@@ -304,7 +304,7 @@ mod tests {
 
     #[test]
     fn double_escaped_references_decode() {
-        // A school newsletter whose HTML was escaped twice (HB-083).
+        // A school newsletter whose HTML was escaped twice.
         assert_eq!(
             html("<p>Term&amp;nbsp;starts Monday&amp;#39;s &amp;amp; AT&amp;T &amp;bogus;</p>"),
             "Term starts Monday's & AT&T &bogus;"

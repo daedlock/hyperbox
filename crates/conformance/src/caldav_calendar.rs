@@ -100,7 +100,7 @@ impl CalDavFixture {
     }
 
     /// The account is on `profile`: its documented receiving server (`authserv_id`) vouches
-    /// for senders (HB-199).
+    /// for senders.
     pub fn with_profile(mut self, profile: ProfileId) -> Self {
         self.profile = profile;
         self

@@ -354,8 +354,8 @@ Item {
         }
     }
     // The checks need about 2.7 s of animation time (the 2 s countdown and the fades). On CI's
-    // software renderer frames are slow, and the animations and timers ran 6-7 s on half a core
-    // (HB-213). The limit catches a toast that never closes, not a slow one.
+    // software renderer frames are slow, and the animations and timers ran 6-7 s on half a core.
+    // The limit catches a toast that never closes, not a slow one.
     Timer {
         running: true
         interval: 10000

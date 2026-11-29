@@ -1,4 +1,4 @@
-//! View options (HB-132, Hyperbox UI ViewOptions README): what the list shows
+//! View options (Hyperbox UI ViewOptions README): what the list shows
 //! ("Show only" filters, part of the store query) and how it groups the rows (group keys and
 //! the row order, made here from the loaded rows). The order is always newest first, in the list
 //! and inside each group.

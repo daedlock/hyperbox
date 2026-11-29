@@ -21,7 +21,7 @@ T.ItemDelegate {
     // An icon name, or an account tone 1 … 8 (the account's mark) as the lead.
     property string iconName
     property int account: 0
-    // The mark's own color (a calendar's, HB-201); else the account tone's.
+    // The mark's own color (a calendar's); else the account tone's.
     property color mark: "transparent"
     property bool current: false
     property bool showCheck: false

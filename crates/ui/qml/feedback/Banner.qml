@@ -62,7 +62,7 @@ T.Control {
             // The one-line width of the text, from the font. Not implicitWidth: once the second
             // pass below sets a line's width, Qt measures implicitWidth from those lines, so it
             // follows the label's own width. A hidden banner is out of its layout and takes its
-            // implicit width, and the two fed each other in one polish pass forever (HB-213).
+            // implicit width, and the two fed each other in one polish pass forever.
             // Rounded up: a layout gives whole pixels, and a fraction less wraps the last word.
             Layout.preferredWidth: Math.ceil(oneLine.advanceWidth)
             style: Theme.text.row

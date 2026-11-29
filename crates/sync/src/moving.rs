@@ -31,7 +31,7 @@ use crate::db::State;
 use crate::queue::{Db, Queue, json, parse};
 use crate::{Engine, Event};
 
-/// Version 10 of the queue file (HB-263).
+/// Version 10 of the queue file.
 pub(crate) const SCHEMA: &str = "
 -- 'listing': `cursor` is the next page (NULL: the first); 'listed': `folders` holds the Graph
 -- Folders; 'switching': the plan is saved and the store steps may not all be done.

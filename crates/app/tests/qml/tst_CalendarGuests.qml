@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// HB-165: guest entry in quick create and the editor, through real keys and clicks on the
+// Guest entry in quick create and the editor, through real keys and clicks on the
 // shared CalendarGuestInput.
 Item {
     id: test
@@ -224,7 +224,7 @@ Item {
                   if (!click(named(e, "saveEditedEvent"))) return false
                   return check(fakeModel.updates[1]?.guests.indexOf("n1@example.com") === -1, "removed guest is not sent")
               } },
-            // HB-165 review: typing near separators, leftovers and focus.
+            // Typing near separators, leftovers and focus.
             { what: "close the editor", then: () => e.close() },
             { what: "a new quick create", until: () => !e.visible,
               then: () => q.begin("c:1", "44444444444444444444444444444444") },

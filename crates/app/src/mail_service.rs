@@ -139,17 +139,17 @@ pub mod qobject {
         fn reconnect_account(self: &MailService, account: f64);
 
         /// Saves a new app password for a password Account that the server refused, and syncs
-        /// with it at once (the account page's card, HB-223). Answers with `fixFinished`.
+        /// with it at once (the account page's card). Answers with `fixFinished`.
         #[qinvokable]
         #[cxx_name = "changePassword"]
         fn change_password(self: &MailService, account: f64, password: &QString);
-        /// "Try again" on the Account's blocked services (`Engine::retry_service`; HB-226).
+        /// "Try again" on the Account's blocked services (`Engine::retry_service`).
         /// Answers with `fixFinished`.
         #[qinvokable]
         #[cxx_name = "retryBlocked"]
         fn retry_blocked(self: &MailService, account: f64);
         /// "Trust the new certificate" of an Account on Proton Mail Bridge
-        /// (`Service::trust_new_certificate`; HB-235). `fingerprint`: the certificate the card
+        /// (`Service::trust_new_certificate`). `fingerprint`: the certificate the card
         /// shows (`now` of `bridgeCertificatesFound`). Answers with `fixFinished`; `changed`:
         /// Bridge refused another certificate since, nothing is trusted, and the card reads
         /// the certificates again.
@@ -556,14 +556,14 @@ fn imap_may_be_off(account: &Account) -> bool {
 ///   `busy` (the server failed or asked to wait), `signIn`, `blocked` (a service waits for the
 ///   person, contract v14d) or `failed`.
 /// - `reason`: what is wrong, in plain words, for the list's banner; empty when nothing is.
-/// - `fix`: the account page's card for it (HB-238), else empty: `outlookImap` (a refused
+/// - `fix`: the account page's card for it, else empty: `outlookImap` (a refused
 ///   Microsoft sign-in on IMAP: IMAP may be off; an Account on Graph has no IMAP switch, so it
 ///   shows the Microsoft Sign-in row), `fastmailPlan` (a refused Fastmail app password: the
 ///   plan may not allow mail apps), `adminConsent`, `bridgeCert` (Proton Mail Bridge shows a new
-///   certificate, HB-235).
+///   certificate).
 /// - `declined` (added by `state_texts`): the person did not trust Bridge's new certificate.
 /// - `graphSend` (added by `state_texts`): a Microsoft Account sends through Graph, because its
-///   tenant turned SMTP AUTH off (HB-226).
+///   tenant turned SMTP AUTH off.
 /// - `blocked`: each blocked service (`mail`, `submit`, `calendar`) with its `reason` and its
 ///   `help` page (a URL or null).
 /// - `retryAt`: the next try in Unix ms, and `retryEvery` the wait between tries in seconds,
@@ -965,7 +965,7 @@ impl qobject::MailService {
         match service().account(id).as_ref().and_then(browser_issuer) {
             Some(Issuer::Google) => self.run_google_sign_in(Some(id)),
             Some(Issuer::Microsoft) => self.run_microsoft_sign_in(Some(id)),
-            // Its browser sign-in waits for its artboard (HB-233 design).
+            // Its browser sign-in waits for its artboard.
             Some(Issuer::Fastmail) | None => {}
         }
     }
@@ -1954,7 +1954,7 @@ mod tests {
         assert_eq!(failed["fix"], "");
     }
 
-    /// An Outlook.com Account as a sign-in before HB-258 saved it: mail and sending on IMAP
+    /// An Outlook.com Account as a sign-in before the move to Graph saved it: mail and sending on IMAP
     /// and SMTP.
     fn outlook_on_imap() -> Account {
         let address = "you@outlook.com";
@@ -1970,7 +1970,7 @@ mod tests {
         }
     }
 
-    /// The cards of HB-238: a refused Outlook or Fastmail sign-in names its likely cause, and
+    /// The account cards: a refused Outlook or Fastmail sign-in names its likely cause, and
     /// an approval that is missing pauses the mail with neutral words, whichever service the
     /// engine blocked. Other refusals keep the general words and no card.
     #[test]
@@ -1990,7 +1990,7 @@ mod tests {
             signed_out["reason"],
             "Outlook stopped syncing. IMAP may be off in Outlook settings."
         );
-        // HB-258: an Account on Graph has no IMAP switch: no "turn on IMAP" card, and the
+        // An Account on Graph has no IMAP switch: no "turn on IMAP" card, and the
         // account page's Microsoft Sign-in row asks for a new sign-in.
         let on_graph = Account {
             id: AccountId(3),
@@ -2117,7 +2117,7 @@ mod tests {
             (&info["mailHost"], &info["sendHost"]),
             (&json!("graph.microsoft.com"), &json!("graph.microsoft.com"))
         );
-        // A Microsoft sign-in saves the Graph calendar (HB-230).
+        // A Microsoft sign-in saves the Graph calendar.
         assert_eq!(info["calendar"], true);
         assert!(
             info["help"]["settings"]

@@ -32,7 +32,7 @@ struct Metadata<'a> {
     details: &'a hyperbox_store::calendar::Details,
     #[serde(flatten)]
     invitation: super::invitation::Presentation,
-    /// An open conflict of the event's object (HB-251).
+    /// An open conflict of the event's object.
     #[serde(skip_serializing_if = "Option::is_none")]
     conflict: Option<super::conflict::View>,
     start_date: String,

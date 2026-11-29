@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes a parity fixture (HB-192) from two reads of one real Google calendar: the series read
+"""Makes a parity fixture from two reads of one real Google calendar: the series read
 (singleEvents=false&showDeleted=true) and Google's own expansion (singleEvents=true), both
 with the same timeMin and timeMax. Only times, rules, statuses, ids and etags stay; ids are
 renamed, titles and every person, link and text are replaced. See README.md.

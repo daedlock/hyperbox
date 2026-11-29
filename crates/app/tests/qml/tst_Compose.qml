@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. Compose, reply and forward on the mail engine (HB-061), with
+// Run by crates/app/tests/qml.rs. Compose, reply and forward on the mail engine, with
 // real key events: C, a suggested recipient, Ctrl Enter, the undo toast and Z; Esc keeps the text;
 // R and reply all; F; and the quit warning while mail waits in the Outbox (Cancel, Send now and
 // quit, Quit anyway), on a stand-in window. Mail leaves only to the demo source, in memory.
@@ -197,7 +197,7 @@ Item {
               then: () => tryClose() },
             { what: "the warning a third time", until: () => quitDialogOpen(),
               then: () => compose.quitDialog.chooseAlternative() },
-            // The app quits when the warning's exit ends (HB-141), as after Send now and quit. A key
+            // The app quits when the warning's exit ends, as after Send now and quit. A key
             // during that exit goes to the closing dialog, not the shortcut.
             { what: "Quit anyway quits now; the reply waits for the next start", until: () => fakeWindow.closed === 2 && !compose.quitDialog.visible,
               then: () => {

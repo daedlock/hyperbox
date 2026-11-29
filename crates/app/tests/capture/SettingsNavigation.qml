@@ -2,7 +2,7 @@ import QtQuick
 import Hyperbox
 import Hyperbox.Ui
 
-// Frame capture of the Settings navigation (HB-268, NavStack). The out file's name picks the scene:
+// Frame capture of the Settings navigation (NavStack). The out file's name picks the scene:
 //   hyperbox-capture file://$PWD/crates/app/tests/capture/SettingsNavigation.qml <dir>/<scene>-<theme>.png 1280 800 <theme>
 // Scenes: switch (menu: Appearance to Accounts), push (Accounts to an account's page), pop (back),
 // reduced (switch with reduced motion). The start state is set with motion off; the change runs at

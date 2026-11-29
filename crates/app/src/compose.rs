@@ -1,4 +1,4 @@
-//! Compose, reply and forward (HB-061), without Qt: what the composer opens with, the Draft that
+//! Compose, reply and forward, without Qt: what the composer opens with, the Draft that
 //! goes to the Outbox, and the people the To field suggests. The bridge (`composer.rs`) reads the
 //! store, runs these functions and talks to the sync engine.
 //!
@@ -7,7 +7,7 @@
 //! Your own addresses (every Account's) are never recipients. Subjects get one "Re: " or "Fwd: ".
 //! A reply quotes the original text under an attribution line and carries In-Reply-To and
 //! References; a forward has the original under a "Forwarded message" header and no threading.
-//! An HTML original is also quoted as HTML, with its layout and without active content (HB-161).
+//! An HTML original is also quoted as HTML, with its layout and without active content.
 
 mod html_quote;
 

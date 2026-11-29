@@ -267,7 +267,7 @@ impl Service {
 
     /// The week through the account's calendar provider (docs/adr/0016 D5). A Graph or CalDAV
     /// read gets a source of its own, so it never changes what the engine's source remembers of
-    /// series (HB-229 L4); Google's shared read session keeps only the calendar list.
+    /// series; Google's shared read session keeps only the calendar list.
     async fn refresh_week(&self, id: AccountId, start: &str) -> Result<Refresh> {
         let source = self
             .account(id)

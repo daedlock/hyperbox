@@ -203,7 +203,7 @@ pub fn message_document(body: &MessageBody, images: bool, look: &str, themed: bo
 /// and exactly as tall as its content, so the reader measures it and the page never scrolls
 /// itself. The root and body heights win over the sender's style sheets (the `:root` selectors
 /// outrank `html` and `body`, even with `!important`); inline ones are removed (`fit_root`): a
-/// page as tall as its view (`height: 100%`, common in newsletters) grew without end (HB-138).
+/// page as tall as its view (`height: 100%`, common in newsletters) grew without end.
 /// The card's padding is around the view, so the body has no margin. Tables keep the text size,
 /// preformatted text wraps, and a wide image scales down on its own, so it does not shrink the
 /// whole page (Thunderbird). Quotes have one bar per level; a long quote folds behind the kit's
@@ -281,7 +281,7 @@ pub fn text_document(text: &str, look: &str) -> String {
 /// The document a web view loads for HTML mail: the head ([`head`]), then the mail with its
 /// `<link>` tags made inert (preload and preconnect hints are not covered by the content policy)
 /// and its long quotes folded. The mail keeps its own fonts and sizes (Geary, Apple Mail);
-/// `themed` maps its colors to the theme (HB-046). `images`: remote images may load.
+/// `themed` maps its colors to the theme. `images`: remote images may load.
 pub fn document(html: &str, images: bool, look: &str, themed: bool) -> String {
     let page = if themed {
         theme::page(html, look)

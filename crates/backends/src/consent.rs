@@ -1,6 +1,6 @@
 //! A Graph call refused for want of consent (403 `ErrorAccessDenied`: a send whose token has
 //! no `Mail.Send`, a mail sync or a calendar read the tenant did not approve). Graph names no
-//! page, so the account's kind says what fixes it (HB-226 L1):
+//! page, so the account's kind says what fixes it:
 //!
 //! - A work or school account (Microsoft 365): its admin may have to approve Hyperbox, so the
 //!   call is `Blocked(AdminConsent)` with the admin-consent page of the client. The card also
@@ -8,7 +8,7 @@
 //! - A personal account (Outlook.com) has no admin: a new sign-in that allows sending fixes a
 //!   send, so the send is `Auth`; a refused sync stays `Blocked` with no page.
 //!
-//! The kind is the `tid` of the account's newest `id_token` (HB-265): a personal account on any
+//! The kind is the `tid` of the account's newest `id_token`: a personal account on any
 //! address (its own domain, gmail.com) is personal. Before a token says it, the address does.
 
 use std::sync::Arc;

@@ -20,7 +20,7 @@ const MAX_HEAD: usize = 16 * 1024;
 /// does not spin the loop.
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 
-/// The browser pages (HB-080, artboard `BrowserSignin`), drawn on the BrowserSignin artboard (Hyperbox Screens). Each is
+/// The browser pages (artboard `BrowserSignin`), drawn on the BrowserSignin artboard (Hyperbox Screens). Each is
 /// one self-contained file: inline CSS, icon and fonts, no scripts.
 const SIGNED_IN: &str = include_str!("../templates/done.html");
 const REFUSED: &str = include_str!("../templates/refused.html");
@@ -56,7 +56,7 @@ impl Loopback {
 
     /// Waits for the redirect with this `state` and returns its `code`; `error` there (the
     /// person said no) is [`Error::Auth`], and only that is, except a tenant that needs its
-    /// admin's approval first: that is `Blocked(AdminConsent)` with no `help` (HB-265). A redirect with another `state` gets a 400 and other
+    /// admin's approval first: that is `Blocked(AdminConsent)` with no `help`. A redirect with another `state` gets a 400 and other
     /// requests (a favicon) a 404; the wait goes on, so neither can stop a sign-in.
     pub async fn code(self, state: &str) -> Result<String> {
         let state: Arc<str> = state.into();
@@ -259,7 +259,7 @@ mod tests {
         ));
     }
 
-    /// HB-265: Microsoft's "Need admin approval" is not the person's no: it is
+    /// Microsoft's "Need admin approval" is not the person's no: it is
     /// `Blocked(AdminConsent)`, and the caller adds the admin page. A plain no stays `Auth`.
     #[test]
     fn an_admin_code_matches_only_as_a_whole_code() {

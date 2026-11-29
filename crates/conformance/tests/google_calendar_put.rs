@@ -1,7 +1,7 @@
 //! Contract v16 on the Google adapter and [`FakeGoogle`]: `put` diffs the object against the
-//! stored copy and patches the master or one occurrence, `delete` goes by revision (HB-194).
+//! stored copy and patches the master or one occurrence, `delete` goes by revision.
 //! The stored copy is what a refresh reads (`changes`, built as the engine builds it); the
-//! occurrence cases are HB-192's, now through `put`.
+//! occurrence cases are the Google parity cases, now through `put`.
 use hyperbox_conformance::calendar_suite::CalendarFixture;
 use hyperbox_conformance::google_calendar::{FakeGoogle, HOME, basic, rfc3339};
 use hyperbox_core::contract::Error;

@@ -52,7 +52,7 @@ Item {
               then: () => {
                   if (savedDraft.text !== "Not sent yet.") throw Error("close did not flush the last edit")
                   // The sheet stays open in the hidden window, and a hidden window runs no exit
-                  // transition: show it again, so the sheet can close before Main is destroyed (HB-141).
+                  // transition: show it again, so the sheet can close before Main is destroyed.
                   main.show()
               } },
             { what: "the window shows again", until: () => main.visible, then: () => shell.compose.sheet.close() },

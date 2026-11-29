@@ -18,7 +18,7 @@ import QtTest
 // layout schedules a polish on each frame.
 // A step that waits longer than its `timeout` (ms, default `driver.timeout`) or throws fails the
 // test and stops it. After the last step it waits for open popups to close: a window torn down
-// during a popup's exit transition can crash Qt (HB-141, finalizeExitTransition). An app quit after
+// during a popup's exit transition can crash Qt (finalizeExitTransition). An app quit after
 // the last step also ends the test (a test of a quit during an exit transition).
 Item {
     id: driver

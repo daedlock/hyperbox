@@ -116,7 +116,7 @@ async fn occurrences_are_server_instances_and_a_cancelled_one_leaves() {
     run.stop().await;
 }
 
-/// HB-191 H1 on Graph: a snapshot with an event it cannot read keeps that event's row and
+/// On Graph: a snapshot with an event it cannot read keeps that event's row and
 /// sweeps nothing, so a deleted event stays until a snapshot reads every event.
 #[tokio::test]
 async fn a_snapshot_with_an_event_it_cannot_read_removes_nothing() {
@@ -146,7 +146,7 @@ async fn a_snapshot_with_an_event_it_cannot_read_removes_nothing() {
     run.stop().await;
 }
 
-/// HB-191 M2 on Graph: when every page fails, the first fill ends as `Server`, never as an
+/// On Graph: when every page fails, the first fill ends as `Server`, never as an
 /// empty calendar, and publishes no cursor; the next refresh fills it.
 #[tokio::test]
 async fn an_outage_on_every_page_is_server_and_never_an_empty_fill() {
@@ -250,7 +250,7 @@ async fn an_event_moved_out_of_the_window_leaves() {
 
 /// A work tenant that did not approve Hyperbox answers 403 `ErrorAccessDenied`: the calendar is
 /// `Blocked` (contract v14d), keeps its rows, and a refresh asks Graph nothing until the
-/// person retries the service (HB-221).
+/// person retries the service.
 #[tokio::test]
 async fn a_tenant_without_consent_blocks_the_calendar_and_graph_is_not_asked_again() {
     let f = GraphFixture::start().await;

@@ -3,7 +3,7 @@ import QtTest
 import Hyperbox.Ui
 import "support"
 
-// Run by crates/app/tests/qml.rs. Dialog `details` and `extra` (HB-077, HB-091; artboard
+// Run by crates/app/tests/qml.rs. Dialog `details` and `extra` (artboard
 // RemoveAccount): the details in fg, focus first on Cancel, Tab in the order extra, Cancel,
 // confirm, a click on the extra action closes with no change and then fires extraClicked(); the
 // top at 96 px, centered both ways in a window under 560 px high.

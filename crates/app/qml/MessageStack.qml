@@ -7,7 +7,7 @@ import QtWebEngine
 import Hyperbox
 import Hyperbox.Ui
 
-// The messages of the open thread as cards (HB-060): plain text in QML, HTML mail in a web view
+// The messages of the open thread as cards: plain text in QML, HTML mail in a web view
 // (docs/adr/0007) with its remote images (or, with `blockRemoteImages`, blocked until the user
 // allows them), and attachments that open and save. Put it in a ReaderPane; it keeps the pane's 6 px gap between cards.
 ColumnLayout {
@@ -29,7 +29,7 @@ ColumnLayout {
     // Cards and HTML show without motion (a compact window: the page push is the motion).
     property bool instantMotion: false
     // Remote images wait until the user allows them. Off by default (owner decision 2026-11-11);
-    // Settings › Accounts sets it (HB-065).
+    // Settings › Accounts sets it.
     property bool blockRemoteImages: false
     // While blocked: domains and addresses (MessageView.images_from) whose remote images always
     // load; kept in the settings.
@@ -168,7 +168,7 @@ ColumnLayout {
     signal expandClicked(real id)
     signal collapseClicked(real id)
 
-    // The reply box (HB-108): it joins the card of the message it answers (`replyMessage`). After
+    // The reply box: it joins the card of the message it answers (`replyMessage`). After
     // Esc, `replyLine` ({ message, to, text, mode }) shows as a 40 px draft line in that card.
     // The items live here, outside the cards, so a card that goes never takes them with it.
     readonly property InlineReply replyEditor: InlineReply {
@@ -395,7 +395,7 @@ ColumnLayout {
         Qt.callLater(requestExpandedBodies)
         rebuild()
     }
-    // HB-147 (reading.md R11): a long thread folds its read middle into ThreadFold rows. The plan
+    // reading.md R11: a long thread folds its read middle into ThreadFold rows. The plan
     // is ReaderState's for this visit (FoldRule); without a ReaderState every message shows.
     readonly property var plan: history ? history.plan : null
     readonly property var planUnread: new Set(plan?.unread ?? [])
@@ -512,9 +512,9 @@ ColumnLayout {
         if (who !== "" && !root.imagesFrom.includes(who)) root.imagesFrom = root.imagesFrom.concat([who])
     }
 
-    // --- Attachments (HB-142) ---
+    // --- Attachments ---
     // Per file ("<message>/<part>"): { source, thumbnail, info } once it is on this computer (the
-    // attachment cache keeps it across runs, HB-144), and the person's transfer: { phase: waiting
+    // attachment cache keeps it across runs), and the person's transfer: { phase: waiting
     // | downloading | saved | failed | rest, op: fetch | open | save, since, reason, retryAt,
     // savedFile, saving, received, total, byPreview }. A transfer is "waiting" for delay-spinner,
     // then "downloading", so a fast one never flickers.
@@ -1043,9 +1043,9 @@ ColumnLayout {
             attachments: message ? message.attachments.map(a => root.tileOf(messageId, a)) : []
             narrowFiles: root.Window.width < Theme.widthMedium
             readonly property bool imagesBlocked: !!message && message.html && message.remote_content && !images
-            // The invitation card (HB-266) over the body, and the blocked images banner.
+            // The invitation card over the body, and the blocked images banner.
             notice: message && !message.loading ? notices : imagesBlocked ? imagesNotice : null
-            // A body not here yet (HB-082, old-mail.md R2–R6): the snippet and a line about it.
+            // A body not here yet (old-mail.md R2–R6): the snippet and a line about it.
             readonly property string bodyFailure: message?.loading
                 ? (root.offline ? "offline" : root.failedBodies[messageId] ?? "") : ""
             bodyState: !message?.loading ? "" : bodyFailure || "downloading"

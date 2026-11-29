@@ -306,7 +306,7 @@ impl Api {
         }
     }
 
-    /// One byte range of an attachment upload session (`PUT` on its `uploadUrl`, HB-247). The
+    /// One byte range of an attachment upload session (`PUT` on its `uploadUrl`). The
     /// URL is pre-authenticated: no token goes with it. The mailbox's limits hold it as any
     /// other request.
     pub(crate) async fn upload(

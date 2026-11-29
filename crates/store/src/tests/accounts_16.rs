@@ -268,7 +268,7 @@ fn old_settings_json_loads() {
             imap_with(r#""google_calendar":true"#)
                 .replace("imap.example.com", "imap.googlemail.com"),
         ),
-        // The Microsoft account of the Graph probe (HB-203), made by hand.
+        // The Microsoft account of the Graph probe, made by hand.
         ("imap", r#"{"auth":"microsoft"}"#.into()),
         // Settings that never parsed as IMAP settings: the account never synced.
         ("imap", r#"{"imap":1,"smtp":"x","user":7}"#.into()),

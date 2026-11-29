@@ -1,4 +1,4 @@
-//! A message over Graph's 4 MB request limit (HB-247) on the fake Graph mail service: a hidden
+//! A message over Graph's 4 MB request limit on the fake Graph mail service: a hidden
 //! draft from the person's MIME, its largest attachments one by one (a `fileAttachment` under
 //! 3 MB, an upload session above), then `send`. A cut answer at each step sends the message at
 //! most once and leaves no draft, and the engine never sees the draft.

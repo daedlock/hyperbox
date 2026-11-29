@@ -1,12 +1,12 @@
-//! The one move of each existing Microsoft Account on IMAP to Microsoft Graph (HB-263,
-//! docs/adr/0016): the engine lists the Graph mail while IMAP syncs
+//! The one move of each existing Microsoft Account on IMAP to Microsoft Graph
+//! (docs/adr/0016): the engine lists the Graph mail while IMAP syncs
 //! (`Engine::list_for_move`), then switches in one step (`Engine::switch_to_graph`), and the
 //! Account's loop starts again on Graph.
 //!
 //! - Offline or a server fault: the list tries again after a back-off, from its last page.
 //! - IMAP work that must go first (queued actions, a send, draft copies): the switch tries
 //!   again later; IMAP sends that work in the meantime.
-//! - Refused for good (no consent for Graph mail on a grant from before HB-258, a mailbox off
+//! - Refused for good (no consent for Graph mail on a grant from before the move to Graph, a mailbox off
 //!   Exchange Online): the Account stays on IMAP and syncs as before; the reason goes to the
 //!   log, and the move tries again after the next "Sign in again" (which asks for
 //!   `Mail.ReadWrite`) or the next start. No screen shows it yet (no artboard).
@@ -57,7 +57,7 @@ impl KeyListing for GraphKeys {
 /// The Accounts whose move runs: one move per Account.
 static MOVING: Mutex<BTreeSet<AccountId>> = Mutex::new(BTreeSet::new());
 
-/// A new sign-in of a Microsoft Account still on IMAP asks for `Mail.ReadWrite` (HB-258): the
+/// A new sign-in of a Microsoft Account still on IMAP asks for `Mail.ReadWrite`: the
 /// consent its move waited for. The move starts again, unless one runs.
 pub(super) fn after_sign_in(account: &Account) {
     if hyperbox_backends::moves_to_graph(account) && super::moves_run() {

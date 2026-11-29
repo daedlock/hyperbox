@@ -1,4 +1,4 @@
-//! One time-zone database (HB-183, HB-184): the expansion in `hyperbox-ical` and the app read
+//! One time-zone database: the expansion in `hyperbox-ical` and the app read
 //! zone offsets from the same tzdb, the system zoneinfo through one jiff.
 
 use hyperbox_core::contract::calendar::{CalendarRange, When};

@@ -5,7 +5,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs (HB-223; artboard FixOutlookImap). The demo's third account is an
+// Run by crates/app/tests/qml.rs (artboard FixOutlookImap). The demo's third account is an
 // Outlook.com account whose sign-in Microsoft refuses for mail (`fix-outlook`, service/staged.rs).
 // Real clicks on the banner's Fix, Open Outlook settings, Sign in again, Open the browser again,
 // Cancel and the account row's Fix. The sign-in in the browser is the page's seam: the clicks

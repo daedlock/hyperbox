@@ -54,7 +54,7 @@ pub use sync::{Coverage, Cursor, Known, Page, Run};
 pub use write::{Rsvp, Write};
 
 /// The admin-consent page of the client for the account, when its tenant has an admin
-/// (HB-265). Asked when Graph refuses for want of consent: the token says by then whether
+///. Asked when Graph refuses for want of consent: the token says by then whether
 /// the account is a personal one.
 pub type ConsentPage = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
@@ -96,7 +96,7 @@ impl Graph {
     }
 
     /// `page`, the admin-consent page of the client, is the `help` of a calendar read or
-    /// write that the tenant refused (`Blocked(AdminConsent)`, HB-265).
+    /// write that the tenant refused (`Blocked(AdminConsent)`).
     pub fn with_consent_page(mut self, page: ConsentPage) -> Self {
         self.consent_page = Some(page);
         self

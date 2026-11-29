@@ -649,7 +649,7 @@ fn days_ago(days: i64) -> String {
         .to_string()
 }
 
-/// HB-265: with a window, the first sync of each folder stops at the window edge, a later
+/// With a window, the first sync of each folder stops at the window edge, a later
 /// round from the delta links stays inside it, and `older` gives the mail before the edge,
 /// newest first, page by page, only in the listed folders. A cursor made for another window
 /// is `CursorExpired`.
@@ -705,7 +705,7 @@ async fn a_window_bounds_the_first_sync_and_older_mail_comes_page_by_page() {
     ));
 }
 
-/// HB-269: `folder_page` reads a folder newest first, page by page, to a terminal empty/last
+/// `folder_page` reads a folder newest first, page by page, to a terminal empty/last
 /// page, and resolves the pre-discovery `"INBOX"` fallback.
 #[tokio::test]
 async fn folder_page_reads_newest_first_and_continues_to_the_end() {
@@ -747,7 +747,7 @@ async fn folder_page_reads_newest_first_and_continues_to_the_end() {
     assert!(second.more);
 }
 
-/// HB-269: wrong-folder, terminal, malformed, foreign and off-folder cursors are
+/// Wrong-folder, terminal, malformed, foreign and off-folder cursors are
 /// `CursorExpired`; key-form `@odata.nextLink` (`mailfolders('{id}')/messages`) is accepted.
 #[tokio::test]
 async fn folder_page_rejects_bad_cursors_and_accepts_key_form_links() {
@@ -828,7 +828,7 @@ async fn folder_page_rejects_bad_cursors_and_accepts_key_form_links() {
     assert!(!page.more);
 }
 
-/// HB-269: a refused `internetMessageHeaders` field retries once without it; missing folder
+/// A refused `internetMessageHeaders` field retries once without it; missing folder
 /// maps to `NotFound`; non-item 404 maps to retryable `Server`; 403 maps to `Blocked`.
 #[tokio::test]
 async fn folder_page_falls_back_on_refused_headers_and_maps_errors() {
@@ -871,7 +871,7 @@ async fn folder_page_falls_back_on_refused_headers_and_maps_errors() {
     );
 }
 
-/// HB-269: `recheck_members` confirms moved messages (flags + folder) and deleted messages,
+/// `recheck_members` confirms moved messages (flags + folder) and deleted messages,
 /// never turns a non-item 404 into a delete, and stops at the first error.
 #[tokio::test]
 async fn recheck_members_confirms_state_and_stops_at_first_error() {

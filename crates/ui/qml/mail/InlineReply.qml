@@ -5,7 +5,7 @@ import Hyperbox.Ui
 
 // The reply box (R, Shift R, F): the recipients with a Reply / Reply all / Forward switch, the body,
 // and a footer with attach, pop out, discard, the draft status, Send later and Send. `joined`: it is
-// the bottom part of the MessageCard it answers (HB-107), so the card draws the surface and the ring.
+// the bottom part of the MessageCard it answers, so the card draws the surface and the ring.
 // InlineReply { to: ["Lina Haddad"]; text: "…"; status: qsTr("Draft saved") }
 // Keys in the body: Ctrl Enter sends, Ctrl Shift Enter pops out, Esc closes and keeps the draft.
 T.Control {

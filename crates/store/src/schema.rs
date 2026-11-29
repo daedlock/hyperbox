@@ -388,7 +388,7 @@ const MIGRATIONS: &[Migration] = &[
     // `provider` and `settings`, which stay until their last reader moves (P-05c); and
     // `oauth_grants`, which names the keyring secret of each OAuth grant. Frozen in `m16`.
     Code(m16::upgrade),
-    // 17: The color a person picks for a calendar in Hyperbox (HB-201, docs/adr/0016 "Owner
+    // 17: The color a person picks for a calendar in Hyperbox (docs/adr/0016 "Owner
     // decisions (2026-11-18)"). It stays on this computer: no sync writes it and no action sends
     // it. NULL: the server's color, else the account's; 'account': the account's color;
     // 'oklch(L C H)': a picked color.
@@ -407,19 +407,19 @@ const MIGRATIONS: &[Migration] = &[
     // by key (`uid`, `recurrence_id`), and `etag` is the object's revision its write is based
     // on. Frozen in `m20`.
     Code(m20::upgrade),
-    // 21: CalDAV writes (P-18a). A CalDAV change that a build before the HB-195 fix queued
+    // 21: CalDAV writes (P-18a). A CalDAV change that a build before the contract v16b fix queued
     // with no copy of the event before it is refused: the object is read again from the
     // server. Frozen in `m21`.
     Code(m21::upgrade),
-    // 22: Contract v16e (P-22, HB-233). `oauth_grants.issuer` may also be `fastmail`: the table
+    // 22: Contract v16e (P-22). `oauth_grants.issuer` may also be `fastmail`: the table
     // is made again with the new CHECK and every row. Frozen in `m22`.
     Code(m22::upgrade),
-    // 23: The Bcc recipients a Message's header names (HB-265), shown in the message details.
+    // 23: The Bcc recipients a Message's header names, shown in the message details.
     // Only the sender's copy has them. Rows saved before this keep an empty list.
     Sql(r#"
     ALTER TABLE messages ADD COLUMN bcc_list TEXT NOT NULL DEFAULT '[]';
     "#),
-    // 24: Calendar reminders fire once (HB-160 CR5, docs/adr/0011): one row per reminder that
+    // 24: Calendar reminders fire once (calendar.md CR5, docs/adr/0011): one row per reminder that
     // fired, named by the occurrence and its time, kept 30 days.
     Sql(r#"
     CREATE TABLE calendar_reminders_fired (
@@ -427,7 +427,7 @@ const MIGRATIONS: &[Migration] = &[
         fired_ms INTEGER NOT NULL
     ) WITHOUT ROWID;
     "#),
-    // 25: Calendar changes by someone else (HB-160 C4–C8): the events of the next 60 days as
+    // 25: Calendar changes by someone else (calendar.md C4–C8): the events of the next 60 days as
     // the last notification pass saw them, and how far that pass looked in each calendar.
     Sql(r#"
     CREATE TABLE calendar_seen (

@@ -1,4 +1,4 @@
-//! The attachment cache and attachment downloads (HB-144, contract v11).
+//! The attachment cache and attachment downloads (contract v11).
 //!
 //! Files and their thumbnails live in a private folder of the profile: `<message>-<part>/<name>`
 //! and `<message>-<part>/.thumbnail.png`, folders 0700 and files 0600. The store keeps a record

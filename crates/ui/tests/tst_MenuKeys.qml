@@ -3,7 +3,7 @@ import QtTest
 import Hyperbox.Ui
 import "support"
 
-// Run by crates/app/tests/qml.rs. The HB-029 menu decisions (HB-077), with real keys and clicks:
+// Run by crates/app/tests/qml.rs. The menu decisions, with real keys and clicks:
 // opened from the keyboard, the first item is current (the tick); Up and Down wrap and skip the
 // title; Home and End; a disabled item is reached, shows its reason at once, and ignores Enter and
 // a click; an item's own key runs it (no type-ahead: U runs "Mark as read", never "Unstar"); a

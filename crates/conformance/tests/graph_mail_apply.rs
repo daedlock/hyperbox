@@ -328,7 +328,7 @@ fn last_folder(changes: &[Change], id: &str) -> Option<String> {
 }
 
 /// A move during a first round makes no extra read: a message read that fails for good
-/// (404 `ResourceNotFound`) cannot stop the sync (HB-256 review 1, E3). The engine keeps the
+/// (404 `ResourceNotFound`) cannot stop the sync. The engine keeps the
 /// message through the sweep (`a_move_during_a_full_sync_keeps_the_message_through_the_sweep`).
 #[tokio::test]
 async fn a_move_during_a_first_round_needs_no_extra_read() {
@@ -559,8 +559,7 @@ impl Run {
 
 /// A move made while a full sync runs, from a folder not read yet to one read already, is
 /// in no page of that round. The engine notes its id as seen when the job ends, in the queue's
-/// database, so the sweep keeps it, also when the app stops right after the move (HB-255
-/// review, Low 6; HB-256 review 1, E1).
+/// database, so the sweep keeps it, also when the app stops right after the move.
 #[tokio::test]
 async fn a_move_during_a_full_sync_keeps_the_message_through_the_sweep() {
     let fake = FakeGraphMail::start().await;
@@ -601,7 +600,7 @@ async fn a_move_during_a_full_sync_keeps_the_message_through_the_sweep() {
 
 /// A Graph message is in one folder. A thread move takes only the messages in the folder it
 /// leaves, as Outlook does: the person's reply in Sent stays in Sent, on the server and in the
-/// local view, also after the next sync (HB-256 review 1, E4).
+/// local view, also after the next sync.
 #[tokio::test]
 async fn a_thread_move_leaves_the_sent_reply_in_sent() {
     const ARCHIVE: &str = "f-archive";

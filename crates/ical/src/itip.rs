@@ -326,7 +326,7 @@ fn newest<'a>(events: impl Iterator<Item = &'a Event>) -> (u32, Option<i64>) {
 ///   delegate's CANCEL records and answer times, one time (the sign `X-HYPERBOX-HEARD`). Its
 ///   full message confirms the copy: it replaces the events and drops the delegate's
 ///   records, and from then on a delegate's pieces count as the organizer's (it acts for the
-///   organizer). Known gap (HB-211): an unconfirmed delegate can still replace or remove the
+///   organizer). Known gap: an unconfirmed delegate can still replace or remove the
 ///   organizer's own events and records.
 /// - A REQUEST with a master replaces the copy, one with overrides only replaces or adds
 ///   them; a plain event for a stored THISANDFUTURE override carries its shift on first, and
@@ -354,7 +354,7 @@ fn newest<'a>(events: impl Iterator<Item = &'a Event>) -> (u32, Option<i64>) {
 ///   without one.
 ///
 /// The caller keeps what a removed copy was (UID, SEQUENCE, DTSTAMP): a replayed REQUEST
-/// after a CANCEL has no copy to compare with (HB-199).
+/// after a CANCEL has no copy to compare with.
 pub fn receive(
     copy: Option<&Object>,
     method: Method,
@@ -1058,7 +1058,7 @@ pub struct Version {
 
 /// The version of an object's newest event, as [`receive`] compares it: a DTSTAMP more than
 /// [`CLOCK_SKEW_MS`] after `now_ms` counts as `now_ms`. The caller keeps it when a copy is
-/// removed, so that a replayed or late REQUEST is older than the CANCEL (HB-199).
+/// removed, so that a replayed or late REQUEST is older than the CANCEL.
 pub fn version_of(object: &Object, now_ms: i64) -> Version {
     let limit = now_ms.saturating_add(CLOCK_SKEW_MS);
     let (sequence, stamp) = newest(object.master.iter().chain(&object.overrides));
@@ -1079,7 +1079,7 @@ pub fn organizer_of_object(object: &Object) -> Option<String> {
 
 /// Whether `account` is an attendee of any event of the object. After an updated REQUEST, an
 /// account that is not one any more was removed by the organizer: for it, the REQUEST is a
-/// cancellation (HB-199).
+/// cancellation.
 pub fn attends(object: &Object, account: &str) -> bool {
     let account = address(account);
     let mut events = object.master.iter().chain(&object.overrides);
@@ -1088,7 +1088,7 @@ pub fn attends(object: &Object, account: &str) -> bool {
 
 /// The copy with only the trusted delegate as its ORGANIZER's SENT-BY (`None`: no delegate).
 /// A delegate is trusted only when the first accepted message came from it; a SENT-BY that a
-/// later message names adds no trust (HB-184 re-review 4). The caller passes this to
+/// later message names adds no trust. The caller passes this to
 /// [`receive`].
 pub fn trust(copy: &Object, delegate: Option<&str>) -> Object {
     let mut copy = copy.clone();
@@ -1102,7 +1102,7 @@ pub fn trust(copy: &Object, delegate: Option<&str>) -> Object {
 
 /// The result of [`receive`] on a copy that [`trust`] changed, with the copy's ORGANIZER
 /// SENT-BY back on each event that keeps that ORGANIZER and names no SENT-BY of its own: a
-/// write of the result keeps the provider's delegate (HB-199).
+/// write of the result keeps the provider's delegate.
 pub fn keep_delegate(result: &Object, copy: &Object) -> Object {
     let mut result = result.clone();
     let mut events = copy.master.iter().chain(&copy.overrides);

@@ -10,7 +10,7 @@
 //!   Message-ID). A body over [`MAX_SEND_REQUEST`] is a 413, bad base64 a 400
 //!   `ErrorMimeContentInvalidBase64String`, and [`NO_SEND_TOKEN`] (no `Mail.Send`) a 403
 //!   `ErrorAccessDenied`.
-//! - The large send (HB-247), as Microsoft documents it (checked 2026-11-20):
+//! - The large send, as Microsoft documents it (checked 2026-11-20):
 //!   `POST /me/mailFolders` (`displayName`, `isHidden`; 409 `ErrorFolderExists` for a name the
 //!   parent has); `PATCH /me/mailFolders/{id}` with `displayName` renames a folder (the same
 //!   409); `POST /me/mailFolders/{id}/messages` with MIME makes a draft there (201,

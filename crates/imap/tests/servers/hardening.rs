@@ -1,4 +1,4 @@
-//! Tests from the HB-041 review: no Move without a destination, byte budgets, a hostile or
+//! Tests from a security review: no Move without a destination, byte budgets, a hostile or
 //! unusual server, and the own-client risks (STARTTLS, unsolicited answers, BYE, LIST names).
 
 use std::net::SocketAddr;

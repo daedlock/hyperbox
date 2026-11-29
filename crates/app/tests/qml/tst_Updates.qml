@@ -285,7 +285,7 @@ Item {
                   check(main.updates.prefs.restartVersion === "9.9.9",
                         "expected restartVersion '9.9.9', got: " + main.updates.prefs.restartVersion)
               } },
-            // The quit waits for the menu's exit (HB-141); then the update is prepared and the app
+            // The quit waits for the menu's exit; then the update is prepared and the app
             // quits (an empty Outbox asks nothing). `quitApp` records the quit instead.
             { what: "after the menu closed, the update is prepared and the app quits",
               until: () => test.quitAsked,

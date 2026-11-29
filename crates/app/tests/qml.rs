@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 /// A test process that runs longer than this is killed and fails. capture.qml's own 15 s limit is
 /// a QML Timer: a layout loop that never leaves the GUI thread's polish pass starves it, and the
-/// process then ran for 31 minutes in CI (HB-213). The slowest test takes 17 s alone on CI's 2 CPUs.
+/// process then ran for 31 minutes in CI. The slowest test takes 17 s alone on CI's 2 CPUs.
 const TEST_LIMIT: Duration = Duration::from_secs(90);
 
 /// Lines Qt WebEngine prints when its first view starts on the offscreen platform, which has no

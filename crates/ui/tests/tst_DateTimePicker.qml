@@ -3,7 +3,7 @@ import QtTest
 import Hyperbox.Ui
 import "support"
 
-// Run by crates/app/tests/qml.rs. DateTimePicker in its Popover (HB-077), on Wednesday, November 11,
+// Run by crates/app/tests/qml.rs. DateTimePicker in its Popover, on Wednesday, November 11,
 // 2026 at 09:00, with real clicks and keys: the anchor opens it on tomorrow at 08:00 with the grid
 // focused; arrows skip past days; Page Up and Down change the month (not before this one); Home and
 // End; Enter and a click choose a day; the time field takes "2015" and Up adds 15 minutes; a past

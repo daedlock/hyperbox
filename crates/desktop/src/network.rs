@@ -1,6 +1,6 @@
 //! Whether the connection is metered, from the desktop's network portal
 //! (org.freedesktop.portal.NetworkMonitor, which asks NetworkManager). The background attachment
-//! download stops on a metered connection (HB-144).
+//! download stops on a metered connection.
 
 use ashpd::desktop::network_monitor::NetworkMonitor;
 use futures_util::StreamExt;

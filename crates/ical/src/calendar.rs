@@ -1009,7 +1009,7 @@ mod tests {
 
     #[test]
     fn zones_with_one_rule_set_cost_one_match_and_all_keep_daylight_saving_time() {
-        // The HB-183 review's case: Outlook writes one "Customized Time Zone" per event.
+        // A review case: Outlook writes one "Customized Time Zone" per event.
         let text = custom_zones(12, |_| 1612, "Customized Time Zone");
         let parsed = parse(text.as_bytes(), "UTC").unwrap();
         assert_eq!(zones_of(&parsed), ["Europe/Budapest"; 12]);

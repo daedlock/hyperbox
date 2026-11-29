@@ -3,7 +3,7 @@
 #include <QtCore/QString>
 #include <QtQml/QQmlApplicationEngine>
 
-// QML live preview in debug builds (HB-111), for Qt's `qmlpreview` tool. Dev only: the app calls
+// QML live preview in debug builds, for Qt's `qmlpreview` tool. Dev only: the app calls
 // these only when `qmlpreview` starts it (the `-qmljsdebugger` argument).
 
 // Lets Qt start the QML debug services that `-qmljsdebugger` names. Call before the

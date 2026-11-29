@@ -1,6 +1,6 @@
 //! A CalDAV calendar built from the Account record, on the conformance fake and the real
 //! engine: a scoped password failure pauses the calendar alone (ADR 0016 D4), and a refresh
-//! saves every calendar with its name and the server's events (HB-191).
+//! saves every calendar with its name and the server's events.
 
 use std::sync::Arc;
 use std::time::Duration;

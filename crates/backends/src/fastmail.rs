@@ -1,4 +1,4 @@
-//! Fastmail with OAuth (HB-233, contract v16e): the client that this device registered, and
+//! Fastmail with OAuth (contract v16e): the client that this device registered, and
 //! the only servers that a Fastmail bearer token goes to. One access token opens IMAP, SMTP
 //! (OAUTHBEARER) and CalDAV.
 

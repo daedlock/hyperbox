@@ -6,7 +6,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. The long thread fold (HB-152, reading.md R11, ThreadFold
+// Run by crates/app/tests/qml.rs. The long thread fold (reading.md R11, ThreadFold
 // README) with motion on: it clicks the real fold and its real "Show all" button, and presses
 // Enter and Shift Enter on the fold, then checks the rows, the focus and the scroll position. In
 // every frame of each motion the fold's top stays where it was (rule 5), except in the reader's

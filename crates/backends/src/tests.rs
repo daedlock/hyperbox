@@ -870,7 +870,7 @@ async fn microsoft_sends_through_graph_with_a_graph_token_and_one_switch_per_pro
         "{scopes:?}"
     );
     assert!(!form["scope"].contains("outlook.office.com"), "{scopes:?}");
-    // A grant from before HB-258 has no consent for it (`graph_resource`).
+    // A grant from before the move to Graph has no consent for it (`graph_resource`).
     assert!(
         !scopes.contains(&hyperbox_auth::MICROSOFT_MAIL_SCOPE),
         "{scopes:?}"
@@ -893,7 +893,7 @@ async fn microsoft_sends_through_graph_with_a_graph_token_and_one_switch_per_pro
 /// The engine's Graph calendar and a week read of the same Account at the same time stay at
 /// Microsoft's 4 requests in flight per mailbox (one limit per Account), so FakeGraph never
 /// answers 429. The week read is its own source: it never shares the engine's memory of series
-/// (HB-229 L4). A removed Account forgets its limit.
+/// A removed Account forgets its limit.
 #[tokio::test]
 async fn the_engine_calendar_and_a_week_read_share_four_requests_in_flight() {
     use hyperbox_conformance::graph::{FakeGraph, MAX_IN_FLIGHT, TOKEN};
@@ -948,7 +948,7 @@ pub(crate) fn proton_like() -> Account {
     imap(ProfileId::Generic, "127.0.0.1", "127.0.0.1", true)
 }
 
-/// A new Microsoft Account as the sign-in saves it since HB-258: mail and sending on Graph,
+/// A new Microsoft Account as the sign-in saves it since the move to Graph: mail and sending on Graph,
 /// and the calendar on Graph with the same refresh token.
 fn microsoft_graph(address: &str) -> Account {
     Account {
@@ -966,7 +966,7 @@ fn microsoft_graph(address: &str) -> Account {
     }
 }
 
-/// HB-258: Graph for mail and sending builds one Graph mail part and the Graph calendar. A
+/// Graph for mail and sending builds one Graph mail part and the Graph calendar. A
 /// record half on Graph and half on IMAP or SMTP, or Graph without a Microsoft sign-in, builds
 /// nothing.
 #[test]
@@ -981,7 +981,7 @@ fn a_graph_mail_record_reads_sends_and_reads_its_calendar_on_graph() {
             calendar: Some(Calendar::Graph),
         }
     );
-    // HB-265: the Account's sync window reaches the Graph mail source.
+    // The Account's sync window reaches the Graph mail source.
     let mut all = record.clone();
     SyncWindow::All.apply(&mut all.settings);
     assert_eq!(
@@ -1021,7 +1021,7 @@ fn a_graph_mail_record_reads_sends_and_reads_its_calendar_on_graph() {
     }
 }
 
-/// HB-258: an Account on Graph asks Microsoft for a Graph token with `Mail.ReadWrite` (its
+/// An Account on Graph asks Microsoft for a Graph token with `Mail.ReadWrite` (its
 /// sign-in allowed it), for its mail and for its calendar.
 #[tokio::test]
 async fn a_graph_mail_account_asks_for_mail_read_write() {
@@ -1055,7 +1055,7 @@ async fn a_graph_mail_account_asks_for_mail_read_write() {
     assert!(!form["scope"].contains("outlook.office.com"), "{scopes:?}");
 }
 
-/// HB-258: the mail sync, the engine's calendar and a week read of one Graph Account at the same
+/// The mail sync, the engine's calendar and a week read of one Graph Account at the same
 /// time stay at Microsoft's 4 requests in flight per mailbox: one `MailboxLimit` for all.
 #[tokio::test]
 async fn graph_mail_and_calendar_share_four_requests_in_flight() {
@@ -1118,10 +1118,10 @@ async fn graph_mail_and_calendar_share_four_requests_in_flight() {
     assert_eq!(lock(&backends.graph_limits).len(), 1);
 }
 
-/// HB-258, HB-226 L1: Graph refuses a send because the token has no `Mail.Send` (403
+/// Graph refuses a send because the token has no `Mail.Send` (403
 /// `ErrorAccessDenied`). A work account's admin may have to approve Hyperbox: `Blocked` with the
 /// admin-consent page. A personal account has no admin: `Auth`, a new sign-in fixes it.
-/// HB-265: the `tid` of the token's `id_token` says "personal", whatever the address (a
+/// The `tid` of the token's `id_token` says "personal", whatever the address (a
 /// Microsoft account on its own domain or on gmail.com); without a `tid`, the address does.
 #[tokio::test]
 async fn a_send_without_consent_asks_the_admin_at_work_and_a_sign_in_at_home() {
@@ -1188,7 +1188,7 @@ Message-ID: <hb-258@example.com>\r\n\r\nhi\r\n";
     assert!(fake.state().sent.is_empty());
 }
 
-/// HB-265: a mail sync or a calendar read that the tenant refused (403 `ErrorAccessDenied`)
+/// A mail sync or a calendar read that the tenant refused (403 `ErrorAccessDenied`)
 /// is `Blocked(AdminConsent)` with the admin-consent page for a work account, as a send is.
 /// A personal account has no admin: no page.
 #[tokio::test]
@@ -1248,7 +1248,7 @@ async fn a_refused_sync_and_calendar_give_the_admin_page_at_work_only() {
     }
 }
 
-/// HB-263: the move client of a Microsoft Account still on IMAP reads Graph mail with its own
+/// The move client of a Microsoft Account still on IMAP reads Graph mail with its own
 /// Graph token, which asks for `Mail.ReadWrite`; any other Account has no move client.
 #[tokio::test]
 async fn the_move_of_an_imap_microsoft_account_reads_graph_mail() {
@@ -1337,7 +1337,7 @@ fn fake_fastmail(token: &str) -> Fastmail {
     }
 }
 
-/// HB-233: one Fastmail token opens IMAP and SMTP (OAUTHBEARER) on Fastmail's own servers,
+/// One Fastmail token opens IMAP and SMTP (OAUTHBEARER) on Fastmail's own servers,
 /// and CalDAV only on Fastmail's CalDAV host. The app password path does not change.
 #[test]
 fn fastmail_oauth_opens_only_fastmails_servers_with_one_token() {

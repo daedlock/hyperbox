@@ -110,7 +110,7 @@ fn upgrade_copies_only_events_without_an_item_and_drops_the_tokens() {
              VALUES(7, 'lunch', 'Lunch', 110, 120, 'UTC', ?lunch);
              INSERT INTO calendar_events(calendar, uid, title, starts_date, ends_date, details)
              VALUES(7, 'trip', 'Trip', '2026-11-10', '2026-11-11', '{}');",
-            // Saved by HB-185 (dual write): the item has the RECURRENCE-ID key and stays as it
+            // Saved by the dual write: the item has the RECURRENCE-ID key and stays as it
             // is (its title differs here, to show that the row does not overwrite it).
             "INSERT INTO calendar_events(calendar, uid, title, starts_ms, ends_ms, timezone, details)
              VALUES(7, ?standup, 'Standup', 130, 140, 'UTC', ?series);

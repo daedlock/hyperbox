@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Capture driver for the account error cards (HB-223, HB-226; artboards FixOutlookImap,
+// Capture driver for the account error cards (artboards FixOutlookImap,
 // FixFastmailPlan, FixAdminConsent) in the whole app window. The demo stage picks the board, the
 // out file's folder and name the stills (<name>-<state>.png next to it):
 //   HYPERBOX_DEMO_STATE=fix-fastmail hyperbox-capture file://$PWD/crates/app/tests/capture/AccountFix.qml /tmp/fix/FixFastmailPlan-dark-0.png 1280 800 dark

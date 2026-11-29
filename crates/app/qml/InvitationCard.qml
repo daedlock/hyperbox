@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// The invitation card at the top of a message body (HB-264 artboards Invitation and
+// The invitation card at the top of a message body (artboards Invitation and
 // InvitationStates). One quiet inset on the message
 // card: no border, no tint. `card` is one state in the shape of the board's STATES (InvitationView
 // makes it from the engine): title, mon, day, when, place, video, videoUrl, repeat, who, sentBy,

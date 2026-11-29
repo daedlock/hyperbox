@@ -4,9 +4,9 @@ import QtQuick.Dialogs as Desktop
 import Hyperbox
 import Hyperbox.Ui
 
-// Compose, reply and forward (HB-061; product/journeys/compose.md; artboards Compose, Comfortable,
+// Compose, reply and forward (product/journeys/compose.md; artboards Compose, Comfortable,
 // Offline, SendFailed, ReplyUnder). C opens the ComposeSheet; R, Shift R and F open the InlineReply
-// in the message they answer (HB-108): one box per thread, which moves when another message is
+// in the message they answer: one box per thread, which moves when another message is
 // answered. Esc leaves a draft line in that message. Ctrl Enter sends into the Outbox: the toast counts the undo
 // window down, and Undo (Z) takes the message back into its composer. Esc closes and keeps the
 // text in the local draft store. A refused send shows a toast with
@@ -448,8 +448,8 @@ Item {
         const subject = !state.subjects ? state.subject : kind === "forward" ? state.subjects.forward : state.subjects.reply
         return withForwardedFiles(Object.assign({}, state, { kind, recipients: automatic.concat(manual), subject }))
     }
-    // A forward carries the original's files as chips the person can remove; a reply does not
-    // (HB-161). Chips from the original have `forwarded`. They are ready at once: the bytes are
+    // A forward carries the original's files as chips the person can remove; a reply does not.
+    // Chips from the original have `forwarded`. They are ready at once: the bytes are
     // already on disk, and the first draft save (a send saves first) stores them.
     function withForwardedFiles(state) {
         const own = (state.attachments ?? []).filter(f => !f.forwarded)
@@ -718,10 +718,10 @@ Item {
         if (restarting && beforeRestart) beforeRestart()
         quitting = true
         window.close()
-        // Closing ends the app only when the window shows. Hidden in the background (the tray,
-        // HB-136), the window closes without ending it, so the host window ends the app. An open
+        // Closing ends the app only when the window shows. Hidden in the background (the tray),
+        // the window closes without ending it, so the host window ends the app. An open
         // warning closes first: Qt crashes when it deletes a window while a dialog that had focus
-        // is still in its exit transition (HB-141).
+        // is still in its exit transition.
         if (!quitDialog.visible)
             quitRequested()
         else {
@@ -879,7 +879,7 @@ Item {
                 })
             }
         }
-        // The original's files arrive after `started` (HB-161). The images its HTML shows go
+        // The original's files arrive after `started`. The images its HTML shows go
         // with the quoted HTML and have no chip; a forward gets the others as chips.
         function onOriginalFiles(message, json, error) {
             if (error) flow.notify(error)
@@ -1042,7 +1042,7 @@ Item {
 
     // The draft's More menu (booking.md H-3, H-4): booking's links and times, or "Set up
     // booking…" while it is off; then "Send later…". It and Share times are made on first use
-    // and kept: a popup makes its content when it is made (HB-137), and most drafts never open
+    // and kept: a popup makes its content when it is made, and most drafts never open
     // them.
     Binding { target: flow.replyEditor; property: "canMore"; value: true }
     // The draft the menu and Share times work on.

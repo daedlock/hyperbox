@@ -1,4 +1,4 @@
-//! Calendar changes by someone else (HB-160, calendar.md "Notifications" C4, C5, C6, C8, CR2,
+//! Calendar changes by someone else (calendar.md "Notifications" C4, C5, C6, C8, CR2,
 //! CR3): each pass compares the events of the next 60 days with the copy seen at the last pass
 //! (the store keeps it, so changes made while Hyperbox was closed are found too). No IO here.
 use std::collections::{HashMap, HashSet};

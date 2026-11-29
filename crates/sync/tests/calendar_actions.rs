@@ -583,7 +583,7 @@ async fn a_source_that_cannot_write_keeps_the_changes_queued() {
 
 /// CalDAV rows have no `instance`. An edit and a delete queued while the source cannot write
 /// each tell the app they wait, keep the event as the provider has it, and go once when the
-/// source can write (HB-195 review M1, L4).
+/// source can write.
 #[tokio::test(start_paused = true)]
 async fn caldav_changes_queued_before_writes_go_once_when_writes_come() {
     let profile = Profile::new().await;
@@ -1135,7 +1135,7 @@ async fn action_queued_before_schema_2_is_sent_once_after_it() {
     );
 }
 
-/// The items that the engine marked as answered in Hyperbox (HB-259), from its queue file.
+/// The items that the engine marked as answered in Hyperbox, from its queue file.
 fn own_answers(profile: &Profile) -> Vec<(String, String)> {
     let db = rusqlite::Connection::open(profile.dir.path().join("queue.db")).unwrap();
     let mut rows = db
@@ -1147,7 +1147,7 @@ fn own_answers(profile: &Profile) -> Vec<(String, String)> {
         .unwrap()
 }
 
-/// An answer that a conflict drops unsent is marked as the person's (HB-259): the mark is in
+/// An answer that a conflict drops unsent is marked as the person's: the mark is in
 /// the engine's queue file, so it is still there after a restart with "Keep mine" queued, and
 /// it goes when "Keep mine" ends. The edit before the answer conflicts with the other
 /// device's copy; the answer goes with it.

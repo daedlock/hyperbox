@@ -3,7 +3,7 @@ import QtTest
 import Hyperbox
 import Hyperbox.Ui
 
-// HB-205 capture on the app's week page and the demo store (no real account): calendars in their
+// Calendar colors capture on the app's week page and the demo store (no real account): calendars in their
 // server colors (artboard CalendarWeek, lever `color`). The out file name picks the state:
 // "menu" (the Family calendar menu), "chooser" (its color menu), "picked" (Pink picked from the
 // menu), "account" (every calendar set to its account color: the fallback); else the server colors.

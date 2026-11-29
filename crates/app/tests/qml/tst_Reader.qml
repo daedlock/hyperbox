@@ -5,7 +5,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. The reader on the demo mail (HB-060, product/journeys/reading.md,
+// Run by crates/app/tests/qml.rs. The reader on the demo mail (product/journeys/reading.md,
 // the Read* artboards): HTML mail in a web view with its remote images by default (owner decision
 // 2026-11-11), and with the "block remote images" setting: "Show images" and "Always from …";
 // plain text in QML, cached heights, the wheel over a mail, links, and

@@ -4,7 +4,7 @@ import QtTest
 import Hyperbox
 import "../../../ui/tests/support"
 
-// HB-251 through the real controls: a conflict that the store keeps (both copies, made by the
+// Calendar conflicts through the real controls: a conflict that the store keeps (both copies, made by the
 // queue's conflict end) shows its mark and its card; "Use Google's" shows the server's copy
 // with an Undo toast, and Undo puts the person's copy back and queues it ("Keep mine").
 Item {

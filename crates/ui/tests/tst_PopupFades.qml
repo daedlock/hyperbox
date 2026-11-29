@@ -1,7 +1,7 @@
 import QtQuick
 import Hyperbox.Ui
 
-// Run by crates/app/tests/qml.rs. Popup transitions (HB-049): every animator targets an Item (a
+// Run by crates/app/tests/qml.rs. Popup transitions: every animator targets an Item (a
 // Popup is not one, so an animator with no target animates nothing and the transition ends at
 // once, inside open() or close()), the fades run on after that call, and they change the opacity.
 // An animator runs on the render thread and writes its end value back to the item when it ends;

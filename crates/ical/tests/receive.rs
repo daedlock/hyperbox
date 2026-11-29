@@ -929,7 +929,7 @@ fn a_late_answer_does_not_replace_a_newer_one() {
     );
 }
 
-/// HB-184 fix round 6b (CTO): a message without a master never raises the stored master.
+/// A message without a master never raises the stored master.
 /// Another client ends the series at 6 November with a CANCEL whose override (5) is above
 /// its own master; the organizer's next full REQUEST (master 3) is taken.
 #[test]
@@ -973,7 +973,7 @@ fn unfolded(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// HB-184 fix round 6b (CTO): `X-HYPERBOX-` properties and parameters are the receiver's own
+/// `X-HYPERBOX-` properties and parameters are the receiver's own
 /// state. A sender cannot mark its copy as a carrier or as confirmed, or clear a mark.
 #[test]
 fn a_sender_cannot_set_or_clear_hyperbox_state() {
@@ -1075,7 +1075,7 @@ fn the_cancels_of_a_self_named_delegate_go_with_its_copy() {
     assert!(days(&next).contains(&(5, 9)));
 }
 
-/// HB-184 fix round 6c (CTO): only an attendee's own REPLY sets the time of its last answer
+/// Only an attendee's own REPLY sets the time of its last answer
 /// (`X-CALENDARSERVER-DTSTAMP`). The organizer's copy, with a delegate (sec), after sam's
 /// answer of 12 November.
 fn answered_copy() -> Object {
@@ -1240,7 +1240,7 @@ fn a_first_request_starts_with_no_answer_times() {
     assert_eq!(answer_times(&object), vec!["sam@example.org: None"]);
 }
 
-/// HB-184 re-review 5 (B2): a new override from a REQUEST keeps the answer times of the
+/// A new override from a REQUEST keeps the answer times of the
 /// occurrence as the attendee saw it, also inside a THISANDFUTURE shift.
 #[test]
 fn a_request_keeps_the_answer_time_of_an_occurrence_inside_a_shift() {
@@ -1322,7 +1322,7 @@ fn status_on(object: &Object, id: Option<&str>) -> Option<PartStat> {
     Some(event?.attendees.first()?.status)
 }
 
-/// HB-184 fix round 7 (N1, CTO): on the organizer's own copy, a REQUEST at the same SEQUENCE
+/// On the organizer's own copy, a REQUEST at the same SEQUENCE
 /// keeps each stored PARTSTAT, of the series and of an occurrence, as it keeps the answer
 /// times.
 #[test]
@@ -1374,7 +1374,7 @@ fn a_request_keeps_the_answers_on_the_organizers_own_copy() {
     }
 }
 
-/// HB-184 fix round 7 (N1): the other side. An attendee's copy takes the PARTSTATs of the
+/// The other side of the test above. An attendee's copy takes the PARTSTATs of the
 /// organizer's REQUEST, and on the organizer's own copy a REQUEST from another address is
 /// still refused.
 #[test]
@@ -1402,7 +1402,7 @@ fn only_the_organizers_own_copy_keeps_its_answers() {
     }
 }
 
-/// HB-184 fix round 7 (N2, CTO): the organizer's confirming message drops the answer times
+/// The organizer's confirming message drops the answer times
 /// and answers that a self-named delegate let in.
 #[test]
 fn the_organizers_confirm_drops_the_answers_a_delegate_let_in() {
@@ -1451,7 +1451,7 @@ fn the_organizers_confirm_drops_the_answers_a_delegate_let_in() {
     assert_eq!(status_on(&answered, None), Some(PartStat::Accepted));
 }
 
-/// HB-184 fix round 7 (N3, CTO): a REPLY dated more than a day after the receive time counts
+/// A REPLY dated more than a day after the receive time counts
 /// as sent at the receive time, so a wrong clock cannot hide the guest's later answers.
 #[test]
 fn a_reply_from_the_far_future_counts_as_sent_now() {
@@ -1485,7 +1485,7 @@ fn a_reply_from_the_far_future_counts_as_sent_now() {
     );
 }
 
-/// HB-184 fix round 8 (R1, RFC 5545 3.8.7.4): a SEQUENCE raise makes the old answers invalid.
+/// RFC 5545 3.8.7.4: a SEQUENCE raise makes the old answers invalid.
 /// On the organizer's own copy, a REQUEST that raises the SEQUENCE takes its own PARTSTATs;
 /// one at the same SEQUENCE keeps the stored answers. The answer times stay.
 #[test]
@@ -1563,7 +1563,7 @@ fn fake_copy() -> Object {
     copy
 }
 
-/// HB-184 fix round 8 (R2): the organizer's message without a master confirms only the
+/// The organizer's message without a master confirms only the
 /// events it brings. The delegate's master keeps the Unconfirmed mark.
 #[test]
 fn a_message_without_a_master_confirms_only_its_own_events() {
@@ -1598,7 +1598,7 @@ fn a_message_without_a_master_confirms_only_its_own_events() {
     }
 }
 
-/// HB-184 fix round 8 (reviewer note): a copy that still has the Unconfirmed mark is not
+/// A copy that still has the Unconfirmed mark is not
 /// the organizer's own, even when the caller says so: a self-named delegate can name the
 /// account as ORGANIZER. A REQUEST then takes its PARTSTATs, as on an attendee's copy.
 #[test]
@@ -1625,7 +1625,7 @@ fn an_unconfirmed_copy_never_keeps_answers() {
     assert_eq!(status_on(&object, None), Some(PartStat::NeedsAction));
 }
 
-/// HB-184 fix round 8 (R3, CTO): a REQUEST or CANCEL dated more than a day after the receive
+/// A REQUEST or CANCEL dated more than a day after the receive
 /// time counts as sent at the receive time, so a wrong clock cannot hide the organizer's
 /// later updates.
 #[test]
@@ -1688,7 +1688,7 @@ fn a_request_or_cancel_from_the_far_future_counts_as_sent_now() {
     );
 }
 
-/// HB-184 fix round 8 (found by the fuzz): an event has one DTSTAMP (RFC 5545 3.6.1). When
+/// Found by the fuzz test: an event has one DTSTAMP (RFC 5545 3.6.1). When
 /// the clock limit sets it, the other DTSTAMP lines go, so no client reads the far-future one.
 #[test]
 fn an_event_keeps_one_dtstamp() {
@@ -1748,7 +1748,7 @@ fn cancel_of(id: &str, sequence: u32, stamp: &str) -> (Method, Object) {
     )
 }
 
-/// HB-184 fix round 9 (R4, P1b): after the organizer's first message on a copy that a
+/// After the organizer's first message on a copy that a
 /// delegate brought, a delayed older message of the organizer is older, as on any copy.
 #[test]
 fn a_delayed_older_override_after_the_organizers_first_message_is_older() {
@@ -1772,7 +1772,7 @@ fn a_delayed_older_override_after_the_organizers_first_message_is_older() {
     }
 }
 
-/// HB-184 fix round 9 (R4, P3b): the second message of the organizer drops no answer time,
+/// The second message of the organizer drops no answer time,
 /// so a replayed older REPLY stays older.
 #[test]
 fn a_second_organizer_message_keeps_the_answer_times() {
@@ -1807,7 +1807,7 @@ fn a_second_organizer_message_keeps_the_answer_times() {
     }
 }
 
-/// HB-184 fix round 9 (R4, P2): the organizer's own CANCEL record stays after its next
+/// The organizer's own CANCEL record stays after its next
 /// message, so a delayed older REQUEST of that occurrence is older.
 #[test]
 fn the_organizers_own_cancel_record_stays() {
@@ -1879,7 +1879,7 @@ fn prefixed(object: &Object, prefix: &str) -> Object {
     parse(text.as_bytes(), "UTC").unwrap().objects.remove(0)
 }
 
-/// HB-184 fix round 9 (R4, CTO): the organizer's first message drops what the delegate let in
+/// The organizer's first message drops what the delegate let in
 /// (its CANCEL records and the answer times), one time. A later message drops nothing. A
 /// first message that is a CANCEL only also counts.
 #[test]
@@ -1937,7 +1937,7 @@ fn the_first_organizer_message_drops_the_delegates_state_once() {
     }
 }
 
-/// HB-184 fix round 9 (R4): the sign that the organizer's message came is Hyperbox's own
+/// The sign that the organizer's message came is Hyperbox's own
 /// state. A message cannot set it, so the organizer's first message still drops the
 /// delegate's state.
 #[test]
@@ -1982,7 +1982,7 @@ fn a_message_cannot_set_the_sign_of_the_organizers_message() {
     assert!(text.is_none_or(|t| !t.to_ascii_uppercase().contains("HEARD")));
 }
 
-/// HB-184 fix round 9 (R4): a self-named delegate's master with a high SEQUENCE does not
+/// A self-named delegate's master with a high SEQUENCE does not
 /// block the organizer's later full REQUEST: the older check compares with the organizer's
 /// own events only.
 #[test]
@@ -2008,7 +2008,7 @@ fn a_delegates_high_master_does_not_block_the_organizers_full_request() {
     );
 }
 
-/// HB-184 fix round 9 (N4): every incoming event keeps one DTSTAMP line, also when the first
+/// Every incoming event keeps one DTSTAMP line, also when the first
 /// one is in range.
 #[test]
 fn an_event_keeps_its_first_dtstamp_only() {
@@ -2040,7 +2040,7 @@ fn delegate_copy(holder: Holder, delegate: &str) -> Object {
     ))
 }
 
-/// HB-184 fix round 10 (B1): a delegate's message without a master marks only the events it
+/// A delegate's message without a master marks only the events it
 /// brings, and its CANCEL of one occurrence marks none. The organizer's own override keeps
 /// no mark, so a delayed older message of the organizer stays older.
 #[test]
@@ -2087,7 +2087,7 @@ fn a_delegates_message_without_a_master_marks_only_its_own_events() {
     }
 }
 
-/// HB-184 fix round 10 (B2): a CANCEL record keeps who sent it. The organizer's messages are
+/// A CANCEL record keeps who sent it. The organizer's messages are
 /// not compared with the CANCELs of a delegate that it has not confirmed, and its full
 /// message drops them.
 #[test]

@@ -115,7 +115,7 @@ Item {
                   check(flow.primaryButton.text === "Continue", "Continue")
                   click(flow.primaryButton)
               } },
-            // Fastmail has a CalDAV calendar: setup looks for it before the save (HB-190).
+            // Fastmail has a CalDAV calendar: setup looks for it before the save.
             { what: "the calendar check runs", until: () => flow.step === "limits" && flow.busy === "calendar",
               then: () => AccountSetup.calendarFound(JSON.stringify({ ok: false, kind: "not_found" })) },
             { what: "Skip saves the account without a calendar", until: () => flow.step === "calendar" && flow.backButton.text === "Skip",

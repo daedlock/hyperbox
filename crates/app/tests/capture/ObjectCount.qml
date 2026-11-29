@@ -3,7 +3,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// The QML objects the window makes, by phase (HB-137's method): start, then Settings (it opens on
+// The QML objects the window makes, by phase (qmlprofiler's method): start, then Settings (it opens on
 // Appearance, not Booking), then a new message, then Settings › Booking. Each phase ends with a marker object (`mark`);
 // `tools/qml_objects.py` runs this driver under qmlprofiler and counts the objects made before
 // each marker:

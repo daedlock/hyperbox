@@ -15,7 +15,7 @@ CalendarPopover {
     property bool linkCopied: false
     signal editRequested(var occurrence)
     signal actionRequested(string action)
-    // HB-251: the person's choice on a conflict of this event.
+    // The person's choice on a conflict of this event.
     signal keepRequested()
     signal useProviderRequested()
     signal dismissed()
@@ -217,7 +217,7 @@ CalendarPopover {
                     onFailed: text => card.bookingDone(text)
                 }
             }
-            // HB-251: one quiet inset under the date: what differs, then the two choices.
+            // One quiet inset under the date: what differs, then the two choices.
             Rectangle {
                 id: conflictInset
                 objectName: "conflictInset"

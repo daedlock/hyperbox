@@ -5,7 +5,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs (HB-226; artboard FixSmtpOff). The demo's Work account is a
+// Run by crates/app/tests/qml.rs (artboard FixSmtpOff). The demo's Work account is a
 // Microsoft 365 account on IMAP and SMTP whose organization turned off SMTP: its messages go
 // through Microsoft (`fix-smtp`, service/staged.rs). Nothing to fix: no banner, the account
 // stays synced, and only the Sending row of its page says it. Real clicks on Settings,

@@ -129,7 +129,7 @@ Window {
         { name: "open-thread", ms: 4000, every: 250,
           start: () => view.positionViewAtBeginning(),
           tick: () => shell.listPane.currentIndex = (shell.listPane.currentIndex + 1) % 8 },
-        // The reader (HB-060): a collapsed message expands and collapses (MessageCard motion), and
+        // The reader: a collapsed message expands and collapses (MessageCard motion), and
         // the reader scrolls over an HTML mail (a web view per open card, docs/adr/0007).
         { name: "expand-message", ms: 4000, every: 500,
           start: () => shell.listPane.currentIndex = 0,
@@ -144,7 +144,7 @@ Window {
           stop: () => { resizeList.stop(); shell.listPane.paneWidth = Theme.listWidth } },
         { name: "tooltip", ms: 3000, every: 300, tick: () => tip.visible = !tip.visible,
           stop: () => tip.visible = false },
-        // HB-079: the first load, again and again: no rows (skeleton after delay-skeleton), then
+        // The first load, again and again: no rows (skeleton after delay-skeleton), then
         // the rows, which replace the skeleton with a crossfade.
         { name: "skeleton", ms: 4200, every: 700,
           start: () => {

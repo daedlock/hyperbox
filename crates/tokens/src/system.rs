@@ -100,7 +100,7 @@ fn role(token: &str) -> Role {
     }
 }
 
-/// The hot Delete target (HB-167): it keeps the meaning of `danger`, like it.
+/// The hot Delete target: it keeps the meaning of `danger`, like it.
 const DANGER_SOFT: [&str; 2] = ["danger-soft", "danger-on-soft"];
 
 const ACCENT: [&str; 7] = [
@@ -474,7 +474,7 @@ mod tests {
                 neutral: Some((surface.h, surface.c)),
             };
             let theme = system_theme(&tokens, scheme, &desktop).unwrap();
-            // Every color, status colors included (HB-051: the engine reproduces the
+            // Every color, status colors included (the engine reproduces the
             // Designer's status values).
             for (name, value) in &theme.colors {
                 assert_eq!(value, &sample[name], "{} {name}", scheme.theme_id());

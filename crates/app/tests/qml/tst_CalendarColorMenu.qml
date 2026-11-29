@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// HB-205: a calendar's color from its menu, on the week page with the live model and the demo
+// A calendar's color from its menu, on the week page with the live model and the demo
 // store (Family has Google's #fad165). The test clicks the real "more" button, "Color" and a hue,
 // then reads the pick back from the store (the range is read again after the write); then the
 // keyboard path (Shift F10, Down, Enter, Up, Enter) picks the account color; then Esc, and a

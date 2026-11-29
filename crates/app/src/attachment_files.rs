@@ -838,7 +838,7 @@ fn free_name(dir: &Path, name: &str) -> PathBuf {
 /// The folder for this run's files of attached messages: in the user's runtime folder
 /// (owner-only, cleared at log out), else in the temporary folder.
 pub(crate) fn open_root() -> PathBuf {
-    runtime_dir().join("hyperbox-attachments")
+    runtime_dir().join(format!("{}-attachments", hyperbox_core::profile::SLUG))
 }
 
 fn runtime_dir() -> PathBuf {
@@ -853,7 +853,9 @@ fn runtime_dir() -> PathBuf {
 /// Only a real, owner-only folder is removed (never through a link).
 pub fn clear_opened_files() {
     clear_dir(&open_root());
-    clear_dir(&runtime_dir().join("hushbox-attachments"));
+    if hyperbox_core::profile::RELEASE {
+        clear_dir(&runtime_dir().join("hushbox-attachments"));
+    }
 }
 
 fn clear_dir(root: &Path) {

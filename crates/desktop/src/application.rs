@@ -12,7 +12,7 @@ use zbus::zvariant::OwnedValue;
 use crate::notifications::APP_ID;
 
 /// The object path for [`APP_ID`], as the Desktop Entry specification derives it.
-const PATH: &str = "/email/hyperbox/Hyperbox";
+const PATH: &str = hyperbox_core::profile::APP_PATH;
 
 /// What a launch asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

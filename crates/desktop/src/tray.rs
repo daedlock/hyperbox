@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use ksni::TrayMethods;
 use ksni::menu::{MenuItem, StandardItem};
 
-use crate::notifications::APP_ID;
+use crate::notifications::{APP_ID, ICON_NAME};
 
 /// What the user chose in the tray.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,7 +86,7 @@ pub async fn start(
 /// in the icon theme and gives them its own text color.
 fn icon_name(icon: TrayIcon) -> String {
     let clear = if icon.mail_waits { "" } else { "clear-" };
-    format!("{APP_ID}-{clear}symbolic")
+    format!("{ICON_NAME}-{clear}symbolic")
 }
 
 /// Both glyphs are in an icon theme folder of `data_dirs`. Without them (the app is not

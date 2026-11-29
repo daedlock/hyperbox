@@ -260,7 +260,7 @@ impl OlderEnd {
 impl Stage {
     /// The stage `HYPERBOX_DEMO_STATE` names; `None` for no value or an unknown one.
     pub fn from_env() -> Option<Self> {
-        Self::parse(&hyperbox_core::env::var("HYPERBOX_DEMO_STATE")?)
+        Self::parse(&std::env::var("HYPERBOX_DEMO_STATE").ok()?)
     }
 
     fn parse(value: &str) -> Option<Self> {

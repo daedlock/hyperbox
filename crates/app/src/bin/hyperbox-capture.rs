@@ -37,7 +37,7 @@ fn main() {
     }
     // With `HYPERBOX_DATA_DIR`, a copy of real mail in place of the demo: always offline, so a
     // driver never reaches a server or reads the keyring.
-    if let Some(data) = hyperbox_core::env::var_os("HYPERBOX_DATA_DIR").filter(|d| !d.is_empty()) {
+    if let Some(data) = std::env::var_os("HYPERBOX_DATA_DIR").filter(|d| !d.is_empty()) {
         hyperbox::service::set_mode(hyperbox::service::Mode::Real {
             data: data.into(),
             offline: true,

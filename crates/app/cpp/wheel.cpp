@@ -70,9 +70,7 @@ QWindow *visibleWindow()
 
 void hyperbox_app_install_wheel_debug()
 {
-    // HUSHBOX_DEBUG_WHEEL: the name before the rename (2026-11-28), until the next release.
-    if (!qEnvironmentVariableIsSet("HYPERBOX_DEBUG_WHEEL")
-        && !qEnvironmentVariableIsSet("HUSHBOX_DEBUG_WHEEL"))
+    if (!qEnvironmentVariableIsSet("HYPERBOX_DEBUG_WHEEL"))
         return;
     QLoggingCategory::setFilterRules(u"hyperbox.wheel.debug=true"_s);
     qApp->installEventFilter(new WheelLog(qApp));

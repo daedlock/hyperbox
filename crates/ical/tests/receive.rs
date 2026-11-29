@@ -1829,56 +1829,6 @@ fn the_organizers_own_cancel_record_stays() {
     }
 }
 
-/// A copy stored before the rename from Hushbox (2026-11-28) carries `X-HUSHBOX-` state. It
-/// counts as the same state under the new name: every message gives the copy it gives with the
-/// new names, and no state is there twice.
-#[test]
-fn state_of_the_old_name_still_counts() {
-    for holder in [Holder::Organizer, Holder::Attendee] {
-        let copy = assistant_copy(holder);
-        let cancel = cancel_of("20261108T090000Z", 2, "20261119T000000Z");
-        let stored = updated(receive_as(holder, NOW, Some(&copy), &cancel, ALEX));
-        // Both through the same text, so they differ only in the prefix.
-        let (new, old) = (
-            prefixed(&stored, "X-HYPERBOX-"),
-            prefixed(&stored, "X-HUSHBOX-"),
-        );
-        // The old CANCEL record: a delayed older REQUEST of that occurrence is older.
-        let late = message("REQUEST", &[&eighth(1, "20261118T000000Z", "Old")]);
-        assert_eq!(
-            receive_as(holder, NOW, Some(&old), &late, ALEX),
-            Received::Unchanged(Ignored::Older),
-            "{holder:?}"
-        );
-        let messages = [
-            (cancel_of("20261110T090000Z", 1, "20261120T070000Z"), ALEX),
-            (
-                message("REQUEST", &[&eighth(3, "20261120T080000Z", "Run")]),
-                ALEX,
-            ),
-            (answer_at(0, "DECLINED", "20261121T000000Z"), SAM),
-        ];
-        for (next, sender) in &messages {
-            let text = |copy: &Object| match receive_as(holder, NOW, Some(copy), next, sender) {
-                Received::Updated { object, .. } => object.to_ics().unwrap(),
-                other => format!("{other:?}"),
-            };
-            assert_eq!(
-                text(&old).replace("X-HUSHBOX-", "X-HYPERBOX-"),
-                text(&new),
-                "{holder:?}"
-            );
-        }
-    }
-}
-
-/// The copy as written to text with its own lines under `prefix`, and read again.
-fn prefixed(object: &Object, prefix: &str) -> Object {
-    let text = object.to_ics().unwrap().replace("X-HYPERBOX-", prefix);
-    assert!(text.contains(prefix), "{text}");
-    parse(text.as_bytes(), "UTC").unwrap().objects.remove(0)
-}
-
 /// HB-184 fix round 9 (R4, CTO): the organizer's first message drops what the delegate let in
 /// (its CANCEL records and the answer times), one time. A later message drops nothing. A
 /// first message that is a CANCEL only also counts.

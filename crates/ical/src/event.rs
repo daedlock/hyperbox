@@ -38,24 +38,12 @@ pub(crate) enum Mark {
     Heard,
 }
 
-/// The prefixes of Hyperbox's own properties and parameters: the current one, and the one
-/// before the rename from Hushbox (2026-11-28), which copies stored before then carry. Both
-/// are read; only the current one is written, and a mark or record written replaces one of the
-/// old name.
-pub(crate) const OWN_PREFIXES: [&str; 2] = ["X-HYPERBOX-", "X-HUSHBOX-"];
-
-/// Whether `name` is one of `names` (a current name and its old one), without case.
-fn named(name: &str, names: [&str; 2]) -> bool {
-    names.iter().any(|n| name.eq_ignore_ascii_case(n))
-}
-
 impl Mark {
-    /// The current name, then the old one.
-    fn names(self) -> [&'static str; 2] {
+    fn name(self) -> &'static str {
         match self {
-            Self::Carrier => ["X-HYPERBOX-CARRIER", "X-HUSHBOX-CARRIER"],
-            Self::Unconfirmed => ["X-HYPERBOX-UNCONFIRMED", "X-HUSHBOX-UNCONFIRMED"],
-            Self::Heard => ["X-HYPERBOX-HEARD", "X-HUSHBOX-HEARD"],
+            Self::Carrier => "X-HYPERBOX-CARRIER",
+            Self::Unconfirmed => "X-HYPERBOX-UNCONFIRMED",
+            Self::Heard => "X-HYPERBOX-HEARD",
         }
     }
 }
@@ -68,15 +56,15 @@ fn is_mark(line: &Line) -> bool {
     let name = line.entry.name.as_str();
     [Mark::Carrier, Mark::Unconfirmed, Mark::Heard]
         .iter()
-        .map(|m| m.names())
+        .map(|m| m.name())
         .chain([CANCELLED, ENDED])
-        .any(|names| named(name, names))
+        .any(|m| name.eq_ignore_ascii_case(m))
 }
 
-/// The CANCEL of one occurrence that a copy took, on its master (the current name, then the old).
-const CANCELLED: [&str; 2] = ["X-HYPERBOX-CANCELLED", "X-HUSHBOX-CANCELLED"];
+/// The CANCEL of one occurrence that a copy took, on its master.
+const CANCELLED: &str = "X-HYPERBOX-CANCELLED";
 /// The CANCEL of an occurrence and the later ones (RANGE=THISANDFUTURE) that a copy took.
-const ENDED: [&str; 2] = ["X-HYPERBOX-ENDED", "X-HUSHBOX-ENDED"];
+const ENDED: &str = "X-HYPERBOX-ENDED";
 
 /// The CANCELs that a master keeps: the newest.
 const MAX_CANCELLED: usize = 50;
@@ -98,8 +86,8 @@ pub(crate) struct Cancelled {
 impl Cancelled {
     fn read(entry: &ICalendarEntry) -> Option<Self> {
         let name = entry.name.as_str();
-        let range = named(name, ENDED);
-        if !range && !named(name, CANCELLED) {
+        let range = name.eq_ignore_ascii_case(ENDED);
+        if !range && !name.eq_ignore_ascii_case(CANCELLED) {
             return None;
         }
         let param = |name: &str| {
@@ -122,7 +110,7 @@ impl Cancelled {
     }
 
     fn entry(&self) -> ICalendarEntry {
-        let name = if self.range { ENDED[0] } else { CANCELLED[0] };
+        let name = if self.range { ENDED } else { CANCELLED };
         let mut entry = ICalendarEntry::new(ICalendarProperty::Other(name.into()))
             .with_value(ICalendarValue::Text(self.id.clone()));
         let (sequence, stamp) = self.version;
@@ -494,12 +482,12 @@ impl Event {
     }
 
     /// The receiving client's own state on an incoming copy: the sender's client properties
-    /// (`X-MOZ-…`, `X-EVOLUTION-…`, [`OWN_PREFIXES`], Apple's alarm and travel settings; names
+    /// (`X-MOZ-…`, `X-EVOLUTION-…`, `X-HYPERBOX-…`, Apple's alarm and travel settings; names
     /// compare without case) never come in, and every one of `own` stays, except its
     /// [`Mark`]s and [`Cancelled`] records, which the receiving code sets. Other X- properties are the organizer's: they follow the organizer, also
     /// when the organizer removes one.
     pub(crate) fn keep_client_lines(&mut self, own: Option<&Event>) {
-        const PREFIXES: [&str; 4] = ["X-MOZ-", "X-EVOLUTION-", OWN_PREFIXES[0], OWN_PREFIXES[1]];
+        const PREFIXES: [&str; 3] = ["X-MOZ-", "X-EVOLUTION-", "X-HYPERBOX-"];
         const NAMES: [&str; 2] = ["X-APPLE-DEFAULT-ALARM", "X-APPLE-TRAVEL-ADVISORY-BEHAVIOR"];
         let client = |line: &Line| {
             let name = line.entry.name.as_str().to_ascii_uppercase();
@@ -513,17 +501,17 @@ impl Event {
     }
 
     pub(crate) fn marked(&self, mark: Mark) -> bool {
-        let names = mark.names();
-        let found = |line: &Line| named(line.entry.name.as_str(), names);
+        let name = mark.name();
+        let found = |line: &Line| line.entry.name.as_str().eq_ignore_ascii_case(name);
         self.lines.iter().any(found)
     }
 
     pub(crate) fn mark(&mut self, mark: Mark, on: bool) {
-        let names = mark.names();
+        let name = mark.name();
         self.lines
-            .retain(|line| !named(line.entry.name.as_str(), names));
+            .retain(|line| !line.entry.name.as_str().eq_ignore_ascii_case(name));
         if on {
-            let entry = ICalendarEntry::new(ICalendarProperty::Other(names[0].into()))
+            let entry = ICalendarEntry::new(ICalendarProperty::Other(name.into()))
                 .with_value(ICalendarValue::Text("TRUE".into()));
             self.lines.push(Line {
                 entry,

@@ -242,7 +242,7 @@ pub(super) fn fixture(accounts: &[Account]) -> Result<SqliteStore> {
 /// `HYPERBOX_DEMO_CONFLICT`: "edit", "deleted" (gone on the server) or "deletedHere" (deleted
 /// here, changed on the server). The QML tests and the HB-251 captures use it.
 fn conflict_case() -> Option<String> {
-    hyperbox_core::env::var("HYPERBOX_DEMO_CONFLICT")
+    std::env::var("HYPERBOX_DEMO_CONFLICT").ok()
 }
 
 /// A conflict on Product sync as the engine makes one (HB-251): a queued change, then a newer

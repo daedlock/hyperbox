@@ -44,17 +44,6 @@ impl From<GrantId> for SecretKind {
 }
 
 impl SecretKind {
-    const ALL: [SecretKind; 8] = [
-        SecretKind::RefreshToken,
-        SecretKind::CalendarRefreshToken,
-        SecretKind::CalendarWriteRefreshToken,
-        SecretKind::CalendarRefreshTokenClient,
-        SecretKind::CalendarWriteRefreshTokenClient,
-        SecretKind::Password,
-        SecretKind::CalendarPassword,
-        SecretKind::BookingKey,
-    ];
-
     /// The name in the keyring's attributes. Never change one: stored secrets use it.
     pub(crate) fn name(self) -> &'static str {
         match self {
@@ -141,11 +130,6 @@ impl Secrets for MemorySecrets {
 /// collection with the attributes `xdg:schema=org.hyperbox.Account`, `application=hyperbox` (or
 /// `hyperbox-<profile>` in a dev profile),
 /// `account=<id>` and `kind=<kind>`.
-///
-/// Hyperbox was named Hushbox until 2026-11-28, and the secrets saved before then carry the old
-/// names ([`LEGACY`]). [`SecretService::move_legacy`] moves them to the new names; until it has,
-/// a secret that is not under the new names is read under the old ones, and a removal removes
-/// both.
 pub struct SecretService {
     keyring: oo7::Keyring,
 }
@@ -164,32 +148,43 @@ impl SecretService {
         self.keyring.unlock().await.map_err(keyring_error)
     }
 
-    /// Moves every secret saved under the names before the rename to the current names (see
-    /// [`move_secrets`]) and returns how many it copied. On an error the rest stay under the old
-    /// names, where they are still read: a later call finishes the move.
-    pub async fn move_legacy(&self) -> Result<usize> {
-        if !hyperbox_core::profile::RELEASE {
-            return Ok(0);
-        }
+    async fn store_secret(&self, account: AccountId, kind: SecretKind, secret: &str) -> Result<()> {
+        self.keyring.unlock().await.map_err(keyring_error)?;
+        let label = format!("{} account {}: {}", NAMES.label, account.0, kind.name());
+        self.keyring
+            .create_item(
+                &label,
+                &NAMES.attributes(account, kind),
+                oo7::Secret::text(secret),
+                true,
+            )
+            .await
+            .map_err(keyring_error)
+    }
+
+    async fn load_secret(&self, account: AccountId, kind: SecretKind) -> Result<Option<String>> {
         self.keyring.unlock().await.map_err(keyring_error)?;
         let items = self
             .keyring
-            .search_items(&HashMap::from([("application", LEGACY.application)]))
+            .search_items(&NAMES.attributes(account, kind))
             .await
             .map_err(keyring_error)?;
-        let mut found = Vec::new();
-        for item in items {
-            let attributes = item.attributes().await.map_err(keyring_error)?;
-            found.extend(LEGACY.secret_of(&attributes));
-        }
-        move_secrets(&found, &self.named(&LEGACY), &self.named(&NAMES)).await
+        let Some(item) = items.first() else {
+            return Ok(None);
+        };
+        let secret = item.secret().await.map_err(keyring_error)?;
+        String::from_utf8(secret.as_bytes().to_vec())
+            .map(Some)
+            .map_err(|_| Error::Storage(format!("the {} in the keyring is not text", kind.name())))
     }
 
-    fn named(&self, names: &'static Names) -> Named<'_> {
-        Named {
-            keyring: &self.keyring,
-            names,
-        }
+    async fn delete_secret(&self, account: AccountId, kind: SecretKind) -> Result<()> {
+        // A locked collection hides its items from the search, and the delete would do nothing.
+        self.keyring.unlock().await.map_err(keyring_error)?;
+        self.keyring
+            .delete(&NAMES.attributes(account, kind))
+            .await
+            .map_err(keyring_error)
     }
 }
 
@@ -200,80 +195,16 @@ impl Secrets for SecretService {
         kind: SecretKind,
         secret: &'a str,
     ) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move { self.named(&NAMES).store_secret(account, kind, secret).await })
+        Box::pin(self.store_secret(account, kind, secret))
     }
 
     fn load(&self, account: AccountId, kind: SecretKind) -> BoxFuture<'_, Result<Option<String>>> {
-        Box::pin(async move {
-            if !hyperbox_core::profile::RELEASE {
-                return self.named(&NAMES).load_secret(account, kind).await;
-            }
-            load_renamed(&self.named(&NAMES), &self.named(&LEGACY), account, kind).await
-        })
+        Box::pin(self.load_secret(account, kind))
     }
 
     fn delete(&self, account: AccountId, kind: SecretKind) -> BoxFuture<'_, Result<()>> {
-        Box::pin(async move {
-            if !hyperbox_core::profile::RELEASE {
-                return self.named(&NAMES).delete_secret(account, kind).await;
-            }
-            delete_renamed(&self.named(&NAMES), &self.named(&LEGACY), account, kind).await
-        })
+        Box::pin(self.delete_secret(account, kind))
     }
-}
-
-/// The secret under the current names, else under the old ones.
-async fn load_renamed(
-    current: &dyn Secrets,
-    legacy: &dyn Secrets,
-    account: AccountId,
-    kind: SecretKind,
-) -> Result<Option<String>> {
-    match current.load(account, kind).await? {
-        Some(secret) => Ok(Some(secret)),
-        None => legacy.load(account, kind).await,
-    }
-}
-
-/// Removes the secret under both names, so an old copy never comes back after a removal.
-async fn delete_renamed(
-    current: &dyn Secrets,
-    legacy: &dyn Secrets,
-    account: AccountId,
-    kind: SecretKind,
-) -> Result<()> {
-    current.delete(account, kind).await?;
-    legacy.delete(account, kind).await
-}
-
-/// Moves each secret in `found` from `old` to `new` and returns how many it copied. A secret is
-/// copied and read back before the old one is removed, so a cut at any point loses nothing: the
-/// next run finishes the move. A secret that `new` has already stays as it is: it was saved after
-/// the rename, so it is the newer one, and only the old copy goes. Stops at the first error.
-async fn move_secrets(
-    found: &[(AccountId, SecretKind)],
-    old: &dyn Secrets,
-    new: &dyn Secrets,
-) -> Result<usize> {
-    let mut copied = 0;
-    for &(account, kind) in found {
-        let Some(secret) = old.load(account, kind).await? else {
-            continue;
-        };
-        if new.load(account, kind).await?.is_none() {
-            new.store(account, kind, &secret).await?;
-            if new.load(account, kind).await?.as_deref() != Some(secret.as_str()) {
-                return Err(Error::Storage(format!(
-                    "the {} of account {} did not read back under the new name",
-                    kind.name(),
-                    account.0
-                )));
-            }
-            copied += 1;
-        }
-        old.delete(account, kind).await?;
-    }
-    Ok(copied)
 }
 
 /// The names of a keyring item. Never change one: stored secrets use them.
@@ -293,14 +224,6 @@ const NAMES: Names = Names {
     label: hyperbox_core::profile::FOLDER,
 };
 
-/// The names before the rename from Hushbox (2026-11-28). Only the release app reads them: a dev
-/// profile's account ids are not the ones those secrets belong to.
-const LEGACY: Names = Names {
-    schema: "org.hushbox.Account",
-    application: "hushbox",
-    label: "Hushbox",
-};
-
 impl Names {
     /// The keyring item attributes of a secret.
     fn attributes(&self, account: AccountId, kind: SecretKind) -> HashMap<&'static str, String> {
@@ -311,90 +234,6 @@ impl Names {
             ("kind", kind.name().to_owned()),
         ])
     }
-
-    /// The secret an item with these `attributes` holds, when they are these names'.
-    fn secret_of(&self, attributes: &HashMap<String, String>) -> Option<(AccountId, SecretKind)> {
-        let has = |key: &str, value: &str| attributes.get(key).is_some_and(|v| v == value);
-        if !has("xdg:schema", self.schema) || !has("application", self.application) {
-            return None;
-        }
-        let account = attributes.get("account")?.parse().ok().map(AccountId)?;
-        let kind = SecretKind::ALL
-            .into_iter()
-            .find(|k| attributes.get("kind").is_some_and(|v| v == k.name()))?;
-        Some((account, kind))
-    }
-}
-
-/// The keyring under one set of [`Names`].
-struct Named<'a> {
-    keyring: &'a oo7::Keyring,
-    names: &'static Names,
-}
-
-impl Named<'_> {
-    async fn store_secret(&self, account: AccountId, kind: SecretKind, secret: &str) -> Result<()> {
-        self.keyring.unlock().await.map_err(keyring_error)?;
-        let label = format!(
-            "{} account {}: {}",
-            self.names.label,
-            account.0,
-            kind.name()
-        );
-        self.keyring
-            .create_item(
-                &label,
-                &self.names.attributes(account, kind),
-                oo7::Secret::text(secret),
-                true,
-            )
-            .await
-            .map_err(keyring_error)
-    }
-
-    async fn load_secret(&self, account: AccountId, kind: SecretKind) -> Result<Option<String>> {
-        self.keyring.unlock().await.map_err(keyring_error)?;
-        let items = self
-            .keyring
-            .search_items(&self.names.attributes(account, kind))
-            .await
-            .map_err(keyring_error)?;
-        let Some(item) = items.first() else {
-            return Ok(None);
-        };
-        let secret = item.secret().await.map_err(keyring_error)?;
-        String::from_utf8(secret.as_bytes().to_vec())
-            .map(Some)
-            .map_err(|_| Error::Storage(format!("the {} in the keyring is not text", kind.name())))
-    }
-
-    async fn delete_secret(&self, account: AccountId, kind: SecretKind) -> Result<()> {
-        // A locked collection hides its items from the search, and the delete would do nothing.
-        self.keyring.unlock().await.map_err(keyring_error)?;
-        self.keyring
-            .delete(&self.names.attributes(account, kind))
-            .await
-            .map_err(keyring_error)
-    }
-}
-
-impl Secrets for Named<'_> {
-    fn store<'a>(
-        &'a self,
-        account: AccountId,
-        kind: SecretKind,
-        secret: &'a str,
-    ) -> BoxFuture<'a, Result<()>> {
-        Box::pin(self.store_secret(account, kind, secret))
-    }
-
-    fn load(&self, account: AccountId, kind: SecretKind) -> BoxFuture<'_, Result<Option<String>>> {
-        Box::pin(self.load_secret(account, kind))
-    }
-
-    fn delete(&self, account: AccountId, kind: SecretKind) -> BoxFuture<'_, Result<()>> {
-        Box::pin(self.delete_secret(account, kind))
-    }
 }
 
 fn keyring_error(e: oo7::Error) -> Error {
@@ -403,8 +242,6 @@ fn keyring_error(e: oo7::Error) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
-
     use super::*;
 
     #[test]
@@ -432,166 +269,6 @@ mod tests {
         assert_eq!(
             NAMES.attributes(AccountId(7), SecretKind::CalendarPassword)["kind"],
             "calendar-password"
-        );
-    }
-
-    /// The items that Hushbox saved before the rename: only the old names' items are found.
-    #[test]
-    fn finds_the_secrets_of_the_old_names() {
-        let item = |names: &Names, account: &str, kind: &str| {
-            let mut attributes: HashMap<String, String> = names
-                .attributes(AccountId(0), SecretKind::Password)
-                .into_iter()
-                .map(|(k, v)| (k.to_owned(), v))
-                .collect();
-            attributes.insert("account".into(), account.into());
-            attributes.insert("kind".into(), kind.into());
-            attributes
-        };
-        assert_eq!(
-            LEGACY.secret_of(&item(&LEGACY, "7", "refresh-token")),
-            Some((AccountId(7), SecretKind::RefreshToken))
-        );
-        assert_eq!(
-            LEGACY.secret_of(&item(&LEGACY, "0", "booking-api-key")),
-            Some((BOOKING_ACCOUNT, SecretKind::BookingKey))
-        );
-        assert_eq!(LEGACY.secret_of(&item(&NAMES, "7", "password")), None);
-        assert_eq!(LEGACY.secret_of(&item(&LEGACY, "x", "password")), None);
-        assert_eq!(LEGACY.secret_of(&item(&LEGACY, "7", "pin")), None);
-        let mut other_app = item(&LEGACY, "7", "password");
-        other_app.insert("xdg:schema".into(), "org.example.Other".into());
-        assert_eq!(LEGACY.secret_of(&other_app), None);
-    }
-
-    /// Memory secrets that can refuse to save, or forget what they save.
-    #[derive(Default)]
-    struct Faulty {
-        secrets: MemorySecrets,
-        refuse: AtomicBool,
-        forget: AtomicBool,
-    }
-
-    impl Secrets for Faulty {
-        fn store<'a>(
-            &'a self,
-            account: AccountId,
-            kind: SecretKind,
-            secret: &'a str,
-        ) -> BoxFuture<'a, Result<()>> {
-            if self.refuse.load(Ordering::SeqCst) {
-                return Box::pin(std::future::ready(Err(Error::Storage("locked".into()))));
-            }
-            if self.forget.load(Ordering::SeqCst) {
-                return Box::pin(std::future::ready(Ok(())));
-            }
-            self.secrets.store(account, kind, secret)
-        }
-
-        fn load(
-            &self,
-            account: AccountId,
-            kind: SecretKind,
-        ) -> BoxFuture<'_, Result<Option<String>>> {
-            self.secrets.load(account, kind)
-        }
-
-        fn delete(&self, account: AccountId, kind: SecretKind) -> BoxFuture<'_, Result<()>> {
-            self.secrets.delete(account, kind)
-        }
-    }
-
-    const A: (AccountId, SecretKind) = (AccountId(1), SecretKind::RefreshToken);
-    const B: (AccountId, SecretKind) = (AccountId(2), SecretKind::Password);
-
-    async fn put(secrets: &dyn Secrets, (account, kind): (AccountId, SecretKind), value: &str) {
-        secrets.store(account, kind, value).await.unwrap();
-    }
-
-    async fn get(
-        secrets: &dyn Secrets,
-        (account, kind): (AccountId, SecretKind),
-    ) -> Option<String> {
-        secrets.load(account, kind).await.unwrap()
-    }
-
-    #[tokio::test]
-    async fn moves_each_secret_and_then_removes_the_old_one() {
-        let (old, new) = (MemorySecrets::new(), MemorySecrets::new());
-        put(&old, A, "token-a").await;
-        put(&old, B, "password-b").await;
-        assert_eq!(move_secrets(&[A, B], &old, &new).await.unwrap(), 2);
-        assert_eq!(get(&new, A).await.as_deref(), Some("token-a"));
-        assert_eq!(get(&new, B).await.as_deref(), Some("password-b"));
-        assert_eq!((get(&old, A).await, get(&old, B).await), (None, None));
-        // A second run finds nothing to do.
-        assert_eq!(move_secrets(&[A, B], &old, &new).await.unwrap(), 0);
-        assert_eq!(get(&new, A).await.as_deref(), Some("token-a"));
-    }
-
-    /// Cut after the copy and before the removal: the next run removes the old copy only.
-    #[tokio::test]
-    async fn a_run_cut_after_the_copy_finishes_next_time() {
-        let (old, new) = (MemorySecrets::new(), MemorySecrets::new());
-        put(&old, A, "token-a").await;
-        put(&new, A, "token-a").await;
-        assert_eq!(move_secrets(&[A], &old, &new).await.unwrap(), 0);
-        assert_eq!(get(&new, A).await.as_deref(), Some("token-a"));
-        assert_eq!(get(&old, A).await, None);
-    }
-
-    /// The app saved a new refresh token under the new name while the old one was still there
-    /// (the move had failed): the old one never overwrites it.
-    #[tokio::test]
-    async fn a_secret_saved_after_the_rename_wins() {
-        let (old, new) = (MemorySecrets::new(), MemorySecrets::new());
-        put(&old, A, "stale-token").await;
-        put(&new, A, "fresh-token").await;
-        move_secrets(&[A], &old, &new).await.unwrap();
-        assert_eq!(get(&new, A).await.as_deref(), Some("fresh-token"));
-        assert_eq!(get(&old, A).await, None);
-    }
-
-    /// A locked keyring refuses the copy: nothing is removed, and the next run moves it.
-    #[tokio::test]
-    async fn a_refused_copy_keeps_the_old_secret() {
-        let (old, new) = (MemorySecrets::new(), Faulty::default());
-        put(&old, A, "token-a").await;
-        put(&old, B, "password-b").await;
-        new.refuse.store(true, Ordering::SeqCst);
-        assert!(move_secrets(&[A, B], &old, &new).await.is_err());
-        assert_eq!(get(&old, A).await.as_deref(), Some("token-a"));
-        assert_eq!(get(&old, B).await.as_deref(), Some("password-b"));
-        new.refuse.store(false, Ordering::SeqCst);
-        assert_eq!(move_secrets(&[A, B], &old, &new).await.unwrap(), 2);
-        assert_eq!(get(&new, B).await.as_deref(), Some("password-b"));
-        assert_eq!(get(&old, B).await, None);
-    }
-
-    /// A copy that does not read back is not trusted: the old secret stays.
-    #[tokio::test]
-    async fn a_copy_that_does_not_read_back_keeps_the_old_secret() {
-        let (old, new) = (MemorySecrets::new(), Faulty::default());
-        put(&old, A, "token-a").await;
-        new.forget.store(true, Ordering::SeqCst);
-        assert!(move_secrets(&[A], &old, &new).await.is_err());
-        assert_eq!(get(&old, A).await.as_deref(), Some("token-a"));
-    }
-
-    /// Until the move, the app reads a secret under the old name; a removal removes both.
-    #[tokio::test]
-    async fn reads_the_old_name_until_the_move_and_removes_both() {
-        let (current, legacy) = (MemorySecrets::new(), MemorySecrets::new());
-        put(&legacy, A, "old-token").await;
-        let load = |key: (AccountId, SecretKind)| load_renamed(&current, &legacy, key.0, key.1);
-        assert_eq!(load(A).await.unwrap().as_deref(), Some("old-token"));
-        put(&current, A, "new-token").await;
-        assert_eq!(load(A).await.unwrap().as_deref(), Some("new-token"));
-        assert_eq!(load(B).await.unwrap(), None);
-        delete_renamed(&current, &legacy, A.0, A.1).await.unwrap();
-        assert_eq!(
-            (get(&current, A).await, get(&legacy, A).await),
-            (None, None)
         );
     }
 }

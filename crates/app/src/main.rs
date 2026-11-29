@@ -45,24 +45,15 @@ fn main() {
     let demo = std::env::args().any(|a| a == "--demo");
     // The desktop entry's Compose action without D-Bus activation.
     let compose = std::env::args().any(|a| a == "--compose");
-    // Before anything opens a store, a setting or a secret, the folders of the name before the
-    // rename move to Hyperbox's. The demo and a chosen data folder leave the mail data as it is.
-    let folders = hyperbox::rename::Folders::from_env();
-    // An AppImage installs its launcher files, before the rename looks for the new desktop entry.
+    let data_home = hyperbox::service::data_home();
+    // An AppImage installs its launcher files.
     if let Some(appimage) = hyperbox::appimage::AppImage::from_env() {
-        hyperbox::appimage::integrate(&appimage, &folders.data_home);
+        hyperbox::appimage::integrate(&appimage, &data_home);
     }
-    let chosen = hyperbox::service::Mode::chosen_data();
-    // A dev profile has its own folders, and nothing of the old name to move.
-    let data = if hyperbox_core::profile::RELEASE {
-        hyperbox::rename::run(&folders, !demo && chosen.is_none())
-    } else {
-        folders.data_home.join(hyperbox_core::profile::FOLDER)
-    };
     let mode = if demo {
         hyperbox::service::Mode::Demo
     } else {
-        hyperbox::service::Mode::real(data)
+        hyperbox::service::Mode::real(data_home.join(hyperbox_core::profile::FOLDER))
     };
     let instance = match &mode {
         hyperbox::service::Mode::Real { data, .. } => {
@@ -126,7 +117,7 @@ fn register() -> i32 {
         eprintln!("hyperbox: --register works only in the AppImage");
         return 1;
     };
-    let data_home = hyperbox::rename::Folders::from_env().data_home;
+    let data_home = hyperbox::service::data_home();
     match integrate(&appimage, &data_home) {
         Integration::Done => 0,
         Integration::OtherInstall => {

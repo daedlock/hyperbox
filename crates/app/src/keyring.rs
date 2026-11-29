@@ -1,8 +1,6 @@
 //! The system keyring, connected on first use. Hyperbox starts without one (likely on a tiling
 //! desktop with no GNOME Keyring); a saved Account then cannot sign in, and adding one shows
 //! the "no keyring" state (journey spec F12). Each use tries to connect again until it works.
-//! The first connection moves the secrets that Hushbox saved before the rename to Hyperbox
-//! (2026-11-28) to the new names, before any secret is read or written.
 
 use hyperbox_auth::{SecretKind, SecretService, Secrets};
 use hyperbox_core::contract::model::AccountId;
@@ -16,21 +14,7 @@ pub struct Keyring {
 
 impl Keyring {
     async fn service(&self) -> Result<&SecretService> {
-        self.service
-            .get_or_try_init(|| async {
-                let service = SecretService::connect().await?;
-                // A failed move loses nothing: the secrets are still read under the old names,
-                // and the next start tries again.
-                match service.move_legacy().await {
-                    Ok(0) => {}
-                    Ok(n) => eprintln!("hyperbox: moved {n} secrets from the Hushbox name"),
-                    Err(e) => eprintln!(
-                        "hyperbox: the keyring secrets keep the Hushbox name until the next start: {e}"
-                    ),
-                }
-                Ok(service)
-            })
-            .await
+        self.service.get_or_try_init(SecretService::connect).await
     }
 
     /// A keyring runs and is unlocked (it may ask the person to unlock it).

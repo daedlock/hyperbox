@@ -18,7 +18,6 @@ mod message;
 mod outgoing;
 mod sync;
 
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use hyperbox_core::contract::model::Flags;
@@ -42,8 +41,6 @@ pub struct GraphMail {
     last_mime: body::LastMime,
     /// The id of the hidden folder of outgoing drafts (`outgoing.rs`), once found.
     outgoing: Mutex<Option<String>>,
-    /// The hidden folder's old name was looked for in this run (`outgoing.rs`).
-    old_outgoing_checked: AtomicBool,
     /// The sync window in days (`with_window`); `None`: a full sync brings all mail.
     window: Option<u32>,
     /// The admin-consent page of the client (`with_consent_page`).
@@ -99,7 +96,6 @@ impl GraphMail {
             well_known: Mutex::default(),
             last_mime: body::LastMime::default(),
             outgoing: Mutex::default(),
-            old_outgoing_checked: AtomicBool::new(false),
             window: None,
             consent_page: None,
         })
@@ -127,10 +123,7 @@ impl MailSource for GraphMail {
     }
 
     fn folders(&self) -> BoxFuture<'_, contract::Result<Vec<RemoteFolder>>> {
-        Box::pin(async {
-            self.rename_old_outgoing().await;
-            self.list_folders().await.map_err(|e| self.contract(e))
-        })
+        Box::pin(async { self.list_folders().await.map_err(|e| self.contract(e)) })
     }
 
     fn sync<'a>(

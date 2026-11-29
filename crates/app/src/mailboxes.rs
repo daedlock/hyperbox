@@ -211,16 +211,16 @@ async fn load(s: &'static Service, marks: Marks) -> String {
             .owned_draft_locations()
             .await?
             .into_iter()
-            .flat_map(|p| {
-                // A copy saved before the rename (2026-11-28) has the old Message-ID until the
-                // sync saves it again.
-                let ids = if p.key.is_empty() {
-                    vec![String::new()]
-                } else {
-                    DraftMirror::message_ids_of(&p.key).into()
-                };
-                ids.into_iter()
-                    .map(move |id| (p.account, id, p.location.clone()))
+            .map(|p| {
+                (
+                    p.account,
+                    if p.key.is_empty() {
+                        String::new()
+                    } else {
+                        DraftMirror::message_id_of(&p.key)
+                    },
+                    p.location,
+                )
             })
             .collect();
         s.read(move |store| read(store, &accounts, &marks, local, &copies))

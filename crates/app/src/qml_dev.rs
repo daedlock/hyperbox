@@ -35,7 +35,7 @@ pub fn requested() -> bool {
 pub fn from_source() -> bool {
     requested()
         || cfg!(debug_assertions)
-            && hyperbox_core::env::var_os("HYPERBOX_QML_SOURCE").is_some_and(|v| v == "1")
+            && std::env::var_os("HYPERBOX_QML_SOURCE").is_some_and(|v| v == "1")
 }
 
 /// Lets Qt start the debug services that `-qmljsdebugger` names. Call before the

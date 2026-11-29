@@ -1,6 +1,6 @@
 # Hyperbox
 
-A Linux-first, local-first desktop email client that brings many mail Accounts into one calm, fast interface. Named Hushbox until 2026-11-28 (owner); write "Hyperbox" in sentences and lowercase `hyperbox` only in the logo.
+A Linux-first, local-first desktop email client that brings many mail Accounts into one calm, fast interface. Write "Hyperbox" in sentences and lowercase `hyperbox` only in the logo.
 
 ## Language
 

@@ -217,13 +217,11 @@ The decisions behind the design are in [`docs/adr/`](docs/adr/), and the crate m
 | Document | Content |
 | --- | --- |
 | [User guide](docs/guide.md) | Google Calendar, sender photos, notifications, the system theme. |
-| [Install](docs/install.md) | The installer, the AUR package, the AppImage, the keyring, a source install, and upgrading from Hushbox. |
+| [Install](docs/install.md) | The installer, the AUR package, the AppImage, the keyring, and a source install. |
 | [Release](docs/release.md) | How a Linux release is built and published: the secrets, the tag, the AUR. |
 | [Contributing](CONTRIBUTING.md) | The crates, the dev tools, and the rules for a good change. |
 | [Decisions](docs/adr/) | Architecture decision records. |
 | [Glossary](CONTEXT.md) | The words Hyperbox uses in code and UI. |
-
-Hyperbox was named Hushbox until November 2026. If you used Hushbox, the first start of Hyperbox moves your mail, settings and keyring items: see [Upgrading from Hushbox](docs/install.md#upgrading-from-hushbox).
 
 ## Contributing
 

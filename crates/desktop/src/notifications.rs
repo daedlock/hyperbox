@@ -223,7 +223,7 @@ impl Notifier for System {
 /// sent, or the id it got. Never mail content (no names, addresses or subjects).
 pub fn debug_enabled() -> bool {
     static ON: LazyLock<bool> =
-        LazyLock::new(|| crate::env_var_os("HYPERBOX_DEBUG_NOTIFY").is_some_and(|v| v == "1"));
+        LazyLock::new(|| std::env::var_os("HYPERBOX_DEBUG_NOTIFY").is_some_and(|v| v == "1"));
     *ON
 }
 

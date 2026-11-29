@@ -178,43 +178,6 @@ async fn create_replays_with_the_same_request_id_and_makes_one_event() {
     assert_eq!(f.state().events.len(), 1);
 }
 
-/// A create sent before the rename from Hushbox (2026-11-28) carries `hushboxCreateId`; its
-/// retry after the upgrade still finds it, and makes no second event.
-#[tokio::test]
-async fn a_create_sent_before_the_rename_is_found_by_its_retry() {
-    let (f, source) = fake().await;
-    f.put_in(HOME, "template", "Planning", tomorrow());
-    let mut object = stored(source.as_ref(), "template").await;
-    f.state().events.clear();
-    let uid = "0123456789abcdef0123456789abcdee";
-    object.uid = uid.into();
-    object.handle.clear();
-    object.revision = None;
-    let master = object.master.as_mut().unwrap();
-    master.key.uid = uid.into();
-    master.instance = None;
-    master.event.details.etag.clear();
-    let first = applied(source.put(HOME, &object, None, R1).await.unwrap());
-    {
-        let mut state = f.state();
-        let event = &mut state
-            .events
-            .get_mut(&(HOME.to_owned(), uid.to_owned()))
-            .unwrap()
-            .json;
-        let private = event["extendedProperties"]["private"]
-            .as_object_mut()
-            .unwrap();
-        let id = private.remove("hyperboxCreateId").unwrap();
-        private.insert("hushboxCreateId".into(), id);
-    }
-    let replay = applied(source.put(HOME, &object, None, R1).await.unwrap());
-    assert_eq!(replay.handle, first.handle);
-    assert_eq!(f.state().events.len(), 1);
-    let other = source.put(HOME, &object, None, R2).await;
-    assert!(matches!(other, Err(Error::Rejected(_))), "{other:?}");
-}
-
 #[tokio::test]
 async fn put_against_a_newer_revision_returns_conflict_with_the_server_copy() {
     let (f, source) = fake().await;

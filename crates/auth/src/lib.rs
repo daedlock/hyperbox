@@ -42,6 +42,7 @@
 
 mod config;
 mod error;
+pub mod grants;
 mod id_token;
 mod issuers;
 mod loopback;

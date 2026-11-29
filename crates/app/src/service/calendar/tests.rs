@@ -2,7 +2,7 @@
 //! or as a [`FakeGoogle`] behind the calendar trait.
 use super::*;
 use crate::service::Mode;
-use hyperbox_auth::{CALENDAR_EVENTS_SCOPE, CALENDAR_READONLY_SCOPE, Secrets};
+use hyperbox_auth::{CALENDAR_EVENTS_SCOPE, CALENDAR_READONLY_SCOPE, Secrets, grants};
 use hyperbox_backends::Backends;
 use hyperbox_core::contract::calendar::{CalendarCapabilities, CalendarCursor, CalendarPage};
 use hyperbox_core::contract::{
@@ -295,6 +295,66 @@ fn calendar_grant_syncs_a_gmail_imap_account_and_the_week_reopens_offline() {
     let restarted = Service::start(&profile).unwrap();
     assert_eq!(restarted.runtime.block_on(read_week(&restarted, id)), week);
     restarted.runtime.block_on(restarted.engine.shutdown());
+}
+
+/// Google refuses a grant of another client (`unauthorized_client`): such a grant counts as
+/// missing, so the calendar asks for the permission again and Google gets no request.
+#[test]
+fn a_calendar_grant_of_another_client_counts_as_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let profile = Mode::Real {
+        data: dir.path().to_owned(),
+        offline: true,
+    };
+    let id = SqliteStore::open(dir.path().join("mail.sqlite"))
+        .unwrap()
+        .add_account(&gmail_imap(true))
+        .unwrap();
+    let service = Service::start(&profile).unwrap();
+    service.runtime.block_on(async {
+        let secrets = service.secrets.as_ref().unwrap();
+        let old = "old-client.apps.example.com";
+        for kind in [
+            SecretKind::CalendarRefreshToken,
+            SecretKind::CalendarWriteRefreshToken,
+        ] {
+            grants::keep(secrets.as_ref(), id, kind, "old-grant", old)
+                .await
+                .unwrap();
+        }
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .respond_with(ResponseTemplate::new(400).set_body_json(json!({
+                "error": "unauthorized_client"
+            })))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let base = server.uri();
+        let oauth = oauth_for_base(Url::parse(&base).unwrap());
+        let calendars = service.backends.calendars();
+        let gone = |kind| async move { secrets.load(id, kind).await.unwrap().is_none() };
+        assert!(matches!(
+            calendars.reader(id, ADDRESS, oauth.clone(), &base).await,
+            Err(Error::Auth(_))
+        ));
+        assert!(gone(SecretKind::CalendarRefreshToken).await);
+        assert!(gone(SecretKind::CalendarRefreshTokenClient).await);
+        // A read grant from before the client was recorded is used; the write grant is not.
+        secrets
+            .store(id, SecretKind::CalendarRefreshToken, "read-grant")
+            .await
+            .unwrap();
+        assert!(matches!(
+            calendars.writer(id, ADDRESS, oauth, &base).await,
+            Err(Error::Auth(_))
+        ));
+        assert!(gone(SecretKind::CalendarWriteRefreshToken).await);
+        assert!(gone(SecretKind::CalendarWriteRefreshTokenClient).await);
+        assert!(!gone(SecretKind::CalendarRefreshToken).await);
+        server.verify().await;
+    });
 }
 
 #[test]

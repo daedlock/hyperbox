@@ -17,8 +17,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use hyperbox_auth::{
-    CLIENT_ID_VAR, CLIENT_SECRET_VAR, ClientError, Grant, MICROSOFT_CLIENT_ID_VAR, OAuth,
-    SecretKind, Secrets, SignInFailure, Tokens,
+    CLIENT_ID_VAR, CLIENT_SECRET_VAR, ClientError, Grant, IssuerId, MICROSOFT_CLIENT_ID_VAR, OAuth,
+    SecretKind, Secrets, SignInFailure, Tokens, grants,
 };
 use hyperbox_backends::{ClientUnavailable, signs_in_with_google, signs_in_with_microsoft};
 use hyperbox_core::contract::Error;
@@ -400,6 +400,10 @@ impl Service {
             .store(id, SecretKind::RefreshToken, grant.refresh_token())
             .await
             .map_err(SignInError::Keyring)?;
+        if oauth.profile().issuer == IssuerId::Google {
+            self.forget_other_clients(id, secrets.as_ref(), oauth.client_id())
+                .await;
+        }
         let tokens = Arc::new(Tokens::from_grant(oauth, grant).saving_to(Arc::clone(secrets), id));
         if self.backends.signed_in(id, Arc::clone(&tokens)) {
             self.engine.wake(id);
@@ -415,6 +419,28 @@ impl Service {
         }
         super::graph_move::after_sign_in(&account);
         Ok(account)
+    }
+
+    /// Removes the Account's calendar grants that an earlier Google client issued: Google
+    /// refuses them, and the calendar asks for them again. The new mail grant is saved, so a
+    /// keyring that fails here only leaves the dead grants for their first refusal.
+    async fn forget_other_clients(&self, id: AccountId, secrets: &dyn Secrets, client: &str) {
+        let dead = match grants::other_clients(secrets, id, client).await {
+            Ok(dead) if dead.is_empty() => return,
+            Ok(dead) => dead,
+            Err(e) => {
+                eprintln!("hyperbox: cannot check the calendar grants: {e}");
+                return;
+            }
+        };
+        let calendars = self.backends.calendars();
+        calendars.lock_readers().await.retire(id).await;
+        calendars.lock_writers().await.retire(id).await;
+        for kind in dead {
+            if let Err(e) = grants::forget(secrets, id, kind).await {
+                eprintln!("hyperbox: cannot remove an old calendar grant: {e}");
+            }
+        }
     }
 
     /// Adds a new OAuth Account (id 0 until the store saves it) with its grant, and starts its

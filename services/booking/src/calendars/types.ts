@@ -56,6 +56,8 @@ export type CalendarErrorKind = "auth" | "unreachable" | "rejected";
 
 export class CalendarError extends Error {
   kind: CalendarErrorKind;
+  /** The credential field the provider refused, when it is not the main one (`readRefreshToken`). */
+  field?: string;
 
   constructor(kind: CalendarErrorKind, message: string) {
     super(message);

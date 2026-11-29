@@ -72,6 +72,8 @@ async function accessToken(cfg: GoogleConfig, refreshToken: string, fresh: boole
   );
   if (res.status === 400 || res.status === 401) {
     const reason = await errorReason(res);
+    // The reason code only: a refused grant must show in the logs, never a token or an id.
+    console.warn("google token refused", res.status, reason);
     if (res.status === 401 || ["invalid_grant", "invalid_client", "unauthorized_client"].includes(reason)) {
       tokens.delete(refreshToken);
       throw new CalendarError("auth", "Google refused the calendar access.");
@@ -254,7 +256,14 @@ export function googleClient(cfg: GoogleConfig, secret: GoogleSecret, zone: stri
   return {
     async check() {
       await accessToken(cfg, secret.refreshToken, true);
-      if (secret.readRefreshToken) await accessToken(cfg, secret.readRefreshToken, true);
+      if (!secret.readRefreshToken) return;
+      try {
+        await accessToken(cfg, secret.readRefreshToken, true);
+      } catch (e) {
+        // The app asks again only for the grant that Google refused.
+        if (e instanceof CalendarError) e.field = "readRefreshToken";
+        throw e;
+      }
     },
 
     async listCalendars() {

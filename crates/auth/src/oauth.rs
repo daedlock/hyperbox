@@ -93,6 +93,12 @@ impl OAuth {
         self.client.profile
     }
 
+    /// The client id (public: it is in every consent URL). A grant works only with the client
+    /// that issued it.
+    pub fn client_id(&self) -> &str {
+        &self.client.id
+    }
+
     /// The page where a work account's admin allows Hyperbox for the organization, when the
     /// issuer has one.
     pub fn admin_consent_url(&self) -> Option<Url> {

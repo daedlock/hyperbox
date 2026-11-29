@@ -5,7 +5,7 @@
 //! for every provider (Google, CalDAV, Graph).
 use super::{SIGN_IN_TIMEOUT, Service};
 use hyperbox_auth::{
-    Endpoints, GoogleClient, GoogleOAuth, GoogleTokens, Grant, SecretKind, SignInFailure,
+    Endpoints, GoogleClient, GoogleOAuth, GoogleTokens, Grant, SecretKind, SignInFailure, grants,
 };
 use hyperbox_core::contract::calendar::{
     CalendarCursor, CalendarInfo, CalendarRange, CalendarSource, CalendarUpdate,
@@ -65,7 +65,7 @@ pub(crate) fn valid_guests(guests: &[String]) -> Result<()> {
     ))
 }
 
-fn oauth() -> Result<GoogleOAuth> {
+pub(super) fn oauth() -> Result<GoogleOAuth> {
     GoogleOAuth::new(GoogleClient::from_config()?, Endpoints::google())
 }
 
@@ -141,9 +141,14 @@ impl Service {
             return Ok(false);
         }
         readers.retire(id).await;
-        secrets
-            .store(id, SecretKind::CalendarRefreshToken, grant.refresh_token())
-            .await?;
+        grants::keep(
+            secrets.as_ref(),
+            id,
+            SecretKind::CalendarRefreshToken,
+            grant.refresh_token(),
+            oauth.client_id(),
+        )
+        .await?;
         let tokens = GoogleTokens::from_grant(oauth, grant).saving_calendar_to(secrets, id);
         let session = readers.open(id, tokens, base_url, &account.address)?;
         account.calendar = Some(ServiceConfig::google_calendar());
@@ -237,13 +242,14 @@ impl Service {
             return Ok(false);
         }
         writers.retire(id).await;
-        secrets
-            .store(
-                id,
-                SecretKind::CalendarWriteRefreshToken,
-                grant.refresh_token(),
-            )
-            .await?;
+        grants::keep(
+            secrets.as_ref(),
+            id,
+            SecretKind::CalendarWriteRefreshToken,
+            grant.refresh_token(),
+            oauth.client_id(),
+        )
+        .await?;
         let tokens = GoogleTokens::from_grant(oauth, grant).saving_calendar_writes_to(secrets, id);
         writers.open(id, tokens, base)?;
         drop(writers);

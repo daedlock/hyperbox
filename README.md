@@ -111,7 +111,7 @@ Type your address, and Hyperbox finds the servers. For a custom domain, it reads
 
 ## Install
 
-Hyperbox runs on Linux (x86_64). Download it from the [releases page](https://github.com/daedlock/hyperbox/releases).
+Hyperbox runs on Linux (x86_64 and aarch64). Download it from the [releases page](https://github.com/daedlock/hyperbox/releases).
 
 - **Arch Linux** and Arch-based systems: `yay -S hyperbox-bin` (AUR).
 - **Ubuntu, Debian, Fedora and other Linux:** the AppImage. Make it executable and start it once; it adds itself to your launcher. On Ubuntu 23.10 and later, allow the mail reader's sandbox once with an AppArmor profile.

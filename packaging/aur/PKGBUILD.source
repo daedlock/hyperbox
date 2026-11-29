@@ -1,4 +1,4 @@
-# Maintainer: Hossam Saraya
+# Maintainer: dlock
 # The source of this file is packaging/aur/PKGBUILD.source in https://github.com/daedlock/hyperbox.
 # A draft of the AUR package `hyperbox`: it builds Hyperbox on the person's machine against Arch's
 # Qt 6 (hyperbox-bin brings its own Qt). Not published yet (docs/release.md).

@@ -185,6 +185,8 @@ impl Service {
             runtime.spawn(hyperbox_desktop::network::watch_network(
                 move |metered, online| {
                     engine.set_metered(metered);
+                    #[cfg(feature = "updater")]
+                    crate::updater::set_metered(metered);
                     if online {
                         engine.network_available();
                     }

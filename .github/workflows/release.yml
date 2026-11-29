@@ -2,9 +2,10 @@
 #   Actions → Release → Run workflow (on main): `prepare` sets the next version in Cargo.toml,
 #   commits "Release vX.Y.Z", tags it and pushes both; `build` compiles once for each
 #   architecture on a native runner and makes the AppImage, its Velopack update files and the AUR
-#   tarball from that one build; `publish` makes the GitHub release with every file.
-#   A dry run does the same without a push and without a release: the files are the run's
-#   artifacts. A tag vX.Y.Z pushed by hand also starts a release (prepare only checks the version).
+#   tarball from that one build; `publish` makes the GitHub release with every file; `aur`
+#   updates the AUR package hyperbox-bin.
+#   A dry run does the same without a push, a release or an AUR push: the files are the run's
+#   artifacts, and the aur job stops before its push. A tag vX.Y.Z pushed by hand also starts a release (prepare only checks the version).
 # A tag pushed with the workflow's token starts no other workflow, so all of it stays in this one.
 # A release run is the one exception to "checks only when the owner asks" (ADR 0017).
 name: Release
@@ -33,14 +34,11 @@ concurrency:
   cancel-in-progress: false
 env:
   CARGO_TERM_COLOR: always
-  # No sccache, no incremental data. rust-cache keeps only the dependencies: Hyperbox's own crates
-  # compile in each run, so a value built in from the environment (the OAuth clients) never comes
-  # from a cache.
-  CARGO_BUILD_RUSTC_WRAPPER: ""
   CARGO_INCREMENTAL: "0"
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     outputs:
@@ -120,6 +118,10 @@ jobs:
     name: build (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
+    permissions:
+      contents: read
+      # The build image in GHCR.
+      packages: write
     # The sign-in clients and the logo key: secrets of the "release" environment.
     environment: ${{ needs.prepare.outputs.secrets == 'true' && 'release' || '' }}
     env:
@@ -127,6 +129,10 @@ jobs:
       HYPERBOX_GOOGLE_CLIENT_SECRET: ${{ secrets.HYPERBOX_GOOGLE_CLIENT_SECRET }}
       HYPERBOX_MICROSOFT_CLIENT_ID: ${{ secrets.HYPERBOX_MICROSOFT_CLIENT_ID }}
       HYPERBOX_LOGO_DEV_TOKEN: ${{ secrets.HYPERBOX_LOGO_DEV_TOKEN }}
+      # sccache keeps compiled Rust and the C++ of cxx-qt in the GitHub Actions cache.
+      SCCACHE_GHA_ENABLED: "true"
+      CARGO_BUILD_RUSTC_WRAPPER: sccache
+      RUSTC_WRAPPER: sccache
     steps:
       - name: Sign-in clients
         run: |
@@ -145,30 +151,43 @@ jobs:
         run: |
           git fetch release.bundle HEAD && git checkout --detach FETCH_HEAD && rm release.bundle
           test "$(git rev-parse HEAD)" = "${{ needs.prepare.outputs.sha }}"
-      # The build environment with Qt, from the GitHub Actions cache when the Dockerfile is the same.
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
-        with:
-          context: packaging/appimage
-          tags: hyperbox-appimage
-          load: true
-          cache-from: type=gha,scope=image-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=image-${{ matrix.arch }}
-      # rust-cache reads the host's toolchain for its key; the build uses the container's.
+      # The build image (Ubuntu 22.04, Qt, linuxdeploy, vpk) from GHCR. Its tag names the Qt
+      # version, the architecture and the Dockerfile's hash: a changed Dockerfile builds and pushes
+      # a new image once; every other run only pulls it.
+      - name: Build image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          qt=$(sed -n 's/^ARG QT_VERSION=//p' packaging/appimage/Dockerfile)
+          hash=$(sha256sum packaging/appimage/Dockerfile | cut -c1-12)
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hyperbox-build:$qt-${{ matrix.arch }}-$hash"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if ! docker pull -q "$image"; then
+            docker build -t "$image" packaging/appimage
+            docker push -q "$image"
+          fi
+          docker tag "$image" hyperbox-appimage
+      # The cargo registry and git sources only; sccache caches the compiled code.
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.arch }}
+          cache-targets: false
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Build
         run: |
           mkdir -p ~/.cargo/registry ~/.cargo/git
+          # sccache is a static binary; the container uses the runner's copy and its cache token.
           docker run --rm -v "$PWD:/src" \
             -v "$HOME/.cargo/registry:/root/.cargo/registry" -v "$HOME/.cargo/git:/root/.cargo/git" \
-            -e CARGO_TERM_COLOR -e CARGO_BUILD_RUSTC_WRAPPER -e CARGO_INCREMENTAL \
+            -v "$SCCACHE_PATH:/usr/local/bin/sccache:ro" \
+            -e SCCACHE_GHA_ENABLED -e ACTIONS_RESULTS_URL -e ACTIONS_RUNTIME_TOKEN -e ACTIONS_CACHE_URL \
+            -e ACTIONS_CACHE_SERVICE_V2 -e CARGO_BUILD_RUSTC_WRAPPER -e RUSTC_WRAPPER \
+            -e CARGO_TERM_COLOR -e CARGO_INCREMENTAL \
             -e HYPERBOX_GOOGLE_CLIENT_ID -e HYPERBOX_GOOGLE_CLIENT_SECRET \
             -e HYPERBOX_MICROSOFT_CLIENT_ID -e HYPERBOX_LOGO_DEV_TOKEN \
             -e PREVIOUS_RELEASES="https://github.com/$GITHUB_REPOSITORY" \
-            hyperbox-appimage packaging/appimage/build.sh
+            hyperbox-appimage bash -c "packaging/appimage/build.sh && sccache --show-stats"
           # The container wrote as root; rust-cache saves as the runner's user.
           sudo chown -R "$(id -u):$(id -g)" target dist ~/.cargo
       - name: Smoke check on Ubuntu 24.04
@@ -187,6 +206,7 @@ jobs:
     needs: [prepare, build]
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
@@ -216,3 +236,52 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Hyperbox $VERSION" --generate-notes \
             --notes "Install: https://github.com/$GITHUB_REPOSITORY#install. Check the files against SHA256SUMS. An installed AppImage updates itself."
+
+  aur:
+    needs: [prepare, build, publish]
+    # In a dry run, publish is skipped and this job stops before its push.
+    if: ${{ !cancelled() && needs.build.result == 'success' && (inputs.dry_run || needs.publish.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: archlinux:latest
+    permissions:
+      contents: read
+    # The AUR key: a secret of the "release" environment.
+    environment: ${{ !inputs.dry_run && 'release' || '' }}
+    steps:
+      - name: Tools
+        run: pacman -Syu --noconfirm --needed base-devel git openssh
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: linux-*
+          path: dist
+          merge-multiple: true
+      - name: Commit in the AUR clone
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        # makepkg does not run as root. The sums are the release's SHA256SUMS lines of the
+        # tarballs: the same files.
+        run: |
+          useradd -m aur
+          cp -r packaging/aur /home/aur/packaging
+          (cd dist && sha256sum -- hyperbox-"$VERSION"-*.tar.gz) > /home/aur/SHA256SUMS
+          chown -R aur: /home/aur
+          runuser -u aur -- bash -euc '
+            git clone -q https://aur.archlinux.org/hyperbox-bin.git ~/hyperbox-bin
+            git -C ~/hyperbox-bin config user.name "Hyperbox Release Bot"
+            git -C ~/hyperbox-bin config user.email hello@hyperbox.email
+            ~/packaging/publish.sh "$1" ~/hyperbox-bin ~/SHA256SUMS
+            git -C ~/hyperbox-bin show --stat HEAD' _ "$VERSION"
+      - name: Push to the AUR
+        if: ${{ !inputs.dry_run }}
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          AUR_KNOWN_HOSTS: ${{ vars.AUR_KNOWN_HOSTS }}
+        run: |
+          [ -n "$AUR_SSH_PRIVATE_KEY" ] && [ -n "$AUR_KNOWN_HOSTS" ] || { echo "::error::AUR_SSH_PRIVATE_KEY or AUR_KNOWN_HOSTS is not set"; exit 1; }
+          install -d -m 700 -o aur -g aur /home/aur/.ssh
+          (umask 077 && printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > /home/aur/.ssh/aur && printf '%s\n' "$AUR_KNOWN_HOSTS" > /home/aur/.ssh/known_hosts)
+          chown aur: /home/aur/.ssh/aur /home/aur/.ssh/known_hosts
+          runuser -u aur -- env GIT_SSH_COMMAND="ssh -i /home/aur/.ssh/aur -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/home/aur/.ssh/known_hosts" \
+            git -C /home/aur/hyperbox-bin push ssh://aur@aur.archlinux.org/hyperbox-bin.git HEAD:master

@@ -17,8 +17,11 @@ out=${OUT:-dist}
 appdir=$(mktemp -d)/Hyperbox.AppDir
 target=${CARGO_TARGET_DIR:-target}
 
-# No sccache in the image. A value built in from the environment must not come from a cache.
-export CARGO_BUILD_RUSTC_WRAPPER=""
+# The release workflow passes sccache (CARGO_BUILD_RUSTC_WRAPPER and RUSTC_WRAPPER, which cc uses
+# for the C++ of cxx-qt); without it, no wrapper (.cargo/config.toml names sccache for local
+# builds). sccache hashes every file a crate reads, also the sign-in clients that
+# crates/auth/build.rs writes, so a changed value compiles again.
+export CARGO_BUILD_RUSTC_WRAPPER=${CARGO_BUILD_RUSTC_WRAPPER:-}
 cargo build --release --locked -p hyperbox --bin hyperbox
 
 data=crates/desktop/data

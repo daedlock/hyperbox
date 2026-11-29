@@ -1,4 +1,4 @@
-# Maintainer: Hossam Saraya
+# Maintainer: dlock
 # The source of this file is packaging/aur/PKGBUILD in https://github.com/daedlock/hyperbox.
 # packaging/aur/publish.sh sets pkgver and the checksums for a release.
 #
@@ -12,7 +12,11 @@ pkgdesc='Open-source mail, calendar and booking for Linux'
 arch=('x86_64' 'aarch64')
 url='https://hyperbox.email'
 license=('GPL-3.0-or-later')
-depends=(@DEPENDS@)
+# What the bundled Qt leaves to the system (ldd of every file on a bare Arch Linux).
+depends=(
+  'alsa-lib' 'fontconfig' 'freetype2' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'libglvnd'
+  'libx11' 'libxcb' 'mesa' 'wayland'
+)
 optdepends=(
   'gnome-keyring: keeps account secrets (or another Secret Service, such as KeePassXC or kwallet)'
   'xdg-desktop-portal: start at login and background permission'

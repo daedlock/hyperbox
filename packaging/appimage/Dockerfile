@@ -18,7 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
       libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcb-glx0 libxcb-xfixes0 \
       libxcb-sync1 libxcb-util1 libwayland-client0 libwayland-cursor0 libwayland-egl1 \
-      libvulkan1 libpulse0 libgssapi-krb5-2 squashfs-tools desktop-file-utils patchelf \
+      libvulkan1 libpulse0 libgssapi-krb5-2 squashfs-tools zstd desktop-file-utils patchelf \
   && rm -rf /var/lib/apt/lists/*
 RUN case "$TARGETARCH" in \
       arm64) host=linux_arm64 qt_arch=linux_gcc_arm64 ;; \

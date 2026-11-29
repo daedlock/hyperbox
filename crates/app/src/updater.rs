@@ -5,9 +5,11 @@
 //! A worker thread asks the release feed for a new version at start and then every few hours,
 //! and downloads it into Velopack's packages folder. The new AppImage replaces the old one when
 //! the app quits; if the app did not quit cleanly, the next start applies it first. A failure
-//! is one line on stderr: it never stops the app or asks the person anything.
+//! is one line on stderr: it never stops the app or asks the person anything. The thread runs at
+//! the lowest CPU and I/O priority, and no download starts on a metered connection.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -20,8 +22,16 @@ const FEED: &str = "https://github.com/daedlock/hyperbox";
 const FEED_OVERRIDE: &str = "HYPERBOX_UPDATE_FEED";
 /// The release feed is one request; GitHub allows 60 an hour for each address.
 const INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+/// After a download waited for a connection that is not metered.
+const METERED_RETRY: Duration = Duration::from_secs(10 * 60);
 
 static MANAGER: OnceLock<UpdateManager> = OnceLock::new();
+static METERED: AtomicBool = AtomicBool::new(false);
+
+/// The desktop's network portal says whether the connection is metered (`service.rs`).
+pub fn set_metered(metered: bool) {
+    METERED.store(metered, Ordering::Relaxed);
+}
 
 /// The first call in `main()`, before any thread exists. Runs Velopack's install and update
 /// hooks (they exit the process), and applies an update that the last run downloaded but did
@@ -51,9 +61,10 @@ pub fn watch() {
     let spawned = thread::Builder::new()
         .name("updater".into())
         .spawn(move || {
+            lower_priority();
             loop {
-                check(manager);
-                thread::sleep(INTERVAL);
+                let waited = check(manager) == Checked::WaitsForUnmetered;
+                thread::sleep(if waited { METERED_RETRY } else { INTERVAL });
             }
         });
     if let Err(e) = spawned {
@@ -61,15 +72,42 @@ pub fn watch() {
     }
 }
 
-fn check(manager: &UpdateManager) {
+/// The mail and the window come first: this thread gets the lowest CPU priority (nice 19) and the
+/// idle I/O class. Both apply to the calling thread only.
+fn lower_priority() {
+    // SAFETY: plain syscalls on this thread's own id.
+    unsafe {
+        let tid = libc::gettid() as libc::id_t;
+        libc::setpriority(libc::PRIO_PROCESS, tid, 19);
+        const IOPRIO_WHO_PROCESS: libc::c_long = 1;
+        const IOPRIO_CLASS_IDLE: libc::c_long = 3;
+        libc::syscall(
+            libc::SYS_ioprio_set,
+            IOPRIO_WHO_PROCESS,
+            tid as libc::c_long,
+            IOPRIO_CLASS_IDLE << 13,
+        );
+    }
+}
+
+#[derive(PartialEq)]
+enum Checked {
+    Done,
+    WaitsForUnmetered,
+}
+
+fn check(manager: &UpdateManager) -> Checked {
     let update = match manager.check_for_updates() {
         Ok(UpdateCheck::UpdateAvailable(update)) => update,
-        Ok(UpdateCheck::NoUpdateAvailable | UpdateCheck::RemoteIsEmpty) => return,
+        Ok(UpdateCheck::NoUpdateAvailable | UpdateCheck::RemoteIsEmpty) => return Checked::Done,
         Err(e) => {
             eprintln!("hyperbox: update check failed: {e}");
-            return;
+            return Checked::Done;
         }
     };
+    if METERED.load(Ordering::Relaxed) {
+        return Checked::WaitsForUnmetered;
+    }
     let version = &update.TargetFullRelease.Version;
     match manager.download_updates(&update, None) {
         Ok(()) => {
@@ -77,6 +115,7 @@ fn check(manager: &UpdateManager) {
         }
         Err(e) => eprintln!("hyperbox: download of Hyperbox {version} failed: {e}"),
     }
+    Checked::Done
 }
 
 /// Called as the app quits: a downloaded version replaces the AppImage once this process ends.

@@ -4,3 +4,8 @@ fail-fast = false
 # A hung test fails after 5 minutes, not at the job's timeout.
 slow-timeout = { period = "60s", terminate-after = 5 }
 
+# The fuzz tests time the parser (a costly rule ends within 100 ms): they run with the whole machine,
+# not beside other tests (115 ms in CI with 4 CPUs shared, 2026-11-30).
+[[profile.ci.overrides]]
+filter = "package(hyperbox-ical) & binary(fuzz)"
+threads-required = "num-cpus"

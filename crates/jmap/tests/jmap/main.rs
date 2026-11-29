@@ -267,7 +267,8 @@ async fn http_failures_map_to_the_contract_kinds() {
         retry_after,
         body: json!({}),
     };
-    let cases: Vec<(Fault, fn(&Error) -> bool)> = vec![
+    type IsKind = fn(&Error) -> bool;
+    let cases: Vec<(Fault, IsKind)> = vec![
         (fault(503, None), |e| {
             matches!(
                 e,

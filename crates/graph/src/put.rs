@@ -92,7 +92,7 @@ pub(crate) fn client_id(uid: &str) -> bool {
 /// The `transactionId` of a create: the request, and the client id when it fits.
 fn transaction(request: &str, uid: &str) -> Result<String> {
     if !client_id(request) {
-        return Err(contract::Error::Invalid("Invalid edit identifier.".into()).into());
+        return Err(contract::Error::Invalid("Invalid edit identifier.".into()));
     }
     Ok(if client_id(uid) {
         format!("{TRANSACTION}{request}.{uid}")
@@ -104,11 +104,11 @@ fn transaction(request: &str, uid: &str) -> Result<String> {
 }
 
 fn gone() -> error::Error {
-    contract::Error::NotFound("This event was deleted on another device.".into()).into()
+    contract::Error::NotFound("This event was deleted on another device.".into())
 }
 
 fn refresh() -> error::Error {
-    contract::Error::Invalid("Refresh this event before you change it.".into()).into()
+    contract::Error::Invalid("Refresh this event before you change it.".into())
 }
 
 /// The values of an item that a write changes.
@@ -149,7 +149,7 @@ fn rules(item: &CalendarItem) -> Option<&Recurrence> {
 /// Graph's start and end of `when`: a timed event in its zone, an all-day event by date.
 fn bounds(when: &When) -> Result<(DateTimeTimeZone, DateTimeTimeZone)> {
     let invalid = || -> error::Error {
-        contract::Error::Invalid("Choose a valid start and end for this event.".into()).into()
+        contract::Error::Invalid("Choose a valid start and end for this event.".into())
     };
     match when {
         When::Timed {
@@ -335,7 +335,7 @@ impl Graph {
             .filter(|m| !m.event.details.cancelled)
             .ok_or_else(|| contract::Error::Invalid("Choose a time for this event.".into()))?;
         if master.event.title.trim().is_empty() {
-            return Err(contract::Error::Invalid("Enter an event title.".into()).into());
+            return Err(contract::Error::Invalid("Enter an event title.".into()));
         }
         if let Some(ConferenceState {
             kind,
@@ -420,7 +420,7 @@ impl Graph {
             return Ok(made);
         }
         match self.post(calendar, draft, transaction).await? {
-            Made::Event(made) => Ok(made),
+            Made::Event(made) => Ok(*made),
             Made::Duplicate(_) => {
                 self.made_with(&calendar.id, transaction)
                     .await?
@@ -469,8 +469,7 @@ impl Graph {
         {
             return Err(contract::Error::Invalid(
                 "Delete the whole event, or change one of its occurrences.".into(),
-            )
-            .into());
+            ));
         }
         let revision = previous.revision.clone().ok_or_else(refresh)?;
         // A rule that only gains EXDATEs deletes those occurrences; any other rule change is
@@ -681,7 +680,7 @@ impl Graph {
         pattern: Option<crate::event::PatternedRecurrence>,
     ) -> Result<Write<Option<Event>>> {
         if after.event.title.trim().is_empty() {
-            return Err(contract::Error::Invalid("Enter an event title.".into()).into());
+            return Err(contract::Error::Invalid("Enter an event title.".into()));
         }
         let had_room = before.event.details.conference.is_some();
         if had_room && after.event.details.conference.is_none() {
@@ -907,8 +906,7 @@ impl Graph {
         if revision.is_empty() {
             return Err(contract::Error::Invalid(
                 "Refresh this event before you delete it.".into(),
-            )
-            .into());
+            ));
         }
         let (current, shown) = self.target(&calendar.id, uid).await?.ok_or_else(gone)?;
         let id = current.id.clone();

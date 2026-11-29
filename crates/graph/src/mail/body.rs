@@ -28,14 +28,21 @@ const KEEP: Duration = Duration::from_secs(60);
 
 /// The MIME of the last message read, by its id.
 #[derive(Default)]
-pub(crate) struct LastMime(Mutex<Option<(String, Instant, Arc<Vec<u8>>)>>);
+pub(crate) struct LastMime(Mutex<Option<Read>>);
+
+/// A message's MIME and when it was read.
+struct Read {
+    remote_id: String,
+    at: Instant,
+    raw: Arc<Vec<u8>>,
+}
 
 impl LastMime {
     fn get(&self, remote_id: &str) -> Option<Arc<Vec<u8>>> {
         let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let fresh = last.as_ref().filter(|(_, at, _)| at.elapsed() < KEEP);
+        let fresh = last.as_ref().filter(|read| read.at.elapsed() < KEEP);
         match fresh {
-            Some((id, _, raw)) if id == remote_id => Some(Arc::clone(raw)),
+            Some(read) if read.remote_id == remote_id => Some(Arc::clone(&read.raw)),
             Some(_) => None,
             None => {
                 *last = None;
@@ -46,8 +53,11 @@ impl LastMime {
 
     /// `raw` is now the last message read; the one before is dropped.
     fn keep(&self, remote_id: &str, raw: Arc<Vec<u8>>) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some((remote_id.to_owned(), Instant::now(), raw));
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Read {
+            remote_id: remote_id.to_owned(),
+            at: Instant::now(),
+            raw,
+        });
     }
 }
 
@@ -78,7 +88,7 @@ impl GraphMail {
             return Ok(answer.body);
         }
         if error::is_item_not_found(answer.status, &answer.body) {
-            return Err(contract::Error::NotFound("the message is gone".into()).into());
+            return Err(contract::Error::NotFound("the message is gone".into()));
         }
         // Another 404 (a mailbox off REST, a passing fault) does not say the message is gone.
         if answer.status == reqwest::StatusCode::NOT_FOUND {
@@ -98,8 +108,7 @@ impl GraphMail {
                 raw
             }
         };
-        hyperbox_mime::part(&raw, part).ok_or_else(|| {
-            contract::Error::NotFound(format!("the message has no part {part}")).into()
-        })
+        hyperbox_mime::part(&raw, part)
+            .ok_or_else(|| contract::Error::NotFound(format!("the message has no part {part}")))
     }
 }

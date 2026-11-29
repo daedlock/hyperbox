@@ -127,18 +127,13 @@ async fn run_sync(
             deferred = true;
             continue;
         }
-        if let Some(scan) = scan(
-            session,
-            &mut state,
-            &mut run,
-            path,
+        let pass = Pass {
             limit,
-            since_date.as_deref(),
+            since_date: since_date.as_deref(),
             now,
             full,
-        )
-        .await?
-        {
+        };
+        if let Some(scan) = scan(session, &mut state, &mut run, path, pass).await? {
             if let Some(old) = prior.filter(|&id| id != scan.id) {
                 gone.push(old);
             }
@@ -584,16 +579,28 @@ struct Candidate {
     date: i64,
 }
 
+/// What one sync asks of every folder it scans.
+struct Pass<'a> {
+    limit: usize,
+    since_date: Option<&'a str>,
+    now: u64,
+    /// A person's refresh: check the folder even when its last full diff is recent.
+    full: bool,
+}
+
 async fn scan(
     session: &mut Session,
     state: &mut State,
     run: &mut Run,
     path: &str,
-    limit: usize,
-    since_date: Option<&str>,
-    now: u64,
-    full: bool,
+    pass: Pass<'_>,
 ) -> Result<Option<Scan>> {
+    let Pass {
+        limit,
+        since_date,
+        now,
+        full,
+    } = pass;
     // Without CONDSTORE (`DeltaKind::FullDiff`) only a full diff finds changes, so STATUS goes
     // first. The same UIDVALIDITY, UIDNEXT and MESSAGES as at the end of the last complete scan
     // mean that no message came or went: the mailbox is not opened. A stale STATUS or a flag

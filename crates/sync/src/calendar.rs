@@ -526,7 +526,7 @@ async fn respond(
     if by_mail(source) {
         imip::queue(worker, &action.request, &messages).await?;
     }
-    Ok(Taken::Applied(Some(end).filter(|_| !keys.is_empty())))
+    Ok(Taken::Applied((!keys.is_empty()).then_some(end)))
 }
 
 /// "Keep mine" (contract v16c): the person's copy over the provider's copy that the conflict

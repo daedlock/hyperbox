@@ -105,7 +105,7 @@ async fn synced(changes: Vec<Change>) -> (Setup, tempfile::TempDir) {
     let fake = Fake::new(imap_folders());
     fake.page(changes, "imap-1", false);
     let files = tempfile::tempdir().unwrap();
-    let store = SqliteStore::open(&files.path().join("mail.sqlite")).unwrap();
+    let store = SqliteStore::open(files.path().join("mail.sqlite")).unwrap();
     let t = setup_on(outlook(), fake, Box::new(store)).await;
     t.start();
     run_for(1).await;
@@ -115,7 +115,7 @@ async fn synced(changes: Vec<Change>) -> (Setup, tempfile::TempDir) {
 /// The same files opened again, as after a restart.
 async fn reopen(t: &Setup, files: &tempfile::TempDir) -> Engine {
     t.engine.shutdown().await;
-    let store = SqliteStore::open(&files.path().join("mail.sqlite")).unwrap();
+    let store = SqliteStore::open(files.path().join("mail.sqlite")).unwrap();
     Engine::open(
         Box::new(store),
         t.dir.path().join("queue.sqlite3"),

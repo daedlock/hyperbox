@@ -256,7 +256,7 @@ async fn an_answer_lost_after_graph_took_the_message_is_unconfirmed() {
 
     assert_eq!(err, Err(Error::SendUnconfirmed));
     assert_eq!(sends(&fake), 1, "never sent a second time");
-    assert_eq!(fake.state().sent, [raw.clone()]);
+    assert_eq!(fake.state().sent, std::slice::from_ref(&raw));
     assert_eq!(sent_items(&fake), ["sent-1"]);
 
     // The connection closed before any status line.

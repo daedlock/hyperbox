@@ -1,0 +1,412 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Templates as T
+import Hyperbox.Ui
+
+// The reply box (R, Shift R, F): the recipients with a Reply / Reply all / Forward switch, the body,
+// and a footer with attach, pop out, discard, the draft status, Send later and Send. `joined`: it is
+// the bottom part of the MessageCard it answers (HB-107), so the card draws the surface and the ring.
+// InlineReply { to: ["Lina Haddad"]; text: "…"; status: qsTr("Draft saved") }
+// Keys in the body: Ctrl Enter sends, Ctrl Shift Enter pops out, Esc closes and keeps the draft.
+T.Control {
+    id: root
+
+    // The recipients' names, shown as chips.
+    property var to: []
+    property var recipients: to.map(name => ({ name: name, field: "to" }))
+    property alias suggestions: fields.suggestions
+    readonly property alias recipientEditor: fields
+    readonly property bool narrow: width < 420
+    // reply | replyAll | forward
+    property string mode: "reply"
+    property bool canReplyAll: true
+    property bool canForward: false
+    // Inside a MessageCard (`MessageCard.reply`): no surface or ring of its own.
+    property bool joined: false
+    // Forward: the forwarded message's sender and date, as in "Lina Haddad · Tue 09:41".
+    property string forwarded
+    // The answered message's text (StyledText): folded behind "Show quoted text" (it is sent either way).
+    property string quote
+    property bool quoteOpen: false
+    // The answered message's body is not downloaded and the account is offline (old-mail.md
+    // Part 2): a note says the reply is sent without the quote.
+    property bool quoteMissing: false
+    // Forward needs the body and its files: offline without them, the Forward option is
+    // disabled with its reason.
+    property bool forwardOffline: false
+    property alias text: body.text
+    // "Draft saved", "Saving…" or "Couldn't save draft" (with statusError).
+    property string status: qsTr("Draft saved")
+    property bool statusError: false
+    // Send was pressed: the button shows its spinner ("Sending…" under reduced motion).
+    property bool sending: false
+    // The parts that the app has: false hides the control until it is built.
+    property bool canSend: true
+    property bool canAttach: true
+    // Returns true only when clipboard file URLs or an image were consumed.
+    property var pasteAttachment: null
+    readonly property bool attachmentDropActive: dropTarget.active
+    function attachmentChipAt(index) { return fileTray.chipAt(index) }
+    signal filesDropped(var urls)
+    signal attachmentOpened(int index)
+    signal attachmentOpenExternal(int index)
+    property var attachments: []
+    signal attachmentRemoved(int index)
+
+    property bool canSendLater: true
+    // Draws the focused look without input, for the gallery: focus.
+    property string forceState: ""
+
+    readonly property bool hasModes: canReplyAll || canForward
+    readonly property bool showFocus: body.activeFocus || fields.activeRow.input.activeFocus || forceState === "focus"
+    // The body, to focus it when the reply opens.
+    readonly property alias editor: body
+
+    signal recipientEntered(string text, string field)
+    signal recipientRemoved(int index)
+    signal suggestionAccepted(int index, string field)
+    function send() {
+        if (!canSend) return
+        fields.commitPending()
+        if (!fields.selectInvalid()) sendClicked()
+    }
+    signal sendClicked()
+    signal sendLaterClicked()
+    signal attachClicked()
+    signal popOutClicked()
+    signal discardClicked()
+    // Esc: close the reply and keep the draft.
+    signal closeRequested()
+    // The "…" button and its menu (Insert booking link, Share times): shown when the app has them.
+    property bool canMore: false
+    signal moreClicked(Item anchor)
+    // Puts plain `text` at the body's caret.
+    function insertText(text) {
+        body.forceActiveFocus(Qt.OtherFocusReason)
+        body.insert(body.cursorPosition, text)
+    }
+    // Replaces the text from `start` to `end` with plain `text`: a block that changes as it is
+    // made (Share times). The body's caret position, for where that block starts.
+    function replaceText(start, end, text) {
+        body.remove(start, end)
+        body.insert(start, text)
+    }
+    function caret() { return body.cursorPosition }
+
+    implicitWidth: Math.round(Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding))
+    implicitHeight: Math.round(Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding))
+    padding: 0
+    Accessible.role: Accessible.Grouping
+    Accessible.name: qsTr("Reply")
+
+    // shadow-card plus a 1 px accent-solid ring while focused. CSS paints the ring last (under the
+    // card shadow), so it is drawn first.
+    background: Item {
+        visible: !root.joined
+        Rings {
+            visible: root.showFocus
+            rings: [{ width: 1, color: Theme.accentSolid }]
+            radius: Theme.radiusLg
+        }
+        Surface {
+            anchors.fill: parent
+            level: Theme.shadow.card
+            radius: Theme.radiusLg
+            color: Theme.surfaceCard
+        }
+    }
+
+    component ModeSwitch: Segmented {
+        label: qsTr("Reply mode")
+        options: [{ value: "reply", label: qsTr("Reply") }].concat(
+            root.canReplyAll ? [{ value: "replyAll", label: qsTr("Reply all") }] : [],
+            root.canForward ? [{ value: "forward", label: qsTr("Forward"), disabled: root.forwardOffline && root.mode !== "forward",
+                                 reason: qsTr("Connect to the internet to forward this message.") }] : [])
+        value: root.mode
+        onActivated: v => root.mode = v
+    }
+
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_A && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && root.canAttach) {
+            root.attachClicked()
+            event.accepted = true
+            return
+        }
+        if (event.key === Qt.Key_Escape && dropTarget.active) {
+            dropTarget.cancel()
+            event.accepted = true
+            return
+        }
+        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
+            if (event.modifiers & Qt.ShiftModifier) root.popOutClicked()
+            else root.send()
+            event.accepted = true
+        } else if (event.key === Qt.Key_Escape) {
+            root.closeRequested()
+            event.accepted = true
+        }
+    }
+
+    contentItem: ColumnLayout {
+        spacing: 0
+
+        RecipientFields {
+            id: fields
+            Layout.fillWidth: true
+            inline: true
+            recipients: root.recipients
+            trailing: ModeSwitch { visible: root.hasModes && !root.narrow }
+            showBelowTo: root.hasModes && root.narrow
+            belowTo: ModeSwitch {}
+            onRecipientEntered: (text, field) => root.recipientEntered(text, field)
+            onRecipientRemoved: index => root.recipientRemoved(index)
+            onSuggestionAccepted: (index, field) => root.suggestionAccepted(index, field)
+        }
+        // .hb-reply__body: padding 12px 18px, at most 52ch + 36px wide, at least 72px high, 14px/22px.
+        Item {
+            Layout.fillWidth: true
+            implicitHeight: body.implicitHeight
+            T.TextArea {
+                id: body
+                anchors { left: parent.left; top: parent.top }
+                height: parent.height
+                width: Math.min(parent.width, Math.round(52 * bodyMetrics.ch + leftPadding + rightPadding))
+                Keys.onPressed: event => {
+                            if (event.matches(StandardKey.Paste) && root.canAttach && root.pasteAttachment)
+                                event.accepted = !!root.pasteAttachment()
+                        }
+                // Fills the card up to its maximum: a wrapped text's own width follows the width it is
+                // given, so it cannot also set the implicit width. The height follows contentHeight, as
+                // the Qt styles do; implicitContentHeight gave a polish loop.
+                implicitWidth: leftPadding + rightPadding
+                implicitHeight: Math.max(root.mode === "forward" && length === 0 ? 52 : 72, Math.round(contentHeight + topPadding + bottomPadding))
+                placeholderText: root.mode === "forward" ? qsTr("Add a message") : ""
+
+                Label {
+                    anchors { left: parent.left; top: parent.top; leftMargin: body.leftPadding; topMargin: body.topPadding - body.halfLeading }
+                    visible: body.length === 0 && body.preeditText === "" && body.placeholderText !== ""
+                    style: Theme.text.body
+                    color: Theme.fgSubtle
+                    text: body.placeholderText
+                    Accessible.ignored: true
+                }
+                // A TextEdit has no line height: the CSS half-leading of the 22 px line is added to the
+                // padding, so the first line sits where CSS puts it. Wrapped lines keep the font's spacing.
+                readonly property int halfLeading: Math.floor((Theme.text.body.lineHeight - Math.round(bodyFont.ascent) - Math.round(bodyFont.descent)) / 2)
+                topPadding: 12 + halfLeading
+                bottomPadding: 12 + Theme.text.body.lineHeight - Math.round(bodyFont.ascent) - Math.round(bodyFont.descent) - halfLeading
+                leftPadding: 18
+                rightPadding: 18
+                wrapMode: TextEdit.Wrap
+                font.family: Theme.text.body.font.family
+                font.pixelSize: Theme.text.body.font.pixelSize
+                font.weight: Theme.text.body.font.weight
+                color: Theme.fg
+                selectionColor: Theme.accentSoft
+                selectedTextColor: Theme.accentOnSoft
+                renderType: Text.NativeRendering
+                cursorVisible: activeFocus || root.forceState === "focus"
+                Accessible.name: qsTr("Message")
+                Component.onCompleted: cursorPosition = length
+
+                // .hb-reply__caret: 1 px × 18 px in fg. It blinks only with motion on.
+                cursorDelegate: Rectangle {
+                    width: 1
+                    color: Theme.fg
+                    visible: body.cursorVisible && (blink.on || Theme.motionScale === 0)
+                    Timer {
+                        id: blink
+                        property bool on: true
+                        running: body.cursorVisible && Theme.motionScale > 0
+                        repeat: true
+                        interval: Qt.styleHints.cursorFlashTime / 2
+                        onRunningChanged: on = true
+                        onTriggered: on = !on
+                    }
+                }
+
+                StyleMetrics {
+                    id: bodyMetrics
+                    style: Theme.text.body
+                }
+                FontMetrics {
+                    id: bodyFont
+                    font: body.font
+                }
+            }
+
+            ComposeDropArea {
+                id: dropTarget
+                anchors.fill: parent
+                reply: true
+                enabled: root.canAttach
+                onFilesDropped: urls => root.filesDropped(urls)
+            }
+        }
+
+        // .hb-reply__fwd: the forwarded message, margin 0 18px 12px, padding 10px 12px.
+        Rectangle {
+            visible: root.mode === "forward" && root.forwarded !== ""
+            Layout.fillWidth: true
+            Layout.leftMargin: 18
+            Layout.rightMargin: 18
+            Layout.bottomMargin: 12
+            implicitHeight: forwardText.implicitHeight + 20
+            radius: Theme.radiusMd
+            color: Theme.surfaceCardHover
+            ColumnLayout {
+                id: forwardText
+                anchors { fill: parent; leftMargin: 12; rightMargin: 12; topMargin: 10; bottomMargin: 10 }
+                spacing: 4
+                Label {
+                    style: Theme.text.caption
+                    font.weight: 500
+                    color: Theme.fgMuted
+                    text: qsTr("Forwarded message")
+                }
+                Label {
+                    Layout.fillWidth: true
+                    style: Theme.text.caption
+                    color: Theme.fgMuted
+                    elide: Text.ElideRight
+                    text: root.forwarded
+                }
+            }
+        }
+        // .hb-reply__quote: the answered message, folded (margin -4px 18px 4px).
+        ColumnLayout {
+            visible: root.mode !== "forward" && root.quote !== ""
+            Layout.fillWidth: true
+            Layout.leftMargin: 18
+            Layout.rightMargin: 18
+            Layout.topMargin: -4
+            Layout.bottomMargin: 4
+            spacing: 0
+            Button {
+                variant: "ghost"
+                size: "sm"
+                onCard: true
+                Layout.leftMargin: -8
+                text: root.quoteOpen ? qsTr("Hide quoted text") : qsTr("… Show quoted text")
+                Accessible.description: root.quoteOpen ? qsTr("Expanded") : qsTr("Collapsed")
+                onClicked: root.quoteOpen = !root.quoteOpen
+            }
+            Disclosure {
+                objectName: "replyQuoteDisclosure"
+                Layout.fillWidth: true
+                Layout.maximumWidth: Math.round(52 * bodyMetrics.ch)
+                expanded: root.quoteOpen && root.mode !== "forward" && root.quote !== ""
+                topInset: 8
+                sourceComponent: Label {
+                    style: Theme.text.body
+                    color: Theme.fgMuted
+                    wrapMode: Text.WordWrap
+                    textFormat: Text.StyledText
+                    text: root.quote
+                }
+            }
+        }
+        // .hb-reply__note: 12/16 fg-subtle, margin -4px 18px 4px.
+        Label {
+            objectName: "quoteMissing"
+            visible: root.quoteMissing && root.mode !== "forward"
+            Layout.fillWidth: true
+            Layout.leftMargin: 18
+            Layout.rightMargin: 18
+            Layout.topMargin: -4
+            Layout.bottomMargin: 4
+            style: Theme.text.caption
+            color: Theme.fgSubtle
+            wrapMode: Text.WordWrap
+            text: qsTr("The quoted message is not downloaded. The reply is sent without it.")
+        }
+
+        ComposeFileTray {
+            id: fileTray
+            Layout.fillWidth: true
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
+            files: root.attachments
+            onOpened: index => root.attachmentOpened(index)
+            onOpenExternal: index => root.attachmentOpenExternal(index)
+            onRemoved: index => root.attachmentRemoved(index)
+        }
+
+        // .hb-reply__foot: height 48px, padding 0 10px 0 12px, gap 2px.
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: false
+            Layout.preferredHeight: 48
+            Layout.leftMargin: 12
+            Layout.rightMargin: 10
+            spacing: 2
+            IconButton {
+                visible: root.canAttach
+                size: "sm"
+                onCard: true
+                icon.name: "paperclip"
+                text: qsTr("Attach files")
+                    kbd: "Ctrl Shift A"
+                onClicked: root.attachClicked()
+            }
+            IconButton {
+                size: "sm"
+                onCard: true
+                icon.name: "external"
+                text: qsTr("Pop out")
+                kbd: "Ctrl Shift Enter"
+                onClicked: root.popOutClicked()
+            }
+            IconButton {
+                size: "sm"
+                onCard: true
+                icon.name: "trash"
+                text: qsTr("Discard draft")
+                onClicked: root.discardClicked()
+            }
+            IconButton {
+                id: replyMore
+                objectName: "replyMore"
+                visible: root.canMore
+                size: "sm"
+                onCard: true
+                icon.name: "more"
+                text: qsTr("More")
+                onClicked: root.moreClicked(replyMore)
+            }
+            // .hb-reply__status: 400 12px/16px, fg-subtle (danger when saving failed), margin 0 8px 0 4px.
+            Label {
+                Layout.leftMargin: 4
+                Layout.rightMargin: 8
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.maximumWidth: Math.ceil(implicitWidth)
+                style: Theme.text.caption
+                color: root.statusError ? Theme.danger : Theme.fgSubtle
+                elide: Text.ElideRight
+                text: root.status
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+            Item { Layout.fillWidth: true }
+            Button {
+                visible: root.canSendLater
+                onCard: true
+                icon.name: "clock"
+                text: qsTr("Send later")
+                onClicked: root.sendLaterClicked()
+            }
+            Button {
+                Layout.leftMargin: 8
+                variant: "primary"
+                icon.name: "send"
+                text: qsTr("Send")
+                kbd: "Ctrl Enter"
+                enabled: root.canSend
+                loading: root.sending
+                loadingLabel: qsTr("Sending…")
+                onClicked: root.send()
+            }
+        }
+    }
+}

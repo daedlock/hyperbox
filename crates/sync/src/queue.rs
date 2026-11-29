@@ -1047,7 +1047,8 @@ mod tests {
         .unwrap();
         drop(old);
         let queue = Queue::open(&path).unwrap();
-        let rows: Vec<(String, bool, i64, i64, Option<i64>, Option<String>)> = queue
+        type Row = (String, bool, i64, i64, Option<i64>, Option<String>);
+        let rows: Vec<Row> = queue
             .conn
             .prepare("SELECT key,pending,first_pending,due,location_revision,location FROM draft_mirrors ORDER BY rowid")
             .unwrap()

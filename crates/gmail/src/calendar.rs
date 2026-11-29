@@ -73,7 +73,8 @@ impl RequestLimiter {
     // page and token retry spends a request. Halves down to 60/min on 429/rate-limit answers.
     const BUDGET: Budget = Budget {
         rate: 400.0 / 60.0,
-        min_rate: 60.0 / 60.0,
+        // 60 a minute.
+        min_rate: 1.0,
         burst: 1.0,
     };
 

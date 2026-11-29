@@ -26,14 +26,21 @@ const KEEP: Duration = Duration::from_secs(60);
 
 /// The raw message of the last Email read, by its id.
 #[derive(Default)]
-pub(crate) struct LastMessage(Mutex<Option<(String, Instant, Arc<Vec<u8>>)>>);
+pub(crate) struct LastMessage(Mutex<Option<Read>>);
+
+/// An Email's raw message and when it was read.
+struct Read {
+    id: String,
+    at: Instant,
+    raw: Arc<Vec<u8>>,
+}
 
 impl LastMessage {
     fn get(&self, id: &str) -> Option<Arc<Vec<u8>>> {
         let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         match last.as_ref() {
-            Some((at_id, at, raw)) if at.elapsed() < KEEP && at_id == id => Some(Arc::clone(raw)),
-            Some((_, at, _)) if at.elapsed() >= KEEP => {
+            Some(read) if read.at.elapsed() < KEEP && read.id == id => Some(Arc::clone(&read.raw)),
+            Some(read) if read.at.elapsed() >= KEEP => {
                 *last = None;
                 None
             }
@@ -42,8 +49,11 @@ impl LastMessage {
     }
 
     fn keep(&self, id: &str, raw: Arc<Vec<u8>>) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some((id.to_owned(), Instant::now(), raw));
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Read {
+            id: id.to_owned(),
+            at: Instant::now(),
+            raw,
+        });
     }
 }
 

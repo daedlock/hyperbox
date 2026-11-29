@@ -43,7 +43,7 @@ pub enum Write<T> {
 
 /// What a create POST did.
 pub(crate) enum Made {
-    Event(Event),
+    Event(Box<Event>),
     /// Graph refused it: an event with its `transactionId` exists. The refusal's error.
     Duplicate(error::Error),
 }
@@ -66,7 +66,7 @@ impl Graph {
         transaction: &str,
     ) -> Result<Event> {
         match self.post(calendar, draft, transaction).await? {
-            Made::Event(made) => Ok(made),
+            Made::Event(made) => Ok(*made),
             Made::Duplicate(err) => Err(err),
         }
     }
@@ -89,7 +89,7 @@ impl Graph {
         let answer = self.api.send(&request).await?;
         if answer.is_success() {
             let value = serde_json::from_slice(&answer.body).map_err(|_| error::unreadable())?;
-            return Ok(Made::Event(event(value)?));
+            return Ok(Made::Event(Box::new(event(value)?)));
         }
         let duplicate = error::is_duplicate_transaction(answer.status, &answer.body);
         let err = self.api.failure(&answer, Asked::Write).await;

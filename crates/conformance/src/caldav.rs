@@ -245,7 +245,7 @@ SUMMARY:{summary}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
 
     /// Records one REPORT. `Err`: the fault to answer with instead; `Ok(Some)`: answer an hour
     /// later and fire the notify.
-    fn read(&mut self, kind: &str) -> Result<Option<Arc<Notify>>, ResponseTemplate> {
+    fn read(&mut self, kind: &str) -> Result<Option<Arc<Notify>>, Box<ResponseTemplate>> {
         let read = match kind {
             "sync-collection-empty" => Some(Read::Snapshot),
             "sync-collection" => Some(Read::Delta),
@@ -278,7 +278,7 @@ SUMMARY:{summary}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         match self.fail {
             Some((0, times)) => {
                 self.fail = (times > 1).then_some((0, times - 1));
-                return Err(ResponseTemplate::new(503));
+                return Err(Box::new(ResponseTemplate::new(503)));
             }
             Some((reads, times)) => self.fail = Some((reads - 1, times)),
             None => {}
@@ -786,7 +786,7 @@ impl Respond for Responder {
                 };
                 let hold = match collection.read(kind) {
                     Ok(hold) => hold,
-                    Err(fault) => return fault,
+                    Err(fault) => return *fault,
                 };
                 if collection.truncates_forever && asked.kind == "sync-collection" {
                     collection.rounds += 1;

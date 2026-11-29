@@ -11,6 +11,11 @@ use crate::calendar_series::{self, MasterRow};
 use crate::{Db, SqliteStore, calendar_conflicts, codec};
 use std::collections::{HashMap, HashSet};
 
+/// A notified event and its state as the last notification pass saw it (opaque to the store).
+pub type SeenEvent = (i64, String);
+/// A calendar and how far ahead the last notification pass looked.
+pub type Horizon = (i64, i64);
+
 #[derive(Clone, Debug)]
 pub struct Calendar {
     pub remote_id: String,
@@ -139,7 +144,7 @@ impl SqliteStore {
 
     /// The calendar as the last notification pass saw it (HB-160): each event's state, and each
     /// calendar's horizon. Both opaque to the store.
-    pub fn seen_calendar(&self) -> Result<(Vec<(i64, String)>, Vec<(i64, i64)>)> {
+    pub fn seen_calendar(&self) -> Result<(Vec<SeenEvent>, Vec<Horizon>)> {
         let mut events = self
             .conn
             .prepare_cached("SELECT event, state FROM calendar_seen")
@@ -162,11 +167,7 @@ impl SqliteStore {
     }
 
     /// Replaces what the last notification pass saw, in one transaction.
-    pub fn save_seen_calendar(
-        &mut self,
-        events: &[(i64, String)],
-        horizons: &[(i64, i64)],
-    ) -> Result<()> {
+    pub fn save_seen_calendar(&mut self, events: &[SeenEvent], horizons: &[Horizon]) -> Result<()> {
         let tx = self.conn.transaction().db()?;
         tx.execute_batch("DELETE FROM calendar_seen; DELETE FROM calendar_seen_horizons;")
             .db()?;

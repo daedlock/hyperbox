@@ -665,7 +665,8 @@ async fn scheduling_is_the_server_s_on_fastmail_and_icloud() {
 #[tokio::test]
 async fn auto_schedule_with_a_principal_that_cannot_be_read_is_the_server_s() {
     const PRINCIPAL: &str = "/dav/principals/user/lina@fastmail.com/";
-    let cases: [(&str, fn(&mut hyperbox_conformance::caldav::DavState)); 4] = [
+    type Fault = fn(&mut hyperbox_conformance::caldav::DavState);
+    let cases: [(&str, Fault); 4] = [
         ("a redirect to another host", |s| {
             s.redirects
                 .insert(PRINCIPAL.into(), "https://evil.example.net/p/".into());

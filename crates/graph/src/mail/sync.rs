@@ -141,7 +141,6 @@ impl FolderState {
 
 fn expired() -> error::Error {
     contract::Error::CursorExpired("this mail cursor cannot be used: sync from the start".into())
-        .into()
 }
 
 /// What Graph said last of one id in a page.

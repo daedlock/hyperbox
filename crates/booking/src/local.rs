@@ -22,7 +22,7 @@ use crate::model::*;
 pub enum Edit {
     PutEventType {
         #[serde(rename = "eventType")]
-        event_type: EventType,
+        event_type: Box<EventType>,
     },
     DeleteEventType {
         id: String,
@@ -512,10 +512,13 @@ pub async fn send(client: &Client, edit: &Edit) -> Result<Option<Edit>> {
         other => other.map(|()| None),
     };
     match edit {
-        Edit::PutEventType { event_type } => client
-            .put_event_type(event_type)
-            .await
-            .map(|event_type| Some(Edit::PutEventType { event_type })),
+        Edit::PutEventType { event_type } => {
+            client.put_event_type(event_type).await.map(|event_type| {
+                Some(Edit::PutEventType {
+                    event_type: Box::new(event_type),
+                })
+            })
+        }
         Edit::DeleteEventType { id } => gone_is_done(client.delete_event_type(id).await),
         Edit::PutSchedule { schedule } => client
             .put_schedule(schedule)
@@ -547,7 +550,7 @@ pub async fn send(client: &Client, edit: &Edit) -> Result<Option<Edit>> {
 fn apply(data: &mut Data, edit: &Edit) {
     match edit {
         Edit::PutEventType { event_type } => {
-            let mut event_type = event_type.clone();
+            let mut event_type = EventType::clone(event_type);
             let old = data.event_types.iter().position(|e| e.id == event_type.id);
             if event_type.url.is_empty() {
                 // Until the service answers: the link it will have.

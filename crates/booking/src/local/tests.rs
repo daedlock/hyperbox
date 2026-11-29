@@ -37,7 +37,9 @@ async fn an_offline_edit_shows_at_once_and_goes_out_when_online() {
 
     demo.set_reachable(false);
     let et = renamed(&local, "et2", "Intro chat");
-    local.edit(Edit::PutEventType { event_type: et });
+    local.edit(Edit::PutEventType {
+        event_type: Box::new(et),
+    });
     assert_eq!(local.data.event_types[1].title, "Intro chat");
     let drained = local.drain(&client).await;
     assert_eq!(drained.sent, 0);
@@ -62,7 +64,9 @@ async fn a_refused_edit_leaves_the_queue_and_the_next_ones_still_go() {
     local.refresh(&client).await.unwrap();
     let mut clash = renamed(&local, "et2", "Intro call");
     clash.slug = "30-min-meeting".into();
-    local.edit(Edit::PutEventType { event_type: clash });
+    local.edit(Edit::PutEventType {
+        event_type: Box::new(clash),
+    });
     local.edit(Edit::PatchHost {
         patch: HostPatch {
             welcome: Some("Hello".into()),
@@ -94,17 +98,17 @@ async fn newer_edits_of_one_item_replace_older_ones_in_the_queue() {
         ..Default::default()
     };
     local.edit(Edit::PutEventType {
-        event_type: et.clone(),
+        event_type: Box::new(et.clone()),
     });
     assert_eq!(
         local.data.event_types[0].url,
         "https://book.hyperbox.email/hossam/chat"
     );
     local.edit(Edit::PutEventType {
-        event_type: EventType {
+        event_type: Box::new(EventType {
             title: "Chat 2".into(),
             ..et.clone()
-        },
+        }),
     });
     local.edit(Edit::PatchHost {
         patch: HostPatch {
@@ -143,7 +147,9 @@ async fn a_queued_edit_survives_a_restart_and_a_delete_of_a_missing_item_is_done
         local.refresh(&client).await.unwrap();
         demo.set_reachable(false);
         let et = renamed(&local, "et1", "Quick call");
-        local.edit(Edit::PutEventType { event_type: et });
+        local.edit(Edit::PutEventType {
+            event_type: Box::new(et),
+        });
         local.edit(Edit::DeleteEventType {
             id: "never-sent".into(),
         });

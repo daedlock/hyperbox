@@ -88,7 +88,7 @@ jobs:
       # -p limits the build to the crates the filter can select; nextest builds every test
       # binary of the packages it is given.
       - name: clippy
-        run: cargo clippy $PACKAGES --all-targets -- -D warnings
+        run: cargo clippy $PACKAGES --all-targets --keep-going -- -D warnings
       - name: tests
         run: cargo nextest run $PACKAGES -E "$FILTER" --no-tests=warn
       - name: doc tests
@@ -147,7 +147,7 @@ jobs:
       - &sccache
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - name: clippy
-        run: cargo clippy $PACKAGES --all-targets -- -D warnings
+        run: cargo clippy $PACKAGES --all-targets --keep-going -- -D warnings
       - name: tests
         # The single-instance tests need a session bus. Chromium (WebEngine) also connects to the
         # system bus, which every desktop has and the container does not start.

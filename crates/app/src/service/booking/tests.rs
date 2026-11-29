@@ -428,7 +428,11 @@ fn edits_show_at_once_wait_offline_and_go_out_later() {
         let mut et = snapshot(&bookings).event_types[1].clone();
         et.title = "Intro chat".into();
         demo.set_reachable(false);
-        bookings.edit(Edit::PutEventType { event_type: et }).await;
+        bookings
+            .edit(Edit::PutEventType {
+                event_type: Box::new(et),
+            })
+            .await;
         let shown = snapshot(&bookings);
         assert_eq!(shown.event_types[1].title, "Intro chat");
         assert_eq!(shown.waiting, ["et2"]);
@@ -456,7 +460,11 @@ fn a_refused_edit_is_told_and_the_service_copy_comes_back() {
         let mut refusals = bookings.refusals();
         let mut et = snapshot(&bookings).event_types[1].clone();
         et.slug = "30-min-meeting".into();
-        bookings.edit(Edit::PutEventType { event_type: et }).await;
+        bookings
+            .edit(Edit::PutEventType {
+                event_type: Box::new(et),
+            })
+            .await;
         bookings.pass(false).await;
         let (target, refusal) = refusals.try_recv().unwrap();
         assert_eq!(target, "et2");

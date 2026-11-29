@@ -1674,13 +1674,13 @@ mod tests {
             Value::Array(list) => list.len(),
             _ => 0,
         };
-        if children == 0 || next() % 5 == 0 {
+        if children == 0 || next().is_multiple_of(5) {
             *value = with;
             return;
         }
         let pick = next() % children;
         match value {
-            Value::Object(map) if next() % 5 == 0 => {
+            Value::Object(map) if next().is_multiple_of(5) => {
                 let key = map.keys().nth(pick).unwrap().clone();
                 map.remove(&key);
             }

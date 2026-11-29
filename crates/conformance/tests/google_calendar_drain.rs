@@ -158,16 +158,17 @@ async fn create_cut_after_request_replays_with_same_request_and_makes_one_event(
 
     run.open().await;
     assert_eq!(outcomes(&mut run, 1).await, [sent(&request(&f, 0))]);
-    let state = f.state();
-    let posts: Vec<_> = state.writes.iter().filter(|w| w.method == "POST").collect();
-    assert_eq!(posts.len(), 2);
-    let made = |w: &&hyperbox_conformance::google_calendar::FakeWrite| {
-        w.body["extendedProperties"]["private"]["hyperboxCreateId"].clone()
+    let etag = {
+        let state = f.state();
+        let posts: Vec<_> = state.writes.iter().filter(|w| w.method == "POST").collect();
+        assert_eq!(posts.len(), 2);
+        let made = |w: &&hyperbox_conformance::google_calendar::FakeWrite| {
+            w.body["extendedProperties"]["private"]["hyperboxCreateId"].clone()
+        };
+        assert_eq!(made(&posts[0]), made(&posts[1]));
+        assert_eq!(state.events.len(), 1, "one event");
+        state.events[&(HOME.to_owned(), uid.to_owned())].json["etag"].clone()
     };
-    assert_eq!(made(&posts[0]), made(&posts[1]));
-    assert_eq!(state.events.len(), 1, "one event");
-    let etag = state.events[&(HOME.to_owned(), uid.to_owned())].json["etag"].clone();
-    drop(state);
     let row = run.rows().into_iter().find(|e| e.uid == uid).unwrap();
     assert_eq!(row.details.etag, etag.as_str().unwrap());
     assert!(!run.queued());

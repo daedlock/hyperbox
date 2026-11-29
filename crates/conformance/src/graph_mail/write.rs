@@ -460,7 +460,7 @@ pub(super) fn take(state: &mut MailState, raw: Vec<u8>) {
 /// The message `id` in `folder` as Graph lists it, with the subject and Message-ID of `raw`.
 fn summary(id: &str, folder: &str, raw: &[u8]) -> Value {
     let field = |name: &str| {
-        let text = String::from_utf8_lossy(&raw);
+        let text = String::from_utf8_lossy(raw);
         let head = text.split("\r\n\r\n").next().unwrap_or_default().to_owned();
         head.lines().find_map(|line| {
             let (n, value) = line.split_once(':')?;

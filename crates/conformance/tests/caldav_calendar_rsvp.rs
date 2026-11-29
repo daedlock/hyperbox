@@ -517,7 +517,8 @@ async fn an_organizers_changes_go_by_mail_only_without_server_scheduling() {
 /// invitations, so the engine sends no mail.
 #[tokio::test]
 async fn no_mail_goes_when_a_server_that_schedules_hides_its_principal() {
-    let cases: [(&str, fn(&mut hyperbox_conformance::caldav::DavState)); 3] = [
+    type Fault = fn(&mut hyperbox_conformance::caldav::DavState);
+    let cases: [(&str, Fault); 3] = [
         ("a redirect", |s| {
             let principal = s.principal.clone().unwrap();
             s.redirects

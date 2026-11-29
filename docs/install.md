@@ -1,6 +1,6 @@
 # Install
 
-Hyperbox runs on Linux (x86_64 and aarch64). Each release is on the [releases page](https://github.com/daedlock/hyperbox/releases), with a `SHA256SUMS` file. The channels are in [ADR 0017](adr/0017-distribution-and-updates.md).
+Hyperbox runs on Linux (x86_64; aarch64 later). Each release is on the [releases page](https://github.com/daedlock/hyperbox/releases), with a `SHA256SUMS` file. The channels are in [ADR 0017](adr/0017-distribution-and-updates.md).
 
 | System | Package |
 | --- | --- |
@@ -17,7 +17,7 @@ The package holds the same files as the AppImage, with their own Qt and Qt WebEn
 
 ## AppImage (Ubuntu, Debian, Fedora and others)
 
-1. Download `Hyperbox-linux-x86_64.AppImage` (or `Hyperbox-linux-aarch64.AppImage` on ARM) from the [releases page](https://github.com/daedlock/hyperbox/releases).
+1. Download `Hyperbox-linux-x86_64.AppImage` from the [releases page](https://github.com/daedlock/hyperbox/releases).
 2. Put it in a folder that stays, for example `~/Applications`, and make it executable:
 
    ```sh

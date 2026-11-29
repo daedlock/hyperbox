@@ -11,7 +11,9 @@ and prints `key=value` lines for $GITHUB_OUTPUT:
   filter  the nextest filterset: rdeps() of each changed crate, or all()
   qml     true when the QML tests run (the UI kit, the app or the demo data changed)
 A change to the build setup (Cargo.toml, Cargo.lock, .cargo/, the CI files) runs everything. A
-file outside the crates (docs, product, design, packaging, services) runs no Rust job.
+file outside the crates (docs, product, design, packaging, services) runs no Rust job. A QML file
+(a .qml, or anything in a qml/ folder) runs only the qml job: the tests read QML from the source
+folders, and a new QML file is also a change to its crate's build.rs.
 """
 
 import json
@@ -27,7 +29,7 @@ SKIP = {"hyperbox-html-spike"}
 # Their tst_*.qml run in the qml job: the kit, the app and the demo data that the app tests show.
 QML = {"hyperbox", "hyperbox-ui", "hyperbox-demo"}
 EVERYTHING = ("Cargo.toml", "Cargo.lock", ".cargo/", ".config/nextest.toml", "rust-toolchain",
-              ".github/workflows/ci.yml", "tools/ci_plan.py")
+              ".github/workflows/ci.yml", "tools/ci_plan.py", "tools/hb.py", "packaging/ci/")
 
 
 def workspace():
@@ -51,10 +53,16 @@ def owner(path, dirs):
     return max(hits)[1] if hits else None
 
 
+def is_qml(path):
+    return path.endswith(".qml") or "/qml/" in path
+
+
 def plan(files, full):
     dirs, users = workspace()
     full = full or any(f == e or (e.endswith("/") and f.startswith(e)) for f in files for e in EVERYTHING)
-    changed = (set(dirs) if full else {o for f in files if (o := owner(f, dirs))}) - SKIP
+    owned = {f: o for f in files if (o := owner(f, dirs))}
+    qml_only = {o for f, o in owned.items() if is_qml(f)}
+    changed = (set(dirs) if full else {o for f, o in owned.items() if not is_qml(f)}) - SKIP
     affected, todo = set(), list(changed)
     while todo:
         name = todo.pop()
@@ -71,7 +79,7 @@ def plan(files, full):
         "plain": packages(affected - QT),
         "qt": packages(affected & QT),
         "filter": "all()" if full else " | ".join(f"rdeps(={n})" for n in sorted(changed)) or "none()",
-        "qml": str(bool(changed & QML)).lower(),
+        "qml": str(bool((changed | qml_only) & QML)).lower(),
     }
 
 

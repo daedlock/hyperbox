@@ -5,7 +5,8 @@
     hb build [app|capture|bench]  build only these binaries (default: app)
     hb test <crate> [filter]      cargo test -p <crate> [filter]
     hb qmltest <tst_Name> ...     run QML tests from the source tree: no cargo build
-    hb qmltest --all [-j N]       every tst_*.qml, N at a time (default: the CPU count); CI runs this
+    hb qmltest --all [-j N] [--shard I/M]   every tst_*.qml, N at a time (default: the CPU count);
+                                  with --shard, only every M-th from the I-th (CI's runners)
     hb capture <file.qml> <out.png> [w h theme]   screenshot a driver, QML from the source tree
     hb run [args]                 start the app (default --demo), QML from the source tree
     hb run --fresh                the real app with no account (first-run setup), in a new temp
@@ -193,13 +194,18 @@ def run_qml_test(capture, test):
 
 
 def qmltest(names, meta):
-    jobs = os.cpu_count() or 2
-    if "-j" in names:
-        i = names.index("-j")
-        jobs = int(names[i + 1])
-        names = names[:i] + names[i + 2:]
+    def option(flag, default):
+        nonlocal names
+        if flag not in names:
+            return default
+        i = names.index(flag)
+        value, names = names[i + 1], names[:i] + names[i + 2:]
+        return value
+
+    jobs = int(option("-j", os.cpu_count() or 2))
+    shard, shards = map(int, option("--shard", "1/1").split("/"))
     if names == ["--all"]:
-        tests = sorted(t for d in QML_TESTS for t in d.glob("tst_*.qml"))
+        tests = sorted(t for d in QML_TESTS for t in d.glob("tst_*.qml"))[shard - 1::shards]
     else:
         tests = [find_test(n) for n in names]
     capture = binary("capture", meta)

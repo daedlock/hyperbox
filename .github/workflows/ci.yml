@@ -4,8 +4,12 @@
 # crates and the crates that depend on them (nextest `rdeps()`), in parallel:
 #   fmt   every change
 #   rust  clippy and tests of the plain Rust crates, on Ubuntu (no Qt)
-#   qt    clippy and tests of the Qt crates, in Arch Linux, which has the Qt version the app needs
-#   qml   the tst_*.qml tests (crates/ui/tests, crates/app/tests/qml), in the same Arch setup
+#   image   the CI image (packaging/ci/Dockerfile: Arch Linux with Qt and the pinned Rust), pulled;
+#           built and pushed once when the Dockerfile changes
+#   qt      clippy and tests of the Qt crates, in that image
+#   capture the hyperbox-capture binary, from the cache: compiled only when the Rust inputs change
+#   qml     the tst_*.qml tests in 3 shards, with that binary: a debug build reads the QML from the
+#           source folders (HYPERBOX_QML_SOURCE=1), so a QML change compiles nothing
 # A change of only docs, product, design or packaging files runs no Rust job. Push to main and a
 # manual run check everything (and fill the compile cache that pull requests read).
 # `ci-ok` is the one check that branch protection requires.
@@ -27,6 +31,8 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
   NEXTEST_PROFILE: ci
+  # The same version as packaging/ci/Dockerfile: a new stable release cannot turn main red.
+  RUST_VERSION: "1.100.1"
 jobs:
   orchestrate:
     runs-on: ubuntu-24.04
@@ -60,7 +66,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal -c rustfmt && rustup default stable
+      - run: rustup toolchain install $RUST_VERSION --profile minimal -c rustfmt && rustup default $RUST_VERSION
       - run: cargo fmt --all --check
 
   rust:
@@ -80,7 +86,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # main, 2026-11
-      - run: rustup toolchain install stable --profile minimal -c clippy && rustup default stable
+      - run: rustup toolchain install $RUST_VERSION --profile minimal -c clippy && rustup default $RUST_VERSION
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-nextest
@@ -97,14 +103,43 @@ jobs:
         if: always()
         run: sccache --show-stats
 
-  qt:
+  image:
     needs: orchestrate
+    if: needs.orchestrate.outputs.qt != '' || needs.orchestrate.outputs.qml == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      name: ${{ steps.image.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hyperbox-ci:$(sha256sum packaging/ci/Dockerfile | cut -c1-12)"
+          echo "name=$image" >> "$GITHUB_OUTPUT"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if ! docker manifest inspect "$image" >/dev/null 2>&1; then
+            docker build -t "$image" packaging/ci
+            docker push -q "$image"
+          fi
+
+  qt:
+    needs: [orchestrate, image]
     if: needs.orchestrate.outputs.qt != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    container: &arch
-      image: archlinux:latest
-      # The host's preinstalled SDKs, mounted only to delete them for disk space.
+    timeout-minutes: 30
+    container: &ci
+      image: ${{ needs.image.outputs.name }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      # The host's preinstalled SDKs, mounted only to delete them: a Qt build needs the disk space.
       volumes:
         - /usr/share/dotnet:/host/dotnet
         - /usr/local/lib/android:/host/android
@@ -125,27 +160,13 @@ jobs:
       PACKAGES: ${{ needs.orchestrate.outputs.qt }}
       FILTER: ${{ needs.orchestrate.outputs.filter }}
     steps:
-      - &arch-setup
-        name: System packages
-        # qt6-multimedia: the attachment previewer plays audio and video (PreviewMedia.qml). Without
-        # it Main, AppShell and ComposeFlow do not load, and every test of the whole app fails.
-        # The disk cleanup runs at the same time.
-        run: |
-          rm -rf /host/dotnet/* /host/android/* /host/ghc/* /host/codeql/* &
-          pacman -Syu --noconfirm --needed base-devel git clang mold rustup cargo-nextest \
-            qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-webengine qt6-multimedia \
-            xorg-server-xvfb mesa ttf-dejavu sqlite dbus
-          rustup default stable
-          rustup component add clippy
-          pacman -Scc --noconfirm
-          wait
-          df -h /
+      - name: Disk space
+        run: rm -rf /host/dotnet/* /host/android/* /host/ghc/* /host/codeql/*
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - &sccache
-        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - name: clippy
         run: cargo clippy $PACKAGES --all-targets --keep-going -- -D warnings
       - name: tests
@@ -153,31 +174,71 @@ jobs:
         # system bus, which every desktop has and the container does not start.
         run: |
           mkdir -p /run/dbus && dbus-daemon --system --fork
-          dbus-run-session -- xvfb-run -a cargo nextest run $PACKAGES -E "($FILTER) & !binary_id(hyperbox::qml)" --no-tests=pass
-      - &stats
-        name: Time spent
+          dbus-run-session -- xvfb-run -a cargo nextest run $PACKAGES -E "$FILTER" --no-tests=pass
+      - name: Time spent
         if: always()
         run: sccache --show-stats
 
-  qml:
-    needs: orchestrate
+  capture:
+    needs: [orchestrate, image]
     if: needs.orchestrate.outputs.qml == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    container: *arch
+    timeout-minutes: 30
+    container: *ci
     env: *qt-env
+    outputs:
+      key: ${{ steps.key.outputs.key }}
     steps:
-      - *arch-setup
       - *checkout
-      - *sccache
+      # The binary's Rust and C++ inputs; the QML files are read from the source folders, and
+      # build.rs lists their names.
+      - id: key
+        run: echo "key=capture-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'packaging/ci/Dockerfile', 'crates/**/*.rs', 'crates/**/*.cpp', 'crates/**/*.h') }}" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/hyperbox-capture
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+      - name: Disk space
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: rm -rf /host/dotnet/* /host/android/* /host/ghc/* /host/codeql/*
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: cargo build -p hyperbox --bin hyperbox-capture
+
+  qml:
+    needs: [orchestrate, image, capture]
+    if: needs.orchestrate.outputs.qml == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container: *ci
+    env:
+      # Nothing compiles here: no sccache.
+      RUSTC_WRAPPER: ""
+      QTWEBENGINE_DISABLE_SANDBOX: "1"
+      QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - *checkout
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/debug/hyperbox-capture
+          key: ${{ needs.capture.outputs.key }}
+          fail-on-cache-miss: true
       - name: QML tests
         run: |
           mkdir -p /run/dbus && dbus-daemon --system --fork
-          dbus-run-session -- xvfb-run -a cargo nextest run -p hyperbox --test qml
-      - *stats
+          xvfb-run -a python3 tools/hb.py qmltest --all --shard ${{ matrix.shard }}/3
 
   ci-ok:
-    needs: [orchestrate, fmt, rust, qt, qml]
+    needs: [orchestrate, fmt, rust, image, qt, capture, qml]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2

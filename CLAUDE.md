@@ -63,6 +63,7 @@ Check these before you set `review`; reviewers found each of them once.
 - Each new test can fail: break the code once and see it fail.
 
 ## Efficiency
+- **The one-minute rule** (owner, 2026-11-30): "if anything is taking more than a minute to run you have to stop and flag it". Before a command that can take longer (a build, a test run, a CI job), say so and use the fast path; when a step runs over a minute, stop it and report the step, its time and its cause. A slow step is a bug to fix (cache, split, parallelize), not something to wait for.
 - **At most 3 builders at once** (owner, 2026-11-11). More makes every test, capture and bench run slow for everyone.
 - **Slices of about one hour.** A task is split into slices that each merge on their own and show something the owner can use. Report each slice when it is green; do not hold work for the whole task.
 - **Early review.** Before you build more than about half of a large slice, show the owner your plan and the first diff.
@@ -72,7 +73,7 @@ Check these before you set `review`; reviewers found each of them once.
 - **Fast builds: use `tools/hb.py`** (2026-11-20). It runs cargo niced with 4 jobs and prints each step's time.
   - `hb.py check` type-checks only the crates your branch changed (`cargo check --tests -p …`): no code generation, no link. Search for every call site before the first check.
   - `hb.py build capture` (or `app`, `bench`) builds only the binary you name. Never `--bins` or `--workspace`: each binary links all of Qt, and one workspace compile took about 5 min under load.
-  - **QML needs no build.** `hb.py qmltest tst_Name`, `hb.py capture driver.qml out.png` and `hb.py run` read QML from the source folders (`HYPERBOX_QML_SOURCE=1`, debug builds). After a QML edit, run the command again (about 1 s). A build is needed only for Rust changes; a QML edit in a build reruns qmlcachegen on every file (about 1 min).
+  - **QML needs no build.** `hb.py qmltest tst_Name`, `hb.py capture driver.qml out.png` and `hb.py run` read QML from the source folders (`HYPERBOX_QML_SOURCE=1`, debug builds). `hb.py qmltest --all` runs every QML test in parallel (139 in about a minute at 8); CI runs the same in 3 shards. After a QML edit, run the command again (about 1 s). A build is needed only for Rust changes; a QML edit in a build reruns qmlcachegen on every file (about 1 min).
   - `hb.py test <crate> [filter]` runs one crate's tests.
   - QML tests, captures and `hb.py run` start on a private D-Bus (`tools/dbus/session.conf`, no services). Never run a test copy of the app on the desktop's session bus: a running Hyperbox owns the bus name, and the copy waits (33 min lost in HB-268).
   - Never stop or restart the sccache server (`sccache --stop-server`): every running build then compiles without the cache.

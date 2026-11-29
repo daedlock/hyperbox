@@ -1,0 +1,11 @@
+# sccache shares compiled crates (Rust and the C/C++ that build scripts compile through cc)
+# between worktrees and builds. Install it once: `cargo install sccache --locked`.
+[build]
+rustc-wrapper = "sccache"
+
+# The product's web domain (owner, 2026-11-28): the site, and booking links at book.<domain> (the
+# demo's links, Qt's organization domain). The app ID email.hyperbox.Hyperbox is its reverse.
+# Change it here, or build with HYPERBOX_DOMAIN=<domain> in the environment, which wins. The
+# booking service has its own copy in services/booking/wrangler.jsonc ("vars").
+[env]
+HYPERBOX_DOMAIN = { value = "hyperbox.email", force = false }

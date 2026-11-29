@@ -1,0 +1,145 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Templates as T
+import Hyperbox.Ui
+
+// Every shortcut on one sheet, opened with ? from anywhere and from the command palette's footer:
+//     ShortcutSheet { id: shortcuts }
+//     shortcuts.open()
+// Grouped Navigate, Act, Write. `groups` is the design's table (bundle.js SHORTCUTS, the README's
+// Keyboard section); the ShortcutSheets gallery case fails if they drift apart. Esc closes it and
+// gives the focus back.
+T.Popup {
+    id: control
+
+    // [{ title, rows: [[action, keys]] }]
+    property var groups: [
+        { title: qsTr("Navigate"), rows: [
+            [qsTr("Next / previous"), "J K"], [qsTr("Open / back"), "Enter Esc"], [qsTr("Search"), "/"],
+            [qsTr("Command palette"), "Ctrl K"], [qsTr("Expand or collapse the sidebar"), "L"],
+            [qsTr("Go to account 1–9"), "G 1–9"], [qsTr("Move focus: sidebar, list, reader, toast"), "F6"], [qsTr("Go to Unified Inbox"), "G I"],
+            [qsTr("Go to Starred"), "G S"], [qsTr("Go to Sent"), "G T"], [qsTr("Go to Drafts"), "G D"],
+            [qsTr("Go to Archive"), "G A"]] },
+        { title: qsTr("Act"), rows: [
+            [qsTr("Archive"), "E"], [qsTr("Move to folder"), "V"], [qsTr("Star"), "S"],
+            [qsTr("Mark as read or unread"), "U"], [qsTr("Delete"), "#"], [qsTr("Select"), "X"], [qsTr("Undo"), "Z"],
+            [qsTr("Show message details"), "I"], [qsTr("View original"), "Ctrl U"], [qsTr("Show all shortcuts"), "?"]] },
+        { title: qsTr("Write"), rows: [
+            [qsTr("Compose"), "C"], [qsTr("Reply"), "R"], [qsTr("Reply all"), "Shift R"], [qsTr("Forward"), "F"],
+            [qsTr("Send"), "Ctrl Enter"], [qsTr("Pop out"), "Ctrl Shift Enter"], [qsTr("Settings"), "Ctrl ,"]] }
+    ]
+
+    // Centered, 120 px from the top of the window (the Shortcuts artboard). A modal places itself
+    // (docs/adr/0003).
+    parent: T.Overlay.overlay
+    x: Math.round(((parent ? parent.width : 0) - width) / 2)
+    y: 120
+    implicitWidth: implicitContentWidth
+    implicitHeight: implicitContentHeight
+    padding: 0
+    modal: true
+    focus: true
+    T.Overlay.modal: Scrim {}
+
+    contentItem: T.Control {
+        id: card
+
+        // .hb-shortcuts: width 720px, padding 20px 22px 18px.
+        implicitWidth: 720
+        implicitHeight: Math.round(Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding))
+        leftPadding: 22
+        rightPadding: 22
+        topPadding: 20
+        bottomPadding: 18
+        transformOrigin: Item.Top
+        Accessible.role: Accessible.Dialog
+        Accessible.name: heading.text
+
+        background: Surface {
+            level: Theme.shadow.popover
+            radius: Theme.radiusXl
+            color: Theme.surfaceRaised
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 14
+
+            RowLayout {
+                Layout.fillWidth: true
+                Label {
+                    id: heading
+                    Layout.fillWidth: true
+                    style: Theme.text.subtitle
+                    text: qsTr("Keyboard shortcuts")
+                }
+                IconButton {
+                    size: "sm"
+                    onCard: true
+                    icon.name: "x"
+                    text: qsTr("Close")
+                    kbd: "Esc"
+                    onClicked: control.close()
+                }
+            }
+
+            // .hb-shortcuts__grid: three equal columns, gap 18px.
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 18
+
+                Repeater {
+                    // Rows exist only while the sheet shows: a closed sheet costs no objects.
+                    model: control.visible ? control.groups : []
+                    delegate: ColumnLayout {
+                        id: group
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        Layout.horizontalStretchFactor: 1
+                        Layout.alignment: Qt.AlignTop
+                        spacing: 2
+                        Accessible.role: Accessible.Grouping
+                        Accessible.name: modelData.title
+
+                        // .hb-shortcuts__gtitle: margin-bottom 6px.
+                        Label {
+                            Layout.bottomMargin: 6
+                            style: Theme.text.labelSm
+                            color: Theme.fgSubtle
+                            text: group.modelData.title
+                        }
+                        Repeater {
+                            model: group.modelData.rows
+                            // .hb-shortcuts__row: 26 px, the action cut at the end, its keys after it.
+                            delegate: RowLayout {
+                                id: row
+                                required property var modelData
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 26
+                                spacing: 8
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: modelData[0] + ", " + modelData[1]
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    style: Theme.text.control
+                                    color: Theme.fgMuted
+                                    elide: Text.ElideRight
+                                    text: row.modelData[0]
+                                }
+                                Kbd {
+                                    keys: row.modelData[1]
+                                    keyColor: Theme.surfaceRaisedHover
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    enter: Transition { PopIn { target: card } }
+    exit: Transition { PopOut { target: card } }
+}

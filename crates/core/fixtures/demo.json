@@ -1,0 +1,197 @@
+{
+ "accounts": [
+  {
+   "tone": 1,
+   "name": "Gmail",
+   "address": "hossam@gmail.com"
+  },
+  {
+   "tone": 2,
+   "name": "Fastmail",
+   "address": "me@fastmail.com"
+  },
+  {
+   "tone": 3,
+   "name": "Work",
+   "address": "hossam@hyperbox.email"
+  }
+ ],
+ "threads": [
+  {
+   "from": "Lina Haddad",
+   "subject": "Flight change for Friday",
+   "snippet": "The 6pm flight moved to 8:15pm",
+   "time": "09:41",
+   "account": 1,
+   "count": 3,
+   "unread": false,
+   "automated": false,
+   "attachment": true
+  },
+  {
+   "from": "Omar Farouk",
+   "subject": "Re: March invoice",
+   "snippet": "Attached the corrected PDF, VAT line fixed",
+   "time": "09:02",
+   "account": 2,
+   "count": 1,
+   "unread": true,
+   "automated": false,
+   "attachment": true
+  },
+  {
+   "from": "GitHub",
+   "subject": "[hyperbox] Review requested on #12",
+   "snippet": "daedlock requested your review",
+   "time": "08:50",
+   "account": 1,
+   "count": 1,
+   "unread": false,
+   "automated": true,
+   "attachment": false
+  },
+  {
+   "from": "Sara Nabil",
+   "subject": "Dinner Thursday?",
+   "snippet": "Thinking the Lebanese place on 9th",
+   "time": "08:31",
+   "account": 2,
+   "count": 1,
+   "unread": false,
+   "automated": false,
+   "attachment": false
+  },
+  {
+   "from": "Stripe",
+   "subject": "Your receipt from Fly.io",
+   "snippet": "$12.40 paid on Nov 9",
+   "time": "Mon",
+   "account": 1,
+   "count": 1,
+   "unread": false,
+   "automated": true,
+   "attachment": true
+  },
+  {
+   "from": "Karim Mansour",
+   "subject": "Contract draft v3",
+   "snippet": "Two small redlines on section 4",
+   "time": "Mon",
+   "account": 1,
+   "count": 4,
+   "unread": false,
+   "automated": false,
+   "attachment": true
+  },
+  {
+   "from": "Linear",
+   "subject": "Your weekly digest",
+   "snippet": "14 issues closed, 3 opened",
+   "time": "Sun",
+   "account": 2,
+   "count": 1,
+   "unread": false,
+   "automated": true,
+   "attachment": false
+  },
+  {
+   "from": "Hetzner",
+   "subject": "Invoice 2026-11 is available",
+   "snippet": "Amount due: €23.80",
+   "time": "Sun",
+   "account": 1,
+   "count": 1,
+   "unread": false,
+   "automated": true,
+   "attachment": false
+  },
+  {
+   "from": "Nour Saleh",
+   "subject": "Lease renewal",
+   "snippet": "Landlord sent the new terms, see attached",
+   "time": "Sat",
+   "account": 2,
+   "count": 1,
+   "unread": false,
+   "automated": false,
+   "attachment": true
+  },
+  {
+   "from": "Mahmoud",
+   "subject": "Archive export landed",
+   "snippet": "UUIDs are strings now, closes NIC-1191",
+   "time": "Fri",
+   "account": 3,
+   "count": 1,
+   "unread": false,
+   "automated": false,
+   "attachment": false
+  },
+  {
+   "from": "Fastmail",
+   "subject": "Your storage is 80% full",
+   "snippet": "Free up space or upgrade your plan",
+   "time": "Fri",
+   "account": 2,
+   "count": 1,
+   "unread": false,
+   "automated": true,
+   "attachment": false
+  },
+  {
+   "from": "Dalia Aziz",
+   "subject": "Photos from the weekend",
+   "snippet": "Shared album link inside",
+   "time": "Thu",
+   "account": 2,
+   "count": 1,
+   "unread": false,
+   "automated": false,
+   "attachment": false
+  },
+  {
+   "from": "Notion",
+   "subject": "Changes in Q4 planning",
+   "snippet": "3 edits by your team",
+   "time": "Thu",
+   "account": 2,
+   "count": 1,
+   "unread": false,
+   "automated": true,
+   "attachment": false
+  },
+  {
+   "from": "Youssef Adel",
+   "subject": "Re: Hyperbox name",
+   "snippet": "Hyperbox is great, grab the domain",
+   "time": "Wed",
+   "account": 3,
+   "count": 1,
+   "unread": false,
+   "automated": false,
+   "attachment": false
+  },
+  {
+   "from": "Rania Mostafa",
+   "subject": "Brunch on Saturday?",
+   "snippet": "Booked a table for four at 11",
+   "time": "Wed",
+   "account": 2,
+   "count": 1,
+   "unread": false,
+   "automated": false,
+   "attachment": false
+  },
+  {
+   "from": "Figma",
+   "subject": "Lina commented on Hyperbox screens",
+   "snippet": "Love the quiet mode rows",
+   "time": "Tue",
+   "account": 3,
+   "count": 1,
+   "unread": false,
+   "automated": true,
+   "attachment": false
+  }
+ ]
+}

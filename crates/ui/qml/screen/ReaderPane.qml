@@ -1,0 +1,172 @@
+import QtQuick
+import QtQml.Models
+import QtQuick.Layouts
+import QtQuick.Templates as T
+import Hyperbox.Ui
+
+// The reading pane: the toolbar, then a page that scrolls. Its children stack in a column on the
+// page, with the reader padding (--reader-pad) on both sides, so they line up with the toolbar.
+//
+//     ReaderPane {
+//         ThreadHeader { Layout.fillWidth: true; … }
+//         MessageCard { Layout.fillWidth: true; … }
+//     }
+ColumnLayout {
+    id: root
+
+    default property alias content: page.data
+    property alias toolbar: toolbar
+    // The scrolling page, for content that depends on what is on screen (HTML mail views).
+    readonly property alias flickable: scroll
+    property bool toolbarVisible: true
+    // --reader-pad: 40 px; narrow windows use 24 px.
+    property int readerPad: 40
+
+    // An opened thread shows its newest message (owner, 2026-11-12). `follow()` keeps `anchor`
+    // in view while the content grows (bodies that show over several frames, HTML views that
+    // measure late), until the user scrolls by hand: the anchor's top stays at the top of the
+    // pane when the rest of the page below it is taller than the pane, else the page stays at
+    // its bottom.
+    property Item anchor: null
+    property bool following: false
+    function follow() {
+        // A scroll of the last thread neither moves nor ends in this one.
+        scroller.halt()
+        scroll.cancelFlick()
+        scroll.contentY = scroll.originY
+        held = null
+        following = true
+        place()
+    }
+    // The page stays where the person is: it holds the item at the top of the pane, so cards
+    // made above it later (the older cards of a long thread) do not push the page down.
+    // `topItem(y)` gives that item for a place on the page.
+    property var topItem: null
+    function stay() {
+        following = false
+        held = null
+        const item = topItem ? topItem(scroll.contentY) : null
+        if (item) hold(item)
+    }
+    // `held` keeps its place on screen while content above it grows (an open card whose body
+    // measures late), until the user scrolls or `stay()` (a fold's step: rule 5, the reader
+    // never jumps).
+    property Item held: null
+    property real heldTop: 0
+    // `held` and the items it is in (a row in a fold's block): a move of any of them moves it.
+    readonly property var heldChain: {
+        const chain = []
+        for (let item = held; item && item !== scroll.contentItem; item = item.parent) chain.push(item)
+        return chain
+    }
+    // How far the page's bounds moved contentY since `held` was last placed: a page that gets
+    // shorter clamps contentY at once, before the layout moves `held`, and keep() must not count
+    // that move twice. It lasts one layout pass.
+    property real boundsFix: 0
+    function hold(item) {
+        following = false
+        held = item
+        heldTop = item.mapToItem(scroll.contentItem, 0, 0).y
+        boundsFix = 0
+    }
+    function keep() {
+        if (!held) return
+        const top = held.mapToItem(scroll.contentItem, 0, 0).y
+        const bottom = Math.max(scroll.originY, scroll.originY + scroll.contentHeight - scroll.height)
+        scroll.contentY = Math.max(scroll.originY, Math.min(bottom, scroll.contentY - boundsFix + top - heldTop))
+        heldTop = top
+        boundsFix = 0
+    }
+    function endBoundsFix() { boundsFix = 0 }
+    function place() {
+        if (!following || !anchor || !anchor.visible) return
+        const top = anchor.mapToItem(scroll.contentItem, 0, 0).y
+        const bottom = Math.max(scroll.originY, scroll.originY + scroll.contentHeight - scroll.height)
+        scroll.contentY = Math.max(scroll.originY, Math.min(top, bottom))
+    }
+    // The wheel or touchpad, a touch drag and the scroll bar end it.
+    readonly property bool scrolledByHand: scroller.scrolling || scroll.dragging || scroll.flicking || bar.pressed
+    // A scroll by hand ends following; when it stops, the page holds the new top item.
+    onScrolledByHandChanged: if (scrolledByHand || !following) stay()
+    onAnchorChanged: place()
+    Connections {
+        target: root.anchor
+        function onYChanged() { root.place() }
+        function onHeightChanged() { root.place() }
+        function onVisibleChanged() { root.place() }
+    }
+    // An int model: an array of items as the model made every delegate again on each hold (10 ms).
+    Instantiator {
+        model: root.heldChain.length
+        delegate: Connections {
+            required property int index
+            target: root.heldChain[index] ?? null
+            function onYChanged() { root.keep() }
+        }
+    }
+
+    Layout.fillWidth: true
+    Layout.fillHeight: true
+    // reader-width-min: the 52ch body plus padding. Preferred = minimum, so the reader has nothing
+    // to give back when space runs short: the list gives way first. It grows into free space.
+    Layout.minimumWidth: Theme.readerWidthMin
+    Layout.preferredWidth: Theme.readerWidthMin
+    spacing: 0
+
+    ReaderToolbar {
+        id: toolbar
+        Layout.fillWidth: true
+        visible: root.toolbarVisible
+        readerPad: root.readerPad
+    }
+
+    Flickable {
+        id: scroll
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        onContentHeightChanged: root.place()
+        onHeightChanged: root.place()
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        // A mouse drag selects text, it does not move the page (touch still does). The wheel and
+        // the touchpad scroll it natively, also over HTML mail (WheelScroller, docs/adr/0008).
+        acceptedButtons: Qt.NoButton
+
+        WheelScroller {
+            id: scroller
+            flickable: scroll
+        }
+        T.ScrollBar.vertical: ScrollBar {
+            id: bar
+            scrolling: scroller.scrolling
+        }
+
+        // .hb-reader__scroll: padding 4px var(--reader-pad) 24px, gap 6px. The thread column stops at
+        // 820 px and centers in a wide reader (README "Reader in a wide window").
+        T.Pane {
+            id: frame
+            width: scroll.width // scroll content is as wide as its viewport
+            // T.Pane has no implicit size of its own: the page is as tall as its content, so the
+            // reader scrolls when the thread is taller than the pane.
+            implicitHeight: Math.round(implicitContentHeight + topPadding + bottomPadding)
+            // contentHeight follows it here, so that keep() knows how far the bounds moved the page.
+            Component.onCompleted: scroll.contentHeight = implicitHeight
+            onImplicitHeightChanged: {
+                const y = scroll.contentY
+                scroll.contentHeight = implicitHeight
+                if (!root.held || scroll.contentY === y) return
+                root.boundsFix += scroll.contentY - y
+                Qt.callLater(root.endBoundsFix)
+            }
+            topPadding: 4
+            leftPadding: Math.max(root.readerPad, Math.floor((width - Theme.readerColumnMax) / 2))
+            rightPadding: leftPadding
+            bottomPadding: 24
+
+            contentItem: ColumnLayout {
+                id: page
+                spacing: 6
+            }
+        }
+    }
+}

@@ -1,0 +1,103 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+2 0 obj
+<< /Length 411 >>
+stream
+BT
+/F1 14 Tf
+72 720 Td
+22 TL
+/F1 24 Tf
+(Lease renewal 2027) Tj
+0 -34 Td
+/F1 14 Tf
+() Tj T*
+(Tenant: Karim Mansour) Tj T*
+(Landlord: Nour Saleh) Tj T*
+(Term: 1 January 2027 to 31 December 2027) Tj T*
+(Rent: 1,450 EUR per month, due on the first day.) Tj T*
+() Tj T*
+(Section 1. The flat) Tj T*
+(The flat is on the fourth floor, with the balcony.) Tj T*
+() Tj T*
+(Terms online: https://example.com/lease) Tj T*
+ET
+endstream
+endobj
+3 0 obj
+<< /Length 318 >>
+stream
+BT
+/F1 14 Tf
+72 720 Td
+22 TL
+(Section 2. Payments) Tj T*
+() Tj T*
+(Payment by bank transfer only.) Tj T*
+(A late payment costs 20 EUR after ten days.) Tj T*
+() Tj T*
+(Section 3. Repairs) Tj T*
+() Tj T*
+(Small repairs \(under 100 EUR\) are the tenant's.) Tj T*
+(The landlord pays for the heating and the roof.) Tj T*
+ET
+endstream
+endobj
+4 0 obj
+<< /Length 231 >>
+stream
+BT
+/F1 14 Tf
+72 720 Td
+22 TL
+(Section 4. Signatures) Tj T*
+() Tj T*
+(Signed in Cairo, 3 November 2026.) Tj T*
+() Tj T*
+(_____________________) Tj T*
+(Karim Mansour) Tj T*
+() Tj T*
+(_____________________) Tj T*
+(Nour Saleh) Tj T*
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Annot /Subtype /Link /Rect [72 484 330 502] /Border [0 0 0] /A << /S /URI /URI (https://example.com/lease) >> >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 9 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R >> >> /Contents 2 0 R /Annots [5 0 R] >>
+endobj
+7 0 obj
+<< /Type /Page /Parent 9 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R >> >> /Contents 3 0 R >>
+endobj
+8 0 obj
+<< /Type /Page /Parent 9 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R >> >> /Contents 4 0 R >>
+endobj
+9 0 obj
+<< /Type /Pages /Kids [6 0 R 7 0 R 8 0 R] /Count 3 >>
+endobj
+10 0 obj
+<< /Type /Catalog /Pages 9 0 R >>
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000015 00000 n 
+0000000085 00000 n 
+0000000547 00000 n 
+0000000916 00000 n 
+0000001198 00000 n 
+0000001336 00000 n 
+0000001478 00000 n 
+0000001604 00000 n 
+0000001730 00000 n 
+0000001799 00000 n 
+trailer
+<< /Size 11 /Root 10 0 R >>
+startxref
+1849
+%%EOF

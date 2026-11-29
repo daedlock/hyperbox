@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+ <defs>
+  <linearGradient id="bindigol" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a80ff"/><stop offset="1" stop-color="#5a49f0"/></linearGradient>
+  <linearGradient id="bindigor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a3ad8"/><stop offset="1" stop-color="#3626b5"/></linearGradient>
+  <linearGradient id="bindigowl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c1f99"/><stop offset="1" stop-color="#3a2cb8"/></linearGradient>
+  <linearGradient id="bindigowr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22177f"/><stop offset="1" stop-color="#2f22a0"/></linearGradient>
+  <linearGradient id="bindigofloor" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a2cb8"/><stop offset="1" stop-color="#2c1f99"/></linearGradient>
+  <linearGradient id="bindigoind" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#ecebff"/><stop offset="1" stop-color="#d6d3fb"/></linearGradient>
+  <radialGradient id="bindigoglow"><stop offset="0" stop-color="#ffffff" stop-opacity=".28"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+  <radialGradient id="bindigosh"><stop offset="0" stop-color="#000" stop-opacity="0.42"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+  <clipPath id="bindigosil"><path d="M54.47 19.50 Q64.00 14.00 73.53 19.50 L104.47 37.37 Q114.00 42.87 114.00 53.87 L114.00 85.87 Q114.00 96.87 104.47 102.37 L73.53 120.24 Q64.00 125.74 54.47 120.24 L23.53 102.37 Q14.00 96.87 14.00 85.87 L14.00 53.87 Q14.00 42.87 23.53 37.37 Z"/></clipPath>
+  <clipPath id="bindigoopen"><path d="M56.38 24.17 Q64.00 19.77 71.62 24.17 L96.38 38.47 Q104.00 42.87 96.38 47.27 L66.60 64.46 Q64.00 65.96 61.40 64.46 L31.62 47.27 Q24.00 42.87 31.62 38.47 Z"/></clipPath>
+ </defs>
+ <ellipse cx="64" cy="122.7" rx="40" ry="6" fill="url(#bindigosh)"/>
+ <g clip-path="url(#bindigosil)">
+  <rect x="0" y="0" width="64" height="128" fill="url(#bindigol)"/>
+  <rect x="64" y="0" width="64" height="128" fill="url(#bindigor)"/>
+  <path d="M64 71.74 V125.74" stroke="#c4bfff" stroke-opacity="0.24" stroke-width="1.4"/>
+ </g>
+ <path d="M54.47 19.50 Q64.00 14.00 73.53 19.50 L104.47 37.37 Q114.00 42.87 104.47 48.37 L67.46 69.74 Q64.00 71.74 60.54 69.74 L23.53 48.37 Q14.00 42.87 23.53 37.37 Z" fill="#a9a2ff"/>
+ <g clip-path="url(#bindigoopen)">
+  <rect x="0" y="0" width="128" height="128" fill="url(#bindigowr)"/>
+  <path d="M64.00 19.77 L24.00 42.87 L24.00 78.87 L64.00 55.77 Z" fill="url(#bindigowl)"/>
+  <path d="M64.00 19.77 L104.00 42.87 L104.00 78.87 L64.00 55.77 Z" fill="url(#bindigowr)"/>
+  <path d="M57.90 59.52 Q64.00 56.00 70.10 59.52 L97.50 75.35 Q103.60 78.87 97.50 82.39 L70.10 98.21 Q64.00 101.73 57.90 98.21 L30.50 82.39 Q24.40 78.87 30.50 75.35 Z" fill="url(#bindigofloor)"/>
+ </g>
+ <path d="M56.38 24.17 Q64.00 19.77 71.62 24.17 L96.38 38.47 Q104.00 42.87 96.38 47.27 L66.60 64.46 Q64.00 65.96 61.40 64.46 L31.62 47.27 Q24.00 42.87 31.62 38.47 Z" fill="none" stroke="#000" stroke-opacity=".10" stroke-width="1"/>
+ <path d="M54.47 19.50 Q64.00 14.00 73.53 19.50 L104.47 37.37 Q114.00 42.87 114.00 53.87 L114.00 85.87 Q114.00 96.87 104.47 102.37 L73.53 120.24 Q64.00 125.74 54.47 120.24 L23.53 102.37 Q14.00 96.87 14.00 85.87 L14.00 53.87 Q14.00 42.87 23.53 37.37 Z" fill="none" stroke="#1a106033" stroke-width="1"/>
+</svg>

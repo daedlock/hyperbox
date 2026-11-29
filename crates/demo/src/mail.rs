@@ -1,0 +1,623 @@
+//! The demo mail: the threads of `demo.json` as RFC 5322 messages, built with
+//! [`hyperbox_mime::build`].
+
+use hyperbox_core::contract::model::{Address, Draft, DraftAttachment, Flags, Timestamp};
+use hyperbox_core::demo::Demo;
+use hyperbox_core::mail::ThreadSummary;
+
+use crate::DEMO_NOW;
+
+const MINUTE: Timestamp = 60;
+const HOUR: Timestamp = 60 * MINUTE;
+const DAY: Timestamp = 24 * HOUR;
+/// Midnight UTC of the demo day.
+const TODAY: Timestamp = DEMO_NOW - DEMO_NOW % DAY;
+/// The times of the rows that show a weekday, by their place among the rows of that day, so the
+/// rows of one day keep the order of `demo.json`.
+const DAY_TIMES: [Timestamp; 3] = [
+    16 * HOUR + 30 * MINUTE,
+    12 * HOUR + 15 * MINUTE,
+    9 * HOUR + 10 * MINUTE,
+];
+/// An earlier Message of a thread comes this long before the next one.
+const REPLY_GAP: Timestamp = 90 * MINUTE;
+/// The approved reader's first two Messages: Tue 2026-11-03.
+const READER_DATES: [Timestamp; 2] = [
+    TODAY - 7 * DAY + 14 * HOUR + 12 * MINUTE,
+    TODAY - 7 * DAY + 14 * HOUR + 30 * MINUTE,
+];
+
+/// Gmail-like Folder ids.
+pub const INBOX: &str = "INBOX";
+pub const SENT: &str = "SENT";
+pub const TRASH: &str = "TRASH";
+pub const STARRED: &str = "STARRED";
+pub const TRAVEL: &str = "Label_1";
+
+/// One Message as the demo server keeps it.
+#[derive(Clone)]
+pub struct DemoMessage {
+    pub remote_id: String,
+    pub provider_thread: String,
+    pub folders: Vec<String>,
+    pub flags: Flags,
+    pub date: Timestamp,
+    pub raw: Vec<u8>,
+    /// Attachment bytes by part number.
+    pub files: Vec<(String, Vec<u8>)>,
+}
+
+/// A sender of a `demo.json` row, found by its display name.
+struct Sender {
+    name: &'static str,
+    email: &'static str,
+    /// The file of a row with an attachment.
+    file: Option<File>,
+}
+
+#[derive(Clone, Copy)]
+struct File {
+    name: &'static str,
+    mime_type: &'static str,
+    size: usize,
+    /// A real file (`crates/demo/files/`); `None` makes a placeholder of `size` bytes.
+    data: Option<&'static [u8]>,
+}
+
+impl File {
+    fn bytes(self) -> Vec<u8> {
+        self.data.map_or_else(|| fake_file(self), <[u8]>::to_vec)
+    }
+}
+
+const PDF: &str = "application/pdf";
+const DOCX: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+/// The approved reader's attachment: "84 KB".
+const ITINERARY: File = File {
+    name: "itinerary-updated.pdf",
+    mime_type: PDF,
+    size: 84 * 1024,
+    data: None,
+};
+
+/// More files on the newest Message of "Contract draft v3", one of each kind the previewer shows
+/// (HB-142): a photo, a PDF of three pages with a link, prose, code, a script, audio and an
+/// attached message. Made for the demo; no real person's data.
+const CONTRACT_FILES: [File; 7] = [
+    real(
+        "balcony.jpg",
+        "image/jpeg",
+        include_bytes!("../files/balcony.jpg"),
+    ),
+    real(
+        "lease-2027.pdf",
+        PDF,
+        include_bytes!("../files/lease-2027.pdf"),
+    ),
+    real(
+        "redlines.txt",
+        "text/plain",
+        include_bytes!("../files/redlines.txt"),
+    ),
+    real("rent.rs", "text/x-rust", include_bytes!("../files/rent.rs")),
+    real(
+        "sort-scans.sh",
+        "application/x-sh",
+        include_bytes!("../files/sort-scans.sh"),
+    ),
+    real(
+        "voice-note.ogg",
+        "audio/ogg",
+        include_bytes!("../files/voice-note.ogg"),
+    ),
+    real(
+        "landlord-reply.eml",
+        // `hyperbox_mime::build` encodes every file in base64, which RFC 2046 does not allow for
+        // message/rfc822; the name says what it is.
+        "application/octet-stream",
+        include_bytes!("../files/landlord-reply.eml"),
+    ),
+];
+
+/// Machine senders use no-reply style addresses: `hyperbox_mime::automated` reads them.
+const SENDERS: &[Sender] = &[
+    person("Lina Haddad", "lina.haddad@example.com", None),
+    person(
+        "Omar Farouk",
+        "omar.farouk@example.org",
+        Some(file("invoice-march-corrected.pdf", PDF, 38 * 1024)),
+    ),
+    person("GitHub", "notifications@github.example.com", None),
+    person("Sara Nabil", "sara.nabil@example.net", None),
+    person(
+        "Stripe",
+        "no-reply@stripe.example.com",
+        Some(file("receipt-2318-4471.pdf", PDF, 21 * 1024)),
+    ),
+    person(
+        "Karim Mansour",
+        "karim.mansour@example.org",
+        Some(file("contract-draft-v3.docx", DOCX, 46 * 1024)),
+    ),
+    person("Linear", "notifications@linear.example.com", None),
+    person("Hetzner", "no-reply@hetzner.example.com", None),
+    person(
+        "Nour Saleh",
+        "nour.saleh@example.net",
+        Some(file("lease-renewal-terms.pdf", PDF, 64 * 1024)),
+    ),
+    person("Mahmoud", "mahmoud@example.com", None),
+    person("Fastmail", "noreply@fastmail.example.com", None),
+    person("Dalia Aziz", "dalia.aziz@example.org", None),
+    person("Notion", "notifications@notion.example.com", None),
+    person("Youssef Adel", "youssef.adel@example.net", None),
+    person("Rania Mostafa", "rania.mostafa@example.org", None),
+    person("Figma", "no-reply@figma.example.com", None),
+    person("Dana Fikri", "dana.fikri@example.com", None),
+];
+
+const fn person(name: &'static str, email: &'static str, file: Option<File>) -> Sender {
+    Sender { name, email, file }
+}
+
+const fn file(name: &'static str, mime_type: &'static str, size: usize) -> File {
+    File {
+        name,
+        mime_type,
+        size,
+        data: None,
+    }
+}
+
+const fn real(name: &'static str, mime_type: &'static str, data: &'static [u8]) -> File {
+    File {
+        name,
+        mime_type,
+        size: data.len(),
+        data: Some(data),
+    }
+}
+
+fn sender(name: &str) -> &'static Sender {
+    SENDERS
+        .iter()
+        .find(|s| s.name == name)
+        .unwrap_or_else(|| panic!("demo.json: no demo sender named {name}"))
+}
+
+fn address(name: Option<&str>, email: &str) -> Address {
+    Address {
+        name: name.map(String::from),
+        email: email.into(),
+    }
+}
+
+/// One Message before it is built.
+struct Letter {
+    mine: bool,
+    from: Address,
+    to: Vec<Address>,
+    date: Timestamp,
+    text: String,
+    /// An HTML part next to the text (`multipart/alternative`).
+    html: Option<&'static str>,
+    files: Vec<File>,
+}
+
+/// Representative HTML alternatives for the reader, including a sender-defined dark scheme.
+/// Their text part stays the row's snippet, so the rows look as approved.
+const HTML: [(&str, &str); 5] = [
+    ("Lease renewal", include_str!("../mail/lease-renewal.html")),
+    (
+        "Your storage is 80% full",
+        include_str!("../mail/storage-reminder.html"),
+    ),
+    (
+        "Your weekly digest",
+        include_str!("../mail/linear-digest.html"),
+    ),
+    (
+        "Your receipt from Fly.io",
+        include_str!("../mail/flyio-receipt.html"),
+    ),
+    (
+        "Photos from the weekend",
+        include_str!("../mail/dalia-photos.html"),
+    ),
+];
+
+/// The HTML part of the newest Message of the row with this subject.
+fn html_part(subject: &str) -> Option<&'static str> {
+    HTML.iter()
+        .find(|(s, _)| *s == subject)
+        .map(|(_, html)| *html)
+}
+
+/// The mail of the Account with `tone`, newest first.
+pub fn mail(demo: &Demo, tone: u8, owner: &str) -> Vec<DemoMessage> {
+    let mut out = Vec::new();
+    for (row, summary) in demo.threads.iter().enumerate() {
+        if summary.account != tone {
+            continue;
+        }
+        let date = row_date(&demo.threads, row);
+        let letters = if row == 0 {
+            approved_reader(demo, owner, date)
+        } else {
+            letters(summary, owner, date)
+        };
+        out.extend(build_thread(row, summary, letters));
+    }
+    if tone == 1 {
+        out.extend(long_thread(owner));
+    }
+    out.sort_by_key(|m| std::cmp::Reverse(m.date));
+    out
+}
+
+/// The long thread of the LongThread board (HB-147, reading.md R11): 26 read Messages in the
+/// first Account's Travel folder (not in the Inbox, so the approved Inbox keeps its 16 rows). It
+/// opens folded.
+pub const LONG_THREAD: &str = "Q4 offsite: venue and agenda";
+const LONG_THREAD_ROW: usize = 100;
+const LONG_THREAD_TEXT: [(&str, &str); 26] = [
+    (
+        "Lina Haddad",
+        "Kicking off the Q4 offsite planning. First question: which week works?",
+    ),
+    ("Omar Farouk", "The week of Nov 16 works for the ops team."),
+    (
+        "Sara Nabil",
+        "Same for design. Anything but Friday the 20th.",
+    ),
+    ("You", "The week of Nov 16 it is. I will look at venues."),
+    (
+        "Karim Mansour",
+        "Legal needs two days of notice for any contract over €5,000.",
+    ),
+    (
+        "Lina Haddad",
+        "Shortlist: the Garden room, Riverside Hall and the old print works.",
+    ),
+    (
+        "Dana Fikri",
+        "Riverside Hall has no step-free entrance. Can we drop it?",
+    ),
+    (
+        "Omar Farouk",
+        "Agreed, dropping it. The Garden room quote is attached.",
+    ),
+    (
+        "Sara Nabil",
+        "The print works has better light for the workshop.",
+    ),
+    ("You", "Let’s visit both on Thursday."),
+    (
+        "Lina Haddad",
+        "Visits booked: 10:00 Garden room, 14:00 print works.",
+    ),
+    (
+        "Dana Fikri",
+        "The Garden room has parking for 20 cars, the print works for 8.",
+    ),
+    (
+        "Karim Mansour",
+        "The contract template for the print works is ready.",
+    ),
+    (
+        "Dana Fikri",
+        "Dietary counts so far: 9 vegetarian, 3 gluten-free.",
+    ),
+    (
+        "Omar Farouk",
+        "The print works can do the catering in-house, so no outside vendor.",
+    ),
+    (
+        "Sara Nabil",
+        "Draft agenda is in the shared doc. Comments welcome.",
+    ),
+    (
+        "You",
+        "Agenda looks good. Can we move the retro to day two?",
+    ),
+    ("Lina Haddad", "Moved. Day two starts with the retro now."),
+    (
+        "Omar Farouk",
+        "Projector and two whiteboards are confirmed with the venue.",
+    ),
+    (
+        "Karim Mansour",
+        "Print works contract signed. The deposit is due Nov 12.",
+    ),
+    (
+        "Dana Fikri",
+        "A bus for 24 people is booked from the office.",
+    ),
+    (
+        "Omar Farouk",
+        "Deposit paid. The confirmation is in the shared folder.",
+    ),
+    (
+        "Sara Nabil",
+        "Name badges are ordered and arrive on Monday.",
+    ),
+    ("Lina Haddad", "Final headcount is 24. Any last changes?"),
+    ("Omar Farouk", "No changes from ops. See you there."),
+    (
+        "Lina Haddad",
+        "Last call for the agenda: I send it to everyone at noon.",
+    ),
+];
+
+fn long_thread(owner: &str) -> Vec<DemoMessage> {
+    let me = address(None, owner);
+    let newest = TODAY - 3 * DAY + 11 * HOUR;
+    let last = LONG_THREAD_TEXT.len() - 1;
+    let letters = LONG_THREAD_TEXT
+        .iter()
+        .enumerate()
+        .map(|(n, (name, text))| {
+            let mine = *name == "You";
+            let from = if mine {
+                me.clone()
+            } else {
+                let s = sender(name);
+                address(Some(s.name), s.email)
+            };
+            Letter {
+                mine,
+                from,
+                to: vec![if mine {
+                    address(Some("Lina Haddad"), sender("Lina Haddad").email)
+                } else {
+                    me.clone()
+                }],
+                date: newest - Timestamp::try_from(last - n).unwrap_or(0) * 18 * HOUR,
+                text: (*text).into(),
+                html: None,
+                files: Vec::new(),
+            }
+        })
+        .collect();
+    let summary = ThreadSummary {
+        from: "Lina Haddad".into(),
+        subject: LONG_THREAD.into(),
+        snippet: LONG_THREAD_TEXT[last].1.into(),
+        time: "Fri".into(),
+        account: 1,
+        count: LONG_THREAD_TEXT.len() as u32,
+        unread: false,
+        automated: false,
+        attachment: false,
+    };
+    let mut out = build_thread(LONG_THREAD_ROW, &summary, letters);
+    // The received Messages are in Travel, not in the Inbox.
+    for m in &mut out {
+        if m.folders.first().is_some_and(|f| f == INBOX) {
+            m.folders = vec![TRAVEL.into()];
+        }
+    }
+    out
+}
+
+/// The date of row `row`: "09:41" is on the demo day, a weekday is in the week before it.
+fn row_date(threads: &[ThreadSummary], row: usize) -> Timestamp {
+    let time = threads[row].time.as_str();
+    if let Some((h, m)) = time.split_once(':') {
+        let number = |s: &str| -> Timestamp {
+            s.parse()
+                .unwrap_or_else(|_| panic!("demo.json: bad time {time}"))
+        };
+        return TODAY + number(h) * HOUR + number(m) * MINUTE;
+    }
+    let days_ago = match time {
+        "Mon" => 1,
+        "Sun" => 2,
+        "Sat" => 3,
+        "Fri" => 4,
+        "Thu" => 5,
+        "Wed" => 6,
+        "Tue" => 7,
+        _ => panic!("demo.json: unknown time {time}"),
+    };
+    let place = threads[..row].iter().filter(|t| t.time == time).count();
+    TODAY - days_ago * DAY + DAY_TIMES[place]
+}
+
+/// `count` Messages that alternate between the sender and the Account owner, so the newest is
+/// from the sender. The newest has the snippet as its body and the row's attachment.
+fn letters(summary: &ThreadSummary, owner: &str, date: Timestamp) -> Vec<Letter> {
+    let sender = sender(&summary.from);
+    let them = address(Some(sender.name), sender.email);
+    let me = address(None, owner);
+    let file = summary.attachment.then(|| {
+        sender
+            .file
+            .unwrap_or_else(|| panic!("demo.json: no demo file for {}", sender.name))
+    });
+    let extra: &[File] = if summary.subject == "Contract draft v3" {
+        &CONTRACT_FILES
+    } else {
+        &[]
+    };
+    (0..summary.count.max(1))
+        .rev()
+        .map(|back| {
+            let mine = back % 2 == 1;
+            let (from, to) = if mine {
+                (me.clone(), them.clone())
+            } else {
+                (them.clone(), me.clone())
+            };
+            let text = match (back, mine) {
+                (0, _) => summary.snippet.clone(),
+                (_, true) => "Thanks, I will read it today.".into(),
+                (_, false) => "Here is the latest version. Let me know what you think.".into(),
+            };
+            Letter {
+                mine,
+                from,
+                to: vec![to],
+                date: date - Timestamp::from(back) * REPLY_GAP,
+                text,
+                html: if back == 0 {
+                    html_part(&summary.subject)
+                } else {
+                    None
+                },
+                files: if back == 0 {
+                    file.into_iter().chain(extra.iter().copied()).collect()
+                } else {
+                    Vec::new()
+                },
+            }
+        })
+        .collect()
+}
+
+/// Thread 1: the Messages of the approved Inbox reader (`hyperbox_core::demo`, `thread(0)`).
+fn approved_reader(demo: &Demo, owner: &str, date: Timestamp) -> Vec<Letter> {
+    let reader = demo.thread(0).expect("demo.json has thread 1");
+    // The approved collapsed messages have only their one-line snippet: that line is their body.
+    let text = |n: usize| {
+        let m = &reader.messages[n];
+        if m.body.is_empty() {
+            m.snippet.clone()
+        } else {
+            m.body.join("\n\n")
+        }
+    };
+    let lina = sender("Lina Haddad");
+    let omar = sender("Omar Farouk");
+    let lina = address(Some(lina.name), lina.email);
+    let me = address(None, owner);
+    vec![
+        Letter {
+            mine: false,
+            from: lina.clone(),
+            to: vec![me.clone()],
+            date: READER_DATES[0],
+            text: text(0),
+            html: None,
+            files: Vec::new(),
+        },
+        Letter {
+            mine: true,
+            from: me.clone(),
+            to: vec![lina.clone()],
+            date: READER_DATES[1],
+            text: text(1),
+            html: None,
+            files: Vec::new(),
+        },
+        Letter {
+            mine: false,
+            from: lina,
+            to: vec![me, address(Some(omar.name), omar.email)],
+            date,
+            text: text(2),
+            html: None,
+            files: vec![ITINERARY],
+        },
+    ]
+}
+
+/// Builds a thread's Messages, oldest first: replies name the earlier ones, the newest of an
+/// unread row is not seen, and thread 1 is in Travel too.
+fn build_thread(row: usize, summary: &ThreadSummary, letters: Vec<Letter>) -> Vec<DemoMessage> {
+    let last = letters.len().saturating_sub(1);
+    let provider_thread = remote_id(row, 0);
+    let mut references: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for (n, letter) in letters.into_iter().enumerate() {
+        let message_id = format!("demo-{}-{}@mail.example.com", row + 1, n + 1);
+        let subject = if n == 0 || summary.subject.starts_with("Re: ") {
+            summary.subject.clone()
+        } else {
+            format!("Re: {}", summary.subject)
+        };
+        let data: Vec<Vec<u8>> = letter.files.iter().map(|f| f.bytes()).collect();
+        let draft = Draft {
+            from: Some(letter.from.clone()),
+            to: letter.to,
+            subject,
+            text: letter.text,
+            html: letter.html.map(String::from),
+            in_reply_to: references.last().cloned(),
+            references: references.clone(),
+            attachments: letter
+                .files
+                .iter()
+                .zip(data.iter())
+                .map(|(file, data)| DraftAttachment {
+                    name: file.name.into(),
+                    mime_type: file.mime_type.into(),
+                    data: data.clone(),
+                    content_id: None,
+                })
+                .collect(),
+            ..Draft::default()
+        };
+        let mut raw = Vec::new();
+        if summary.automated && !letter.mine {
+            raw.extend_from_slice(list_unsubscribe(&letter.from.email).as_bytes());
+        }
+        raw.extend(
+            hyperbox_mime::build(&draft, letter.date, &message_id).expect("demo mail builds"),
+        );
+        let mut folders = vec![if letter.mine { SENT } else { INBOX }.to_string()];
+        if row == 0 {
+            folders.push(TRAVEL.into());
+        }
+        out.push(DemoMessage {
+            remote_id: remote_id(row, n),
+            provider_thread: provider_thread.clone(),
+            folders,
+            flags: Flags {
+                seen: !(summary.unread && n == last),
+                ..Flags::default()
+            },
+            date: letter.date,
+            raw,
+            // A text body and files: `multipart/mixed`, the files from part 2.
+            files: data
+                .into_iter()
+                .enumerate()
+                .map(|(n, data)| ((n + 2).to_string(), data))
+                .collect(),
+        });
+        references.push(message_id);
+    }
+    out
+}
+
+/// A Gmail-like message id: 16 hex digits. The first Message's id names the thread, as Gmail
+/// does.
+fn remote_id(row: usize, n: usize) -> String {
+    format!(
+        "{:016x}",
+        0x19a6_0000_0000_0000_u64 | (row as u64) << 8 | n as u64
+    )
+}
+
+/// The header a mailing list or a newsletter adds: one sign that a machine sent the Message.
+fn list_unsubscribe(email: &str) -> String {
+    let domain = email.rsplit_once('@').map_or(email, |(_, d)| d);
+    format!("List-Unsubscribe: <mailto:unsubscribe@{domain}>\r\n")
+}
+
+/// A placeholder file of exactly `file.size` bytes that starts and ends like its type.
+fn fake_file(file: File) -> Vec<u8> {
+    let (head, tail): (&[u8], &[u8]) = match file.mime_type {
+        PDF => (b"%PDF-1.4\n", b"\n%%EOF\n"),
+        _ => (b"PK\x03\x04", b"PK\x05\x06"),
+    };
+    let filler = b"% Hyperbox demo file. ";
+    let mut out = head.to_vec();
+    let fill = file.size.saturating_sub(head.len() + tail.len());
+    out.extend(filler.iter().cycle().take(fill));
+    out.extend_from_slice(tail);
+    out.truncate(file.size);
+    out
+}

@@ -1,0 +1,33 @@
+[package]
+name = "hyperbox-conformance"
+description = "Hyperbox test fakes (IMAP, SMTP, Gmail API, CalDAV, Microsoft Graph, JMAP, a scripted mail source, a failing store) for the backend tests. Dev-dependency only."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+hyperbox-core.workspace = true
+hyperbox-caldav = { path = "../caldav" }
+hyperbox-gmail = { path = "../gmail" }
+hyperbox-graph = { path = "../graph", features = ["fake"] }
+hyperbox-imap = { path = "../imap" }
+hyperbox-store = { path = "../store" }
+hyperbox-sync = { path = "../sync" }
+base64 = "0.22"
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-zoneinfo"] }
+quick-xml = "0.39"
+rcgen = "0.14"
+reqwest = { version = "0.12", default-features = false }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+wiremock = "0.6"
+
+[dev-dependencies]
+hyperbox-ical = { path = "../ical" }
+hyperbox-mime = { path = "../mime" }
+rusqlite = { version = "0.40", features = ["bundled"] }
+tokio = { version = "1", features = ["macros", "rt"] }

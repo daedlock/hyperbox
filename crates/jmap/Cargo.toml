@@ -1,0 +1,27 @@
+[package]
+name = "hyperbox-jmap"
+description = "Hyperbox mail backend over JMAP (RFC 8620, RFC 8621): the session, its request limits, the error map, the folder list, the read sync and bodies. No Qt."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# `Jmap::routed` for test fakes: sends every request to a local origin over plain HTTP. Only
+# test builds turn it on (this crate's tests).
+fake = []
+
+[dependencies]
+hyperbox-core.workspace = true
+hyperbox-mime = { path = "../mime" }
+hyperbox-net = { path = "../net" }
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-zoneinfo"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync"] }
+
+[dev-dependencies]
+hyperbox-conformance = { path = "../conformance" }
+hyperbox-jmap = { path = ".", features = ["fake"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

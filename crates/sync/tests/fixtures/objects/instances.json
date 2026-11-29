@@ -1,0 +1,111 @@
+{
+  "_comment": "A series known only by two server instances (Google before P-15, a Graph pattern the converter does not map): no master row. P-16a; P-16b and P-16c reuse it.",
+  "object": {
+    "uid": "sync",
+    "handle": "sync"
+  },
+  "items": [
+    {
+      "key": {
+        "uid": "sync",
+        "recurrence_id": "20261103T150000Z"
+      },
+      "kind": "serverInstance",
+      "instance": "sync_20261103T150000Z",
+      "event": {
+        "title": "Sync",
+        "when": {
+          "timed": {
+            "start": 1793718000000,
+            "end": 1793719800000,
+            "timezone": "Europe/Berlin"
+          }
+        },
+        "details": {
+          "recurringInstance": true,
+          "seriesId": "sync",
+          "originalStartMs": 1793718000000,
+          "ownGuestCopy": false,
+          "etag": "\"i-20261103T150000Z\"",
+          "location": "",
+          "notes": "",
+          "role": "organizer",
+          "response": "",
+          "cancelled": false,
+          "pending": false,
+          "guests": [
+            {
+              "email": "me@example.com",
+              "name": "Me",
+              "status": "organizer",
+              "isSelf": true
+            },
+            {
+              "email": "a@example.com",
+              "name": "A",
+              "status": "yes",
+              "isSelf": false
+            },
+            {
+              "email": "z@example.com",
+              "name": "Z",
+              "status": "unanswered",
+              "isSelf": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": {
+        "uid": "sync",
+        "recurrence_id": "20261110T150000Z"
+      },
+      "kind": "serverInstance",
+      "instance": "sync_20261110T150000Z",
+      "event": {
+        "title": "Sync",
+        "when": {
+          "timed": {
+            "start": 1794322800000,
+            "end": 1794324600000,
+            "timezone": "Europe/Berlin"
+          }
+        },
+        "details": {
+          "recurringInstance": true,
+          "seriesId": "sync",
+          "originalStartMs": 1794322800000,
+          "ownGuestCopy": false,
+          "etag": "\"i-20261110T150000Z\"",
+          "location": "",
+          "notes": "",
+          "role": "organizer",
+          "response": "",
+          "cancelled": false,
+          "pending": false,
+          "guests": [
+            {
+              "email": "me@example.com",
+              "name": "Me",
+              "status": "organizer",
+              "isSelf": true
+            },
+            {
+              "email": "a@example.com",
+              "name": "A",
+              "status": "yes",
+              "isSelf": false
+            },
+            {
+              "email": "z@example.com",
+              "name": "Z",
+              "status": "unanswered",
+              "isSelf": false
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

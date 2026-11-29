@@ -1,0 +1,29 @@
+[package]
+name = "hyperbox-sync"
+description = "Hyperbox sync engine: per-Account sync loops, the action queue and the Outbox, on tokio. No Qt."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+jiff = {version="0.2",default-features=false,features=["std"]}
+hyperbox-core.workspace = true
+hyperbox-ical = { path = "../ical" }
+hyperbox-mime = { path = "../mime" }
+hyperbox-providers.workspace = true
+hyperbox-net = { path = "../net" }
+fastrand = "2"
+log = "0.4"
+rusqlite = { version = "0.40", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+hyperbox-gmail = { path = "../gmail" }
+wiremock = "0.6"
+hyperbox-conformance = { path = "../conformance" }
+hyperbox-store = { path = "../store" }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "sync", "test-util", "time"] }

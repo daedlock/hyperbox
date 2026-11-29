@@ -1,0 +1,25 @@
+[package]
+name = "hyperbox-auth"
+description = "Hyperbox sign-in: Google OAuth 2 for installed apps (PKCE, loopback redirect, refresh) and secrets in the Secret Service keyring. No Qt."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hyperbox-core.workspace = true
+base64 = "0.22"
+getrandom = "0.3"
+oo7 = { version = "0.5", default-features = false, features = ["tokio", "native_crypto"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+url = "2"
+zeroize = "1"
+
+[dev-dependencies]
+libc = "0.2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+wiremock = "0.6"

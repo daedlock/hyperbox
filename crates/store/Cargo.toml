@@ -1,0 +1,22 @@
+[package]
+name = "hyperbox-store"
+description = "Hyperbox local database: SQLite with FTS5, threading and search."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hyperbox-core.workspace = true
+hyperbox-ical = { path = "../ical" }
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-zoneinfo"] }
+rusqlite = { version = "0.40", features = ["bundled"] }
+serde = "1"
+serde_json = "1"
+
+[dev-dependencies]
+# The upgrade test checks that each account still finds its keyring secrets.
+hyperbox-auth = { path = "../auth" }
+# The upgrade test kills its own process from a SQLite hook, mid-way through the migration.
+rusqlite = { version = "0.40", features = ["hooks"] }
+tempfile = "3"

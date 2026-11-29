@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor">
+  <defs><mask id="syml"><rect width="16" height="16" fill="white"/><rect x="3" y="0" width="10" height="9" fill="black"/></mask></defs>
+  <rect x="1" y="5" width="14" height="10" rx="3" fill="currentColor" mask="url(#syml)"/>
+  <path d="M4.5 9 V2.5 Q4.5 1.5 5.5 1.5 H10.5 Q11.5 1.5 11.5 2.5 V9" fill="none" stroke="currentColor" stroke-width="1"/><path d="M5.5 3 L8 5 L10.5 3" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

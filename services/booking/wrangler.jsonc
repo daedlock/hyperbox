@@ -1,0 +1,55 @@
+{
+  "name": "hyperbox-booking",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-18",
+  "observability": { "enabled": true },
+  // Run the Worker next to D1: a page makes about ten queries, and each one is a round trip.
+  "placement": { "mode": "smart" },
+  "account_id": "d1ece8e0b7b6b95fc45b6b9de46cb192",
+  // book.hyperbox.email is the public address (docs/domain.md). The workers.dev address stays on:
+  // app builds from before the domain still call it.
+  "workers_dev": true,
+  "routes": [{ "pattern": "book.hyperbox.email", "custom_domain": true }],
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "hyperbox-booking",
+      // `wrangler d1 create hyperbox-booking` prints the id; see README.md.
+      "database_id": "8215e5b4-6ea2-4ed4-8440-07791e0e01b2",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  "durable_objects": {
+    "bindings": [{ "name": "HOST_LOCK", "class_name": "HostLock" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["HostLock"] }],
+
+  // Page reads are limited in memory at the edge (120 a minute for each client), not in D1.
+  "ratelimits": [{ "name": "PAGE_LIMIT", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
+
+  "triggers": { "crons": ["*/5 * * * *"] },
+
+  "assets": {
+    "directory": "./web",
+    "binding": "ASSETS",
+    // The shell (web/index.html) is a template: page routes and "/" must reach the Worker,
+    // never the raw file. Other paths without a file also fall through to the Worker.
+    "run_worker_first": ["/", "/api/*", "/booking/*", "/s/*", "/embed.js", "/__dev/*"]
+  },
+
+  // Email Sending: hyperbox.email is onboarded on the account (docs/domain.md), so MAIL_FROM can send.
+  "send_email": [{ "name": "EMAIL" }],
+
+  // The domain lives only here for the service: hyperbox.email (owner, 2026-11-28).
+  "vars": {
+    "ENV": "production",
+    "PUBLIC_URL": "https://book.hyperbox.email",
+    "MAIL_FROM": "book@hyperbox.email",
+    "SITE_URL": "https://hyperbox.email",
+    "GOOGLE_API_BASE": "https://www.googleapis.com",
+    "GOOGLE_TOKEN_URL": "https://oauth2.googleapis.com/token"
+  }
+  // Secrets (wrangler secret put): MASTER_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET.
+}

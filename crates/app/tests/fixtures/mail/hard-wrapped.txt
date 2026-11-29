@@ -1,0 +1,39 @@
+Hi Lina,
+
+Thanks for the notes from Tuesday. I went through the budget for the
+trail repairs again and the numbers hold up, with one change: the bridge
+railing needs new posts, not only paint, so the materials line goes up
+by about a third.
+
+What we still need before Friday:
+- the second quote from the supplier in the north valley, with delivery
+- a date for the volunteers
+1. Posts
+2. Paint
+
+The script I used for the totals:
+
+    total = sum(line.cost for line in budget)
+    print(total)
+
+Item          Before    After
+Posts         0         420
+Paint         180       180
+
+Omar Farouk
+12 Example Street
+Example City
+
+On Mon, 9 Nov 2026, Lina Haddad <lina@example.com> wrote:
+> Can you check the budget again? The railing looked worse than we
+> thought when I walked the trail on Sunday, and I think the posts need
+> to go.
+> - posts
+> - paint
+>
+>> We walked the north valley trail on Sunday and the railing on the bridge
+>> was loose in two places, so please do not lean on it for now.
+
+--
+Omar Farouk, Example Trails Group, volunteer coordinator for the north
+valley section and the bridge repairs

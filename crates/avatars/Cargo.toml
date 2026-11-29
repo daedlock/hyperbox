@@ -1,0 +1,25 @@
+[package]
+name = "hyperbox-avatars"
+description = "Resolve sender photos from local contacts and optional external providers."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hex = "0.4"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+# Standalone users share SQLite with desktop libraries. The mail store opts into a private bundled copy.
+rusqlite = "0.40"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt", "sync"] }
+
+[build-dependencies]
+cc = "1"
+pkg-config = "0.3"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+wiremock = "0.6"

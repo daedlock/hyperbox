@@ -1,0 +1,231 @@
+//! The account page's fixes (HB-223, HB-226): a new app password, "Try again" on a blocked
+//! service, and a Microsoft sign-in again. Each one waits for the Account's next answer, so the
+//! card can say whether the fix worked.
+
+use std::time::Duration;
+
+use hyperbox_core::contract::model::AccountId;
+use hyperbox_sync::{AccountState, Event, OutboxState};
+use tokio::sync::broadcast::Receiver;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::time::{Instant, timeout_at};
+
+/// The longest a fix waits for the Account's answer.
+pub const ANSWER_LIMIT: Duration = Duration::from_secs(60);
+
+/// What the Account answered after a fix (`fixFinished`'s `state`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    /// It syncs again.
+    Works,
+    /// The provider refused again: the sign-in, the password or the approval is still missing.
+    Refused,
+    /// No network, or the server failed: the fix is not checked yet.
+    Offline,
+    /// Another failure, or no answer in time.
+    Failed,
+}
+
+impl Answer {
+    pub fn name(self) -> &'static str {
+        match self {
+            Answer::Works => "done",
+            Answer::Refused => "refused",
+            Answer::Offline => "offline",
+            Answer::Failed => "failed",
+        }
+    }
+}
+
+/// Waits for the Account's first answer after a fix, from `events` (subscribed before the fix
+/// started). `now` gives the engine's state of the Account and whether one of its services is
+/// still blocked; it decides after missed events and at the `limit`.
+pub async fn answer(
+    events: &mut Receiver<Event>,
+    account: AccountId,
+    limit: Duration,
+    now: impl Fn() -> (Option<AccountState>, bool),
+) -> Answer {
+    let deadline = Instant::now() + limit;
+    loop {
+        let event = match timeout_at(deadline, events.recv()).await {
+            Err(_) => {
+                let (state, blocked) = now();
+                return match state.as_ref().and_then(of_state) {
+                    Some(Answer::Works) if blocked => Answer::Refused,
+                    Some(answer) => answer,
+                    None => Answer::Failed,
+                };
+            }
+            Ok(Err(RecvError::Closed)) => return Answer::Failed,
+            // The missed events may be from before the fix: only a working Account is sure.
+            Ok(Err(RecvError::Lagged(_))) => match now() {
+                (Some(AccountState::Idle), false) => return Answer::Works,
+                _ => continue,
+            },
+            Ok(Ok(event)) => event,
+        };
+        match event {
+            Event::Account { account: a, state } if a == account => match of_state(&state) {
+                // A service that stays blocked answers with its own event.
+                Some(Answer::Works) if now().1 => {}
+                Some(answer) => return answer,
+                None => {}
+            },
+            Event::ServiceBlocked { account: a, .. } if a == account => return Answer::Refused,
+            // Only the Outbox was blocked: a sent Message is the answer.
+            Event::Outbox {
+                account: a,
+                state: OutboxState::Sent,
+                ..
+            } if a == account && !now().1 => return Answer::Works,
+            _ => {}
+        }
+    }
+}
+
+fn of_state(state: &AccountState) -> Option<Answer> {
+    match state {
+        AccountState::Syncing => None,
+        AccountState::Idle => Some(Answer::Works),
+        AccountState::SignInNeeded | AccountState::Blocked { .. } => Some(Answer::Refused),
+        AccountState::Offline(_) => Some(Answer::Offline),
+        AccountState::Failed(_) => Some(Answer::Failed),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hyperbox_core::contract::{Blocked, Error};
+    use hyperbox_sync::{OutboxId, Service};
+    use tokio::sync::broadcast;
+
+    const ME: AccountId = AccountId(3);
+    const OTHER: AccountId = AccountId(4);
+
+    fn state(account: AccountId, state: AccountState) -> Event {
+        Event::Account { account, state }
+    }
+    fn blocked(account: AccountId) -> Event {
+        Event::ServiceBlocked {
+            account,
+            service: Service::Mail,
+            reason: Blocked::AdminConsent,
+            help: None,
+        }
+    }
+
+    /// Runs `answer` over `sent` (then a closed channel) with the engine's `now`.
+    async fn answer_to(sent: Vec<Event>, now: (Option<AccountState>, bool)) -> Answer {
+        let (tx, mut rx) = broadcast::channel(8);
+        for event in sent {
+            tx.send(event).expect("a receiver");
+        }
+        drop(tx);
+        answer(&mut rx, ME, Duration::from_secs(5), move || now.clone()).await
+    }
+
+    #[tokio::test]
+    async fn the_first_settled_state_of_the_account_is_the_answer() {
+        let idle = (Some(AccountState::Idle), false);
+        // Another Account's states and the round's Syncing are not answers.
+        let works = answer_to(
+            vec![
+                state(OTHER, AccountState::SignInNeeded),
+                state(ME, AccountState::Syncing),
+                state(ME, AccountState::Idle),
+            ],
+            idle.clone(),
+        )
+        .await;
+        assert_eq!(works, Answer::Works);
+        let refused = answer_to(
+            vec![
+                state(ME, AccountState::Syncing),
+                state(ME, AccountState::SignInNeeded),
+            ],
+            idle.clone(),
+        )
+        .await;
+        assert_eq!(refused, Answer::Refused);
+        let offline = AccountState::Offline(Error::Offline("x".into()));
+        assert_eq!(
+            answer_to(vec![state(ME, offline)], idle.clone()).await,
+            Answer::Offline
+        );
+        let failed = AccountState::Failed(Error::Storage("x".into()));
+        assert_eq!(
+            answer_to(vec![state(ME, failed)], idle).await,
+            Answer::Failed
+        );
+    }
+
+    /// "Try again" on a blocked service: blocked again is refused, even with no state change
+    /// (Blocked to Blocked sends no `Account` event); an Idle while a service stays blocked is
+    /// not the answer.
+    #[tokio::test]
+    async fn a_service_blocked_again_is_refused() {
+        let still = (Some(AccountState::Idle), true);
+        assert_eq!(
+            answer_to(vec![blocked(OTHER), blocked(ME)], still.clone()).await,
+            Answer::Refused
+        );
+        assert_eq!(
+            answer_to(
+                vec![state(ME, AccountState::Idle), blocked(ME)],
+                still.clone()
+            )
+            .await,
+            Answer::Refused
+        );
+        let sent = Event::Outbox {
+            id: OutboxId(1),
+            account: ME,
+            state: OutboxState::Sent,
+        };
+        assert_eq!(
+            answer_to(vec![sent], (Some(AccountState::Idle), false)).await,
+            Answer::Works
+        );
+    }
+
+    #[tokio::test]
+    async fn with_no_answer_in_time_the_engine_state_decides() {
+        let (_tx, mut rx) = broadcast::channel::<Event>(8);
+        for (now, expected) in [
+            ((Some(AccountState::Idle), false), Answer::Works),
+            ((Some(AccountState::Idle), true), Answer::Refused),
+            ((Some(AccountState::Syncing), false), Answer::Failed),
+            ((None, false), Answer::Failed),
+        ] {
+            let got = answer(&mut rx, ME, Duration::from_millis(20), move || now.clone()).await;
+            assert_eq!(got, expected);
+        }
+    }
+
+    /// Missed events can be from before the fix: only a working Account ends the wait.
+    #[tokio::test]
+    async fn after_missed_events_only_a_working_account_answers() {
+        let (tx, mut rx) = broadcast::channel(1);
+        tx.send(state(ME, AccountState::Syncing))
+            .expect("a receiver");
+        tx.send(state(ME, AccountState::Syncing))
+            .expect("a receiver");
+        let refused = answer(&mut rx, ME, Duration::from_millis(20), || {
+            (Some(AccountState::SignInNeeded), false)
+        })
+        .await;
+        // Not answered at the lag: the limit decided.
+        assert_eq!(refused, Answer::Refused);
+        tx.send(state(ME, AccountState::Syncing))
+            .expect("a receiver");
+        tx.send(state(ME, AccountState::Syncing))
+            .expect("a receiver");
+        let works = answer(&mut rx, ME, Duration::from_millis(20), || {
+            (Some(AccountState::Idle), false)
+        })
+        .await;
+        assert_eq!(works, Answer::Works);
+    }
+}

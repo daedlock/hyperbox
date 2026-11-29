@@ -1,0 +1,877 @@
+//! Apply the reader palette before Chromium sees a designed message. HTML attribute
+//! values stay in the HTML tokenizer and only CSS declaration values go to the color mapper.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use hyperbox_tokens::color::{Oklch, contrast};
+use lol_html::html_content::Element;
+use lol_html::{RewriteStrSettings, element, rewrite_str, text};
+
+use crate::mail_theme::{MailTheme, Poles, Role, composite, parse_color};
+
+pub(super) enum Page {
+    Original,
+    OwnScheme(String),
+    Themed(String),
+}
+
+pub(super) fn page(html: &str, look: &str) -> Page {
+    let property = |name| {
+        look.split(';')
+            .filter_map(|p| p.split_once(':'))
+            .find_map(|(key, value)| (key.trim() == name).then(|| value.trim()))
+    };
+    let (Some(surface), Some(fg), Some(link)) = (
+        property("--hb-surface").and_then(parse_color),
+        property("--hb-fg").and_then(parse_color),
+        property("--hb-link").and_then(parse_color),
+    ) else {
+        return Page::Original;
+    };
+    let palette = RefCell::new(MailTheme::new(Poles {
+        surface,
+        fg,
+        link,
+        dark: property("--hb-scheme") == Some("dark"),
+    }));
+    let own = Cell::new(false);
+    let ground = Rc::new(Cell::new(surface));
+    let mut style_text = String::new();
+    let html_style = Cell::new(false);
+    let result = rewrite_str(
+        html,
+        RewriteStrSettings {
+            element_content_handlers: vec![
+                element!("*", |el| {
+                    let name = el.tag_name();
+                    let html = el.namespace_uri() == "http://www.w3.org/1999/xhtml";
+                    if name == "style" {
+                        html_style.set(html);
+                    }
+                    if !html || name == "img" {
+                        return Ok(());
+                    }
+                    if name == "meta"
+                        && el
+                            .get_attribute("name")
+                            .is_some_and(|n| n.trim().eq_ignore_ascii_case("color-scheme"))
+                        && el.get_attribute("content").is_some_and(|v| {
+                            v.split_ascii_whitespace()
+                                .any(|s| s.eq_ignore_ascii_case("dark"))
+                        })
+                    {
+                        own.set(true);
+                    }
+                    if name == "style" && el.get_attribute("media").is_some_and(|v| dark_query(&v))
+                    {
+                        own.set(true);
+                    }
+                    if !own.get() {
+                        attributes(el, &mut palette.borrow_mut(), &ground)?;
+                    }
+                    Ok(())
+                }),
+                text!("style", |chunk| {
+                    if !html_style.get() {
+                        return Ok(());
+                    }
+                    style_text.push_str(chunk.as_str());
+                    if !chunk.last_in_text_node() {
+                        chunk.set_str(String::new());
+                        return Ok(());
+                    }
+                    let css = std::mem::take(&mut style_text);
+                    let mut mapped = String::with_capacity(css.len());
+                    rewrite_css(
+                        &css,
+                        &mut palette.borrow_mut(),
+                        ground.get(),
+                        &own,
+                        0,
+                        &mut mapped,
+                    );
+                    // CSS in a style element is raw HTML text. Never synthesize a closing tag.
+                    if own.get()
+                        || mapped
+                            .as_bytes()
+                            .windows(7)
+                            .any(|w| w.eq_ignore_ascii_case(b"</style"))
+                    {
+                        chunk.set_str(css);
+                    } else {
+                        chunk.set_str(mapped);
+                    }
+                    Ok(())
+                }),
+            ],
+            ..RewriteStrSettings::default()
+        },
+    );
+    if own.get() {
+        pin_author_scheme(html, property("--hb-scheme") == Some("dark"))
+            .map_or(Page::Original, Page::OwnScheme)
+    } else {
+        result.map_or(Page::Original, Page::Themed)
+    }
+}
+
+/// Chromium uses its desktop preference for these media queries even when the reader
+/// has a local theme override. Keep every other authored feature, breakpoint and color.
+fn pin_author_scheme(html: &str, dark: bool) -> Option<String> {
+    let mut css = String::new();
+    let html_style = Cell::new(false);
+    rewrite_str(
+        html,
+        RewriteStrSettings {
+            element_content_handlers: vec![
+                element!("style", |el| {
+                    let html = el.namespace_uri() == "http://www.w3.org/1999/xhtml";
+                    html_style.set(html);
+                    if html && let Some(media) = el.get_attribute("media") {
+                        let pinned = pin_query(&media, dark);
+                        if pinned != media {
+                            el.set_attribute("media", &pinned)?;
+                        }
+                    }
+                    Ok(())
+                }),
+                text!("style", |chunk| {
+                    if !html_style.get() {
+                        return Ok(());
+                    }
+                    css.push_str(chunk.as_str());
+                    if chunk.last_in_text_node() {
+                        let mut result = String::with_capacity(css.len());
+                        pin_stylesheet(&css, dark, 0, &mut result);
+                        chunk.set_str(result);
+                        css.clear();
+                    } else {
+                        chunk.set_str(String::new());
+                    }
+                    Ok(())
+                }),
+            ],
+            ..Default::default()
+        },
+    )
+    .ok()
+}
+
+fn pin_stylesheet(css: &str, dark: bool, depth: usize, out: &mut String) {
+    if depth >= 24 {
+        out.push_str(css);
+        return;
+    }
+    for part in parts(css) {
+        match part {
+            Part::Declaration(raw) => out.push_str(raw),
+            Part::Block {
+                prelude,
+                body,
+                closed,
+                ..
+            } => {
+                if media_prelude(prelude).is_some() {
+                    out.push_str(&pin_query(prelude, dark))
+                } else {
+                    out.push_str(prelude)
+                }
+                out.push('{');
+                pin_stylesheet(body, dark, depth + 1, out);
+                if closed {
+                    out.push('}')
+                }
+            }
+        }
+    }
+}
+
+fn media_prelude(prelude: &str) -> Option<&str> {
+    let rule = skip_comments(prelude);
+    rule.get(..6).filter(|s| s.eq_ignore_ascii_case("@media"))?;
+    let rest = &rule[6..];
+    if rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return None;
+    }
+    Some(rest)
+}
+
+fn scheme_features(media: &str, mut found: impl FnMut(usize, usize, bool)) {
+    let b = media.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if let Some(next) = skip_literal(b, i) {
+            i = next;
+            continue;
+        }
+        let start = i;
+        i += 1;
+        if b[start] != b'(' {
+            continue;
+        }
+        let name = skip_comments(&media[i..]);
+        if !name
+            .get(..20)
+            .is_some_and(|n| n.eq_ignore_ascii_case("prefers-color-scheme"))
+        {
+            continue;
+        }
+        let Some(value) = skip_comments(&name[20..]).strip_prefix(':') else {
+            continue;
+        };
+        let value = skip_comments(value);
+        let dark = value
+            .get(..4)
+            .is_some_and(|v| v.eq_ignore_ascii_case("dark"));
+        let len = if dark {
+            4
+        } else if value
+            .get(..5)
+            .is_some_and(|v| v.eq_ignore_ascii_case("light"))
+        {
+            5
+        } else {
+            continue;
+        };
+        let rest = skip_comments(&value[len..]);
+        if let Some(after) = rest.strip_prefix(')') {
+            i = media.len() - after.len();
+            found(start, i, dark);
+        }
+    }
+}
+
+fn dark_query(media: &str) -> bool {
+    let mut present = false;
+    scheme_features(media, |_, _, dark| present |= dark);
+    present
+}
+
+fn pin_query(media: &str, dark: bool) -> String {
+    let mut out = String::with_capacity(media.len());
+    let mut end = 0;
+    scheme_features(media, |at, next, wants_dark| {
+        out.push_str(&media[end..at]);
+        out.push_str(if wants_dark == dark {
+            "(min-width:0px)"
+        } else {
+            "(max-width:-1px)"
+        });
+        end = next;
+    });
+    out.push_str(&media[end..]);
+    out
+}
+
+struct RestoreGround {
+    current: Rc<Cell<Oklch>>,
+    old: Oklch,
+}
+impl Drop for RestoreGround {
+    fn drop(&mut self) {
+        self.current.set(self.old)
+    }
+}
+
+fn attributes(
+    el: &mut Element,
+    theme: &mut MailTheme,
+    inherited: &Rc<Cell<Oklch>>,
+) -> lol_html::HandlerResult {
+    let parent = inherited.get();
+    let mut ground = parent;
+    for attr in ["background", "bgcolor"] {
+        if let Some(raw) = el.get_attribute(attr) {
+            // 'background' commonly names an image, even a relative URL like "red".
+            // Only an explicit hex color is unambiguous enough to treat as a legacy fill.
+            if attr == "background" && !raw.trim().starts_with('#') {
+                continue;
+            }
+            if let Some(color) = parse_color(raw.trim()) {
+                let mapped = theme.map(color, Role::Background);
+                let bytes = rgb_bytes(mapped);
+                el.set_attribute(attr, &legacy_color(bytes))?;
+                // HTML presentation attributes paint their actual eight-bit color.
+                ground = Oklch::from_srgb(srgb(bytes));
+            }
+        }
+    }
+    if let Some(style) = el.get_attribute("style") {
+        ground = local_ground(&style, theme, parent).unwrap_or(ground);
+        let mut result = String::with_capacity(style.len());
+        for part in parts(&style) {
+            match part {
+                Part::Declaration(raw) => declaration(raw, theme, ground, &mut result),
+                Part::Block { raw, .. } => result.push_str(raw),
+            }
+        }
+        if style != result {
+            el.set_attribute("style", &result)?;
+        }
+    }
+    for attr in ["color", "text", "link", "vlink", "alink"] {
+        if let Some(color) = el.get_attribute(attr).and_then(|s| parse_color(s.trim())) {
+            let fg = theme.map(color, Role::Text);
+            el.set_attribute(attr, &legacy_text(theme.readable(fg, ground), ground))?;
+        }
+    }
+    if ground != parent
+        && let Some(end) = el.end_tag_handlers()
+    {
+        inherited.set(ground);
+        let restore = RestoreGround {
+            current: inherited.clone(),
+            old: parent,
+        };
+        // The parser also drops a handler when malformed markup implicitly closes its element.
+        end.push(Box::new(move |_| {
+            drop(restore);
+            Ok(())
+        }));
+    }
+    Ok(())
+}
+
+fn rgb_bytes(color: Oklch) -> [u8; 3] {
+    let [r, g, b, _] = color.to_rgba().to_u8();
+    [r, g, b]
+}
+
+fn srgb(bytes: [u8; 3]) -> [f64; 3] {
+    bytes.map(|v| f64::from(v) / 255.0)
+}
+
+fn legacy_text(color: Oklch, ground: Oklch) -> String {
+    let mut rgb = rgb_bytes(color);
+    let ground = ground.srgb();
+    if contrast(srgb(rgb), ground) < 7.0 {
+        // Rounding a just-passing CSS color into a legacy #rrggbb can lose AAA.
+        let lighten = contrast([1.0; 3], ground) > contrast([0.0; 3], ground);
+        while contrast(srgb(rgb), ground) < 7.0 {
+            let next = rgb.map(|v| {
+                if lighten {
+                    v.saturating_add(1)
+                } else {
+                    v.saturating_sub(1)
+                }
+            });
+            if next == rgb {
+                break;
+            }
+            rgb = next;
+        }
+    }
+    legacy_color(rgb)
+}
+
+fn legacy_color([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+enum Part<'a> {
+    Declaration(&'a str),
+    Block {
+        raw: &'a str,
+        prelude: &'a str,
+        body: &'a str,
+        closed: bool,
+    },
+}
+
+/// A style attribute without the declarations named in `names` (lowercase); everything else,
+/// nested blocks and broken parts included, stays as written.
+pub(super) fn without_declarations(style: &str, names: &[&str]) -> String {
+    let mut out = String::with_capacity(style.len());
+    for part in parts(style) {
+        match part {
+            Part::Declaration(raw)
+                if fields(raw).is_some_and(|(name, ..)| {
+                    names.iter().any(|n| name.eq_ignore_ascii_case(n))
+                }) => {}
+            Part::Declaration(raw) | Part::Block { raw, .. } => out.push_str(raw),
+        }
+    }
+    out
+}
+
+/// Strings, comments and CSS escapes must never expose a delimiter in their contents.
+fn skip_literal(bytes: &[u8], i: usize) -> Option<usize> {
+    match bytes[i] {
+        b'\\' => Some((i + 2).min(bytes.len())),
+        quote @ (b'\'' | b'"') => {
+            let mut k = i + 1;
+            while k < bytes.len() {
+                match bytes[k] {
+                    b'\\' => k = (k + 2).min(bytes.len()),
+                    b if b == quote => return Some(k + 1),
+                    _ => k += 1,
+                }
+            }
+            Some(k)
+        }
+        b'/' if bytes.get(i + 1) == Some(&b'*') => Some(
+            bytes[i + 2..]
+                .windows(2)
+                .position(|w| w == b"*/")
+                .map_or(bytes.len(), |n| i + 4 + n),
+        ),
+        _ => None,
+    }
+}
+
+fn parts(mut css: &str) -> impl Iterator<Item = Part<'_>> {
+    std::iter::from_fn(move || {
+        if css.is_empty() {
+            return None;
+        }
+        let b = css.as_bytes();
+        let (mut i, mut group, mut depth, mut open) = (0, 0usize, 0usize, 0);
+        while i < b.len() {
+            if let Some(next) = skip_literal(b, i) {
+                i = next;
+                continue;
+            }
+            match b[i] {
+                b'(' | b'[' => group += 1,
+                b')' | b']' => group = group.saturating_sub(1),
+                b'{' if group == 0 => {
+                    if depth == 0 {
+                        open = i
+                    }
+                    depth += 1;
+                }
+                b'}' if group == 0 && depth > 0 => {
+                    depth -= 1;
+                    if depth == 0 {
+                        let (raw, rest) = css.split_at(i + 1);
+                        css = rest;
+                        return Some(Part::Block {
+                            raw,
+                            prelude: &raw[..open],
+                            body: &raw[open + 1..i],
+                            closed: true,
+                        });
+                    }
+                }
+                b';' if group == 0 && depth == 0 => {
+                    let (raw, rest) = css.split_at(i + 1);
+                    css = rest;
+                    return Some(Part::Declaration(raw));
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        let raw = std::mem::take(&mut css);
+        if depth > 0 {
+            Some(Part::Block {
+                raw,
+                prelude: &raw[..open],
+                body: &raw[open + 1..],
+                closed: false,
+            })
+        } else {
+            Some(Part::Declaration(raw))
+        }
+    })
+}
+
+fn skip_comments(mut s: &str) -> &str {
+    loop {
+        s = s.trim_start();
+        let Some(rest) = s.strip_prefix("/*") else {
+            return s;
+        };
+        let Some((_, end)) = rest.split_once("*/") else {
+            return "";
+        };
+        s = end;
+    }
+}
+
+fn fields(raw: &str) -> Option<(&str, &str, &str, &str)> {
+    let (left, right) = raw.split_once(':')?;
+    let name = skip_comments(left).trim_end();
+    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-') {
+        return None;
+    }
+    let value = right.strip_suffix(';').unwrap_or(right).trim();
+    let value = if let Some((base, tag)) = value.rsplit_once('!')
+        && tag.trim().eq_ignore_ascii_case("important")
+    {
+        base.trim_end()
+    } else {
+        value
+    };
+    if value.is_empty() {
+        return None;
+    }
+    let offset = raw.len() - right.trim_start().len();
+    Some((name, value, &raw[..offset], &raw[offset + value.len()..]))
+}
+
+/// A quoted or data URL may contain declaration punctuation. The mapper deliberately
+/// rejects that punctuation. Map the surrounding color layers and copy the URL verbatim.
+fn color_segments(value: &str, mut visit: impl FnMut(&str, bool)) {
+    let bytes = value.as_bytes();
+    let (mut start, mut i) = (0, 0);
+    while i < bytes.len() {
+        if let Some(next) = skip_literal(bytes, i) {
+            i = next;
+            continue;
+        }
+        if bytes[i..]
+            .get(..4)
+            .is_some_and(|s| s.eq_ignore_ascii_case(b"url("))
+            && (i == 0
+                || !matches!(bytes[i-1], b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_'))
+        {
+            visit(&value[start..i], false);
+            let mut end = i + 4;
+            while end < bytes.len() {
+                if let Some(next) = skip_literal(bytes, end) {
+                    end = next;
+                    continue;
+                }
+                end += 1;
+                if bytes[end - 1] == b')' {
+                    break;
+                }
+            }
+            visit(&value[i..end], true);
+            i = end;
+            start = end;
+        } else {
+            i += 1;
+        }
+    }
+    visit(&value[start..], false);
+}
+
+fn local_ground(css: &str, theme: &mut MailTheme, parent: Oklch) -> Option<Oklch> {
+    let mut chosen = None;
+    let mut important = false;
+    for part in parts(css) {
+        let Part::Declaration(raw) = part else {
+            continue;
+        };
+        let Some((name, value, _, suffix)) = fields(raw) else {
+            continue;
+        };
+        if !name.eq_ignore_ascii_case("background")
+            && !name.eq_ignore_ascii_case("background-color")
+        {
+            continue;
+        }
+        let priority = suffix.contains('!');
+        if !important || priority {
+            color_segments(value, |part, image| {
+                if !image && let Some(color) = theme.background(name, part) {
+                    chosen = Some(composite(color, parent));
+                    important = priority;
+                }
+            });
+        }
+    }
+    chosen
+}
+
+fn declaration(raw: &str, theme: &mut MailTheme, ground: Oklch, out: &mut String) {
+    let Some((name, value, prefix, suffix)) = fields(raw) else {
+        out.push_str(raw);
+        return;
+    };
+    out.push_str(prefix);
+    color_segments(value, |part, image| {
+        if !image && let Some(mapped) = theme.css_value_on(name, part, ground) {
+            out.push_str(&mapped);
+        } else {
+            out.push_str(part);
+        }
+    });
+    out.push_str(suffix);
+}
+
+fn rewrite_css(
+    css: &str,
+    theme: &mut MailTheme,
+    parent: Oklch,
+    own: &Cell<bool>,
+    depth: usize,
+    out: &mut String,
+) {
+    // Bound stack use and parsing work on adversarial nested media queries.
+    if depth >= 24 {
+        out.push_str(css);
+        return;
+    }
+    let ground = local_ground(css, theme, parent).unwrap_or(parent);
+    for part in parts(css) {
+        match part {
+            Part::Declaration(raw) => declaration(raw, theme, ground, out),
+            Part::Block {
+                prelude,
+                body,
+                closed,
+                ..
+            } => {
+                if media_prelude(prelude).is_some_and(dark_query) {
+                    own.set(true);
+                }
+                out.push_str(prelude);
+                out.push('{');
+                rewrite_css(body, theme, ground, own, depth + 1, out);
+                if closed {
+                    out.push('}');
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::html::{THEMED, document};
+    use hyperbox_tokens::color::contrast;
+    use std::time::Instant;
+    const DARK: &str =
+        "--hb-scheme:dark;--hb-surface:#18191c;--hb-fg:#eeeef1;--hb-link:#a4bbff;--hb-quote:#777";
+
+    #[test]
+    fn themed_newsletter_maps_markup_and_nested_css_but_preserves_images_and_selectors() {
+        let input = r##"<body bgcolor="ffffff" text="#222" link="blue" vlink="purple" alink="red"><style>
+            @media screen and (min-width:20em){.blue:hover{color: blue!important;background-color: white}}
+            .block{background:linear-gradient(white, #187ddd), url('https://example.test/white;blue.svg');border:1px solid black}
+            .literal::after{content:'blue;{white}';color: red}
+            </style><table><tr><td style="color: #333; background-color:#d24; border: 1px solid blue"><font color="#999">words</font></td></tr></table>
+            <img src="https://example.test/red.png" style="background-color:white">
+            <svg><path style="fill:red" d="M1 1 L4 4"/></svg></body>"##;
+        let result = document(input, false, DARK, true);
+        assert!(result.starts_with("<meta http-equiv=\"Content-Security-Policy\""));
+        assert!(result.contains("img-src data:;"));
+        assert!(result.contains(".blue:hover{color: oklch("), "{result}");
+        assert!(
+            result.contains("!important;background-color: oklch("),
+            "{result}"
+        );
+        assert!(
+            result.contains("linear-gradient(oklch(")
+                && result.contains("url('https://example.test/white;blue.svg')")
+        );
+        assert!(
+            result.contains("content:'blue;{white}';color: oklch("),
+            "{result}"
+        );
+        assert!(result.contains(
+            r#"<img src="https://example.test/red.png" style="background-color:white">"#
+        ));
+        assert!(result.contains(r#"<path style="fill:red" d="M1 1 L4 4"/>"#));
+        assert!(result.contains("bgcolor=\"#18191c\""), "{result}");
+        for attr in ["text", "link", "vlink", "alink"] {
+            assert!(result.contains(&format!("{attr}=\"#")));
+        }
+        let original = document(input, false, DARK, false);
+        assert!(original.ends_with(input) && !original.contains(":where(html,body"));
+    }
+
+    #[test]
+    fn themed_text_contrast_follows_ancestor_and_returns_to_parent_after_a_cell() {
+        let input = r##"<table bgcolor="#fff"><tr><td bgcolor="#999"><font color="#777">one</font></td><td><font color="#777">two</font></td></tr></table>"##;
+        let mut pairs = Vec::new();
+        let doc = document(input, true, DARK, true);
+        for cell in doc.split("<td").skip(1) {
+            let ground = cell
+                .strip_prefix(" bgcolor=\"")
+                .map(|s| s.split('"').next().unwrap())
+                .unwrap_or("#18191c");
+            let text = cell
+                .split(" color=\"")
+                .nth(1)
+                .unwrap()
+                .split('"')
+                .next()
+                .unwrap();
+            let ratio = contrast(
+                parse_color(ground).unwrap().srgb(),
+                parse_color(text).unwrap().srgb(),
+            );
+            assert!(ratio >= 7., "{ground} / {text}: {ratio}");
+            pairs.push((ground, text));
+        }
+        assert_eq!(pairs.len(), 2);
+        // ADR 0015: personal mail is themed like any HTML mail; its text takes the theme.
+        let plain = document("<p>Personal mail</p>", false, DARK, true);
+        assert!(plain.contains(THEMED) && plain.contains("<p>Personal mail</p>"));
+    }
+
+    #[test]
+    fn themed_mail_with_its_own_scheme_keeps_all_sender_rules() {
+        for css in [
+            r#"<style>@MEDIA screen and ( Prefers-Color-Scheme /* email */ : DARK ){p{color:white}}</style>"#,
+            r#"<meta content="light DARK" name='color-scheme'>"#,
+            r#"<STYLE media="(prefers-color-scheme: dark)">p{color:white}</STYLE>"#,
+        ] {
+            let source = format!("<table bgcolor='white'><tr><td>Hello</td></tr></table>{css}");
+            let doc = document(&source, false, DARK, true);
+            assert!(doc.contains("<table bgcolor='white'>"), "{doc}");
+            if css.to_ascii_lowercase().contains("prefers-color") {
+                assert!(doc.contains("(min-width:0px)"), "{doc}");
+                assert!(
+                    document(&source, false, &DARK.replace(":dark", ":light"), true)
+                        .contains("(max-width:-1px)")
+                );
+            } else {
+                assert!(doc.ends_with(&source));
+            }
+            assert!(doc.contains("html{color-scheme:var(--hb-scheme)}"));
+        }
+        let label = "<table bgcolor='white'><style>p:before{content:'(prefers-color-scheme:dark)'}</style></table>";
+        assert!(!document(label, false, DARK, true).ends_with(label));
+    }
+
+    #[test]
+    fn themed_demo_fixture_text_meets_aaa_in_all_four_palettes() {
+        let tokens: hyperbox_tokens::Tokens =
+            serde_json::from_str(include_str!("../../../tokens/data/tokens.json")).unwrap();
+        for id in tokens.theme_ids() {
+            let colors = tokens.colors(id).unwrap();
+            let (surface, fg, link) = (&colors["surface-card"], &colors["fg"], &colors["accent"]);
+            let dark = id.ends_with("dark");
+            let scheme = if dark { "dark" } else { "light" };
+            let look = format!(
+                "--hb-scheme:{scheme};--hb-surface:{surface};--hb-fg:{fg};--hb-link:{link}"
+            );
+            let ratio = |text: &str, ground: &str| {
+                let ratio = contrast(
+                    parse_color(text).unwrap().srgb(),
+                    parse_color(ground).unwrap().srgb(),
+                );
+                assert!(ratio >= 7., "{id}: {text} on {ground} has contrast {ratio}");
+            };
+            for (source, selector, background) in [
+                (
+                    include_str!("../../../demo/mail/linear-digest.html"),
+                    "a[href='https://linear.example.com/hyperbox/digest']",
+                    "background",
+                ),
+                (
+                    include_str!("../../../demo/mail/flyio-receipt.html"),
+                    "table[style*='border-radius:4px']",
+                    "background",
+                ),
+                (
+                    include_str!("../../../demo/mail/lease-renewal.html"),
+                    "span",
+                    "background-color",
+                ),
+            ] {
+                let doc = document(source, false, &look, true);
+                let mut hits = 0;
+                rewrite_str(
+                    &doc,
+                    RewriteStrSettings {
+                        element_content_handlers: vec![element!(selector, |el| {
+                            let style = el.get_attribute("style").unwrap();
+                            let value = |key| {
+                                parts(&style)
+                                    .find_map(|part| {
+                                        let Part::Declaration(raw) = part else {
+                                            return None;
+                                        };
+                                        let (name, value, ..) = fields(raw)?;
+                                        (name == key).then_some(value)
+                                    })
+                                    .unwrap()
+                            };
+                            let ink = value("color");
+                            let fill = value(background);
+                            assert!(ink.starts_with("oklch(") && fill.starts_with("oklch("));
+                            ratio(ink, fill);
+                            hits += 1;
+                            Ok(())
+                        })],
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+                assert_eq!(hits, 1);
+            }
+            let native = document(
+                include_str!("../../../demo/mail/storage-reminder.html"),
+                false,
+                &look,
+                true,
+            );
+            let (query, text, main) = if dark {
+                ("(min-width:0px)", "#edf4fb", "#1b3042")
+            } else {
+                ("(max-width:-1px)", "#1b2633", "white")
+            };
+            assert!(native.contains(query) && native.contains(text) && native.contains(main));
+            ratio(text, main);
+            let personal = include_str!("../../../demo/mail/dalia-photos.html");
+            assert!(document(personal, false, &look, true).contains(THEMED));
+            ratio(fg, surface);
+            ratio(link, surface);
+        }
+    }
+
+    #[test]
+    fn themed_broken_css_and_html_keep_the_policy_first() {
+        let tokens = [
+            "color:red;",
+            "#abc",
+            "☀",
+            "<'",
+            "\\",
+            ")",
+            ";",
+            "/*",
+            "*/",
+            "url('x;y')",
+            "background:",
+            "{",
+            "}",
+            "&quot;",
+            "   ",
+            "< / style",
+        ];
+        let mut seed = 716912u32;
+        for _ in 0..1200 {
+            let mut fragment = String::new();
+            for _ in 0..16 {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                fragment.push_str(tokens[(seed >> 16) as usize % tokens.len()]);
+            }
+            let input = format!(
+                "<style>.m{{{fragment}}}</style><table style=\"{fragment}\"><td bgcolor='white'>Hi</table>"
+            );
+            let doc = document(&input, false, DARK, true);
+            assert!(doc.starts_with("<meta http-equiv=\"Content-Security-Policy\""));
+            assert_eq!(doc.matches("</style>").count(), 2);
+            assert!(!doc.contains("<script"));
+        }
+        let nested = format!(
+            "<table><style>{}a{{color:blue}}{}</style>",
+            "@media screen{".repeat(1000),
+            "}".repeat(1000)
+        );
+        assert!(document(&nested, false, DARK, true).contains("img-src data:;"));
+    }
+
+    #[test]
+    fn themed_half_megabyte_newsletter() {
+        let row = r##"<tr><td bgcolor="#fff" style="color:#222;background-color:white;border:1px solid #333">A receipt</td></tr>"##;
+        let source = format!("<table>{}</table>", row.repeat(500_000 / row.len() + 1));
+        let start = Instant::now();
+        let document = document(&source, false, DARK, true);
+        assert!(document.contains("background-color:oklch("));
+        eprintln!(
+            "{} byte newsletter rendered in {:?}",
+            source.len(),
+            start.elapsed()
+        );
+    }
+}

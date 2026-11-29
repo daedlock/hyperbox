@@ -1,0 +1,14 @@
+Here is the fix for the sync client, please have a look before Friday.
+
+diff --git a/crates/sync/src/client.rs b/crates/sync/src/client.rs
+--- a/crates/sync/src/client.rs
++++ b/crates/sync/src/client.rs
+@@ -118,7 +118,7 @@ impl Client {
+     pub async fn fetch(&self, page: u32) -> Result<Page> {
+-        let url = format!("{}/messages?page={}&limit=100&fields=id,thread,labels,snippet", self.base, page);
++        let url = format!("{}/messages?page={page}&limit=100&fields=id,thread,labels,snippet", self.base);
+         self.get(&url).await
+     }
+
+Thanks,
+Omar

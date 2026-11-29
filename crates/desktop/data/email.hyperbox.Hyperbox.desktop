@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Hyperbox
+Exec=hyperbox
+Icon=email.hyperbox.Hyperbox
+Terminal=false
+Categories=Network;Email;
+StartupNotify=true
+DBusActivatable=true
+Actions=compose;
+
+[Desktop Action compose]
+Name=Compose
+Exec=hyperbox --compose

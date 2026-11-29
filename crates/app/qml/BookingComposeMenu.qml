@@ -1,0 +1,109 @@
+import QtQuick
+import Hyperbox
+import Hyperbox.Ui
+
+// A draft's More menu (booking.md H-3, H-4; artboards BookAppComposeMenu, BookAppComposeMenuOff):
+// "Insert booking link ›" (each event type, or a single-use link) and "Share times…", then
+// "Send later…". While booking is off: "Set up booking…", which opens Settings › Booking.
+// `insert` puts text at the draft's caret.
+Item {
+    id: root
+    objectName: "bookingComposeMenu"
+    property var insert: text => {}
+    // The button the menus and Share times open from.
+    property Item opener: null
+    property bool canSendLater: false
+    signal shareTimesRequested()
+    signal setupRequested()
+    signal sendLaterRequested()
+    signal message(string text)
+
+    readonly property alias onMenu: onMenu
+    readonly property alias offMenu: offMenu
+    readonly property alias linkMenu: linkMenu
+    readonly property bool visibleMenu: onMenu.visible || offMenu.visible || linkMenu.visible
+
+    // Menus rise 4 px from their button (bottom left), 140 ms.
+    function openFrom(button) {
+        opener = button
+        const menu = BookingKit.turnedOn ? onMenu : offMenu
+        menu.popup(button, 0, -menu.implicitHeight - 4)
+    }
+    function insertLink(eventType) {
+        root.insert(qsTr("Book a time with me: %1").arg(eventType.url))
+    }
+    BookingCall {
+        id: singleUse
+        onDone: answer => root.insert(qsTr("Book a time with me: %1").arg(answer.url))
+        onFailed: text => root.message(text)
+    }
+
+    Menu {
+        id: onMenu
+        objectName: "bookingMoreMenu"
+        implicitWidth: 232
+        // "Insert booking link ›": the event types, or a link that books once (a submenu: the
+        // pointer, Right and Enter open it; Left and Esc close it).
+        Menu {
+            id: linkMenu
+            objectName: "bookingLinkSubmenu"
+            title: qsTr("Insert booking link")
+            icon.name: "link"
+            enabled: BookingKit.eventTypes.some(t => t.active)
+            implicitWidth: 248
+            MenuText { text: qsTr("Event types") }
+            Repeater {
+                model: BookingKit.eventTypes.filter(t => t.active)
+                delegate: MenuItem {
+                    required property var modelData
+                    objectName: "bookingInsertLink"
+                    text: modelData.title
+                    meta: BookingKit.lengths(modelData.config.durations)
+                    onTriggered: root.insertLink(modelData)
+                }
+            }
+            MenuSeparator {}
+            MenuItem {
+                objectName: "bookingInsertSingleUse"
+                text: qsTr("Single-use link…")
+                icon.name: "lock"
+                onTriggered: singleUse.run("singleUse", { eventType: BookingKit.eventTypes.find(t => t.active).id })
+            }
+        }
+        MenuItem {
+            objectName: "bookingShareTimesItem"
+            text: qsTr("Share times…")
+            icon.name: "calendar"
+            enabled: BookingKit.eventTypes.some(t => t.active)
+            onTriggered: Qt.callLater(root.shareTimesRequested)
+        }
+        MenuSeparator { visible: root.canSendLater; height: visible ? implicitHeight : 0 }
+        MenuItem {
+            visible: root.canSendLater
+            height: visible ? implicitHeight : 0
+            text: qsTr("Send later…")
+            icon.name: "clock"
+            onTriggered: root.sendLaterRequested()
+        }
+    }
+    Menu {
+        id: offMenu
+        objectName: "bookingMoreMenuOff"
+        implicitWidth: 260
+        MenuItem {
+            objectName: "bookingSetUpItem"
+            text: qsTr("Set up booking…")
+            icon.name: "link"
+            onTriggered: Qt.callLater(root.setupRequested)
+        }
+        MenuText { note: true; text: qsTr("Then share your link or free times from here.") }
+        MenuSeparator { visible: root.canSendLater; height: visible ? implicitHeight : 0 }
+        MenuItem {
+            visible: root.canSendLater
+            height: visible ? implicitHeight : 0
+            text: qsTr("Send later…")
+            icon.name: "clock"
+            onTriggered: root.sendLaterRequested()
+        }
+    }
+}

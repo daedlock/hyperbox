@@ -1,0 +1,74 @@
+Received: from p00-icloudmta-asmtp-us-west-1a-10-percent-0.p00-icloudmta-asmtp-vip.icloud-mail-production.svc.kube.us-west-1a.k8s.cloud.example.com
+	by p01-mailin-example.mail.icloud.com with ESMTPS; Fri, 20 Nov 2026 15:00:02 +0000 (UTC)
+Authentication-Results: bimi.icloud.com; bimi=none
+Received-SPF: pass (spf.icloud.com: domain of sara@example.com designates 192.0.2.50 as permitted sender) receiver=spf.icloud.com; client-ip=192.0.2.50; helo=example.com; envelope-from=sara@example.com
+Authentication-Results: spf.icloud.com; spf=pass (spf.icloud.com: domain of sara@example.com designates 192.0.2.50 as permitted sender) smtp.mailfrom=sara@example.com
+Authentication-Results: dkim-verifier.icloud.com;
+	dkim=pass (2048-bit key) header.d=example.com header.i=@example.com header.b=Q1w2E3r4
+Authentication-Results: dmarc.icloud.com; dmarc=pass header.from=example.com
+From: Sara Aziz <sara@example.com>
+Content-Type: multipart/mixed;
+	boundary="Apple-Mail=_0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+Mime-Version: 1.0 (1.0)
+Subject: Invitation: Lunch
+Date: Fri, 20 Nov 2026 15:00:00 +0000
+Message-Id: <5B1E2D3C-4F5A-6B7C-8D9E-0F1A2B3C4D5E@example.com>
+To: omar@example.org
+
+--Apple-Mail=_0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+Sara Aziz invited you to Lunch.
+
+--Apple-Mail=_0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9
+Content-Disposition: attachment; filename=iCal-20261120-150000.ics
+Content-Type: text/calendar; charset=utf-8; method=REQUEST; name=iCal-20261120-150000.ics
+Content-Transfer-Encoding: quoted-printable
+
+BEGIN:VCALENDAR
+CALSCALE:GREGORIAN
+METHOD:REQUEST
+PRODID:-//Apple Inc.//iPhone OS 18.1//EN
+VERSION:2.0
+BEGIN:VTIMEZONE
+TZID:America/New_York
+BEGIN:DAYLIGHT
+DTSTART:20070311T020000
+RRULE:FREQ=3DYEARLY;BYMONTH=3D3;BYDAY=3D2SU
+TZNAME:EDT
+TZOFFSETFROM:-0500
+TZOFFSETTO:-0400
+END:DAYLIGHT
+BEGIN:STANDARD
+DTSTART:20071104T020000
+RRULE:FREQ=3DYEARLY;BYMONTH=3D11;BYDAY=3D1SU
+TZNAME:EST
+TZOFFSETFROM:-0400
+TZOFFSETTO:-0500
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+ATTENDEE;CN=3DOmar Nasser;CUTYPE=3DINDIVIDUAL;EMAIL=3Domar@example.org;PART=
+STAT=3D
+ NEEDS-ACTION;ROLE=3DREQ-PARTICIPANT;RSVP=3DTRUE:mailto:omar@example.org
+ATTENDEE;CN=3DSara Aziz;CUTYPE=3DINDIVIDUAL;EMAIL=3Dsara@example.com;PARTST=
+AT=3DAC
+ CEPTED;ROLE=3DCHAIR:mailto:sara@example.com
+CREATED:20261120T150000Z
+DTEND;TZID=3DAmerica/New_York:20261205T130000
+DTSTAMP:20261120T150000Z
+DTSTART;TZID=3DAmerica/New_York:20261205T120000
+LAST-MODIFIED:20261120T150000Z
+LOCATION:Corner caf=C3=A9
+ORGANIZER;CN=3DSara Aziz;EMAIL=3Dsara@example.com:mailto:sara@example.com
+SEQUENCE:0
+STATUS:CONFIRMED
+SUMMARY:Lunch
+TRANSP:OPAQUE
+UID:6F9A1C2B-3D4E-4F50-8A9B-0C1D2E3F4A5B
+X-APPLE-TRAVEL-ADVISORY-BEHAVIOR:AUTOMATIC
+END:VEVENT
+END:VCALENDAR
+
+--Apple-Mail=_0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9--

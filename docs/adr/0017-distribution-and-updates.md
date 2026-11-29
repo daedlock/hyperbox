@@ -1,0 +1,42 @@
+# 0017: Distribution and updates
+
+Date: 2026-11-21. Status: accepted (channels and updater); the open points below need the owner. Extends 0009 (launcher and D-Bus activation).
+
+## Context
+Hyperbox runs only from a source build on Linux today. The owner wants a standalone package for Linux, Windows and macOS (2026-11-21). A single static binary is not possible: Qt WebEngine (Chromium, docs/adr/0007) cannot link statically. "Standalone" means one self-contained package per system that brings its own Qt and WebEngine and needs nothing installed first: about 100 MB to download, about 250 MB installed.
+
+The owner chose the channels and rejected Flatpak (2026-11-21).
+
+## Decision
+- **Channels:**
+
+  | System | Package | Updates |
+  | --- | --- | --- |
+  | Arch Linux | AUR `hyperbox-bin` | pacman. The build turns the updater off. |
+  | Other Linux | AppImage (made by Velopack) | Velopack |
+  | Windows | `Setup.exe` (made by Velopack): per-user install, no admin prompt | Velopack |
+  | macOS | DMG. We put the `.app` from Velopack's portable zip into a DMG. | Velopack (the `.app` holds its updater) |
+
+- **Updater: Velopack** (Rust crate `velopack`, packager `vpk`). One tool on the three systems, delta packages, signing at pack time.
+  - `VelopackApp::build().run()` is the first call in `main()`, before `configure_rendering()`. On a normal launch it only reads the arguments for install and update hooks.
+  - The update check is one HTTP request for the release feed. It runs on a worker thread (docs/adr/0008), never on the GUI thread.
+  - An update applies on restart or quit. Nothing runs while the app is idle.
+  - A cargo feature `updater` (on by default) includes it. The AUR build turns it off.
+- **One app ID on every system:** `email.hyperbox.Hyperbox` (docs/adr/0009). It is the Windows AppUserModelID (notifications) and the macOS bundle ID.
+- **Release pipeline:** a git tag `vX.Y.Z` starts a GitHub Actions matrix (`ubuntu`, `windows-latest`, `macos-latest`). Each job builds the release binary, collects Qt (`linuxdeploy` or Velopack, `windeployqt`, `macdeployqt`), signs, notarizes on macOS and packs with `vpk`. A tag run is an exception to the "checks only when the owner asks" rule. The AUR package is updated from the release.
+- **Builds run on each system.** We do not cross-compile from Linux: WebEngine on Windows needs MSVC, and the macOS SDK, signing and notarization need Apple systems. Windows builds by hand in the `win11` VM; macOS builds only in CI.
+
+## Risks to solve before the first AppImage
+1. **D-Bus activation (0009).** An AppImage installs no desktop entry and no D-Bus service file, and its path can change. On first run, and when its path changed, Hyperbox writes `~/.local/share/applications/email.hyperbox.Hyperbox.desktop` and `~/.local/share/dbus-1/services/email.hyperbox.Hyperbox.service` with the AppImage's path (`$APPIMAGE`).
+2. **The WebEngine sandbox.** Ubuntu 24.04 and later restrict unprivileged user namespaces through AppArmor, and Chromium's sandbox inside an AppImage then fails. The reader shows untrusted HTML, so we never turn the sandbox off, even with JavaScript off (0007). We test on Ubuntu 24.04 and ship an AppArmor profile, or find another safe path, before the AppImage ships.
+
+## Open points (the owner decides)
+- **Source for GPL-3.0:** people who get a binary must be able to get its source. The repo, or a source archive for each release, must be public when the first binary ships, or the owner picks another license.
+- **Signing:** the Apple Developer Program (about $99 a year) and a Windows code-signing certificate (Azure Trusted Signing, about $10 a month). Without them, Windows SmartScreen warns and macOS refuses to open the app.
+- **Where releases live:** a public releases repo or the site (`daedlock/hushbox-site`), and the Velopack feed URL.
+- **Launch order** of the channels.
+
+## Consequences
+- The desktop layer (`crates/desktop`, `crates/auth` secrets, the `Platform` trait in `crates/app/src/platform.rs`) gets a Windows and a macOS backend before those packages can work: secrets in Windows Credential Manager and the macOS Keychain, notifications, the accent color (0005), one running instance (0009).
+- `crates/ui/build.rs` links the system ICU; Windows and macOS builds need Qt's ICU or a bundled copy.
+- Release builds need about 15–25 CI minutes per system; macOS minutes cost ten times Linux minutes.

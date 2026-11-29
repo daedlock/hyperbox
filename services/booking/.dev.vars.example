@@ -1,0 +1,7 @@
+# Copy to .dev.vars for `wrangler dev`. Never commit real values.
+ENV=dev
+PUBLIC_URL=http://localhost:8787
+# 32 random bytes, base64: node -e "console.log(crypto.randomBytes(32).toString('base64'))"
+MASTER_KEY=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=

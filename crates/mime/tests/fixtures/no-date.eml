@@ -1,0 +1,9 @@
+Received: from relay.example.org by mx.example.com; Tue, 10 Nov 2026 18:05:12 +0000
+Received: from host.example.org by relay.example.org; Tue, 10 Nov 2026 18:04:00 +0000
+From: Omar Nasser <omar@example.org>
+To: lina@example.com
+Subject: No date here
+Message-ID: <nodate@mail.example.org>
+Content-Type: text/plain; charset=utf-8
+
+This message has no Date header.

@@ -1,0 +1,25 @@
+[package]
+name = "hyperbox-gmail"
+description = "Hyperbox mail source over the Gmail REST API v1: labels, messages, history, send. No Qt."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hyperbox-core.workspace = true
+hyperbox-ical = { path = "../ical" }
+hyperbox-net = { path = "../net" }
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-zoneinfo"] }
+base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time"] }
+
+[dev-dependencies]
+hyperbox-conformance = { path = "../conformance" }
+hyperbox-net = { path = "../net", features = ["fake"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }
+wiremock = "0.6"

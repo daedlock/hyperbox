@@ -1,0 +1,7718 @@
+{
+ "about": "Synthetic. Expected instances from python-dateutil, not from Google.",
+ "calendar": {
+  "timeZone": "Europe/Berlin"
+ },
+ "window": {
+  "timeMin": "2026-09-01T00:00:00Z",
+  "timeMax": "2027-05-01T00:00:00Z"
+ },
+ "masters": [
+  {
+   "kind": "calendar#event",
+   "id": "standup",
+   "etag": "\"standup-m\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "start": {
+    "dateTime": "2026-01-05T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-01-05T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "recurrence": [
+    "RRULE:FREQ=WEEKLY;BYDAY=MO,WE",
+    "EXDATE;TZID=Europe/Berlin:20261028T090000"
+   ],
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261104T080000Z",
+   "etag": "\"standup_20261104T080000Z-x\"",
+   "status": "confirmed",
+   "summary": "Standup (moved)",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-11-04T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-11-04T14:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-11-04T14:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261109T080000Z",
+   "status": "cancelled",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-11-09T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny",
+   "etag": "\"ny-m\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "start": {
+    "dateTime": "2026-08-20T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-08-20T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "recurrence": [
+    "RRULE:FREQ=DAILY;COUNT=200"
+   ],
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "review",
+   "etag": "\"review-m\"",
+   "status": "confirmed",
+   "summary": "Monthly review",
+   "start": {
+    "dateTime": "2026-01-30T17:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "end": {
+    "dateTime": "2026-01-30T18:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "recurrence": [
+    "RRULE:FREQ=MONTHLY;BYDAY=-1FR;UNTIL=20271231T235959Z"
+   ],
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "birthday",
+   "etag": "\"birthday-m\"",
+   "status": "confirmed",
+   "summary": "Birthday",
+   "start": {
+    "date": "1990-03-14"
+   },
+   "end": {
+    "date": "1990-03-15"
+   },
+   "recurrence": [
+    "RRULE:FREQ=YEARLY"
+   ],
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "trip",
+   "etag": "\"trip-m\"",
+   "status": "confirmed",
+   "summary": "Trip",
+   "start": {
+    "date": "2026-09-05"
+   },
+   "end": {
+    "date": "2026-09-07"
+   },
+   "recurrence": [
+    "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=SA;COUNT=10",
+    "EXDATE;VALUE=DATE:20261003",
+    "RDATE;VALUE=DATE:20261226"
+   ],
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday",
+   "etag": "\"thursday-m\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "start": {
+    "dateTime": "2026-09-03T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-09-03T11:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "recurrence": [
+    "RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=20261231T225959Z",
+    "RDATE;TZID=Europe/Berlin:20261224T100000"
+   ],
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "payday",
+   "etag": "\"payday-m\"",
+   "status": "confirmed",
+   "summary": "Payday",
+   "start": {
+    "dateTime": "2026-01-31T12:00:00+00:00",
+    "timeZone": "UTC"
+   },
+   "end": {
+    "dateTime": "2026-01-31T13:00:00+00:00",
+    "timeZone": "UTC"
+   },
+   "recurrence": [
+    "RRULE:FREQ=MONTHLY;BYMONTHDAY=31"
+   ],
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "night",
+   "etag": "\"night-m\"",
+   "status": "confirmed",
+   "summary": "Night job",
+   "start": {
+    "dateTime": "2027-03-20T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-20T02:50:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "recurrence": [
+    "RRULE:FREQ=DAILY;COUNT=14"
+   ],
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "dentist",
+   "etag": "\"dentist\"",
+   "status": "confirmed",
+   "summary": "Dentist",
+   "start": {
+    "dateTime": "2026-10-12T07:00:00+00:00"
+   },
+   "end": {
+    "dateTime": "2026-10-12T08:00:00+00:00"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "holiday",
+   "etag": "\"holiday\"",
+   "status": "confirmed",
+   "summary": "Holiday",
+   "start": {
+    "date": "2026-12-25"
+   },
+   "end": {
+    "date": "2026-12-27"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "hidden_20261201T150000Z",
+   "etag": "\"orphan\"",
+   "status": "confirmed",
+   "summary": "One occurrence",
+   "recurringEventId": "hidden",
+   "originalStartTime": {
+    "dateTime": "2026-12-01T15:00:00Z"
+   },
+   "start": {
+    "dateTime": "2026-12-01T15:00:00Z"
+   },
+   "end": {
+    "dateTime": "2026-12-01T16:00:00Z"
+   },
+   "organizer": {
+    "email": "someone@example.com"
+   }
+  }
+ ],
+ "instances": [
+  {
+   "kind": "calendar#event",
+   "id": "standup_20260902T070000Z",
+   "etag": "\"standup_20260902T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-09-02T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-09-02T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-09-02T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20260907T070000Z",
+   "etag": "\"standup_20260907T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-09-07T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-09-07T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-09-07T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20260909T070000Z",
+   "etag": "\"standup_20260909T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-09-09T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-09-09T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-09-09T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20260914T070000Z",
+   "etag": "\"standup_20260914T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-09-14T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-09-14T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-09-14T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20260916T070000Z",
+   "etag": "\"standup_20260916T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-09-16T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-09-16T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-09-16T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20260921T070000Z",
+   "etag": "\"standup_20260921T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-09-21T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-09-21T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-09-21T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20260923T070000Z",
+   "etag": "\"standup_20260923T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-09-23T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-09-23T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-09-23T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20260928T070000Z",
+   "etag": "\"standup_20260928T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-09-28T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-09-28T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-09-28T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20260930T070000Z",
+   "etag": "\"standup_20260930T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-09-30T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-09-30T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-09-30T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261005T070000Z",
+   "etag": "\"standup_20261005T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-10-05T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-10-05T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-10-05T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261007T070000Z",
+   "etag": "\"standup_20261007T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-10-07T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-10-07T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-10-07T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261012T070000Z",
+   "etag": "\"standup_20261012T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-10-12T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-10-12T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-10-12T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261014T070000Z",
+   "etag": "\"standup_20261014T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-10-14T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-10-14T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-10-14T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261019T070000Z",
+   "etag": "\"standup_20261019T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-10-19T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-10-19T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-10-19T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261021T070000Z",
+   "etag": "\"standup_20261021T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-10-21T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-10-21T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-10-21T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261026T080000Z",
+   "etag": "\"standup_20261026T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-10-26T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-10-26T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-10-26T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261102T080000Z",
+   "etag": "\"standup_20261102T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-11-02T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-11-02T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-11-02T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261104T080000Z",
+   "etag": "\"standup_20261104T080000Z-x\"",
+   "status": "confirmed",
+   "summary": "Standup (moved)",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-11-04T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-11-04T14:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-11-04T14:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261111T080000Z",
+   "etag": "\"standup_20261111T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-11-11T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-11-11T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-11-11T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261116T080000Z",
+   "etag": "\"standup_20261116T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-11-16T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-11-16T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-11-16T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261118T080000Z",
+   "etag": "\"standup_20261118T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-11-18T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-11-18T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-11-18T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261123T080000Z",
+   "etag": "\"standup_20261123T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-11-23T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-11-23T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-11-23T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261125T080000Z",
+   "etag": "\"standup_20261125T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-11-25T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-11-25T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-11-25T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261130T080000Z",
+   "etag": "\"standup_20261130T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-11-30T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-11-30T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-11-30T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261202T080000Z",
+   "etag": "\"standup_20261202T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-12-02T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-12-02T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-12-02T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261207T080000Z",
+   "etag": "\"standup_20261207T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-12-07T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-12-07T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-12-07T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261209T080000Z",
+   "etag": "\"standup_20261209T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-12-09T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-12-09T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-12-09T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261214T080000Z",
+   "etag": "\"standup_20261214T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-12-14T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-12-14T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-12-14T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261216T080000Z",
+   "etag": "\"standup_20261216T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-12-16T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-12-16T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-12-16T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261221T080000Z",
+   "etag": "\"standup_20261221T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-12-21T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-12-21T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-12-21T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261223T080000Z",
+   "etag": "\"standup_20261223T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-12-23T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-12-23T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-12-23T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261228T080000Z",
+   "etag": "\"standup_20261228T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-12-28T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-12-28T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-12-28T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20261230T080000Z",
+   "etag": "\"standup_20261230T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2026-12-30T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-12-30T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-12-30T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270104T080000Z",
+   "etag": "\"standup_20270104T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-01-04T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-01-04T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-01-04T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270106T080000Z",
+   "etag": "\"standup_20270106T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-01-06T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-01-06T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-01-06T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270111T080000Z",
+   "etag": "\"standup_20270111T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-01-11T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-01-11T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-01-11T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270113T080000Z",
+   "etag": "\"standup_20270113T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-01-13T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-01-13T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-01-13T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270118T080000Z",
+   "etag": "\"standup_20270118T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-01-18T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-01-18T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-01-18T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270120T080000Z",
+   "etag": "\"standup_20270120T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-01-20T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-01-20T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-01-20T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270125T080000Z",
+   "etag": "\"standup_20270125T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-01-25T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-01-25T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-01-25T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270127T080000Z",
+   "etag": "\"standup_20270127T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-01-27T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-01-27T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-01-27T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270201T080000Z",
+   "etag": "\"standup_20270201T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-02-01T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-02-01T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-02-01T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270203T080000Z",
+   "etag": "\"standup_20270203T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-02-03T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-02-03T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-02-03T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270208T080000Z",
+   "etag": "\"standup_20270208T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-02-08T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-02-08T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-02-08T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270210T080000Z",
+   "etag": "\"standup_20270210T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-02-10T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-02-10T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-02-10T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270215T080000Z",
+   "etag": "\"standup_20270215T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-02-15T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-02-15T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-02-15T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270217T080000Z",
+   "etag": "\"standup_20270217T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-02-17T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-02-17T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-02-17T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270222T080000Z",
+   "etag": "\"standup_20270222T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-02-22T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-02-22T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-02-22T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270224T080000Z",
+   "etag": "\"standup_20270224T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-02-24T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-02-24T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-02-24T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270301T080000Z",
+   "etag": "\"standup_20270301T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-03-01T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-01T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-01T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270303T080000Z",
+   "etag": "\"standup_20270303T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-03-03T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-03T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-03T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270308T080000Z",
+   "etag": "\"standup_20270308T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-03-08T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-08T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-08T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270310T080000Z",
+   "etag": "\"standup_20270310T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-03-10T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-10T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-10T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270315T080000Z",
+   "etag": "\"standup_20270315T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-03-15T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-15T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-15T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270317T080000Z",
+   "etag": "\"standup_20270317T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-03-17T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-17T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-17T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270322T080000Z",
+   "etag": "\"standup_20270322T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-03-22T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-22T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-22T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270324T080000Z",
+   "etag": "\"standup_20270324T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-03-24T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-24T09:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-24T09:15:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270329T070000Z",
+   "etag": "\"standup_20270329T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-03-29T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-29T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-29T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270331T070000Z",
+   "etag": "\"standup_20270331T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-03-31T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-31T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-31T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270405T070000Z",
+   "etag": "\"standup_20270405T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-04-05T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-04-05T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-04-05T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270407T070000Z",
+   "etag": "\"standup_20270407T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-04-07T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-04-07T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-04-07T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270412T070000Z",
+   "etag": "\"standup_20270412T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-04-12T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-04-12T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-04-12T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270414T070000Z",
+   "etag": "\"standup_20270414T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-04-14T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-04-14T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-04-14T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270419T070000Z",
+   "etag": "\"standup_20270419T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-04-19T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-04-19T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-04-19T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270421T070000Z",
+   "etag": "\"standup_20270421T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-04-21T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-04-21T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-04-21T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270426T070000Z",
+   "etag": "\"standup_20270426T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-04-26T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-04-26T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-04-26T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "standup_20270428T070000Z",
+   "etag": "\"standup_20270428T070000Z-i\"",
+   "status": "confirmed",
+   "summary": "Standup",
+   "recurringEventId": "standup",
+   "originalStartTime": {
+    "dateTime": "2027-04-28T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-04-28T09:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-04-28T09:15:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260901T123000Z",
+   "etag": "\"ny_20260901T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-01T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-01T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-01T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260902T123000Z",
+   "etag": "\"ny_20260902T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-02T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-02T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-02T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260903T123000Z",
+   "etag": "\"ny_20260903T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-03T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-03T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-03T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260904T123000Z",
+   "etag": "\"ny_20260904T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-04T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-04T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-04T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260905T123000Z",
+   "etag": "\"ny_20260905T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-05T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-05T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-05T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260906T123000Z",
+   "etag": "\"ny_20260906T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-06T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-06T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-06T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260907T123000Z",
+   "etag": "\"ny_20260907T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-07T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-07T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-07T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260908T123000Z",
+   "etag": "\"ny_20260908T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-08T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-08T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-08T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260909T123000Z",
+   "etag": "\"ny_20260909T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-09T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-09T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-09T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260910T123000Z",
+   "etag": "\"ny_20260910T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-10T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-10T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-10T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260911T123000Z",
+   "etag": "\"ny_20260911T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-11T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-11T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-11T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260912T123000Z",
+   "etag": "\"ny_20260912T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-12T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-12T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-12T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260913T123000Z",
+   "etag": "\"ny_20260913T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-13T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-13T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-13T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260914T123000Z",
+   "etag": "\"ny_20260914T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-14T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-14T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-14T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260915T123000Z",
+   "etag": "\"ny_20260915T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-15T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-15T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-15T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260916T123000Z",
+   "etag": "\"ny_20260916T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-16T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-16T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-16T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260917T123000Z",
+   "etag": "\"ny_20260917T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-17T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-17T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-17T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260918T123000Z",
+   "etag": "\"ny_20260918T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-18T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-18T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-18T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260919T123000Z",
+   "etag": "\"ny_20260919T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-19T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-19T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-19T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260920T123000Z",
+   "etag": "\"ny_20260920T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-20T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-20T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-20T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260921T123000Z",
+   "etag": "\"ny_20260921T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-21T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-21T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-21T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260922T123000Z",
+   "etag": "\"ny_20260922T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-22T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-22T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-22T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260923T123000Z",
+   "etag": "\"ny_20260923T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-23T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-23T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-23T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260924T123000Z",
+   "etag": "\"ny_20260924T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-24T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-24T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-24T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260925T123000Z",
+   "etag": "\"ny_20260925T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-25T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-25T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-25T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260926T123000Z",
+   "etag": "\"ny_20260926T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-26T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-26T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-26T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260927T123000Z",
+   "etag": "\"ny_20260927T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-27T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-27T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-27T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260928T123000Z",
+   "etag": "\"ny_20260928T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-28T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-28T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-28T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260929T123000Z",
+   "etag": "\"ny_20260929T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-29T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-29T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-29T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20260930T123000Z",
+   "etag": "\"ny_20260930T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-09-30T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-09-30T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-09-30T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261001T123000Z",
+   "etag": "\"ny_20261001T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-01T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-01T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-01T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261002T123000Z",
+   "etag": "\"ny_20261002T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-02T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-02T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-02T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261003T123000Z",
+   "etag": "\"ny_20261003T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-03T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-03T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-03T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261004T123000Z",
+   "etag": "\"ny_20261004T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-04T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-04T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-04T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261005T123000Z",
+   "etag": "\"ny_20261005T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-05T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-05T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-05T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261006T123000Z",
+   "etag": "\"ny_20261006T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-06T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-06T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-06T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261007T123000Z",
+   "etag": "\"ny_20261007T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-07T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-07T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-07T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261008T123000Z",
+   "etag": "\"ny_20261008T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-08T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-08T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-08T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261009T123000Z",
+   "etag": "\"ny_20261009T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-09T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-09T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-09T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261010T123000Z",
+   "etag": "\"ny_20261010T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-10T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-10T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-10T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261011T123000Z",
+   "etag": "\"ny_20261011T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-11T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-11T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-11T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261012T123000Z",
+   "etag": "\"ny_20261012T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-12T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-12T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-12T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261013T123000Z",
+   "etag": "\"ny_20261013T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-13T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-13T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-13T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261014T123000Z",
+   "etag": "\"ny_20261014T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-14T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-14T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-14T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261015T123000Z",
+   "etag": "\"ny_20261015T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-15T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-15T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-15T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261016T123000Z",
+   "etag": "\"ny_20261016T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-16T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-16T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-16T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261017T123000Z",
+   "etag": "\"ny_20261017T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-17T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-17T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-17T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261018T123000Z",
+   "etag": "\"ny_20261018T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-18T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-18T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-18T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261019T123000Z",
+   "etag": "\"ny_20261019T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-19T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-19T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-19T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261020T123000Z",
+   "etag": "\"ny_20261020T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-20T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-20T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-20T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261021T123000Z",
+   "etag": "\"ny_20261021T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-21T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-21T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-21T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261022T123000Z",
+   "etag": "\"ny_20261022T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-22T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-22T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-22T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261023T123000Z",
+   "etag": "\"ny_20261023T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-23T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-23T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-23T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261024T123000Z",
+   "etag": "\"ny_20261024T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-24T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-24T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-24T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261025T123000Z",
+   "etag": "\"ny_20261025T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-25T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-25T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-25T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261026T123000Z",
+   "etag": "\"ny_20261026T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-26T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-26T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-26T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261027T123000Z",
+   "etag": "\"ny_20261027T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-27T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-27T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-27T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261028T123000Z",
+   "etag": "\"ny_20261028T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-28T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-28T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-28T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261029T123000Z",
+   "etag": "\"ny_20261029T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-29T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-29T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-29T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261030T123000Z",
+   "etag": "\"ny_20261030T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-30T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-30T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-30T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261031T123000Z",
+   "etag": "\"ny_20261031T123000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-10-31T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-10-31T08:30:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-10-31T09:00:00-04:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261101T133000Z",
+   "etag": "\"ny_20261101T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-01T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-01T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-01T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261102T133000Z",
+   "etag": "\"ny_20261102T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-02T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-02T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-02T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261103T133000Z",
+   "etag": "\"ny_20261103T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-03T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-03T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-03T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261104T133000Z",
+   "etag": "\"ny_20261104T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-04T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-04T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-04T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261105T133000Z",
+   "etag": "\"ny_20261105T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-05T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-05T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-05T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261106T133000Z",
+   "etag": "\"ny_20261106T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-06T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-06T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-06T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261107T133000Z",
+   "etag": "\"ny_20261107T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-07T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-07T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-07T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261108T133000Z",
+   "etag": "\"ny_20261108T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-08T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-08T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-08T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261109T133000Z",
+   "etag": "\"ny_20261109T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-09T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-09T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-09T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261110T133000Z",
+   "etag": "\"ny_20261110T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-10T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-10T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-10T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261111T133000Z",
+   "etag": "\"ny_20261111T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-11T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-11T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-11T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261112T133000Z",
+   "etag": "\"ny_20261112T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-12T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-12T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-12T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261113T133000Z",
+   "etag": "\"ny_20261113T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-13T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-13T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-13T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261114T133000Z",
+   "etag": "\"ny_20261114T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-14T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-14T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-14T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261115T133000Z",
+   "etag": "\"ny_20261115T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-15T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-15T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-15T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261116T133000Z",
+   "etag": "\"ny_20261116T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-16T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-16T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-16T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261117T133000Z",
+   "etag": "\"ny_20261117T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-17T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-17T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-17T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261118T133000Z",
+   "etag": "\"ny_20261118T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-18T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-18T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-18T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261119T133000Z",
+   "etag": "\"ny_20261119T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-19T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-19T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-19T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261120T133000Z",
+   "etag": "\"ny_20261120T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-20T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-20T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-20T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261121T133000Z",
+   "etag": "\"ny_20261121T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-21T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-21T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-21T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261122T133000Z",
+   "etag": "\"ny_20261122T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-22T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-22T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-22T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261123T133000Z",
+   "etag": "\"ny_20261123T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-23T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-23T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-23T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261124T133000Z",
+   "etag": "\"ny_20261124T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-24T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-24T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-24T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261125T133000Z",
+   "etag": "\"ny_20261125T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-25T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-25T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-25T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261126T133000Z",
+   "etag": "\"ny_20261126T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-26T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-26T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-26T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261127T133000Z",
+   "etag": "\"ny_20261127T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-27T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-27T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-27T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261128T133000Z",
+   "etag": "\"ny_20261128T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-28T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-28T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-28T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261129T133000Z",
+   "etag": "\"ny_20261129T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-29T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-29T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-29T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261130T133000Z",
+   "etag": "\"ny_20261130T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-11-30T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-11-30T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-11-30T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261201T133000Z",
+   "etag": "\"ny_20261201T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-01T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-01T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-01T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261202T133000Z",
+   "etag": "\"ny_20261202T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-02T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-02T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-02T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261203T133000Z",
+   "etag": "\"ny_20261203T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-03T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-03T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-03T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261204T133000Z",
+   "etag": "\"ny_20261204T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-04T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-04T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-04T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261205T133000Z",
+   "etag": "\"ny_20261205T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-05T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-05T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-05T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261206T133000Z",
+   "etag": "\"ny_20261206T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-06T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-06T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-06T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261207T133000Z",
+   "etag": "\"ny_20261207T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-07T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-07T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-07T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261208T133000Z",
+   "etag": "\"ny_20261208T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-08T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-08T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-08T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261209T133000Z",
+   "etag": "\"ny_20261209T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-09T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-09T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-09T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261210T133000Z",
+   "etag": "\"ny_20261210T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-10T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-10T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-10T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261211T133000Z",
+   "etag": "\"ny_20261211T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-11T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-11T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-11T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261212T133000Z",
+   "etag": "\"ny_20261212T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-12T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-12T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-12T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261213T133000Z",
+   "etag": "\"ny_20261213T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-13T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-13T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-13T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261214T133000Z",
+   "etag": "\"ny_20261214T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-14T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-14T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-14T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261215T133000Z",
+   "etag": "\"ny_20261215T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-15T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-15T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-15T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261216T133000Z",
+   "etag": "\"ny_20261216T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-16T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-16T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-16T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261217T133000Z",
+   "etag": "\"ny_20261217T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-17T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-17T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-17T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261218T133000Z",
+   "etag": "\"ny_20261218T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-18T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-18T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-18T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261219T133000Z",
+   "etag": "\"ny_20261219T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-19T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-19T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-19T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261220T133000Z",
+   "etag": "\"ny_20261220T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-20T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-20T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-20T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261221T133000Z",
+   "etag": "\"ny_20261221T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-21T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-21T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-21T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261222T133000Z",
+   "etag": "\"ny_20261222T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-22T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-22T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-22T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261223T133000Z",
+   "etag": "\"ny_20261223T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-23T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-23T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-23T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261224T133000Z",
+   "etag": "\"ny_20261224T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-24T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-24T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-24T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261225T133000Z",
+   "etag": "\"ny_20261225T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-25T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-25T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-25T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261226T133000Z",
+   "etag": "\"ny_20261226T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-26T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-26T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-26T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261227T133000Z",
+   "etag": "\"ny_20261227T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-27T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-27T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-27T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261228T133000Z",
+   "etag": "\"ny_20261228T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-28T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-28T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-28T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261229T133000Z",
+   "etag": "\"ny_20261229T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-29T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-29T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-29T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261230T133000Z",
+   "etag": "\"ny_20261230T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-30T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-30T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-30T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20261231T133000Z",
+   "etag": "\"ny_20261231T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2026-12-31T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2026-12-31T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2026-12-31T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270101T133000Z",
+   "etag": "\"ny_20270101T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-01T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-01T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-01T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270102T133000Z",
+   "etag": "\"ny_20270102T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-02T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-02T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-02T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270103T133000Z",
+   "etag": "\"ny_20270103T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-03T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-03T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-03T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270104T133000Z",
+   "etag": "\"ny_20270104T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-04T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-04T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-04T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270105T133000Z",
+   "etag": "\"ny_20270105T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-05T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-05T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-05T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270106T133000Z",
+   "etag": "\"ny_20270106T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-06T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-06T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-06T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270107T133000Z",
+   "etag": "\"ny_20270107T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-07T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-07T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-07T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270108T133000Z",
+   "etag": "\"ny_20270108T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-08T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-08T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-08T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270109T133000Z",
+   "etag": "\"ny_20270109T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-09T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-09T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-09T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270110T133000Z",
+   "etag": "\"ny_20270110T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-10T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-10T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-10T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270111T133000Z",
+   "etag": "\"ny_20270111T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-11T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-11T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-11T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270112T133000Z",
+   "etag": "\"ny_20270112T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-12T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-12T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-12T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270113T133000Z",
+   "etag": "\"ny_20270113T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-13T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-13T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-13T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270114T133000Z",
+   "etag": "\"ny_20270114T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-14T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-14T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-14T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270115T133000Z",
+   "etag": "\"ny_20270115T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-15T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-15T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-15T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270116T133000Z",
+   "etag": "\"ny_20270116T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-16T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-16T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-16T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270117T133000Z",
+   "etag": "\"ny_20270117T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-17T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-17T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-17T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270118T133000Z",
+   "etag": "\"ny_20270118T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-18T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-18T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-18T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270119T133000Z",
+   "etag": "\"ny_20270119T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-19T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-19T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-19T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270120T133000Z",
+   "etag": "\"ny_20270120T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-20T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-20T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-20T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270121T133000Z",
+   "etag": "\"ny_20270121T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-21T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-21T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-21T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270122T133000Z",
+   "etag": "\"ny_20270122T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-22T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-22T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-22T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270123T133000Z",
+   "etag": "\"ny_20270123T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-23T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-23T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-23T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270124T133000Z",
+   "etag": "\"ny_20270124T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-24T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-24T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-24T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270125T133000Z",
+   "etag": "\"ny_20270125T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-25T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-25T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-25T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270126T133000Z",
+   "etag": "\"ny_20270126T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-26T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-26T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-26T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270127T133000Z",
+   "etag": "\"ny_20270127T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-27T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-27T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-27T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270128T133000Z",
+   "etag": "\"ny_20270128T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-28T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-28T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-28T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270129T133000Z",
+   "etag": "\"ny_20270129T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-29T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-29T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-29T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270130T133000Z",
+   "etag": "\"ny_20270130T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-30T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-30T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-30T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270131T133000Z",
+   "etag": "\"ny_20270131T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-01-31T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-01-31T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-01-31T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270201T133000Z",
+   "etag": "\"ny_20270201T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-01T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-01T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-01T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270202T133000Z",
+   "etag": "\"ny_20270202T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-02T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-02T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-02T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270203T133000Z",
+   "etag": "\"ny_20270203T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-03T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-03T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-03T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270204T133000Z",
+   "etag": "\"ny_20270204T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-04T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-04T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-04T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270205T133000Z",
+   "etag": "\"ny_20270205T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-05T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-05T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-05T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270206T133000Z",
+   "etag": "\"ny_20270206T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-06T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-06T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-06T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270207T133000Z",
+   "etag": "\"ny_20270207T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-07T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-07T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-07T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270208T133000Z",
+   "etag": "\"ny_20270208T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-08T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-08T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-08T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270209T133000Z",
+   "etag": "\"ny_20270209T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-09T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-09T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-09T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270210T133000Z",
+   "etag": "\"ny_20270210T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-10T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-10T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-10T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270211T133000Z",
+   "etag": "\"ny_20270211T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-11T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-11T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-11T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270212T133000Z",
+   "etag": "\"ny_20270212T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-12T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-12T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-12T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270213T133000Z",
+   "etag": "\"ny_20270213T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-13T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-13T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-13T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270214T133000Z",
+   "etag": "\"ny_20270214T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-14T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-14T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-14T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270215T133000Z",
+   "etag": "\"ny_20270215T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-15T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-15T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-15T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270216T133000Z",
+   "etag": "\"ny_20270216T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-16T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-16T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-16T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270217T133000Z",
+   "etag": "\"ny_20270217T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-17T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-17T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-17T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270218T133000Z",
+   "etag": "\"ny_20270218T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-18T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-18T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-18T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270219T133000Z",
+   "etag": "\"ny_20270219T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-19T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-19T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-19T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270220T133000Z",
+   "etag": "\"ny_20270220T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-20T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-20T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-20T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270221T133000Z",
+   "etag": "\"ny_20270221T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-21T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-21T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-21T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270222T133000Z",
+   "etag": "\"ny_20270222T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-22T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-22T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-22T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270223T133000Z",
+   "etag": "\"ny_20270223T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-23T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-23T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-23T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270224T133000Z",
+   "etag": "\"ny_20270224T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-24T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-24T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-24T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270225T133000Z",
+   "etag": "\"ny_20270225T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-25T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-25T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-25T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270226T133000Z",
+   "etag": "\"ny_20270226T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-26T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-26T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-26T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270227T133000Z",
+   "etag": "\"ny_20270227T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-27T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-27T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-27T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270228T133000Z",
+   "etag": "\"ny_20270228T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-02-28T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-02-28T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-02-28T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270301T133000Z",
+   "etag": "\"ny_20270301T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-03-01T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-03-01T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-03-01T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270302T133000Z",
+   "etag": "\"ny_20270302T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-03-02T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-03-02T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-03-02T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270303T133000Z",
+   "etag": "\"ny_20270303T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-03-03T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-03-03T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-03-03T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270304T133000Z",
+   "etag": "\"ny_20270304T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-03-04T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-03-04T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-03-04T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270305T133000Z",
+   "etag": "\"ny_20270305T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-03-05T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-03-05T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-03-05T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270306T133000Z",
+   "etag": "\"ny_20270306T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-03-06T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-03-06T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-03-06T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "ny_20270307T133000Z",
+   "etag": "\"ny_20270307T133000Z-i\"",
+   "status": "confirmed",
+   "summary": "New York sync",
+   "recurringEventId": "ny",
+   "originalStartTime": {
+    "dateTime": "2027-03-07T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "start": {
+    "dateTime": "2027-03-07T08:30:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "end": {
+    "dateTime": "2027-03-07T09:00:00-05:00",
+    "timeZone": "America/New_York"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "review_20260925T160000Z",
+   "etag": "\"review_20260925T160000Z-i\"",
+   "status": "confirmed",
+   "summary": "Monthly review",
+   "recurringEventId": "review",
+   "originalStartTime": {
+    "dateTime": "2026-09-25T17:00:00+01:00",
+    "timeZone": "Europe/London"
+   },
+   "start": {
+    "dateTime": "2026-09-25T17:00:00+01:00",
+    "timeZone": "Europe/London"
+   },
+   "end": {
+    "dateTime": "2026-09-25T18:00:00+01:00",
+    "timeZone": "Europe/London"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "review_20261030T170000Z",
+   "etag": "\"review_20261030T170000Z-i\"",
+   "status": "confirmed",
+   "summary": "Monthly review",
+   "recurringEventId": "review",
+   "originalStartTime": {
+    "dateTime": "2026-10-30T17:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "start": {
+    "dateTime": "2026-10-30T17:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "end": {
+    "dateTime": "2026-10-30T18:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "review_20261127T170000Z",
+   "etag": "\"review_20261127T170000Z-i\"",
+   "status": "confirmed",
+   "summary": "Monthly review",
+   "recurringEventId": "review",
+   "originalStartTime": {
+    "dateTime": "2026-11-27T17:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "start": {
+    "dateTime": "2026-11-27T17:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "end": {
+    "dateTime": "2026-11-27T18:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "review_20261225T170000Z",
+   "etag": "\"review_20261225T170000Z-i\"",
+   "status": "confirmed",
+   "summary": "Monthly review",
+   "recurringEventId": "review",
+   "originalStartTime": {
+    "dateTime": "2026-12-25T17:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "start": {
+    "dateTime": "2026-12-25T17:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "end": {
+    "dateTime": "2026-12-25T18:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "review_20270129T170000Z",
+   "etag": "\"review_20270129T170000Z-i\"",
+   "status": "confirmed",
+   "summary": "Monthly review",
+   "recurringEventId": "review",
+   "originalStartTime": {
+    "dateTime": "2027-01-29T17:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "start": {
+    "dateTime": "2027-01-29T17:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "end": {
+    "dateTime": "2027-01-29T18:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "review_20270226T170000Z",
+   "etag": "\"review_20270226T170000Z-i\"",
+   "status": "confirmed",
+   "summary": "Monthly review",
+   "recurringEventId": "review",
+   "originalStartTime": {
+    "dateTime": "2027-02-26T17:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "start": {
+    "dateTime": "2027-02-26T17:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "end": {
+    "dateTime": "2027-02-26T18:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "review_20270326T170000Z",
+   "etag": "\"review_20270326T170000Z-i\"",
+   "status": "confirmed",
+   "summary": "Monthly review",
+   "recurringEventId": "review",
+   "originalStartTime": {
+    "dateTime": "2027-03-26T17:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "start": {
+    "dateTime": "2027-03-26T17:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "end": {
+    "dateTime": "2027-03-26T18:00:00+00:00",
+    "timeZone": "Europe/London"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "review_20270430T160000Z",
+   "etag": "\"review_20270430T160000Z-i\"",
+   "status": "confirmed",
+   "summary": "Monthly review",
+   "recurringEventId": "review",
+   "originalStartTime": {
+    "dateTime": "2027-04-30T17:00:00+01:00",
+    "timeZone": "Europe/London"
+   },
+   "start": {
+    "dateTime": "2027-04-30T17:00:00+01:00",
+    "timeZone": "Europe/London"
+   },
+   "end": {
+    "dateTime": "2027-04-30T18:00:00+01:00",
+    "timeZone": "Europe/London"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "birthday_20270314",
+   "etag": "\"birthday_20270314-i\"",
+   "status": "confirmed",
+   "summary": "Birthday",
+   "recurringEventId": "birthday",
+   "originalStartTime": {
+    "date": "2027-03-14"
+   },
+   "start": {
+    "date": "2027-03-14"
+   },
+   "end": {
+    "date": "2027-03-15"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "trip_20260905",
+   "etag": "\"trip_20260905-i\"",
+   "status": "confirmed",
+   "summary": "Trip",
+   "recurringEventId": "trip",
+   "originalStartTime": {
+    "date": "2026-09-05"
+   },
+   "start": {
+    "date": "2026-09-05"
+   },
+   "end": {
+    "date": "2026-09-07"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "trip_20260919",
+   "etag": "\"trip_20260919-i\"",
+   "status": "confirmed",
+   "summary": "Trip",
+   "recurringEventId": "trip",
+   "originalStartTime": {
+    "date": "2026-09-19"
+   },
+   "start": {
+    "date": "2026-09-19"
+   },
+   "end": {
+    "date": "2026-09-21"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "trip_20261017",
+   "etag": "\"trip_20261017-i\"",
+   "status": "confirmed",
+   "summary": "Trip",
+   "recurringEventId": "trip",
+   "originalStartTime": {
+    "date": "2026-10-17"
+   },
+   "start": {
+    "date": "2026-10-17"
+   },
+   "end": {
+    "date": "2026-10-19"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "trip_20261031",
+   "etag": "\"trip_20261031-i\"",
+   "status": "confirmed",
+   "summary": "Trip",
+   "recurringEventId": "trip",
+   "originalStartTime": {
+    "date": "2026-10-31"
+   },
+   "start": {
+    "date": "2026-10-31"
+   },
+   "end": {
+    "date": "2026-11-02"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "trip_20261114",
+   "etag": "\"trip_20261114-i\"",
+   "status": "confirmed",
+   "summary": "Trip",
+   "recurringEventId": "trip",
+   "originalStartTime": {
+    "date": "2026-11-14"
+   },
+   "start": {
+    "date": "2026-11-14"
+   },
+   "end": {
+    "date": "2026-11-16"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "trip_20261128",
+   "etag": "\"trip_20261128-i\"",
+   "status": "confirmed",
+   "summary": "Trip",
+   "recurringEventId": "trip",
+   "originalStartTime": {
+    "date": "2026-11-28"
+   },
+   "start": {
+    "date": "2026-11-28"
+   },
+   "end": {
+    "date": "2026-11-30"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "trip_20261212",
+   "etag": "\"trip_20261212-i\"",
+   "status": "confirmed",
+   "summary": "Trip",
+   "recurringEventId": "trip",
+   "originalStartTime": {
+    "date": "2026-12-12"
+   },
+   "start": {
+    "date": "2026-12-12"
+   },
+   "end": {
+    "date": "2026-12-14"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "trip_20261226",
+   "etag": "\"trip_20261226-i\"",
+   "status": "confirmed",
+   "summary": "Trip",
+   "recurringEventId": "trip",
+   "originalStartTime": {
+    "date": "2026-12-26"
+   },
+   "start": {
+    "date": "2026-12-26"
+   },
+   "end": {
+    "date": "2026-12-28"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "trip_20270109",
+   "etag": "\"trip_20270109-i\"",
+   "status": "confirmed",
+   "summary": "Trip",
+   "recurringEventId": "trip",
+   "originalStartTime": {
+    "date": "2027-01-09"
+   },
+   "start": {
+    "date": "2027-01-09"
+   },
+   "end": {
+    "date": "2027-01-11"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20260903T080000Z",
+   "etag": "\"thursday_20260903T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-09-03T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-09-03T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-09-03T11:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20260910T080000Z",
+   "etag": "\"thursday_20260910T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-09-10T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-09-10T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-09-10T11:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20260917T080000Z",
+   "etag": "\"thursday_20260917T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-09-17T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-09-17T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-09-17T11:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20260924T080000Z",
+   "etag": "\"thursday_20260924T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-09-24T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-09-24T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-09-24T11:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20261001T080000Z",
+   "etag": "\"thursday_20261001T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-10-01T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-10-01T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-10-01T11:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20261008T080000Z",
+   "etag": "\"thursday_20261008T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-10-08T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-10-08T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-10-08T11:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20261015T080000Z",
+   "etag": "\"thursday_20261015T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-10-15T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-10-15T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-10-15T11:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20261022T080000Z",
+   "etag": "\"thursday_20261022T080000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-10-22T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-10-22T10:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-10-22T11:00:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20261029T090000Z",
+   "etag": "\"thursday_20261029T090000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-10-29T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-10-29T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-10-29T11:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20261105T090000Z",
+   "etag": "\"thursday_20261105T090000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-11-05T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-11-05T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-11-05T11:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20261112T090000Z",
+   "etag": "\"thursday_20261112T090000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-11-12T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-11-12T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-11-12T11:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20261119T090000Z",
+   "etag": "\"thursday_20261119T090000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-11-19T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-11-19T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-11-19T11:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20261126T090000Z",
+   "etag": "\"thursday_20261126T090000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-11-26T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-11-26T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-11-26T11:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20261203T090000Z",
+   "etag": "\"thursday_20261203T090000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-12-03T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-12-03T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-12-03T11:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20261210T090000Z",
+   "etag": "\"thursday_20261210T090000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-12-10T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-12-10T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-12-10T11:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20261217T090000Z",
+   "etag": "\"thursday_20261217T090000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-12-17T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-12-17T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-12-17T11:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20261224T090000Z",
+   "etag": "\"thursday_20261224T090000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-12-24T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-12-24T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-12-24T11:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "thursday_20261231T090000Z",
+   "etag": "\"thursday_20261231T090000Z-i\"",
+   "status": "confirmed",
+   "summary": "Thursday",
+   "recurringEventId": "thursday",
+   "originalStartTime": {
+    "dateTime": "2026-12-31T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2026-12-31T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2026-12-31T11:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "payday_20261031T120000Z",
+   "etag": "\"payday_20261031T120000Z-i\"",
+   "status": "confirmed",
+   "summary": "Payday",
+   "recurringEventId": "payday",
+   "originalStartTime": {
+    "dateTime": "2026-10-31T12:00:00+00:00",
+    "timeZone": "UTC"
+   },
+   "start": {
+    "dateTime": "2026-10-31T12:00:00+00:00",
+    "timeZone": "UTC"
+   },
+   "end": {
+    "dateTime": "2026-10-31T13:00:00+00:00",
+    "timeZone": "UTC"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "payday_20261231T120000Z",
+   "etag": "\"payday_20261231T120000Z-i\"",
+   "status": "confirmed",
+   "summary": "Payday",
+   "recurringEventId": "payday",
+   "originalStartTime": {
+    "dateTime": "2026-12-31T12:00:00+00:00",
+    "timeZone": "UTC"
+   },
+   "start": {
+    "dateTime": "2026-12-31T12:00:00+00:00",
+    "timeZone": "UTC"
+   },
+   "end": {
+    "dateTime": "2026-12-31T13:00:00+00:00",
+    "timeZone": "UTC"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "payday_20270131T120000Z",
+   "etag": "\"payday_20270131T120000Z-i\"",
+   "status": "confirmed",
+   "summary": "Payday",
+   "recurringEventId": "payday",
+   "originalStartTime": {
+    "dateTime": "2027-01-31T12:00:00+00:00",
+    "timeZone": "UTC"
+   },
+   "start": {
+    "dateTime": "2027-01-31T12:00:00+00:00",
+    "timeZone": "UTC"
+   },
+   "end": {
+    "dateTime": "2027-01-31T13:00:00+00:00",
+    "timeZone": "UTC"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "payday_20270331T120000Z",
+   "etag": "\"payday_20270331T120000Z-i\"",
+   "status": "confirmed",
+   "summary": "Payday",
+   "recurringEventId": "payday",
+   "originalStartTime": {
+    "dateTime": "2027-03-31T12:00:00+00:00",
+    "timeZone": "UTC"
+   },
+   "start": {
+    "dateTime": "2027-03-31T12:00:00+00:00",
+    "timeZone": "UTC"
+   },
+   "end": {
+    "dateTime": "2027-03-31T13:00:00+00:00",
+    "timeZone": "UTC"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "night_20270320T013000Z",
+   "etag": "\"night_20270320T013000Z-i\"",
+   "status": "confirmed",
+   "summary": "Night job",
+   "recurringEventId": "night",
+   "originalStartTime": {
+    "dateTime": "2027-03-20T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-20T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-20T02:50:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "night_20270321T013000Z",
+   "etag": "\"night_20270321T013000Z-i\"",
+   "status": "confirmed",
+   "summary": "Night job",
+   "recurringEventId": "night",
+   "originalStartTime": {
+    "dateTime": "2027-03-21T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-21T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-21T02:50:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "night_20270322T013000Z",
+   "etag": "\"night_20270322T013000Z-i\"",
+   "status": "confirmed",
+   "summary": "Night job",
+   "recurringEventId": "night",
+   "originalStartTime": {
+    "dateTime": "2027-03-22T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-22T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-22T02:50:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "night_20270323T013000Z",
+   "etag": "\"night_20270323T013000Z-i\"",
+   "status": "confirmed",
+   "summary": "Night job",
+   "recurringEventId": "night",
+   "originalStartTime": {
+    "dateTime": "2027-03-23T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-23T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-23T02:50:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "night_20270324T013000Z",
+   "etag": "\"night_20270324T013000Z-i\"",
+   "status": "confirmed",
+   "summary": "Night job",
+   "recurringEventId": "night",
+   "originalStartTime": {
+    "dateTime": "2027-03-24T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-24T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-24T02:50:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "night_20270325T013000Z",
+   "etag": "\"night_20270325T013000Z-i\"",
+   "status": "confirmed",
+   "summary": "Night job",
+   "recurringEventId": "night",
+   "originalStartTime": {
+    "dateTime": "2027-03-25T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-25T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-25T02:50:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "night_20270326T013000Z",
+   "etag": "\"night_20270326T013000Z-i\"",
+   "status": "confirmed",
+   "summary": "Night job",
+   "recurringEventId": "night",
+   "originalStartTime": {
+    "dateTime": "2027-03-26T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-26T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-26T02:50:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "night_20270327T013000Z",
+   "etag": "\"night_20270327T013000Z-i\"",
+   "status": "confirmed",
+   "summary": "Night job",
+   "recurringEventId": "night",
+   "originalStartTime": {
+    "dateTime": "2027-03-27T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-27T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-27T02:50:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "night_20270328T013000Z",
+   "etag": "\"night_20270328T013000Z-i\"",
+   "status": "confirmed",
+   "summary": "Night job",
+   "recurringEventId": "night",
+   "originalStartTime": {
+    "dateTime": "2027-03-28T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-28T02:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-28T02:50:00+01:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "night_20270329T003000Z",
+   "etag": "\"night_20270329T003000Z-i\"",
+   "status": "confirmed",
+   "summary": "Night job",
+   "recurringEventId": "night",
+   "originalStartTime": {
+    "dateTime": "2027-03-29T02:30:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-29T02:30:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-29T02:50:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "night_20270330T003000Z",
+   "etag": "\"night_20270330T003000Z-i\"",
+   "status": "confirmed",
+   "summary": "Night job",
+   "recurringEventId": "night",
+   "originalStartTime": {
+    "dateTime": "2027-03-30T02:30:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-30T02:30:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-30T02:50:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "night_20270331T003000Z",
+   "etag": "\"night_20270331T003000Z-i\"",
+   "status": "confirmed",
+   "summary": "Night job",
+   "recurringEventId": "night",
+   "originalStartTime": {
+    "dateTime": "2027-03-31T02:30:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-03-31T02:30:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-03-31T02:50:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "night_20270401T003000Z",
+   "etag": "\"night_20270401T003000Z-i\"",
+   "status": "confirmed",
+   "summary": "Night job",
+   "recurringEventId": "night",
+   "originalStartTime": {
+    "dateTime": "2027-04-01T02:30:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-04-01T02:30:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-04-01T02:50:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "night_20270402T003000Z",
+   "etag": "\"night_20270402T003000Z-i\"",
+   "status": "confirmed",
+   "summary": "Night job",
+   "recurringEventId": "night",
+   "originalStartTime": {
+    "dateTime": "2027-04-02T02:30:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "start": {
+    "dateTime": "2027-04-02T02:30:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "end": {
+    "dateTime": "2027-04-02T02:50:00+02:00",
+    "timeZone": "Europe/Berlin"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "dentist",
+   "etag": "\"dentist\"",
+   "status": "confirmed",
+   "summary": "Dentist",
+   "start": {
+    "dateTime": "2026-10-12T07:00:00+00:00"
+   },
+   "end": {
+    "dateTime": "2026-10-12T08:00:00+00:00"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "holiday",
+   "etag": "\"holiday\"",
+   "status": "confirmed",
+   "summary": "Holiday",
+   "start": {
+    "date": "2026-12-25"
+   },
+   "end": {
+    "date": "2026-12-27"
+   },
+   "organizer": {
+    "email": "owner@example.com",
+    "self": true
+   }
+  },
+  {
+   "kind": "calendar#event",
+   "id": "hidden_20261201T150000Z",
+   "etag": "\"orphan\"",
+   "status": "confirmed",
+   "summary": "One occurrence",
+   "recurringEventId": "hidden",
+   "originalStartTime": {
+    "dateTime": "2026-12-01T15:00:00Z"
+   },
+   "start": {
+    "dateTime": "2026-12-01T15:00:00Z"
+   },
+   "end": {
+    "dateTime": "2026-12-01T16:00:00Z"
+   },
+   "organizer": {
+    "email": "someone@example.com"
+   }
+  }
+ ]
+}

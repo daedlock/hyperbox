@@ -1,0 +1,23 @@
+Authentication-Results: spf=pass (sender IP is 192.0.2.20)
+ smtp.mailfrom=example.net; dkim=pass (signature was verified)
+ header.d=example.net;dmarc=pass action=none
+ header.from=example.net;compauth=pass reason=100
+From: Dalia Saleh <dalia@example.net>
+To: Omar Nasser <omar@example.org>
+Subject: Accepted: Roadmap
+Thread-Topic: Roadmap
+Date: Fri, 20 Nov 2026 11:15:00 +0000
+Message-ID: <AM9PR01MB0001F00DF00DF00DF00D@AM9PR01MB0001.eurprd01.prod.example.net>
+Content-Type: text/calendar; charset="utf-8"; method=REPLY
+Content-Transfer-Encoding: base64
+MIME-Version: 1.0
+
+QkVHSU46VkNBTEVOREFSDQpNRVRIT0Q6UkVQTFkNClBST0RJRDpNaWNyb3NvZnQgRXhjaGFuZ2Ug
+U2VydmVyIDIwMTANClZFUlNJT046Mi4wDQpCRUdJTjpWRVZFTlQNCkFUVEVOREVFO1BBUlRTVEFU
+PUFDQ0VQVEVEO0NOPURhbGlhIFNhbGVoOm1haWx0bzpkYWxpYUBleGFtcGxlLm5ldA0KQ09NTUVO
+VDtMQU5HVUFHRT1lbi1VUzpcbg0KVUlEOm93bi1wbGFuLTFAZXhhbXBsZS5vcmcNClNVTU1BUlk7
+TEFOR1VBR0U9ZW4tVVM6QWNjZXB0ZWQ6IFJvYWRtYXANCkRUU1RBUlQ6MjAyNjEyMDRUMDkwMDAw
+Wg0KRFRFTkQ6MjAyNjEyMDRUMTAwMDAwWg0KQ0xBU1M6UFVCTElDDQpQUklPUklUWTo1DQpEVFNU
+QU1QOjIwMjYxMTIwVDExMTUwMFoNClRSQU5TUDpPUEFRVUUNClNUQVRVUzpDT05GSVJNRUQNClNF
+UVVFTkNFOjANCk9SR0FOSVpFUjtDTj1PbWFyIE5hc3NlcjptYWlsdG86b21hckBleGFtcGxlLm9y
+Zw0KRU5EOlZFVkVOVA0KRU5EOlZDQUxFTkRBUg0K

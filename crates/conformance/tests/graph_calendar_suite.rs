@@ -1,0 +1,341 @@
+//! The calendar conformance suite on the Graph source and [`GraphFixture`], and the Graph cases
+//! beyond it: the request shape, server instances, an event that does not read (no sweep), an
+//! outage on every page, `syncStateNotFound`, a throttled page, a page link off Graph, and an
+//! event moved out of the window, a tenant without consent, and the primary calendar alone.
+use std::collections::BTreeMap;
+
+use hyperbox_conformance::calendar_suite::{CalendarFixture, Read, Run};
+use hyperbox_conformance::graph::{Expiry, series};
+use hyperbox_conformance::graph_calendar::{GraphFixture, MAIN};
+use std::time::Duration;
+
+use hyperbox_core::contract::calendar::{CalendarSource, Occurrence};
+use hyperbox_core::contract::{Blocked, Error};
+use hyperbox_sync::{AccountState, calendar_window};
+use serde_json::Value;
+
+mod suite {
+    hyperbox_conformance::calendar_suite!(
+        hyperbox_conformance::graph_calendar::GraphFixture::start
+    );
+}
+
+const DAY_MS: i64 = 86_400_000;
+
+fn now_ms() -> i64 {
+    jiff::Timestamp::now().as_millisecond()
+}
+
+fn titles(rows: &[(&str, &str)]) -> BTreeMap<String, String> {
+    rows.iter()
+        .map(|(uid, title)| (uid.to_string(), title.to_string()))
+        .collect()
+}
+
+fn utc(ms: i64) -> String {
+    jiff::Timestamp::from_millisecond(ms)
+        .unwrap()
+        .strftime("%Y-%m-%dT%H:%M:%S")
+        .to_string()
+}
+
+fn is_server(state: &AccountState) -> bool {
+    matches!(state, AccountState::Offline(Error::Server { .. }))
+}
+
+/// Every delta request goes to the primary calendar's `calendarView/delta` with immutable ids,
+/// UTC times, plain-text bodies and pages of 50.
+#[tokio::test]
+async fn delta_requests_ask_for_immutable_ids_utc_and_pages_of_fifty() {
+    let f = GraphFixture::start().await;
+    f.put("a", "A", now_ms() + DAY_MS);
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    run.refresh().await;
+    let deltas: Vec<_> = f
+        .fake
+        .take_seen()
+        .into_iter()
+        .filter(|s| s.path.ends_with("/delta"))
+        .collect();
+    assert_eq!(deltas.len(), 2);
+    for seen in &deltas {
+        assert_eq!(seen.path, "/v1.0/me/calendarView/delta");
+        for wanted in [
+            r#"IdType="ImmutableId""#,
+            r#"outlook.timezone="UTC""#,
+            r#"outlook.body-content-type="text""#,
+            "odata.maxpagesize=50",
+        ] {
+            assert!(seen.prefer.contains(wanted), "{}", seen.prefer);
+        }
+    }
+    assert!(deltas[0].query.contains("startDateTime="));
+    assert!(deltas[1].query.contains("deltatoken="));
+    run.stop().await;
+}
+
+/// Occurrences of a series whose pattern does not convert (day 31, P-20b) are kept as the
+/// server's instances with their series; a cancelled occurrence leaves, and the others stay.
+#[tokio::test]
+async fn occurrences_are_server_instances_and_a_cancelled_one_leaves() {
+    let f = GraphFixture::start().await;
+    let now = now_ms();
+    let starts: Vec<(String, String)> = (1..=2)
+        .map(|n| {
+            (
+                utc(now + n * 7 * DAY_MS),
+                utc(now + n * 7 * DAY_MS + 3_600_000),
+            )
+        })
+        .collect();
+    let starts: Vec<(&str, &str)> = starts
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    for mut event in series("s1", "Weekly", &starts) {
+        if event["type"] == "seriesMaster" {
+            event["recurrence"]["pattern"] =
+                serde_json::json!({ "type": "absoluteMonthly", "dayOfMonth": 31 });
+        }
+        f.fake.put(MAIN, event);
+    }
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    assert_eq!(
+        run.titles(),
+        titles(&[("s1-o0", "Weekly"), ("s1-o1", "Weekly")])
+    );
+    for row in run.rows() {
+        assert_eq!(row.details.occurrence, Occurrence::Instance);
+        assert_eq!(row.details.series_id, "s1");
+    }
+    f.delete("s1-o1");
+    run.refresh().await;
+    assert_eq!(run.titles(), titles(&[("s1-o0", "Weekly")]));
+    run.stop().await;
+}
+
+/// HB-191 H1 on Graph: a snapshot with an event it cannot read keeps that event's row and
+/// sweeps nothing, so a deleted event stays until a snapshot reads every event.
+#[tokio::test]
+async fn a_snapshot_with_an_event_it_cannot_read_removes_nothing() {
+    let f = GraphFixture::start().await;
+    let now = now_ms();
+    for uid in ["a", "b", "c"] {
+        f.put(uid, &uid.to_uppercase(), now + DAY_MS);
+    }
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    let start = f.fake.event("b").unwrap()["start"].clone();
+    f.fake.edit("b", |b| {
+        b.insert("start".into(), Value::Null);
+        b.insert("subject".into(), "B2".into());
+    });
+    f.delete("c");
+    f.expire_cursors();
+    run.refresh().await;
+    assert_eq!(run.titles(), titles(&[("a", "A"), ("b", "B"), ("c", "C")]));
+
+    f.fake.edit("b", |b| {
+        b.insert("start".into(), start);
+    });
+    f.expire_cursors();
+    run.refresh().await;
+    assert_eq!(run.titles(), titles(&[("a", "A"), ("b", "B2")]));
+    run.stop().await;
+}
+
+/// HB-191 M2 on Graph: when every page fails, the first fill ends as `Server`, never as an
+/// empty calendar, and publishes no cursor; the next refresh fills it.
+#[tokio::test]
+async fn an_outage_on_every_page_is_server_and_never_an_empty_fill() {
+    let f = GraphFixture::start().await;
+    f.put("a", "A", now_ms() + DAY_MS);
+    f.fail_after(0, 1000);
+    let mut run = Run::start(&f).await;
+    let state = run.refresh_state().await;
+    assert!(is_server(&state), "{state:?}");
+    assert!(run.cursor().is_none());
+    assert!(run.titles().is_empty());
+
+    f.fake.state().fail = None;
+    run.refresh().await;
+    assert_eq!(run.titles(), titles(&[("a", "A")]));
+    run.stop().await;
+}
+
+/// The other expiry Graph sends: a 400 `syncStateNotFound` gives one snapshot.
+#[tokio::test]
+async fn sync_state_not_found_gives_one_snapshot() {
+    let f = GraphFixture::start().await;
+    let now = now_ms();
+    f.put("a", "A", now + DAY_MS);
+    f.put("b", "B", now + DAY_MS);
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    f.fake.state().expiry = Expiry::SyncStateNotFound;
+    f.delete("b");
+    f.expire_cursors();
+    let reads = f.reads().len();
+    run.refresh().await;
+    assert_eq!(&f.reads()[reads..], [Read::Delta, Read::Snapshot]);
+    assert_eq!(run.titles(), titles(&[("a", "A")]));
+    run.stop().await;
+}
+
+/// A 429 with `Retry-After` ends the refresh as `Server` with that wait and keeps the cursor;
+/// the next refresh brings the change.
+#[tokio::test]
+async fn a_throttled_page_keeps_the_cursor_and_the_next_refresh_lands() {
+    let f = GraphFixture::start().await;
+    let now = now_ms();
+    f.put("a", "A", now + DAY_MS);
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    let before = run.cursor();
+    f.put("b", "B", now + DAY_MS);
+    f.fake.fault(429, Some("1"), Some("ApplicationThrottled"));
+    let state = run.refresh_to_end().await;
+    assert!(
+        matches!(
+            state,
+            AccountState::Offline(Error::Server {
+                retry_after: Some(1),
+                ..
+            })
+        ),
+        "{state:?}"
+    );
+    assert_eq!(run.cursor(), before);
+    assert_eq!(run.titles(), titles(&[("a", "A")]));
+    run.refresh().await;
+    assert_eq!(run.titles(), titles(&[("a", "A"), ("b", "B")]));
+    run.stop().await;
+}
+
+/// A `nextLink` on another host is never followed: the fill ends as `Server` after its first
+/// page and publishes no cursor.
+#[tokio::test]
+async fn a_page_link_off_graph_is_never_followed() {
+    let f = GraphFixture::start().await;
+    let now = now_ms();
+    f.page_size(1);
+    f.put("a", "A", now + DAY_MS);
+    f.put("b", "B", now + DAY_MS);
+    f.fake.state().foreign_links = true;
+    let mut run = Run::start(&f).await;
+    let state = run.refresh_state().await;
+    assert!(is_server(&state), "{state:?}");
+    assert_eq!(f.reads(), [Read::Snapshot]);
+    assert!(run.cursor().is_none());
+    run.stop().await;
+}
+
+/// Graph says `@removed` for an event moved out of the window: its row leaves by its key.
+#[tokio::test]
+async fn an_event_moved_out_of_the_window_leaves() {
+    let f = GraphFixture::start().await;
+    let now = now_ms();
+    let window = calendar_window(now).unwrap();
+    f.put("a", "A", now + DAY_MS);
+    f.put("b", "B", now + DAY_MS);
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    f.put("b", "B", window.end_ms + 10 * DAY_MS);
+    run.refresh().await;
+    assert_eq!(run.titles(), titles(&[("a", "A")]));
+    run.stop().await;
+}
+
+/// A work tenant that did not approve Hyperbox answers 403 `ErrorAccessDenied`: the calendar is
+/// `Blocked` (contract v14d), keeps its rows, and a refresh asks Graph nothing until the
+/// person retries the service (HB-221).
+#[tokio::test]
+async fn a_tenant_without_consent_blocks_the_calendar_and_graph_is_not_asked_again() {
+    let f = GraphFixture::start().await;
+    f.put("a", "A", now_ms() + DAY_MS);
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    f.fake.state().consent_missing = true;
+    let state = run.refresh_to_end().await;
+    assert_eq!(
+        state,
+        AccountState::Blocked {
+            reason: Blocked::AdminConsent,
+            help: None
+        }
+    );
+    assert_eq!(run.titles(), titles(&[("a", "A")]));
+    f.fake.take_seen();
+    for _ in 0..3 {
+        run.engine().sync_calendar(run.account);
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(f.fake.take_seen().is_empty());
+    run.stop().await;
+}
+
+/// The primary calendar comes from `/me/calendar`, not from the list's `isDefaultCalendar`
+/// flags: with no flag the calendar and its rows stay; with two, its events show once.
+#[tokio::test]
+async fn the_primary_calendar_does_not_depend_on_the_default_flags() {
+    let f = GraphFixture::start().await;
+    f.put("a", "A", now_ms() + DAY_MS);
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+
+    f.fake.state().default_flags = Some(Vec::new());
+    let listed = CalendarSource::calendars(&f.graph()).await.unwrap();
+    assert_eq!(
+        listed
+            .iter()
+            .map(|c| c.remote_id.as_str())
+            .collect::<Vec<_>>(),
+        [MAIN]
+    );
+    run.refresh().await;
+    assert_eq!(run.titles(), titles(&[("a", "A")]));
+
+    f.fake.state().default_flags = Some(vec![MAIN.into(), "cal-shared".into()]);
+    let listed = CalendarSource::calendars(&f.graph()).await.unwrap();
+    assert_eq!(
+        listed
+            .iter()
+            .map(|c| c.remote_id.as_str())
+            .collect::<Vec<_>>(),
+        [MAIN]
+    );
+    run.refresh().await;
+    let rows = run.rows();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    run.stop().await;
+}
+
+/// `/me/calendar` fails: the refresh is `Server` and the stored calendar keeps its rows.
+#[tokio::test]
+async fn a_failed_primary_read_is_server_and_keeps_the_rows() {
+    let f = GraphFixture::start().await;
+    f.put("a", "A", now_ms() + DAY_MS);
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    f.fake.fault(503, None, None);
+    let state = run.refresh_to_end().await;
+    assert!(is_server(&state), "{state:?}");
+    assert_eq!(run.titles(), titles(&[("a", "A")]));
+    run.stop().await;
+}
+
+/// `changes` for a calendar that is not the primary is refused before any delta read: the
+/// primary's events can never be written into another calendar.
+#[tokio::test]
+async fn changes_of_another_calendar_are_refused_without_a_read() {
+    let f = GraphFixture::start().await;
+    f.put("a", "A", now_ms() + DAY_MS);
+    let window = calendar_window(now_ms()).unwrap();
+    let err = CalendarSource::changes(&f.graph(), "cal-shared", &window, None)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, Error::Rejected(_)), "{err:?}");
+    assert!(f.reads().is_empty());
+}

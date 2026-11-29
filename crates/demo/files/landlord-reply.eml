@@ -1,0 +1,25 @@
+From: Nour Saleh <nour.saleh@example.net>
+To: Karim Mansour <karim.mansour@example.org>
+Subject: Re: Lease renewal 2027
+Date: Mon, 02 Nov 2026 18:20:00 +0000
+Message-ID: <demo-landlord-1@mail.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="landlord-1"
+
+--landlord-1
+Content-Type: text/plain; charset=utf-8
+
+Hi Karim,
+
+The new rent is fine with me. I will sign section 4 when you send the
+final version. The heating check is on Thursday at 10:00.
+
+Nour
+
+--landlord-1
+Content-Type: text/plain; charset=utf-8; name="heating-check.txt"
+Content-Disposition: attachment; filename="heating-check.txt"
+
+Heating check, Thursday 10:00. The technician needs access to the balcony.
+
+--landlord-1--

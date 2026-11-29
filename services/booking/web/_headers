@@ -1,0 +1,12 @@
+# Unhashed file names: a short cache plus a long stale window. Repeat visits load at once from the
+# browser cache, and a new deploy reaches everyone within ten minutes.
+/*.js
+  Cache-Control: public, max-age=600, stale-while-revalidate=604800
+/lib/*
+  Cache-Control: public, max-age=600, stale-while-revalidate=604800
+/views/*
+  Cache-Control: public, max-age=600, stale-while-revalidate=604800
+/*.css
+  Cache-Control: public, max-age=600, stale-while-revalidate=604800
+/favicon.svg
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800

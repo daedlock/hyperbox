@@ -1,0 +1,22 @@
+From: Omar Nasser <omar@example.org>
+To: Sam Lee <sam@example.org>
+Subject: Draft ready
+Date: Tue, 10 Nov 2026 18:05:12 +0000
+Message-ID: <alt-5@mail.example.org>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt-boundary"
+
+--alt-boundary
+Content-Type: text/plain; charset=utf-8
+
+Hi Sam,
+
+The *draft* is ready for review.
+
+--alt-boundary
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+
+PGh0bWw+PGJvZHk+PHA+SGkgU2FtLDwvcD48cD5UaGUgPGI+ZHJhZnQ8L2I+IGlzIHJlYWR5IGZv
+ciByZXZpZXcuPC9wPjwvYm9keT48L2h0bWw+
+--alt-boundary--

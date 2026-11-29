@@ -1,0 +1,397 @@
+//! The GUI enqueues writes in edit order. Closing the application waits for a local write
+//! barrier; no save or quit waits for a provider.
+use std::collections::HashSet;
+use std::sync::mpsc::SyncSender;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use super::*;
+use crate::compose::{Field, valid_address};
+use crate::outbox::DraftView;
+use hyperbox_core::contract::Result;
+use hyperbox_core::contract::model::{Address, Draft, FolderRole, MessageBody, MessageMeta};
+use hyperbox_core::contract::source::DraftMirror;
+use hyperbox_sync::EditorDraft;
+use serde::Deserialize;
+use serde_json::Value;
+use uuid::Uuid;
+
+pub(super) enum Action {
+    Save(String, String, i32),
+    Discard(String, i32),
+    Open(String),
+    Imported(Box<(EditorDraft, Draft, String)>),
+    Barrier(SyncSender<bool>),
+}
+
+#[derive(Default)]
+pub(super) struct Worker {
+    pub(super) failures: HashSet<String>,
+    discarded: Option<(String, hyperbox_sync::DiscardedEditor)>,
+}
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+
+/// The editor state as a saved draft. Its content is the body that a send builds, with the
+/// `original` it answers or forwards quoted (HB-161), so the server draft is the sent MIME.
+fn snapshot(
+    key: String,
+    revision: i32,
+    mut state: Value,
+    from: Address,
+    original: Option<(&MessageMeta, &MessageBody)>,
+) -> Result<EditorDraft> {
+    if Uuid::parse_str(&key).is_err() || revision < 1 || !state.is_object() {
+        return Err(Error::Invalid("Could not read the draft.".into()));
+    }
+    let request: Request = Request::deserialize(&state)
+        .map_err(|_| Error::Invalid("Could not read the draft.".into()))?;
+    let list = |field| {
+        request
+            .recipients
+            .iter()
+            .filter(|r| r.field == field && valid_address(&r.email))
+            .map(Recipient::address)
+            .collect()
+    };
+    let updated = now();
+    state["draftId"] = json!(&key);
+    state["revision"] = json!(revision);
+    let snippet: String = request
+        .text
+        .chars()
+        .take(160)
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .collect();
+    let to: Vec<_> = request.recipients.iter().map(|r| &r.name).collect();
+    let summary = json!({"id":key,"account":request.account,"revision":revision,"updated":updated,"subject":request.subject,"kind":request.kind,"message":request.message,"thread":state["thread"].as_i64().unwrap_or(-1),"snippet":snippet,"to":to});
+    let offset = original.map_or(0, |(meta, _)| local_offset(meta.date));
+    let body = request.body(original, offset);
+    let content = Draft {
+        from: Some(from),
+        to: list(Field::To),
+        cc: list(Field::Cc),
+        bcc: list(Field::Bcc),
+        subject: request.subject.trim().to_string(),
+        text: body.text,
+        html: body.html,
+        ..Default::default()
+    };
+    Ok(EditorDraft {
+        key,
+        account: AccountId(request.account),
+        revision: revision.into(),
+        updated,
+        editor: state.to_string(),
+        summary: summary.to_string(),
+        content,
+    })
+}
+
+pub(super) fn from_mime(account: AccountId, draft: &Draft) -> Result<EditorDraft> {
+    let mut state = serde_json::to_value(DraftView::new(account, draft))
+        .map_err(|_| Error::Invalid("Could not read the draft.".into()))?;
+    state["kind"] = json!("new");
+    state["message"] = json!(-1);
+    state["thread"] = json!(-1);
+    state["replies"] = json!({"reply":[],"replyAll":[]});
+    state["attachments"] = json!(
+        draft
+            .attachments
+            .iter()
+            .enumerate()
+            .map(|(pos,a)| json!({"fileId":format!("stored:{pos}"),"name":a.name,"size":a.data.len(),"mimeType":a.mime_type}))
+            .collect::<Vec<_>>()
+    );
+    snapshot(
+        Uuid::new_v4().to_string(),
+        1,
+        state,
+        draft.from.clone().unwrap_or_else(|| Address {
+            name: None,
+            email: String::new(),
+        }),
+        None,
+    )
+}
+
+pub(super) async fn refresh(s: &Service, qt: &CxxQtThread<qobject::Composer>) {
+    match s.engine.editor_summaries().await {
+        Ok(rows) => {
+            let json = format!("[{}]", rows.join(","));
+            let _ = qt.queue(move |mut c| {
+                let value = QString::from(json.as_str());
+                if c.drafts_json != value {
+                    c.as_mut().rust_mut().drafts_json = value;
+                    c.drafts_json_changed();
+                }
+            });
+        }
+        Err(e) => eprintln!("hyperbox: drafts list: {e}"),
+    }
+}
+
+pub(super) async fn refresh_owned(s: &Service, qt: &CxxQtThread<qobject::Composer>) {
+    if let Ok(locations) = s.engine.owned_draft_locations().await {
+        // An imported copy (no key) has no Message-ID of a local draft. A copy saved before
+        // the rename (2026-11-28) has the old Message-ID until the sync saves it again.
+        let owned: Vec<_> = locations
+            .iter()
+            .flat_map(|l| {
+                let ids = if l.key.is_empty() {
+                    vec![None]
+                } else {
+                    DraftMirror::message_ids_of(&l.key).map(Some).into()
+                };
+                ids.into_iter().map(|id| {
+                    serde_json::json!({"account": l.account, "messageId": id, "location": l.location})
+                })
+            })
+            .collect();
+        let json = to_json(&owned);
+        let _ = qt.queue(move |mut c| {
+            let value = QString::from(json.as_str());
+            if c.owned_drafts_json != value {
+                c.as_mut().rust_mut().owned_drafts_json = value;
+                c.owned_drafts_json_changed();
+            }
+        });
+    }
+}
+
+impl Worker {
+    pub(super) async fn run(
+        &mut self,
+        action: Action,
+        s: &Service,
+        qt: &CxxQtThread<qobject::Composer>,
+    ) {
+        let (key, revision, result) = match action {
+            Action::Barrier(reply) => {
+                let _ = reply.send(self.failures.is_empty());
+                return;
+            }
+            Action::Open(key) => {
+                let result = s.engine.editor(key, None).await.and_then(|v| {
+                    v.ok_or_else(|| Error::NotFound("This draft is no longer available.".into()))
+                });
+                opened(qt, result);
+                return;
+            }
+            Action::Imported(import) => {
+                let (snapshot, original, remote) = *import;
+                let result = s.engine.import_editor(snapshot, original, remote).await;
+                refresh(s, qt).await;
+                opened(qt, result);
+                return;
+            }
+            Action::Discard(key, revision) => {
+                let result = s
+                    .engine
+                    .discard_editor(key.clone(), revision.into())
+                    .await
+                    .map(|base| {
+                        self.discarded = base.map(|d| (key.clone(), d));
+                    });
+                (key, revision, result)
+            }
+            Action::Save(key, json, revision) => {
+                let result = async {
+                    let mut state: Value = serde_json::from_str(&json)
+                        .map_err(|_| Error::Invalid("Could not read the draft.".into()))?;
+                    let account = s
+                        .account(AccountId(state["account"].as_i64().unwrap_or(-1)))
+                        .ok_or_else(|| Error::Invalid("Choose an account for the draft.".into()))?;
+                    let reply = matches!(state["kind"].as_str(), Some("reply" | "replyAll"));
+                    let answered = match state["message"].as_i64() {
+                        Some(message) if message >= 0 && state["kind"] != "new" => s
+                            .engine
+                            .read(move |store| store.message(MessageId(message)))
+                            .await
+                            .ok()
+                            .map(|(_, meta, body)| (meta, body)),
+                        _ => None,
+                    };
+                    let original = self
+                        .discarded
+                        .as_ref()
+                        .filter(|(id, _)| id == &key)
+                        .map(|(_, d)| d.clone());
+                    let files =
+                        draft_files::selection(s, &key, &mut state, original.as_ref()).await?;
+                    let mut draft = snapshot(
+                        key.clone(),
+                        revision,
+                        state,
+                        Address {
+                            name: None,
+                            email: account.address,
+                        },
+                        answered.as_ref().map(|(meta, body)| (meta, body)),
+                    )?;
+                    if reply && let Some((meta, _)) = answered {
+                        draft.content.in_reply_to.clone_from(&meta.message_id);
+                        draft.content.references = meta.references;
+                        if let Some(id) = meta.message_id
+                            && draft.content.references.last() != Some(&id)
+                        {
+                            draft.content.references.push(id);
+                        }
+                    }
+                    if let Some(files) = files {
+                        s.engine
+                            .save_editor_files(draft, original, files.positions, files.additions)
+                            .await?;
+                        let id = key.clone();
+                        let _ = qt.queue(move |c| {
+                            c.draft_files_saved(
+                                QString::from(id),
+                                revision,
+                                QString::from(json!(files.metadata).to_string()),
+                                QString::from(files.notices.join(" ")),
+                            )
+                        });
+                    } else {
+                        s.engine.save_editor(draft, original).await?;
+                    }
+                    if self.discarded.as_ref().is_some_and(|(id, _)| id == &key) {
+                        self.discarded = None;
+                    }
+                    Ok(())
+                }
+                .await;
+                (key, revision, result)
+            }
+        };
+        match result {
+            Ok(()) => {
+                self.failures.remove(&key);
+                refresh(s, qt).await;
+                let _ = qt.queue(move |c| c.draft_saved(QString::from(key.as_str()), revision));
+            }
+            Err(e) => {
+                self.failures.insert(key.clone());
+                let text = if e.to_string().to_ascii_lowercase().contains("disk is full") {
+                    "Draft not saved: the disk is full.".to_string()
+                } else {
+                    format!("Draft not saved: {e}")
+                };
+                let _ = qt.queue(move |c| {
+                    c.draft_failed(
+                        QString::from(key.as_str()),
+                        revision,
+                        QString::from(text.as_str()),
+                    )
+                });
+            }
+        }
+    }
+}
+
+fn opened(qt: &CxxQtThread<qobject::Composer>, result: Result<String>) {
+    let _ = qt.queue(move |c| match result {
+        Ok(json) => c.draft_opened(QString::from(json.as_str())),
+        Err(e) => c.draft_open_failed(QString::from(format!("Couldn’t open draft: {e}").as_str())),
+    });
+}
+
+impl qobject::Composer {
+    pub(super) fn new_draft_id(&self) -> QString {
+        QString::from(Uuid::new_v4().to_string().as_str())
+    }
+    pub(super) fn save_draft(&self, id: &QString, json: &QString, revision: i32) {
+        self.queue_outbox(OutboxAction::Editor(Action::Save(
+            id.to_string(),
+            json.to_string(),
+            revision,
+        )));
+    }
+    pub(super) fn discard_draft(&self, id: &QString, revision: i32) {
+        self.queue_outbox(OutboxAction::Editor(Action::Discard(
+            id.to_string(),
+            revision,
+        )));
+    }
+    pub(super) fn open_draft(&self, id: &QString) {
+        self.queue_outbox(OutboxAction::Editor(Action::Open(id.to_string())));
+    }
+    pub(super) fn flush_drafts(&self) -> bool {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        self.queue_outbox(OutboxAction::Editor(Action::Barrier(tx)));
+        rx.recv().unwrap_or(false)
+    }
+
+    pub(super) fn open_server_draft(&self, message: f64) {
+        let qt = self.qt_thread();
+        let actions = self.outbox_actions.clone();
+        let s = service();
+        s.spawn(async move {
+            let result = async {
+                let meta = s
+                    .engine
+                    .read(move |db| {
+                        let (_, meta, _) = db.message(MessageId(message as i64))?;
+                        let folders = db.folders(meta.account)?;
+                        if !folders.iter().any(|f| {
+                            f.role == Some(FolderRole::Drafts) && meta.folders.contains(&f.id)
+                        }) {
+                            return Err(Error::Invalid("Open a message in Drafts.".into()));
+                        }
+                        Ok(meta)
+                    })
+                    .await?;
+                if let Some(key) = meta.message_id.as_deref().and_then(DraftMirror::key_in)
+                    && s.engine
+                        .owned_draft(meta.account, key.into(), meta.remote_id.clone())
+                        .await?
+                {
+                    return s
+                        .engine
+                        .editor(key.into(), Some(meta.account))
+                        .await?
+                        .map(Some)
+                        .ok_or_else(|| {
+                            Error::NotFound(
+                                "The draft is in the Outbox or has already been removed.".into(),
+                            )
+                        });
+                }
+                if let Some(editor) = s
+                    .engine
+                    .imported_editor(meta.account, meta.remote_id.clone())
+                    .await?
+                {
+                    return Ok(Some(editor));
+                }
+                let remote = meta.remote_id;
+                let mut draft = s.engine.server_draft(meta.account, remote.clone()).await?;
+                let account = s
+                    .account(meta.account)
+                    .ok_or_else(|| Error::Invalid("Connect this account and try again.".into()))?;
+                draft.from = Some(Address {
+                    name: None,
+                    email: account.address,
+                });
+                let editor = from_mime(meta.account, &draft)?;
+                actions
+                    .as_ref()
+                    .ok_or_else(|| Error::Invalid("The composer closed.".into()))?
+                    .send(OutboxAction::Editor(Action::Imported(Box::new((
+                        editor, draft, remote,
+                    )))))
+                    .map_err(|_| Error::Invalid("The composer closed.".into()))?;
+                Ok(None)
+            }
+            .await;
+            match result {
+                Ok(None) => {}
+                Ok(Some(json)) => opened(&qt, Ok(json)),
+                Err(e) => opened(&qt, Err(e)),
+            }
+        });
+    }
+}

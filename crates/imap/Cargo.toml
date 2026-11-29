@@ -1,0 +1,29 @@
+[package]
+name = "hyperbox-imap"
+description = "Hyperbox mail source over IMAP (read) and SMTP (send), with rustls. No Qt."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hyperbox-core.workspace = true
+hyperbox-net = { path = "../net" }
+hyperbox-providers.workspace = true
+base64 = "0.22"
+flate2 = "1"
+imap-proto = "0.17"
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = "0.3"
+tokio = { version = "1", features = ["io-util", "macros", "net", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
+
+[dev-dependencies]
+hyperbox-conformance = { path = "../conformance" }
+hyperbox-sync = { path = "../sync" }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }

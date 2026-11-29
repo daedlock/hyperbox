@@ -1,0 +1,19 @@
+[package]
+name = "hyperbox-tokens"
+description = "Reads the Hyperbox UI design tokens and turns them into Theme.qml."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[[bin]]
+name = "hyperbox-gen-theme"
+path = "src/bin/hyperbox-gen-theme.rs"
+
+[[bin]]
+name = "hyperbox-system-palette"
+path = "src/bin/hyperbox-system-palette.rs"

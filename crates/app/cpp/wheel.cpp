@@ -1,0 +1,124 @@
+#include "wheel.h"
+
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QLoggingCategory>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QPointingDevice>
+#include <QtGui/QWheelEvent>
+#include <QtGui/QWindow>
+#include <QtGui/qpa/qwindowsysteminterface.h>
+#include <QtQml/QQmlContext>
+#include <QtQml/QQmlEngine>
+#include <QtQuick/QQuickItem>
+
+using namespace Qt::StringLiterals;
+
+Q_STATIC_LOGGING_CATEGORY(lcWheel, "hyperbox.wheel")
+
+namespace {
+
+QString describe(QObject *object)
+{
+    QString text = QString::fromLatin1(object->metaObject()->className());
+    if (QQmlContext *context = qmlContext(object)) {
+        const QString id = context->nameForObject(object);
+        if (!id.isEmpty())
+            text += u" id="_s + id;
+    }
+    if (!object->objectName().isEmpty())
+        text += u" name="_s + object->objectName();
+    return text;
+}
+
+// Logs each wheel event where it goes: first the window (as the platform sent it), then every
+// item Qt Quick offers it to, top first. Pointer handlers (the WheelScroller) log themselves.
+class WheelLog : public QObject
+{
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject *receiver, QEvent *event) override
+    {
+        if (event->type() != QEvent::Wheel)
+            return false;
+        const auto *wheel = static_cast<QWheelEvent *>(event);
+        if (receiver->isWindowType()) {
+            qCDebug(lcWheel).noquote().nospace()
+                    << "wheel " << wheel->phase() << " pixel=" << wheel->pixelDelta()
+                    << " angle=" << wheel->angleDelta() << " inverted=" << wheel->isInverted()
+                    << " source=" << wheel->source() << " device=" << wheel->device()->type()
+                    << " at " << wheel->position() << " dpr="
+                    << static_cast<QWindow *>(receiver)->devicePixelRatio();
+        } else if (qobject_cast<QQuickItem *>(receiver)) {
+            qCDebug(lcWheel).noquote() << "  offered to" << describe(receiver);
+        }
+        return false;
+    }
+};
+
+QWindow *visibleWindow()
+{
+    for (QWindow *window : QGuiApplication::topLevelWindows()) {
+        if (window->isVisible())
+            return window;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+void hyperbox_app_install_wheel_debug()
+{
+    // HUSHBOX_DEBUG_WHEEL: the name before the rename (2026-11-28), until the next release.
+    if (!qEnvironmentVariableIsSet("HYPERBOX_DEBUG_WHEEL")
+        && !qEnvironmentVariableIsSet("HUSHBOX_DEBUG_WHEEL"))
+        return;
+    QLoggingCategory::setFilterRules(u"hyperbox.wheel.debug=true"_s);
+    qApp->installEventFilter(new WheelLog(qApp));
+}
+
+bool hyperbox_app_send_wheel(double x, double y, std::int32_t pixel_dy, std::int32_t angle_dy,
+                            std::int32_t phase, bool touchpad)
+{
+    QWindow *window = visibleWindow();
+    if (!window)
+        return false;
+    static QElapsedTimer clock;
+    if (!clock.isValid())
+        clock.start();
+    const QPointF local(x, y);
+    QWindowSystemInterface::handleWheelEvent(
+            window, ulong(clock.elapsed()),
+            QPointingDevice::primaryPointingDevice(), local, window->mapToGlobal(local),
+            QPoint(0, pixel_dy), QPoint(0, angle_dy), Qt::NoModifier,
+            static_cast<Qt::ScrollPhase>(phase),
+            touchpad && phase != Qt::ScrollBegin ? Qt::MouseEventSynthesizedBySystem
+                                                 : Qt::MouseEventNotSynthesized);
+    // Delivered now, as the event loop would deliver the Wayland plugin's event.
+    return QWindowSystemInterface::flushWindowSystemEvents();
+}
+
+bool hyperbox_app_move_pointer(double x, double y)
+{
+    QWindow *window = visibleWindow();
+    if (!window)
+        return false;
+    const QPointF local(x, y);
+    return QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
+            window, local, window->mapToGlobal(local), Qt::NoButton, Qt::NoButton, QEvent::MouseMove);
+}
+
+bool hyperbox_app_click_pointer(double x, double y, std::int32_t button)
+{
+    QWindow *window = visibleWindow();
+    if (!window)
+        return false;
+    const QPointF local(x, y);
+    const QPointF global = window->mapToGlobal(local);
+    const auto which = static_cast<Qt::MouseButton>(button);
+    QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
+            window, local, global, which, which, QEvent::MouseButtonPress);
+    return QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
+            window, local, global, Qt::NoButton, which, QEvent::MouseButtonRelease);
+}

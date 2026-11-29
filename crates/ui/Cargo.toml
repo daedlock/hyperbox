@@ -1,0 +1,16 @@
+[package]
+name = "hyperbox-ui"
+description = "The Hyperbox UI QML module (Hyperbox.Ui): Theme and the component library."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+links = "hyperbox_ui"
+
+[dependencies]
+cxx.workspace = true
+cxx-qt.workspace = true
+
+[build-dependencies]
+cxx-qt-build.workspace = true
+qt-build-utils = "0.10"

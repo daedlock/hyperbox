@@ -1,0 +1,18 @@
+From: Example Shop <news@shop.example.com>
+To: lina@example.com
+Subject: Your weekly picks
+Date: Tue, 10 Nov 2026 18:05:12 +0000
+Message-ID: <weekly-77@shop.example.com>
+List-Unsubscribe: <mailto:leave@shop.example.com?subject=unsubscribe>,
+ <https://shop.example.com/leave>
+List-Id: Weekly picks <weekly.shop.example.com>
+Feedback-ID: weekly:shop:example
+Reply-To: Example Shop Help <help@shop.example.com>, orders@shop.example.com
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html><html><head><title>Weekly picks</title><style>p { color: #333=
+; }</style></head><body><div style=3D"display:none">New lamps are in&zwnj;&=
+nbsp;&zwnj;</div><p>Hello Lina,</p><p>Our picks this week: lamps &amp; rugs=
+ =E2=80=94 20% off.</p></body></html>

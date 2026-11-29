@@ -1,0 +1,171 @@
+{
+  "_comment": "A weekly series (Mondays 09:00 Berlin) as sync::calendar::object reads it from the rows: the master with the removed 2026-11-16 as an EXDATE, the 2026-11-09 occurrence moved to 11:00, and the 2026-11-23 occurrence without z@ (another device removed the guest from it). P-16a; P-16b and P-16c reuse it.",
+  "object": {
+    "uid": "weekly",
+    "revision": "\"m1\"",
+    "handle": "weekly"
+  },
+  "items": [
+    {
+      "key": {
+        "uid": "weekly"
+      },
+      "kind": {
+        "master": {
+          "recurrence": {
+            "rule": {
+              "rrule": [
+                "FREQ=WEEKLY;BYDAY=MO"
+              ],
+              "rdate": [],
+              "exdate": [
+                "20261116T080000Z"
+              ]
+            }
+          }
+        }
+      },
+      "instance": "weekly",
+      "event": {
+        "title": "Standup",
+        "when": {
+          "timed": {
+            "start": 1767600000000,
+            "end": 1767600900000,
+            "timezone": "Europe/Berlin"
+          }
+        },
+        "details": {
+          "recurringInstance": false,
+          "ownGuestCopy": false,
+          "etag": "\"m1\"",
+          "location": "Room 1",
+          "notes": "",
+          "role": "organizer",
+          "response": "",
+          "cancelled": false,
+          "pending": false,
+          "guests": [
+            {
+              "email": "me@example.com",
+              "name": "Me",
+              "status": "organizer",
+              "isSelf": true
+            },
+            {
+              "email": "a@example.com",
+              "name": "A",
+              "status": "yes",
+              "isSelf": false
+            },
+            {
+              "email": "z@example.com",
+              "name": "Z",
+              "status": "unanswered",
+              "isSelf": false
+            }
+          ],
+          "webUrl": "https://calendar.example.com/weekly"
+        }
+      }
+    },
+    {
+      "key": {
+        "uid": "weekly",
+        "recurrence_id": "20261109T080000Z"
+      },
+      "kind": "exception",
+      "instance": "weekly_20261109T080000Z",
+      "event": {
+        "title": "Standup (moved)",
+        "when": {
+          "timed": {
+            "start": 1794218400000,
+            "end": 1794219300000,
+            "timezone": "Europe/Berlin"
+          }
+        },
+        "details": {
+          "recurringInstance": true,
+          "ownGuestCopy": false,
+          "etag": "\"e1\"",
+          "location": "Room 1",
+          "notes": "",
+          "role": "organizer",
+          "response": "",
+          "cancelled": false,
+          "pending": false,
+          "guests": [
+            {
+              "email": "me@example.com",
+              "name": "Me",
+              "status": "organizer",
+              "isSelf": true
+            },
+            {
+              "email": "a@example.com",
+              "name": "A",
+              "status": "yes",
+              "isSelf": false
+            },
+            {
+              "email": "z@example.com",
+              "name": "Z",
+              "status": "unanswered",
+              "isSelf": false
+            }
+          ],
+          "webUrl": "https://calendar.example.com/weekly",
+          "seriesId": "weekly",
+          "originalStartMs": 1794211200000
+        }
+      }
+    },
+    {
+      "key": {
+        "uid": "weekly",
+        "recurrence_id": "20261123T080000Z"
+      },
+      "kind": "exception",
+      "instance": "weekly_20261123T080000Z",
+      "event": {
+        "title": "Standup",
+        "when": {
+          "timed": {
+            "start": 1795420800000,
+            "end": 1795421700000,
+            "timezone": "Europe/Berlin"
+          }
+        },
+        "details": {
+          "recurringInstance": true,
+          "ownGuestCopy": false,
+          "etag": "\"e2\"",
+          "location": "Room 1",
+          "notes": "",
+          "role": "organizer",
+          "response": "",
+          "cancelled": false,
+          "pending": false,
+          "guests": [
+            {
+              "email": "me@example.com",
+              "name": "Me",
+              "status": "organizer",
+              "isSelf": true
+            },
+            {
+              "email": "a@example.com",
+              "name": "A",
+              "status": "yes",
+              "isSelf": false
+            }
+          ],
+          "webUrl": "https://calendar.example.com/weekly",
+          "seriesId": "weekly",
+          "originalStartMs": 1795420800000
+        }
+      }
+    }
+  ]
+}

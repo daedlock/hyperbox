@@ -1,0 +1,15 @@
+[package]
+name = "hyperbox-demo"
+description = "Hyperbox demo mail source: the approved demo Accounts and threads as RFC 5322 mail. No Qt, no network."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hyperbox-core.workspace = true
+hyperbox-mime = { path = "../mime" }
+serde_json = "1"
+
+[dev-dependencies]
+hyperbox-store = { path = "../store" }

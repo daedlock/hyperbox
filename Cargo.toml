@@ -1,0 +1,31 @@
+[workspace]
+resolver = "3"
+default-members = ["crates/app"]
+members = ["crates/avatars", "crates/core", "crates/store", "crates/tokens", "crates/desktop", "crates/ui", "crates/app", "crates/gmail", "crates/imap", "crates/providers", "crates/mime", "crates/auth", "crates/demo", "crates/sync", "crates/net", "crates/caldav", "crates/ical", "crates/graph", "crates/jmap", "crates/backends", "crates/conformance", "crates/booking", "crates/spikes/html"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+rust-version = "1.89"
+
+[workspace.dependencies]
+hyperbox-core = { path = "crates/core" }
+hyperbox-desktop = { path = "crates/desktop" }
+hyperbox-providers = { path = "crates/providers" }
+hyperbox-tokens = { path = "crates/tokens" }
+hyperbox-ui = { path = "crates/ui" }
+cxx = "1"
+cxx-qt = "0.10"
+cxx-qt-lib = { version = "0.10", features = ["qt_gui", "qt_qml"] }
+cxx-qt-build = "0.10"
+
+# Each worktree has its own target/; full debug info made each one 5-15 GB.
+# File and line in backtraces are enough.
+[profile.dev]
+debug = "line-tables-only"
+
+# Dependencies (SQLite, rustls, serde…) are optimized even in dev builds, so `cargo run` is
+# usable; our own crates stay unoptimized and fast to rebuild.
+[profile.dev.package."*"]
+opt-level = 2

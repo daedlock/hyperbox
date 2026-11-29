@@ -1,0 +1,24 @@
+[package]
+name = "hyperbox-caldav"
+description = "Hyperbox calendar backend over CalDAV: discovery (RFC 6764), the calendar list, the read sync and the writes. No Qt."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hyperbox-core.workspace = true
+hyperbox-ical = { path = "../ical" }
+hyperbox-net = { path = "../net" }
+jiff = { version = "0.2", default-features = false, features = ["std"] }
+hickory-resolver = { version = "0.26.1", default-features = false, features = ["system-config", "tokio"] }
+quick-xml = "0.39"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["time"] }
+
+[dev-dependencies]
+hyperbox-conformance = { path = "../conformance" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

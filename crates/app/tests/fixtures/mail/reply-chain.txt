@@ -1,0 +1,14 @@
+Yes, 9 works for me. I booked the car for 10.
+
+Omar
+
+On Mon, 9 Nov 2026 at 09:41, Lina Haddad <
+lina@example.com> wrote:
+> Is 9 good? The gate moved
+> to B12.
+>
+> On Sun, 8 Nov 2026, Omar <omar@example.org> wrote:
+>> Can you book the car?
+>> For 10 please.
+>> Thanks!
+> Lina

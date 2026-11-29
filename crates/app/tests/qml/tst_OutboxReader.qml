@@ -1,0 +1,87 @@
+import QtQuick
+import QtTest
+import Hyperbox
+import Hyperbox.Ui
+import "../../../ui/tests/support"
+
+// Run by crates/app/tests/qml.rs. The Outbox reader's banners (compose.md C14, C15; artboards
+// Outbox "waiting", SendFailed) with real clicks: a failed message offers Retry and Edit draft, a
+// message waiting for sign-in offers Sign in, and a sending one can be neither edited nor deleted.
+Item {
+    id: test
+    readonly property bool busy: driver.busy
+    width: 900
+    height: 700
+    property var clicked: []
+
+    function check(ok, what) {
+        if (!ok) console.error("FAIL: " + what)
+    }
+    function control(item, text) {
+        for (const c of item.children) {
+            if (!c.visible || c.opacity === 0) continue
+            if (c.text === text && c.clicked !== undefined) return c
+            const found = control(c, text)
+            if (found) return found
+        }
+        return null
+    }
+    function click(text) {
+        const c = control(reader, text)
+        check(c !== null, "a control " + text)
+        if (c) events.mouseClick(c, c.width / 2, c.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+    }
+    function banner() {
+        const find = item => {
+            for (const c of item.children) {
+                if (c.visible && c.secondaryAction !== undefined && c.tone !== undefined) return c
+                const found = find(c)
+                if (found) return found
+            }
+            return null
+        }
+        return find(reader)
+    }
+    TestEvent { id: events }
+
+    OutboxReader {
+        id: reader
+        anchors.fill: parent
+        account: ({ name: "Work", tone: 3, address: "you@work.example.com" })
+        message: ({ id: 1, account: 3, subject: "Car for Friday", to: ["Lina Haddad"], sendAt: 1700000000,
+                    state: "failed", reason: "Recipient refused." })
+        onRetryClicked: test.clicked = test.clicked.concat(["retry"])
+        onEditClicked: test.clicked = test.clicked.concat(["edit"])
+        onSignInClicked: test.clicked = test.clicked.concat(["signIn"])
+    }
+
+    StepDriver {
+        id: driver
+        steps: [
+            { what: "the failed message's banner", until: () => test.banner() !== null,
+              then: () => {
+                  check(test.banner().tone === "danger" && test.banner().text === "Could not send: Recipient refused. Edit the draft or try again.",
+                      "the danger banner with the reason, got " + test.banner().text)
+                  test.click("Retry")
+                  test.click("Edit draft")
+              } },
+            { what: "Retry and Edit draft", until: () => test.clicked.length === 2,
+              then: () => {
+                  check(test.clicked.join() === "retry,edit", "got " + test.clicked.join())
+                  test.clicked = []
+                  reader.message = Object.assign({}, reader.message, { id: 2, state: "queued", reason: "" })
+                  reader.waiting = true
+              } },
+            { what: "the waiting message's banner", until: () => test.banner()?.tone === "warning",
+              then: () => {
+                  check(test.banner().text === "Sign in to Work to send this message. It sends by itself after you sign in.", "got " + test.banner().text)
+                  test.click("Sign in")
+              } },
+            { what: "Sign in", until: () => test.clicked.join() === "signIn",
+              then: () => reader.message = Object.assign({}, reader.message, { id: 3, state: "sending" }) },
+            { what: "a sending message can be neither edited nor deleted",
+              until: () => test.control(reader, "Edit draft") && !test.control(reader, "Edit draft").enabled,
+              then: () => check(!test.control(reader, "Delete draft").enabled, "Delete draft is off while it sends") },
+        ]
+    }
+}

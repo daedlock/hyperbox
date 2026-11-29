@@ -1,0 +1,102 @@
+Delivered-To: omar@example.org
+Received: by 2002:a05:6a10:1234:b0:5a1:1234:5678 with SMTP id x20csp123456;
+        Fri, 20 Nov 2026 01:00:01 -0800 (PST)
+ARC-Seal: i=1; a=rsa-sha256; t=1795165201; cv=none; d=google.com; s=arc-20240605; b=AAAA
+Return-Path: <lina@example.com>
+Received: from mail-sor-f41.example.com (mail-sor-f41.example.com. [192.0.2.41])
+        by mx.google.com with SMTPS id a1sor123.2026.11.20.01.00.01
+        for <omar@example.org>;
+        Fri, 20 Nov 2026 01:00:01 -0800 (PST)
+Received-SPF: pass (google.com: domain of lina@example.com designates 192.0.2.41 as permitted sender) client-ip=192.0.2.41;
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@example.com header.s=20230601 header.b=AbCdEf12;
+       spf=pass (google.com: domain of lina@example.com designates 192.0.2.41 as permitted sender) smtp.mailfrom=lina@example.com;
+       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=example.com
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=example.com; s=20230601; h=to:subject:message-id:date:from:mime-version; bh=AAAA; b=AAAA
+MIME-Version: 1.0
+Reply-To: Lina Haddad <lina@example.com>
+Sender: Google Calendar <calendar-notification@example.com>
+Message-ID: <calendar-9f8e7d6c@google.com>
+Date: Fri, 20 Nov 2026 09:00:00 +0000
+Subject: Cancelled event: Design review @ Wed 2 Dec 2026 10:00 - 11:00 (GMT) (omar@example.org)
+From: Lina Haddad <lina@example.com>
+To: omar@example.org
+Content-Type: multipart/mixed; boundary="000000000000a1b2c3"
+
+--000000000000a1b2c3
+Content-Type: multipart/alternative; boundary="000000000000a1b2c2"
+
+--000000000000a1b2c2
+Content-Type: text/plain; charset="UTF-8"; format=flowed; delsp=yes
+Content-Transfer-Encoding: base64
+
+RGVzaWduIHJldmlldw0KV2VkbmVzZGF5IDIgRGVjZW1iZXIgMjAyNiAxMDowMCAtIDExOjAwIChH
+TVQpDQo=
+--000000000000a1b2c2
+Content-Type: text/html; charset="UTF-8"
+Content-Transfer-Encoding: quoted-printable
+
+<p>Design review</p>
+--000000000000a1b2c2
+Content-Type: text/calendar; charset="UTF-8"; method=CANCEL
+Content-Transfer-Encoding: 7bit
+
+BEGIN:VCALENDAR
+PRODID:-//Google Inc//Google Calendar 70.9054//EN
+VERSION:2.0
+CALSCALE:GREGORIAN
+METHOD:CANCEL
+BEGIN:VEVENT
+DTSTART:20261202T100000Z
+DTEND:20261202T110000Z
+DTSTAMP:20261121T090000Z
+ORGANIZER;CN=Lina Haddad:mailto:lina@example.com
+UID:4k2v9q7example@google.com
+ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=TRUE
+ ;CN=Lina Haddad;X-NUM-GUESTS=0:mailto:lina@example.com
+ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=
+ TRUE;CN=omar@example.org;X-NUM-GUESTS=0:mailto:omar@example.org
+X-GOOGLE-CONFERENCE:https://meet.example.com/abc-defg-hij
+CREATED:20261120T085959Z
+DESCRIPTION:Join with Google Meet: https://meet.example.com/abc-defg-hij\n\n
+ Please do not edit this section.
+LAST-MODIFIED:20261120T090000Z
+LOCATION:
+SEQUENCE:1
+STATUS:CANCELLED
+SUMMARY:Design review
+TRANSP:OPAQUE
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:This is an event reminder
+TRIGGER:-P0DT0H10M0S
+END:VALARM
+END:VEVENT
+END:VCALENDAR
+
+--000000000000a1b2c2--
+
+--000000000000a1b2c3
+Content-Type: application/ics; name="invite.ics"
+Content-Disposition: attachment; filename="invite.ics"
+Content-Transfer-Encoding: base64
+
+QkVHSU46VkNBTEVOREFSDQpQUk9ESUQ6LS8vR29vZ2xlIEluYy8vR29vZ2xlIENhbGVuZGFyIDcw
+LjkwNTQvL0VODQpWRVJTSU9OOjIuMA0KQ0FMU0NBTEU6R1JFR09SSUFODQpNRVRIT0Q6Q0FOQ0VM
+DQpCRUdJTjpWRVZFTlQNCkRUU1RBUlQ6MjAyNjEyMDJUMTAwMDAwWg0KRFRFTkQ6MjAyNjEyMDJU
+MTEwMDAwWg0KRFRTVEFNUDoyMDI2MTEyMVQwOTAwMDBaDQpPUkdBTklaRVI7Q049TGluYSBIYWRk
+YWQ6bWFpbHRvOmxpbmFAZXhhbXBsZS5jb20NClVJRDo0azJ2OXE3ZXhhbXBsZUBnb29nbGUuY29t
+DQpBVFRFTkRFRTtDVVRZUEU9SU5ESVZJRFVBTDtST0xFPVJFUS1QQVJUSUNJUEFOVDtQQVJUU1RB
+VD1BQ0NFUFRFRDtSU1ZQPVRSVUUNCiA7Q049TGluYSBIYWRkYWQ7WC1OVU0tR1VFU1RTPTA6bWFp
+bHRvOmxpbmFAZXhhbXBsZS5jb20NCkFUVEVOREVFO0NVVFlQRT1JTkRJVklEVUFMO1JPTEU9UkVR
+LVBBUlRJQ0lQQU5UO1BBUlRTVEFUPU5FRURTLUFDVElPTjtSU1ZQPQ0KIFRSVUU7Q049b21hckBl
+eGFtcGxlLm9yZztYLU5VTS1HVUVTVFM9MDptYWlsdG86b21hckBleGFtcGxlLm9yZw0KWC1HT09H
+TEUtQ09ORkVSRU5DRTpodHRwczovL21lZXQuZXhhbXBsZS5jb20vYWJjLWRlZmctaGlqDQpDUkVB
+VEVEOjIwMjYxMTIwVDA4NTk1OVoNCkRFU0NSSVBUSU9OOkpvaW4gd2l0aCBHb29nbGUgTWVldDog
+aHR0cHM6Ly9tZWV0LmV4YW1wbGUuY29tL2FiYy1kZWZnLWhpalxuXG4NCiBQbGVhc2UgZG8gbm90
+IGVkaXQgdGhpcyBzZWN0aW9uLg0KTEFTVC1NT0RJRklFRDoyMDI2MTEyMFQwOTAwMDBaDQpMT0NB
+VElPTjoNClNFUVVFTkNFOjENClNUQVRVUzpDQU5DRUxMRUQNClNVTU1BUlk6RGVzaWduIHJldmll
+dw0KVFJBTlNQOk9QQVFVRQ0KQkVHSU46VkFMQVJNDQpBQ1RJT046RElTUExBWQ0KREVTQ1JJUFRJ
+T046VGhpcyBpcyBhbiBldmVudCByZW1pbmRlcg0KVFJJR0dFUjotUDBEVDBIMTBNMFMNCkVORDpW
+QUxBUk0NCkVORDpWRVZFTlQNCkVORDpWQ0FMRU5EQVINCg==
+--000000000000a1b2c3--

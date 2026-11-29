@@ -1,0 +1,43 @@
+From: Sam Lee <sam@example.org>
+To: Lina Haddad <lina@example.com>
+Subject: The new logo
+Date: Tue, 10 Nov 2026 18:05:12 +0000
+Message-ID: <logo-3@mail.example.org>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="outer"
+
+--outer
+Content-Type: multipart/related; boundary="rel"
+
+--rel
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
+Content-Type: text/plain; charset=utf-8
+
+Here is the new logo. The source files are in the zip.
+
+--alt
+Content-Type: text/html; charset=utf-8
+
+<p>Here is the new logo:</p><img src="cid:logo@example.org"><p>The source files are in the zip.</p>
+
+--alt--
+
+--rel
+Content-Type: image/png; name="logo.png"
+Content-Disposition: inline; filename="logo.png"
+Content-ID: <logo@example.org>
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6
+kgAAAABJRU5ErkJggg==
+--rel--
+
+--outer
+Content-Type: application/zip; name="logo-source.zip"
+Content-Disposition: attachment; filename="logo-source.zip"
+Content-Transfer-Encoding: base64
+
+UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==
+--outer--

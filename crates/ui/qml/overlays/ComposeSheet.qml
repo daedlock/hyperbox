@@ -1,0 +1,405 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Templates as T
+import Hyperbox.Ui
+
+// A new message (C), as a 640 px sheet over the app; replies use the inline ReplyBar instead.
+//     ComposeSheet {
+//         accounts: [{ name: "Gmail", address: "hossam@example.com", tone: 1 }]
+//         fromAddress: "hossam@example.com"
+//         onFromChanged: address => …
+//         recipients: [{ name: "Lina Haddad" }]
+//         subject: draft.subject
+//         body: draft.html
+//         onRecipientTextChanged: suggestions = people.match(recipientText)
+//         onSuggestionAccepted: index => …
+//         onSendClicked: …
+//     }
+// The owner keeps the draft: the sheet shows it and reports each action. In To, typing shows the
+// owner's `suggestions` under the field; Up and Down move the active one at once; Enter, Tab or a
+// comma accepts it; Esc closes the list first, then the sheet (the draft stays). Backspace in the
+// empty field selects the last recipient and a second press removes it. Ctrl Enter sends, unless a
+// recipient is invalid: then that recipient is selected instead. Ctrl Shift Enter pops it out.
+T.Popup {
+    id: control
+
+    property string title: qsTr("New message")
+    // "Draft saved", "Saving…".
+    property bool statusError: false
+    property string status: qsTr("Draft saved")
+    // The accounts to send from, [{ name, address, tone }], and the address the message is from.
+    // From is an inline Select; a choice sends `fromChanged(address)`.
+    property var accounts: []
+    readonly property alias fromSelect: fromSelect
+    property string fromAddress
+    readonly property alias recipientEditor: fields
+    property alias recipients: fields.recipients
+    property alias selectedRecipient: fields.selectedRecipient
+    property alias recipientText: fields.toText
+    property alias suggestions: fields.suggestions
+    property alias activeSuggestion: fields.activeSuggestion
+    property alias subject: subjectInput.text
+    // The message as HTML: paragraphs <p>, lists <ul>.
+    property string body
+    // [{ name, size, image, phase, progress }], as Attachment.
+    property var attachments: []
+    property bool sending: false
+    // The parts that the app has: false hides the control (and its keys) until it is built.
+    property bool canAttach: true
+    // Returns true only when clipboard file URLs or an image were consumed.
+    property var pasteAttachment: null
+    readonly property bool attachmentDropActive: dropTarget.active
+    function attachmentChipAt(index) { return fileTray.chipAt(index) }
+    signal filesDropped(var urls)
+    signal attachmentOpened(int index)
+    signal attachmentOpenExternal(int index)
+
+    property bool canSend: true
+    property bool canSendLater: true
+    property bool canPopOut: true
+    property alias canAddCc: fields.canAddCc
+
+    readonly property alias toInput: fields.toInput
+    readonly property alias bodyEditor: bodyEdit
+    readonly property alias invalidRecipient: fields.invalidRecipient
+    readonly property alias suggesting: fields.suggesting
+
+    signal sendClicked()
+    signal sendLaterClicked()
+    signal discardClicked()
+    // The "…" button and its menu (Insert booking link, Share times): shown when the app has them.
+    property bool canMore: false
+    signal moreClicked(Item anchor)
+    // Puts plain `text` at the body's caret; links stay links.
+    function insertText(text) {
+        const escape = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        const html = escape(text).replace(/https:\/\/\S+/g, url => `<a href="${url}">${url}</a>`).replace(/\n/g, "<br>")
+        bodyEdit.forceActiveFocus(Qt.OtherFocusReason)
+        bodyEdit.insert(bodyEdit.cursorPosition, html)
+    }
+    // Replaces the text from `start` to `end` with plain `text`: a block that changes as it is
+    // made (Share times). The body's caret position, for where that block starts.
+    function replaceText(start, end, text) {
+        bodyEdit.remove(start, end)
+        // The body is rich text: the plain text's lines stay lines.
+        bodyEdit.insert(start, text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>"))
+    }
+    function caret() { return bodyEdit.cursorPosition }
+    signal attachClicked()
+    signal popOutClicked()
+    signal fromChanged(string address)
+    signal ccClicked()
+    signal bccClicked()
+    signal recipientRemoved(int index)
+    // Enter or a comma with no list: the typed address.
+    signal recipientEntered(string text, string field)
+    signal suggestionAccepted(int index, string field)
+    signal attachmentRemoved(int index)
+
+    function send() {
+        if (!canSend) return
+        fields.commitPending()
+        if (!fields.selectInvalid()) sendClicked()
+    }
+    // A new message starts in To; a draft with recipients starts at the end of its text.
+    onAboutToShow: {
+        if (recipients.length === 0) {
+            fields.toInput.focus = true
+        } else {
+            bodyEdit.focus = true
+            bodyEdit.cursorPosition = bodyEdit.length
+        }
+    }
+
+    // .hb-sheet: 640 px wide, at most the window's width; centered, 96 px from the top (the Compose
+    // artboard). A modal places itself (docs/adr/0003).
+    parent: T.Overlay.overlay
+    x: Math.round(((parent ? parent.width : 0) - width) / 2)
+    y: 96
+    width: Math.min(640, parent ? parent.width : 640)
+    implicitHeight: implicitContentHeight
+    padding: 0
+    modal: true
+    focus: true
+    T.Overlay.modal: Scrim {}
+
+    contentItem: T.Control {
+        id: card
+
+        implicitHeight: Math.round(Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding))
+        padding: 0
+        transformOrigin: Item.Top
+        Accessible.role: Accessible.Dialog
+        Accessible.name: control.title
+
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_A && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && control.canAttach) {
+                control.attachClicked()
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_Escape && dropTarget.active) {
+                dropTarget.cancel()
+                event.accepted = true
+                return
+            }
+            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
+                event.accepted = true
+                if (event.modifiers & Qt.ShiftModifier) {
+                    if (control.canPopOut)
+                        control.popOutClicked()
+                } else
+                    control.send()
+            }
+        }
+
+        background: Surface {
+            level: Theme.shadow.popover
+            radius: Theme.radiusXl
+            color: Theme.surfaceRaised
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 0
+
+            // .hb-sheet__head: 48 px with its bottom border, padding 0 8px 0 16px, gap 4px.
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 47
+                Layout.leftMargin: 16
+                Layout.rightMargin: 8
+                spacing: 4
+
+                Label {
+                    Layout.fillWidth: true
+                    style: Theme.text.subtitle
+                    elide: Text.ElideRight
+                    text: control.title
+                }
+                // .hb-sheet__status: tabular numbers, margin-right 6px.
+                Label {
+                    Layout.rightMargin: 6
+                    style: Theme.text.caption
+                    color: control.statusError ? Theme.danger : Theme.fgSubtle
+                    font.features: { "tnum": 1 }
+                    text: control.status
+                    Accessible.role: Accessible.StatusBar
+                    Accessible.name: text
+                }
+                IconButton {
+                    visible: control.canPopOut
+                    size: "sm"
+                    onCard: true
+                    icon.name: "external"
+                    text: qsTr("Open in its own window")
+                    kbd: "Ctrl Shift Enter"
+                    onClicked: control.popOutClicked()
+                }
+                IconButton {
+                    size: "sm"
+                    onCard: true
+                    icon.name: "x"
+                    text: qsTr("Close and keep draft")
+                    kbd: "Esc"
+                    onClicked: control.close()
+                }
+            }
+            Separator {}
+
+            ComposeField {
+                Layout.fillWidth: true
+                label: qsTr("From")
+                labelFor: fromSelect.trigger
+
+                // .hb-from: the inline Select (28px, its fill 8 px to the left of the text).
+                Select {
+                    id: fromSelect
+                    enabled: control.accounts.length > 0
+                    placeholder: qsTr("Choose an account")
+                    variant: "inline"
+                    label: qsTr("From")
+                    options: control.accounts.map(a => ({ value: a.address, label: a.name || a.address, hint: a.name ? a.address : "", account: a.tone }))
+                    value: control.fromAddress
+                    onActivated: address => { if (address !== control.fromAddress) control.fromChanged(address) }
+                }
+            }
+
+            RecipientFields {
+                id: fields
+                Layout.fillWidth: true
+                onCcClicked: control.ccClicked()
+                onBccClicked: control.bccClicked()
+                onRecipientEntered: (text, field) => control.recipientEntered(text, field)
+                onRecipientRemoved: index => control.recipientRemoved(index)
+                onSuggestionAccepted: (index, field) => control.suggestionAccepted(index, field)
+            }
+
+            ComposeField {
+                Layout.fillWidth: true
+                label: qsTr("Subject")
+                labelFor: subjectInput
+
+                T.TextField {
+                    id: subjectInput
+                    Layout.fillWidth: true
+                    implicitHeight: 18
+                    padding: 0
+                    verticalAlignment: TextInput.AlignVCenter
+                    font.family: Theme.text.row.font.family
+                    font.pixelSize: Theme.text.row.font.pixelSize
+                    font.weight: Theme.text.row.font.weight
+                    color: Theme.fg
+                    selectionColor: Theme.accentSoft
+                    selectedTextColor: Theme.accentOnSoft
+                    renderType: Text.NativeRendering
+                    cursorDelegate: ComposeCaret {
+                        input: subjectInput
+                        height: 18
+                    }
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: qsTr("Subject")
+                }
+            }
+
+            Flickable {
+                id: draftScroll
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.max(120, Math.min(360, (control.parent ? control.parent.height : 800) - 448))
+                contentWidth: width
+                contentHeight: writingArea.height + fileTray.height
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                function showCaret() {
+                    if (!bodyEdit.activeFocus) return
+                    const cursor = bodyEdit.cursorRectangle
+                    if (cursor.y + bodyEdit.y < contentY) contentY = cursor.y + bodyEdit.y
+                    else if (cursor.y + bodyEdit.y + cursor.height > contentY + height)
+                        contentY = cursor.y + bodyEdit.y + cursor.height - height
+                }
+                Item {
+                    id: writingArea
+                    width: draftScroll.width
+                    height: Math.max(100, draftScroll.height - fileTray.height, bodyEdit.implicitHeight + 32)
+                    TapHandler {
+                        enabled: !bodyEdit.activeFocus
+                        onTapped: bodyEdit.forceActiveFocus(Qt.MouseFocusReason)
+                    }
+                    StyleMetrics { id: bodyMetrics; style: Theme.text.body }
+                    T.TextArea {
+                        id: bodyEdit
+                        x: 16; y: 16
+                        width: Math.min(parent.width - 32, 52 * bodyMetrics.ch)
+                        height: parent.height - 32
+                        implicitHeight: contentHeight
+                        onCursorRectangleChanged: draftScroll.showCaret()
+                        Keys.onPressed: event => {
+                            if (event.matches(StandardKey.Paste) && control.canAttach && control.pasteAttachment)
+                                event.accepted = !!control.pasteAttachment()
+                        }
+                        padding: 0
+                        textFormat: TextEdit.RichText
+                        wrapMode: TextEdit.Wrap
+                        font.family: Theme.text.body.font.family
+                        font.pixelSize: Theme.text.body.font.pixelSize
+                        font.weight: Theme.text.body.font.weight
+                        color: Theme.fg
+                        selectionColor: Theme.accentSoft
+                        selectedTextColor: Theme.accentOnSoft
+                        renderType: Text.NativeRendering
+                        // The body's CSS (.hb-sheet__body): 22 px lines, 10 px between blocks, lists
+                        // indented 20 px, links in the accent color.
+                        text: `<style>p, ul, ol { margin-top: 0; margin-bottom: 10px; } ul, ol { -qt-list-indent: 0; margin-left: 20px; } p, li { line-height: 22px; } a { color: ${Theme.accent}; }</style>` + control.body
+                        cursorDelegate: ComposeCaret {
+                            input: bodyEdit
+                            height: 18
+                        }
+                        Accessible.role: Accessible.EditableText
+                        Accessible.name: qsTr("Message")
+                        // Tab leaves the body, as in a browser.
+                        Keys.onTabPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+                        Keys.onBacktabPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
+                    }
+
+                    ComposeDropArea {
+                        id: dropTarget
+                        anchors.fill: parent
+                        enabled: control.canAttach
+                        onFilesDropped: urls => control.filesDropped(urls)
+                    }
+                }
+                ComposeFileTray {
+                    id: fileTray
+                    x: 16; y: writingArea.height
+                    width: parent.width - 32
+                    height: implicitHeight
+                    files: control.attachments
+                    onOpened: index => control.attachmentOpened(index)
+                    onOpenExternal: index => control.attachmentOpenExternal(index)
+                    onRemoved: index => control.attachmentRemoved(index)
+                }
+            }
+
+            Separator {}
+            // .hb-sheet__foot: 56 px with its top border, padding 0 12px, gap 4px.
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 55
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                spacing: 4
+
+                IconButton {
+                    id: attachButton
+                    visible: control.canAttach
+                    size: "sm"
+                    onCard: true
+                    icon.name: "paperclip"
+                    text: qsTr("Attach files")
+                    kbd: "Ctrl Shift A"
+                    onClicked: control.attachClicked()
+                }
+                IconButton {
+                    size: "sm"
+                    onCard: true
+                    icon.name: "trash"
+                    text: qsTr("Discard draft")
+                    onClicked: control.discardClicked()
+                }
+                IconButton {
+                    id: sheetMore
+                    objectName: "composeMore"
+                    visible: control.canMore
+                    size: "sm"
+                    onCard: true
+                    icon.name: "more"
+                    text: qsTr("More")
+                    onClicked: control.moreClicked(sheetMore)
+                }
+                Item { Layout.fillWidth: true }
+                Button {
+                    visible: control.canSendLater
+                    onCard: true
+                    icon.name: "clock"
+                    text: qsTr("Send later")
+                    onClicked: control.sendLaterClicked()
+                }
+                Button {
+                    Layout.leftMargin: 8
+                    variant: "primary"
+                    onCard: true
+                    icon.name: "send"
+                    text: qsTr("Send")
+                    kbd: "Ctrl Enter"
+                    loading: control.sending
+                    loadingLabel: qsTr("Sending…")
+                    enabled: control.canSend
+                    onClicked: control.send()
+                }
+            }
+        }
+    }
+
+    // In: opacity, translateY 8 → 0 and scale 0.985 → 1 over duration-slow (ease-enter).
+    enter: Transition { PopIn { target: card; fromY: 8; fromScale: 0.985; duration: Theme.duration.slow } }
+    exit: Transition { PopOut { target: card } }
+}

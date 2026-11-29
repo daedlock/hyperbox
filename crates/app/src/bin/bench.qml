@@ -1,0 +1,286 @@
+// Driver for hyperbox-bench: runs the Inbox screen on the real display, plays one scenario after
+// the other, and records the time between frames. Prints "BENCH <json>" and quits.
+// Arguments: [rows] [scenario,scenario…] (all scenarios by default; idle always runs, for the refresh)
+import QtQuick
+import Hyperbox
+import Hyperbox.Ui
+
+Window {
+    id: root
+
+    readonly property var args: Qt.application.arguments
+    readonly property int rows: args.length > 1 ? Number(args[1]) : 10000
+    readonly property var only: args.length > 2 ? ["idle"].concat(args[2].split(",")) : null
+    readonly property var view: shell.listPane.listView
+
+    // Milliseconds between frames while a scenario records: GUI ticks (FrameAnimation) and
+    // presented frames (frameSwapped, sent from the render thread).
+    property var ticks: []
+    property var swaps: []
+    property real lastTick: -1
+    property real lastSwap: -1
+    property bool recording: false
+    property var results: []
+
+    width: 1600
+    height: 1000
+    visible: true
+    color: Theme.canvas
+    title: "hyperbox-bench"
+
+    // As in Main.qml: a theme change cross-fades over the stage.
+    ThemeStage {
+        id: stage
+        anchors.fill: parent
+        AppShell {
+            id: shell
+            anchors.fill: parent
+        }
+    }
+
+    // Keeps a frame coming every refresh, so idle time between scenario steps is measured too.
+    FrameAnimation {
+        running: true
+        onTriggered: {
+            const now = Clock.micros()
+            if (root.recording && root.lastTick >= 0)
+                root.ticks.push((now - root.lastTick) / 1000)
+            root.lastTick = now
+        }
+    }
+    onFrameSwapped: {
+        const now = Clock.micros()
+        if (recording && lastSwap >= 0)
+            swaps.push((now - lastSwap) / 1000)
+        lastSwap = now
+        if (recording && pending && pending()) {
+            latencies.push((now - since) / 1000)
+            pending = null
+        }
+    }
+
+    // A tooltip that opens and closes on cue, for the overlay transition.
+    Tooltip {
+        id: tip
+        parent: shell.listPane
+        delay: 0
+        text: qsTr("Archive")
+        kbd: "E"
+    }
+
+    NumberAnimation {
+        id: scrollDown
+        target: root.view
+        property: "contentY"
+        from: 0
+        to: 15000
+        duration: 5000 // 3000 px/s
+    }
+    function toggleFirstMessage() {
+        const first = shell.messages[0]
+        if (!first) return
+        if (shell.openMessages[first.id]) {
+            const open = Object.assign({}, shell.openMessages)
+            delete open[first.id]
+            shell.openMessages = open
+        } else {
+            shell.openMessage(first.id)
+        }
+    }
+    // The reader's scrolling page: ReaderPane.flickable.
+    function readerPage(item) {
+        if (item.flickable !== undefined && item.toolbar !== undefined) return item.flickable
+        for (const child of item.children) {
+            const found = readerPage(child)
+            if (found) return found
+        }
+        return null
+    }
+    // Down and up the open thread at about 1000 px/s, after the first page has loaded.
+    SequentialAnimation {
+        id: scrollReader
+        loops: Animation.Infinite
+        PauseAnimation { duration: 1000 }
+        NumberAnimation { target: root.readerPage(shell); property: "contentY"; to: 600; duration: 600 }
+        NumberAnimation { target: root.readerPage(shell); property: "contentY"; to: 0; duration: 600 }
+    }
+    SequentialAnimation {
+        id: resizeList
+        loops: Animation.Infinite
+        NumberAnimation { target: shell.listPane; property: "paneWidth"; to: Theme.listWidthMax; duration: 750 }
+        NumberAnimation { target: shell.listPane; property: "paneWidth"; to: Theme.listWidthMin; duration: 750 }
+    }
+
+    // name, recorded ms, and what it does: once at the start, and every `every` ms.
+    readonly property var scenarios: allScenarios.filter(s => !only || only.includes(s.name))
+    readonly property var allScenarios: [
+        { name: "idle", ms: 2000 },
+        { name: "scroll", ms: 5000, start: () => scrollDown.start(), stop: () => scrollDown.stop() },
+        { name: "scroll-comfortable", ms: 5000,
+          start: () => { shell.density = "comfortable"; view.positionViewAtBeginning(); scrollDown.start() },
+          stop: () => { scrollDown.stop(); shell.density = "compact" } },
+        { name: "density", ms: 3000, every: 500,
+          start: () => view.positionViewAtIndex(400, ListView.Beginning),
+          tick: () => shell.density = shell.density === "compact" ? "comfortable" : "compact",
+          stop: () => shell.density = "compact" },
+        { name: "flick", ms: 4500, every: 1500, tick: () => view.flick(0, -view.maximumFlickVelocity) },
+        { name: "jump", ms: 3000, every: 100,
+          tick: () => view.positionViewAtIndex(Math.floor(Math.random() * view.count), ListView.Beginning) },
+        { name: "open-thread", ms: 4000, every: 250,
+          start: () => view.positionViewAtBeginning(),
+          tick: () => shell.listPane.currentIndex = (shell.listPane.currentIndex + 1) % 8 },
+        // The reader (HB-060): a collapsed message expands and collapses (MessageCard motion), and
+        // the reader scrolls over an HTML mail (a web view per open card, docs/adr/0007).
+        { name: "expand-message", ms: 4000, every: 500,
+          start: () => shell.listPane.currentIndex = 0,
+          tick: () => root.toggleFirstMessage() },
+        // With `--rows 16`, rows 4 and 6 are the Stripe receipt and the Linear digest (HTML).
+        { name: "open-html", ms: 4000, every: 1000,
+          tick: () => shell.listPane.currentIndex = shell.listPane.currentIndex === 4 ? 6 : 4 },
+        { name: "scroll-html", ms: 4000,
+          start: () => { shell.listPane.currentIndex = 6; scrollReader.start() },
+          stop: () => scrollReader.stop() },
+        { name: "resize-list", ms: 3000, start: () => resizeList.start(),
+          stop: () => { resizeList.stop(); shell.listPane.paneWidth = Theme.listWidth } },
+        { name: "tooltip", ms: 3000, every: 300, tick: () => tip.visible = !tip.visible,
+          stop: () => tip.visible = false },
+        // HB-079: the first load, again and again: no rows (skeleton after delay-skeleton), then
+        // the rows, which replace the skeleton with a crossfade.
+        { name: "skeleton", ms: 4200, every: 700,
+          start: () => {
+              view.positionViewAtBeginning()
+              shell.listPane.loading = true
+              shell.listPane.model = null
+          },
+          tick: () => shell.listPane.model = shell.listPane.model ? null : shell.threads,
+          stop: () => {
+              shell.listPane.model = shell.threads
+              shell.listPane.loading = false
+          } },
+        { name: "theme", ms: 3000, every: 500,
+          tick: () => stage.change(() => Theme.current = Theme.current === "dark" ? "light" : "dark"),
+          stop: () => stage.change(() => Theme.current = "dark") },
+        // Every thread in turn, as J does; `latency`: ms from the selection to the first frame
+        // that shows the thread in the reader.
+        { name: "open-all", ms: 6000, every: 120,
+          start: () => { view.positionViewAtBeginning(); shell.listPane.currentIndex = 0 },
+          tick: () => root.select((shell.listPane.currentIndex + 1) % view.count) },
+        // The thread with the most messages, all open, scrolled top to bottom at 2000 px/s.
+        { name: "reader-scroll", ms: 4000,
+          start: () => { root.select(root.longest()); readerScroll.restart() },
+          stop: () => readerScroll.stop() },
+        // E on the open thread; `latency`: ms from E to the first frame where the thread has left
+        // the list and the reader shows another thread.
+        { name: "archive", ms: 4000, every: 400,
+          start: () => shell.listPane.currentIndex = 0,
+          tick: () => root.archive() },
+    ]
+
+    // --- Real-mail scenarios (a copy of real mail: HYPERBOX_DATA_DIR) ---
+    property var latencies: []
+    property real since: -1
+    property var pending: null // () => bool: the change the next frame should show
+    function select(i) {
+        since = Clock.micros()
+        pending = () => shell.thread !== null && shell.currentThread === shell.threads.threadId(i)
+        shell.listPane.currentIndex = i
+    }
+    function archive() {
+        const gone = shell.currentThread
+        if (gone < 0) return
+        since = Clock.micros()
+        pending = () => shell.currentThread !== gone && shell.threads.rowOf(gone) < 0
+                        && (shell.thread === null || shell.threadShown === shell.currentThread)
+        shell.archive()
+    }
+    function longest() {
+        let best = 0
+        for (let i = 0; i < view.count; i++)
+            if (shell.threads.data(shell.threads.index(i, 0), 0x0100 + 6) > shell.threads.data(shell.threads.index(best, 0), 0x0100 + 6))
+                best = i
+        return best
+    }
+    NumberAnimation {
+        id: readerScroll
+        target: shell.readerPane.flickable
+        property: "contentY"
+        from: 0
+        to: Math.max(0, shell.readerPane.flickable.contentHeight - shell.readerPane.flickable.height)
+        duration: Math.max(500, to / 2)
+    }
+    property int step: -1
+
+    Timer {
+        id: settle // between scenarios: nothing is recorded while the last one winds down
+        interval: 500
+        onTriggered: root.next()
+    }
+    Timer {
+        id: ticker
+        repeat: true
+        onTriggered: root.scenarios[root.step].tick()
+    }
+    Timer {
+        id: finish
+        onTriggered: root.endScenario()
+    }
+
+    function next() {
+        step += 1
+        if (step >= scenarios.length) {
+            console.log("BENCH " + JSON.stringify({ rows: rows, width: width, height: height, results: results }))
+            Qt.quit()
+            return
+        }
+        const s = scenarios[step]
+        ticks = []
+        swaps = []
+        latencies = []
+        pending = null
+        lastTick = lastSwap = -1
+        recording = true
+        console.log("BENCH-START " + s.name) // marks the Qt frame timing log lines of this scenario
+        if (s.start) s.start()
+        if (s.tick) {
+            ticker.interval = s.every
+            ticker.start()
+        }
+        finish.interval = s.ms
+        finish.start()
+    }
+
+    function endScenario() {
+        const s = scenarios[step]
+        recording = false
+        console.log("BENCH-END " + s.name)
+        ticker.stop()
+        if (s.stop) s.stop()
+        results.push({ name: s.name, ticks: ticks, swaps: swaps, latency: latencies })
+        settle.start()
+    }
+
+    Component.onCompleted: {
+        Theme.current = "dark"
+        shell.density = "compact" // over a value an earlier run stored
+    }
+    // The demo syncs `rows` threads through the engine (hyperbox-bench sets HYPERBOX_DEMO_COPIES):
+    // start when the first sync is done and the list has its first pages; at least 1.5 s, so the
+    // window maps and the GPU warms up.
+    Timer {
+        property int waited: 0
+        running: true
+        repeat: true
+        interval: 250
+        onTriggered: {
+            waited += interval
+            // Real mail (no demo clock) has its rows from the first page.
+            const synced = MailService.status === "Synced just now"
+                && shell.threads.threadCount >= (MailService.nowMs > 0 ? 200 : 1)
+            if (waited >= 1500 && (synced || waited > 120000)) {
+                stop()
+                console.log("BENCH-SYNCED " + waited + " ms, " + shell.threads.threadCount + " rows loaded")
+                root.next()
+            }
+        }
+    }
+}

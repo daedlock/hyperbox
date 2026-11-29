@@ -1,0 +1,601 @@
+//! `Composer` (QML singleton): new messages, replies and forwards into the Outbox (HB-061). It
+//! reads the original Message from the store, builds the Draft (`compose`), hands it to the sync
+//! engine (undo window), takes it back on Undo, and shows the Outbox as JSON with its events.
+
+mod draft_files;
+mod drafts;
+mod original_files;
+
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+        include!("clipboard_file.h");
+        fn hyperbox_app_clipboard_attachments() -> QString;
+        fn hyperbox_app_file_mime(path: &QString) -> QString;
+    }
+
+    extern "RustQt" {
+        #[qobject]
+        #[qml_element]
+        #[qml_singleton]
+        // The Outbox, by send time: `[{ id, account, subject, to, sendAt, state, reason }]` with
+        // state queued | sending | failed.
+        #[qproperty(QString, outbox_json, READ, NOTIFY, cxx_name = "outboxJson")]
+        #[qproperty(QString, drafts_json, READ, NOTIFY, cxx_name = "draftsJson")]
+        #[qproperty(QString, owned_drafts_json, READ, NOTIFY, cxx_name = "ownedDraftsJson")]
+        type Composer = super::ComposerRust;
+
+        #[qsignal]
+        #[cxx_name = "draftSaved"]
+        fn draft_saved(self: Pin<&mut Composer>, id: QString, revision: i32);
+        #[qinvokable]
+        #[cxx_name = "clipboardAttachments"]
+        fn clipboard_attachments(self: &Composer) -> QString;
+        #[qinvokable]
+        #[cxx_name = "prepareDraftFile"]
+        fn prepare_draft_file(self: &Composer, draft: &QString, file: &QString, name: &QString);
+        #[qsignal]
+        #[cxx_name = "draftFilePrepared"]
+        fn draft_file_prepared(
+            self: Pin<&mut Composer>,
+            draft: QString,
+            file: QString,
+            path: QString,
+            error: QString,
+        );
+        #[qsignal]
+        #[cxx_name = "draftFilesSaved"]
+        fn draft_files_saved(
+            self: Pin<&mut Composer>,
+            draft: QString,
+            revision: i32,
+            files: QString,
+            notice: QString,
+        );
+        #[qsignal]
+        #[cxx_name = "draftFailed"]
+        fn draft_failed(self: Pin<&mut Composer>, id: QString, revision: i32, text: QString);
+        #[qsignal]
+        #[cxx_name = "draftOpened"]
+        fn draft_opened(self: Pin<&mut Composer>, json: QString);
+        #[qsignal]
+        #[cxx_name = "draftOpenFailed"]
+        fn draft_open_failed(self: Pin<&mut Composer>, text: QString);
+        #[qinvokable]
+        #[cxx_name = "newDraftId"]
+        fn new_draft_id(self: &Composer) -> QString;
+        #[qinvokable]
+        #[cxx_name = "saveDraft"]
+        fn save_draft(self: &Composer, id: &QString, json: &QString, revision: i32);
+        #[qinvokable]
+        #[cxx_name = "discardDraft"]
+        fn discard_draft(self: &Composer, id: &QString, revision: i32);
+        #[qinvokable]
+        #[cxx_name = "openDraft"]
+        fn open_draft(self: &Composer, id: &QString);
+        #[qinvokable]
+        #[cxx_name = "openServerDraft"]
+        fn open_server_draft(self: &Composer, message: f64);
+        #[qinvokable]
+        #[cxx_name = "flushDrafts"]
+        fn flush_drafts(self: &Composer) -> bool;
+
+        /// What the composer opens with (`compose::Start` as JSON), after `start`.
+        #[qsignal]
+        fn started(self: Pin<&mut Composer>, json: QString);
+        /// The files of `message` that a reply or forward carries (HB-161), after `started`:
+        /// JSON `[{ name, mimeType, size, sourceUrl, contentId? }]`; an entry with `contentId`
+        /// is an image its HTML shows. `error` is for people when they could not be read.
+        #[qsignal]
+        #[cxx_name = "originalFiles"]
+        fn original_files(self: Pin<&mut Composer>, message: f64, json: QString, error: QString);
+        /// The send with `key` is in the Outbox as `outbox`; `offline`: its Account is offline,
+        /// so it waits for the network.
+        #[qsignal]
+        fn sent(self: Pin<&mut Composer>, key: i32, outbox: f64, offline: bool);
+        /// The send with `key` did not reach the Outbox; `text` is for people.
+        #[qsignal]
+        fn refused(self: Pin<&mut Composer>, key: i32, text: QString);
+        /// `outbox` is out of the Outbox again; `json` is its draft (`DraftView`).
+        #[qsignal]
+        fn undone(self: Pin<&mut Composer>, outbox: f64, json: QString);
+        #[qsignal]
+        #[cxx_name = "undoFailed"]
+        fn undo_failed(self: Pin<&mut Composer>, outbox: f64, text: QString);
+        /// `outbox` left Hyperbox.
+        #[qsignal]
+        fn delivered(self: Pin<&mut Composer>, outbox: f64);
+        /// The answer to readOutbox: `json` is `{ to, text, files: [{ name, size }] }`, or
+        /// empty when the Message is no longer in the Outbox.
+        #[qsignal]
+        #[cxx_name = "outboxRead"]
+        fn outbox_read(self: Pin<&mut Composer>, outbox: f64, json: QString);
+        /// The quit action updated the queued messages in place.
+        #[qsignal]
+        #[cxx_name = "sentNow"]
+        fn sent_now(self: Pin<&mut Composer>);
+
+        #[qsignal]
+        #[cxx_name = "sendNowFailed"]
+        fn send_now_failed(self: Pin<&mut Composer>);
+
+        /// Freeze or resume this message's undo window alongside its visible countdown.
+        #[qinvokable]
+        #[cxx_name = "setUndoHeld"]
+        fn set_undo_held(self: &Composer, outbox: f64, held: bool);
+
+        /// Opens a composition: `kind` is new | reply | replyAll | forward, `message` the
+        /// Message it answers or forwards (-1 for new). Answers with `started`, and reads the
+        /// people for `suggest` again.
+        #[qinvokable]
+        fn start(self: &Composer, kind: &QString, message: f64);
+        /// Puts a composition (`compose::Request` as JSON) in the Outbox. Answers with `sent` or
+        /// `refused` and the same `key`.
+        #[qinvokable]
+        fn send(self: &Composer, key: i32, json: &QString);
+        /// Takes `outbox` back (Undo send, or Edit for a failed one). Answers with `undone` or
+        /// `undoFailed`.
+        #[qinvokable]
+        fn undo(self: &Composer, outbox: f64);
+        /// People for the To field that match `text`, without the addresses in `exclude` (a
+        /// JSON list): `[{ label, hint, name, email }]` as JSON.
+        #[qinvokable]
+        fn suggest(self: &Composer, text: &QString, exclude: &QString) -> QString;
+        /// Typed or pasted addresses (`Lina <lina@example.com>, b@example.com`) as recipient
+        /// chips, JSON `[{ name, email, field, invalid }]`.
+        #[qinvokable]
+        fn recipients(self: &Composer, text: &QString) -> QString;
+        /// Reads an Outbox Message for the Outbox reader, and leaves it queued. Answers with
+        /// outboxRead.
+        #[qinvokable]
+        #[cxx_name = "readOutbox"]
+        fn read_outbox(self: &Composer, outbox: f64);
+        /// Makes this Outbox row due now. An unsuccessful retry emits undoFailed.
+        #[qinvokable]
+        fn retry(self: &Composer, outbox: f64);
+        /// Sends every queued Outbox Message at once, without the rest of its undo window: the
+        /// quit warning's "Send now and quit". Answers with sentNow or sendNowFailed.
+        #[qinvokable]
+        #[cxx_name = "sendNow"]
+        fn send_now(self: &Composer);
+    }
+
+    impl cxx_qt::Initialize for Composer {}
+    impl cxx_qt::Threading for Composer {}
+}
+
+use std::pin::Pin;
+use std::sync::Arc;
+
+use cxx_qt::{CxxQtThread, CxxQtType, Threading};
+use cxx_qt_lib::{QDateTime, QString, QTimeZone};
+use hyperbox_core::contract::Error;
+use hyperbox_core::contract::model::{AccountId, MessageId, Timestamp};
+use hyperbox_core::contract::query::Query;
+use hyperbox_core::contract::store::Page;
+use hyperbox_sync::{AccountState, Event, OutboxId, OutboxState};
+use serde::Serialize;
+use serde_json::json;
+use tokio::sync::{broadcast::error::RecvError, mpsc};
+
+use crate::compose::{Contacts, Kind, Recipient, Request, Start};
+use crate::outbox::{OutboxBody, OutboxView};
+use crate::service::{Service, service};
+
+/// Thread rows read for the people suggestions, newest first.
+const CONTACT_ROWS: u32 = 2000;
+/// Threads with a Message from the user that are read for its recipients.
+const CONTACT_THREADS: usize = 200;
+/// Suggestions shown under To.
+const SUGGESTIONS: usize = 6;
+
+pub struct ComposerRust {
+    outbox_json: QString,
+    drafts_json: QString,
+    owned_drafts_json: QString,
+    contacts: Arc<Contacts>,
+    outbox_actions: Option<mpsc::UnboundedSender<OutboxAction>>,
+}
+
+impl Default for ComposerRust {
+    fn default() -> Self {
+        Self {
+            outbox_json: QString::from("[]"),
+            drafts_json: QString::from("[]"),
+            owned_drafts_json: QString::from("[]"),
+            contacts: Arc::default(),
+            outbox_actions: None,
+        }
+    }
+}
+
+/// Every Account's address: never a recipient of a reply, never suggested.
+fn own_addresses(s: &Service) -> Vec<String> {
+    s.accounts().into_iter().map(|a| a.address).collect()
+}
+
+/// GUI events arrive in order, including Undo immediately followed by a hover release
+/// as its toast closes. Run them in that same order on the engine.
+enum OutboxAction {
+    Hold(OutboxId, bool),
+    Undo(OutboxId),
+    Retry(OutboxId),
+    SendWaiting,
+    Editor(drafts::Action),
+    RefreshDrafts,
+    Send(i32, String),
+}
+
+async fn run_outbox_actions(
+    s: &Service,
+    qt: CxxQtThread<qobject::Composer>,
+    mut actions: mpsc::UnboundedReceiver<OutboxAction>,
+) {
+    let mut editors = drafts::Worker::default();
+    drafts::refresh(s, &qt).await;
+    drafts::refresh_owned(s, &qt).await;
+    while let Some(action) = actions.recv().await {
+        let result = match action {
+            OutboxAction::RefreshDrafts => {
+                drafts::refresh(s, &qt).await;
+                drafts::refresh_owned(s, &qt).await;
+                continue;
+            }
+            OutboxAction::Editor(action) => {
+                editors.run(action, s, &qt).await;
+                continue;
+            }
+            OutboxAction::Send(key, json) => {
+                let result = if serde_json::from_str::<serde_json::Value>(&json)
+                    .ok()
+                    .and_then(|v| v["draftId"].as_str().map(str::to_owned))
+                    .is_some_and(|id| editors.failures.contains(&id))
+                {
+                    Err(Error::Storage(
+                        "The draft was not saved. Try saving before sending.".into(),
+                    ))
+                } else {
+                    send_composition(s, &json).await
+                };
+                drafts::refresh(s, &qt).await;
+                qt.queue(move |composer| match result {
+                    Ok((id, offline)) => composer.sent(key, id.0 as f64, offline),
+                    Err(e) => composer.refused(key, QString::from(e.to_string().as_str())),
+                })
+            }
+            OutboxAction::Hold(id, held) => {
+                if let Err(e) = s.engine.set_undo_held(id, held).await {
+                    eprintln!("hyperbox: could not change the undo window: {e}");
+                }
+                continue;
+            }
+            OutboxAction::Undo(id) => {
+                let draft = s.engine.undo_editor(id, drafts::from_mime).await;
+                drafts::refresh(s, &qt).await;
+                qt.queue(move |composer| match draft {
+                    Ok(json) => composer.undone(id.0 as f64, QString::from(json.as_str())),
+                    Err(e) => {
+                        composer.undo_failed(id.0 as f64, QString::from(too_late(e).as_str()))
+                    }
+                })
+            }
+            OutboxAction::Retry(id) => {
+                let Err(e) = s.engine.send_now(id).await else {
+                    continue;
+                };
+                qt.queue(move |composer| {
+                    composer.undo_failed(id.0 as f64, QString::from(too_late(e).as_str()))
+                })
+            }
+            OutboxAction::SendWaiting => {
+                let result = s.engine.send_all_queued_now().await;
+                qt.queue(move |composer| match result {
+                    Ok(()) => composer.sent_now(),
+                    Err(e) => {
+                        eprintln!("hyperbox: could not send the queued messages: {e}");
+                        composer.send_now_failed()
+                    }
+                })
+            }
+        };
+        if result.is_err() {
+            break;
+        }
+    }
+}
+
+/// An undo or a retry that came too late, for people.
+fn too_late(e: Error) -> String {
+    match e {
+        Error::NotFound(_) => "It has already left.".to_string(),
+        Error::Invalid(_) => "It is sending now.".to_string(),
+        e => e.to_string(),
+    }
+}
+
+/// The local time zone's offset from UTC at `secs` (summer time included).
+fn local_offset(secs: Timestamp) -> i32 {
+    let utc = QDateTime::from_secs_since_epoch(secs, &QTimeZone::utc());
+    QTimeZone::system_time_zone().offset_from_utc(&utc)
+}
+
+fn to_json(value: &impl Serialize) -> String {
+    serde_json::to_string(value).unwrap_or_default()
+}
+
+impl cxx_qt::Initialize for qobject::Composer {
+    fn initialize(mut self: Pin<&mut Self>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.as_mut().rust_mut().outbox_actions = Some(tx.clone());
+        service().spawn(run_outbox_actions(service(), self.qt_thread(), rx));
+        let qt = self.qt_thread();
+        let s = service();
+        let mut events = s.engine.events();
+        s.spawn(async move {
+            // The Outbox from an earlier run, then again after every Outbox change.
+            let mut event: Option<(OutboxId, OutboxState)> = None;
+            loop {
+                let snapshot = match s.engine.outbox().await {
+                    Ok(items) => Some(to_json(
+                        &items.iter().map(OutboxView::new).collect::<Vec<_>>(),
+                    )),
+                    Err(e) => {
+                        eprintln!("hyperbox: the outbox did not load: {e}");
+                        None
+                    }
+                };
+                let sent = qt.queue(move |mut composer| {
+                    if let Some(json) = snapshot {
+                        composer.as_mut().set_outbox(json);
+                    }
+                    if let Some((id, OutboxState::Sent)) = event {
+                        composer.delivered(id.0 as f64);
+                    }
+                });
+                if sent.is_err() {
+                    return;
+                }
+                event = loop {
+                    match events.recv().await {
+                        Ok(Event::Outbox { id, state, .. }) => break Some((id, state)),
+                        Ok(Event::DraftsChanged { .. }) => {
+                            let _ = tx.send(OutboxAction::RefreshDrafts);
+                            continue;
+                        }
+                        Err(RecvError::Lagged(_)) => {
+                            let _ = tx.send(OutboxAction::RefreshDrafts);
+                            break None;
+                        }
+                        Ok(_) => continue,
+                        Err(RecvError::Closed) => return,
+                    }
+                };
+            }
+        });
+    }
+}
+
+impl qobject::Composer {
+    fn set_outbox(mut self: Pin<&mut Self>, json: String) {
+        let json = QString::from(json.as_str());
+        if self.outbox_json != json {
+            self.as_mut().rust_mut().outbox_json = json;
+            self.outbox_json_changed();
+        }
+    }
+
+    fn start(&self, kind: &QString, message: f64) {
+        let kind = Kind::parse(&kind.to_string());
+        let qt = self.qt_thread();
+        let s = service();
+        s.spawn(async move {
+            let own = own_addresses(s);
+            let original = match (kind, message >= 0.0) {
+                (Some(Kind::New), _) => Ok(None),
+                (Some(_), true) => s
+                    .engine
+                    .read(move |store| store.message(MessageId(message as i64)))
+                    .await
+                    .map(Some),
+                _ => Err(Error::Invalid("Nothing to reply to.".into())),
+            };
+            let start = original.as_ref().map(|original| match (kind, original) {
+                (Some(kind), Some((_, meta, _))) => {
+                    let own: Vec<&str> = own.iter().map(String::as_str).collect();
+                    Start::of(kind, meta, &own)
+                }
+                _ => Start::new_message(),
+            });
+            let queued = match start {
+                Ok(start) => {
+                    let json = to_json(&start);
+                    qt.queue(move |composer| composer.started(QString::from(json.as_str())))
+                }
+                Err(e) => {
+                    eprintln!("hyperbox: the composer did not open: {e}");
+                    Ok(())
+                }
+            };
+            if queued.is_err() {
+                return;
+            }
+            if let Ok(Some((_, meta, body))) = &original
+                && !meta.attachments.is_empty()
+            {
+                let (json, error) = match original_files::read(s, meta, body).await {
+                    Ok(files) => (to_json(&files), String::new()),
+                    Err(e) => (
+                        "[]".to_string(),
+                        format!("The original’s files did not load: {e}"),
+                    ),
+                };
+                let queued = qt.queue(move |composer| {
+                    composer.original_files(message, QString::from(&json), QString::from(&error))
+                });
+                if queued.is_err() {
+                    return;
+                }
+            }
+            // The people for `suggest`, read again for each composition.
+            let read = s
+                .engine
+                .read(move |store| {
+                    let page = Page {
+                        before: None,
+                        limit: CONTACT_ROWS,
+                    };
+                    let rows = store.threads(&Query::default(), page)?;
+                    let mut sent = Vec::new();
+                    let mine = rows.iter().filter(|r| {
+                        r.senders
+                            .iter()
+                            .any(|a| own.iter().any(|o| o.eq_ignore_ascii_case(&a.email)))
+                    });
+                    for row in mine.take(CONTACT_THREADS) {
+                        sent.extend(
+                            store
+                                .thread(row.id)?
+                                .into_iter()
+                                .map(|(meta, _)| meta)
+                                .filter(|m| {
+                                    own.iter().any(|o| o.eq_ignore_ascii_case(&m.from.email))
+                                }),
+                        );
+                    }
+                    let own: Vec<&str> = own.iter().map(String::as_str).collect();
+                    Ok(Contacts::new(&rows, &sent, &own))
+                })
+                .await;
+            match read {
+                Ok(contacts) => {
+                    let contacts = Arc::new(contacts);
+                    let _ = qt.queue(move |mut composer| {
+                        composer.as_mut().rust_mut().contacts = contacts
+                    });
+                }
+                Err(e) => eprintln!("hyperbox: the people for suggestions did not load: {e}"),
+            }
+        });
+    }
+
+    fn send(&self, key: i32, json: &QString) {
+        self.queue_outbox(OutboxAction::Send(key, json.to_string()));
+    }
+
+    fn undo(&self, outbox: f64) {
+        self.queue_outbox(OutboxAction::Undo(OutboxId(outbox as i64)));
+    }
+
+    fn queue_outbox(&self, action: OutboxAction) {
+        if let Some(sender) = &self.outbox_actions {
+            let _ = sender.send(action);
+        }
+    }
+
+    fn set_undo_held(&self, outbox: f64, held: bool) {
+        self.queue_outbox(OutboxAction::Hold(OutboxId(outbox as i64), held));
+    }
+
+    fn suggest(&self, text: &QString, exclude: &QString) -> QString {
+        let exclude: Vec<String> = serde_json::from_str(&exclude.to_string()).unwrap_or_default();
+        let people = self
+            .contacts
+            .suggest(&text.to_string(), &exclude, SUGGESTIONS);
+        QString::from(to_json(&people).as_str())
+    }
+
+    fn recipients(&self, text: &QString) -> QString {
+        QString::from(to_json(&Recipient::typed_list(&text.to_string())).as_str())
+    }
+
+    fn retry(&self, outbox: f64) {
+        self.queue_outbox(OutboxAction::Retry(OutboxId(outbox as i64)));
+    }
+
+    fn read_outbox(&self, outbox: f64) {
+        let qt = self.qt_thread();
+        let s = service();
+        s.spawn(async move {
+            let json = match s.engine.outbox_draft(OutboxId(outbox as i64)).await {
+                Ok(draft) => to_json(&OutboxBody::new(&draft)),
+                Err(e) => {
+                    if !matches!(e, Error::NotFound(_)) {
+                        eprintln!("hyperbox: the Outbox message could not be read: {e}");
+                    }
+                    String::new()
+                }
+            };
+            qt.queue(move |composer| composer.outbox_read(outbox, QString::from(json.as_str())))
+                .ok();
+        });
+    }
+
+    fn send_now(&self) {
+        self.queue_outbox(OutboxAction::SendWaiting);
+    }
+}
+
+async fn send_composition(
+    s: &Service,
+    json: &str,
+) -> hyperbox_core::contract::Result<(OutboxId, bool)> {
+    let state: serde_json::Value = serde_json::from_str(json)
+        .map_err(|_| Error::Invalid("Could not read the draft.".into()))?;
+    let key = state
+        .get("draftId")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned);
+    if let Some(key) = &key {
+        let editor = s.engine.editor(key.clone(), None).await?;
+        if let Some(json) = editor {
+            let saved: serde_json::Value = serde_json::from_str(&json)
+                .map_err(|_| Error::Invalid("Could not read the draft.".into()))?;
+            if saved["attachments"]
+                .as_array()
+                .is_some_and(|files| files.iter().any(|f| f["state"] == "unreadable"))
+            {
+                return Err(Error::Invalid(
+                    "Remove or replace the unreadable file before sending.".into(),
+                ));
+            }
+        }
+    }
+    let request: Request = serde_json::from_value(state)
+        .map_err(|_| Error::Invalid("Could not read the draft.".into()))?;
+    let account = AccountId(request.account);
+    if s.account(account).is_none() {
+        return Err(Error::Invalid("Choose an account to send from.".into()));
+    }
+    let message = (request.message >= 0).then_some(MessageId(request.message));
+    let original = match message {
+        Some(id) => Some(s.engine.read(move |store| store.message(id)).await?),
+        None => None,
+    };
+    let offset = original
+        .as_ref()
+        .map_or(0, |(_, meta, _)| local_offset(meta.date));
+    let draft = request
+        .draft(original.as_ref().map(|(_, m, b)| (m, b)), offset)
+        .map_err(Error::Invalid)?;
+    // A reply keeps its provider thread and marks the original answered; a reply
+    // from another Account is a new Message to the same people.
+    let reply = original
+        .filter(|(_, meta, _)| {
+            matches!(request.kind, Kind::Reply | Kind::ReplyAll) && meta.account == account
+        })
+        .map(|(_, meta, _)| meta.id);
+    let id = if let Some(key) = key {
+        s.engine
+            .send_editor(key, account, draft, reply, request.at)
+            .await?
+    } else {
+        s.engine.send(account, draft, reply, request.at).await?
+    };
+    let offline = matches!(
+        s.engine.account_state(account),
+        Some(AccountState::Offline(_))
+    );
+    Ok((id, offline))
+}

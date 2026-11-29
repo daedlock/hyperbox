@@ -1,0 +1,89 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Templates as T
+import Hyperbox.Ui
+
+// The bar under the last message: click or press R to reply; Reply all and Forward on the right.
+T.Control {
+    id: root
+
+    // The person the reply goes to, as in "Reply to Lina".
+    property string name
+    property bool canReplyAll: true
+    // Offline with the body or files not here (old-mail.md Part 2): Forward waits for the network.
+    property bool forwardOffline: false
+
+    signal replyClicked()
+    signal replyAllClicked()
+    signal forwardClicked()
+
+    implicitWidth: Math.round(Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding))
+    implicitHeight: Math.round(Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding))
+    // .hb-replybar: height 44px, padding 0 16px 0 0; .hb-replybar__keys: gap 2px, margin-right -8px.
+    padding: 0
+    rightPadding: 8
+    Accessible.role: Accessible.Grouping
+    Accessible.name: qsTr("Reply")
+
+    background: Surface {
+        implicitHeight: 44
+        level: Theme.shadow.card
+        radius: Theme.radiusLg
+        color: Theme.surfaceCard
+    }
+
+    contentItem: RowLayout {
+        spacing: 0
+
+        T.AbstractButton {
+            id: main
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            leftPadding: 18 // .hb-replybar__main: padding 0 18px
+            rightPadding: 18
+            hoverEnabled: true
+            text: qsTr("Reply to %1").arg(root.name)
+            Accessible.role: Accessible.Button
+            Accessible.name: text
+            Accessible.description: "R"
+            contentItem: Label {
+                style: Theme.text.control
+                verticalAlignment: Text.AlignVCenter
+                color: main.hovered ? Theme.fgMuted : Theme.fgSubtle
+                elide: Text.ElideRight
+                text: main.text
+            }
+            background: FocusRing {
+                visible: main.visualFocus
+                radius: Theme.radiusLg
+            }
+            onClicked: root.replyClicked()
+        }
+
+        RowLayout {
+            Layout.fillWidth: false
+            spacing: 2
+            Button {
+                variant: "ghost"
+                size: "sm"
+                onCard: true
+                visible: root.canReplyAll
+                icon.name: "reply-all"
+                text: qsTr("Reply all")
+                kbd: "Shift R"
+                onClicked: root.replyAllClicked()
+            }
+            Button {
+                variant: "ghost"
+                size: "sm"
+                onCard: true
+                icon.name: "forward"
+                text: qsTr("Forward")
+                kbd: "F"
+                enabled: !root.forwardOffline
+                tooltip: root.forwardOffline ? qsTr("Connect to the internet to forward this message.") : ""
+                onClicked: root.forwardClicked()
+            }
+        }
+    }
+}

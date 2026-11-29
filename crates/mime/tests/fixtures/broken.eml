@@ -1,0 +1,27 @@
+From: Broken Sender <broken@example.com
+To: ,,,@, <>
+Subject: Broken =?utf-8?B?not-base64?= mail
+Date: Someday, 99 Foo 20262 99:99:99 +9999
+Message-ID: <>
+This line is not a header
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="never-closed"
+
+--never-closed
+Content-Type: text/plain; charset=x-unknown-charset
+
+Readable text in a broken message.
+
+--never-closed
+Content-Type: image/png; name="half.png"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="half.png"
+
+iVBORw0KGgo!!!not base64***
+--never-closed
+Content-Type: multipart/alternative; boundary="inner"
+
+--inner
+Content-Type: text/html
+
+<p>Cut off

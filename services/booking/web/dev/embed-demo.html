@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Embed Demo · Hyperbox Booking</title>
+  <style>
+    body { margin: 0; padding: 32px 24px; font-family: system-ui, -apple-system, sans-serif; background: #121215; color: #f4f4f6; }
+    @media (prefers-color-scheme: light) { body { background: #fafafa; color: #18181b; } }
+    main { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+    a { color: inherit; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Host Website Embed Demo</h1>
+    <p>Pop-up text link: <a href="/hossam/intro-call" data-hyperbox-popup="/hossam/intro-call">Book an intro call with Hossam</a></p>
+    <h2>Inline Embed</h2>
+    <div data-hyperbox-inline="/hossam/intro-call"></div>
+  </main>
+  <script src="/embed.js" data-hyperbox-badge="/hossam/intro-call" data-hyperbox-text="Book a time"></script>
+</body>
+</html>

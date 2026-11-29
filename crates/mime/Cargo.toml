@@ -1,0 +1,12 @@
+[package]
+name = "hyperbox-mime"
+description = "Parses RFC 5322 mail into the Hyperbox model, finds Automated Messages, and builds Drafts into mail."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hyperbox-core.workspace = true
+mail-builder = { version = "2", default-features = false }
+mail-parser = { version = "0.11", features = ["full_encoding"] }

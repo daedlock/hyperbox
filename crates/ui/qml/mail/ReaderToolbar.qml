@@ -1,0 +1,105 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Templates as T
+import Hyperbox.Ui
+
+// The toolbar above an open thread: Archive · Move · Star · Delete, and More at the far end.
+// `back` adds a Back button first (narrow windows). The first icon lines up with the subject.
+// `place` names where the thread is: outside the Inbox, Archive reads "Move to Inbox" (E still
+// sends `archiveClicked()`, which the screen runs as a move to the Inbox); in Trash, Delete reads
+// "Delete forever" (the screen asks first).
+T.ToolBar {
+    id: root
+
+    property bool back: false
+    readonly property alias moreButton: moreButton
+    property bool deleteAvailable: true
+    // Other buttons in place of the thread's (the Outbox: Edit draft, Delete draft), with no More.
+    property Component actions: null
+    readonly property bool threadActions: actions === null
+    property bool starred: false
+    // inbox | folder | trash
+    property string place: "inbox"
+    readonly property bool outside: place === "folder" || place === "trash"
+    // The reader's side padding (--reader-pad). The toolbar starts 8 px before it, so the first
+    // button's icon lines up with the subject.
+    property int readerPad: 40
+
+    signal backClicked()
+    signal archiveClicked()
+    signal moveClicked()
+    signal starClicked()
+    signal deleteClicked()
+    signal moreClicked()
+
+    implicitWidth: Math.round(Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding))
+    implicitHeight: 48 // .hb-readerbar: height 48px
+    // .hb-readerbar: padding 0 24px 0 calc(var(--reader-pad) - 8px), gap 4px.
+    leftPadding: readerPad - 8
+    rightPadding: 24
+    topPadding: 0
+    bottomPadding: 0
+    Accessible.name: qsTr("Thread actions")
+
+    contentItem: RowLayout {
+        spacing: 4
+        IconButton {
+            visible: root.back
+            size: "sm"
+            icon.name: "chevron-left"
+            text: qsTr("Back to list")
+            kbd: "Esc"
+            onClicked: root.backClicked()
+        }
+        Loader {
+            active: !root.threadActions
+            visible: active
+            sourceComponent: root.actions
+        }
+        Button {
+            visible: root.threadActions
+            variant: "ghost"
+            size: "sm"
+            icon.name: root.outside ? "inbox" : "archive"
+            text: root.outside ? qsTr("Move to Inbox") : qsTr("Archive")
+            kbd: "E"
+            onClicked: root.archiveClicked()
+        }
+        Button {
+            visible: root.threadActions
+            variant: "ghost"
+            size: "sm"
+            icon.name: "move"
+            text: qsTr("Move")
+            tooltip: qsTr("Move to folder")
+            kbd: "V"
+            onClicked: root.moveClicked()
+        }
+        IconButton {
+            visible: root.threadActions
+            size: "sm"
+            icon.name: root.starred ? "star-fill" : "star"
+            text: root.starred ? qsTr("Unstar") : qsTr("Star")
+            kbd: "S"
+            active: root.starred
+            onClicked: root.starClicked()
+        }
+        IconButton {
+            size: "sm"
+            visible: root.threadActions && root.deleteAvailable
+            icon.name: "trash"
+            text: root.place === "trash" ? qsTr("Delete forever") : qsTr("Delete")
+            kbd: "#"
+            onClicked: root.deleteClicked()
+        }
+        Item { Layout.fillWidth: true }
+        IconButton {
+            size: "sm"
+            id: moreButton
+            visible: root.threadActions
+            icon.name: "more"
+            text: qsTr("More actions")
+            onClicked: root.moreClicked()
+        }
+    }
+}

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <defs><clipPath id="top16p"><rect x="1" y="5" width="14" height="4"/></clipPath></defs>
+  <rect x="1" y="5" width="14" height="10" rx="3" fill="oklch(0.22 0.024 273)"/>
+  <rect x="1.5" y="5.5" width="13" height="9" rx="2.5" fill="none" stroke="oklch(0.56 0.022 266)" stroke-width="1" clip-path="url(#top16p)"/>
+  <rect x="2" y="7" width="12" height="2" rx="1" fill="oklch(0.12 0.012 273)"/>
+  <rect x="2" y="8" width="12" height="1" rx="0.5" fill="oklch(0.62 0.21 276)"/>
+</svg>

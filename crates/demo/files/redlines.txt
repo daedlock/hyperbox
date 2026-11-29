@@ -1,0 +1,11 @@
+Redlines on the contract draft, version 3
+
+Section 2 says the payment is due "on the first working day". Please change it to "on the first day of the month". A working day depends on the bank, and we want one date that everyone reads the same way.
+
+Section 4 has two signature lines but no date line. Add "Signed in Cairo on ____" above the signatures.
+
+Section 5 can go. The deposit is in section 3 already, and two places with the same number will drift apart.
+
+I attached a photo of the balcony for the condition report, the lease itself, and a voice note with the questions from the call.
+
+Karim

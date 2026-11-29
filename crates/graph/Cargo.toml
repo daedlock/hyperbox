@@ -1,0 +1,38 @@
+[package]
+name = "hyperbox-graph"
+description = "Hyperbox calendar and mail backend over Microsoft Graph (Outlook.com and Microsoft 365): the calendar list, the windowed read sync, the writes, sendMail and the mail read sync. No Qt."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# `Graph::routed` for test fakes: sends the token to any origin. Only test builds turn it on
+# (this crate's tests and `hyperbox-conformance`, a dev-dependency only).
+fake = []
+
+[dependencies]
+base64 = "0.22"
+hyperbox-core.workspace = true
+hyperbox-ical = { path = "../ical" }
+hyperbox-mime = { path = "../mime" }
+hyperbox-net = { path = "../net" }
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-zoneinfo"] }
+log = "0.4"
+mail-parser = { version = "0.11", features = ["full_encoding"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time"] }
+
+[dev-dependencies]
+hyperbox-auth = { path = "../auth" }
+hyperbox-conformance = { path = "../conformance" }
+hyperbox-graph = { path = ".", features = ["fake"] }
+rusqlite = { version = "0.40", features = ["bundled"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+# The owner's real-account probe; its guards have unit tests.
+[[example]]
+name = "probe"
+test = true

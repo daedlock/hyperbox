@@ -1,0 +1,117 @@
+# Hyperbox
+
+A Linux-first, local-first desktop email client that brings many mail Accounts into one calm, fast interface. Named Hushbox until 2026-11-28 (owner); write "Hyperbox" in sentences and lowercase `hyperbox` only in the logo.
+
+## Language
+
+### Mailboxes and screens
+
+**Account**:
+One connection to a mail provider (e.g. a Gmail address or an IMAP login) that owns its own mail.
+_Avoid_: Mailbox, profile, inbox
+
+**Unified Inbox**:
+The built-in View that merges the inbox of every Account into one list, newest first.
+_Avoid_: All inboxes, combined inbox, multi-inbox
+
+**View**:
+A saved query rendered as one list of mail, which may span Accounts (e.g. "Starred", "From boss").
+_Avoid_: Smart folder, filter, split, section
+
+**Board**:
+A user-arranged screen of several Views laid out as dockable panes.
+_Avoid_: Multi-inbox, multiple inboxes, dashboard
+
+### Organizing mail
+
+**Message**:
+One email within one Account, identified by its Message-ID; server-side copies of it in that Account are the same Message.
+_Avoid_: Email, mail item, copy
+
+**Automated Message**:
+A Message sent by a machine (receipts, notifications, mailing lists) rather than written by a person; shown dimmed so people stand out.
+_Avoid_: Bulk, noise, newsletter, promotional
+
+**Thread**:
+A conversation of related Messages within one Account; the default row in a mail list.
+_Avoid_: Conversation, chain
+
+**Folder**:
+A named collection of Messages within one Account; a Message may sit in several Folders at once (a Gmail label is a Folder).
+_Avoid_: Label, tag, mailbox, category
+
+A Thread appears in a Folder when any of its Messages is in that Folder.
+
+### Sending
+
+**Draft**:
+A Message being written that has not been handed to the Outbox.
+_Avoid_: Compose, unsent message
+
+**Outbox**:
+The local queue of Messages waiting to leave Hyperbox; holds them while offline, during the undo window, or until a scheduled send time.
+_Avoid_: Queue, pending, send queue
+
+**Archive** (verb):
+Taking a Thread out of the Inbox without deleting it; a later reply brings it back.
+_Avoid_: Done, file away
+
+### Calendar
+
+**Calendar**:
+A named collection of Events that one Account owns (e.g. "Work", "Birthdays"); an Account can have several. Its color is a shade of the Account's color.
+_Avoid_: Agenda, schedule
+
+**Unified Calendar**:
+The built-in screen that shows the Events of every Calendar of every Account on one time grid.
+_Avoid_: All calendars, combined calendar
+
+**Event**:
+One entry in one Calendar with a start and an end, or a whole day; a recurring Event is one Event with a rule, and its single dates are Occurrences.
+_Avoid_: Appointment, meeting, entry
+
+**Occurrence**:
+One date of a recurring Event; changing one Occurrence makes an exception of that Event, not a new Event.
+_Avoid_: Instance, repeat
+
+**Attendee**:
+A person invited to an Event, with an answer: accepted, maybe, declined or no answer.
+_Avoid_: Guest, participant, invitee
+
+**Invitation**:
+A Message that carries an Event for its recipients to answer (an .ics part); answering it changes the Event in the recipient's Calendar.
+_Avoid_: Invite email, meeting request
+
+**Reminder**:
+A notice that Hyperbox shows a set time before an Event starts.
+_Avoid_: Alarm, alert, notification (the notification is how a Reminder is shown)
+
+### Booking
+
+**Booking page**:
+The public web page where other people pick a time with the Host (`book.<domain>/<name>/<event type>`; the domain is `HYPERBOX_DOMAIN` in `.cargo/config.toml` and the Worker's vars).
+_Avoid_: Scheduling page, booking link page
+
+**Event type**:
+A kind of meeting that people can book ("30 min call"), with its length, place, questions and rules.
+_Avoid_: Meeting type, template
+
+**Booking**:
+One meeting that an Invitee booked. It is also an Event in the Host's Calendar.
+_Avoid_: Appointment, reservation
+
+**Host**:
+The Hyperbox user whom people book.
+_Avoid_: Owner, organizer (the organizer is the Event's)
+
+**Invitee**:
+The person who books. An Invitee needs no account and no app.
+_Avoid_: Guest, booker, customer
+
+**Schedule**:
+Named weekly hours when a Host can be booked ("Working hours", "Evenings"), with date overrides.
+_Avoid_: Availability, hours
+
+**Booking service**:
+The Hyperbox web service that shows Booking pages and makes Bookings, separate from the app.
+_Avoid_: Booking server, backend

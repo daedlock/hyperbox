@@ -1,0 +1,82 @@
+use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
+
+const MAIN_QML: &str = "qrc:/qt/qml/Hyperbox/qml/Main.qml";
+
+fn main() {
+    // Engine reports (sync failures, account states) on stderr; RUST_LOG changes the level.
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    // A check of the desktop's notifications; it never opens or wakes the running Hyperbox.
+    if std::env::args().any(|a| a == "--test-notification") {
+        std::process::exit(hyperbox::send_test_notification());
+    }
+    // SAFETY: no other thread exists yet.
+    unsafe {
+        hyperbox::configure_rendering();
+        hyperbox::platform::configure_qt(hyperbox::platform::current());
+    }
+    // Real mail by default; `--demo` shows the demo Accounts (never touching real data).
+    let demo = std::env::args().any(|a| a == "--demo");
+    // The desktop entry's Compose action without D-Bus activation.
+    let compose = std::env::args().any(|a| a == "--compose");
+    // Before anything opens a store, a setting or a secret, the folders of the name before the
+    // rename move to Hyperbox's. The demo and a chosen data folder leave the mail data as it is.
+    let chosen = hyperbox::service::Mode::chosen_data();
+    let data = hyperbox::rename::run(
+        &hyperbox::rename::Folders::from_env(),
+        !demo && chosen.is_none(),
+    );
+    let mode = if demo {
+        hyperbox::service::Mode::Demo
+    } else {
+        hyperbox::service::Mode::real(data)
+    };
+    let instance = match &mode {
+        hyperbox::service::Mode::Real { data, .. } => {
+            match hyperbox::instance::Instance::acquire(data, compose) {
+                Ok(Some(primary)) => Some(primary),
+                Ok(None) => return,
+                Err(error) => {
+                    eprintln!("hyperbox: could not open or activate this profile: {error}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        hyperbox::service::Mode::Demo => None,
+    };
+    hyperbox::service::set_mode(mode);
+    let qml_preview = hyperbox::qml_dev::requested();
+    if qml_preview {
+        hyperbox::qml_dev::enable_debugging();
+    }
+    hyperbox::init_webengine();
+    // Files that Open wrote in an earlier run, before this run opens any.
+    hyperbox::attachment_files::clear_opened_files();
+    hyperbox::init();
+    hyperbox::set_desktop_identity();
+    let mut app = QGuiApplication::new();
+    hyperbox_ui::register_fonts();
+    hyperbox::install_wheel_debug();
+    hyperbox::attachment_files::watch_input();
+    if let Some(app) = app.as_mut() {
+        hyperbox::set_identity(app);
+    }
+    let mut engine = QQmlApplicationEngine::new();
+    if let Some(mut engine) = engine.as_mut() {
+        if hyperbox::qml_dev::from_source() {
+            hyperbox::qml_dev::load_qml_from_source(engine.as_mut());
+        }
+        engine.as_mut().load(&QUrl::from(MAIN_QML));
+        if let Some(primary) = &instance {
+            primary.watch(engine);
+            hyperbox::instance::serve_bus();
+            if compose {
+                hyperbox::instance::launch("", true);
+            }
+        }
+    }
+    let code = hyperbox::exec(app, engine);
+    if let Some(primary) = &instance {
+        primary.stop_accepting();
+    }
+    std::process::exit(code);
+}

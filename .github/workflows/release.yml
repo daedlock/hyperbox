@@ -7,7 +7,7 @@
 #   A dry run does the same without a push, a release or an AUR push: the files are the run's
 #   artifacts, and the aur job stops before its push. A tag vX.Y.Z pushed by hand also starts a release (prepare only checks the version).
 # A tag pushed with the workflow's token starts no other workflow, so all of it stays in this one.
-# A release run is the one exception to "checks only when the owner asks" (ADR 0017).
+# A release run ships a version; it is never a test of a change (CI tests pull requests).
 name: Release
 on:
   push:

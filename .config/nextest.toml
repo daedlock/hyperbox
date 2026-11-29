@@ -1,0 +1,10 @@
+# cargo-nextest settings. The `ci` profile is the one .github/workflows/ci.yml uses.
+[profile.ci]
+fail-fast = false
+# A hung test fails after 5 minutes, not at the job's timeout.
+slow-timeout = { period = "60s", terminate-after = 5 }
+
+# One test runs every tst_*.qml in turn (crates/app/tests/qml.rs), each with its own 90 s limit.
+[[profile.ci.overrides]]
+filter = "binary_id(hyperbox::qml)"
+slow-timeout = { period = "60s", terminate-after = 30 }

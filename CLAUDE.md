@@ -76,8 +76,9 @@ Check these before you set `review`; reviewers found each of them once.
   - `hb.py test <crate> [filter]` runs one crate's tests.
   - QML tests, captures and `hb.py run` start on a private D-Bus (`tools/dbus/session.conf`, no services). Never run a test copy of the app on the desktop's session bus: a running Hyperbox owns the bus name, and the copy waits (33 min lost in HB-268).
   - Never stop or restart the sccache server (`sccache --stop-server`): every running build then compiles without the cache.
-- **No checks unless the owner asks** (owner, 2026-11-11: "dont run the checks now at all! we run it on demand after i ask you"). Builders run only `cargo fmt --all` and build what they need to run the app; they may run the one test they are writing. No workspace tests, clippy, visual checks or bench, locally or in CI, until the owner asks; then the session the owner asks runs them (CI is `workflow_dispatch` only). Verify by using the running app.
-- Iterate with `cargo test -p <your-crate>`; run the full workspace checks once at the end. Several builders share one machine.
+- **No workspace checks on the owner's machine** (owner, 2026-11-11; changed 2026-11-29). Agents run only `cargo fmt --all`, build what they need to run the app, and may run the one test they are writing (`hb.py test <crate> [filter]`). No local workspace tests, clippy, visual checks or bench unless the owner asks. Verify by using the running app.
+- **CI runs automatically** on every pull request and on each push to `main` (`.github/workflows/ci.yml`, owner, 2026-11-29). It checks only the crates the change touches and the crates that depend on them (`tools/ci_plan.py`). The one required check is `ci-ok`. Read its result on the PR; push a fix when it fails.
+- **The release workflow runs only to ship a version.** Never start a release run or a release dry run on a branch to test a change: use CI, a container or a local build.
 - Read only the files your task needs; the contracts and the owner's request (or the project item, if one exists) are the spec.
 - Ask the owner (stop and report) when a contract blocks you; do not build a workaround that a later round must undo.
 
@@ -118,7 +119,7 @@ The design is not in this repo. It lives in claude.ai artifacts on the owner's p
 - **Layouts, not geometry.** RowLayout/ColumnLayout/GridLayout, anchors, padding and spacing. No hand-computed `x`, `y`, `width`, `height`, except in a modal or a case the ADR names (docs/adr/0003).
 - **GPU and frame rate.** Everything renders on the GPU through RHI with the threaded render loop; every frame fits the display refresh (240 Hz on the dev machine: 4.17 ms). docs/adr/0002, 0004.
 - **UI work:** look at the running app in the states you touched. Visual checks and speed runs (`tools/bench.py`) run when the owner asks.
-- **Rust checks** run in CI: `cargo fmt` is the only local one.
+- **Rust checks** run in CI on every PR: `cargo fmt` is the only local one.
 - **No real accounts, passwords, tokens or mail** in code, tests or tool runs. Tests use fakes (fake HTTP/IMAP servers, written fixtures with example.com addresses).
 
 ## Lessons (read before you repeat them)
@@ -157,6 +158,8 @@ The design is not in this repo. It lives in claude.ai artifacts on the owner's p
 - The app rail (AppRail: Mail, Calendar, the account choice, More, Settings, the sidebar button) is in Main.qml, not in AppShell or CalendarWeekPage; the pages show only their panel. A test that drives AppShell without Main uses `crates/app/tests/qml/RailedShell.qml`, which wires the rail as Main does (sidebar redesign, 2026-11-21).
 
 - Qt WebEngine frees a web view's texture when the window's scene graph stops (`sceneGraphAboutToStop`: the window is hidden, covered or on another workspace), and a still page sends Chromium no reason to draw again: the next redraw of the item (a layer, a hover) shows a black box. `HtmlBody` hides and shows the view on that signal, so Chromium draws a new frame. Reproduce with `Window.window.sceneGraphAboutToStop()` from QML and a redraw of the card (2026-11-21).
+
+- Never test a change with a release run. A release run builds the AppImage from zero and takes more than 10 minutes, and a dry run on a branch still uses the release's cache and runners. Test with the PR's CI run, a container, or a local build (owner, 2026-11-29).
 
 - Never write a project item body from a read that may have failed. GitHub's project API rate-limits when several agents use it (seen 2026-11-18), and a failed `gh project item-list` piped into a later `item-edit` wrote empty bodies to two items (HB-179, HB-180). Read the body into a file, stop unless the read succeeded and the file is not empty, then write. Draft items keep no edit history. Prefer one `item-list` per task, not one per edit.
 

@@ -1,48 +1,108 @@
-# The full checks run here, not on developer machines (owner, 2026-11-11).
-# Two jobs run in parallel: the plain Rust crates on Ubuntu (no Qt to install), and the Qt
-# crates in Arch Linux, which has the Qt version the app needs (6.11). The HTML spike is not
-# product code and is not checked.
+# The checks of every pull request and of main (owner, 2026-11-29). Agents do not run them on the
+# owner's machine; GitHub runs them here.
+# `orchestrate` reads which crates a change touches (tools/ci_plan.py) and the jobs check only those
+# crates and the crates that depend on them (nextest `rdeps()`), in parallel:
+#   fmt   every change
+#   rust  clippy and tests of the plain Rust crates, on Ubuntu (no Qt)
+#   qt    clippy and tests of the Qt crates, in Arch Linux, which has the Qt version the app needs
+#   qml   the tst_*.qml tests (crates/ui/tests, crates/app/tests/qml), in the same Arch setup
+# A change of only docs, product, design or packaging files runs no Rust job. Push to main and a
+# manual run check everything (and fill the compile cache that pull requests read).
+# `ci-ok` is the one check that branch protection requires.
 name: CI
-# On demand only (owner, 2026-11-11: checks run when the owner asks).
 on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
   workflow_dispatch:
+permissions:
+  contents: read
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CARGO_TERM_COLOR: always
-  RUSTC_WRAPPER: sccache
-  SCCACHE_GHA_ENABLED: "true"
   # The runner has about 14 GB free; incremental data and debug info filled it (2026-11-18).
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
-  # mold links the large test binaries several times faster than ld.bfd.
-  RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+  NEXTEST_PROFILE: ci
 jobs:
+  orchestrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.plan.outputs.rust }}
+      plain: ${{ steps.plan.outputs.plain }}
+      qt: ${{ steps.plan.outputs.qt }}
+      filter: ${{ steps.plan.outputs.filter }}
+      qml: ${{ steps.plan.outputs.qml }}
+    steps:
+      # A pull request checks out its merge commit: its first parent is the base branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: plan
+        name: Plan
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git diff --name-only HEAD^1 HEAD | tee changed.txt
+            python3 tools/ci_plan.py < changed.txt | tee -a "$GITHUB_OUTPUT"
+          else
+            python3 tools/ci_plan.py --full | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  fmt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal -c rustfmt && rustup default stable
+      - run: cargo fmt --all --check
+
   rust:
-    runs-on: ubuntu-latest
+    needs: orchestrate
+    if: needs.orchestrate.outputs.plain != ''
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      NO_QT: --exclude hyperbox --exclude hyperbox-ui --exclude hyperbox-html-spike
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+      # mold links the large test binaries several times faster than ld.bfd.
+      RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+      PACKAGES: ${{ needs.orchestrate.outputs.plain }}
+      FILTER: ${{ needs.orchestrate.outputs.filter }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: rui314/setup-mold@v1
-      - run: rustup default stable && rustup component add clippy rustfmt
-      - uses: mozilla-actions/sccache-action@v0.0.9
-      - name: fmt
-        run: cargo fmt --all --check
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # main, 2026-11
+      - run: rustup toolchain install stable --profile minimal -c clippy && rustup default stable
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      # -p limits the build to the crates the filter can select; nextest builds every test
+      # binary of the packages it is given.
       - name: clippy
-        run: cargo clippy --workspace $NO_QT --all-targets -- -D warnings
+        run: cargo clippy $PACKAGES --all-targets -- -D warnings
       - name: tests
-        run: cargo test --workspace $NO_QT --no-fail-fast
+        run: cargo nextest run $PACKAGES -E "$FILTER" --no-tests=warn
+      - name: doc tests
+        run: cargo test --doc $PACKAGES
       - name: Time spent
         if: always()
         run: sccache --show-stats
 
   qt:
-    runs-on: ubuntu-latest
+    needs: orchestrate
+    if: needs.orchestrate.outputs.qt != ''
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
-    container:
+    container: &arch
       image: archlinux:latest
       # The host's preinstalled SDKs, mounted only to delete them for disk space.
       volumes:
@@ -50,7 +110,10 @@ jobs:
         - /usr/local/lib/android:/host/android
         - /opt/ghc:/host/ghc
         - /opt/hostedtoolcache/CodeQL:/host/codeql
-    env:
+    env: &qt-env
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
       QT_QPA_PLATFORM: xcb
       QSG_RHI_BACKEND: opengl
       LIBGL_ALWAYS_SOFTWARE: "1"
@@ -59,29 +122,70 @@ jobs:
       # The runner has no GPU: Chromium's GPU process fails to make command buffers and prints
       # errors. Chromium then renders in software, which it does here anyway.
       QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+      PACKAGES: ${{ needs.orchestrate.outputs.qt }}
+      FILTER: ${{ needs.orchestrate.outputs.filter }}
     steps:
-      - name: Free disk
-        run: rm -rf /host/dotnet/* /host/android/* /host/ghc/* /host/codeql/* && df -h /
-      - name: System packages
+      - &arch-setup
+        name: System packages
         # qt6-multimedia: the attachment previewer plays audio and video (PreviewMedia.qml). Without
         # it Main, AppShell and ComposeFlow do not load, and every test of the whole app fails.
+        # The disk cleanup runs at the same time.
         run: |
-          pacman -Syu --noconfirm --needed base-devel git clang mold rustup \
+          rm -rf /host/dotnet/* /host/android/* /host/ghc/* /host/codeql/* &
+          pacman -Syu --noconfirm --needed base-devel git clang mold rustup cargo-nextest \
             qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-webengine qt6-multimedia \
             xorg-server-xvfb mesa ttf-dejavu sqlite dbus
           rustup default stable
           rustup component add clippy
           pacman -Scc --noconfirm
-      - uses: actions/checkout@v4
-      - uses: mozilla-actions/sccache-action@v0.0.9
+          wait
+          df -h /
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &sccache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - name: clippy
-        run: cargo clippy -p hyperbox -p hyperbox-ui --all-targets -- -D warnings
+        run: cargo clippy $PACKAGES --all-targets -- -D warnings
       - name: tests
         # The single-instance tests need a session bus. Chromium (WebEngine) also connects to the
         # system bus, which every desktop has and the container does not start.
         run: |
           mkdir -p /run/dbus && dbus-daemon --system --fork
-          dbus-run-session -- xvfb-run -a cargo test -p hyperbox -p hyperbox-ui --no-fail-fast
-      - name: Time spent
+          dbus-run-session -- xvfb-run -a cargo nextest run $PACKAGES -E "($FILTER) & !binary_id(hyperbox::qml)" --no-tests=pass
+      - &stats
+        name: Time spent
         if: always()
         run: sccache --show-stats
+
+  qml:
+    needs: orchestrate
+    if: needs.orchestrate.outputs.qml == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container: *arch
+    env: *qt-env
+    steps:
+      - *arch-setup
+      - *checkout
+      - *sccache
+      - name: QML tests
+        run: |
+          mkdir -p /run/dbus && dbus-daemon --system --fork
+          dbus-run-session -- xvfb-run -a cargo nextest run -p hyperbox --test qml
+      - *stats
+
+  ci-ok:
+    needs: [orchestrate, fmt, rust, qt, qml]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      # A job skipped by the plan is a pass; a failed or cancelled one is not.
+      - name: All checks
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          case " $RESULTS " in *" failure "*|*" cancelled "*) exit 1 ;; esac

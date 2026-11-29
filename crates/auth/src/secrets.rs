@@ -16,6 +16,11 @@ pub enum SecretKind {
     CalendarRefreshToken,
     /// Separate Google grant for saving calendar events.
     CalendarWriteRefreshToken,
+    /// The id of the OAuth client that issued [`SecretKind::CalendarRefreshToken`] (not a
+    /// secret; it is kept beside the grant, see [`crate::grants`]).
+    CalendarRefreshTokenClient,
+    /// The id of the OAuth client that issued [`SecretKind::CalendarWriteRefreshToken`].
+    CalendarWriteRefreshTokenClient,
     /// The password of an IMAP Account, for IMAP and SMTP.
     Password,
     /// A password for the calendar only (contract v13): an app password scoped to one service.
@@ -39,10 +44,12 @@ impl From<GrantId> for SecretKind {
 }
 
 impl SecretKind {
-    const ALL: [SecretKind; 6] = [
+    const ALL: [SecretKind; 8] = [
         SecretKind::RefreshToken,
         SecretKind::CalendarRefreshToken,
         SecretKind::CalendarWriteRefreshToken,
+        SecretKind::CalendarRefreshTokenClient,
+        SecretKind::CalendarWriteRefreshTokenClient,
         SecretKind::Password,
         SecretKind::CalendarPassword,
         SecretKind::BookingKey,
@@ -54,6 +61,8 @@ impl SecretKind {
             SecretKind::RefreshToken => "refresh-token",
             SecretKind::CalendarRefreshToken => "calendar-refresh-token",
             SecretKind::CalendarWriteRefreshToken => "calendar-write-refresh-token",
+            SecretKind::CalendarRefreshTokenClient => "calendar-refresh-token-client",
+            SecretKind::CalendarWriteRefreshTokenClient => "calendar-write-refresh-token-client",
             SecretKind::Password => "password",
             SecretKind::CalendarPassword => "calendar-password",
             SecretKind::BookingKey => "booking-api-key",

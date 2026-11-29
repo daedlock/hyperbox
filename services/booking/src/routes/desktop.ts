@@ -181,7 +181,7 @@ async function putConnection(r: Route, host: HostRow): Promise<Response> {
   } catch (e) {
     if (!(e instanceof CalendarError)) throw e;
     if (e.kind === "unreachable") throw unreachable("The calendar cannot be reached now. Try again in a few minutes.");
-    const field = input.secret.kind === "google" ? "refreshToken" : e.kind === "auth" ? "password" : "url";
+    const field = e.field ?? (input.secret.kind === "google" ? "refreshToken" : e.kind === "auth" ? "password" : "url");
     throw invalid(field, e.kind === "auth" ? "The calendar refused this sign-in." : "The calendar did not accept this address.");
   }
   const sealed = await seal(await hostKey(r.env.MASTER_KEY, host.id), JSON.stringify(input.secret), connectionAad(host.id, id));

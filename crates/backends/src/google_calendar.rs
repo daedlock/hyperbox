@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use hyperbox_auth::{GoogleOAuth, GoogleTokens, SecretKind, Secrets};
+use hyperbox_auth::{GoogleOAuth, GoogleTokens, SecretKind, Secrets, grants};
 use hyperbox_core::contract::calendar::{
     CalendarCapabilities, CalendarCursor, CalendarInfo, CalendarObject, CalendarPage,
     CalendarRange, CalendarSource, ItemKey, Rsvp, WriteResult,
@@ -173,10 +173,15 @@ impl GoogleCalendars {
             return Ok((reader.session.client.clone(), reader.source.clone()));
         }
         let secrets = self.secrets()?;
-        let token = secrets
-            .load(id, SecretKind::CalendarRefreshToken)
-            .await?
-            .ok_or_else(|| Error::Auth("Connect Google Calendar again.".into()))?;
+        // A grant of another client is missing: Google refuses it.
+        let token = grants::load(
+            secrets.as_ref(),
+            id,
+            SecretKind::CalendarRefreshToken,
+            oauth.client_id(),
+        )
+        .await?
+        .ok_or_else(|| Error::Auth("Connect Google Calendar again.".into()))?;
         let tokens = GoogleTokens::new(oauth, token).saving_calendar_to(secrets, id);
         let reader = ReadSession::new(tokens, base, self.limiter(id), address)?;
         let handles = (reader.session.client.clone(), reader.source.clone());
@@ -196,10 +201,14 @@ impl GoogleCalendars {
         let secrets = self.secrets()?;
         let mut writers = self.writers.lock().await;
         if let std::collections::hash_map::Entry::Vacant(entry) = writers.entry(id) {
-            let token = secrets
-                .load(id, SecretKind::CalendarWriteRefreshToken)
-                .await?
-                .ok_or_else(|| Error::Auth("Allow Hyperbox to save calendar events.".into()))?;
+            let token = grants::load(
+                secrets.as_ref(),
+                id,
+                SecretKind::CalendarWriteRefreshToken,
+                oauth.client_id(),
+            )
+            .await?
+            .ok_or_else(|| Error::Auth("Allow Hyperbox to save calendar events.".into()))?;
             let tokens = GoogleTokens::new(oauth, token).saving_calendar_writes_to(secrets, id);
             entry.insert(CalendarSession::new(tokens, base, self.limiter(id))?);
         }

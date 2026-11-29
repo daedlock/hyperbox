@@ -485,7 +485,8 @@ session_help() {
 # --- uninstall --------------------------------------------------------------------------------
 
 linux_uninstall() {
-    if have pgrep && pgrep -x hyperbox >/dev/null 2>&1; then
+    # The running app has the AppImage's path in its command line, not the name "hyperbox".
+    if have pgrep && pgrep -f -- "$app" >/dev/null 2>&1; then
         err "Hyperbox is running." "Quit it first (tray menu > Quit, or Ctrl+Q), then run this again."
     fi
     removed=0

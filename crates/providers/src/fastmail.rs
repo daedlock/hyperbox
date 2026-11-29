@@ -6,7 +6,7 @@
 //! - Address domains: https://www.fastmail.help/hc/en-us/articles/6239365719055-What-domains-can-I-use-with-Fastmail
 //!   (setup by address knows the domains below; the page lists 130)
 //! - CalDAV and the scope of app passwords: the servers page above
-//! - Limits (8 connections): docs/adr/0016 D2, docs/research/providers/provider-facts-fastmail-caldav.md
+//! - Limits (8 connections): docs/adr/0016 D2, docs/providers/fastmail-caldav.md
 //! - OAuth (checked 2026-11-20): https://api.fastmail.com/.well-known/oauth-authorization-server
 //!   and https://www.fastmail.com/dev/. A native client registers itself (`hyperbox_auth::FASTMAIL`)
 //!   and signs in to IMAP and SMTP with OAUTHBEARER. The app password stays the credential here

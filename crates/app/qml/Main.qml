@@ -272,7 +272,7 @@ Window {
             settingsView.item?.nav.focusCurrent()
         })
     }
-    // Updates (product/journeys/updates.md): the two switches of Settings › About, the last good
+    // Updates: the two switches of Settings › About, the last good
     // check, and the versions that decide the toast at start (U8, U11).
     Settings {
         id: updatePrefs

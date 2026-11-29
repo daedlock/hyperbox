@@ -1,4 +1,4 @@
-//! Adding an IMAP Account (journey spec `product/journeys/first-run-imap.md`): the settings of
+//! Adding an IMAP Account: the settings of
 //! an address come from `hyperbox_providers::discovery`; [`proposal`] turns them into the IMAP
 //! and SMTP settings that [`check`] tests with the password before anything is saved.
 

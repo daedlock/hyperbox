@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// The mail panel beside the app rail (product/journeys/sidebar.md, direction B; artboards on the
+// The mail panel beside the app rail (artboards on the
 // Sidebar page): a header that names the account choice, Compose, then the mailboxes and folders
 // of that choice. All accounts: the Unified Inbox, Starred, Sent, Drafts, the Outbox while it has
 // mail, and each account's folders in a group. One account: its mailboxes, then its folders.

@@ -65,7 +65,7 @@ use tokio::sync::{mpsc, watch};
 
 use crate::service::service;
 
-/// "Notify me about" (product/journeys/notifications.md): which new mail notifies.
+/// "Notify me about" (Settings › Notifications): which new mail notifies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Scope {

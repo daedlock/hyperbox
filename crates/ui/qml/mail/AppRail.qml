@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// The app rail (product/journeys/sidebar.md, direction B; artboards on the Sidebar page): Mail
+// The app rail (artboards on the Sidebar page): Mail
 // and Calendar, the account choice, then More, Settings and the sidebar button. Main.qml keeps
 // one rail for both apps, so it never moves; the panel beside it shows the app on screen for the
 // chosen account.

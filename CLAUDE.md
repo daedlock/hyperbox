@@ -23,8 +23,8 @@ A review, when the change needs one, runs in the same slot (`slot.py join <branc
 
 ## Start of a session
 1. Read `README.md` (repo map) and `CONTEXT.md` (glossary).
-2. Open the [private Hyperbox project](https://github.com/users/daedlock/projects/4) only when the owner names an `HB-NNN` task or asks you to pick a planned Todo task. See `tasks/README.md` for CLI access.
-3. Read the ADRs in `docs/adr/` that your task touches. They are decisions: follow them, or stop and report why one is wrong.
+2. Open the [private Hyperbox project](https://github.com/users/daedlock/projects/4) only when the owner names an `HB-NNN` task or asks you to pick a planned Todo task. Read an item with `gh project item-list 4 --owner daedlock --query 'HB-NNN' --format json` (the CLI needs the `project` scope).
+3. Read the ADRs in `docs/adr/` that your task touches (dated records: a file one cites under `product/`, `design/` or `tasks/` is in git history before `22f6d1c8`). They are decisions: follow them, or stop and report why one is wrong.
 4. For design or UI work, open the design artifacts (see **Design lives in artifacts**).
 
 ## Roles (owner, 2026-11-11; updated 2026-11-20)
@@ -35,7 +35,7 @@ A session does the role the owner gives it; without one, it does the whole task 
 - **Product manager**: owns features and user journeys: what a person wants to do, every step and state on the way, and what "done" means for them. Writes journey specs before design starts.
 
 ## How work moves (owner, 2026-11-11)
-1. **Product**: a journey spec in `product/` — who, goal, steps, states (empty, error, offline, slow), success measure. Owner approves.
+1. **Product**: a journey spec in the task's project item or PR — who, goal, steps, states (empty, error, offline, slow), success measure. Owner approves. Specs, plans and tasks never go in the repo: the repo holds code and what stays true with it (ADRs, CONTEXT.md, install and release docs). A spec that the code must remember becomes a comment with its reason, or an ADR.
 2. **Design**: artboards for every step and state on the canvas, renders shown to the owner, published. Artboards are the source of truth.
 3. **Plan**: exact "Done when" checks (in the PR, or in a project item for planned backlog work); contracts and ADRs where needed.
 4. **Build**: in a slot, evidence in the PR.
@@ -101,7 +101,7 @@ The design is not in this repo. It lives in claude.ai artifacts on the owner's p
 
 ## Tasks (updated 2026-11-20)
 - Do not create a GitHub Project item for ad-hoc tasks or fixes asked for in chat: the PR holds the goal, diff, checks and status.
-- Use the private project only when working on an existing `HB-NNN` backlog item or when the owner asks to track a planned item. Follow `tasks/README.md` for those items (set In Progress, Review, Done). Keep private planning details in the project.
+- Use the private project only when working on an existing `HB-NNN` backlog item or when the owner asks to track a planned item. Set its Status (In Progress, Review, Done) with `gh project item-edit`; read the body into a file first and write only when that read succeeded (see Lessons). Keep private planning details in the project.
 - Do not log time or add `## Time` sections. Ask the owner questions in chat, not in a separate board item.
 
 ## Design rules (from the owner)
@@ -111,6 +111,7 @@ The design is not in this repo. It lives in claude.ai artifacts on the owner's p
 - System theme: make the palette from the desktop accent color (docs/adr/0005).
 - Design every state: hover, pressed, focus, selected, disabled, loading, empty, error.
 - Glossary words are lowercase in UI copy (account, thread, folder, draft), except proper names (Unified Inbox, Outbox).
+- Copy: no contractions ("could not", "you are"); "Hyperbox" is the subject when the app did or could not do something, never "we"; the provider by name when it did something ("Gmail asked Hyperbox to wait."); "you" only for the person's own state or step. A toast is one short sentence with no final period; errors say what happened, then the next step.
 - **The design council runs only when the owner asks for it** (owner, 2026-11-20). A design change is complete when the owner approves its renders. When the owner asks for a council, all five members (product, UI/UX, motion, color, typography) score it against the hard gates of the council brief (in git history: `design/review/council-brief.md`), and each round goes in the PR (or the task's project item if one exists).
 
 ## Engineering rules

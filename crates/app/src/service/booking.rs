@@ -1,4 +1,4 @@
-//! Booking in the app (product/journeys/booking.md): the API key in the keyring, the local copy
+//! Booking in the app: the API key in the keyring, the local copy
 //! of the host's data, the queue of edits, and the changes feed that the app reads every 60 s
 //! while it runs. The screens read [`Snapshot`]s; every call to the service runs on the mail
 //! runtime, never on the GUI thread (docs/adr/0008).

@@ -524,8 +524,7 @@ pub struct Person {
 
 /// The people in the store: recipients of your own Messages (people you wrote to) and senders of
 /// the Threads that are not Automated (people who wrote to you). Ranked by how often and how
-/// recently you wrote to them, then by how often they wrote to you (product/journeys/compose.md
-/// C4).
+/// recently you wrote to them, then by how often they wrote to you.
 #[derive(Debug, Default)]
 pub struct Contacts {
     people: Vec<Person>,

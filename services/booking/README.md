@@ -1,6 +1,6 @@
 # Booking service
 
-The Cloudflare Worker behind `book.hyperbox.email` (a custom domain; its workers.dev address also stays on; the domain is only in `wrangler.jsonc`, and the zone set-up is in [`docs/domain.md`](../../docs/domain.md)): booking pages, the public booking API, the desktop API that Hyperbox uses, emails, reminders and webhooks. The contract is [`API.md`](API.md); the journey is [`product/journeys/booking.md`](../../product/journeys/booking.md).
+The Cloudflare Worker behind `book.hyperbox.email` (a custom domain; its workers.dev address also stays on; the domain is only in `wrangler.jsonc`, and the zone set-up is in [`docs/domain.md`](../../docs/domain.md)): booking pages, the public booking API, the desktop API that Hyperbox uses, emails, reminders and webhooks. The contract is [`API.md`](API.md).
 
 Zero dependencies: TypeScript that `wrangler` bundles and that `node` (v23.6+) runs directly for the tests.
 

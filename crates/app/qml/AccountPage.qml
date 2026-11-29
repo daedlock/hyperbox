@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Hyperbox.Ui
 
-// Settings › Accounts › one account (S2 of product/journeys/settings.md; artboards AccountPage,
+// Settings › Accounts › one account (artboards AccountPage,
 // AccountProvider microsoft and signIn for the Sign-in row of a Microsoft account, and
 // FixOutlookImap, FixFastmailPlan and FixAdminConsent for an account that needs the person, with
 // its Services row; AccountProvider proton and FixBridgeCert for Proton Mail Bridge):

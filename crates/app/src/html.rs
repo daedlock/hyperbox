@@ -38,7 +38,7 @@ pub fn has_remote_content(html: &str) -> bool {
 }
 
 /// Mail domains that anyone can have an address at: "Always show images" from one of these
-/// names the address, not the domain (owner decision, `product/decisions.md`). The one list.
+/// names the address, not the domain (owner decision). The one list.
 const PUBLIC_DOMAINS: &[&str] = &[
     // Google
     "gmail.com",

@@ -1,5 +1,5 @@
 //! A fake Microsoft Graph calendar and `sendMail` service for `hyperbox-graph`
-//! (docs/research/providers/provider-facts-microsoft.md): one local wiremock server with a
+//! (docs/providers/microsoft.md): one local wiremock server with a
 //! small state machine.
 //!
 //! - `GET /me/calendars`, in pages of [`GraphState::calendar_page`], with the

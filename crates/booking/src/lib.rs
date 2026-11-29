@@ -1,4 +1,4 @@
-//! Hyperbox Booking (`product/journeys/booking.md`): people book meetings from the host's
+//! Hyperbox Booking: people book meetings from the host's
 //! calendars through a link. The booking service holds copies of the calendar access and makes
 //! the bookings; the desktop app manages everything through the service's Desktop API
 //! (`services/booking/API.md`). No Qt.

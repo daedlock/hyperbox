@@ -1,4 +1,4 @@
-//! `Booking`, the QML singleton of booking (product/journeys/booking.md). The screens read
+//! `Booking`, the QML singleton of booking. The screens read
 //! `snapshotJson` (the local copy and the state of the service) and send edits with `edit`,
 //! which show at once and wait in the queue. Every other call is `call(op, args)`: it runs on
 //! the mail runtime and answers with `answered(request, …)`; `BookingCall.qml` wraps it.

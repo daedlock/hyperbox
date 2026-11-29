@@ -4,7 +4,7 @@ import QtQuick.Dialogs as Desktop
 import Hyperbox
 import Hyperbox.Ui
 
-// Compose, reply and forward (product/journeys/compose.md; artboards Compose, Comfortable,
+// Compose, reply and forward (artboards Compose, Comfortable,
 // Offline, SendFailed, ReplyUnder). C opens the ComposeSheet; R, Shift R and F open the InlineReply
 // in the message they answer: one box per thread, which moves when another message is
 // answered. Esc leaves a draft line in that message. Ctrl Enter sends into the Outbox: the toast counts the undo
@@ -272,7 +272,7 @@ Item {
     // The app must end: Main.qml quits; a test counts it.
     signal quitRequested()
 
-    // A new message sends from the Account used last (owner decision, product/decisions.md).
+    // A new message sends from the Account used last (owner decision).
     Settings {
         id: settings
         category: "compose"
@@ -940,7 +940,7 @@ Item {
                 flow.replyState = null
                 flow.replyLeft(state.message)
             }
-            // Undo works until it leaves, also offline (product/journeys/compose.md C10, C13).
+            // Undo works until it leaves, also offline.
             if (offline)
                 flow.showToast({ message: qsTr("Queued “%1”. It sends when you’re back online.").arg(flow.title(state)),
                                  icon: "clock", undo: true, outbox: outbox }, () => flow.undo(outbox))
@@ -1200,7 +1200,7 @@ Item {
         }
     }
 
-    // product/journeys/compose.md C16. Online: Cancel (focus), Quit anyway, Send now and quit
+    // Quitting with mail in the Outbox. Online: Cancel (focus), Quit anyway, Send now and quit
     // (primary, "Sending…" until the Outbox is empty). Offline: Cancel, Quit anyway. A plain
     // Enter never sends or quits. Drafts are already saved when this dialog opens.
     Dialog {

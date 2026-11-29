@@ -1,6 +1,5 @@
 //! Plain-text mail for the reader, as Geary renders it (docs/adr/0015): [`html`] makes the page
-//! body, and [`blocks`] the StyledText that a reply quotes (docs/research/geary.md items
-//! 6-8). The sender's line breaks stay, links are links with short labels, quotes keep their depth, the
+//! body, and [`blocks`] the StyledText that a reply quotes. The sender's line breaks stay, links are links with short labels, quotes keep their depth, the
 //! signature is apart, and long quotes fold. `format=flowed` text arrives unwrapped
 //! (`hyperbox_mime::parse`).
 

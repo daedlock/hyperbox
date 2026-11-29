@@ -1,6 +1,6 @@
 //! Expanded messages use the foreground provider quota. The selected folder fetches missing
 //! bodies newest first, starting one second after selection, in 512 KiB chunks separated by
-//! 200 ms. Remaining folders fill during idle account rounds (docs/research/geary.md).
+//! 200 ms. Remaining folders fill during idle account rounds, as Geary does.
 
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::sync::{Arc, Mutex, PoisonError};

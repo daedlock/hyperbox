@@ -25,7 +25,7 @@ pub enum SecretKind {
     Password,
     /// A password for the calendar only (contract v13): an app password scoped to one service.
     CalendarPassword,
-    /// The booking service's API key (product/journeys/booking.md). It belongs to the install,
+    /// The booking service's API key. It belongs to the install,
     /// not to an Account: the app keeps it under [`BOOKING_ACCOUNT`].
     BookingKey,
 }

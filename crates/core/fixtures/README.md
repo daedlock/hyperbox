@@ -1,6 +1,6 @@
 # Fixtures
 
-`demo.json` is the demo data set of the approved design: `Hush.demo` in `design/system/components/bundle.js`.
+`demo.json` is the demo data set of the approved design: `Hush.demo` in the Hyperbox UI artifact's `components/bundle.js`.
 It is exported, not written by hand. After the bundle changes, export it again:
 
 ```bash

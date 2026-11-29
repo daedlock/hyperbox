@@ -656,7 +656,7 @@ impl Service {
 }
 
 /// Account marks: four dots, then four rings in the same colors.
-/// The attachment cache (product/decisions.md 2026-11-12): at most 1 GB; files of
+/// The attachment cache (owner decision, 2026-11-12): at most 1 GB; files of
 /// 5 MB or less download in the background, never a file that runs a program.
 fn file_options(dir: PathBuf) -> hyperbox_sync::FileOptions {
     hyperbox_sync::FileOptions {

@@ -1,4 +1,4 @@
-//! Mailboxes (product/journeys/reading.md "Mailboxes", sidebar.md): what each one lists as a
+//! Mailboxes: what each one lists as a
 //! query on the store, and the sidebar's list of an Account's Folders. Pure functions; the
 //! bridge objects (`ThreadListModel`, `Mailboxes`) run them.
 
@@ -127,7 +127,7 @@ pub const MAILBOXES: [(&str, &str, &str, Counted); 7] = [
 ];
 
 /// Gmail's inbox categories as the Gmail source lists them (label id, name), in Gmail's order.
-/// They show as a group after Trash, with no count (owner decision, product/decisions.md).
+/// They show as a group after Trash, with no count (owner decision).
 const CATEGORIES: [&str; 4] = [
     "CATEGORY_PROMOTIONS",
     "CATEGORY_SOCIAL",

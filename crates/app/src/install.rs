@@ -1,5 +1,5 @@
-//! How this copy of Hyperbox was installed, and so how it is updated (product/journeys/updates.md,
-//! "How Hyperbox knows how it was installed"). The first rule that matches wins:
+//! How this copy of Hyperbox was installed, and so how it is updated. The first rule that
+//! matches wins:
 //!
 //! 1. `HYPERBOX_UPDATE_EXPLANATION` set at build time: a package; About shows that text.
 //! 2. `/opt/hyperbox/package.json` while the running program is inside `/opt/hyperbox/`: a

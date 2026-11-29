@@ -1,4 +1,4 @@
-//! `Mailboxes`: what the sidebar lists (product/journeys/sidebar.md), with the counts from the
+//! `Mailboxes`: what the sidebar lists, with the counts from the
 //! store's count call (contract v9), so no count pages through rows. Read off the GUI thread,
 //! and again after the engine changes the store (at most a few times a second during a sync).
 //!

@@ -187,6 +187,24 @@ Item {
                   check(fake.lastSetSettings.check === false && fake.lastSetSettings.install === true,
                         "expected setSettings(false, true), got " + JSON.stringify(fake.lastSetSettings))
 
+                  fake.state = "downloading"
+              } },
+
+            // Each progress report changes the amount in place: no fade, so the caption never blinks.
+            { what: "a progress report changes the amount without a fade",
+              until: () => {
+                  const u = settings().pages.updateStatus
+                  return u.shown.slot === "bar" && u.contentOpacity === 1
+              },
+              then: () => {
+                  const u = settings().pages.updateStatus
+                  fake.progress = 0.65
+                  check(u.shown.caption.startsWith(u.megabytes(fake.newSize * 0.65) + " of "),
+                        "the amount should change at once, got: " + u.shown.caption)
+                  const caption = find(u.statusItem, i => i.text === u.shown.caption)
+                  check(caption !== null, "the caption label shows the new amount")
+                  for (let p = caption; p && p !== u; p = p.parent)
+                      check(p.opacity === 1, "a progress report should not fade the caption")
                   fake.state = "checking"
               } },
 

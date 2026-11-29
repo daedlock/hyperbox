@@ -7,7 +7,8 @@ import Hyperbox.Ui
 // status (an icon and two lines) and one 32 px slot under it with the state's control, so a
 // change never moves the rows below. A change of state fades out (duration-exit, ease-exit), then
 // in (duration-base, ease-standard); two texts never overlap (M2). When only the caption changes
-// (a check that found nothing, M2b), only the caption fades and the button stays.
+// (a check that found nothing, M2b), only the caption fades and the button stays. The download's
+// amount counts up in place, and the bar glides between the progress reports.
 ColumnLayout {
     id: root
 
@@ -70,7 +71,7 @@ ColumnLayout {
             const amount = size > 0 ? qsTr("%1 of %2 MB").arg(megabytes(size * source.progress)).arg(megabytes(size)) : ""
             return { icon: "download", title: qsTr("Downloading Hyperbox %1").arg(v),
                      caption: flow.offline ? (amount ? qsTr("%1 · continues when you’re back online").arg(amount) : qsTr("Continues when you’re back online")) : amount,
-                     slot: "bar" }
+                     paused: flow.offline, slot: "bar" }
         }
         case "available":
             if (packaged) {
@@ -110,7 +111,16 @@ ColumnLayout {
         // from the status to "Restart to update" when the download ends (updates.md, focus).
         const focusWasIn = slot.activeFocusInside()
         const focusOnStatus = statusItem.activeFocus
-        if (old.slot === next.slot && old.title === next.title && old.icon === next.icon && old.dot === next.dot) {
+        const same = old.slot === next.slot && old.title === next.title && old.icon === next.icon && old.dot === next.dot
+        // A progress report: a fade on each one made the caption blink. During a fade, the fade
+        // shows the newest amount.
+        if (same && next.slot === "bar" && old.paused === next.paused) {
+            if (change.running) change.next = next
+            else if (captionChange.running) captionChange.next = next
+            else shown = next
+            return
+        }
+        if (same) {
             captionChange.next = next
             captionChange.restart()
             return
@@ -278,7 +288,14 @@ ColumnLayout {
             visible: root.shown.slot === "bar"
             Layout.fillWidth: true
             implicitHeight: 4
-            value: root.source.progress
+            value: shownProgress
+            // Reports come in 1 % steps; a linear glide over about one step hides the jumps. A new
+            // download (a lower value) starts at once.
+            property real shownProgress: root.source.progress
+            Behavior on shownProgress {
+                id: progressGlide
+                NumberAnimation { duration: progressGlide.targetValue > progress.shownProgress ? 600 * Theme.motionScale : 0 }
+            }
             // Paused while offline: the fill turns fg-subtle until the download goes on.
             fillColor: root.flow.offline ? Theme.fgSubtle : Theme.accentSolid
         }

@@ -237,7 +237,7 @@ impl Request {
             return Err("Add a recipient to send.".into());
         }
         if let Some(bad) = self.recipients.iter().find(|r| !valid_address(&r.email)) {
-            return Err(format!("“{}” isn’t a valid address.", bad.name));
+            return Err(format!("“{}” is not a valid address.", bad.name));
         }
         let list = |field| -> Vec<Address> {
             self.recipients
@@ -1028,7 +1028,7 @@ mod tests {
         request.recipients = vec![Recipient::typed("karim@mansour")];
         assert_eq!(
             request.draft(None, 0).unwrap_err(),
-            "“karim@mansour” isn’t a valid address."
+            "“karim@mansour” is not a valid address."
         );
         request.recipients = vec![
             Recipient::typed("Lina Haddad <lina@example.com>"),

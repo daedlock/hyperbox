@@ -456,7 +456,7 @@ impl<N: Notifier> Delivery<N> {
                 {
                     format!("“{subject}” needs attention")
                 } else {
-                    format!("“{subject}” wasn’t sent")
+                    format!("“{subject}” was not sent")
                 };
                 self.show(
                     Key::Failed(account, id),

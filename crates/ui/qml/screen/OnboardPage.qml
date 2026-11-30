@@ -8,6 +8,9 @@ import Hyperbox.Ui
 // By default the column sits a little above the middle of the free space: 2 parts above, 3
 // below, as CSS flex shares it (Qt's stretch factors would share only what is left after each
 // gap's minimum). A page that keeps its column still between steps sets `columnTop` itself.
+// `changeStep()` cross-fades the step under the scene (`step`: the words and what follows them):
+// out over duration-fast (ease-exit), then `stepSwapped` (the page shows the new step), in over
+// duration-base (ease-enter). The scene stays.
 // `leave()` is the hand-off: the column fades out (200 ms, ease-exit) while the next page comes,
 // and `faded` says it ended. The column stays faded: a page that shows again restores it.
 Flickable {
@@ -17,9 +20,15 @@ Flickable {
     readonly property alias column: column
     property real columnWidth: 380
     property real columnTop: Math.max(Theme.space6, 0.4 * (height - column.implicitHeight))
+    property Item step: null
+    readonly property bool stepFading: stepFade.running
     readonly property bool leaving: leaveAnimation.running
+    signal stepSwapped()
     signal faded()
 
+    function changeStep() {
+        stepFade.restart()
+    }
     function leave() {
         leaveAnimation.start()
     }
@@ -47,6 +56,18 @@ Flickable {
     }
     WheelScroller { flickable: page; enabled: page.contentHeight > page.height }
 
+    SequentialAnimation {
+        id: stepFade
+        NumberAnimation {
+            target: page.step; property: "opacity"; to: 0; duration: Theme.fade(Theme.duration.fast)
+            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit
+        }
+        ScriptAction { script: page.stepSwapped() }
+        NumberAnimation {
+            target: page.step; property: "opacity"; to: 1; duration: Theme.fade(Theme.duration.base)
+            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
+        }
+    }
     ParallelAnimation {
         id: leaveAnimation
         NumberAnimation {

@@ -94,7 +94,7 @@ T.Control {
             style: Theme.text.caption
             color: Theme.fgMuted
             wrapMode: Text.Wrap
-            text: qsTr("You can read and search what’s already here.")
+            text: qsTr("You can read and search what is already here.")
         }
     }
 }

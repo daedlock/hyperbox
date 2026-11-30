@@ -133,7 +133,7 @@ Item {
             check(same(dana.background.color, Theme.surfaceSelected) && same(lina.background.color, Theme.surfaceRaisedSelected), `${id} chips: surface-selected, raised selected when selected`)
             check(lina.showRemove && !dana.showRemove && karim.showRemove, `${id} a selected or invalid chip shows its remove button`)
             check(same(karim.background.color, "transparent") && karim.background.border.width === 1 && same(karim.background.border.color, Theme.danger) && same(find(karim.contentItem, i => i.text === "karim@example").color, Theme.danger), `${id} an invalid chip: no fill, danger ring and text`)
-            const error = find(c.contentItem, i => i.text === "“karim@example” isn’t a valid address. Edit it or remove it to send.")
+            const error = find(c.contentItem, i => i.text === "“karim@example” is not a valid address. Edit it or remove it to send.")
             check(error && same(error.color, Theme.danger) && error.Accessible.role === Accessible.AlertMessage, `${id} the invalid address has a danger alert line`)
             check(same(find(c.contentItem, i => i.text === "Subject" && i.style === Theme.text.row).color, Theme.fgSubtle), `${id} field labels are fg-subtle`)
             check(same(find(c.contentItem, i => i.text === "Cc" && i.style === Theme.text.caption).color, Theme.fgSubtle), `${id} Cc is fg-subtle`)

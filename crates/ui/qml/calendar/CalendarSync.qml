@@ -78,6 +78,12 @@ QtObject {
             model.connectCalendar(account.key)
         } else if (account.caldav) model.connectCaldav(account.key, password)
     }
+    // The person left the account's notice (Back from its app password): the page starts again.
+    function dismiss(key) {
+        const next = Object.assign({}, consent)
+        delete next[key]
+        consent = next
+    }
     function statusChanged(key, state, message) {
         const next = Object.assign({}, consent)
         if (["authorizing", "consentFailed", "password", "noCalendar", "connectFailed"].includes(state))

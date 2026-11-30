@@ -26,7 +26,7 @@ use super::sign_in::{SignInError, refused_log};
 
 /// The copy of the steps that are not errors (the Connecting artboard, the F15 toast).
 pub const BROWSER_TEXT: &str =
-    "Google’s sign-in page is open. Approve access there and you’ll come straight back here.";
+    "Google’s sign-in page is open. Approve access there and you will come straight back here.";
 pub const WAITING_TEXT: &str = "Waiting for Google…";
 
 /// A new Gmail Account (id 0 until the store saves it): Gmail over IMAP and SMTP with a Google

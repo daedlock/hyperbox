@@ -39,7 +39,7 @@ Item {
     }
     function message(i, plain) {
         return { id: i, date: 0, size: 4096, from: "Octocat", to_line: "test@example.com",
-                 images_from: "", snippet: "Comment " + i, loading: false, html: true, plain,
+                 images_from: "", remote_content: false, snippet: "Comment " + i, loading: false, html: true, plain,
                  body: plain ? [{ kind: "text", level: 0, fold: 0, text: test.long }] : [],
                  attachments: [], sender: { name: "Octocat", email: "octocat@example.com" } }
     }

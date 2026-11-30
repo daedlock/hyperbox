@@ -21,12 +21,16 @@ ColumnLayout {
     property bool toolbarVisible: true
     // --reader-pad: 40 px; narrow windows use 24 px.
     property int readerPad: 40
+    // The thread column stops at 820 px and centers in a wide reader (README "Reader in a wide
+    // window"); the toolbar uses the same inset, so its buttons line up with the column.
+    readonly property int columnPad: Math.max(readerPad, Math.floor((width - Theme.readerColumnMax) / 2))
 
     // An opened thread shows its newest message (owner, 2026-11-12). `follow()` keeps `anchor`
     // in view while the content grows (bodies that show over several frames, HTML views that
     // measure late), until the user scrolls by hand: the anchor's top stays at the top of the
     // pane when the rest of the page below it is taller than the pane, else the page stays at
-    // its bottom.
+    // its bottom. An anchor that starts in the top half of the pane shows with the page's top
+    // (the subject, the account and the folders), not at the top of the pane.
     property Item anchor: null
     property bool following: false
     function follow() {
@@ -81,6 +85,10 @@ ColumnLayout {
     function place() {
         if (!following || !anchor || !anchor.visible) return
         const top = anchor.mapToItem(scroll.contentItem, 0, 0).y
+        if (top - scroll.originY < scroll.height / 2) {
+            scroll.contentY = scroll.originY
+            return
+        }
         const bottom = Math.max(scroll.originY, scroll.originY + scroll.contentHeight - scroll.height)
         scroll.contentY = Math.max(scroll.originY, Math.min(top, bottom))
     }
@@ -117,7 +125,7 @@ ColumnLayout {
         id: toolbar
         Layout.fillWidth: true
         visible: root.toolbarVisible
-        readerPad: root.readerPad
+        readerPad: root.columnPad
     }
 
     Flickable {
@@ -159,7 +167,7 @@ ColumnLayout {
                 Qt.callLater(root.endBoundsFix)
             }
             topPadding: 4
-            leftPadding: Math.max(root.readerPad, Math.floor((width - Theme.readerColumnMax) / 2))
+            leftPadding: root.columnPad
             rightPadding: leftPadding
             bottomPadding: 24
 

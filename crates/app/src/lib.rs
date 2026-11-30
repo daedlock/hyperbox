@@ -35,6 +35,7 @@ pub mod qml_dev;
 pub mod sandbox;
 pub mod sender_photo;
 pub mod service;
+pub mod startup;
 pub mod thread_list_model;
 pub mod tray;
 #[cfg(feature = "updater")]

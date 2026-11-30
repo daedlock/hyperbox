@@ -14,7 +14,8 @@ use crate::jobs::{self, Job};
 use crate::{OutboxId, OutboxItem, OutboxState};
 use hyperbox_core::contract::source::SyncCursor;
 
-const VERSION: u32 = 13;
+/// The newest schema of the queue file that this build reads and writes.
+pub const VERSION: u32 = 13;
 
 const SCHEMA: &str = "
 CREATE TABLE actions (

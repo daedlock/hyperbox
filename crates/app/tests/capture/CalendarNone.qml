@@ -32,7 +32,7 @@ Item {
         function loadWeek(start, scope, hidden) {
             weekJson = JSON.stringify({ startDate: start, events: [], accounts: [
                 { key: "a:1", name: "Proton", address: "me@proton.example", tone: 1, provider: "Proton",
-                  service: "Proton Mail", google: false, caldav: false, connected: false, calendars: [] }] })
+                  service: "Proton Mail", google: false, caldav: false, connected: false, calendarless: true, calendars: [] }] })
         }
         function loadMonth(start, scope, hidden) { loadWeek(start, scope, hidden) }
         function refreshWeek(start, key) {}

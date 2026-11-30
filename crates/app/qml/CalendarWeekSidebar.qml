@@ -11,7 +11,16 @@ Rectangle {
     required property string viewMode
     required property date today
     required property var busyDays
+    // The accounts with their calendars on, and the accounts whose calendar is off (an off row
+    // each, after the groups; artboard CalendarTurnOn "partial").
     required property var accounts
+    property var offAccounts: []
+    // The off account that connects now (its row shows a spinner).
+    property string connectingKey: ""
+    // An account's connection notice ({ state }): "noCalendar" makes its row say so.
+    property var noticeFor: key => ({})
+    // Each increase pulses the off rows twice (after the first calendar connects).
+    property int offPulses: 0
     required property string scope
     required property var hiddenCalendars
     required property var paletteData
@@ -19,7 +28,7 @@ Rectangle {
     property bool phoneRoot: false
     // One account only (sidebar.md S8, CalendarList `single`): its calendars are the list, with no
     // Unified Calendar, no "Accounts" label and no account row.
-    readonly property bool single: accounts.length === 1
+    readonly property bool single: accounts.length === 1 && offAccounts.length === 0
     property bool canCreate: false
     signal newEventRequested()
     // Booking (booking.md "Entry points"): the page to open ("setup", "bookings", "new",
@@ -64,6 +73,8 @@ Rectangle {
     signal settingsRequested(int reason)
     signal dateRequested(date date)
     signal scopeRequested(string key)
+    // The selected off row was clicked again: its Connect.
+    signal connectRequested(string key)
     signal calendarToggled(string key)
     signal showOnlyRequested(string key)
     // The person's color for a calendar: "server", "account" or a hue index (CalendarColorMenu).
@@ -311,7 +322,7 @@ Rectangle {
             }
             Label {
                 Layout.topMargin: 12; Layout.leftMargin: 9; Layout.bottomMargin: 2
-                text: !side.panelAccount || side.panelAccount.calendars.length ? qsTr("Calendars") : qsTr("%1 has no calendars.").arg(side.panelAccount.name)
+                text: qsTr("Calendars")
                 style: Theme.text.labelSm; color: Theme.fgSubtle
             }
             Flickable {
@@ -368,6 +379,41 @@ Rectangle {
                                                     : side.openGroups.filter(k => !keys.includes(k)))
                             }
                             sourceComponent: CalendarRows { accountData: account.modelData; indent: 21 }
+                        }
+                    }
+                    // The accounts whose calendar is off, under the groups: they move with the
+                    // last group. A count model, so a new account list keeps a running pulse.
+                    ColumnLayout {
+                        id: offRows
+                        visible: !side.panelAccount
+                        Layout.fillWidth: true
+                        spacing: 1
+                        readonly property Item last: groups.count > 0 ? groups.itemAt(groups.count - 1) : null
+                        transform: Translate { y: -(offRows.last ? offRows.last.lift + offRows.last.gap : 0) }
+                        Repeater {
+                            model: side.panelAccount ? 0 : side.offAccounts.length
+                            CalendarAccountOff {
+                                id: offRow
+                                required property int index
+                                readonly property var account: side.offAccounts[index] ?? { key: "", name: "", tone: 1 }
+                                readonly property int number: side.accounts.length + index + 1
+                                objectName: "calendarAccountOff"
+                                onIsland: side.island
+                                text: account.name
+                                tone: account.tone
+                                selected: side.scope === account.key
+                                busy: side.connectingKey === account.key
+                                missing: side.noticeFor(account.key).state === "noCalendar"
+                                kbd: number <= 9 ? "G " + number : ""
+                                onClicked: {
+                                    if (selected && !missing && !busy) side.connectRequested(account.key)
+                                    else side.scopeRequested(account.key)
+                                }
+                                Connections {
+                                    target: side
+                                    function onOffPulsesChanged() { offRow.pulse() }
+                                }
+                            }
                         }
                     }
                 }

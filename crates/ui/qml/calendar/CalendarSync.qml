@@ -17,14 +17,18 @@ QtObject {
     // Reads the range again from the store.
     property var reload: () => {}
     signal consentStarted()
-    // Google gave an account's calendar.
+    // An account's calendar connected (Google gave it, or CalDAV opened).
     signal connected(string key)
 
     // Per account: the last result ({state, message}), `syncing` while a sync runs, and `asked`
     // when the person asked for it (only then the toolbar shows progress).
     property var states: ({})
+    // Per account: how its connection stands ({state, message}): "authorizing", "consentFailed"
+    // (Google), "password", "noCalendar", "connectFailed" (CalDAV).
     property var consent: ({})
     property string authorizing: ""
+    // The account whose CalDAV calendar connects now (no browser), or "".
+    property string connecting: ""
     readonly property bool busy: scopedAccounts.some(a => states[a.key]?.syncing && states[a.key]?.asked)
     function noticeFor(key) { return consent[key] || states[key] || {} }
     readonly property var notices: accounts.filter(a => {
@@ -65,18 +69,25 @@ QtObject {
         if ((state === "synced" || state === "partial") && start) reload()
         update(key, state === "partial" ? {state: "synced"} : {state: state, message: message})
     }
-    function startConsent(account) {
-        if (authorizing) return
-        consentStarted()
-        model.connectCalendar(account.key)
+    // Google asks in the browser; a CalDAV account signs in with its mail password, or with
+    // `password` (its calendar's own app password) when that is not empty.
+    function startConsent(account, password = "") {
+        if (authorizing || connecting) return
+        if (account.google) {
+            consentStarted()
+            model.connectCalendar(account.key)
+        } else if (account.caldav) model.connectCaldav(account.key, password)
     }
     function statusChanged(key, state, message) {
         const next = Object.assign({}, consent)
-        if (state === "authorizing" || state === "consentFailed")
+        if (["authorizing", "consentFailed", "password", "noCalendar", "connectFailed"].includes(state))
             next[key] = {state: state, message: message}
         else delete next[key]
         consent = next
-        authorizing = state === "authorizing" ? key : ""
+        if (state === "authorizing") authorizing = key
+        else if (authorizing === key) authorizing = ""
+        if (state === "connecting") connecting = key
+        else if (connecting === key) connecting = ""
         if (state === "connected") {
             update(key, {})
             connected(key)

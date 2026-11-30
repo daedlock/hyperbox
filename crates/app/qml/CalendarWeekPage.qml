@@ -378,7 +378,19 @@ FocusScope {
     readonly property bool calendarsAvailable: accounts.some(a => a.calendars.length > 0 && (!scope.startsWith("a:") || scope === a.key))
     readonly property var scopedAccounts: accounts.filter(a => !scope || a.key === scope || a.calendars.some(c => c.key === scope))
     readonly property var syncAccounts: scopedAccounts.filter(a => a.connected).map(a => a.key)
-    readonly property var connectAccounts: scopedAccounts.filter(a => a.google && !a.connected)
+    readonly property var connectAccounts: scopedAccounts.filter(a => (a.google || a.caldav) && !a.connected)
+    // The account whose calendar connects now, or whose first sync and done play on the setup
+    // page: it stays an off row until the week takes the page.
+    readonly property string connectingKey: sync.authorizing || sync.connecting || setup.keeping
+    // The sidebar (artboard CalendarTurnOn "partial"): the accounts with their calendars on, then
+    // every account whose calendar can be turned on. Other accounts are not listed.
+    readonly property var offAccounts: accounts.filter(a => !a.connected && !a.calendars.length && (a.google || a.caldav) || a.key === connectingKey)
+    readonly property var calendarAccounts: accounts.filter(a => (a.connected || a.calendars.length > 0) && a.key !== connectingKey)
+    readonly property var sidebarAccounts: calendarAccounts.concat(offAccounts)
+    // The first calendar connected from the setup page: when its done has played, the accounts
+    // still off pulse twice.
+    property bool firstConnect: false
+    property int offPulses: 0
     readonly property string weekStart: Qt.formatDate(requestedStart, "yyyy-MM-dd")
     readonly property var weeksToSync: Array.from({length:viewMode === "month" ? 6 : 1},(_,i) => Qt.formatDate(addDays(requestedStart,i*7),"yyyy-MM-dd"))
     property bool meetFailed: false
@@ -396,7 +408,10 @@ FocusScope {
         weeks: root.weeksToSync
         reload: () => root.reload()
         onConsentStarted: root.browserFailed = false
-        onConnected: key => setup.accountConnected(key)
+        onConnected: key => {
+            root.firstConnect = setup.visible && !root.accounts.some(a => a.calendars.length > 0)
+            setup.accountConnected(key)
+        }
     }
     readonly property alias syncStates: sync.states
     readonly property alias authorizing: sync.authorizing
@@ -404,7 +419,7 @@ FocusScope {
     readonly property var notices: sync.notices
     function noticeFor(key) { return sync.noticeFor(key) }
     function refreshDue(forceKey = "") { sync.refreshDue(forceKey) }
-    function startConsent(account) { sync.startConsent(account) }
+    function startConsent(account, password = "") { sync.startConsent(account, password) }
     readonly property bool hasCurrentDay: todayColumn >= firstVisibleDay && todayColumn < firstVisibleDay + dayCount
     readonly property bool narrow: width < 850
 
@@ -837,6 +852,16 @@ FocusScope {
     Shortcut { sequence: "J"; enabled: root.calendarKeys; onActivated: root.stepRange(1, root.repeated("J")) }
     Shortcut { sequence: "K"; enabled: root.calendarKeys; onActivated: root.stepRange(-1, root.repeated("K")) }
     Shortcut { sequence: "T"; enabled: root.calendarKeys; onActivated: root.goToday(root.repeated("T")) }
+    // Account n (from 1) in sidebar order, on or off: its calendars, or its onboarding (G 1 … G 9).
+    Instantiator {
+        model: 9
+        delegate: Shortcut {
+            required property int index
+            sequence: "G," + (index + 1)
+            enabled: root.calendarKeys && index < root.sidebarAccounts.length
+            onActivated: root.chooseScope(root.sidebarAccounts[index].key)
+        }
+    }
     Shortcut { sequence: "/"; enabled: root.calendarKeys && toolbar.search.visible; onActivated: toolbar.search.input.forceActiveFocus() }
 
     component Block: CalendarEventBlock {
@@ -882,7 +907,12 @@ FocusScope {
         paletteData: eventPalette; firstDay: root.firstDay; busyDays: root.busyDays
         today: root.today; rangeStart: root.addDays(root.band.start, root.band.first)
         focusDate: root.band.viewDate; viewMode: root.band.mode
-        scope: root.scope; accounts: root.accounts; hiddenCalendars: root.hiddenCalendars
+        scope: root.scope; accounts: root.calendarAccounts; hiddenCalendars: root.hiddenCalendars
+        offAccounts: root.offAccounts
+        connectingKey: root.connectingKey
+        noticeFor: key => root.noticeFor(key)
+        offPulses: root.offPulses
+        onConnectRequested: key => root.startConsent(root.accounts.find(a => a.key === key))
         sharedSelection: true
         openAccount: root.expandedAccount
         monthShown: root.navigationMonth
@@ -1065,13 +1095,20 @@ FocusScope {
                     ground: root.islands ? Theme.island : Theme.canvas
                     online: weekModel.onlineMode
                     accounts: root.connectAccounts
+                    alone: root.scope.startsWith("a:") && root.accounts.some(a => a.calendars.length > 0 && a.key !== root.scope)
                     authorizing: root.authorizing
+                    connecting: sync.connecting
                     noticeFor: key => root.noticeFor(key)
                     syncStates: root.syncStates
                     calendarsAvailable: root.calendarsAvailable
-                    onConnectRequested: account => root.startConsent(account)
+                    onConnectRequested: (account, password) => root.startConsent(account, password)
                     onCancelRequested: weekModel.cancelConsent()
-                    onHandOff: stageEnter.restart()
+                    onScopeRequested: key => root.chooseScope(key)
+                    onHandOff: {
+                        stageEnter.restart()
+                        if (root.firstConnect) root.offPulses++
+                        root.firstConnect = false
+                    }
                 }
             }
         }

@@ -176,7 +176,7 @@ impl OAuth {
             Permission::LegacyMail => format!("openid email {LEGACY_REST_SCOPE}"),
             Permission::Calendar { scope, .. } => format!("openid email {scope}"),
         };
-        let loopback = Loopback::bind().await?;
+        let loopback = Loopback::bind(profile.name).await?;
         // A registered client names `http://127.0.0.1/`: the same path, on this port.
         let redirect_uri = match profile.client {
             ClientKind::DynamicRegistration { .. } => format!("{}/", loopback.redirect_uri()),

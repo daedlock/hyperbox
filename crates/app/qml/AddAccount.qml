@@ -304,7 +304,7 @@ Rectangle {
     readonly property string calendarTitle: calendarKind === "other_host" ? qsTr("Your calendar is on another server")
         : calendarKind === "password" ? qsTr("This password is for mail only")
         : qsTr("No calendar found")
-    readonly property string calendarBody: calendarKind === "other_host" ? qsTr("%1 says its calendars are at another address. Hyperbox sends your password there only if you say yes.").arg(domain)
+    readonly property string calendarBody: calendarKind === "other_host" ? qsTr("%1 says its calendars are on another server. Hyperbox sends your password there only if you say yes.").arg(domain)
         : calendarKind === "password" ? qsTr("%1 did not let this app password open your calendars. Mail keeps working with it.").arg(providerName)
         : qsTr("Hyperbox could not find a calendar for %1. If your provider has one, paste its calendar address. Your provider’s help pages list it, often as the CalDAV address.").arg(domain)
     // The host a running re-check asks.
@@ -773,9 +773,10 @@ Rectangle {
         syncMin.restart()
         settleSync()
     }
+    // Each account's sync state ({ name, state }) while the page holds; a test sets its own.
+    property var accountStates: hold === "" ? [] : JSON.parse(MailService.accountStatesJson)
     // The new account's sync state ({ state }) and its first sync's count ({ messages }).
-    readonly property var heldState: hold === "" ? null
-        : JSON.parse(MailService.accountStatesJson).find(a => a.name === addedName) ?? null
+    readonly property var heldState: accountStates.find(a => a.name === addedName) ?? null
     readonly property var heldProgress: hold === "" ? null
         : JSON.parse(AccountSetup.syncing).find(a => a.name === addedName) ?? null
     onHeldStateChanged: settleSync()
@@ -808,7 +809,7 @@ Rectangle {
     SequentialAnimation {
         running: root.hold === "done" && Theme.motionScale > 0
         PauseAnimation { duration: 1900 * Theme.motionScale }
-        ScriptAction { script: sceneLeave.start() }
+        ScriptAction { script: scenePage.leave() }
         PauseAnimation { duration: 100 * Theme.motionScale }
         ScriptAction { script: root.toInbox() }
     }
@@ -1225,8 +1226,8 @@ Rectangle {
     // duration-slow. A window resize moves it at once.
     property real restHeight: 0
     readonly property real columnTop: {
-        const rest = 0.4 * (scenePage.height - (restHeight > 0 ? restHeight : sceneColumn.implicitHeight))
-        return Math.max(Theme.space6, Math.min(rest, scenePage.height - 2 * Theme.space6 - sceneColumn.implicitHeight))
+        const rest = 0.4 * (scenePage.height - (restHeight > 0 ? restHeight : scenePage.column.implicitHeight))
+        return Math.max(Theme.space6, Math.min(rest, scenePage.height - 2 * Theme.space6 - scenePage.column.implicitHeight))
     }
     property real columnY: columnTop
     Behavior on columnY {
@@ -1262,533 +1263,504 @@ Rectangle {
             scenePage.contentY = Math.min(scenePage.contentHeight - scenePage.height, bottom + 24 - scenePage.height)
     }
 
-    Flickable {
+    OnboardPage {
         id: scenePage
         anchors.fill: parent
-        contentWidth: width
-        contentHeight: Math.max(height, sceneLayout.implicitHeight)
-        boundsBehavior: Flickable.StopAtBounds
-        clip: true
+        columnTop: root.columnY
         onHeightChanged: resizing.restart()
+        Connections {
+            target: scenePage.column
+            function onImplicitHeightChanged() {
+                if (root.shownView === "welcome" && !stepFade.running) root.restHeight = scenePage.column.implicitHeight
+            }
+        }
+
+        Loader {
+            id: sceneLoader
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: root.sceneSize
+            Layout.preferredHeight: Math.round(root.sceneSize * 182 / 160)
+            sourceComponent: OnboardScene {
+                kind: "mail"
+                size: root.sceneSize
+                ground: root.islands ? Theme.island : Theme.canvas
+                mode: root.sceneMode
+            }
+        }
 
         ColumnLayout {
-            id: sceneLayout
-            width: scenePage.width
-            height: scenePage.contentHeight
+            id: stepColumn
+            Layout.fillWidth: true
             spacing: 0
-            Item { Layout.preferredHeight: root.columnY }
-            ColumnLayout {
-                id: sceneColumn
-                Layout.alignment: Qt.AlignHCenter
-                Layout.leftMargin: 32
-                Layout.rightMargin: 32
-                Layout.maximumWidth: 380
-                spacing: 0
-                onImplicitHeightChanged: if (root.shownView === "welcome" && !stepFade.running) root.restHeight = implicitHeight
 
-                Loader {
-                    id: sceneLoader
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.preferredWidth: root.sceneSize
-                    Layout.preferredHeight: Math.round(root.sceneSize * 182 / 160)
-                    sourceComponent: OnboardScene {
-                        kind: "mail"
-                        size: root.sceneSize
-                        ground: root.islands ? Theme.island : Theme.canvas
-                        mode: root.sceneMode
+            OnboardWords {
+                id: sceneWords
+                title: root.shownWords[0]
+                body: root.shownWords[1]
+                rising: root.hold === "done"
+            }
+
+            // The chooser (welcome) and the browser sign-in (waiting).
+            Banner {
+                visible: root.sceneBanner !== null
+                Layout.fillWidth: true
+                Layout.topMargin: 24
+                tone: root.sceneBanner ? root.sceneBanner.tone : ""
+                icon: root.sceneBanner ? root.sceneBanner.icon : "alert"
+                text: root.sceneBanner ? root.sceneBanner.text : ""
+            }
+            ProviderButtons {
+                id: chooser
+                visible: root.shownView === "welcome"
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 28
+                Layout.fillWidth: false
+                Layout.preferredWidth: 300
+                working: root.working
+                onPicked: key => root.pick(key)
+            }
+            RowLayout {
+                visible: root.shownView === "waiting" || (root.shownView === "welcome" && !root.firstRun)
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 24
+                spacing: 8
+                Button {
+                    id: sceneAppPassword
+                    visible: root.shownView === "waiting" && root.offersAppPassword
+                    variant: "ghost"
+                    size: "lg"
+                    icon.name: "lock"
+                    text: qsTr("Use an app password")
+                    onClicked: root.useAppPassword()
+                }
+                Button {
+                    id: sceneCancel
+                    size: "lg"
+                    text: qsTr("Cancel")
+                    enabled: root.busy !== "cancelling"
+                    onClicked: root.back()
+                }
+            }
+            // The browser sign-in waits: its page again, for a browser that was closed.
+            Button {
+                id: openAgainLink
+                visible: root.shownView === "waiting"
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 4
+                variant: "ghost"
+                size: "sm"
+                icon.name: "external"
+                enabled: root.googleUrl !== ""
+                text: qsTr("Open the browser again")
+                onClicked: root.openUrl(root.googleUrl)
+            }
+
+            // The slot (.ob-form): every other step, 320 px wide. In order: the checks,
+            // the help card, facts, the server grid, the fields, then the actions.
+            ColumnLayout {
+                id: slot
+                visible: root.formView
+                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: false
+                Layout.preferredWidth: 320
+                Layout.topMargin: 24
+                spacing: 14
+
+                // SetupAddress looking: the checks, after delay-spinner (T4).
+                SetupSteps {
+                    id: lookingSteps
+                    visible: root.shownView === "looking"
+                    Layout.fillWidth: true
+                    steps: [
+                        { state: "done", label: qsTr("Known providers"), meta: qsTr("no match") },
+                        { state: "run", label: qsTr("Mail server records of %1…").arg(root.domain) },
+                        { state: "wait", label: qsTr("Settings published by %1").arg(root.domain) }
+                    ]
+                }
+                // Connecting and done: each check ends when its server answers (T7).
+                SetupSteps {
+                    id: connectSteps
+                    visible: root.shownView === "checking"
+                    Layout.fillWidth: true
+                    steps: {
+                        const checking = root.busy === "imap" || root.busy === "smtp"
+                        const list = [
+                            { state: root.busy === "imap" ? "run" : "done", label: qsTr("Mail"), meta: root.imapHost },
+                            { state: root.busy === "imap" ? "wait" : root.busy === "smtp" ? "run" : "done", label: qsTr("Sending"), meta: root.smtpHost }
+                        ]
+                        if (root.wantsCalendar) {
+                            const count = root.calendar ? root.calendar.calendars.length : 0
+                            list.push({
+                                state: root.calendar ? "done" : checking ? "wait" : "run", label: qsTr("Calendar"),
+                                meta: root.calendar ? (count === 1 ? qsTr("1 calendar") : qsTr("%1 calendars").arg(count))
+                                    : root.busy === "calendar" ? root.calendarStart : ""
+                            })
+                        }
+                        return list
                     }
                 }
-
-                ColumnLayout {
-                    id: stepColumn
+                // SetupProton looking and notRunning: Hyperbox looks for Bridge again
+                // every few seconds.
+                SetupSteps {
+                    id: bridgeSteps
+                    visible: root.shownView === "proton" && root.bridge !== "password"
                     Layout.fillWidth: true
-                    spacing: 0
+                    steps: root.bridge === "notRunning"
+                        ? [{ state: "warn", label: qsTr("Bridge is not running on this computer"),
+                             detail: qsTr("Open Bridge, then click Try again. Hyperbox also checks again every few seconds.") }]
+                        : [{ state: "run", label: qsTr("Looking for Bridge on this computer…") }]
+                }
+                // SetupCalendar checking: the typed calendar address.
+                SetupSteps {
+                    visible: root.shownView === "calendar" && root.calendarAddressCard && root.busy === "calendar"
+                    Layout.fillWidth: true
+                    steps: [{ state: "run", label: qsTr("Checking %1…").arg(root.checkingHost) }]
+                }
+                // ImapLimits: connected, with a limit to know about (F14).
+                StatusCard {
+                    id: statusCard
+                    visible: root.shownView === "limits"
+                    Layout.fillWidth: true
+                    title: qsTr("Connected to %1").arg(root.domain)
+                    detail: root.imapHost + " · " + root.smtpHost
+                }
 
-                    OnboardWords {
-                        id: sceneWords
-                        title: root.shownWords[0]
-                        body: root.shownWords[1]
-                        rising: root.hold === "done"
-                    }
-
-                    // The chooser (welcome) and the browser sign-in (waiting).
-                    Banner {
-                        visible: root.sceneBanner !== null
-                        Layout.fillWidth: true
-                        Layout.topMargin: 24
-                        tone: root.sceneBanner ? root.sceneBanner.tone : ""
-                        icon: root.sceneBanner ? root.sceneBanner.icon : "alert"
-                        text: root.sceneBanner ? root.sceneBanner.text : ""
-                    }
-                    ProviderButtons {
-                        id: chooser
-                        visible: root.shownView === "welcome"
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.topMargin: 28
-                        Layout.fillWidth: false
-                        Layout.preferredWidth: 300
-                        working: root.working
-                        onPicked: key => root.pick(key)
-                    }
-                    RowLayout {
-                        visible: root.shownView === "waiting" || (root.shownView === "welcome" && !root.firstRun)
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.topMargin: 24
-                        spacing: 8
-                        Button {
-                            id: sceneAppPassword
-                            visible: root.shownView === "waiting" && root.offersAppPassword
-                            variant: "ghost"
-                            size: "lg"
-                            icon.name: "lock"
-                            text: qsTr("Use an app password")
-                            onClicked: root.useAppPassword()
-                        }
-                        Button {
-                            id: sceneCancel
-                            size: "lg"
-                            text: qsTr("Cancel")
-                            enabled: root.busy !== "cancelling"
-                            onClicked: root.back()
-                        }
-                    }
-                    // The browser sign-in waits: its page again, for a browser that was closed.
+                // G2 and G4: how the browser sign-in ended, and the IMAP path as a way out.
+                Banner {
+                    id: googleBannerItem
+                    visible: root.shownView === "browserError"
+                    Layout.fillWidth: true
+                    tone: root.googleBanner ? root.googleBanner.tone : ""
+                    icon: root.googleBanner ? root.googleBanner.icon : "info"
+                    text: root.googleBanner ? root.googleBanner.text : ""
+                }
+                RowLayout {
+                    visible: root.shownView === "browserError" && (root.offersAppPassword || root.hasDetails)
+                    Layout.topMargin: -6
+                    spacing: 8
                     Button {
-                        id: openAgainLink
-                        visible: root.shownView === "waiting"
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.topMargin: 4
+                        id: appPasswordButton
+                        visible: root.offersAppPassword
                         variant: "ghost"
                         size: "sm"
-                        icon.name: "external"
-                        enabled: root.googleUrl !== ""
-                        text: qsTr("Open the browser again")
-                        onClicked: root.openUrl(root.googleUrl)
+                        icon.name: "lock"
+                        text: qsTr("Use an app password")
+                        onClicked: root.useAppPassword()
                     }
-
-                    // The slot (.ob-form): every other step, 320 px wide. In order: the checks,
-                    // the help card, facts, the server grid, the fields, then the actions.
-                    ColumnLayout {
-                        id: slot
-                        visible: root.formView
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.fillWidth: false
-                        Layout.preferredWidth: 320
-                        Layout.topMargin: 24
-                        spacing: 14
-
-                        // SetupAddress looking: the checks, after delay-spinner (T4).
-                        SetupSteps {
-                            id: lookingSteps
-                            visible: root.shownView === "looking"
-                            Layout.fillWidth: true
-                            steps: [
-                                { state: "done", label: qsTr("Known providers"), meta: qsTr("no match") },
-                                { state: "run", label: qsTr("Mail server records of %1…").arg(root.domain) },
-                                { state: "wait", label: qsTr("Settings published by %1").arg(root.domain) }
-                            ]
-                        }
-                        // Connecting and done: each check ends when its server answers (T7).
-                        SetupSteps {
-                            id: connectSteps
-                            visible: root.shownView === "checking"
-                            Layout.fillWidth: true
-                            steps: {
-                                const checking = root.busy === "imap" || root.busy === "smtp"
-                                const list = [
-                                    { state: root.busy === "imap" ? "run" : "done", label: qsTr("Mail"), meta: root.imapHost },
-                                    { state: root.busy === "imap" ? "wait" : root.busy === "smtp" ? "run" : "done", label: qsTr("Sending"), meta: root.smtpHost }
-                                ]
-                                if (root.wantsCalendar) {
-                                    const count = root.calendar ? root.calendar.calendars.length : 0
-                                    list.push({
-                                        state: root.calendar ? "done" : checking ? "wait" : "run", label: qsTr("Calendar"),
-                                        meta: root.calendar ? (count === 1 ? qsTr("1 calendar") : qsTr("%1 calendars").arg(count))
-                                            : root.busy === "calendar" ? root.calendarStart : ""
-                                    })
-                                }
-                                return list
-                            }
-                        }
-                        // SetupProton looking and notRunning: Hyperbox looks for Bridge again
-                        // every few seconds.
-                        SetupSteps {
-                            id: bridgeSteps
-                            visible: root.shownView === "proton" && root.bridge !== "password"
-                            Layout.fillWidth: true
-                            steps: root.bridge === "notRunning"
-                                ? [{ state: "warn", label: qsTr("Bridge is not running on this computer"),
-                                     detail: qsTr("Open Bridge, then click Try again. Hyperbox also checks again every few seconds.") }]
-                                : [{ state: "run", label: qsTr("Looking for Bridge on this computer…") }]
-                        }
-                        // SetupCalendar checking: the typed calendar address.
-                        SetupSteps {
-                            visible: root.shownView === "calendar" && root.calendarAddressCard && root.busy === "calendar"
-                            Layout.fillWidth: true
-                            steps: [{ state: "run", label: qsTr("Checking %1…").arg(root.checkingHost) }]
-                        }
-                        // ImapLimits: connected, with a limit to know about (F14).
-                        StatusCard {
-                            id: statusCard
-                            visible: root.shownView === "limits"
-                            Layout.fillWidth: true
-                            title: qsTr("Connected to %1").arg(root.domain)
-                            detail: root.imapHost + " · " + root.smtpHost
-                        }
-
-                        // G2 and G4: how the browser sign-in ended, and the IMAP path as a way out.
-                        Banner {
-                            id: googleBannerItem
-                            visible: root.shownView === "browserError"
-                            Layout.fillWidth: true
-                            tone: root.googleBanner ? root.googleBanner.tone : ""
-                            icon: root.googleBanner ? root.googleBanner.icon : "info"
-                            text: root.googleBanner ? root.googleBanner.text : ""
-                        }
-                        RowLayout {
-                            visible: root.shownView === "browserError" && (root.offersAppPassword || root.hasDetails)
-                            Layout.topMargin: -6
-                            spacing: 8
-                            Button {
-                                id: appPasswordButton
-                                visible: root.offersAppPassword
-                                variant: "ghost"
-                                size: "sm"
-                                icon.name: "lock"
-                                text: qsTr("Use an app password")
-                                onClicked: root.useAppPassword()
-                            }
-                            Button {
-                                id: detailsButton
-                                visible: root.hasDetails
-                                variant: "ghost"
-                                size: "sm"
-                                text: root.showDetails ? qsTr("Hide details") : qsTr("Details")
-                                onClicked: root.showDetails = !root.showDetails
-                            }
-                        }
-                        Label {
-                            visible: root.shownView === "browserError" && root.showDetails && root.hasDetails
-                            Layout.fillWidth: true
-                            style: Theme.text.caption
-                            color: Theme.fgMuted
-                            wrapMode: Text.WordWrap
-                            text: root.googleError ? root.googleError.details : ""
-                        }
-
-                        // SetupAddress: what Hyperbox found, and what to do next (T5). The
-                        // password of an app-password provider needs no card: its field says how.
-                        HelpCard {
-                            id: foundCard
-                            visible: root.shownView === "found"
-                                || (root.shownView === "password" && !["provider", "gmailPassword"].includes(root.result))
-                            Layout.fillWidth: true
-                            icon: root.shownFound ? root.shownFound.icon : ""
-                            tone: root.shownFound ? root.shownFound.tone : ""
-                            title: root.shownFound ? root.shownFound.subtitle : ""
-                            text: root.shownFound ? root.shownFound.text : ""
-                            facts: root.shownFound ? root.shownFound.facts : []
-                        }
-                        // SetupProton: how to set up Bridge.
-                        HelpCard {
-                            id: bridgeHelp
-                            visible: root.shownView === "proton"
-                            Layout.fillWidth: true
-                            title: qsTr("Set up Bridge first")
-                            headAction: qsTr("Get Bridge")
-                            steps: [qsTr("Install and open Proton Mail Bridge."),
-                                    qsTr("Sign in to Proton in Bridge."),
-                                    qsTr("Copy the password that Bridge shows for this address.")]
-                            onHeadActionClicked: root.openUrl(root.helpPage("app_password"))
-                        }
-                        // SetupProton trust: the certificate, its fingerprint under Details.
-                        HelpCard {
-                            id: bridgeCard
-                            visible: root.shownView === "trust"
-                            Layout.fillWidth: true
-                            title: qsTr("Proton Mail Bridge")
-                            facts: root.bridgeFacts
-                            details: root.bridgeDetails
-                        }
-                        // SetupCalendar password: how to make the calendar's own password.
-                        HelpCard {
-                            id: calendarHelp
-                            visible: root.shownView === "calendar" && root.calendarKind === "password" && root.preset === "fastmail"
-                            Layout.fillWidth: true
-                            title: qsTr("Make a calendar password")
-                            headAction: qsTr("Open Fastmail")
-                            steps: [[qsTr("In Fastmail, open "), { path: qsTr("Settings › Privacy & Security › App passwords") }, "."],
-                                    [qsTr("Make a new app password with "), { strong: qsTr("Calendars") }, qsTr(" or "), { strong: qsTr("Mail, Contacts & Calendars") }, "."],
-                                    qsTr("Paste it below.")]
-                            onHeadActionClicked: root.openUrl(root.helpPage("app_password"))
-                        }
-                        // SetupCalendar otherHost: what the person says yes to.
-                        Facts {
-                            id: calendarFacts
-                            visible: root.shownView === "calendar" && root.calendarKind === "other_host"
-                            facts: [{ label: qsTr("You typed"), value: root.domain }, { label: qsTr("Calendars"), value: qsTr("%1 · TLS").arg(root.calendarHost) }]
-                        }
-
-                        // ImapCustom: each server with its port (92 px) and its security, then the
-                        // user name.
-                        GridLayout {
-                            visible: root.shownView === "manual"
-                            Layout.fillWidth: true
-                            columns: 2
-                            columnSpacing: 12
-                            rowSpacing: 14
-                            TextField {
-                                id: imapHostField
-                                Layout.fillWidth: true
-                                Layout.alignment: Qt.AlignTop
-                                label: qsTr("Incoming server (IMAP)")
-                                readOnly: root.working || root.connected
-                                error: root.problemKind === "not_found" && !root.sendingProblem
-                                    ? qsTr("Hyperbox cannot find %1. Check the server name.").arg(root.imapHost) : ""
-                                text: root.imapHost
-                                onTextChanged: root.imapHost = text
-                            }
-                            PortField {
-                                id: imapPortField
-                                readOnly: root.working || root.connected
-                                port: root.imapPort
-                                onEdited: value => root.imapPort = value
-                            }
-                            Segmented {
-                                id: imapSecurityField
-                                Layout.columnSpan: 2
-                                Layout.topMargin: -6
-                                label: qsTr("Incoming server security")
-                                enabled: !root.working && !root.connected
-                                options: [{ value: "tls", label: "TLS" }, { value: "starttls", label: "STARTTLS" }]
-                                value: root.imapSecurity
-                                onActivated: v => root.imapSecurity = v
-                            }
-                            TextField {
-                                id: smtpHostField
-                                Layout.fillWidth: true
-                                Layout.alignment: Qt.AlignTop
-                                label: qsTr("Outgoing server (SMTP)")
-                                readOnly: root.working || root.connected
-                                error: root.problemKind === "not_found" && root.sendingProblem
-                                    ? qsTr("Hyperbox cannot find %1. Check the server name.").arg(root.smtpHost) : ""
-                                text: root.smtpHost
-                                onTextChanged: root.smtpHost = text
-                            }
-                            PortField {
-                                id: smtpPortField
-                                readOnly: root.working || root.connected
-                                port: root.smtpPort
-                                onEdited: value => root.smtpPort = value
-                            }
-                            Segmented {
-                                id: smtpSecurityField
-                                Layout.columnSpan: 2
-                                Layout.topMargin: -6
-                                label: qsTr("Outgoing server security")
-                                enabled: !root.working && !root.connected
-                                options: [{ value: "tls", label: "TLS" }, { value: "starttls", label: "STARTTLS" }]
-                                value: root.smtpSecurity
-                                onActivated: v => root.smtpSecurity = v
-                            }
-                            TextField {
-                                Layout.columnSpan: 2
-                                Layout.fillWidth: true
-                                label: qsTr("User name")
-                                readOnly: root.working || root.connected
-                                text: root.user
-                                onTextChanged: root.user = text
-                            }
-                        }
-
-                        // SetupAddress: the address. It stays editable: a change starts again (T5).
-                        TextField {
-                            id: addressField
-                            visible: root.shownView === "address"
-                            Layout.fillWidth: true
-                            label: qsTr("Email address")
-                            icon: "mail"
-                            placeholderText: "name@example.com"
-                            readOnly: root.working || root.connected
-                            error: root.problemKind === "invalid" ? qsTr("Type a full email address, for example name@example.com.") : ""
-                            text: root.address
-                            onTextChanged: root.address = text
-                        }
-                        TextField {
-                            id: passwordField
-                            visible: root.shownView === "password" || root.shownView === "manual"
-                            Layout.fillWidth: true
-                            label: root.preset !== "" ? qsTr("App password") : qsTr("Password")
-                            icon: "lock"
-                            echoMode: TextInput.Password
-                            placeholderText: root.preset === "gmail" ? qsTr("16 letters") : ""
-                            readOnly: root.working || root.connected
-                            hint: root.shownView !== "password" ? ""
-                                : root.appPasswordHint !== "" ? root.appPasswordHint
-                                : root.preset === "gmail" ? root.help.gmail : root.help[""]
-                            error: root.passwordError
-                            text: root.password
-                            onTextChanged: root.password = text
-                        }
-                        Button {
-                            id: settingsLink
-                            visible: root.settingsText !== ""
-                            Layout.topMargin: -8
-                            variant: "ghost"
-                            size: "sm"
-                            icon.name: "external"
-                            text: root.settingsText
-                            onClicked: root.openUrl(root.helpPage("app_password"))
-                        }
-                        TextField {
-                            id: bridgePasswordField
-                            visible: root.shownView === "proton" && root.bridge === "password"
-                            Layout.fillWidth: true
-                            label: qsTr("Bridge password")
-                            icon: "lock"
-                            echoMode: TextInput.Password
-                            readOnly: root.working
-                            error: root.bridgePasswordError
-                            text: root.password
-                            onTextChanged: {
-                                root.password = text
-                                if (root.problemKind === "password") root.problem = null
-                            }
-                        }
-                        // SetupCalendar notFound, checking, notCalendar: the calendar address.
-                        TextField {
-                            id: calendarUrlField
-                            visible: root.shownView === "calendar" && root.calendarAddressCard
-                            Layout.fillWidth: true
-                            label: qsTr("Calendar address")
-                            icon: "calendar"
-                            placeholderText: "https://dav.example.com/"
-                            readOnly: root.working || root.connected
-                            error: root.working ? ""
-                                : root.calendarKind === "not_calendar" ? qsTr("%1 answered, but it has no calendars. Check the address with your provider.").arg(root.calendarHost)
-                                : root.calendarKind === "invalid" ? qsTr("Enter the full address, starting with https://.")
-                                : ""
-                            text: root.calendarUrl
-                            onTextChanged: root.calendarUrl = text
-                        }
-                        TextField {
-                            id: calendarPasswordField
-                            visible: root.shownView === "calendar" && root.calendarKind === "password"
-                            Layout.fillWidth: true
-                            label: qsTr("Calendar app password")
-                            icon: "lock"
-                            echoMode: TextInput.Password
-                            readOnly: root.working || root.connected
-                            text: root.calendarPassword
-                            onTextChanged: root.calendarPassword = text
-                        }
-
-                        // What went wrong with no field of its own (F8–F13), and the limit (F14).
-                        Banner {
-                            id: problemBanner
-                            visible: root.banner !== null && root.bannerView
-                            Layout.fillWidth: true
-                            tone: root.banner ? root.banner.tone : ""
-                            icon: root.banner ? root.banner.icon : "alert"
-                            text: root.banner ? root.banner.text : ""
-                            action: root.banner ? root.banner.action : ""
-                            onActionClicked: root.edit()
-                        }
-                        Banner {
-                            visible: root.shownView === "limits"
-                            Layout.fillWidth: true
-                            icon: "archive"
-                            text: root.checked && !root.checked.can_move
-                                ? qsTr("This server cannot move mail safely. You can read and send mail; Archive and Move are off for this account.")
-                                : qsTr("This account has no Archive folder. Archive is off until you make one on the server.")
-                        }
-                        Banner {
-                            visible: root.shownView === "calendar" && root.calendarKind === "offline" && !root.working
-                            Layout.fillWidth: true
-                            tone: "warning"
-                            icon: "wifi-off"
-                            text: qsTr("You are offline. Connect to the internet.")
-                        }
-
-                        // The primary action full width, the others under it as large ghosts.
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 4
-                            spacing: 6
-                            Button {
-                                id: primaryButton
-                                // A browser sign-in shows it only after an error; a bad client
-                                // file has no new try.
-                                visible: root.shownView !== "browserError" || root.googleError?.state !== "badClient"
-                                Layout.fillWidth: true
-                                variant: "primary"
-                                size: "lg"
-                                icon.name: root.connected ? "check"
-                                    : root.result === "google" ? "google" : root.result === "microsoft" ? "microsoft" : ""
-                                enabled: root.primaryEnabled
-                                loading: root.primaryLoading
-                                loadingLabel: root.primaryLoadingText
-                                text: root.primaryText
-                                onClicked: root.primary()
-                            }
-                            Button {
-                                id: googleInsteadButton
-                                visible: root.shownView === "password" && root.result === "gmailPassword"
-                                Layout.fillWidth: true
-                                variant: "ghost"
-                                size: "lg"
-                                text: qsTr("Sign in with Google instead")
-                                onClicked: root.signInInstead()
-                            }
-                            Button {
-                                id: editButton
-                                visible: (root.shownView === "found" && root.result === "unverified")
-                                    || (root.shownView === "password" && (root.result === "unverified" || root.result === "settings"))
-                                Layout.fillWidth: true
-                                variant: "ghost"
-                                size: "lg"
-                                text: qsTr("Edit")
-                                onClicked: root.edit()
-                            }
-                            Button {
-                                id: anotherAccountButton
-                                visible: root.shownView === "confirm"
-                                Layout.fillWidth: true
-                                variant: "ghost"
-                                size: "lg"
-                                text: qsTr("Use another account")
-                                enabled: root.busy !== "saving"
-                                onClicked: root.useAnotherAccount()
-                            }
-                            Button {
-                                id: backButton
-                                visible: !root.connected && root.shownView !== "confirm"
-                                Layout.fillWidth: true
-                                variant: "ghost"
-                                size: "lg"
-                                text: root.shownView === "calendar" ? qsTr("Skip the calendar")
-                                    : (root.working && root.busy !== "keyring") || root.inBrowser ? qsTr("Cancel") : qsTr("Back")
-                                enabled: root.busy !== "cancelling" && root.busy !== "saving"
-                                onClicked: root.back()
-                            }
-                        }
+                    Button {
+                        id: detailsButton
+                        visible: root.hasDetails
+                        variant: "ghost"
+                        size: "sm"
+                        text: root.showDetails ? qsTr("Hide details") : qsTr("Details")
+                        onClicked: root.showDetails = !root.showDetails
                     }
                 }
-            }
-            Item { Layout.fillHeight: true; Layout.minimumHeight: Theme.space6 }
-        }
-        WheelScroller { flickable: scenePage; enabled: scenePage.contentHeight > scenePage.height }
+                Label {
+                    visible: root.shownView === "browserError" && root.showDetails && root.hasDetails
+                    Layout.fillWidth: true
+                    style: Theme.text.caption
+                    color: Theme.fgMuted
+                    wrapMode: Text.WordWrap
+                    text: root.googleError ? root.googleError.details : ""
+                }
 
-        // The hand-off: the column fades out (200 ms, ease-exit) while the inbox comes.
-        ParallelAnimation {
-            id: sceneLeave
-            NumberAnimation {
-                target: sceneColumn; property: "opacity"; to: 0; duration: 200 * Theme.motionScale
-                easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit
-            }
-            NumberAnimation {
-                target: sceneColumn; property: "scale"; to: 0.98; duration: 200 * Theme.motionScale
-                easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit
+                // SetupAddress: what Hyperbox found, and what to do next (T5). The
+                // password of an app-password provider needs no card: its field says how.
+                HelpCard {
+                    id: foundCard
+                    visible: root.shownView === "found"
+                        || (root.shownView === "password" && !["provider", "gmailPassword"].includes(root.result))
+                    Layout.fillWidth: true
+                    icon: root.shownFound ? root.shownFound.icon : ""
+                    tone: root.shownFound ? root.shownFound.tone : ""
+                    title: root.shownFound ? root.shownFound.subtitle : ""
+                    text: root.shownFound ? root.shownFound.text : ""
+                    facts: root.shownFound ? root.shownFound.facts : []
+                }
+                // SetupProton: how to set up Bridge.
+                HelpCard {
+                    id: bridgeHelp
+                    visible: root.shownView === "proton"
+                    Layout.fillWidth: true
+                    title: qsTr("Set up Bridge first")
+                    headAction: qsTr("Get Bridge")
+                    steps: [qsTr("Install and open Proton Mail Bridge."),
+                            qsTr("Sign in to Proton in Bridge."),
+                            qsTr("Copy the password that Bridge shows for this address.")]
+                    onHeadActionClicked: root.openUrl(root.helpPage("app_password"))
+                }
+                // SetupProton trust: the certificate, its fingerprint under Details.
+                HelpCard {
+                    id: bridgeCard
+                    visible: root.shownView === "trust"
+                    Layout.fillWidth: true
+                    title: qsTr("Proton Mail Bridge")
+                    facts: root.bridgeFacts
+                    details: root.bridgeDetails
+                }
+                // SetupCalendar password: how to make the calendar's own password.
+                HelpCard {
+                    id: calendarHelp
+                    visible: root.shownView === "calendar" && root.calendarKind === "password" && root.preset === "fastmail"
+                    Layout.fillWidth: true
+                    title: qsTr("Make a calendar password")
+                    headAction: qsTr("Open Fastmail")
+                    steps: [[qsTr("In Fastmail, open "), { path: qsTr("Settings › Privacy & Security › App passwords") }, "."],
+                            [qsTr("Make a new app password with "), { strong: qsTr("Calendars") }, qsTr(" or "), { strong: qsTr("Mail, Contacts & Calendars") }, "."],
+                            qsTr("Paste it below.")]
+                    onHeadActionClicked: root.openUrl(root.helpPage("app_password"))
+                }
+                // SetupCalendar otherHost: what the person says yes to.
+                Facts {
+                    id: calendarFacts
+                    visible: root.shownView === "calendar" && root.calendarKind === "other_host"
+                    facts: [{ label: qsTr("You typed"), value: root.domain }, { label: qsTr("Calendars"), value: qsTr("%1 · TLS").arg(root.calendarHost) }]
+                }
+
+                // ImapCustom: each server with its port (92 px) and its security, then the
+                // user name.
+                GridLayout {
+                    visible: root.shownView === "manual"
+                    Layout.fillWidth: true
+                    columns: 2
+                    columnSpacing: 12
+                    rowSpacing: 14
+                    TextField {
+                        id: imapHostField
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignTop
+                        label: qsTr("Incoming server (IMAP)")
+                        readOnly: root.working || root.connected
+                        error: root.problemKind === "not_found" && !root.sendingProblem
+                            ? qsTr("Hyperbox cannot find %1. Check the server name.").arg(root.imapHost) : ""
+                        text: root.imapHost
+                        onTextChanged: root.imapHost = text
+                    }
+                    PortField {
+                        id: imapPortField
+                        readOnly: root.working || root.connected
+                        port: root.imapPort
+                        onEdited: value => root.imapPort = value
+                    }
+                    Segmented {
+                        id: imapSecurityField
+                        Layout.columnSpan: 2
+                        Layout.topMargin: -6
+                        label: qsTr("Incoming server security")
+                        enabled: !root.working && !root.connected
+                        options: [{ value: "tls", label: "TLS" }, { value: "starttls", label: "STARTTLS" }]
+                        value: root.imapSecurity
+                        onActivated: v => root.imapSecurity = v
+                    }
+                    TextField {
+                        id: smtpHostField
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignTop
+                        label: qsTr("Outgoing server (SMTP)")
+                        readOnly: root.working || root.connected
+                        error: root.problemKind === "not_found" && root.sendingProblem
+                            ? qsTr("Hyperbox cannot find %1. Check the server name.").arg(root.smtpHost) : ""
+                        text: root.smtpHost
+                        onTextChanged: root.smtpHost = text
+                    }
+                    PortField {
+                        id: smtpPortField
+                        readOnly: root.working || root.connected
+                        port: root.smtpPort
+                        onEdited: value => root.smtpPort = value
+                    }
+                    Segmented {
+                        id: smtpSecurityField
+                        Layout.columnSpan: 2
+                        Layout.topMargin: -6
+                        label: qsTr("Outgoing server security")
+                        enabled: !root.working && !root.connected
+                        options: [{ value: "tls", label: "TLS" }, { value: "starttls", label: "STARTTLS" }]
+                        value: root.smtpSecurity
+                        onActivated: v => root.smtpSecurity = v
+                    }
+                    TextField {
+                        Layout.columnSpan: 2
+                        Layout.fillWidth: true
+                        label: qsTr("User name")
+                        readOnly: root.working || root.connected
+                        text: root.user
+                        onTextChanged: root.user = text
+                    }
+                }
+
+                // SetupAddress: the address. It stays editable: a change starts again (T5).
+                TextField {
+                    id: addressField
+                    visible: root.shownView === "address"
+                    Layout.fillWidth: true
+                    label: qsTr("Email address")
+                    icon: "mail"
+                    placeholderText: "name@example.com"
+                    readOnly: root.working || root.connected
+                    error: root.problemKind === "invalid" ? qsTr("Type a full email address, for example name@example.com.") : ""
+                    text: root.address
+                    onTextChanged: root.address = text
+                }
+                TextField {
+                    id: passwordField
+                    visible: root.shownView === "password" || root.shownView === "manual"
+                    Layout.fillWidth: true
+                    label: root.preset !== "" ? qsTr("App password") : qsTr("Password")
+                    icon: "lock"
+                    echoMode: TextInput.Password
+                    placeholderText: root.preset === "gmail" ? qsTr("16 letters") : ""
+                    readOnly: root.working || root.connected
+                    hint: root.shownView !== "password" ? ""
+                        : root.appPasswordHint !== "" ? root.appPasswordHint
+                        : root.preset === "gmail" ? root.help.gmail : root.help[""]
+                    error: root.passwordError
+                    text: root.password
+                    onTextChanged: root.password = text
+                }
+                Button {
+                    id: settingsLink
+                    visible: root.settingsText !== ""
+                    Layout.topMargin: -8
+                    variant: "ghost"
+                    size: "sm"
+                    icon.name: "external"
+                    text: root.settingsText
+                    onClicked: root.openUrl(root.helpPage("app_password"))
+                }
+                TextField {
+                    id: bridgePasswordField
+                    visible: root.shownView === "proton" && root.bridge === "password"
+                    Layout.fillWidth: true
+                    label: qsTr("Bridge password")
+                    icon: "lock"
+                    echoMode: TextInput.Password
+                    readOnly: root.working
+                    error: root.bridgePasswordError
+                    text: root.password
+                    onTextChanged: {
+                        root.password = text
+                        if (root.problemKind === "password") root.problem = null
+                    }
+                }
+                // SetupCalendar notFound, checking, notCalendar: the calendar address.
+                TextField {
+                    id: calendarUrlField
+                    visible: root.shownView === "calendar" && root.calendarAddressCard
+                    Layout.fillWidth: true
+                    label: qsTr("Calendar address")
+                    icon: "calendar"
+                    placeholderText: "https://dav.example.com/"
+                    readOnly: root.working || root.connected
+                    error: root.working ? ""
+                        : root.calendarKind === "not_calendar" ? qsTr("%1 answered, but it has no calendars. Check the address with your provider.").arg(root.calendarHost)
+                        : root.calendarKind === "invalid" ? qsTr("Enter the full address, starting with https://.")
+                        : ""
+                    text: root.calendarUrl
+                    onTextChanged: root.calendarUrl = text
+                }
+                TextField {
+                    id: calendarPasswordField
+                    visible: root.shownView === "calendar" && root.calendarKind === "password"
+                    Layout.fillWidth: true
+                    label: qsTr("Calendar app password")
+                    icon: "lock"
+                    echoMode: TextInput.Password
+                    readOnly: root.working || root.connected
+                    text: root.calendarPassword
+                    onTextChanged: root.calendarPassword = text
+                }
+
+                // What went wrong with no field of its own (F8–F13), and the limit (F14).
+                Banner {
+                    id: problemBanner
+                    visible: root.banner !== null && root.bannerView
+                    Layout.fillWidth: true
+                    tone: root.banner ? root.banner.tone : ""
+                    icon: root.banner ? root.banner.icon : "alert"
+                    text: root.banner ? root.banner.text : ""
+                    action: root.banner ? root.banner.action : ""
+                    onActionClicked: root.edit()
+                }
+                Banner {
+                    visible: root.shownView === "limits"
+                    Layout.fillWidth: true
+                    icon: "archive"
+                    text: root.checked && !root.checked.can_move
+                        ? qsTr("This server cannot move mail safely. You can read and send mail; Archive and Move are off for this account.")
+                        : qsTr("This account has no Archive folder. Archive is off until you make one on the server.")
+                }
+                Banner {
+                    visible: root.shownView === "calendar" && root.calendarKind === "offline" && !root.working
+                    Layout.fillWidth: true
+                    tone: "warning"
+                    icon: "wifi-off"
+                    text: qsTr("You are offline. Connect to the internet.")
+                }
+
+                // The primary action full width, the others under it as large ghosts.
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 4
+                    spacing: 6
+                    Button {
+                        id: primaryButton
+                        // A browser sign-in shows it only after an error; a bad client
+                        // file has no new try.
+                        visible: root.shownView !== "browserError" || root.googleError?.state !== "badClient"
+                        Layout.fillWidth: true
+                        variant: "primary"
+                        size: "lg"
+                        icon.name: root.connected ? "check"
+                            : root.result === "google" ? "google" : root.result === "microsoft" ? "microsoft" : ""
+                        enabled: root.primaryEnabled
+                        loading: root.primaryLoading
+                        loadingLabel: root.primaryLoadingText
+                        text: root.primaryText
+                        onClicked: root.primary()
+                    }
+                    Button {
+                        id: googleInsteadButton
+                        visible: root.shownView === "password" && root.result === "gmailPassword"
+                        Layout.fillWidth: true
+                        variant: "ghost"
+                        size: "lg"
+                        text: qsTr("Sign in with Google instead")
+                        onClicked: root.signInInstead()
+                    }
+                    Button {
+                        id: editButton
+                        visible: (root.shownView === "found" && root.result === "unverified")
+                            || (root.shownView === "password" && (root.result === "unverified" || root.result === "settings"))
+                        Layout.fillWidth: true
+                        variant: "ghost"
+                        size: "lg"
+                        text: qsTr("Edit")
+                        onClicked: root.edit()
+                    }
+                    Button {
+                        id: anotherAccountButton
+                        visible: root.shownView === "confirm"
+                        Layout.fillWidth: true
+                        variant: "ghost"
+                        size: "lg"
+                        text: qsTr("Use another account")
+                        enabled: root.busy !== "saving"
+                        onClicked: root.useAnotherAccount()
+                    }
+                    Button {
+                        id: backButton
+                        visible: !root.connected && root.shownView !== "confirm"
+                        Layout.fillWidth: true
+                        variant: "ghost"
+                        size: "lg"
+                        text: root.shownView === "calendar" ? qsTr("Skip the calendar")
+                            : (root.working && root.busy !== "keyring") || root.inBrowser ? qsTr("Cancel") : qsTr("Back")
+                        enabled: root.busy !== "cancelling" && root.busy !== "saving"
+                        onClicked: root.back()
+                    }
+                }
             }
         }
     }

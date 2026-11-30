@@ -40,7 +40,7 @@ NOT_FAILURES = (
     "GPUInfo not initialized on GpuInfoUpdate",
     "GLX: No XCB Connection.",
     "Sandboxing disabled by user.",
-    "hyperbox: no tray icon: ",
+    "hyperbox::tray: no tray icon: ",
 )
 
 
@@ -181,7 +181,7 @@ def qmltest(names, meta):
             stderr = log.read_text(errors="replace")
             if code is None:
                 code, stderr = -1, f"killed: still running after 90 s\n{stderr}"
-        lines = [l for l in stderr.splitlines() if l.strip() and not l.strip().startswith(NOT_FAILURES)]
+        lines = [l for l in stderr.splitlines() if l.strip() and not any(n in l for n in NOT_FAILURES)]
         ok = code == 0 and not lines
         failed += not ok
         print(f"{'pass' if ok else 'FAIL'}  {test.name}  {time.monotonic() - start:.1f} s")

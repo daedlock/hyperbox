@@ -7,7 +7,8 @@ import "support"
 // it clicks the real buttons for one and for many Google accounts in each phase (start, waiting,
 // denied, offline) and checks the signals, the copy and which actions are off. Then an account
 // connects: the page holds through syncing and done, and hands off to the week. Last, reduced
-// motion in a waiting row, and a connection whose first sync never shows.
+// motion in a waiting row, a connection whose first sync never shows, and one whose first sync
+// fails.
 Item {
     id: test
     width: 1280
@@ -156,7 +157,20 @@ Item {
             // A first sync that never shows (it ended before the connection, or did not start)
             // must not hold the page on "Getting your events".
             { what: "no sync and no calendar: the page comes back",
-              until: () => setup.hold === "" && title() === "Add your calendars" }
+              until: () => setup.hold === "" && title() === "Add your calendars",
+              then: () => {
+                  setup.syncWaitMax = 600000
+                  setup.accountConnected("a:2")
+                  syncs = { "a:2": { syncing: true } }
+              } },
+            { what: "a first sync runs: the page holds", then: () => {
+                check(setup.hold === "syncing" && title() === "Getting your events", "the syncing title: " + title())
+                syncs = { "a:2": { state: "failed" } }
+              } },
+            // A first sync that fails gives the page back at once, with no wait.
+            { what: "the first sync fails: the page comes back",
+              until: () => setup.hold === "" && title() === "Add your calendars",
+              then: () => check(handOffs === 1, "no hand-off: " + handOffs) }
         ]
     }
 }

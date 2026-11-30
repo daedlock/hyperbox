@@ -26,7 +26,10 @@ const WEBENGINE_START: [&str; 5] = [
 
 /// Lines the test environment causes, not the test: Chromium as root in CI's container
 /// (QTWEBENGINE_DISABLE_SANDBOX), and a private session bus with no tray host.
-const ENVIRONMENT: [&str; 2] = ["Sandboxing disabled by user.", "hyperbox: no tray icon: "];
+const ENVIRONMENT: [&str; 2] = [
+    "Sandboxing disabled by user.",
+    "hyperbox::tray: no tray icon: ",
+];
 
 #[test]
 fn qml_tests() {
@@ -94,7 +97,7 @@ fn qml_tests() {
                 let l = l.trim();
                 !l.is_empty()
                     && !WEBENGINE_START.contains(&l)
-                    && !ENVIRONMENT.iter().any(|e| l.starts_with(e))
+                    && !ENVIRONMENT.iter().any(|e| l.contains(e))
             })
             .map(String::from)
             .collect();

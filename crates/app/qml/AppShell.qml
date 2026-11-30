@@ -105,7 +105,8 @@ AppFrame {
     readonly property alias pickPane: addedPane
     readonly property alias sidebarOverlay: overlay
     // For tst_Sidebar.qml: the marks of notifications.md C2, by markKey().
-    property alias countMarks: lookMarks.marks
+    property alias countMarks: sidebarState.countMarks
+    function markKey(account) { return sidebarState.markKey(account) }
     readonly property var accounts: JSON.parse(MailService.accountsJson)
     // The thread of the current row. From the row itself, not from currentIndex: when the
     // current row leaves the list (archive, trash, a change from another device), the list makes
@@ -196,7 +197,6 @@ AppFrame {
     Component.onCompleted: {
         if (MailService.nowMs > 0) Format.now = MailService.nowMs
         announceAdded()
-        boxes.setMarks(markIds)
         Qt.callLater(restoreMailbox)
     }
 
@@ -461,11 +461,7 @@ AppFrame {
     property bool rememberMailbox: false
     property bool mailboxChosen: false
     readonly property bool restoringMailbox: rememberMailbox && !mailboxChosen && typeof windowSettings.lastMailbox?.key === "string"
-    onNavChanged: {
-        if (rememberMailbox && !mailboxChosen) Qt.callLater(restoreMailbox)
-        // Mail that comes while you look at its Inbox is not new (C2).
-        markNow(lookedAt.filter(id => nav.accounts.find(a => a.id === id)?.new > 0))
-    }
+    onNavChanged: if (rememberMailbox && !mailboxChosen) Qt.callLater(restoreMailbox)
 
     function restoreMailbox() {
         if (!rememberMailbox || mailboxChosen || !nav.accounts.length) return
@@ -482,56 +478,21 @@ AppFrame {
     }
 
     // The sidebar and its counts.
-    Mailboxes { id: boxes }
-    readonly property var nav: JSON.parse(boxes.json)
+    MailSidebarState {
+        id: sidebarState
+        mailStatus: status
+        scope: root.scope
+        looking: root.Window.active && root.visible && root.mailContentActive && root.mailbox === "inbox"
+            && root.folder === "" && !inbox.searching && (!root.compact || root.page > 0)
+    }
+    readonly property alias nav: sidebarState.nav
     // One account only (S8): its mailboxes are the top section, and "Unified Inbox" never shows.
     readonly property bool singleAccount: nav.accounts.length === 1
     // The account the list shows, or null for all accounts.
     readonly property var scopeAccount: nav.accounts.find(a => a.id === scope) ?? null
-    // Each account's sidebar entry with its open state, its health (S6) and its new mail. An Inbox
-    // on screen shows no new mail (notifications.md C2).
-    property var openAccounts: ({})
-    readonly property var sidebarAccounts: nav.accounts.map(a => Object.assign({}, a, status.health(a), {
-        open: openAccounts[a.id] === true, new: lookedAt.includes(a.id) ? 0 : a.new ?? 0 }))
-    // The Unified Inbox row: the total of the account counts (C4).
-    readonly property int newTotal: sidebarAccounts.reduce((n, a) => n + a.new, 0)
-
-    // C2: you look at an account while its Inbox, or the Unified Inbox, is on screen and the
-    // window has focus. Its mark moves to now when you start and when you stop looking, and when
-    // mail comes while you look. An account without a mark gets one, so its first sync is not new.
-    // The marks are kept between runs with the account's address, as the notification settings.
-    readonly property var lookedAt: Window.active && visible && mailContentActive && mailbox === "inbox"
-        && folder === "" && !inbox.searching && (!compact || page > 0)
-        ? (scope < 0 ? nav.accounts.map(a => a.id) : [scope]) : []
-    property var lastLooked: []
-    Settings {
-        id: lookMarks
-        location: AppInfo.settingsFile
-        category: "counts"
-        property var marks: ({})
-    }
-    function markKey(account) { return JSON.stringify([account.id, account.address]) }
-    // Moves the marks of `ids` to now, gives a mark to each account without one and drops the
-    // marks of removed accounts.
-    function markNow(ids) {
-        const now = Math.floor(Date.now() / 1000)
-        const marks = {}
-        for (const a of nav.accounts) {
-            const old = lookMarks.marks[markKey(a)]
-            marks[markKey(a)] = old === undefined || ids.includes(a.id) ? now : old
-        }
-        if (JSON.stringify(marks) !== JSON.stringify(lookMarks.marks)) lookMarks.marks = marks
-    }
-    onLookedAtChanged: {
-        markNow(lookedAt.concat(lastLooked))
-        lastLooked = lookedAt
-    }
-    readonly property string markIds: JSON.stringify(nav.accounts.reduce((ids, a) => {
-        const mark = lookMarks.marks[markKey(a)]
-        if (mark !== undefined) ids[a.id] = mark
-        return ids
-    }, {}))
-    onMarkIdsChanged: boxes.setMarks(markIds)
+    property alias openAccounts: sidebarState.openAccounts
+    readonly property alias sidebarAccounts: sidebarState.sidebarAccounts
+    readonly property alias newTotal: sidebarState.newTotal
 
     readonly property bool draftsView: mailbox === "drafts" && folder === "" && !inbox.searching
     // The Outbox (compose.md C12–C15): its own list and reader. It spans every account, and shows

@@ -59,6 +59,7 @@ fn main() {
                     "qml/MailNavigation.qml",
                     "qml/MailStatus.qml",
                     "qml/MailSearch.qml",
+                    "qml/MailSidebarState.qml",
                     "qml/UpdateFlow.qml",
                     "qml/UpdateStatus.qml",
                     "qml/ReaderActions.qml",

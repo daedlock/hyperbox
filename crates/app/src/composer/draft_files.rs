@@ -185,8 +185,7 @@ impl qobject::Composer {
             let result = async {
                 let attachment = s.engine.editor_file(key.clone(), position(&id)?).await?;
                 tokio::task::spawn_blocking(move || {
-                    let root = crate::attachment_files::open_root();
-                    let dir = hyperbox_sync::private_dir(&root, &Uuid::new_v4().to_string())?;
+                    let dir = crate::attachment_files::open_dir(&Uuid::new_v4().to_string())?;
                     let path = dir.join(hyperbox_sync::safe_name(&attachment.name));
                     let mut output = OpenOptions::new()
                         .write(true)

@@ -1198,7 +1198,13 @@ Rectangle {
         : view === "waiting" || view === "looking" || view === "checking" || working
           || (step === "proton" && bridge === "looking") ? "waiting" : "rest"
     // A tall step (server settings, Proton Mail Bridge) makes the scene compact, so the column fits.
-    property real sceneSize: hold === "" && (step === "manual" || step === "proton") ? 120 : 200
+    // It follows the step on show, not the live one: the scene resizes at the swap, with the new
+    // step and the column's move, as one motion. Keyed to the live step, Back from server settings
+    // grew the scene under the old form, the column slid up, then down again with the new step.
+    // The checks that start from such a step keep it compact: the form comes back if they fail.
+    readonly property bool compactScene: hold === "" && (["manual", "proton", "trust"].includes(shownView)
+        || shownView === "checking" && (step === "manual" || step === "proton"))
+    property real sceneSize: compactScene ? 120 : 200
     Behavior on sceneSize {
         NumberAnimation {
             duration: Theme.duration.slow * Theme.motionScale
@@ -1212,9 +1218,13 @@ Rectangle {
     // to end 48 px above the window's bottom moves up only as far as necessary, eased over
     // duration-slow. A window resize moves it at once.
     property real restHeight: 0
+    // The column's height with the scene at its target size, so the column aims at its end place
+    // while the scene resizes, instead of chasing its height on every frame.
+    readonly property real settledHeight: scenePage.column.implicitHeight
+        - Math.round(sceneSize * 182 / 160) + Math.round((compactScene ? 120 : 200) * 182 / 160)
     readonly property real columnTop: {
-        const rest = 0.4 * (scenePage.height - (restHeight > 0 ? restHeight : scenePage.column.implicitHeight))
-        return Math.max(Theme.space6, Math.min(rest, scenePage.height - 2 * Theme.space6 - scenePage.column.implicitHeight))
+        const rest = 0.4 * (scenePage.height - (restHeight > 0 ? restHeight : settledHeight))
+        return Math.max(Theme.space6, Math.min(rest, scenePage.height - 2 * Theme.space6 - settledHeight))
     }
     property real columnY: columnTop
     Behavior on columnY {

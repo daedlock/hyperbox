@@ -125,6 +125,9 @@ T.Control {
     readonly property int bodyBottom: html && attachments.length === 0 && !hasReply ? 0 : 18
     property bool ready: false
     property real openness: 0
+    // The header's open parts (recipients, Reply, More) and its collapsed snippet share their
+    // places: the one goes out by this point of the motion, the other comes in after it.
+    readonly property real handOver: 0.35
     property real spaceBelowHeader: headerInset
     readonly property real naturalSpace: collapsed ? headerInset : bodyGap + bodyLoader.implicitHeight + bodyBottom
     // Opens and resizes without motion: in a compact window the page push is the only motion
@@ -238,21 +241,20 @@ T.Control {
         easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.standard
         onFinished: root.replySpace = Qt.binding(() => root.replyTarget)
     }
-    // Grows over duration-slow; the box fades in after delay-card-body.
+    // Grows over duration-slow on the entrance curve, so most of the box shows early and its
+    // end (Send) is cut only briefly; the box fades in over duration-base from the first frame,
+    // so the space never shows empty.
     ParallelAnimation {
         id: replyOpen
         NumberAnimation {
             target: root; property: "replySpace"; to: root.replyTarget
             duration: Theme.duration.slow * Theme.motionScale
-            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.standard
+            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
         }
-        SequentialAnimation {
-            PauseAnimation { duration: Theme.duration.delayCardBody * Theme.motionScale }
-            NumberAnimation {
-                target: root; property: "replyOpacity"; to: 1
-                duration: (Theme.duration.slow - Theme.duration.delayCardBody) * Theme.motionScale
-                easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.standard
-            }
+        NumberAnimation {
+            target: root; property: "replyOpacity"; to: 1
+            duration: Theme.duration.base * Theme.motionScale
+            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.standard
         }
         onFinished: root.replySpace = Qt.binding(() => root.replyTarget)
     }
@@ -355,19 +357,21 @@ T.Control {
                     Layout.minimumWidth: 0
                     implicitHeight: Theme.text.caption.lineHeight
                     Label {
-                        anchors.fill: parent
+                        // As wide as when collapsed: the column widens while Reply and More go,
+                        // and the elision would move along the line.
+                        anchors { fill: parent; rightMargin: -actionSlot.width }
                         style: Theme.text.caption
                         color: Theme.fgMuted
                         elide: Text.ElideRight
                         text: root.snippet || root.email
-                        opacity: 1 - root.openness
+                        opacity: Motion.outgoing(root.openness, root.handOver)
                         visible: opacity > 0
                         Accessible.ignored: true
                     }
                     Loader {
                         anchors { fill: parent; leftMargin: -4 }
                         active: root.opening
-                        opacity: root.openness
+                        opacity: Motion.incoming(root.openness, root.handOver)
                         visible: opacity > 0
                         enabled: !root.collapsed
                         sourceComponent: RowLayout {
@@ -398,6 +402,7 @@ T.Control {
             RowLayout {
                 spacing: 0
                 Item {
+                    id: actionSlot
                     Layout.preferredWidth: root.openness * (actions.implicitWidth + header.spacing)
                     Layout.minimumWidth: Layout.preferredWidth
                     Layout.maximumWidth: Layout.preferredWidth
@@ -407,7 +412,7 @@ T.Control {
                         id: actions
                         anchors { right: parent.right; rightMargin: header.spacing; verticalCenter: parent.verticalCenter }
                         active: root.opening
-                        opacity: root.openness
+                        opacity: Motion.incoming(root.openness, root.handOver)
                         visible: opacity > 0
                         enabled: !root.collapsed
                         sourceComponent: RowLayout {
@@ -504,7 +509,9 @@ T.Control {
             }
             active: !root.collapsed || root.openness > 0
             enabled: !root.collapsed
-            opacity: Math.max(0, (root.openness - 0.22) / 0.78)
+            // Opening, it comes in from early on; closing, it is gone before the snippet comes
+            // back, so the snippet never shows over its own first line.
+            opacity: Motion.incoming(root.openness, root.collapsed ? 0.6 : 0.22)
             sourceComponent: bodyView
         }
 

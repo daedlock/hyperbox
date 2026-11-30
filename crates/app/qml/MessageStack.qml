@@ -490,9 +490,9 @@ ColumnLayout {
             property bool kept: false
             onNearChanged: if (near) kept = true; else Qt.callLater(card.dropFar)
             function dropFar() { if (!near) kept = false }
-            // The first row of the step that empties a fold shows its words only after the fold's
-            // went out.
-            contentItem.opacity: rows && index === 0 ? rows.firstFade : 1
+            // The rows of the step that empties a fold show their words only after the fold's
+            // went out, all together, so the second row never shows before the first.
+            contentItem.opacity: rows ? rows.firstFade : 1
 
             Layout.fillWidth: true
             visible: message !== null
@@ -727,10 +727,10 @@ ColumnLayout {
 
             // The step that empties the fold crossfades it into the first new row, inside
             // duration-base. The fold goes out over the first `handOver` of it; the block (the row
-            // surfaces, the rows below) fades in from the first frame; only the first row's words
-            // wait for the fold's to go, then come in over the rest. So two texts never share the
-            // place, and there is no empty frame between them.
-            readonly property real handOver: 0.3
+            // surfaces) fades in from the first frame; the rows' words wait for the fold's to go,
+            // then come in fast over the rest (the entrance curve). So two texts never share the
+            // place, and the focus ring is around an empty row for one frame at most.
+            readonly property real handOver: 0.2
             readonly property int foldOutTime: Math.round(Theme.duration.base * handOver)
             readonly property int wordsInTime: Theme.duration.base - foldOutTime
 
@@ -976,7 +976,7 @@ ColumnLayout {
                             NumberAnimation {
                                 target: block; property: "firstFade"; to: 1
                                 duration: (block.last ? group.wordsInTime : 0) * Theme.motionScale
-                                easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.standard
+                                easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
                             }
                         }
                     }

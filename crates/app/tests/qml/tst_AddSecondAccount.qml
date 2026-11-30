@@ -55,22 +55,22 @@ Item {
               then: () => click(button(settings.nav, "Accounts")) },
             { what: "Accounts opens", until: () => pages.accountList.visible,
               then: () => click(button(pages, "Add account")) },
-            { what: "adding another account offers the chooser", until: () => flow?.step === "welcome",
+            { what: "adding another account offers the chooser", until: () => flow?.settled && flow.step === "welcome",
               then: () => {
                   check(flow.googleButton.text === "Continue with Google" && flow.googleButton.visible, "Google is offered")
                   check(flow.microsoftButton.text === "Continue with Microsoft" && flow.microsoftButton.visible, "Microsoft is offered")
                   check(flow.otherButton.text === "Other provider" && flow.otherButton.visible, "Other provider is offered")
                   click(flow.googleButton)
               } },
-            { what: "the Google sign-in reaches the demo service", until: () => flow.step === "google" && flow.googleError,
+            { what: "the Google sign-in reaches the demo service", until: () => flow.settled && flow.step === "google" && flow.googleError,
               then: () => {
                   check(flow.googleError.state === "failed" && flow.googleError.details.includes("demo cannot add accounts"),
                         "the demo refused sign-in before opening a browser")
                   click(flow.backButton)
               } },
-            { what: "cancelling Google returns to the provider choices", until: () => flow.step === "welcome",
+            { what: "cancelling Google returns to the provider choices", until: () => flow.settled && flow.step === "welcome",
               then: () => click(flow.otherButton) },
-            { what: "Other provider asks for an address", until: () => flow.step === "address" && flow.addressField.input.activeFocus,
+            { what: "Other provider asks for an address", until: () => flow.settled && flow.step === "address" && flow.addressField.input.activeFocus,
               then: () => {
                   for (const c of test.address) events.keyClickChar(c, Qt.NoModifier, -1)
                   click(flow.primaryButton)
@@ -98,8 +98,10 @@ Item {
                   check(s.user === "someone", "kept the discovered login")
                   click(flow.backButton)
               } },
-            { what: "Back from address returns to the chooser", until: () => flow.step === "welcome",
+            { what: "Back forgets what was found: the address again", until: () => flow.settled && flow.view === "address" && flow.found === null,
               then: () => click(flow.backButton) },
+            { what: "Back from address returns to the chooser", until: () => flow.settled && flow.step === "welcome",
+              then: () => click(flow.cancelButton) },
             { what: "Cancel returns to the same Accounts page", until: () => !pages.adding && pages.accountList.visible,
               then: () => check(accountCount() === test.existingAccounts, "the demo accounts are intact") }
         ]

@@ -86,7 +86,8 @@ pub mod qobject {
         #[cxx_name = "calendarSwatches"]
         fn calendar_swatches(self: &AccountSetup, colors: &QString, theme: &QString) -> QString;
 
-        /// Reads `needed` again, after an Account was added another way (Google sign-in).
+        /// Reads `needed` again: after an Account was added another way (Google sign-in), or the
+        /// last one was removed.
         #[qinvokable]
         fn refresh(self: Pin<&mut AccountSetup>);
 
@@ -315,9 +316,10 @@ impl qobject::AccountSetup {
     }
 
     fn refresh(self: Pin<&mut Self>) {
-        if !service().needs_setup() {
-            self.set_done();
-        }
+        // Both ways: an Account added another way ends first-run setup, and removing the last one
+        // starts it again.
+        let needed = service().needs_setup();
+        self.set_needed(needed);
     }
 
     fn check_keyring(&self) {
@@ -557,9 +559,13 @@ impl qobject::AccountSetup {
         }
     }
 
-    fn set_done(mut self: Pin<&mut Self>) {
-        if self.needed {
-            self.as_mut().rust_mut().needed = false;
+    fn set_done(self: Pin<&mut Self>) {
+        self.set_needed(false);
+    }
+
+    fn set_needed(mut self: Pin<&mut Self>, needed: bool) {
+        if self.needed != needed {
+            self.as_mut().rust_mut().needed = needed;
             self.needed_changed();
         }
     }

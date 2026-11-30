@@ -53,6 +53,16 @@ pub(crate) fn connected(account: &Account) -> bool {
     account.calendar.is_some()
 }
 
+/// The Account cannot have a calendar in Hyperbox: its provider does not share one with mail
+/// apps (Proton). A Microsoft Account is never one: the Microsoft sign-in brings its calendar
+/// (Graph), and one from before that has no calendar that a step here could turn on.
+pub(crate) fn calendarless(account: &Account) -> bool {
+    !connected(account)
+        && !supports_google(account)
+        && !super::caldav::can_connect(account)
+        && super::caldav::profile_of(account).calendar.is_none()
+}
+
 pub(crate) fn valid_guests(guests: &[String]) -> Result<()> {
     if guests
         .iter()

@@ -1,0 +1,76 @@
+import QtQuick
+import Hyperbox
+
+// The mail search (artboards Search and SearchEmpty): runs the query on this computer, then asks
+// the servers, and keeps each account's server search state. AppShell makes one and keeps its
+// inputs.
+QtObject {
+    id: mailSearch
+
+    required property var threads
+    // The list pane: its search field, its list and the current row.
+    required property Item pane
+    required property string query
+    required property real currentThread
+
+    // Where the list was before the search, to go back to it when the search is cleared.
+    property var searchReturn: null
+    property string appliedQuery: ""
+    function applySearch() {
+        if (appliedQuery === query) return
+        if (!threads.searching && query) {
+            searchReturn = {thread: currentThread, offset: pane.listView.contentY - pane.listView.originY}
+        }
+        if (query) pane.currentIndex = -1
+        appliedQuery = query
+        threads.setQuery(query)
+    }
+    onQueryChanged: {
+        runQuery.restart()
+        if (query) askServer.restart()
+        else askServer.stop()
+    }
+    readonly property var searchState: JSON.parse(threads.serverSearchJson || "{}")
+    readonly property var searchAccounts: searchState.accounts || []
+    readonly property var pendingSearch: searchAccounts.filter(a => a.state === "busy")
+    readonly property var finishedSearch: searchAccounts.filter(a => a.state === "done")
+    readonly property var failedSearch: searchAccounts.filter(a => a.state !== "done" && a.state !== "busy")
+    function searchNames(accounts) {
+        if (accounts.length > 2) return qsTr("%1 accounts").arg(accounts.length)
+        if (accounts.length === 2) return qsTr("%1 and %2").arg(accounts[0].name).arg(accounts[1].name)
+        return accounts.length ? accounts[0].name : qsTr("mail servers")
+    }
+
+    property list<QtObject> parts: [
+        Timer {
+            id: runQuery
+            interval: 0 // coalesce chip and field edits in the same input event
+            onTriggered: mailSearch.applySearch()
+        },
+        Timer {
+            id: askServer
+            interval: 1000
+            onTriggered: { mailSearch.applySearch(); mailSearch.threads.searchServer() }
+        },
+        Connections {
+            target: mailSearch.pane.search.input
+            function onAccepted() {
+                askServer.stop()
+                mailSearch.applySearch()
+                mailSearch.threads.searchServer()
+            }
+        },
+        Connections {
+            target: mailSearch.pane.search
+            // "from:stripe " becomes a chip when the operator is finished with a space.
+            function onTextChanged() {
+                const m = mailSearch.pane.search.text.match(/^(.*?)(-?[a-z]+:\S+) $/)
+                if (m) {
+                    mailSearch.pane.search.chips = mailSearch.pane.search.chips.concat([m[2]])
+                    mailSearch.pane.search.text = m[1]
+                }
+            }
+            function onCleared() { mailSearch.pane.search.chips = [] }
+        }
+    ]
+}

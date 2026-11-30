@@ -51,9 +51,11 @@ fn main() {
     // The desktop entry's Compose action without D-Bus activation.
     let compose = std::env::args().any(|a| a == "--compose");
     let data_home = hyperbox::service::data_home();
-    // An AppImage installs its launcher files.
+    // An AppImage installs its launcher files, and so does a dev profile, with its dev icon.
     if let Some(appimage) = hyperbox::appimage::AppImage::from_env() {
         hyperbox::appimage::integrate(&appimage, &data_home);
+    } else {
+        hyperbox::dev_launcher::integrate(&data_home);
     }
     let mode = if demo {
         hyperbox::service::Mode::Demo

@@ -13,6 +13,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use hyperbox_core::profile;
 use hyperbox_desktop::notifications::APP_ID;
 
 /// The line that says the AppImage wrote this desktop entry.
@@ -57,11 +58,25 @@ pub enum Integration {
 
 /// Writes what is missing or out of date in `data_home`. Failures are logged; the app still runs.
 pub fn integrate(app: &AppImage, data_home: &Path) -> Integration {
-    let Some(path) = app.path.to_str().filter(|p| quotable(p)) else {
+    let icons = icons(&app.dir.join("usr/share/icons/hicolor"))
+        .into_iter()
+        .filter_map(|(rel, from)| Some((rel, fs::read(from).ok()?)));
+    install(&app.path, icons, data_home)
+}
+
+/// Installs the launcher files of the program at `path` in `data_home`: the desktop entry, the
+/// D-Bus service file and `icons` (paths relative to `icons/hicolor`). The AppImage and a dev
+/// profile (`dev_launcher`) use it.
+pub fn install(
+    path: &Path,
+    icons: impl Iterator<Item = (PathBuf, Vec<u8>)>,
+    data_home: &Path,
+) -> Integration {
+    let Some(path) = path.to_str().filter(|p| quotable(p)) else {
         log::warn!(
-            "the AppImage's path has a character that a desktop entry cannot hold \
+            "the program's path has a character that a desktop entry cannot hold \
              (\" ` $ \\ % or a line break); move it to get a launcher entry: {}",
-            app.path.display()
+            path.display()
         );
         return Integration::Failed;
     };
@@ -79,14 +94,7 @@ pub fn integrate(app: &AppImage, data_home: &Path) -> Integration {
         ),
         (entry, desktop_entry(path).into_bytes()),
     ];
-    let icons = icons(&app.dir.join("usr/share/icons/hicolor"))
-        .into_iter()
-        .filter_map(|(rel, from)| {
-            Some((
-                data_home.join("icons/hicolor").join(rel),
-                fs::read(from).ok()?,
-            ))
-        });
+    let icons = icons.map(|(rel, bytes)| (data_home.join("icons/hicolor").join(rel), bytes));
     // The desktop entry goes last: it is what the launcher shows, and it names the others.
     let mut outcome = Integration::Done;
     for (file, bytes) in icons.chain(files) {
@@ -107,7 +115,8 @@ fn ours(entry: &str, path: &str) -> bool {
         || entry.contains(&format!("\"{path}\""))
 }
 
-/// The installed desktop entry, with each `Exec=hyperbox` naming the AppImage.
+/// The installed desktop entry, with each `Exec=hyperbox` naming the program, and the profile's
+/// icon. A dev profile's name says which profile it is ("Hyperbox (Devel)").
 ///
 /// A launcher that ignores `DBusActivatable` runs `Exec`. Starting the AppImage (mount, load,
 /// find the running Hyperbox, hand over) takes seconds, so `Exec` asks the running Hyperbox over
@@ -133,6 +142,10 @@ fn desktop_entry(path: &str) -> String {
                     None => format!("Exec=\"{path}\"{args}"),
                 });
             }
+            None if line == "Name=Hyperbox" && !profile::RELEASE => {
+                out.push_str(&format!("Name=Hyperbox ({})", profile::NAME));
+            }
+            None if line.starts_with("Icon=") => out.push_str(&format!("Icon={APP_ID}")),
             None => out.push_str(line),
         }
         out.push('\n');

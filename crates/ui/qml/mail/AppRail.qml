@@ -8,6 +8,8 @@ import Hyperbox.Ui
 // one rail for both apps, so it never moves; the panel beside it shows the app on screen for the
 // chosen account.
 //     AppRail { calendar: false; mailCount: 3; accounts: [{ tone: 1, name: "Gmail", new: 0 }]; scopeIndex: -1 }
+// A dev build sets `profile`: a "DEV" badge at the foot, so its window is never taken for the
+// release app.
 T.Pane {
     id: root
 
@@ -28,6 +30,8 @@ T.Pane {
     // An update waits for the person (updates.md): a dot on More, and its words for the tooltip
     // ("update ready" or "update available"); "" for no dot.
     property string moreNote: ""
+    // The dev profile's name ("Devel"); "" for the release app.
+    property string profile: ""
 
     signal mailRequested(int reason)
     signal calendarRequested(int reason)
@@ -417,6 +421,23 @@ T.Pane {
                 text: root.panelShown ? qsTr("Collapse sidebar") : qsTr("Expand sidebar")
                 kbd: "L"
                 onClicked: root.toggleRequested(root.reasonOf(this))
+            }
+            Badge {
+                id: profileBadge
+                objectName: "railProfile"
+                visible: root.profile !== ""
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 4
+                tone: "warning"
+                text: qsTr("DEV")
+                Accessible.name: qsTr("%1 profile").arg(root.profile)
+                HoverHandler { id: profileHover }
+                Tooltip {
+                    x: profileBadge.width + Theme.space2
+                    y: Math.round((profileBadge.height - height) / 2)
+                    visible: profileHover.hovered
+                    text: qsTr("%1 profile: a debug build, with its own data").arg(root.profile)
+                }
             }
         }
     }

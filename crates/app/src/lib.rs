@@ -24,7 +24,6 @@ pub mod mail_theme;
 pub mod mailbox;
 pub mod mailboxes;
 mod menu_actions;
-pub mod move_home;
 mod notifications;
 mod outbox;
 

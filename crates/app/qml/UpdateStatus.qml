@@ -61,7 +61,7 @@ ColumnLayout {
             return { icon: "info", title: qsTr("Automatic checks are off"),
                      caption: source.lastChecked > 0 ? qsTr("Last checked %1").arg(Format.displayTime(Math.floor(source.lastChecked / 1000))) : qsTr("Not checked yet"), slot: "check" }
         case "offline":
-            return { icon: "wifi-off", title: qsTr("You’re offline"), caption: qsTr("Hyperbox checks when you’re back online."), slot: "check" }
+            return { icon: "wifi-off", title: qsTr("You are offline"), caption: qsTr("Hyperbox checks when you are back online."), slot: "check" }
         case "failed":
             return { icon: "alert", tone: "warning", title: qsTr("Couldn’t check for updates"),
                      caption: source.nextCheck > 0 ? qsTr("GitHub didn’t answer. Hyperbox tries again at %1.").arg(clock(source.nextCheck))
@@ -70,7 +70,7 @@ ColumnLayout {
             const size = source.newSize
             const amount = size > 0 ? qsTr("%1 of %2 MB").arg(megabytes(size * source.progress)).arg(megabytes(size)) : ""
             return { icon: "download", title: qsTr("Downloading Hyperbox %1").arg(v),
-                     caption: flow.offline ? (amount ? qsTr("%1 · continues when you’re back online").arg(amount) : qsTr("Continues when you’re back online")) : amount,
+                     caption: flow.offline ? (amount ? qsTr("%1 · continues when you are back online").arg(amount) : qsTr("Continues when you are back online")) : amount,
                      paused: flow.offline, slot: "bar" }
         }
         case "available":

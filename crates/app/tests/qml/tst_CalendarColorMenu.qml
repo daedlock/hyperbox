@@ -55,6 +55,13 @@ Item {
         id: driver
         interval: 50
         steps: [
+            // The demo store's events are in the week of 9 November 2026, not in today's week, and
+            // every account group starts closed (the page stores which are open): open Gmail's.
+            { what: "the demo week, Gmail's calendars", until: () => week.ready,
+              then: () => {
+                  week.selectDate(new Date(2026, 10, 14, 12))
+                  week.openGroups = ["a:1"]
+              } },
             { what: "Family starts in Google's color", until: () => family()?.colors && brunch() && clickable(more()),
               then: () => {
                   test.serverBar = family().colors.bar

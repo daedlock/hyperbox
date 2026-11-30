@@ -66,7 +66,7 @@ T.AbstractButton {
             text: root.text
         }
         Spinner {
-            visible: root.busy
+            visible: root.busy && moving
             size: 12
             decorative: true
         }

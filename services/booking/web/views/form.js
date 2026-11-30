@@ -1,7 +1,8 @@
-import { h, icon, clear, spinner, locationIconName, isValidEmail, announce, isStacked } from "../lib/dom.js";
+import { h, icon, spinner, locationIconName, isValidEmail, announce, isStacked } from "../lib/dom.js";
 import { t, getLocale } from "../lib/i18n.js";
 import { api } from "../lib/api.js";
 import { formatShortDate, formatTimeRange, addMinutesIso, zoneName } from "../lib/tz.js";
+import { botCheck } from "../lib/turnstile.js";
 
 /** A group carries aria-invalid too; focus goes to its first control. */
 const FIRST_INVALID = ":not(fieldset)[aria-invalid='true']";
@@ -27,6 +28,9 @@ export function mountBookingForm({
   onBooked,
 }) {
   let submitting = false;
+  // The Turnstile widget lives in one box that render() keeps: a moved or new frame starts the check again.
+  const botBox = h("div", { class: "bot-check" });
+  const bot = botCheck(botBox);
   const locs = eventType.locations || [];
   const maxGuests = eventType.allowGuests ? eventType.maxGuests || 0 : 0;
   const chosenLoc = () => (formState.locIndex == null ? null : locs[formState.locIndex]);
@@ -104,6 +108,7 @@ export function mountBookingForm({
     }
 
     try {
+      const turnstileToken = await bot.token();
       const { booking } = await api.createBooking({
         host: host.slug,
         eventType: eventType.slug,
@@ -117,6 +122,7 @@ export function mountBookingForm({
         ...(location ? { location } : {}),
         ...(single ? { single } : {}),
         website: formState.website,
+        ...(turnstileToken !== undefined ? { turnstileToken } : {}),
       });
       try {
         if (window.parent && window.parent !== window) {
@@ -130,6 +136,7 @@ export function mountBookingForm({
       onBooked(booking);
     } catch (err) {
       submitting = false;
+      bot.reset();
       if (err.status === 409 || err.code === "taken") return onTaken();
       if (err.status === 410 || err.code === "gone") return onGone(err, Boolean(single), host);
       if (err.status === 422 && err.field) {
@@ -141,7 +148,7 @@ export function mountBookingForm({
         announce(formState.errors[key], "assertive");
         return;
       }
-      formState.formError = err.status === 429 ? t("rateLimited") : (err.message || t("submitErr"));
+      formState.formError = err.status === 429 ? t("rateLimited") : err.code === "bot_check" ? t("botCheck") : (err.message || t("submitErr"));
       render({ focus: ".form-error" });
     }
   }
@@ -211,7 +218,7 @@ export function mountBookingForm({
   }
 
   function render({ focus = null } = {}) {
-    clear(container);
+    for (const node of [...container.childNodes]) if (node !== botBox) node.remove();
     const loc = getLocale();
 
     const head = h("div", { class: "form-head" },
@@ -422,7 +429,8 @@ export function mountBookingForm({
       )
     ));
 
-    container.append(head, when, form);
+    if (botBox.parentNode === container) botBox.before(head, when, form);
+    else container.append(head, when, form, botBox);
     if (focus) container.querySelector(focus)?.focus();
   }
 

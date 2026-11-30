@@ -53,6 +53,7 @@ export default {
   networkErr: "Créneaux non chargés.",
   submitErr: "Un problème est survenu. Réessayez.",
   rateLimited: "Trop de tentatives. Patientez un instant puis réessayez.",
+  botCheck: "Hyperbox n'a pas pu vérifier ce navigateur. Réessayez.",
   retry: "Réessayer",
   linkOffTitle: "Ce lien ne fonctionne plus",
   linkOffDesc: "Demandez un nouveau lien à {name}.",

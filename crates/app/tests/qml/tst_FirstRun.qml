@@ -71,7 +71,7 @@ Item {
               } },
             { what: "a server not found opens the server form, filled in", until: () => flow.step === "manual",
               then: () => {
-                  check(flow.imapHostField.error === "Hyperbox can’t find imap.fastmail.com. Check the server name.", "the field says it, got " + flow.imapHostField.error)
+                  check(flow.imapHostField.error === "Hyperbox cannot find imap.fastmail.com. Check the server name.", "the field says it, got " + flow.imapHostField.error)
                   check(flow.imapHostField.text === "imap.fastmail.com", "the IMAP host is filled in")
                   check(flow.imapPortField.text === "993", "port 993")
                   flow.imapSecurityField.activated("starttls")
@@ -97,7 +97,7 @@ Item {
               } },
             { what: "a sending problem is a banner with its next step", until: () => flow.problemBanner.visible,
               then: () => {
-                  check(flow.problemBanner.text.startsWith("Reading mail works, but sending doesn’t"), "the F10 words")
+                  check(flow.problemBanner.text.startsWith("Reading mail works, but sending does not"), "the F10 words")
                   check(flow.problemBanner.action === "Edit sending settings", "the F10 action")
                   check(flow.primaryButton.text === "Try again", "Try again")
                   AccountSetup.checked(JSON.stringify({ ok: false, side: "imap", kind: "certificate", reason: "expired" }))
@@ -180,7 +180,7 @@ Item {
               then: () => {
                   check(flow.googleUrl === "", "no sign-in page")
                   check(flow.googleError.state === "failed", "failed, got " + flow.googleError.state)
-                  check(flow.googleBannerItem.visible && flow.googleBannerItem.text === "Hyperbox couldn’t finish the sign-in. Try again.",
+                  check(flow.googleBannerItem.visible && flow.googleBannerItem.text === "Hyperbox could not finish the sign-in. Try again.",
                         "the failed words, got " + flow.googleBannerItem.text)
                   check(!flow.appPasswordButton.visible, "no app password offer for a failure")
                   check(flow.primaryButton.visible && flow.primaryButton.text === "Try again", "Try again")
@@ -228,7 +228,7 @@ Item {
               } },
             { what: "Open it closes the flow", until: () => test.closedCount === 2,
               then: () => {
-                  MailService.googleSignIn(-1, "offline", "You’re offline. Connect to the internet.", "", "")
+                  MailService.googleSignIn(-1, "offline", "You are offline. Connect to the internet.", "", "")
               } },
             { what: "offline is a warning with Try again", until: () => flow.googleError && flow.googleError.state === "offline",
               then: () => {

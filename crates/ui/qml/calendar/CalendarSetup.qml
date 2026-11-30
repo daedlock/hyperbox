@@ -87,9 +87,12 @@ Flickable {
         settle()
     }
     // Done when the calendars are in and the first sync ended (or took long enough). A sync that
-    // failed, or that ended long ago with no calendar, gives the page back.
+    // failed, or no calendar after the wait while no sync runs, gives the page back: a sync that
+    // never showed (it ended before the connection, or did not start) must not hold it forever.
     property bool sawSync: false
     property bool waitedEnough: false
+    // The longest "Getting your events" waits for the first sync (as first-run mail setup).
+    property int syncWaitMax: 15000
     readonly property var connectedSync: connected ? syncStates[connected.key] ?? {} : {}
     onConnectedSyncChanged: {
         if (connectedSync.syncing) sawSync = true
@@ -103,7 +106,8 @@ Flickable {
             hold = "done"
             // Not inside the change of `connectedSync` that called this: `finish` clears it.
             if (Theme.motionScale === 0) Qt.callLater(finish)
-        } else if (!calendarsAvailable && ended && (["failed", "offline"].includes(connectedSync.state) || waitedEnough)) {
+        } else if (!calendarsAvailable && !connectedSync.syncing
+                   && (ended && ["failed", "offline"].includes(connectedSync.state) || waitedEnough)) {
             hold = ""
             connected = null
             keeping = ""
@@ -111,7 +115,7 @@ Flickable {
     }
     Timer {
         id: enough
-        interval: 15000
+        interval: setup.syncWaitMax
         onTriggered: { setup.waitedEnough = true; setup.settle() }
     }
     function finish() {
@@ -144,7 +148,6 @@ Flickable {
             setup.connected = null
             column.opacity = 1
             column.scale = 1
-            words.shown = 1
         }
     }
 
@@ -207,13 +210,15 @@ Flickable {
     contentHeight: Math.max(height, page.implicitHeight)
     boundsBehavior: Flickable.StopAtBounds
 
-    // The column sits a little above the middle of the free space: 2 parts above, 3 below.
+    // The column sits a little above the middle of the free space: 2 parts above, 3 below, as
+    // CSS flex shares it (Qt's stretch factors would share only what is left after each gap's
+    // minimum).
     ColumnLayout {
         id: page
         width: setup.width
         height: setup.contentHeight
         spacing: 0
-        Item { Layout.fillHeight: true; Layout.verticalStretchFactor: 2; Layout.minimumHeight: Theme.space6 }
+        Item { Layout.preferredHeight: Math.max(Theme.space6, 0.4 * (setup.height - column.implicitHeight)) }
         ColumnLayout {
             id: column
             Layout.alignment: Qt.AlignHCenter
@@ -234,43 +239,11 @@ Flickable {
                         : setup.phase === "done" ? "done" : "idle"
                 }
             }
-            ColumnLayout {
-                id: words
-                Layout.alignment: Qt.AlignHCenter
-                Layout.maximumWidth: 380
-                Layout.topMargin: 16
-                spacing: 6
-                // The done text rises 4 px as it fades in, from 600 ms.
-                property real shown: 1
-                opacity: shown
-                transform: Translate { y: 4 * (1 - words.shown) }
-                SequentialAnimation {
-                    running: setup.phase === "done" && Theme.motionScale > 0
-                    PropertyAction { target: words; property: "shown"; value: 0 }
-                    PauseAnimation { duration: 600 * Theme.motionScale }
-                    NumberAnimation {
-                        target: words; property: "shown"; to: 1; duration: 400 * Theme.motionScale
-                        easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
-                    }
-                }
-                Label {
-                    objectName: "calendarSetupTitle"
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.WordWrap
-                    style: Theme.text.title
-                    color: Theme.fg
-                    text: setup.empty ? qsTr("No calendars available") : setup.copy[setup.phase][0]
-                }
-                Label {
-                    Layout.fillWidth: true
-                    visible: !setup.empty
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.WordWrap
-                    style: Theme.text.body
-                    color: Theme.fgMuted
-                    text: setup.copy[setup.phase][1]
-                }
+            OnboardWords {
+                titleItem.objectName: "calendarSetupTitle"
+                title: setup.empty ? qsTr("No calendars available") : setup.copy[setup.phase][0]
+                body: setup.empty ? "" : setup.copy[setup.phase][1]
+                rising: setup.phase === "done"
             }
             ServiceList {
                 id: list
@@ -358,7 +331,7 @@ Flickable {
                 onClicked: setup.cancelRequested()
             }
         }
-        Item { Layout.fillHeight: true; Layout.verticalStretchFactor: 3; Layout.minimumHeight: Theme.space6 }
+        Item { Layout.fillHeight: true; Layout.minimumHeight: Theme.space6 }
     }
     WheelScroller { flickable: setup; enabled: setup.contentHeight > setup.height }
 }

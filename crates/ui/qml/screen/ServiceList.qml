@@ -59,15 +59,17 @@ ColumnLayout {
                 Item {
                     Layout.preferredWidth: 16
                     Layout.preferredHeight: 16
+                    // At motion scale 0 a running row keeps its account mark: its detail says
+                    // what runs, and the spinner's label would not fit here.
                     Spinner {
                         anchors.centerIn: parent
-                        visible: row.state === "run"
+                        visible: row.state === "run" && moving
                         size: 14
                         decorative: true
                     }
                     AccountMark {
                         anchors.centerIn: parent
-                        visible: row.state !== "run" && !!row.modelData.tone
+                        visible: (row.state !== "run" || Theme.motionScale === 0) && !!row.modelData.tone
                         tone: row.modelData.tone ?? 1
                     }
                     Rectangle {

@@ -108,7 +108,7 @@ Rectangle {
             }
         }
         if (googleBlocked)
-            return { tone: "", icon: "info", text: qsTr("If Google says “Access blocked”, your account isn’t on the Hyperbox test list yet. You can add Gmail with an app password.") }
+            return { tone: "", icon: "info", text: qsTr("If Google says “Access blocked”, your account is not on the Hyperbox test list yet. You can add Gmail with an app password.") }
         return null
     }
 
@@ -137,8 +137,8 @@ Rectangle {
     readonly property alias cancelButton: sceneCancel
     readonly property alias scenePage: scenePage
     readonly property alias sceneAppPasswordButton: sceneAppPassword
-    readonly property alias sceneTitle: sceneTitle
-    readonly property alias sceneBody: sceneBody
+    readonly property Item sceneTitle: sceneWords.titleItem
+    readonly property Item sceneBody: sceneWords.bodyItem
     readonly property alias lookingSteps: lookingSteps
     readonly property alias foundCard: foundCard
     readonly property alias foundHead: foundHead
@@ -368,26 +368,26 @@ Rectangle {
         case "connect":
             return sendingProblem
                 ? { tone: "danger", icon: "alert", action: qsTr("Edit sending settings"),
-                    text: qsTr("Reading mail works, but sending doesn’t: Hyperbox can’t connect to %1 on port %2.").arg(smtpHost).arg(smtpPort) }
+                    text: qsTr("Reading mail works, but sending does not: Hyperbox cannot connect to %1 on port %2.").arg(smtpHost).arg(smtpPort) }
                 : { tone: "danger", icon: "alert", action: qsTr("Edit"),
-                    text: qsTr("Hyperbox can’t connect to %1 on port %2. Check the port and security.").arg(imapHost).arg(imapPort) }
+                    text: qsTr("Hyperbox cannot connect to %1 on port %2. Check the port and security.").arg(imapHost).arg(imapPort) }
         case "password":
             return sendingProblem
                 ? { tone: "danger", icon: "alert", action: qsTr("Edit sending settings"),
-                    text: qsTr("Reading mail works, but sending doesn’t: %1 didn’t accept the password.").arg(smtpHost) }
+                    text: qsTr("Reading mail works, but sending does not: %1 did not accept the password.").arg(smtpHost) }
                 : null
         case "certificate":
             return { tone: "danger", icon: "shield-off", action: qsTr("Edit"),
                      text: qsTr("The certificate of %1 %2. Hyperbox connects only to servers it can verify. Check the server name.")
                          .arg(problemHost()).arg(certificateReasons[problem.reason] ?? certificateReasons.other) }
         case "offline":
-            return { tone: "warning", icon: "wifi-off", action: "", text: qsTr("You’re offline. Connect to the internet.") }
+            return { tone: "warning", icon: "wifi-off", action: "", text: qsTr("You are offline. Connect to the internet.") }
         case "keyring":
             return { tone: "danger", icon: "lock", action: "", text: keyringText }
         case "duplicate":
             return { tone: "", icon: "check", action: "", text: qsTr("%1 is already in Hyperbox.").arg(address.trim()) }
         case "failed":
-            return { tone: "danger", icon: "alert", action: "", text: qsTr("Hyperbox couldn’t save the account. Try again.") }
+            return { tone: "danger", icon: "alert", action: "", text: qsTr("Hyperbox could not save the account. Try again.") }
         default:
             return null
         }
@@ -1226,7 +1226,7 @@ Rectangle {
                     .arg("<span style=\"color: %1; font-weight: 500\">%2</span>".arg(Theme.fg).arg(root.escaped(root.microsoftSignedIn ? root.microsoftSignedIn.address : "")))
                 : root.step === "manual" ? (root.found && root.found.source !== "none"
                     ? qsTr("Check the settings for %1. Your provider’s help pages list them.").arg(root.domain)
-                    : qsTr("We couldn’t find published settings for %1. Check the suggested servers with your provider before connecting.").arg(root.domain))
+                    : qsTr("Hyperbox did not find published settings for %1. Check the suggested servers with your provider before you connect.").arg(root.domain))
                 : qsTr("The connection works. One thing to know first.")
 
             // F1 Welcome (SetupChooser) for another account: the first-run chooser's buttons.
@@ -1398,7 +1398,7 @@ Rectangle {
                             label: qsTr("IMAP server")
                             readOnly: root.working || root.connected
                             error: root.problemKind === "not_found" && !root.sendingProblem
-                                ? qsTr("Hyperbox can’t find %1. Check the server name.").arg(root.imapHost) : ""
+                                ? qsTr("Hyperbox cannot find %1. Check the server name.").arg(root.imapHost) : ""
                             text: root.imapHost
                             onTextChanged: root.imapHost = text
                         }
@@ -1425,7 +1425,7 @@ Rectangle {
                             label: qsTr("SMTP server")
                             readOnly: root.working || root.connected
                             error: root.problemKind === "not_found" && root.sendingProblem
-                                ? qsTr("Hyperbox can’t find %1. Check the server name.").arg(root.smtpHost) : ""
+                                ? qsTr("Hyperbox cannot find %1. Check the server name.").arg(root.smtpHost) : ""
                             text: root.smtpHost
                             onTextChanged: root.smtpHost = text
                         }
@@ -1677,7 +1677,7 @@ Rectangle {
                     Layout.fillWidth: true
                     icon: "archive"
                     text: root.checked && !root.checked.can_move
-                        ? qsTr("This server can’t move mail safely. You can read and send mail; Archive and Move are off for this account.")
+                        ? qsTr("This server cannot move mail safely. You can read and send mail; Archive and Move are off for this account.")
                         : qsTr("This account has no Archive folder. Archive is off until you make one on the server.")
                 }
             }
@@ -1730,7 +1730,7 @@ Rectangle {
                     Layout.fillWidth: true
                     tone: "warning"
                     icon: "wifi-off"
-                    text: qsTr("You’re offline. Connect to the internet.")
+                    text: qsTr("You are offline. Connect to the internet.")
                 }
             }
             // otherHost and password: what the person says yes to, or how to make the password.
@@ -1916,44 +1916,11 @@ Rectangle {
                         mode: ({ welcome: "idle", waiting: "waiting", syncing: "syncing", done: "done" })[root.shownScene] ?? "idle"
                     }
                 }
-                ColumnLayout {
+                OnboardWords {
                     id: sceneWords
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.fillWidth: true
-                    Layout.topMargin: 16
-                    spacing: 6
-                    // The done words rise 4 px as they fade in, from 600 ms.
-                    property real shown: 1
-                    opacity: shown
-                    transform: Translate { y: 4 * (1 - sceneWords.shown) }
-                    SequentialAnimation {
-                        running: root.hold === "done" && Theme.motionScale > 0
-                        PropertyAction { target: sceneWords; property: "shown"; value: 0 }
-                        PauseAnimation { duration: 600 * Theme.motionScale }
-                        NumberAnimation {
-                            target: sceneWords; property: "shown"; to: 1; duration: 400 * Theme.motionScale
-                            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
-                        }
-                    }
-                    Label {
-                        id: sceneTitle
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
-                        style: Theme.text.title
-                        color: Theme.fg
-                        text: root.sceneCopy[root.shownScene]?.[0] ?? ""
-                        Accessible.role: Accessible.Heading
-                    }
-                    Label {
-                        id: sceneBody
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
-                        style: Theme.text.body
-                        color: Theme.fgMuted
-                        text: root.sceneCopy[root.shownScene]?.[1] ?? ""
-                    }
+                    title: root.sceneCopy[root.shownScene]?.[0] ?? ""
+                    body: root.sceneCopy[root.shownScene]?.[1] ?? ""
+                    rising: root.hold === "done"
                 }
                 Banner {
                     visible: root.sceneBanner !== null

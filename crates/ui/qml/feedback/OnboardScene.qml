@@ -12,7 +12,7 @@ import Hyperbox.Ui
 // squash), waiting (the person acts somewhere else: the cards float, the dashes march), syncing
 // (the stream at double speed), rest (an empty list: the cards float, the dashes stay still) or
 // done (the dashes join, the real brand mark takes the box's place and its inner card rises into
-// the opening; then `doneFinished`). `cards: false` shows the empty box alone (no search results).
+// the opening, in 1.7 s). `cards: false` shows the empty box alone (no search results).
 // The drawing is the 128-unit brand geometry in the artboard's 160 × 182 view, scaled to fit;
 // `size` is its width. Every loop runs from one clock, so a mode change never makes a seam; at
 // motion scale 0 nothing moves and done shows the brand mark at once. Nothing runs while the scene
@@ -26,7 +26,6 @@ Item {
     property real size: 176
     // The color around the scene: the box's opening is a hole of this color.
     property color ground: Theme.pageGround
-    signal doneFinished()
 
     implicitWidth: size
     implicitHeight: Math.round(size * 182 / 160)
@@ -116,12 +115,10 @@ Item {
     }
     onModeChanged: {
         if (mode !== "done") return resetDone()
-        if (still) {
-            settleDone()
-            Qt.callLater(root.doneFinished)
-        } else doneRun.restart()
+        if (still) settleDone()
+        else doneRun.restart()
     }
-    Component.onCompleted: if (mode === "done") { settleDone(); Qt.callLater(root.doneFinished) }
+    Component.onCompleted: if (mode === "done") settleDone()
     ParallelAnimation {
         id: doneRun
         readonly property real scale: Theme.motionScale
@@ -161,7 +158,6 @@ Item {
                 easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.pulse
             }
         }
-        onFinished: root.doneFinished()
     }
 
     // The silhouette, the top face and the opening, in units of the 128 grid.

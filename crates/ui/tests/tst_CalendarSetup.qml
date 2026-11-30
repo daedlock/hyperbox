@@ -6,7 +6,8 @@ import "support"
 // Run by crates/app/tests/qml.rs. The calendar page with no calendar (artboard CalendarOnboard):
 // it clicks the real buttons for one and for many Google accounts in each phase (start, waiting,
 // denied, offline) and checks the signals, the copy and which actions are off. Then an account
-// connects: the page holds through syncing and done, and hands off to the week.
+// connects: the page holds through syncing and done, and hands off to the week. Last, reduced
+// motion in a waiting row, and a connection whose first sync never shows.
 Item {
     id: test
     width: 1280
@@ -32,6 +33,12 @@ Item {
     function button(objectName) { return find(setup, i => i.objectName === objectName) }
     function title() { return button("calendarSetupTitle")?.text ?? "" }
     function list() { return button("calendarSetupAccounts") }
+    // The column sits 2 parts of the free space above it and 3 below, as CSS flex shares it.
+    function checkPlace() {
+        const column = button("calendarSetupTitle").parent.parent
+        const free = setup.height - column.height
+        check(Math.abs(column.y - 0.4 * free) <= 1, "2 parts above: " + column.y + " of " + free)
+    }
 
     readonly property var gmail: ({ key: "a:1", name: "Gmail", address: "you@example.com", tone: 1 })
     readonly property var work: ({ key: "a:2", name: "Work", address: "you@north.example", tone: 3 })
@@ -61,6 +68,7 @@ Item {
             { what: "one account: one Connect button", then: () => {
                 check(title() === "Add your Google calendar", "the one-account title: " + title())
                 check(!list(), "no account list for one account")
+                checkPlace()
                 click(button("connectGoogleCalendar"))
                 check(requested.join() === "a:1", "Connect asks for the account: " + requested)
                 setup.authorizing = "a:1"
@@ -89,6 +97,7 @@ Item {
               } },
             { what: "many accounts: a row each, Connect on a row", then: () => {
                 check(title() === "Add your calendars", "the many-account title: " + title())
+                checkPlace()
                 check(!button("connectGoogleCalendar"), "no single button for many accounts")
                 click(list().actionButton(1))
                 check(requested[2] === "a:2", "the row's Connect asks for its account: " + requested)
@@ -129,9 +138,25 @@ Item {
               } },
             { what: "done plays, then the week takes the page",
               until: () => title() === "Your calendar is ready" && !list() },
-            { what: "the hand-off", until: () => handOffs === 1 && !setup.holding, then: () => {
-                check(setup.hold === "" || setup.leaving, "the hold ends")
-              } }
+            { what: "the hand-off", until: () => handOffs === 1 && !setup.holding && !setup.leaving, then: () => {
+                Theme.motionScale = 0
+                setup.calendarsAvailable = false
+                setup.accounts = [test.gmail, test.work]
+                setup.authorizing = "a:1"
+              } },
+            // At motion scale 0 the spinner shows its label in place of the ring: in a row's
+            // 16 px mark it ran over the name.
+            { what: "reduced motion: the waiting row keeps its mark", then: () => {
+                check(list().services[0].state === "run", "the first row waits")
+                check(!find(list(), i => i.label === "Loading…"), "no spinner label in a row")
+                setup.authorizing = ""
+                setup.syncWaitMax = 300
+                setup.accountConnected("a:2")
+              } },
+            // A first sync that never shows (it ended before the connection, or did not start)
+            // must not hold the page on "Getting your events".
+            { what: "no sync and no calendar: the page comes back",
+              until: () => setup.hold === "" && title() === "Add your calendars" }
         ]
     }
 }

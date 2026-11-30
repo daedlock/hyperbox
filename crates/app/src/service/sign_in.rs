@@ -284,11 +284,11 @@ impl SignInError {
                                         Keyring or KeePassXC."
                 .into(),
             SignInError::Failed(Error::Offline(_)) => {
-                "You’re offline. Connect to the internet.".into()
+                "You are offline. Connect to the internet.".into()
             }
             // Microsoft's "Need admin approval": the contract's text for it.
             SignInError::Failed(Error::Blocked { reason, .. }) => reason.to_string(),
-            SignInError::Failed(_) => "Hyperbox couldn’t finish the sign-in. Try again.".into(),
+            SignInError::Failed(_) => "Hyperbox could not finish the sign-in. Try again.".into(),
         }
     }
 

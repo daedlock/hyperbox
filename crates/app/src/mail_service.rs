@@ -7,6 +7,7 @@
 mod account_state;
 mod documents;
 mod fixing;
+mod sign_in;
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -335,29 +336,24 @@ pub mod qobject {
 }
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
+use hyperbox_core::contract::Error;
 use hyperbox_core::contract::model::{
-    Account, AccountId, FlagChanges, FolderId, Issuer, MessageBody, MessageId, ThreadId,
+    AccountId, FlagChanges, FolderId, MessageBody, MessageId, ThreadId,
 };
-use hyperbox_core::contract::{Blocked, Error};
 use hyperbox_core::debug_fetch;
-use hyperbox_imap::Fingerprint;
 use hyperbox_sync::{AccountState, Event, OutboxState};
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
-use crate::service::{
-    BROWSER_TEXT, MICROSOFT_BROWSER_TEXT, MICROSOFT_WAITING_TEXT, Service, SignInError, SyncWindow,
-    WAITING_TEXT, browser_issuer, done_text, service,
-};
+use crate::service::{Service, SyncWindow, service};
 use crate::{html, menu_actions, view};
-use account_state::{Since, accounts_text, body_failure, engine_now, imap_may_be_off, state_texts};
+use account_state::{Since, accounts_text, body_failure, state_texts};
 
 pub struct MailServiceRust {
     menu_sequence: u64,
@@ -638,156 +634,6 @@ impl qobject::MailService {
         });
     }
 
-    fn add_gmail_account(&self) {
-        self.run_google_sign_in(None);
-    }
-
-    fn add_microsoft_account(&self) {
-        self.run_microsoft_sign_in(None);
-    }
-
-    fn confirm_microsoft_account(&self) {
-        let qt = self.qt_thread();
-        let s = service();
-        s.spawn(async move {
-            let (state, json) = match s.add_microsoft_account().await {
-                Ok(account) => ("done", sign_in_json(done_text(&account, false), "", "")),
-                Err(e) => (
-                    e.state(),
-                    sign_in_json(e.text_for(Issuer::Microsoft), "", &e.details()),
-                ),
-            };
-            let _ = qt.queue(move |service| {
-                service.microsoft_sign_in(-1.0, QString::from(state), QString::from(json.as_str()))
-            });
-        });
-    }
-
-    fn discard_microsoft_sign_in(&self) {
-        service().discard_microsoft_sign_in();
-    }
-
-    fn cancel_sign_in(&self) {
-        service().cancel_sign_in();
-    }
-
-    fn reconnect_account(&self, account: f64) {
-        if account < 0.0 {
-            return;
-        }
-        let id = AccountId(account as i64);
-        match service().account(id).as_ref().and_then(browser_issuer) {
-            Some(Issuer::Google) => self.run_google_sign_in(Some(id)),
-            Some(Issuer::Microsoft) => self.run_microsoft_sign_in(Some(id)),
-            // Its browser sign-in waits for its artboard.
-            Some(Issuer::Fastmail) | None => {}
-        }
-    }
-
-    fn change_password(&self, account: f64, password: &QString) {
-        let id = AccountId(account as i64);
-        let password = crate::account_setup::secret(password);
-        self.fix(account, move |s| async move {
-            s.change_password(id, &password).await
-        });
-    }
-
-    fn retry_blocked(&self, account: f64) {
-        let id = AccountId(account as i64);
-        self.fix(account, move |s| async move {
-            let blocked = s.engine.blocked(id);
-            // Not blocked any more (a new start forgets blocks): a sync is the check.
-            if blocked.is_empty() {
-                s.engine.wake(id);
-            }
-            for service in blocked.into_keys() {
-                s.engine.retry_service(id, service);
-            }
-            Ok(())
-        });
-    }
-
-    fn trust_certificate(&self, account: f64, fingerprint: &QString) {
-        let id = AccountId(account as i64);
-        let shown = Fingerprint::parse(&fingerprint.to_string());
-        self.fix(account, move |s| async move {
-            let shown = shown.ok_or_else(|| Error::Invalid("No certificate to trust.".into()))?;
-            s.trust_new_certificate(id, shown).await
-        });
-    }
-
-    fn decline_certificate(self: Pin<&mut Self>, account: f64) {
-        let s = service();
-        s.decline_new_certificate(AccountId(account as i64));
-        let (_, states) = state_texts(s, &mut Since::default(), now_ms());
-        self.set_account_states(states);
-    }
-
-    fn bridge_certificates(&self, account: f64) {
-        let qt = self.qt_thread();
-        let s = service();
-        let id = AccountId(account as i64);
-        s.spawn(async move {
-            let json = s.bridge_certificates(id).await.to_string();
-            let _ = qt.queue(move |service| {
-                service.bridge_certificates_found(account, QString::from(json.as_str()))
-            });
-        });
-    }
-
-    fn open_bridge(&self) {
-        service().open_bridge();
-    }
-
-    /// Runs a fix of the account page and answers with `fixFinished` when the Account has
-    /// answered (see [`fixing::answer`]).
-    fn fix<F, Fut>(&self, account: f64, start: F)
-    where
-        F: FnOnce(&'static Service) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<(), Error>> + Send + 'static,
-    {
-        let qt = self.qt_thread();
-        let s = service();
-        let id = AccountId(account as i64);
-        // Before the fix starts, so its first answer is not missed.
-        let mut events = s.engine.events();
-        s.spawn(async move {
-            let (state, text) = match start(s).await {
-                Ok(()) => {
-                    let answer =
-                        fixing::answer(&mut events, id, fixing::ANSWER_LIMIT, || engine_now(s, id))
-                            .await;
-                    (answer.name(), String::new())
-                }
-                Err(Error::Blocked {
-                    reason: Blocked::TrustChanged,
-                    ..
-                }) => ("changed", String::new()),
-                Err(e) => ("failed", e.to_string()),
-            };
-            let _ = qt.queue(move |service| {
-                service.fix_finished(account, QString::from(state), QString::from(text.as_str()))
-            });
-        });
-    }
-
-    fn request_services(&self, account: f64) {
-        let qt = self.qt_thread();
-        let s = service();
-        let id = AccountId(account as i64);
-        s.spawn(async move {
-            let calendars = s
-                .engine
-                .read(move |store| store.calendar_cursors(id))
-                .await
-                .map_or(0, |cursors| cursors.len());
-            let json = json!({ "calendars": calendars }).to_string();
-            let _ = qt.queue(move |service| {
-                service.services_ready(account, QString::from(json.as_str()))
-            });
-        });
-    }
-
     fn count_unsent(&self, account: f64) {
         let qt = self.qt_thread();
         let s = service();
@@ -862,174 +708,6 @@ impl qobject::MailService {
         });
     }
 
-    /// Runs a Google sign-in on the mail runtime (a new Account, or `again` for one) and
-    /// reports each step with `googleSignIn`. A sign-in that a newer one replaced says nothing.
-    /// The sign-in starts here on the GUI thread, so a `cancelGmailSignIn` right after counts.
-    fn run_google_sign_in(&self, again: Option<AccountId>) {
-        let qt = self.qt_thread();
-        let s = service();
-        let id = again.map_or(-1.0, |a| a.0 as f64);
-        let report = move |state: &'static str, text: String, url: String, details: String| {
-            let _ = qt.queue(move |service| {
-                service.google_sign_in(
-                    id,
-                    QString::from(state),
-                    QString::from(text.as_str()),
-                    QString::from(url.as_str()),
-                    QString::from(details.as_str()),
-                )
-            });
-        };
-        let browser = {
-            let report = report.clone();
-            move |url: &str| {
-                report("browser", BROWSER_TEXT.into(), url.into(), String::new());
-                report("waiting", WAITING_TEXT.into(), String::new(), String::new());
-            }
-        };
-        type SignIn = Pin<Box<dyn Future<Output = Result<Account, SignInError>> + Send>>;
-        let sign_in: SignIn = match again {
-            None => Box::pin(s.add_gmail_account(browser)),
-            Some(account) => Box::pin(s.reconnect(account, browser)),
-        };
-        s.spawn(async move {
-            match sign_in.await {
-                Ok(account) => report(
-                    "done",
-                    done_text(&account, again.is_some()),
-                    String::new(),
-                    String::new(),
-                ),
-                Err(SignInError::Replaced) => {}
-                Err(e) => report(e.state(), e.text(), String::new(), e.details()),
-            }
-        });
-    }
-
-    /// Runs a Microsoft sign-in on the mail runtime (a new Account up to `signedIn`, or `again`
-    /// for one up to `done`) and reports each step with `microsoftSignIn`. A sign-in that a
-    /// newer one replaced says nothing. It starts here on the GUI thread, so a `cancelSignIn`
-    /// right after counts.
-    fn run_microsoft_sign_in(&self, again: Option<AccountId>) {
-        let qt = self.qt_thread();
-        let s = service();
-        let id = again.map_or(-1.0, |a| a.0 as f64);
-        let report = move |state: &'static str, json: String| {
-            let _ = qt.queue(move |service| {
-                service.microsoft_sign_in(id, QString::from(state), QString::from(json.as_str()))
-            });
-        };
-        let browser = {
-            let report = report.clone();
-            move |url: &str| {
-                report(
-                    "browser",
-                    sign_in_json(MICROSOFT_BROWSER_TEXT.into(), url, ""),
-                );
-                report(
-                    "waiting",
-                    sign_in_json(MICROSOFT_WAITING_TEXT.into(), "", ""),
-                );
-            }
-        };
-        let failed = move |e: SignInError| {
-            (
-                e.state(),
-                sign_in_json(e.text_for(Issuer::Microsoft), "", &e.details()),
-            )
-        };
-        type Step = Pin<Box<dyn Future<Output = Option<(&'static str, String)>> + Send>>;
-        let step: Step = match again {
-            None => {
-                let sign_in = s.sign_in_with_microsoft(browser);
-                Box::pin(async move {
-                    match sign_in.await {
-                        Ok(signed_in) => Some((
-                            "signedIn",
-                            json!({
-                                "address": signed_in.address,
-                                "mail": signed_in.mail,
-                                "sending": signed_in.sending,
-                            })
-                            .to_string(),
-                        )),
-                        Err(SignInError::Replaced) => None,
-                        Err(e) => Some(failed(e)),
-                    }
-                })
-            }
-            Some(account) => {
-                // Before the sign-in wakes the loop, so the first sync's answer is not missed.
-                let mut events = s.engine.events();
-                let sign_in = s.reconnect(account, browser);
-                Box::pin(async move {
-                    match sign_in.await {
-                        // Microsoft signs in even when IMAP is off: the first sync says
-                        // whether the mail works (FixOutlookImap, or the Sign-in row on Graph).
-                        Ok(signed_in) => {
-                            // A new sign-in can carry the approval a blocked service waits for:
-                            // the wake does not retry those.
-                            for service in s.engine.blocked(account).into_keys() {
-                                s.engine.retry_service(account, service);
-                            }
-                            let answer =
-                                fixing::answer(&mut events, account, fixing::ANSWER_LIMIT, || {
-                                    engine_now(s, account)
-                                })
-                                .await;
-                            Some(match answer {
-                                // An Account on Graph has no IMAP card to say it: Microsoft
-                                // refused the mail of the new sign-in.
-                                fixing::Answer::Refused
-                                    if s.engine.blocked(account).is_empty()
-                                        && !s
-                                            .account(account)
-                                            .is_some_and(|a| imap_may_be_off(&a)) =>
-                                {
-                                    failed(SignInError::Denied(String::new()))
-                                }
-                                fixing::Answer::Refused => {
-                                    ("refused", sign_in_json(String::new(), "", ""))
-                                }
-                                fixing::Answer::Works => (
-                                    "done",
-                                    sign_in_json(
-                                        format!("{} is syncing again.", signed_in.name),
-                                        "",
-                                        "",
-                                    ),
-                                ),
-                                fixing::Answer::Offline | fixing::Answer::Failed => {
-                                    ("done", sign_in_json(done_text(&signed_in, true), "", ""))
-                                }
-                            })
-                        }
-                        Err(SignInError::Replaced) => None,
-                        // "Need admin approval" on an Account that waits for that approval:
-                        // its card (FixAdminConsent) has the admin page and says it.
-                        Err(SignInError::Failed(Error::Blocked {
-                            reason: Blocked::AdminConsent,
-                            ..
-                        })) if s
-                            .engine
-                            .blocked(account)
-                            .values()
-                            .any(|(reason, _)| *reason == Blocked::AdminConsent) =>
-                        {
-                            Some(("refused", sign_in_json(String::new(), "", "")))
-                        }
-                        Err(e) => Some(failed(e)),
-                    }
-                })
-            }
-        };
-        s.spawn(async move {
-            if let Some((state, json)) = step.await {
-                report(state, json);
-            }
-        });
-    }
-
     /// Runs an action on the mail runtime; a failure becomes a `notice`.
     fn run<F, Fut>(&self, thread: f64, action: F)
     where
@@ -1049,11 +727,6 @@ impl qobject::MailService {
             }
         });
     }
-}
-
-/// The `json` of a `microsoftSignIn` step: its copy, the sign-in page and the error details.
-fn sign_in_json(text: String, url: &str, details: &str) -> String {
-    json!({ "text": text, "url": url, "details": details }).to_string()
 }
 
 /// Threads read ahead and kept, at most this many.

@@ -2,13 +2,24 @@
 //! service, and a Microsoft sign-in again. Each one waits for the Account's next answer, so the
 //! card can say whether the fix worked.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::time::Duration;
 
-use hyperbox_core::contract::model::AccountId;
+use cxx_qt::Threading;
+use cxx_qt_lib::QString;
+use hyperbox_core::contract::model::{AccountId, Issuer};
+use hyperbox_core::contract::{Blocked, Error};
+use hyperbox_imap::Fingerprint;
 use hyperbox_sync::{AccountState, Event, OutboxState};
+use serde_json::json;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, timeout_at};
+
+use super::account_state::{Since, engine_now, state_texts};
+use super::{now_ms, qobject};
+use crate::service::{Service, browser_issuer, service};
 
 /// The longest a fix waits for the Account's answer.
 pub const ANSWER_LIMIT: Duration = Duration::from_secs(60);
@@ -91,6 +102,123 @@ fn of_state(state: &AccountState) -> Option<Answer> {
         AccountState::SignInNeeded | AccountState::Blocked { .. } => Some(Answer::Refused),
         AccountState::Offline(_) => Some(Answer::Offline),
         AccountState::Failed(_) => Some(Answer::Failed),
+    }
+}
+
+impl qobject::MailService {
+    pub(super) fn reconnect_account(&self, account: f64) {
+        if account < 0.0 {
+            return;
+        }
+        let id = AccountId(account as i64);
+        match service().account(id).as_ref().and_then(browser_issuer) {
+            Some(Issuer::Google) => self.run_google_sign_in(Some(id)),
+            Some(Issuer::Microsoft) => self.run_microsoft_sign_in(Some(id)),
+            // Its browser sign-in waits for its artboard.
+            Some(Issuer::Fastmail) | None => {}
+        }
+    }
+
+    pub(super) fn change_password(&self, account: f64, password: &QString) {
+        let id = AccountId(account as i64);
+        let password = crate::account_setup::secret(password);
+        self.fix(account, move |s| async move {
+            s.change_password(id, &password).await
+        });
+    }
+
+    pub(super) fn retry_blocked(&self, account: f64) {
+        let id = AccountId(account as i64);
+        self.fix(account, move |s| async move {
+            let blocked = s.engine.blocked(id);
+            // Not blocked any more (a new start forgets blocks): a sync is the check.
+            if blocked.is_empty() {
+                s.engine.wake(id);
+            }
+            for service in blocked.into_keys() {
+                s.engine.retry_service(id, service);
+            }
+            Ok(())
+        });
+    }
+
+    pub(super) fn trust_certificate(&self, account: f64, fingerprint: &QString) {
+        let id = AccountId(account as i64);
+        let shown = Fingerprint::parse(&fingerprint.to_string());
+        self.fix(account, move |s| async move {
+            let shown = shown.ok_or_else(|| Error::Invalid("No certificate to trust.".into()))?;
+            s.trust_new_certificate(id, shown).await
+        });
+    }
+
+    pub(super) fn decline_certificate(self: Pin<&mut Self>, account: f64) {
+        let s = service();
+        s.decline_new_certificate(AccountId(account as i64));
+        let (_, states) = state_texts(s, &mut Since::default(), now_ms());
+        self.set_account_states(states);
+    }
+
+    pub(super) fn bridge_certificates(&self, account: f64) {
+        let qt = self.qt_thread();
+        let s = service();
+        let id = AccountId(account as i64);
+        s.spawn(async move {
+            let json = s.bridge_certificates(id).await.to_string();
+            let _ = qt.queue(move |service| {
+                service.bridge_certificates_found(account, QString::from(json.as_str()))
+            });
+        });
+    }
+
+    pub(super) fn open_bridge(&self) {
+        service().open_bridge();
+    }
+
+    /// Runs a fix of the account page and answers with `fixFinished` when the Account has
+    /// answered (see [`answer`]).
+    fn fix<F, Fut>(&self, account: f64, start: F)
+    where
+        F: FnOnce(&'static Service) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<(), Error>> + Send + 'static,
+    {
+        let qt = self.qt_thread();
+        let s = service();
+        let id = AccountId(account as i64);
+        // Before the fix starts, so its first answer is not missed.
+        let mut events = s.engine.events();
+        s.spawn(async move {
+            let (state, text) = match start(s).await {
+                Ok(()) => {
+                    let answer = answer(&mut events, id, ANSWER_LIMIT, || engine_now(s, id)).await;
+                    (answer.name(), String::new())
+                }
+                Err(Error::Blocked {
+                    reason: Blocked::TrustChanged,
+                    ..
+                }) => ("changed", String::new()),
+                Err(e) => ("failed", e.to_string()),
+            };
+            let _ = qt.queue(move |service| {
+                service.fix_finished(account, QString::from(state), QString::from(text.as_str()))
+            });
+        });
+    }
+
+    pub(super) fn request_services(&self, account: f64) {
+        let qt = self.qt_thread();
+        let s = service();
+        let id = AccountId(account as i64);
+        s.spawn(async move {
+            let calendars = s
+                .engine
+                .read(move |store| store.calendar_cursors(id))
+                .await
+                .map_or(0, |cursors| cursors.len());
+            let json = json!({ "calendars": calendars }).to_string();
+            let _ = qt.queue(move |service| {
+                service.services_ready(account, QString::from(json.as_str()))
+            });
+        });
     }
 }
 

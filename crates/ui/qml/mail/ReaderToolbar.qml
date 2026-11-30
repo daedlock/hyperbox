@@ -21,8 +21,9 @@ T.ToolBar {
     // inbox | folder | trash
     property string place: "inbox"
     readonly property bool outside: place === "folder" || place === "trash"
-    // The reader's side padding (--reader-pad). The toolbar starts 8 px before it, so the first
-    // button's icon lines up with the subject.
+    // The thread column's side inset (--reader-pad, more in a wide reader). The toolbar starts
+    // 8 px before it, so the first button's icon lines up with the subject; More keeps the kit's
+    // place against the column's end (24 px at the 40 px pad).
     property int readerPad: 40
 
     signal backClicked()
@@ -36,7 +37,7 @@ T.ToolBar {
     implicitHeight: 48 // .hb-readerbar: height 48px
     // .hb-readerbar: padding 0 24px 0 calc(var(--reader-pad) - 8px), gap 4px.
     leftPadding: readerPad - 8
-    rightPadding: 24
+    rightPadding: Math.max(24, readerPad - 16)
     topPadding: 0
     bottomPadding: 0
     Accessible.name: qsTr("Thread actions")

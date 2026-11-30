@@ -45,6 +45,7 @@ mod invitations;
 pub use files::{FileOptions, QUIET, private_dir, safe_name};
 pub use invitations::{Invitation, Outcome as InvitationOutcome};
 mod jobs;
+pub use jobs::{FailedJob, MAX_ATTEMPTS};
 mod local;
 mod moving;
 pub use moving::{KeyListing, KeyPage, MessageKey, Switched};
@@ -256,10 +257,13 @@ pub enum Event {
         account: AccountId,
         state: OutboxState,
     },
-    /// A user action was dropped and did not reach the server: it was refused for good, its
-    /// Message is gone, or Hyperbox could not find the Message for sure after an IMAP move.
-    /// Every drop sends this event; none is only logged. The local change stays until the
-    /// server reports a change to that Message.
+    /// A user action did not reach the server. Either it was dropped: refused for good, its
+    /// Message is gone, or Hyperbox could not find the Message for sure after an IMAP move;
+    /// the local change stays until the server reports a change to that Message. Or the server
+    /// failed it [`MAX_ATTEMPTS`] times: it stays queued as failed, with its local change, until
+    /// [`Engine::retry_failed_action`] or [`Engine::discard_failed_action`] (also a new action
+    /// on the same Message retries it). Every drop and failure sends this event; none is only
+    /// logged.
     ActionFailed {
         account: AccountId,
         error: Error,
@@ -524,6 +528,8 @@ impl Engine {
             in_flight: self.inner.in_flight.clone(),
             calendar_throttle: Default::default(),
             blocked: Default::default(),
+            sync_works: std::sync::atomic::AtomicBool::new(true),
+            jobs_wait_for_sync: Default::default(),
         });
         let running = Arc::clone(&worker);
         let task = self.inner.runtime.spawn(async move {
@@ -1207,6 +1213,50 @@ impl Engine {
         // A store call that the loop started can still run on a blocking thread.
         self.inner.db.settle().await;
         started
+    }
+
+    /// The Account's queued changes that the server failed [`MAX_ATTEMPTS`] times, oldest first.
+    /// They keep their local change, and the later changes of the same Message wait for them.
+    pub async fn failed_actions(&self, account: AccountId) -> Result<Vec<FailedJob>> {
+        self.inner
+            .db
+            .call(move |s| s.queue.failed_jobs(account))
+            .await
+    }
+
+    /// Sends a failed change once more, now. A server error makes it failed again.
+    pub async fn retry_failed_action(&self, id: i64) -> Result<()> {
+        let account = self
+            .inner
+            .db
+            .call(move |s| s.queue.retry_failed(id))
+            .await?;
+        self.kick(account);
+        Ok(())
+    }
+
+    /// Drops a failed change: the store shows the Message as the server has it, with the other
+    /// queued changes of the Message.
+    pub async fn discard_failed_action(&self, id: i64) -> Result<()> {
+        let (account, reconcile) = self
+            .inner
+            .db
+            .call(move |s| {
+                let (account, job) = s.queue.failed_job(id)?;
+                let reconcile = s.queue.settle_action(
+                    s.store.as_mut(),
+                    account,
+                    &job,
+                    edits::Resolution::Rejected,
+                )?;
+                Ok((account, reconcile))
+            })
+            .await?;
+        self.changed(account);
+        if reconcile && let Some(r) = self.loops().running.get(&account) {
+            r.worker.signals.wake.notify_one();
+        }
+        Ok(())
     }
 
     /// A local change: the lists reload, and the Account's loop sends it.

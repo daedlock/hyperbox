@@ -850,11 +850,12 @@ fn candidate(f: &Fetched) -> Candidate {
 }
 
 /// EXAMINE, or `None` when the server refuses this mailbox (some list mailboxes of other
-/// namespaces that cannot be opened). Such a mailbox keeps its state and is tried again.
+/// namespaces that cannot be opened). Such a mailbox keeps its state and is tried again. An
+/// answer too large ends the sync: its connection gives no more answers.
 async fn examine(session: &mut Session, path: &str) -> Result<Option<Mailbox>> {
     match session.examine(path).await {
         Ok(mailbox) => Ok(Some(mailbox)),
-        Err(Error::Rejected(_)) => Ok(None),
+        Err(Error::Rejected(_)) if session.usable() => Ok(None),
         Err(e) => Err(e),
     }
 }

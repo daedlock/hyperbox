@@ -14,7 +14,7 @@ use crate::jobs::{self, Job};
 use crate::{OutboxId, OutboxItem, OutboxState};
 use hyperbox_core::contract::source::SyncCursor;
 
-const VERSION: u32 = 12;
+const VERSION: u32 = 13;
 
 const SCHEMA: &str = "
 CREATE TABLE actions (
@@ -147,6 +147,40 @@ UPDATE draft_mirrors SET pending = 1, first_pending = 0, due = 0
     WHERE location IS NOT NULL AND NOT deleted AND NOT pending;
 ";
 
+/// Version 13: a job counts its server errors and waits between tries (`jobs.rs`), and after
+/// [`jobs::MAX_ATTEMPTS`] it is `failed` until the person retries or discards it. The state
+/// check gets `failed`, so the table is made again. It keeps every id, and its id counter: an
+/// id is never used again.
+/// - `attempts`: the server errors so far (an offline try does not count).
+/// - `next_at`: the job waits until this wall time, in Unix milliseconds (0: now).
+/// - `error_kind`, `error`: the last error that kept the job (`offline` or `server`, and its
+///   text).
+const SCHEMA_13: &str = "
+CREATE TABLE actions_v13 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account INTEGER NOT NULL,
+    remote_id TEXT,
+    header TEXT,
+    job TEXT NOT NULL,
+    raw BLOB,
+    state TEXT NOT NULL DEFAULT 'queued'
+        CHECK (state IN ('queued', 'sending', 'held', 'failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_at INTEGER NOT NULL DEFAULT 0,
+    error_kind TEXT CHECK (error_kind IN ('offline', 'server')),
+    error TEXT
+);
+INSERT INTO actions_v13 (id, account, remote_id, header, job, raw, state)
+    SELECT id, account, remote_id, header, job, raw, state FROM actions;
+DELETE FROM sqlite_sequence WHERE name = 'actions_v13';
+INSERT INTO sqlite_sequence (name, seq)
+    SELECT 'actions_v13', seq FROM sqlite_sequence WHERE name = 'actions';
+DROP TABLE actions;
+ALTER TABLE actions_v13 RENAME TO actions;
+CREATE INDEX actions_by_account ON actions (account, state, id);
+CREATE INDEX actions_by_message ON actions (account, remote_id);
+";
+
 /// Where the older mail of an Account stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Older {
@@ -237,6 +271,9 @@ impl Queue {
             }
             if version < 12 {
                 tx.execute_batch(SCHEMA_12).db()?;
+            }
+            if version < 13 {
+                tx.execute_batch(SCHEMA_13).db()?;
             }
             if tx
                 .prepare("PRAGMA foreign_key_check")
@@ -1028,6 +1065,80 @@ mod tests {
         holder
     }
 
+    /// Version 13 makes the action table again with a count per job. Every job stays with its
+    /// id and state (a job being sent goes back to the queue), and no id is used again.
+    #[test]
+    fn migrating_v12_keeps_every_job_and_its_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("queue");
+        drop(Queue::open(&path).unwrap());
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(&format!(
+            "DROP TABLE actions;
+             {}
+             PRAGMA user_version=12;
+             INSERT INTO actions (id, account, remote_id, header, job, raw, state) VALUES
+                (3, 1, 'm1', 'a@example.com', '{{\"Moved\":{{\"folder\":\"Archive\"}}}}',
+                    NULL, 'held'),
+                (5, 1, 'm2', NULL, 'job-5', NULL, 'sending'),
+                (9, 1, NULL, NULL, 'job-9', x'0102', 'queued');
+             DELETE FROM actions WHERE id = 9;",
+            &SCHEMA[..SCHEMA.find("CREATE TABLE outbox").unwrap()]
+        ))
+        .unwrap();
+        drop(old);
+        let queue = Queue::open(&path).unwrap();
+        let rows: Vec<(i64, Option<String>, String, String, u32, i64)> = queue
+            .conn
+            .prepare("SELECT id, remote_id, job, state, attempts, next_at FROM actions ORDER BY id")
+            .unwrap()
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let row = |id, remote: Option<&str>, job: &str, state: &str| {
+            (
+                id,
+                remote.map(str::to_owned),
+                job.to_owned(),
+                state.to_owned(),
+                0,
+                0,
+            )
+        };
+        assert_eq!(
+            rows,
+            [
+                row(3, Some("m1"), r#"{"Moved":{"folder":"Archive"}}"#, "held"),
+                row(5, Some("m2"), "job-5", "queued"),
+            ]
+        );
+        assert_eq!(queue.markers(AccountId(1)).unwrap().len(), 1);
+        let id = jobs::insert(
+            &queue.conn,
+            AccountId(1),
+            None,
+            &Job::Moved { folder: None },
+            &[],
+            "failed",
+        )
+        .unwrap();
+        assert_eq!(id, 10, "an id is never used again");
+        let version: u32 = (queue.conn)
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, VERSION);
+    }
+
     /// Version 12 saves each mirrored draft again, once, under the new names.
     #[test]
     fn migrating_v11_saves_each_mirrored_draft_again() {
@@ -1313,7 +1424,7 @@ mod tests {
             Some(Some(SyncCursor("checkpoint".into())))
         );
         assert_eq!(queue.seen(account).unwrap(), ["m".to_string()].into());
-        let pending = queue.claim_job(account).unwrap().unwrap();
+        let pending = queue.claim_job(account, 0).unwrap().unwrap();
         assert_eq!(pending.job, job);
         let mut store = SqliteStore::in_memory().unwrap();
         assert!(
@@ -1323,7 +1434,7 @@ mod tests {
         );
         drop(queue);
         let mut queue = Queue::open(&path).unwrap();
-        assert!(queue.claim_job(account).unwrap().is_none());
+        assert!(queue.claim_job(account, 0).unwrap().is_none());
         assert_eq!(queue.rechecks(account).unwrap(), ["m"]);
         queue.observed(account, "m", Some("folders")).unwrap();
         assert_eq!(queue.rechecks(account).unwrap(), ["m"]);

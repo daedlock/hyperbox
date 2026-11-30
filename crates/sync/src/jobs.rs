@@ -13,8 +13,22 @@
 //! with the one new Message that has the same Message-ID and is in the move's destination
 //! Folder ([`Queue::release`]); with none or several, they are dropped and reported
 //! ([`Queue::drop_held`]).
+//!
+//! A job that the server fails without a reason to wait for the whole account (an IMAP
+//! `[SERVERBUG]`, a 5xx without `Retry-After`) waits on its own: each such error counts, the
+//! job waits longer after each ([`wait_after`]), and after [`MAX_ATTEMPTS`] it is `failed`
+//! until the person retries or discards it. Offline tries do not count.
+//!
+//! Order: a job waits while an earlier job of the same Message is in the queue (in any state,
+//! also `failed`), because each job names the Message by the `remote_id` that the jobs before
+//! it leave, and a later flag or move must not overtake an earlier one. Sent copies (no
+//! Message) keep their order among themselves, so the Sent folder gets them in the order they
+//! were sent. Jobs of other Messages go on: a provider applies each job to one Message, so
+//! their order does not change what the server has at the end, and one Message that the server
+//! cannot change does not stop the account's other changes.
 
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 use hyperbox_core::contract::model::{AccountId, Flags};
 use hyperbox_core::contract::source::Action;
@@ -54,6 +68,39 @@ pub struct Marker {
     pub folder: Option<String>,
 }
 
+/// Server errors that a job gets before it is `failed`. With [`wait_after`], 20 to 40 minutes of
+/// tries.
+pub const MAX_ATTEMPTS: u32 = 10;
+/// As the account's back-off (`hyperbox_net::Backoff`): a lost answer is sent again soon.
+const FIRST_WAIT: Duration = Duration::from_secs(5);
+const MAX_WAIT: Duration = Duration::from_secs(60 * 60);
+
+/// The wait after a job's `attempts`-th server error: 5 s doubled per error, up to an hour.
+/// Half of it is random, so the jobs that failed together do not come back together.
+pub fn wait_after(attempts: u32) -> Duration {
+    let wait = FIRST_WAIT
+        .saturating_mul(1 << attempts.saturating_sub(1).min(16))
+        .min(MAX_WAIT);
+    let half = wait.as_millis() as u64 / 2;
+    Duration::from_millis(half + fastrand::u64(0..=half))
+}
+
+/// A queued job that may go: no earlier job of the same Message is in the queue, and for a
+/// Sent copy no earlier Sent copy (module doc). `?1` is the account.
+const READY: &str = "a.account = ?1 AND a.state = 'queued' AND NOT EXISTS (
+    SELECT 1 FROM actions b WHERE b.account = a.account AND b.id < a.id
+        AND (b.remote_id = a.remote_id OR (a.remote_id IS NULL AND b.remote_id IS NULL)))";
+
+/// A job that failed for good, for the person to retry or discard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedJob {
+    pub id: i64,
+    pub account: AccountId,
+    /// `None`: the Sent copy of a sent Message.
+    pub action: Option<Action>,
+    pub error: Error,
+}
+
 /// A job taken for sending.
 pub struct Queued {
     pub id: i64,
@@ -79,16 +126,18 @@ impl Queue {
         tx.commit().db()
     }
 
-    /// The Account's oldest job that is not held, now `sending`.
-    pub fn claim_job(&mut self, account: AccountId) -> Result<Option<Queued>> {
+    /// The Account's oldest job that may go at `now_ms` (module doc), now `sending`.
+    pub fn claim_job(&mut self, account: AccountId, now_ms: i64) -> Result<Option<Queued>> {
         let row = self
             .conn
             .query_row(
-                "UPDATE actions SET state = 'sending' WHERE id = (
-                     SELECT id FROM actions WHERE account = ? AND state = 'queued'
-                     ORDER BY id LIMIT 1)
-                 RETURNING id, job, raw, header",
-                [account.0],
+                &format!(
+                    "UPDATE actions SET state = 'sending' WHERE id = (
+                         SELECT a.id FROM actions a WHERE {READY} AND a.next_at <= ?2
+                         ORDER BY a.id LIMIT 1)
+                     RETURNING id, job, raw, header"
+                ),
+                params![account.0, now_ms],
                 |r| {
                     Ok((
                         r.get::<_, i64>(0)?,
@@ -111,12 +160,136 @@ impl Queue {
         .transpose()
     }
 
-    /// A job that will be tried again.
-    pub fn retry_job(&self, id: i64) -> Result<()> {
+    /// A job that waits for the account (offline, sign-in, a server that asked to wait), not
+    /// for itself: it goes again at `next_at_ms` and its count stays.
+    pub fn retry_job(&self, id: i64, next_at_ms: i64, error: &Error) -> Result<()> {
+        let (kind, text) = stored(error);
         self.conn
-            .execute("UPDATE actions SET state = 'queued' WHERE id = ?", [id])
+            .execute(
+                "UPDATE actions SET state = 'queued', next_at = ?,
+                     error_kind = coalesce(?, error_kind), error = coalesce(?, error)
+                 WHERE id = ?",
+                params![next_at_ms, kind, text, id],
+            )
             .db()
             .map(drop)
+    }
+
+    /// The server failed this job: one more error counts. Below [`MAX_ATTEMPTS`] it waits
+    /// ([`wait_after`]) and goes again; then it is `failed`. True when it is `failed` now.
+    pub fn count_failure(&mut self, id: i64, now_ms: i64, error: &Error) -> Result<bool> {
+        let tx = self.conn.transaction().db()?;
+        let attempts: u32 = tx
+            .query_row(
+                "UPDATE actions SET attempts = attempts + 1 WHERE id = ? RETURNING attempts",
+                [id],
+                |r| r.get(0),
+            )
+            .db()?;
+        let failed = attempts >= MAX_ATTEMPTS;
+        let next_at = now_ms + wait_after(attempts).as_millis() as i64;
+        let (kind, text) = stored(error);
+        tx.execute(
+            "UPDATE actions SET state = ?, next_at = ?, error_kind = ?, error = ? WHERE id = ?",
+            params![
+                if failed { "failed" } else { "queued" },
+                next_at,
+                kind,
+                text,
+                id
+            ],
+        )
+        .db()?;
+        tx.commit().db()?;
+        Ok(failed)
+    }
+
+    /// When the Account's next job may go (Unix milliseconds), for the loop's wait.
+    pub fn next_job_due(&self, account: AccountId) -> Result<Option<i64>> {
+        self.conn
+            .query_row(
+                &format!("SELECT min(a.next_at) FROM actions a WHERE {READY}"),
+                [account.0],
+                |r| r.get(0),
+            )
+            .db()
+    }
+
+    /// The Account's `failed` jobs, in queue order.
+    pub fn failed_jobs(&self, account: AccountId) -> Result<Vec<FailedJob>> {
+        let rows: Vec<(i64, String, Option<String>, Option<String>)> = self
+            .conn
+            .prepare_cached(
+                "SELECT id, job, error_kind, error FROM actions
+                 WHERE account = ? AND state = 'failed' ORDER BY id",
+            )
+            .db()?
+            .query_map([account.0], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .db()?
+            .collect::<rusqlite::Result<_>>()
+            .db()?;
+        rows.into_iter()
+            .map(|(id, job, kind, text)| {
+                Ok(FailedJob {
+                    id,
+                    account,
+                    action: match parse(&job)? {
+                        Job::Apply(action) => Some(action),
+                        _ => None,
+                    },
+                    error: restored(kind.as_deref(), text.unwrap_or_default()),
+                })
+            })
+            .collect()
+    }
+
+    /// The person retries a `failed` job: it goes once more at once, and a server error makes
+    /// it `failed` again. Returns its Account; `NotFound` when it is not `failed`.
+    pub fn retry_failed(&self, id: i64) -> Result<AccountId> {
+        self.conn
+            .query_row(
+                "UPDATE actions SET state = 'queued', next_at = 0, attempts = ?
+                 WHERE id = ? AND state = 'failed' RETURNING account",
+                params![MAX_ATTEMPTS - 1, id],
+                |r| r.get(0),
+            )
+            .optional()
+            .db()?
+            .map(AccountId)
+            .ok_or_else(|| Error::NotFound(format!("no failed change {id}")))
+    }
+
+    /// A `failed` job, to discard it ([`Queue::settle_action`]). `NotFound` when it is not
+    /// `failed`.
+    pub fn failed_job(&self, id: i64) -> Result<(AccountId, Queued)> {
+        let (account, job, raw, header) = self
+            .conn
+            .query_row(
+                "SELECT account, job, raw, header FROM actions WHERE id = ? AND state = 'failed'",
+                [id],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, Option<Vec<u8>>>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                    ))
+                },
+            )
+            .optional()
+            .db()?
+            .ok_or_else(|| Error::NotFound(format!("no failed change {id}")))?;
+        Ok((
+            AccountId(account),
+            Queued {
+                id,
+                job: parse(&job)?,
+                raw: raw.unwrap_or_default(),
+                header,
+            },
+        ))
     }
 
     pub fn finish_job(&self, id: i64) -> Result<()> {
@@ -129,7 +302,7 @@ impl Queue {
     /// The server gave the Message the `remote_id` `new`: its later jobs use it.
     pub fn rename(&mut self, account: AccountId, old: &str, new: &str) -> Result<()> {
         let tx = self.conn.transaction().db()?;
-        for (id, job) in rows(&tx, account, old, &["queued", "held"])? {
+        for (id, job) in rows(&tx, account, old, &["queued", "held", "failed"])? {
             let job = match job {
                 Job::Apply(action) => Job::Apply(with_remote_id(action, new)),
                 other => other,
@@ -308,7 +481,12 @@ pub fn message_actions(
 ) -> Result<Vec<Action>> {
     let mut pending = Vec::new();
     for remote in remotes {
-        pending.extend(rows(conn, account, remote, &["queued", "held", "sending"])?);
+        pending.extend(rows(
+            conn,
+            account,
+            remote,
+            &["queued", "held", "sending", "failed"],
+        )?);
     }
     pending.sort_by_key(|(id, _)| *id);
     Ok(pending
@@ -327,12 +505,27 @@ pub fn add_action(
     target: &Target,
     action: Action,
 ) -> Result<()> {
-    let all = rows(conn, account, &target.remote_id, &["queued", "held"])?;
+    let all = rows(
+        conn,
+        account,
+        &target.remote_id,
+        &["queued", "held", "failed"],
+    )?;
     let state = if all.iter().any(|(_, job)| matches!(job, Job::Moved { .. })) {
         "held"
     } else {
         "queued"
     };
+    // A new action on the Message is the person's retry of its waiting and failed jobs: they
+    // merge with it as unsent jobs, and start their count again. (The merge below also moves
+    // jobs from row to row, so a count could not stay with its job.)
+    conn.execute(
+        "UPDATE actions SET attempts = 0, next_at = 0, error_kind = NULL, error = NULL,
+             state = CASE state WHEN 'failed' THEN ? ELSE state END
+         WHERE account = ? AND remote_id = ? AND state IN ('queued', 'held', 'failed')",
+        params![state, account.0, target.remote_id],
+    )
+    .db()?;
     let unsent: Vec<(i64, Action)> = all
         .into_iter()
         .filter_map(|(id, job)| match job {
@@ -495,6 +688,25 @@ fn rows(
         .collect()
 }
 
+/// The kind and text of an error that keeps a job, as the queue saves them.
+fn stored(error: &Error) -> (Option<&'static str>, Option<&str>) {
+    match error {
+        Error::Offline(text) => (Some("offline"), Some(text)),
+        Error::Server { message, .. } => (Some("server"), Some(message)),
+        _ => (None, None),
+    }
+}
+
+fn restored(kind: Option<&str>, text: String) -> Error {
+    match kind {
+        Some("offline") => Error::Offline(text),
+        _ => Error::Server {
+            message: text,
+            retry_after: None,
+        },
+    }
+}
+
 fn with_remote_id(action: Action, new: &str) -> Action {
     let remote_id = new.to_string();
     match action {
@@ -563,7 +775,7 @@ mod tests {
     /// Every job, in the order the loop takes them (claimed and finished).
     fn drain(q: &mut Queue) -> Vec<Action> {
         let mut out = Vec::new();
-        while let Some(job) = q.claim_job(A).unwrap() {
+        while let Some(job) = q.claim_job(A, 0).unwrap() {
             q.finish_job(job.id).unwrap();
             if let Job::Apply(action) = job.job {
                 out.push(action);
@@ -639,7 +851,7 @@ mod tests {
         let path = dir.path().join("q.sqlite3");
         let mut q = Queue::open(&path).unwrap();
         push(&mut q, "m1", mv("m1", &[], &["INBOX"]));
-        q.claim_job(A).unwrap().unwrap();
+        q.claim_job(A, 0).unwrap().unwrap();
         push(&mut q, "m1", mv("m1", &["INBOX"], &[]));
         drop(q);
         let mut q = Queue::open(&path).unwrap();
@@ -664,7 +876,7 @@ mod tests {
     fn a_rename_moves_the_later_jobs_to_the_new_id() {
         let (_d, mut q) = queue();
         push(&mut q, "m1", mv("m1", &[], &["INBOX"]));
-        let first = q.claim_job(A).unwrap().unwrap();
+        let first = q.claim_job(A, 0).unwrap().unwrap();
         push(&mut q, "m1", star("m1", true));
         q.finish_job(first.id).unwrap();
         q.rename(A, "m1", "u9").unwrap();
@@ -674,7 +886,7 @@ mod tests {
     /// Moves m1 (in flight), queues a star after it, and holds the star (no new id).
     fn held_star(q: &mut Queue, header: Option<&str>) {
         push(q, "m1", mv("m1", &["Archive"], &["INBOX"]));
-        let first = q.claim_job(A).unwrap().unwrap();
+        let first = q.claim_job(A, 0).unwrap().unwrap();
         push(q, "m1", star("m1", true));
         q.finish_job(first.id).unwrap();
         q.hold(A, "m1", header, Some("Archive".into())).unwrap();
@@ -697,6 +909,147 @@ mod tests {
         assert_eq!(q.release(A, &markers[0], "u9").unwrap(), vec![both.clone()]);
         assert_eq!(drain(&mut q), vec![both]);
         assert!(q.pending(A).unwrap().is_empty(), "the marker is gone");
+    }
+
+    fn bug() -> Error {
+        Error::Server {
+            message: "[SERVERBUG] internal error".into(),
+            retry_after: None,
+        }
+    }
+
+    /// Claims the next job at `now` and counts a server error for it.
+    fn fail_next(q: &mut Queue, now: i64) -> (Action, bool) {
+        let job = q.claim_job(A, now).unwrap().expect("a job may go");
+        let failed = q.count_failure(job.id, now, &bug()).unwrap();
+        match job.job {
+            Job::Apply(action) => (action, failed),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_failing_job_waits_alone_and_the_later_jobs_of_its_message_wait_behind_it() {
+        let (_d, mut q) = queue();
+        push(&mut q, "m1", star("m1", true));
+        push(&mut q, "m1", mv("m1", &["Archive"], &["INBOX"]));
+        push(&mut q, "m2", seen("m2"));
+        assert_eq!(fail_next(&mut q, 1_000), (star("m1", true), false));
+        // The move of m1 does not overtake its flag change; m2 goes on.
+        assert_eq!(drain(&mut q), vec![seen("m2")]);
+        let due = q.next_job_due(A).unwrap().unwrap();
+        assert!((1_000 + 2_500..=1_000 + 5_000).contains(&due), "{due}");
+        assert!(q.claim_job(A, due - 1).unwrap().is_none());
+        let job = q.claim_job(A, due).unwrap().unwrap();
+        assert_eq!(job.job, Job::Apply(star("m1", true)));
+        q.finish_job(job.id).unwrap();
+        assert_eq!(drain(&mut q), vec![mv("m1", &["Archive"], &["INBOX"])]);
+    }
+
+    #[test]
+    fn sent_copies_keep_their_order() {
+        let (_d, mut q) = queue();
+        for folder in ["Sent", "Sent"] {
+            let job = Job::Append {
+                folder: folder.into(),
+                flags: Flags::default(),
+            };
+            insert(&q.conn, A, None, &job, b"raw", "queued").unwrap();
+        }
+        let first = q.claim_job(A, 0).unwrap().unwrap();
+        q.count_failure(first.id, 0, &bug()).unwrap();
+        assert!(
+            q.claim_job(A, 0).unwrap().is_none(),
+            "the second copy waits"
+        );
+    }
+
+    /// The worst interrupted case: Hyperbox stops while a job waits, and while it is sent.
+    #[test]
+    fn the_count_and_the_wait_survive_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("q.sqlite3");
+        let mut q = Queue::open(&path).unwrap();
+        push(&mut q, "m1", star("m1", true));
+        let mut now = 0;
+        for _ in 0..3 {
+            now = q.next_job_due(A).unwrap().unwrap();
+            assert!(!fail_next(&mut q, now).1);
+        }
+        let due = q.next_job_due(A).unwrap().unwrap();
+        // Stopped while it is sent: the try did not end, so it does not count.
+        q.claim_job(A, due).unwrap().unwrap();
+        drop(q);
+        let mut q = Queue::open(&path).unwrap();
+        assert_eq!(q.next_job_due(A).unwrap(), Some(due), "the wait stays");
+        assert!(q.claim_job(A, now).unwrap().is_none());
+        let mut failed = false;
+        for attempt in 4..=MAX_ATTEMPTS {
+            assert!(!failed, "failed before attempt {attempt}");
+            let due = q.next_job_due(A).unwrap().unwrap();
+            failed = fail_next(&mut q, due).1;
+        }
+        assert!(
+            failed,
+            "failed at attempt {MAX_ATTEMPTS}, with the 3 before the restart"
+        );
+        assert!(q.claim_job(A, i64::MAX).unwrap().is_none());
+        assert_eq!(q.next_job_due(A).unwrap(), None);
+        assert_eq!(
+            q.failed_jobs(A).unwrap(),
+            vec![FailedJob {
+                id: 1,
+                account: A,
+                action: Some(star("m1", true)),
+                error: bug(),
+            }]
+        );
+        assert!(
+            q.pending(A).unwrap().contains("m1"),
+            "its local change stays"
+        );
+    }
+
+    fn failed_star(q: &mut Queue) -> i64 {
+        push(q, "m1", star("m1", true));
+        for _ in 0..MAX_ATTEMPTS {
+            let due = q.next_job_due(A).unwrap().unwrap();
+            fail_next(q, due);
+        }
+        q.failed_jobs(A).unwrap()[0].id
+    }
+
+    #[test]
+    fn a_retry_of_a_failed_job_is_one_try() {
+        let (_d, mut q) = queue();
+        let id = failed_star(&mut q);
+        assert_eq!(q.retry_failed(id).unwrap(), A);
+        assert!(matches!(q.retry_failed(id), Err(Error::NotFound(_))));
+        assert_eq!(fail_next(&mut q, 0), (star("m1", true), true));
+        q.retry_failed(id).unwrap();
+        assert_eq!(drain(&mut q), vec![star("m1", true)]);
+    }
+
+    #[test]
+    fn a_new_action_on_the_message_merges_with_its_failed_job_and_retries_it() {
+        let (_d, mut q) = queue();
+        failed_star(&mut q);
+        push(&mut q, "m1", seen("m1"));
+        assert!(q.failed_jobs(A).unwrap().is_empty());
+        let merged = flags("m1", Some(true), Some(true));
+        assert_eq!(fail_next(&mut q, 0), (merged, false), "a new count");
+    }
+
+    #[test]
+    fn the_wait_doubles_with_jitter_up_to_an_hour() {
+        for (attempts, full) in [(1, 5), (2, 10), (3, 20), (10, 2560), (11, 3600), (40, 3600)] {
+            let wait = wait_after(attempts);
+            let full = Duration::from_secs(full);
+            assert!(
+                wait >= full / 2 && wait <= full,
+                "{wait:?} after {attempts}"
+            );
+        }
     }
 
     #[test]

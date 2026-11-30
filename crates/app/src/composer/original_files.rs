@@ -22,11 +22,10 @@ pub(super) async fn read(
         .await?;
     let html = body.html.clone().unwrap_or_default();
     tokio::task::spawn_blocking(move || {
-        let root = crate::attachment_files::open_root();
         original
             .attachments
             .into_iter()
-            .map(|file| entry(&root, file, &html))
+            .map(|file| entry(file, &html))
             .collect::<std::io::Result<Vec<_>>>()
     })
     .await
@@ -34,8 +33,8 @@ pub(super) async fn read(
     .map_err(|e| Error::Storage(e.to_string()))
 }
 
-fn entry(root: &std::path::Path, file: DraftAttachment, html: &str) -> std::io::Result<Value> {
-    let dir = hyperbox_sync::private_dir(root, &Uuid::new_v4().to_string())?;
+fn entry(file: DraftAttachment, html: &str) -> std::io::Result<Value> {
+    let dir = crate::attachment_files::open_dir(&Uuid::new_v4().to_string())?;
     let path = dir.join(hyperbox_sync::safe_name(&file.name));
     OpenOptions::new()
         .write(true)

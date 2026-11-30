@@ -757,7 +757,7 @@ fn mail_view(path: &Path, raw: &[u8]) -> Option<MailView> {
     };
     // Its files go to this run's folder, never into the cache.
     let folder = path.parent()?.file_name()?.to_string_lossy().into_owned();
-    let inner = private_dir(&open_root(), &format!("mail-{folder}")).ok()?;
+    let inner = open_dir(&format!("mail-{folder}")).ok()?;
     let files = draft
         .attachments
         .iter()
@@ -839,6 +839,13 @@ fn free_name(dir: &Path, name: &str) -> PathBuf {
 /// (owner-only), cleared at each start.
 pub(crate) fn open_root() -> PathBuf {
     hyperbox_core::profile::home().join("opened")
+}
+
+/// A new owner-only folder `sub` in [`open_root`]. It makes the profile's home folder when it is
+/// missing: only the mail store makes it, and a demo run, a test or a capture has no store there.
+pub(crate) fn open_dir(sub: &str) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(hyperbox_core::profile::home())?;
+    private_dir(&open_root(), sub)
 }
 
 /// Removes the files an earlier run wrote there: the app calls it once at start. Only a real,

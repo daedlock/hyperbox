@@ -62,11 +62,11 @@ Item {
         id: driver
         timeout: 3000
         steps: [
-            { what: "the chooser: three choices", until: () => flow.step === "welcome" && flow.googleButton.activeFocus,
+            { what: "the chooser: three choices", until: () => flow.settled && flow.step === "welcome" && flow.googleButton.activeFocus,
               then: () => {
                   Theme.motionScale = 0
-                  flow.syncWaitMax = 100
-                  check(flow.scene === "welcome" && flow.sceneTitle.text === "Add your first account"
+                  flow.syncWaitMax = 1500
+                  check(flow.view === "welcome" && flow.sceneTitle.text === "Add your first account"
                         && flow.sceneBody.text === "Read Gmail, Outlook, iCloud and all your other mail in one fast inbox.", "the first-run words")
                   check(flow.googleButton.visible && flow.microsoftButton.visible && flow.otherButton.visible, "Google, Microsoft, Other provider")
                   check(flow.otherButton.text === "Other provider", "Other provider, got " + flow.otherButton.text)
@@ -74,192 +74,208 @@ Item {
                   click(flow.microsoftButton)
               } },
             { what: "Microsoft: no lookup, the browser sign-in reaches the demo service",
-              until: () => flow.step === "microsoft" && flow.googleError !== null,
+              until: () => flow.settled && flow.step === "microsoft" && flow.googleError !== null,
               then: () => {
                   check(flow.profile === "microsoft" && test.foundAnswers === 0, "no address lookup")
                   check(flow.googleError.details.includes("demo cannot add accounts"), "the demo's answer")
                   click(flow.backButton)
               } },
-            { what: "Cancel goes back to the chooser", until: () => flow.step === "welcome",
+            { what: "Cancel goes back to the chooser", until: () => flow.settled && flow.step === "welcome",
               then: () => click(flow.googleButton) },
             { what: "Google: no lookup, the demo refuses before a browser opens",
-              until: () => flow.step === "google" && flow.googleError !== null,
+              until: () => flow.settled && flow.step === "google" && flow.googleError !== null,
               then: () => {
                   check(flow.profile === "google" && test.foundAnswers === 0, "no address lookup")
                   click(flow.backButton)
               } },
-            { what: "the chooser again", until: () => flow.step === "welcome",
+            { what: "the chooser again", until: () => flow.settled && flow.step === "welcome",
               then: () => click(flow.otherButton) },
-            { what: "Other provider: the address", until: () => flow.step === "address" && flow.addressField.input.activeFocus,
+            { what: "Other provider: the address", until: () => flow.settled && flow.step === "address" && flow.addressField.input.activeFocus,
               then: () => {
-                  check(flow.card.title === "Other provider" && flow.card.body === "Hyperbox finds your provider from your address.", "the SetupAddress words")
+                  check(flow.sceneTitle.text === "Your email address" && flow.sceneBody.text === "Hyperbox finds the settings of your provider.", "the MailOnboard address words")
                   check(flow.primaryButton.text === "Continue" && !flow.primaryButton.enabled, "Continue is off with no address")
                   check(flow.backButton.text === "Back", "Back")
                   type("lina@north")
-                  check(flow.primaryButton.enabled, "Continue is on for typed text (SetupAddress typed, invalid)")
-                  click(flow.primaryButton)
-              } },
-            { what: "a partial address: the field says why", until: () => flow.addressField.error !== "",
-              then: () => {
-                  check(flow.addressField.error === "Type a full email address, for example name@example.com.", "the words, got " + flow.addressField.error)
-                  check(test.foundAnswers === 0 && flow.busy === "", "no lookup")
+                  check(!flow.primaryButton.enabled && flow.addressField.error === "", "Continue stays off for a partial address, with no error")
+                  events.keyClick(Qt.Key_Return, Qt.NoModifier, -1)
+                  check(test.foundAnswers === 0 && flow.busy === "", "Enter does not look up a partial address")
                   type(".example")
-                  check(flow.addressField.error === "", "typing clears the error")
+                  check(flow.primaryButton.enabled, "Continue is on for a full address")
                   click(flow.primaryButton)
               } },
             { what: "nothing found (the demo has no network): No settings found",
-              until: () => flow.result === "notFound" && flow.foundCard.visible,
+              until: () => flow.settled && flow.result === "notFound" && flow.foundCard.visible,
               then: () => {
-                  check(test.foundAnswers === 1 && flow.step === "address", "one lookup, in place")
-                  check(flow.foundCard.title === "No settings found" && flow.foundCard.subtitle === "north.example", "the card, got " + flow.foundCard.title)
-                  check(!flow.passwordField.visible, "no password yet")
+                  check(test.foundAnswers === 1 && flow.step === "address" && flow.view === "found", "one lookup, the found view")
+                  check(flow.sceneTitle.text === "No settings found" && flow.sceneBody.text === "lina@north.example", "the words, got " + flow.sceneTitle.text)
+                  check(flow.foundCard.title === "north.example", "the card, got " + flow.foundCard.title)
+                  check(!flow.passwordField.visible && !flow.addressField.visible, "no field")
                   check(flow.primaryButton.text === "Type settings", "Type settings, got " + flow.primaryButton.text)
                   click(flow.primaryButton)
               } },
-            { what: "Type settings: the server form, filled in", until: () => flow.step === "manual" && flow.imapHostField.input.activeFocus,
+            { what: "Type settings: the server form, filled in", until: () => flow.settled && flow.step === "manual" && flow.imapHostField.input.activeFocus,
               then: () => {
-                  check(flow.card.title === "Server settings" && flow.card.width === 560, "ImapCustom, 560 px")
+                  check(flow.sceneTitle.text === "Server settings", "the title, got " + flow.sceneTitle.text)
+                  check(flow.imapHostField.label === "Incoming server (IMAP)" && flow.imapPortField.width === 92, "the server and its 92 px port")
                   check(flow.imapHostField.text === "imap.north.example" && flow.settings().smtp.host === "smtp.north.example", "the suggestions")
                   retype(flow.imapHostField, "mail.north.example")
                   flow.passwordField.input.forceActiveFocus()
                   type("abcd")
                   click(flow.backButton)
               } },
-            { what: "Back keeps the corrections", until: () => flow.step === "address",
+            { what: "Back keeps the corrections", until: () => flow.settled && flow.step === "address" && flow.view === "found",
               then: () => {
                   check(flow.imapHost === "mail.north.example" && flow.password === "abcd", "the corrected server and the password")
                   check(flow.result === "notFound" && flow.address === "lina@north.example", "the address and what was found")
                   click(flow.backButton)
               } },
-            { what: "Back to the chooser keeps the address", until: () => flow.step === "welcome",
-              then: () => click(flow.otherButton) },
-            { what: "the address step as it was", until: () => flow.step === "address",
+            { what: "Back from what was found: the address again", until: () => flow.settled && flow.view === "address",
               then: () => {
-                  check(flow.address === "lina@north.example" && flow.result === "notFound", "the address and the result stay")
-                  // An edit removes the result (T5) and Continue comes back.
+                  check(flow.address === "lina@north.example" && flow.result === "" && flow.password === "", "the address stays, what was found goes")
+                  click(flow.backButton)
+              } },
+            { what: "Back to the chooser keeps the address", until: () => flow.settled && flow.step === "welcome",
+              then: () => click(flow.otherButton) },
+            { what: "the address step as it was", until: () => flow.settled && flow.step === "address" && flow.addressField.input.activeFocus,
+              then: () => {
+                  check(flow.address === "lina@north.example", "the address stays")
                   retype(flow.addressField, "lina@fastmail.com")
                   check(flow.result === "" && flow.primaryButton.text === "Continue", "a new address: Continue")
-                  check(flow.password === "", "the password goes with the old address")
                   click(flow.primaryButton)
               } },
-            { what: "Fastmail found: the how-to and the app password", until: () => flow.result === "provider" && flow.passwordField.input.activeFocus,
+            { what: "Fastmail found: Sign in to Fastmail, the app password", until: () => flow.settled && flow.view === "password" && flow.passwordField.input.activeFocus,
               then: () => {
-                  check(test.foundAnswers === 2, "a second lookup")
-                  check(flow.foundCard.title === "Fastmail account found" && flow.foundCard.subtitle === "From the known providers", "the card, got " + flow.foundCard.title + " / " + flow.foundCard.subtitle)
-                  check(flow.foundCard.headAction === "Open Fastmail" && flow.helpPage("app_password") === test.fastmailPage, "the Fastmail page")
-                  check(flow.foundCard.steps.length === 3 && flow.foundCard.text.startsWith("Fastmail needs an app password"), "the how-to")
-                  check(flow.passwordField.label === "App password", "an app password")
+                  check(test.foundAnswers === 2 && flow.result === "provider", "a second lookup")
+                  check(flow.sceneTitle.text === "Sign in to Fastmail" && flow.sceneBody.text === "lina@fastmail.com", "the words, got " + flow.sceneTitle.text)
+                  check(!flow.foundCard.visible, "no card: the field says how")
+                  check(flow.passwordField.label === "App password" && flow.passwordField.hint === "Fastmail needs an app password for mail apps. Make one in your Fastmail settings.",
+                        "the label and the hint, got " + flow.passwordField.hint)
+                  check(flow.settingsButton.visible && flow.settingsButton.text === "Open Fastmail settings" && flow.helpPage("app_password") === test.fastmailPage, "the Fastmail page")
+                  check(!flow.backButton.visible, "the page is the second action")
                   const s = flow.settings()
                   check(s.imap.host === "imap.fastmail.com" && s.imap.port === 993 && s.smtp.host === "smtp.fastmail.com" && s.user === "lina@fastmail.com",
                         "Fastmail's servers, got " + JSON.stringify(s))
                   check(flow.found.profile === "fastmail" && flow.wantsCalendar, "the Fastmail profile, with its calendar")
-                  check(flow.primaryButton.text === "Connect" && !flow.primaryButton.enabled, "Connect waits for the password")
+                  check(flow.primaryButton.text === "Continue" && !flow.primaryButton.enabled, "Continue waits for the password")
                   type("abcdabcdabcdabcd")
-                  check(flow.primaryButton.enabled, "Connect is on")
-                  // A refused app password: the field says it (SetupAddress failed).
+                  check(flow.primaryButton.enabled, "Continue is on")
+                  // A refused app password: the field says it (MailOnboard wrong).
                   AccountSetup.checked(JSON.stringify({ ok: false, side: "imap", kind: "password" }))
               } },
-            { what: "a refused app password", until: () => flow.passwordField.error !== "",
+            { what: "a refused app password", until: () => flow.settled && flow.passwordField.error !== "",
               then: () => {
-                  check(flow.passwordField.error === "Fastmail did not accept this app password. Copy it again, or make a new one.", "the words, got " + flow.passwordField.error)
-                  check(flow.foundCard.visible && !flow.foundHead.visible, "the how-to stays")
+                  check(flow.passwordField.error === "Fastmail did not accept this password. Check it, or make a new one.", "the words, got " + flow.passwordField.error)
+                  check(flow.primaryButton.text === "Try again", "Try again, got " + flow.primaryButton.text)
                   check(flow.passwordField.input.selectedText === flow.passwordField.text, "the password is selected")
+                  events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1)
+              } },
+            { what: "Esc: the address again", until: () => flow.settled && flow.view === "address" && flow.addressField.input.activeFocus,
+              then: () => {
                   // Google Workspace found by its mail server records.
                   retype(flow.addressField, "sam@studio.example")
                   AccountSetup.found(test.found("sam@studio.example", { known: "gmail", name: "Gmail", source: "preset", from: "mx", verified: true, profile: "google" }))
               } },
-            { what: "Google found: Continue with Google, with its mark", until: () => flow.result === "google",
+            { what: "Google found: Continue with Google, with its mark", until: () => flow.settled && flow.result === "google" && flow.primaryButton.activeFocus,
               then: () => {
-                  check(flow.foundCard.title === "Google account found" && flow.foundCard.subtitle === "studio.example uses Google Workspace", "the card, got " + flow.foundCard.subtitle)
+                  check(flow.sceneTitle.text === "Google account found" && flow.foundCard.title === "studio.example uses Google Workspace", "the card, got " + flow.foundCard.title)
                   check(flow.foundCard.icon === "google", "the Google mark in the card head")
                   check(flow.primaryButton.text === "Continue with Google" && flow.primaryButton.icon.name === "google", "Continue with Google")
                   check(!flow.passwordField.visible && !flow.editButton.visible, "no password, no Edit")
                   click(flow.primaryButton)
               } },
-            { what: "Continue with Google: the demo refuses", until: () => flow.step === "google" && flow.googleError !== null,
+            { what: "Continue with Google: the demo refuses", until: () => flow.settled && flow.step === "google" && flow.googleError !== null,
               then: () => {
                   check(flow.profile === "google", "the Google profile")
                   click(flow.backButton)
               } },
-            { what: "Cancel returns to the provider found", until: () => flow.step === "address",
+            { what: "Cancel returns to the provider found", until: () => flow.settled && flow.step === "address",
               then: () => {
                   check(flow.result === "google" && flow.address === "sam@studio.example", "still Google, same address")
+                  click(flow.backButton)
+              } },
+            { what: "Back: the address", until: () => flow.settled && flow.view === "address",
+              then: () => {
                   // Microsoft 365 found by its tenant.
                   retype(flow.addressField, "sam@work.example.com")
                   AccountSetup.found(test.found("sam@work.example.com", { known: "microsoft365", name: "Microsoft 365", source: "preset", from: "tenant", verified: true, profile: "microsoft" }))
               } },
-            { what: "Microsoft found", until: () => flow.result === "microsoft",
+            { what: "Microsoft found", until: () => flow.settled && flow.result === "microsoft",
               then: () => {
-                  check(flow.foundCard.title === "Microsoft account found" && flow.foundCard.subtitle === "work.example.com uses Microsoft 365", "the card, got " + flow.foundCard.subtitle)
+                  check(flow.foundCard.title === "work.example.com uses Microsoft 365", "the card, got " + flow.foundCard.title)
                   check(flow.foundCard.icon === "microsoft", "the Microsoft mark")
                   check(flow.primaryButton.text === "Continue with Microsoft", "Continue with Microsoft")
+                  click(flow.backButton)
+              } },
+            { what: "Back: the address once more", until: () => flow.settled && flow.view === "address",
+              then: () => {
                   // Servers from DNS that the person must confirm.
                   retype(flow.addressField, "lina@north.example")
                   AccountSetup.found(test.found("lina@north.example", {}))
               } },
-            { what: "servers found, not confirmed", until: () => flow.result === "unverified",
+            { what: "servers found, not confirmed", until: () => flow.settled && flow.result === "unverified",
               then: () => {
-                  check(flow.foundCard.title === "Servers found, not confirmed" && flow.foundCard.subtitle === "From the mail server records of north.example", "the card")
+                  check(flow.sceneTitle.text === "Servers found, not confirmed" && flow.foundCard.title === "From the mail server records of north.example", "the card")
                   check(flow.foundCard.facts.length === 2 && flow.foundCard.facts[0].value === "mail.north.example · 993 · TLS", "the servers, got " + JSON.stringify(flow.foundCard.facts))
                   check(flow.editButton.visible && flow.primaryButton.text === "Use these servers", "Edit and Use these servers")
                   check(!flow.passwordField.visible, "no password before the yes")
                   click(flow.editButton)
               } },
-            { what: "Edit opens the server form with these servers", until: () => flow.step === "manual",
+            { what: "Edit opens the server form with these servers", until: () => flow.settled && flow.step === "manual",
               then: () => {
                   check(flow.imapHostField.text === "mail.north.example", "the found server")
                   retype(flow.imapHostField, "imap.north.example")
                   click(flow.backButton)
               } },
-            { what: "back at the servers to confirm", until: () => flow.step === "address" && flow.result === "unverified",
+            { what: "back at the servers to confirm", until: () => flow.settled && flow.step === "address" && flow.result === "unverified",
               then: () => {
                   check(flow.imapHost === "imap.north.example", "the correction stays, got " + flow.imapHost)
                   click(flow.primaryButton)
               } },
-            { what: "the yes asks for the password in place", until: () => flow.passwordField.visible && flow.passwordField.input.activeFocus,
+            { what: "the yes asks for the password", until: () => flow.settled && flow.passwordField.visible && flow.passwordField.input.activeFocus,
               then: () => {
-                  check(flow.confirmed && flow.step === "address", "confirmed, same step")
-                  check(flow.passwordField.label === "Password", "a plain password")
-                  check(flow.primaryButton.text === "Connect", "Connect")
+                  check(flow.confirmed && flow.step === "address" && flow.view === "password", "confirmed, the password view")
+                  check(flow.sceneTitle.text === "Sign in to north.example", "the title, got " + flow.sceneTitle.text)
+                  check(flow.passwordField.label === "Password" && flow.foundCard.visible && flow.editButton.visible && flow.backButton.visible, "a plain password, the servers, Edit and Back")
+                  check(flow.primaryButton.text === "Continue", "Continue")
                   type("secret")
                   click(flow.primaryButton)
                   // The demo would ask the DNS for imap.north.example: its answer is dropped.
                   AccountSetup.cancel()
               } },
-            { what: "connecting: the how-to folds, the checks show", until: () => flow.busy === "imap",
+            { what: "connecting: the checks show", until: () => flow.settled && flow.busy === "imap",
               then: () => {
-                  check(flow.foundHead.visible && !flow.foundCard.visible, "the card folds to its head")
+                  check(flow.view === "checking" && !flow.passwordField.visible, "the checking view")
                   check(flow.connectSteps.visible && flow.connectSteps.steps[0].state === "run" && flow.connectSteps.steps[0].meta === "imap.north.example",
                         "Mail runs, got " + JSON.stringify(flow.connectSteps.steps))
                   check(flow.primaryButton.loading && !flow.primaryButton.enabled, "the button runs")
-                  check(flow.backButton.text === "Cancel" && flow.addressField.input.readOnly && flow.passwordField.input.readOnly, "Cancel; fields read-only")
+                  check(flow.backButton.text === "Cancel", "Cancel")
                   click(flow.backButton)
               } },
-            { what: "Cancel stops the test, the step stays", until: () => flow.busy === "",
+            { what: "Cancel stops the test, the step stays", until: () => flow.settled && flow.busy === "",
               then: () => {
-                  check(flow.step === "address" && flow.password === "secret" && flow.foundCard.visible, "the step and the password stay")
+                  check(flow.view === "password" && flow.password === "secret" && flow.foundCard.visible, "the view and the password stay")
                   click(flow.primaryButton)
                   AccountSetup.cancel()
               } },
-            { what: "Connect again", until: () => flow.busy === "imap",
+            { what: "Connect again", until: () => flow.settled && flow.busy === "imap",
               then: () => {
                   check(JSON.stringify(flow.settings().imap) === JSON.stringify({ host: "imap.north.example", port: 993, security: "tls" }), "the corrected server goes to the check")
                   AccountSetup.stage("smtp")
               } },
-            { what: "sending runs", until: () => flow.busy === "smtp",
+            { what: "sending runs", until: () => flow.settled && flow.busy === "smtp",
               then: () => {
                   const s = flow.connectSteps.steps
                   check(s[0].state === "done" && s[1].state === "run" && s[2].label === "Calendar" && s[2].state === "wait", "the checks, got " + JSON.stringify(s))
                   AccountSetup.checked(JSON.stringify({ ok: true, can_move: true, has_archive: true, settings: flow.settings() }))
               } },
-            { what: "the calendar check runs in place", until: () => flow.busy === "calendar",
+            { what: "the calendar check runs in place", until: () => flow.settled && flow.busy === "calendar",
               then: () => {
-                  check(flow.step === "address" && flow.connectSteps.steps[2].state === "run", "Calendar runs in the address step")
+                  check(flow.step === "address" && flow.view === "checking" && flow.connectSteps.steps[2].state === "run", "Calendar runs in the checks")
                   AccountSetup.calendarFound(JSON.stringify({ ok: true, home_set: "https://dav.north.example/home/", host: "dav.north.example",
                       discovered: {}, calendars: [{ name: "Personal", color: null }, { name: "Work", color: null }] }))
               } },
-            // The demo refuses every save: the address step says so, with Try again.
-            { what: "the save: the record the app sends", until: () => flow.problemKind === "failed",
+            // The demo refuses every save: the password view says so, with Try again.
+            { what: "the save: the record the app sends", until: () => flow.settled && flow.problemKind === "failed",
               then: () => {
                   const record = flow.saveRequest()
                   check(record.address === "lina@north.example" && record.profile === "generic", "the account, got " + JSON.stringify(record))
@@ -268,18 +284,18 @@ Item {
                   check(flow.problemBanner.visible && flow.primaryButton.text === "Try again", "the refused save, Try again")
                   AccountSetup.saved(JSON.stringify({ ok: true, name: "north.example", tone: 2 }))
               } },
-            { what: "Connected holds, then the account is added", until: () => flow.connected,
+            { what: "Connected holds, then the account is added", until: () => flow.settled && flow.connected,
               then: () => {
                   check(flow.primaryButton.text === "Connected" && flow.primaryButton.icon.name === "check", "Connected with a check")
                   check(!flow.backButton.visible, "no Back")
                   check(flow.connectSteps.steps.every(s => s.state === "done") && flow.connectSteps.steps[2].meta === "2 calendars", "every check done, got " + JSON.stringify(flow.connectSteps.steps))
                   check(test.addedName === "", "not yet: Connected holds for min-spinner")
               } },
-            { what: "first run: the first sync holds the page", until: () => flow.scene === "syncing",
+            { what: "first run: the first sync holds the page", until: () => flow.settled && flow.view === "syncing",
               then: () => check(flow.sceneTitle.text === "Getting your mail" && test.addedName === "", "Getting your mail, not added yet") },
-            { what: "then done names the address", until: () => flow.scene === "done",
+            { what: "then done names the address", until: () => flow.settled && flow.view === "done",
               then: () => check(flow.sceneBody.text === "lina@north.example is on this computer.", "the address, got " + flow.sceneBody.text) },
-            { what: "added after done", until: () => test.addedName === "north.example" },
+            { what: "added after done", until: () => flow.settled && test.addedName === "north.example" },
         ]
     }
 }

@@ -2,14 +2,15 @@ import QtQuick
 import Hyperbox
 import Hyperbox.Ui
 
-// Frame capture of the Add account transitions (the Add account motion spec on Hyperbox Screens). The out file's name picks the scene:
+// Frame capture of the Add account transitions on one page (artboard MailOnboard: the words and
+// the slot cross-fade, the scene stays). The out file's name picks the scene:
 //   hyperbox-capture file://$PWD/crates/app/tests/capture/AddAccountMotion.qml <dir>/<scene>-<theme>.png 1280 800 <theme>
-// Scenes: T1 (Next: chooser to Other provider), T2 (Back), T4 (looking), T5 (Fastmail found after
-// the checks), T5g (Google found before delay-spinner), T6 (a refused app password), T7 (the
-// checks end, Connected holds), T1w (Type settings: 440 to 560 px), R1 and R5 (T1 and T5 with
-// reduced motion). The start state is set with motion off; the change runs at motion scale 1
-// (R*: 0). Frames: <dir>/<scene>-<theme>/f<NNN>-<ms>.png every 16 ms, named by the time since the
-// change.
+// Scenes: T1 (chooser to the address), T2 (Back), T4 (looking), T5 (Fastmail found after the
+// checks: the password), T5g (Google found before delay-spinner), T6 (the checks end with a
+// refused app password), T7 (the checks end, Connected holds), T1w (Type settings: the scene
+// moves to compact, 200 to 120 px), R1 and R5 (T1 and T5 with reduced motion). The start state
+// is set with motion off; the change runs at motion scale 1 (R*: 0). Frames:
+// <dir>/<scene>-<theme>/f<NNN>-<ms>.png every 16 ms, named by the time since the change.
 Item {
     id: test
     property bool busy: true
@@ -64,7 +65,7 @@ Item {
             address("lina@north.example")
             AccountSetup.found(fastmail())
             flow.password = "abcdabcdabcdabcd"
-            if (scene === "T7") flow.busy = "smtp"
+            flow.busy = "smtp"
             break
         case "T1w":
             address("lina@north.example")
@@ -104,7 +105,7 @@ Item {
 
     property double t0: 0
     property int n: 0
-    readonly property int length: scene === "T7" ? 1100 : scene === "T4" ? 700 : 520
+    readonly property int length: scene === "T7" ? 1100 : scene === "T4" || scene === "T1w" ? 700 : 520
     Timer {
         id: shoot
         interval: 16

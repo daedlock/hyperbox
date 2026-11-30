@@ -5,7 +5,7 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. The calendar step of account setup (artboard
-// SetupCalendar; calendar.md K1–K3, K6) on the real AccountSetup, in the demo service: no
+// MailOnboard calendar, with the states of SetupCalendar; calendar.md K1–K3, K6) on the real AccountSetup, in the demo service: no
 // network and no keyring. The demo never answers a calendar check, so the test sends
 // AccountSetup's answers (`checked`, `calendarFound`, `saved`) and clicks the real buttons:
 // Cancel during the first check, Connect with a typed address, Connect again (retry) after "no
@@ -56,25 +56,25 @@ Item {
         id: driver
         timeout: 3000
         steps: [
-            { what: "the chooser shows", until: () => flow.step === "welcome",
+            { what: "the chooser shows", until: () => flow.settled && flow.step === "welcome",
               then: () => {
                   Theme.motionScale = 0
                   click(flow.otherButton)
               } },
-            { what: "the address", until: () => flow.step === "address" && flow.addressField.input.activeFocus,
+            { what: "the address", until: () => flow.settled && flow.step === "address" && flow.addressField.input.activeFocus,
               then: () => {
                   type("lina@fastmail.com")
                   click(flow.primaryButton)
               } },
-            { what: "Fastmail found", until: () => flow.result === "provider" && flow.passwordField.input.activeFocus,
+            { what: "Fastmail found", until: () => flow.settled && flow.result === "provider" && flow.passwordField.input.activeFocus,
               then: () => {
                   type("mail-app-password")
                   check(flow.wantsCalendar && flow.found.calendar_host === "caldav.fastmail.com", "Fastmail has a CalDAV calendar")
                   mailChecked()
               } },
-            { what: "connecting: the calendar check runs in place (SetupAddress connecting)", until: () => flow.step === "address" && flow.busy === "calendar",
+            { what: "connecting: the calendar check runs in place (SetupAddress connecting)", until: () => flow.settled && flow.step === "address" && flow.busy === "calendar",
               then: () => {
-                  check(flow.card.title === "Other provider", "the same step, got " + flow.card.title)
+                  check(flow.view === "checking" && flow.sceneTitle.text === "Connecting to Fastmail", "the checks, got " + flow.sceneTitle.text)
                   const steps = flow.connectSteps.steps
                   check(flow.connectSteps.visible && steps.length === 3 && steps[2].state === "run"
                         && steps[2].label === "Calendar" && steps[2].meta === "caldav.fastmail.com", "the steps, got " + JSON.stringify(steps))
@@ -82,7 +82,7 @@ Item {
                   check(flow.primaryButton.loading && !flow.primaryButton.enabled, "Connecting… runs")
                   click(flow.backButton)
               } },
-            { what: "Cancel: the password stays, nothing saved", until: () => flow.step === "address" && flow.busy === "",
+            { what: "Cancel: the password stays, nothing saved", until: () => flow.settled && flow.step === "address" && flow.busy === "",
               then: () => {
                   // An answer of the cancelled check comes too late and changes nothing.
                   answer({ ok: true, home_set: test.home, host: "caldav.fastmail.com", discovered: { quirks: test.quirks }, calendars: [] })
@@ -90,25 +90,25 @@ Item {
                   check(flow.password === "mail-app-password", "the password stays")
                   mailChecked()
               } },
-            { what: "the check again", until: () => flow.step === "address" && flow.busy === "calendar",
+            { what: "the check again", until: () => flow.settled && flow.step === "address" && flow.busy === "calendar",
               then: () => answer({ ok: false, kind: "not_found" }) },
-            { what: "not found (K3): the calendar address", until: () => flow.calendarUrlField.visible && flow.calendarUrlField.input.activeFocus,
+            { what: "not found (K3): the calendar address", until: () => flow.settled && flow.calendarUrlField.visible && flow.calendarUrlField.input.activeFocus,
               then: () => {
-                  check(flow.card.title === "No calendar found", "the K3 title, got " + flow.card.title)
-                  check(flow.card.body.startsWith("Hyperbox could not find a calendar for fastmail.com."), "the K3 words, got " + flow.card.body)
-                  check(flow.backButton.text === "Skip", "Skip")
+                  check(flow.sceneTitle.text === "No calendar found", "the K3 title, got " + flow.sceneTitle.text)
+                  check(flow.sceneBody.text.startsWith("Hyperbox could not find a calendar for fastmail.com."), "the K3 words, got " + flow.sceneBody.text)
+                  check(flow.backButton.text === "Skip the calendar", "Skip")
                   check(flow.primaryButton.text === "Connect" && !flow.primaryButton.enabled, "Connect waits for an address")
                   type("https://www.north.example/")
                   click(flow.primaryButton)
               } },
-            { what: "checking the typed address", until: () => flow.busy === "calendar",
+            { what: "checking the typed address", until: () => flow.settled && flow.busy === "calendar",
               then: () => {
                   check(flow.calendarRequest.url === "https://www.north.example/" && !flow.calendarRequest.own, "the manual URL with the mail password")
                   check(flow.checkingHost === "www.north.example", "Checking www.north.example…, got " + flow.checkingHost)
                   check(flow.primaryButton.loading && !flow.primaryButton.enabled, "Connecting… runs")
                   answer({ ok: false, kind: "not_calendar", host: "www.north.example" })
               } },
-            { what: "not a calendar: the field says why", until: () => flow.calendarUrlField.error !== "",
+            { what: "not a calendar: the field says why", until: () => flow.settled && flow.calendarUrlField.error !== "",
               then: () => {
                   check(flow.calendarUrlField.error === "www.north.example answered, but it has no calendars. Check the address with your provider.",
                         "the error, got " + flow.calendarUrlField.error)
@@ -116,36 +116,37 @@ Item {
                   type("https://dav.north.example/")
                   click(flow.primaryButton)
               } },
-            { what: "retry with the corrected address", until: () => flow.busy === "calendar" && flow.calendarRequest.url === "https://dav.north.example/",
+            { what: "retry with the corrected address", until: () => flow.settled && flow.busy === "calendar" && flow.calendarRequest.url === "https://dav.north.example/",
               then: () => answer({ ok: false, kind: "other_host", host: "dav.hosting.example", url: "https://dav.hosting.example/caldav/" }) },
-            { what: "another server asks for a yes", until: () => flow.calendarKind === "other_host" && flow.calendarHelp.visible,
+            { what: "another server asks for a yes", until: () => flow.settled && flow.calendarKind === "other_host" && flow.calendarFacts.visible,
               then: () => {
-                  check(flow.card.title === "Your calendar is on another server", "the title, got " + flow.card.title)
-                  check(flow.calendarHelp.facts.length === 2 && flow.calendarHelp.facts[1].value === "dav.hosting.example · TLS", "the facts")
+                  check(flow.sceneTitle.text === "Your calendar is on another server", "the title, got " + flow.sceneTitle.text)
+                  check(flow.calendarFacts.facts.length === 2 && flow.calendarFacts.facts[1].value === "dav.hosting.example · TLS", "the facts")
+                  check(!flow.calendarHelp.visible, "the facts as a plain list, no card")
                   check(flow.primaryButton.text === "Use dav.hosting.example", "the yes, got " + flow.primaryButton.text)
                   click(flow.primaryButton)
               } },
-            { what: "the yes connects to that host", until: () => flow.busy === "calendar",
+            { what: "the yes connects to that host", until: () => flow.settled && flow.busy === "calendar",
               then: () => {
                   check(flow.calendarRequest.url === "https://dav.hosting.example/caldav/", "the confirmed URL")
                   answer({ ok: false, kind: "password" })
               } },
-            { what: "a mail-only password: the calendar password", until: () => flow.calendarPasswordField.visible && flow.calendarPasswordField.input.activeFocus,
+            { what: "a mail-only password: the calendar password", until: () => flow.settled && flow.calendarPasswordField.visible && flow.calendarPasswordField.input.activeFocus,
               then: () => {
-                  check(flow.card.title === "This password is for mail only", "the title, got " + flow.card.title)
+                  check(flow.sceneTitle.text === "This password is for mail only", "the title, got " + flow.sceneTitle.text)
                   check(flow.calendarHelp.visible && flow.calendarHelp.headAction === "Open Fastmail", "the Fastmail how-to")
                   check(!flow.primaryButton.enabled, "Connect waits for the password")
                   type("calendar-app-password")
                   click(flow.primaryButton)
               } },
-            { what: "Connect with the calendar's own password", until: () => flow.busy === "calendar",
+            { what: "Connect with the calendar's own password", until: () => flow.settled && flow.busy === "calendar",
               then: () => {
                   check(flow.calendarRequest.own && flow.calendarRequest.url === "https://dav.hosting.example/caldav/", "the own password, same host")
                   answer({ ok: true, home_set: test.home, host: "caldav.fastmail.com", discovered: { quirks: test.quirks },
                            calendars: [{ name: "Personal", color: "#3a87ad" }, { name: "Work", color: null }] })
               } },
             // The demo refuses every save, so the mail step shows why.
-            { what: "found: the account is saved with its calendar", until: () => flow.problemKind === "failed",
+            { what: "found: the account is saved with its calendar", until: () => flow.settled && flow.problemKind === "failed",
               then: () => {
                   const record = flow.saveRequest()
                   check(record.profile === "fastmail" && record.address === "lina@fastmail.com", "the account, got " + JSON.stringify(record))
@@ -155,36 +156,36 @@ Item {
                   check(flow.step === "address" && flow.problemBanner.visible, "a refused save shows on the mail step")
                   AccountSetup.saved(JSON.stringify({ ok: true, name: "Fastmail", tone: 2 }))
               } },
-            { what: "the saved account names its calendars", until: () => test.addedName === "Fastmail",
+            { what: "the saved account names its calendars", until: () => flow.settled && test.addedName === "Fastmail",
               then: () => {
                   check(test.addedCalendars.length === 2 && test.addedCalendars[0].name === "Personal", "the calendar names, got " + JSON.stringify(test.addedCalendars))
                   test.addedName = ""
                   flow.connected = false
                   mailChecked()
               } },
-            { what: "a new check", until: () => flow.step === "address" && flow.busy === "calendar",
+            { what: "a new check", until: () => flow.settled && flow.step === "address" && flow.busy === "calendar",
               then: () => {
                   check(flow.calendarUrl === "" && flow.calendarPassword === "", "a new check starts clean")
                   answer({ ok: false, kind: "offline" })
               } },
-            { what: "offline: Try again repeats the check", until: () => flow.calendarKind === "offline",
+            { what: "offline: Try again repeats the check", until: () => flow.settled && flow.calendarKind === "offline",
               then: () => {
                   check(flow.primaryButton.text === "Try again" && flow.primaryButton.enabled, "Try again")
                   click(flow.primaryButton)
               } },
-            { what: "the check runs again from the address", until: () => flow.busy === "calendar",
+            { what: "the check runs again from the address", until: () => flow.settled && flow.busy === "calendar",
               then: () => {
                   check(flow.calendarRequest.url === null && !flow.calendarRequest.own, "from the address, with the mail password")
                   answer({ ok: false, kind: "not_found" })
               } },
-            { what: "Skip: the account without a calendar", until: () => flow.calendarKind === "not_found" && flow.backButton.text === "Skip",
+            { what: "Skip: the account without a calendar", until: () => flow.settled && flow.calendarKind === "not_found" && flow.backButton.text === "Skip the calendar",
               then: () => click(flow.backButton) },
-            { what: "saved without a calendar", until: () => flow.problemKind === "failed",
+            { what: "saved without a calendar", until: () => flow.settled && flow.problemKind === "failed",
               then: () => {
                   check(flow.saveRequest().calendar === null, "no calendar in the record")
                   AccountSetup.saved(JSON.stringify({ ok: true, name: "Fastmail", tone: 2 }))
               } },
-            { what: "added with no calendars", until: () => test.addedName === "Fastmail",
+            { what: "added with no calendars", until: () => flow.settled && test.addedName === "Fastmail",
               then: () => {
                   flow.connected = false
                   check(test.addedCalendars.length === 0, "no calendars")

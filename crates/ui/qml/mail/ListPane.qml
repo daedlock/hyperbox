@@ -639,13 +639,18 @@ T.Control {
                 }
             }
 
-            // The empty state sits at its own size, centered in the list area, and does not
-            // scroll (a child of the view, not of its content).
+            // The empty state sits at its own size a little above the middle of the list area (2
+            // parts of the free space around its content above it, 3 below, as the onboarding
+            // pages; its padding is part of the free space), and does not scroll (a child of the
+            // view, not of its content).
             Loader {
                 parent: rows
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: -0.1 * Math.max(0, parent.height - height + padding)
+                property real padding: 0
+                onLoaded: padding = (item.topPadding ?? 0) + (item.bottomPadding ?? 0)
                 active: root.emptyState !== null && rows.count === 0 && !root.loading && !skeleton.active
                 sourceComponent: root.emptyState
             }

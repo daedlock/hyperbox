@@ -782,9 +782,10 @@ Window {
         target: AccountSetup
         function onNeededChanged() {
             if (AccountSetup.needed) { window.settingsOpen = false; window.calendarOpen = false; window.calendarVisited = false }
-            // The first account is saved: first-run setup stays as an added account until its
-            // "Connected" hold ends (T7), then fades into the inbox.
-            else if (setup.item?.connected) window.adding = true
+            // The first account is saved: first-run setup stays as an added account until it
+            // hands off (its first sync and done), then fades into the inbox. A browser sign-in
+            // can save the account before it ends.
+            else if (setup.item?.keepOpen) window.adding = true
         }
     }
 

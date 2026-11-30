@@ -213,11 +213,11 @@ Item {
                   flow.googleFrom = "welcome"
                   flow.step = "google"
               } },
-            { what: "after the wait, the blocked notice", until: () => flow.googleBlocked && flow.googleBannerItem.visible,
+            { what: "after the wait, the blocked notice", until: () => flow.googleBlocked && flow.sceneBanner !== null,
               then: () => {
-                  check(flow.googleBannerItem.text.startsWith("If Google says “Access blocked”"), "the G2 words")
-                  check(flow.appPasswordButton.visible, "Use an app password")
-                  check(flow.googleError === null && !flow.primaryButton.visible, "still waiting")
+                  check(flow.scene === "waiting" && flow.sceneBanner.text.startsWith("If Google says “Access blocked”"), "the G2 words on the waiting page")
+                  check(flow.sceneAppPasswordButton.visible && flow.cancelButton.visible, "Use an app password, Cancel")
+                  check(flow.googleError === null, "still waiting")
                   MailService.googleSignIn(-1, "duplicate", "This account is already in Hyperbox.", "", "")
               } },
             { what: "an added Google account offers Open it", until: () => flow.googleError && flow.googleError.state === "duplicate",
@@ -240,15 +240,18 @@ Item {
               then: () => {
                   check(flow.googleError === null && flow.banner === null, "no message")
                   flow.step = "google"
-                  click(flow.backButton)
               } },
+            { what: "the waiting page", until: () => flow.scene === "waiting" && flow.cancelButton.visible,
+              then: () => click(flow.cancelButton) },
             { what: "Cancel waits for the sign-in to end", until: () => flow.busy === "cancelling",
               then: () => {
-                  check(flow.step === "google" && !flow.backButton.enabled, "still waiting, Cancel is off")
+                  check(flow.step === "google" && !flow.cancelButton.enabled, "still waiting, Cancel is off")
+                  flow.syncWaitMax = 0
                   // The save had started: the sign-in ends with `done`, not `cancelled`.
                   MailService.googleSignIn(-1, "done", "Gmail added.", "", "")
               } },
-            { what: "a sign-in that ends after Cancel still adds the account", until: () => test.addedName === "Gmail",
+            { what: "a sign-in that ends after Cancel still adds the account: the first sync", until: () => flow.scene === "done" },
+            { what: "then the inbox", until: () => test.addedName === "Gmail",
               then: () => check(flow.busy === "", "not busy") },
         ]
     }

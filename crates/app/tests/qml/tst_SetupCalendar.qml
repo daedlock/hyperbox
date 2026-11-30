@@ -41,9 +41,11 @@ Item {
 
     TestEvent { id: events }
 
+    // Another account: the card adds it at once (first run holds for its first sync).
     AddAccount {
         id: flow
         anchors.fill: parent
+        firstRun: false
         onAdded: (name, calendars) => {
             test.addedName = name
             test.addedCalendars = calendars

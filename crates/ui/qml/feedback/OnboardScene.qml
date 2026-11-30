@@ -3,26 +3,33 @@ import QtQuick.Effects
 import QtQuick.Shapes
 import Hyperbox.Ui
 
-// The onboarding scene (artboard CalendarOnboard): the Hyperbox box as dashed line art, with three
-// event cards that fall into it, for a page that has nothing to show yet.
+// The onboarding scene (artboards CalendarOnboard, MailOnboard): the Hyperbox box as dashed line
+// art, with three cards that fall into it, for a page that has nothing to show yet.
 //     OnboardScene { mode: "idle" }
+//     OnboardScene { kind: "mail"; mode: "rest"; size: 132 }
+// `kind`: event (calendar event cards) or mail (mail rows in miniature, one with an unread dot).
 // `mode`: idle (a steady stream: a card lands every 2 s, the opening glows and the box gives a 2%
 // squash), waiting (the person acts somewhere else: the cards float, the dashes march), syncing
-// (the stream at double speed) or done (the dashes join, the real brand mark takes the box's
-// place and its inner card rises into the opening; then `doneFinished`).
-// The drawing is the 128-unit brand geometry in the artboard's 160 × 182 view, scaled to fit.
-// Every loop runs from one clock, so a mode change never makes a seam; at motion scale 0 nothing
-// moves and done shows the brand mark at once. Nothing runs while the scene or its window is hidden.
+// (the stream at double speed), rest (an empty list: the cards float, the dashes stay still) or
+// done (the dashes join, the real brand mark takes the box's place and its inner card rises into
+// the opening; then `doneFinished`). `cards: false` shows the empty box alone (no search results).
+// The drawing is the 128-unit brand geometry in the artboard's 160 × 182 view, scaled to fit;
+// `size` is its width. Every loop runs from one clock, so a mode change never makes a seam; at
+// motion scale 0 nothing moves and done shows the brand mark at once. Nothing runs while the scene
+// or its window is hidden.
 Item {
     id: root
 
     property string mode: "idle"
+    property string kind: "event"
+    property bool cards: true
+    property real size: 176
     // The color around the scene: the box's opening is a hole of this color.
     property color ground: Theme.pageGround
     signal doneFinished()
 
-    implicitWidth: 176
-    implicitHeight: 200
+    implicitWidth: size
+    implicitHeight: Math.round(size * 182 / 160)
     Accessible.ignored: true
 
     readonly property bool running: visible && (Window.window?.visible ?? false)
@@ -37,19 +44,34 @@ Item {
     property real floatTime: 0
     property real marchTime: 0
     // 0 while the cards stream, 1 while they float in place.
-    property real floatMix: still || mode === "waiting" ? 1 : 0
+    property real floatMix: still || mode === "waiting" || mode === "rest" ? 1 : 0
     Behavior on floatMix {
         enabled: !root.still
         NumberAnimation { duration: Theme.duration.slow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.standard }
     }
     FrameAnimation {
-        running: root.running && !root.still && root.mode !== "done"
+        running: root.running && !root.still && root.mode !== "done" && root.mode !== "rest"
         onTriggered: {
             const step = frameTime / Theme.motionScale
             if (root.mode === "idle" || root.mode === "syncing")
                 root.streamTime += root.mode === "syncing" ? 2 * step : step
             root.floatTime += step
             if (root.mode === "waiting") root.marchTime += step
+        }
+    }
+    // At rest only the float moves, about 2 px a second: 30 steps a second look the same, and the
+    // window then draws 30 frames a second, not one for each refresh of the display. An empty
+    // list can stay on screen for hours.
+    Timer {
+        interval: 33
+        repeat: true
+        running: root.running && !root.still && root.mode === "rest" && root.cards
+        property real last: 0
+        onRunningChanged: last = Date.now()
+        onTriggered: {
+            const now = Date.now()
+            root.floatTime += Math.min(0.1, (now - last) / 1000) / Theme.motionScale
+            last = now
         }
     }
 
@@ -365,11 +387,13 @@ Item {
         }
     }
 
-    // The event cards, above the box. One mask keeps what is above the opening's front rim: a
-    // card that falls past it is inside the box.
+    // The cards, above the box. One mask keeps what is above the opening's front rim: a card that
+    // falls past it is inside the box.
+    readonly property bool mail: kind === "mail"
+    readonly property real cardWidth: mail ? 38 : 36
     Loader {
         anchors.fill: parent
-        active: root.boxOpacity > 0
+        active: root.boxOpacity > 0 && root.cards
         sourceComponent: Item {
             opacity: root.mode === "done" ? 0 : 1
             Behavior on opacity { NumberAnimation { duration: Theme.duration.exit; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit } }
@@ -381,55 +405,106 @@ Item {
                 Repeater {
                     // x: where the card starts; y: where it floats; turn: its sway at the start (deg);
                     // offset: its place in the cycle; drift: its place in the float.
-                    model: [
+                    // tone: the event card's calendar; dot: the mail card that is unread.
+                    model: root.mail ? [
+                        { x: 16, y: -16, turn: -6, offset: 4 / 6, drift: 1.3 },
+                        { x: 45, y: -34, turn: 3, offset: 0, drift: 0, dot: true },
+                        { x: 74, y: -16, turn: 6, offset: 2 / 6, drift: 2.6 }
+                    ] : [
                         { tone: 1, x: 16, y: -16, turn: -6, offset: 4 / 6, drift: 1.3 },
                         { tone: 2, x: 46, y: -34, turn: 3, offset: 0, drift: 0 },
                         { tone: 3, x: 76, y: -16, turn: 6, offset: 2 / 6, drift: 2.6 }
                     ]
-                    // One event card, 36 × 14 units: the calendar's fill, its bar and two lines of "text". It
-                    // fades in high up, drifts to the center (x and y on separate curves, so its speed never
-                    // jumps) and its sway settles by three quarters of the fall.
+                    // One card: an event card (36 × 14 units: the calendar's fill, its bar and two
+                    // lines of "text") or a mail card (38 × 15). It fades in high up, drifts to the
+                    // center (x and y on separate curves, so its speed never jumps) and its sway
+                    // settles by three quarters of the fall.
                     Item {
                         id: card
                         required property var modelData
-                        readonly property int tone: modelData.tone
+                        readonly property int tone: modelData.tone ?? 1
                         readonly property real p: root.fract(root.streamTime / 6 + modelData.offset)
                         readonly property real drift: root.fract((root.floatTime + modelData.drift) / 4)
                         readonly property real bob: root.still ? 0 : drift < 0.5 ? -2 + 4.5 * root.easeInOut(drift / 0.5)
                                                                                    : 2.5 - 4.5 * root.easeInOut((drift - 0.5) / 0.5)
                         readonly property real m: root.floatMix
-                        readonly property real fallX: modelData.x + (46 - modelData.x) * root.bezier(0.45, 0, 0.55, 1, p)
+                        readonly property real fallX: modelData.x + (64 - root.cardWidth / 2 - modelData.x) * root.bezier(0.45, 0, 0.55, 1, p)
                         readonly property real fallY: -58 + 120 * root.bezier(0.5, 0, 0.8, 0.6, p)
                         x: root.ox + root.u * (fallX + (modelData.x - fallX) * m)
                         y: root.oy + root.u * (fallY + (modelData.y + bob - fallY) * m)
-                        width: 36 * root.u
-                        height: 14 * root.u
+                        width: root.cardWidth * root.u
+                        height: (root.mail ? 15 : 14) * root.u
                         rotation: (1 - m) * (p < 0.75 ? modelData.turn * (1 - root.easeInOut(p / 0.75)) : 0)
                         opacity: m + (1 - m) * (p < 0.14 ? root.bezier(0.45, 0, 0.55, 1, p / 0.14) : 1)
                         antialiasing: true
 
-                        Rectangle {
+                        Item {
                             anchors.fill: parent
-                            radius: 3 * root.u
-                            antialiasing: true
-                            color: [Theme.cal1Fill, Theme.cal2Fill, Theme.cal3Fill][card.tone - 1]
-                        }
-                        Rectangle {
-                            width: 2.5 * root.u; height: parent.height
-                            radius: width / 2
-                            antialiasing: true
-                            color: [Theme.cal1Bar, Theme.cal2Bar, Theme.cal3Bar][card.tone - 1]
-                        }
-                        Repeater {
-                            model: [{ y: 4, w: 20, a: 0.75 }, { y: 8.5, w: 10, a: 0.4 }]
+                            visible: !root.mail
                             Rectangle {
-                                required property var modelData
-                                x: 7 * root.u; y: modelData.y * root.u
-                                width: modelData.w * root.u; height: 2 * root.u
-                                radius: root.u
+                                anchors.fill: parent
+                                radius: 3 * root.u
                                 antialiasing: true
-                                opacity: modelData.a
-                                color: [Theme.cal1Ink, Theme.cal2Ink, Theme.cal3Ink][card.tone - 1]
+                                color: [Theme.cal1Fill, Theme.cal2Fill, Theme.cal3Fill][card.tone - 1]
+                            }
+                            Rectangle {
+                                width: 2.5 * root.u; height: parent.height
+                                radius: width / 2
+                                antialiasing: true
+                                color: [Theme.cal1Bar, Theme.cal2Bar, Theme.cal3Bar][card.tone - 1]
+                            }
+                            Repeater {
+                                model: [{ y: 4, w: 20, a: 0.75 }, { y: 8.5, w: 10, a: 0.4 }]
+                                Rectangle {
+                                    required property var modelData
+                                    x: 7 * root.u; y: modelData.y * root.u
+                                    width: modelData.w * root.u; height: 2 * root.u
+                                    radius: root.u
+                                    antialiasing: true
+                                    opacity: modelData.a
+                                    color: [Theme.cal1Ink, Theme.cal2Ink, Theme.cal3Ink][card.tone - 1]
+                                }
+                            }
+                        }
+                        // A mail row in miniature: the card, the sender's avatar, the sender and
+                        // the subject, and the unread dot in the accent.
+                        Item {
+                            anchors.fill: parent
+                            visible: root.mail
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 3 * root.u
+                                antialiasing: true
+                                color: Theme.surfaceCard
+                                border.width: 0.75 * root.u
+                                border.color: Theme.markStroke
+                            }
+                            Rectangle {
+                                x: 3.3 * root.u; y: 4.3 * root.u
+                                width: 6.4 * root.u; height: width
+                                radius: width / 2
+                                antialiasing: true
+                                color: Theme.markStroke
+                            }
+                            Repeater {
+                                model: [{ y: 4, w: 16, h: 2, a: 0.9 }, { y: 8.6, w: 20, h: 1.8, a: 0.45 }]
+                                Rectangle {
+                                    required property var modelData
+                                    x: 12.5 * root.u; y: modelData.y * root.u
+                                    width: modelData.w * root.u; height: modelData.h * root.u
+                                    radius: height / 2
+                                    antialiasing: true
+                                    opacity: modelData.a
+                                    color: Theme.fgMuted
+                                }
+                            }
+                            Rectangle {
+                                visible: card.modelData.dot === true
+                                x: 31.4 * root.u; y: 2.4 * root.u
+                                width: 3.2 * root.u; height: width
+                                radius: width / 2
+                                antialiasing: true
+                                color: Theme.accentSolid
                             }
                         }
                     }

@@ -81,6 +81,15 @@ Item {
         onTriggered: root.ready = true
     }
 
+    // Ends every running change at once: the step, the size and the rows take their new state.
+    // For a card that comes back on screen after a page that covered it (the first-run pages).
+    signal jumped()
+    function jump() {
+        slide.complete()
+        size.complete()
+        jumped()
+    }
+
     // ---- Size ----
 
     onTargetWidthChanged: resize()

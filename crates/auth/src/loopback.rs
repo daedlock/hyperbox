@@ -26,16 +26,20 @@ const SIGNED_IN: &str = include_str!("../templates/done.html");
 const REFUSED: &str = include_str!("../templates/refused.html");
 const FAILED: &str = include_str!("../templates/error.html");
 const OTHER_SIGN_IN: &str = include_str!("../templates/other.html");
+/// Where the pages name the provider that signed the person in.
+const PROVIDER: &str = "{provider}";
 /// The pages need nothing from outside; this blocks everything else.
 const CSP: &str = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:";
 
 pub struct Loopback {
     listener: TcpListener,
     redirect_uri: String,
+    provider: &'static str,
 }
 
 impl Loopback {
-    pub async fn bind() -> Result<Self> {
+    /// `provider`: the name the browser pages show ("Microsoft").
+    pub async fn bind(provider: &'static str) -> Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .await
             .map_err(|e| Error::Invalid(format!("cannot listen for the sign-in redirect: {e}")))?;
@@ -46,6 +50,7 @@ impl Loopback {
         Ok(Self {
             listener,
             redirect_uri: format!("http://127.0.0.1:{port}"),
+            provider,
         })
     }
 
@@ -65,7 +70,7 @@ impl Loopback {
             tokio::select! {
                 accepted = self.listener.accept() => match accepted {
                     Ok((stream, _)) => {
-                        connections.spawn(serve(stream, Arc::clone(&state)));
+                        connections.spawn(serve(stream, Arc::clone(&state), self.provider));
                     }
                     Err(_) => tokio::time::sleep(ACCEPT_RETRY).await,
                 },
@@ -93,7 +98,11 @@ enum Request {
 }
 
 /// Answers one connection. `None` when it was not the redirect of this sign-in.
-async fn serve(mut stream: TcpStream, state: Arc<str>) -> Option<Result<String>> {
+async fn serve(
+    mut stream: TcpStream,
+    state: Arc<str>,
+    provider: &'static str,
+) -> Option<Result<String>> {
     let head = tokio::time::timeout(READ_TIMEOUT, read_head(&mut stream))
         .await
         .ok()??;
@@ -107,7 +116,7 @@ async fn serve(mut stream: TcpStream, state: Arc<str>) -> Option<Result<String>>
         Request::Redirect(Err(_)) => ("400 Bad Request", FAILED),
     };
     // The browser page is a courtesy: the outcome stands when it cannot be written.
-    let _ = respond(&mut stream, status, page).await;
+    let _ = respond(&mut stream, status, &page.replace(PROVIDER, provider)).await;
     match request {
         Request::Redirect(outcome) => Some(outcome),
         Request::Other | Request::OtherSignIn => None,
@@ -315,6 +324,18 @@ mod tests {
             Vec::new(),
         ] {
             assert_eq!(parse(&head, "s1"), Request::Other);
+        }
+    }
+
+    #[test]
+    fn the_pages_name_the_provider_that_signed_in() {
+        for page in [SIGNED_IN, REFUSED, FAILED] {
+            assert!(page.contains(PROVIDER), "a page does not name the provider");
+            let page = page.replace(PROVIDER, "Microsoft");
+            assert!(page.contains("Microsoft"));
+            for other in ["Google", "Gmail"] {
+                assert!(!page.contains(other), "a Microsoft page names {other}");
+            }
         }
     }
 

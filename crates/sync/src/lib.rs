@@ -530,6 +530,7 @@ impl Engine {
             tokio::join!(
                 Arc::clone(&running).run(),
                 running.prefetch_during_sync(),
+                running.fetch_arrivals(),
                 running.watch_folders(),
             );
         });

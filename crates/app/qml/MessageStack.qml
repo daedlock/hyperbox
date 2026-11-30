@@ -662,6 +662,7 @@ ColumnLayout {
                     onContextRequested: (anchor, x, y) => card.contextRequested(anchor, x, y, false)
                     onMeasured: height => root.rememberHeight(heightKey, height)
                     onLinkActivated: url => root.link(url)
+                    onReadingKey: event => root.flickable?.readingKey?.(event)
                 }
             }
         }

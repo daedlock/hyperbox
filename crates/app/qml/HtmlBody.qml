@@ -85,6 +85,8 @@ Item {
     signal contextRequested(Item anchor, real x, real y)
     // A link the user clicked, for the desktop's browser.
     signal linkActivated(url link)
+    // A key the page did not use (Space, PageDown, …: the page never scrolls), for the reader.
+    signal readingKey(var event)
 
     implicitHeight: pageHeight > 0 ? pageHeight : knownHeight > 0 ? knownHeight : loading.implicitHeight
     // Taller pages are cut here (`frame`): the view draws into one GPU texture, and 16384 px is the
@@ -131,6 +133,8 @@ Item {
         Loader {
             id: view
             anchors { left: parent.left; right: parent.right; top: parent.top }
+            // Chromium gives the keys it does not use to the view's parent: this Loader.
+            Keys.onPressed: event => root.readingKey(event)
             // Without a profile Chromium would use its default one, which keeps data on disk.
             active: root.near && root.width > 0 && root.html.length > 0 && root.profile !== null
             // A web view is heavy to make: never in the same frame as the card.

@@ -107,22 +107,55 @@ Item {
             const now = Date.now()
             samples = samples.filter(s => now - s.t <= sampleWindow).concat([{ t: now, dy: dy }])
         } else {
-            glide.stop()
-            if (Theme.motionScale === 0) {
-                step.stop()
-                moveBy(dy)
-            } else {
-                // The rest of a running step, and this notch, from here, inside the bounds (a
-                // notch back at the top does not net against distance the view cannot move).
-                const rest = step.running ? stepDistance * (1 - stepDone) : 0
-                const to = clamp(clamp(flickable.contentY - rest, minY(), maxY()) - dy, minY(), maxY())
-                step.stop()
-                stepDistance = flickable.contentY - to
-                stepDone = 0
-                stepProgress = 0
-                step.start()
-            }
+            scrollBy(dy)
         }
+    }
+
+    // An eased step of `dy` pixels (a wheel notch, a key), as one move with the rest of a running
+    // step. Positive `dy` moves the content down (toward the start), as the wheel's delta.
+    function scrollBy(dy) {
+        glide.stop()
+        home.stop()
+        if (Theme.motionScale === 0) {
+            step.stop()
+            moveBy(dy)
+            return
+        }
+        // The rest of a running step, and this one, from here, inside the bounds (a step back at
+        // the top does not net against distance the view cannot move).
+        const rest = step.running ? stepDistance * (1 - stepDone) : 0
+        const to = clamp(clamp(flickable.contentY - rest, minY(), maxY()) - dy, minY(), maxY())
+        step.stop()
+        stepDistance = flickable.contentY - to
+        stepDone = 0
+        stepProgress = 0
+        step.start()
+    }
+
+    // The reading keys of a page (Keys.onPressed: event => scroller.key(event)): Space and
+    // PageDown go one view down, keeping 64 px of the last view for the eye to follow, Shift+Space
+    // and PageUp one view up; Up and Down one wheel notch; Home and End to the start and the end.
+    // A key the view cannot use (a modifier, or nothing left to scroll that way) is not accepted.
+    function key(event) {
+        const shift = event.modifiers === Qt.ShiftModifier
+        if (event.modifiers !== Qt.NoModifier && !(shift && event.key === Qt.Key_Space)) return
+        const page = Math.max(notch(), flickable.height - 64)
+        const rest = step.running ? stepDistance * (1 - stepDone) : 0
+        const y = flickable.contentY - rest
+        let dy = 0
+        switch (event.key) {
+        case Qt.Key_Space: dy = shift ? page : -page; break
+        case Qt.Key_PageDown: dy = -page; break
+        case Qt.Key_PageUp: dy = page; break
+        case Qt.Key_Down: dy = -notch(); break
+        case Qt.Key_Up: dy = notch(); break
+        case Qt.Key_Home: dy = y - minY(); break
+        case Qt.Key_End: dy = y - maxY(); break
+        default: return
+        }
+        if ((dy > 0 && y <= minY()) || (dy < 0 && y >= maxY())) return
+        event.accepted = true
+        scrollBy(dy)
     }
 
     function startGlide() {

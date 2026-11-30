@@ -82,6 +82,39 @@ ColumnLayout {
         boundsFix = 0
     }
     function endBoundsFix() { boundsFix = 0 }
+    // A Tab or Shift+Tab onto a part of the page out of view scrolls it in, with 24 px around
+    // it; a part taller than the view shows its top. A click does not move the page.
+    function reveal(item) {
+        if (item === scroll || !inPage(item)) return
+        if (item.focusReason !== Qt.TabFocusReason && item.focusReason !== Qt.BacktabFocusReason) return
+        const top = item.mapToItem(scroll.contentItem, 0, 0).y - 24
+        const below = top + item.height + 48 - (scroll.contentY + scroll.height)
+        if (top < scroll.contentY) scroller.scrollBy(scroll.contentY - top)
+        else if (below > 0) scroller.scrollBy(-Math.min(below, top - scroll.contentY))
+    }
+    function inPage(item) {
+        for (let p = item; p; p = p.parent)
+            if (p === scroll) return true
+        return false
+    }
+    // A part of the page with the focus that goes away (its card closes, E, #, J or K changes the
+    // thread) leaves the focus on the page, not on the window: the next Tab and the reading keys
+    // go on from here.
+    property bool focusInPage: false
+    Connections {
+        target: root.Window.window
+        function onActiveFocusItemChanged() {
+            const item = root.Window.activeFocusItem
+            // The focus goes to the nearest scope: the window, or the page's own Pane.
+            const lost = !item || item === root.Window.contentItem || item === frame
+            if (root.focusInPage && lost && root.visible && root.Window.window.active) {
+                scroll.forceActiveFocus()
+                return
+            }
+            root.focusInPage = !!item && root.inPage(item)
+            root.reveal(item)
+        }
+    }
     function place() {
         if (!following || !anchor || !anchor.visible) return
         const top = anchor.mapToItem(scroll.contentItem, 0, 0).y
@@ -139,6 +172,11 @@ ColumnLayout {
         // A mouse drag selects text, it does not move the page (touch still does). The wheel and
         // the touchpad scroll it natively, also over HTML mail (WheelScroller, docs/adr/0008).
         acceptedButtons: Qt.NoButton
+        // F6 gives the page the focus; the reading keys scroll it, also from a button in a card
+        // that does not use the key. Content that takes the keys first (an HTML mail page) hands
+        // them here.
+        Keys.onPressed: event => scroller.key(event)
+        function readingKey(event) { scroller.key(event) }
 
         WheelScroller {
             id: scroller

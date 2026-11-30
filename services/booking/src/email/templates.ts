@@ -269,9 +269,21 @@ function mail(l: Letter, to: string, hostName: string, replyTo: string | null): 
 }
 
 /** Emails to the host that belong to no booking. */
-export function renderHostNotice(kind: "calendar_error" | "recovery", host: { name: string; email: string }, extra: { account?: string; code?: string }): Mail {
+export function renderHostNotice(kind: "calendar_error" | "recovery" | "mail_limit", host: { name: string; email: string }, extra: { account?: string; code?: string; cap?: number }): Mail {
   const l: Letter =
-    kind === "calendar_error"
+    kind === "mail_limit"
+      ? {
+          subject: "Booking emails wait until tomorrow",
+          heading: "Your booking link reached its daily email limit",
+          paragraphs: [
+            `Hyperbox sends at most ${extra.cap} emails to invitees each day (UTC) for one booking link. The other emails go out tomorrow.`,
+            "Bookings still work. For a higher limit, write to support@hyperbox.email.",
+          ],
+          details: [],
+          buttons: [],
+          footer: "Sent by Hyperbox Booking.",
+        }
+      : kind === "calendar_error"
       ? {
           subject: "Booking cannot reach your calendar",
           heading: "Sign in to your calendar again",

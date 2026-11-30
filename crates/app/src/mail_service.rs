@@ -1082,7 +1082,7 @@ impl qobject::MailService {
             let count = match s.engine.outbox().await {
                 Ok(items) => items.iter().filter(|i| i.account == id).count() as i32,
                 Err(e) => {
-                    eprintln!("hyperbox: the outbox did not load: {e}");
+                    log::warn!("the outbox did not load: {e}");
                     0
                 }
             };
@@ -1735,7 +1735,7 @@ impl qobject::ThreadReader {
                                 .cache
                                 .retain(|read| read.id != id);
                         } else if let Err(error) = failure {
-                            eprintln!("hyperbox: could not read thread {}: {error}", id.0);
+                            log::warn!("could not read thread {}: {error}", id.0);
                         }
                         if selected {
                             let warm = !gone

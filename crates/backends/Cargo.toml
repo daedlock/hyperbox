@@ -11,6 +11,7 @@ rust-version.workspace = true
 fake = ["hyperbox-graph/fake"]
 
 [dependencies]
+log = "0.4"
 hyperbox-auth = { path = "../auth" }
 hyperbox-caldav = { path = "../caldav" }
 hyperbox-core.workspace = true

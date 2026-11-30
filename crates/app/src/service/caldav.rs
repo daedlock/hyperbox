@@ -135,7 +135,7 @@ impl Service {
         let source = self.backends.calendar(&account);
         self.save_accounts(vec![account]).await?;
         if let Err(e) = self.engine.set_calendar_source(id, source) {
-            eprintln!("hyperbox: the calendar does not sync until the next start: {e}");
+            log::warn!("the calendar does not sync until the next start: {e}");
         }
         Ok(())
     }

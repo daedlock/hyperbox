@@ -230,7 +230,7 @@ async fn load(s: &'static Service, marks: Marks) -> String {
     {
         Ok(value) => value,
         Err(e) => {
-            eprintln!("hyperbox: the mailbox counts did not load: {e}");
+            log::warn!("the mailbox counts did not load: {e}");
             return String::new();
         }
     };

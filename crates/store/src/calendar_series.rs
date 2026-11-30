@@ -298,7 +298,7 @@ pub(crate) fn expand(
         expansion = ical::expand(&event, &[], &near);
     }
     if let Some(refused) = expansion.refused {
-        eprintln!("hyperbox: a repeating event was not expanded in full: {refused}");
+        log::warn!("a repeating event was not expanded in full: {refused}");
     }
     let mut insert = db
         .prepare_cached(

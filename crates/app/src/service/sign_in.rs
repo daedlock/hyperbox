@@ -311,7 +311,7 @@ impl SignInError {
 pub(super) fn refused_log(issuer: &str, error: &SignInError) -> Option<String> {
     match error {
         SignInError::Denied(reason) | SignInError::BadClient(reason) => {
-            Some(format!("hyperbox: {issuer} sign-in refused: {reason}"))
+            Some(format!("{issuer} sign-in refused: {reason}"))
         }
         _ => None,
     }
@@ -429,7 +429,7 @@ impl Service {
             Ok(dead) if dead.is_empty() => return,
             Ok(dead) => dead,
             Err(e) => {
-                eprintln!("hyperbox: cannot check the calendar grants: {e}");
+                log::warn!("cannot check the calendar grants: {e}");
                 return;
             }
         };
@@ -438,7 +438,7 @@ impl Service {
         calendars.lock_writers().await.retire(id).await;
         for kind in dead {
             if let Err(e) = grants::forget(secrets, id, kind).await {
-                eprintln!("hyperbox: cannot remove an old calendar grant: {e}");
+                log::warn!("cannot remove an old calendar grant: {e}");
             }
         }
     }
@@ -492,12 +492,12 @@ impl Service {
     pub(super) async fn take_back(&self, id: AccountId, secrets: &Arc<dyn Secrets>) -> bool {
         self.backends.forget(id).await;
         if let Err(e) = secrets.delete(id, SecretKind::RefreshToken).await {
-            eprintln!("hyperbox: cannot remove the half-added account's grant: {e}");
+            log::warn!("cannot remove the half-added account's grant: {e}");
         }
         match self.engine.remove_account(id).await {
             Ok(_) => true,
             Err(e) => {
-                eprintln!("hyperbox: cannot remove the half-added account: {e}");
+                log::warn!("cannot remove the half-added account: {e}");
                 false
             }
         }

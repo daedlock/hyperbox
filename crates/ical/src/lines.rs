@@ -21,7 +21,7 @@ pub fn recurrence_from_lines(start: &When, lines: &[String]) -> Option<Recurrenc
     // The VEVENT parser does not read EXRULE.
     if lines.iter().any(|l| is_exrule(l)) {
         static SAID: std::sync::Once = std::sync::Once::new();
-        SAID.call_once(|| eprintln!("hyperbox: an EXRULE line of a repeating event was not read"));
+        SAID.call_once(|| log::warn!("an EXRULE line of a repeating event was not read"));
     }
     let ics = Object::new(Event::new("hyperbox-series", start.clone())).to_ics()?;
     let end = ics.find("END:VEVENT")?;

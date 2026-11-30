@@ -45,15 +45,15 @@ impl Display for Tag {
     }
 }
 
-/// Writes one stage: `what` took `took` (None for an event without a duration).
+/// Logs one stage: `what` took `took` (None for an event without a duration).
 pub fn stage(tag: Tag, what: &str, took: Option<Duration>) {
     let Some(d) = debug() else { return };
     let at = d.start.elapsed().as_secs_f64() * 1000.0;
     match took {
-        Some(took) => eprintln!(
-            "hyperbox-fetch {at:>10.1} ms  {tag}  {what}: {:.1} ms",
+        Some(took) => log::info!(
+            "{at:>10.1} ms  {tag}  {what}: {:.1} ms",
             took.as_secs_f64() * 1000.0
         ),
-        None => eprintln!("hyperbox-fetch {at:>10.1} ms  {tag}  {what}"),
+        None => log::info!("{at:>10.1} ms  {tag}  {what}"),
     }
 }

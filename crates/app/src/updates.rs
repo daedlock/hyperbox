@@ -232,7 +232,7 @@ impl cxx_qt::Initialize for qobject::Updates {
                 Worker::new(qt, tx).run(rx);
             });
         if let Err(e) = spawned {
-            eprintln!("hyperbox: no update checks: {e}");
+            log::warn!("no update checks: {e}");
         }
     }
 }
@@ -348,7 +348,7 @@ pub fn after_quit() {
         .stderr(std::process::Stdio::null())
         .spawn();
     if let Err(e) = spawned {
-        eprintln!("hyperbox: cannot start Hyperbox again: {e}");
+        log::error!("cannot start Hyperbox again: {e}");
     }
 }
 
@@ -556,7 +556,7 @@ impl Worker {
                 }
             }
             Err(e) => {
-                eprintln!("hyperbox: update check failed: {e}");
+                log::warn!("update check failed: {e}");
                 self.report(Report {
                     state: asked.then_some("failed"),
                     last_check_failed: Some(!asked),
@@ -594,7 +594,7 @@ impl Worker {
             let result = download_appimage(qt);
             downloading.store(false, Ordering::Relaxed);
             if let Err(e) = &result {
-                eprintln!("hyperbox: the download failed: {e}");
+                log::warn!("the download failed: {e}");
             }
             let _ = done.send(Command::Downloaded { ok: result.is_ok() });
         });

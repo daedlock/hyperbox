@@ -166,7 +166,7 @@ impl CalendarWeekModel {
                         model.as_mut().rust_mut().ahead.put(key, epoch, json);
                         model.range_ready(start, mode);
                     }
-                    Err(e) => eprintln!("hyperbox: a calendar range was not laid out ahead: {e}"),
+                    Err(e) => log::warn!("a calendar range was not laid out ahead: {e}"),
                 }
             });
         });

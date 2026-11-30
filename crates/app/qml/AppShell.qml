@@ -1246,68 +1246,36 @@ AppFrame {
 
     // Search (artboards Search and SearchEmpty): operators become chips, the rest is free text.
     readonly property string query: (list.search.chips.join(" ") + " " + list.search.text).trim()
-    property var searchReturn: null
-    property string appliedQuery: ""
-    function applySearch() {
-        if (appliedQuery === query) return
-        if (!inbox.searching && query) {
-            searchReturn = {thread: currentThread, offset: list.listView.contentY - list.listView.originY}
-        }
-        if (query) list.currentIndex = -1
-        appliedQuery = query
-        inbox.setQuery(query)
+    MailSearch {
+        id: mailSearch
+        threads: inbox
+        pane: list
+        query: root.query
+        currentThread: root.currentThread
     }
+    property alias searchReturn: mailSearch.searchReturn
+    function applySearch() { mailSearch.applySearch() }
     onQueryChanged: {
         pendingThread = -1
         if (compact) navigation.next = []
-        runQuery.restart()
-        if (query) askServer.restart()
-        else askServer.stop()
     }
-    Timer {
-        id: runQuery
-        interval: 0 // coalesce chip and field edits in the same input event
-        onTriggered: root.applySearch()
-    }
-    Timer {
-        id: askServer
-        interval: 1000
-        onTriggered: { root.applySearch(); inbox.searchServer() }
-    }
-    Connections {
-        target: list.search.input
-        function onAccepted() {
-            askServer.stop()
-            root.applySearch()
-            inbox.searchServer()
-        }
-    }
-    readonly property var searchState: JSON.parse(inbox.serverSearchJson || "{}")
-    readonly property var searchAccounts: searchState.accounts || []
-    readonly property var pendingSearch: searchAccounts.filter(a => a.state === "busy")
-    readonly property var finishedSearch: searchAccounts.filter(a => a.state === "done")
-    readonly property var failedSearch: searchAccounts.filter(a => a.state !== "done" && a.state !== "busy")
-    function searchNames(accounts) {
-        if (accounts.length > 2) return qsTr("%1 accounts").arg(accounts.length)
-        if (accounts.length === 2) return qsTr("%1 and %2").arg(accounts[0].name).arg(accounts[1].name)
-        return accounts.length ? accounts[0].name : qsTr("mail servers")
-    }
+    readonly property alias searchState: mailSearch.searchState
     // What the search covered on this computer: some bodies may not be here yet (old-mail.md
     // S2); offline, the server cannot cover them (S4).
     readonly property string searchedHere: inbox.missingBodies > 0
         ? qsTr("Searched this computer. Some message text is not downloaded yet.") : qsTr("Searched this computer")
-    readonly property bool searchOffline: inbox.missingBodies > 0 && finishedSearch.length === 0
-        && (failedSearch.some(a => a.state === "offline") || problem?.state === "offline")
-    readonly property string searchProgress: qsTr("Searching %1…").arg(searchNames(pendingSearch))
+    readonly property bool searchOffline: inbox.missingBodies > 0 && mailSearch.finishedSearch.length === 0
+        && (mailSearch.failedSearch.some(a => a.state === "offline") || problem?.state === "offline")
+    readonly property string searchProgress: qsTr("Searching %1…").arg(mailSearch.searchNames(mailSearch.pendingSearch))
     readonly property string searchStatus: {
         if (inbox.queryError) return inbox.queryError
         if (inbox.folderError) return inbox.folderError
         if (searchState.prepareError) return qsTr("Could not read search results from this computer.")
         if (searchState.busy) return searchProgress
-        const found = finishedSearch.length
-        const searched = found ? qsTr("Searched this computer and %1").arg(searchNames(finishedSearch)) : root.searchedHere
-        if (!failedSearch.length) return searchState.capped ? searched + " · " + qsTr("First 200 server matches per account") : searched
-        const issue = failedSearch[0]
+        const found = mailSearch.finishedSearch.length
+        const searched = found ? qsTr("Searched this computer and %1").arg(mailSearch.searchNames(mailSearch.finishedSearch)) : root.searchedHere
+        if (!mailSearch.failedSearch.length) return searchState.capped ? searched + " · " + qsTr("First 200 server matches per account") : searched
+        const issue = mailSearch.failedSearch[0]
         const details = issue.state === "auth" ? qsTr("Sign in to %1 to search its mail.").arg(issue.name)
             : issue.state === "wait" ? qsTr("%1 asked Hyperbox to wait until %2.").arg(issue.name).arg(new Date(issue.retryAt).toLocaleTimeString(Format.locale, Locale.ShortFormat))
             : issue.state === "unsupported" ? (issue.reason || qsTr("%1 does not support this search.").arg(issue.name))
@@ -1315,19 +1283,6 @@ AppFrame {
             : qsTr("Could not search %1.").arg(issue.name)
         return searched + " · " + details
     }
-    Connections {
-        target: list.search
-        // "from:stripe " becomes a chip when the operator is finished with a space.
-        function onTextChanged() {
-            const m = list.search.text.match(/^(.*?)(-?[a-z]+:\S+) $/)
-            if (m) {
-                list.search.chips = list.search.chips.concat([m[2]])
-                list.search.text = m[1]
-            }
-        }
-        function onCleared() { list.search.chips = [] }
-    }
-
     ListPane {
         id: list
         enabled: root.mailContentActive
@@ -1402,7 +1357,7 @@ AppFrame {
         serverGroup: inbox.searching && root.searchState.remote > 0
         listEnd: !root.draftsView && !root.outboxView && !inbox.searching ? listEndLine : null
         resultsFooter: inbox.searching && !inbox.queryError
-            && (root.searchState.busy || root.failedSearch.length || root.searchState.prepareError || root.searchState.more) ? searchFeedback : null
+            && (root.searchState.busy || mailSearch.failedSearch.length || root.searchState.prepareError || root.searchState.more) ? searchFeedback : null
         syncActivities: status.syncActivities
         footerStart: root.outboxView && root.outboxFailed > 0 ? qsTr("%n not sent", "", root.outboxFailed)
             : inbox.searching ? (root.searchOffline ? qsTr("Offline. Searched this computer only. Some message text is not downloaded yet.")
@@ -1476,7 +1431,7 @@ AppFrame {
                 Timer {
                     id: nextTryClock
                     property real now: Date.now()
-                    running: (root.problem !== null && root.problem.retryAt > 0) || root.failedSearch.some(a => a.state === "wait")
+                    running: (root.problem !== null && root.problem.retryAt > 0) || mailSearch.failedSearch.some(a => a.state === "wait")
                     interval: 1000
                     repeat: true
                     triggeredOnStart: true
@@ -1624,21 +1579,21 @@ AppFrame {
                 Layout.bottomMargin: 8
                 style: Theme.text.caption
                 color: Theme.fgMuted
-                text: root.searchState.busy || root.failedSearch.length || root.searchState.prepareError ? root.searchStatus : ""
+                text: root.searchState.busy || mailSearch.failedSearch.length || root.searchState.prepareError ? root.searchStatus : ""
                 wrapMode: Text.Wrap
             }
             Button {
                 visible: !root.searchState.busy && (root.searchState.prepareError ||
-                    root.failedSearch.some(a => a.state === "failed" || a.state === "offline" || a.state === "wait"))
+                    mailSearch.failedSearch.some(a => a.state === "failed" || a.state === "offline" || a.state === "wait"))
                 variant: "ghost"
                 size: "sm"
                 text: qsTr("Retry")
-                enabled: root.searchState.prepareError || root.failedSearch.some(a => a.state === "failed" || a.state === "offline"
+                enabled: root.searchState.prepareError || mailSearch.failedSearch.some(a => a.state === "failed" || a.state === "offline"
                     || (a.state === "wait" && nextTryClock.now >= a.retryAt))
                 onClicked: inbox.searchServer()
             }
             Button {
-                readonly property var account: root.failedSearch.find(a => a.state === "auth")
+                readonly property var account: mailSearch.failedSearch.find(a => a.state === "auth")
                 visible: !root.searchState.busy && !!account
                 variant: "ghost"
                 size: "sm"
@@ -1661,7 +1616,7 @@ AppFrame {
         EmptyState {
             scene: "empty"
             title: qsTr("No mail matches")
-            body: root.finishedSearch.length ? qsTr("Nothing on this computer or on %1 matched this search.").arg(root.searchNames(root.finishedSearch)) : qsTr("Nothing on this computer matches this search.")
+            body: mailSearch.finishedSearch.length ? qsTr("Nothing on this computer or on %1 matched this search.").arg(mailSearch.searchNames(mailSearch.finishedSearch)) : qsTr("Nothing on this computer matches this search.")
             actions: [{ label: qsTr("Clear search"), icon: "x", kbd: "Esc" }]
             onActionClicked: {
                 list.search.text = ""

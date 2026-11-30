@@ -139,6 +139,7 @@ fn main() {
                 "src/startup.rs",
                 "src/notifications.rs",
                 "src/thread_list_model.rs",
+                "src/thread_reader.rs",
                 "src/tray.rs",
                 "src/webengine.rs",
                 "src/wheel.rs",

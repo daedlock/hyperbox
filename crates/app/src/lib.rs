@@ -38,6 +38,7 @@ pub mod sender_photo;
 pub mod service;
 pub mod startup;
 pub mod thread_list_model;
+pub mod thread_reader;
 pub mod tray;
 #[cfg(feature = "updater")]
 pub mod updater;

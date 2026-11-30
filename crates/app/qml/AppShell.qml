@@ -542,6 +542,7 @@ AppFrame {
     property var lastLooked: []
     Settings {
         id: lookMarks
+        location: AppInfo.settingsFile
         category: "counts"
         property var marks: ({})
     }
@@ -992,6 +993,7 @@ AppFrame {
     // The sidebar's width and its open accounts (S1: the account used last stays open).
     Settings {
         id: windowSettings
+        location: AppInfo.settingsFile
         category: "window"
         property var lastMailbox: ({})
         property alias sidebarExpanded: root.sidebarExpanded
@@ -1265,8 +1267,9 @@ AppFrame {
         MenuItem { text: qsTr("Quit"); kbd: "Ctrl Q"; onTriggered: if (compose.mayQuit()) compose.quit() }
     }
 
-    // The list width people chose, kept between runs (~/.config/Hyperbox/Hyperbox.conf).
+    // The list width people chose, kept between runs (settings.conf in the profile's home folder).
     Settings {
+        location: AppInfo.settingsFile
         category: "window"
         property alias listWidth: list.paneWidth
     }

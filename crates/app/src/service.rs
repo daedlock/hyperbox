@@ -1,13 +1,14 @@
 //! The mail service behind the QML bridge: one tokio runtime and one sync engine for the app.
 //!
-//! - Real mode (the app): the store and the engine's queue live in `$XDG_DATA_HOME/Hyperbox/`.
+//! - Real mode (the app): the store and the engine's queue live in the profile's home folder
+//!   (`hyperbox_core::profile::home`).
 //!   The saved Accounts start syncing at launch; each source reads its password (IMAP) or its
 //!   refresh token (Gmail, module `gmail`) from the keyring when it signs in. With no Account,
 //!   the app shows first-run setup.
 //! - Demo mode (`--demo`, the capture and bench tools, tests): the demo Accounts sync from
 //!   `hyperbox-demo` into an in-memory store, so the demo never touches real data.
 //! - Dev switches, to test on a copy of real mail: `HYPERBOX_DATA_DIR=<folder>` uses that folder
-//!   in place of `$XDG_DATA_HOME/Hyperbox`; `HYPERBOX_OFFLINE=1` starts no Account loop and reads
+//!   in place of the home folder; `HYPERBOX_OFFLINE=1` starts no Account loop and reads
 //!   no keyring, so nothing reaches a server (actions stay in the copy's queue).
 //!
 //! The bridge objects call [`service`] and run their work on [`Service::spawn`]; results come
@@ -84,7 +85,7 @@ impl Mode {
             .map(PathBuf::from)
     }
 
-    /// Real mode in `data` (the profile's folder in [`data_home`]), or in
+    /// Real mode in `data` (the profile's home folder), or in
     /// [`Mode::chosen_data`]; offline when `HYPERBOX_OFFLINE=1`.
     pub fn real(data: PathBuf) -> Self {
         Mode::Real {

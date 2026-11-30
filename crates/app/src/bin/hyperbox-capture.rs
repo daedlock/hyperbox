@@ -29,10 +29,15 @@ fn main() {
         std::env::set_var("TZ", zone);
         std::env::set_var("QT_ENABLE_HIGHDPI_SCALING", "0");
         std::env::remove_var("QT_QPA_PLATFORMTHEME");
-        // Settings the captured QML writes go to a throwaway folder, never the real ~/.config.
+        // Settings the captured QML writes go to a throwaway home, never the real profile, and
+        // the desktop's own settings (kdeglobals) are not read.
         std::env::set_var(
             "XDG_CONFIG_HOME",
             std::env::temp_dir().join("hyperbox-capture-config"),
+        );
+        std::env::set_var(
+            "HYPERBOX_HOME",
+            std::env::temp_dir().join("hyperbox-capture-home"),
         );
     }
     // With `HYPERBOX_DATA_DIR`, a copy of real mail in place of the demo: always offline, so a

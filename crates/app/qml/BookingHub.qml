@@ -70,6 +70,7 @@ Flickable {
 
     Settings {
         id: prefs
+        location: AppInfo.settingsFile
         category: "booking"
         property bool notify: true
     }

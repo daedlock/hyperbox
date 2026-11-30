@@ -29,6 +29,7 @@ Item {
 
     Settings {
         id: stored
+        location: AppInfo.settingsFile
         category: "viewOptions"
         // { key: { group, only } } for the mailboxes that are not the default view.
         property string views: "{}"

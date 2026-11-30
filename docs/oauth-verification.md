@@ -15,7 +15,7 @@ The owner, Hossam Saraya, publishes Hyperbox as an individual (owner, 2026-11-29
 | Consent screen | App name Hyperbox; External; Testing (4 test users) |
 | Home, privacy, terms | https://hyperbox.email/, /privacy, /terms |
 | Authorized domain | `hyperbox.email`, verified in Search Console (DNS TXT) |
-| Client | Desktop app "Hyperbox desktop". The local client file is `~/.config/hyperbox/google.env` (mode 600); `services/booking/deploy.sh secrets` copies it to the booking worker. |
+| Client | Desktop app "Hyperbox desktop". The local client file is `~/.hyperbox/google.env` (mode 600); `services/booking/deploy.sh secrets` copies it to the booking worker. |
 | Logo | Not uploaded yet: the console's file field takes no automated upload. Use `crates/desktop/data/icons/hicolor/128x128/apps/email.hyperbox.Hyperbox.png` scaled to 120 × 120. |
 
 ### Scopes

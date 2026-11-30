@@ -24,8 +24,8 @@ Item {
     readonly property int windowWidth: Number(parts[3])
     readonly property int windowHeight: Number(parts[4])
 
-    Settings { id: look; category: "appearance" }
-    Settings { id: updatePrefs; category: "updates" }
+    Settings { id: look; location: AppInfo.settingsFile; category: "appearance" }
+    Settings { id: updatePrefs; location: AppInfo.settingsFile; category: "updates" }
     Component.onCompleted: {
         look.setValue("theme", test.theme)
         look.setValue("layout", "islands")

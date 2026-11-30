@@ -24,6 +24,7 @@ pub mod mail_theme;
 pub mod mailbox;
 pub mod mailboxes;
 mod menu_actions;
+pub mod move_home;
 mod notifications;
 mod outbox;
 
@@ -43,8 +44,8 @@ pub mod view;
 mod webengine;
 pub mod wheel;
 
-/// Names the app for Qt, so settings are stored under it: ~/.config/Hyperbox/Hyperbox.conf, or
-/// ~/.config/Hyperbox-<profile>/Hyperbox-<profile>.conf in a dev profile.
+/// Names the app for Qt. The settings do not depend on it: every QtCore `Settings` uses the
+/// profile's settings file (`AppInfo.settingsFile`).
 pub fn set_identity(app: std::pin::Pin<&mut cxx_qt_lib::QGuiApplication>) {
     use cxx_qt_lib::QString;
     let mut app = app;

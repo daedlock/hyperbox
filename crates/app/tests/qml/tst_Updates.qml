@@ -14,8 +14,8 @@ Item {
     id: test
     readonly property bool busy: driver.busy
 
-    Settings { id: look; category: "appearance" }
-    Settings { id: updatePrefs; category: "updates" }
+    Settings { id: look; location: AppInfo.settingsFile; category: "appearance" }
+    Settings { id: updatePrefs; location: AppInfo.settingsFile; category: "updates" }
     Component.onCompleted: {
         look.setValue("theme", "dark")
         look.setValue("layout", "islands")

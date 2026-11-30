@@ -163,15 +163,33 @@ A debug build (`cargo run`, `tools/hb.py run`) is the **Devel profile**: a separ
 | | Release build | Debug build (Devel profile) |
 | --- | --- | --- |
 | App ID, D-Bus name, Wayland app ID | `email.hyperbox.Hyperbox` | `email.hyperbox.Hyperbox.Devel` |
-| Mail data | `~/.local/share/Hyperbox` | `~/.local/share/Hyperbox-Devel` |
-| Settings | `~/.config/Hyperbox/Hyperbox.conf` | `~/.config/Hyperbox-Devel/Hyperbox-Devel.conf` |
+| Home folder: settings, mail, caches, client files | `~/.hyperbox` | `~/.hyperbox-devel` |
 | Keyring items | `application=hyperbox` | `application=hyperbox-devel` |
 
-Set `HYPERBOX_PROFILE` in `.env` (or in the build environment) to choose another profile: a name (letters, digits, `_`) such as `HYPERBOX_PROFILE=Test2` gives a second separate copy, and `HYPERBOX_PROFILE=release` makes any build the release app. Rebuild after a change. The OAuth client files in `~/.config/hyperbox/` and the desktop's Material palette are shared by every profile. A dev profile shows the release app's icon in notifications and the tray; its window has no desktop entry, so the desktop may show a generic icon. `HYPERBOX_DATA_DIR=<folder>` still points any profile at another data folder (for example, a copy of real mail).
+Each profile keeps every file in its home folder, on every platform (`%USERPROFILE%\.hyperbox` on Windows):
+
+```
+~/.hyperbox/
+├── settings.conf       the app's settings (INI)
+├── google.env          optional OAuth clients (mode 600)
+├── microsoft.env
+├── material.json       optional Material palette (matugen)
+├── mail.sqlite         the mail store, with its -wal and -shm files
+├── queue.sqlite        changes that wait for the server
+├── booking.json
+├── attachments/        downloaded attachments
+├── cache/avatars/      sender photos
+├── opened/             files opened in another app, cleared at each start
+└── launcher.sock       the running app's launch socket
+```
+
+Only the keyring items and the desktop's launcher files (the desktop entry, the D-Bus service and the icons in `~/.local/share`) are outside it. A build from before 2026-11-30 kept the files in `~/.local/share/Hyperbox`, `~/.config/Hyperbox` and `~/.config/hyperbox`; the first start of a newer build moves them into the home folder (`crates/app/src/move_home.rs`). `HYPERBOX_HOME=<folder>` (an absolute path) names another home folder; nothing moves into it.
+
+Set `HYPERBOX_PROFILE` in `.env` (or in the build environment) to choose another profile: a name (letters, digits, `_`) such as `HYPERBOX_PROFILE=Test2` gives a second separate copy, and `HYPERBOX_PROFILE=release` makes any build the release app. Rebuild after a change. Each profile has its own OAuth client files and Material palette. A dev profile shows the release app's icon in notifications and the tray; its window has no desktop entry, so the desktop may show a generic icon. `HYPERBOX_DATA_DIR=<folder>` still points any profile at another data folder (for example, a copy of real mail).
 
 ### Sign-in clients for source builds
 
-Google and Microsoft sign-in need an OAuth client. The release packages have one built in. For a source build, copy `.env.example` to `.env` and fill in your own client: the build reads it, and `tools/slot.py` copies it to each build slot. Rebuild after a change. Hyperbox also reads the same names from the environment, or from a private file (mode 600) in `~/.config/hyperbox/`, at run time; these come before the built-in client:
+Google and Microsoft sign-in need an OAuth client. The release packages have one built in. For a source build, copy `.env.example` to `.env` and fill in your own client: the build reads it, and `tools/slot.py` copies it to each build slot. Rebuild after a change. Hyperbox also reads the same names from the environment, or from a private file (mode 600) in the profile's home folder (`~/.hyperbox/`, or `~/.hyperbox-devel/` for a debug build), at run time; these come before the built-in client:
 
 | Provider | File | Keys |
 | --- | --- | --- |

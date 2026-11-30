@@ -137,7 +137,7 @@ pub struct OAuthProfile {
     /// The environment variable with the client id. Empty for
     /// [`ClientKind::DynamicRegistration`].
     pub client_id_var: &'static str,
-    /// The client file in the Hyperbox config folder (see [`crate::OAuthClient::from_config_for`]).
+    /// The client file in the profile's home folder (see [`crate::OAuthClient::from_config_for`]).
     /// Empty for [`ClientKind::DynamicRegistration`].
     pub client_file: &'static str,
     pub identity: IdentityClaim,

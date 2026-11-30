@@ -64,7 +64,7 @@ First time:
    - `./deploy.sh email sending enable <domain>`
    - `./deploy.sh email sending dns get <domain>`: check that the SPF and DKIM records exist in the zone.
    - Add a DMARC record if the zone has none: TXT `_dmarc.<domain>` = `v=DMARC1; p=quarantine; rua=mailto:<your report address>`.
-4. Secrets: `./deploy.sh secrets`. It reads `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (the desktop app's OAuth client: the uploaded refresh tokens belong to it) from `~/.config/hyperbox/google.env` and makes `MASTER_KEY` once. By hand, the same is:
+4. Secrets: `./deploy.sh secrets`. It reads `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (the desktop app's OAuth client: the uploaded refresh tokens belong to it) from `~/.hyperbox/google.env` and makes `MASTER_KEY` once. By hand, the same is:
    ```sh
    wrangler secret put GOOGLE_CLIENT_ID
    wrangler secret put GOOGLE_CLIENT_SECRET

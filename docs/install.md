@@ -103,7 +103,7 @@ rm -rf /var/tmp/velopack/Hyperbox
 rm ~/.local/share/applications/email.hyperbox.Hyperbox.desktop ~/.local/share/dbus-1/services/email.hyperbox.Hyperbox.service
 ```
 
-Your mail data stays in `~/.local/share/Hyperbox`.
+Your mail data and settings stay in `~/.hyperbox`.
 
 ## Keyring (all systems)
 

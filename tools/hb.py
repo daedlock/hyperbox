@@ -141,8 +141,9 @@ def qml_env(extra=()):
 
 
 def run_fresh(meta):
-    """The real app as on a new computer: data, settings and a GNOME keyring in a temp folder.
-    The private bus has no keyring, and the desktop's keyring holds the real accounts' passwords."""
+    """The real app as on a new computer: its home folder, the desktop's folders and a GNOME
+    keyring in a temp folder. The private bus has no keyring, and the desktop's keyring holds the
+    real accounts' passwords."""
     home = Path(tempfile.mkdtemp(prefix="hyperbox-fresh-"))
     for d in ("data", "config", "cache", "keyring"):
         (home / d).mkdir()
@@ -151,7 +152,8 @@ def run_fresh(meta):
     script = ('printf scratch | gnome-keyring-daemon --foreground --unlock --components=secrets '
               f'--control-directory="{home}/keyring" >/dev/null 2>&1 & "$0"; s=$?; '
               f'pkill -f "^gnome-keyring-daemon .*--control-directory={home}/keyring"; exit $s')
-    env = qml_env({f"XDG_{d.upper()}_HOME": str(home / d) for d in ("data", "config", "cache")})
+    env = qml_env({**{f"XDG_{d.upper()}_HOME": str(home / d) for d in ("data", "config", "cache")},
+                   "HYPERBOX_HOME": str(home / "hyperbox")})
     sys.exit(run_private(["sh", "-c", script, binary("app", meta)], env))
 
 

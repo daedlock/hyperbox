@@ -4,7 +4,7 @@ Date: 2026-11-11. Status: accepted. Task: HB-020.
 
 ## Decision
 - **Sources.** `hyperbox-desktop` reads, first found wins per value:
-  1. a Material palette file: `$HYPERBOX_MATERIAL_PALETTE`, else `$XDG_CONFIG_HOME/Hyperbox/material.json`, a JSON object of Material roles to `#rrggbb` (matugen template: `crates/desktop/matugen/hyperbox-material.json`);
+  1. a Material palette file: `$HYPERBOX_MATERIAL_PALETTE`, else `material.json` in the profile's home folder (`~/.hyperbox/material.json`; before 2026-11-30 `$XDG_CONFIG_HOME/Hyperbox/material.json`), a JSON object of Material roles to `#rrggbb` (matugen template: `crates/desktop/matugen/hyperbox-material.json`);
   2. the XDG desktop portal: `org.freedesktop.appearance` `color-scheme`, `accent-color`, `reduced-motion`, and `org.gnome.desktop.interface` `enable-animations`;
   3. KDE `kdeglobals`: `[General] AccentColor`, else the color scheme's `[Colors:Selection]` and `[Colors:Window]` colors; `[KDE] AnimationDurationFactor`.
 

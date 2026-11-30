@@ -2,7 +2,8 @@
 //! from `matugen/hyperbox-material.json`. Hyperbox uses `primary` (the accent) and `surface` (the
 //! neutral hue and chroma); other roles are kept in the file for later use.
 //!
-//! Path: `$HYPERBOX_MATERIAL_PALETTE`, else `$XDG_CONFIG_HOME/Hyperbox/material.json`.
+//! Path: `$HYPERBOX_MATERIAL_PALETTE`, else `material.json` in the profile's home folder
+//! ([`hyperbox_core::profile::home`]).
 
 use std::path::{Path, PathBuf};
 
@@ -30,7 +31,7 @@ pub fn path() -> Option<PathBuf> {
     if let Some(file) = std::env::var_os("HYPERBOX_MATERIAL_PALETTE").filter(|p| !p.is_empty()) {
         return Some(file.into());
     }
-    Some(crate::config_dir()?.join("Hyperbox").join("material.json"))
+    Some(hyperbox_core::profile::home().join("material.json"))
 }
 
 /// `None` when the file does not exist or has no valid `primary` and `surface`.

@@ -3,6 +3,8 @@
 //! items. A debug build is the `Devel` profile, unless `HYPERBOX_PROFILE` (in the environment or
 //! the project's `.env`) names another one; `HYPERBOX_PROFILE=release` makes it the release app.
 
+use std::path::PathBuf;
+
 /// The profile's name: empty for the release app.
 pub const NAME: &str = env!("HYPERBOX_PROFILE_NAME");
 
@@ -24,6 +26,30 @@ pub const FOLDER: &str = env!("HYPERBOX_FOLDER");
 /// `hyperbox`, or `hyperbox-<profile>`.
 pub const SLUG: &str = env!("HYPERBOX_SLUG");
 
+/// The one folder of every file the profile keeps (settings, mail, caches, the OAuth client
+/// files), the same on every platform: `.hyperbox` (`.hyperbox-<profile>`) in the user's home
+/// folder. `$HYPERBOX_HOME`, an absolute path, names another folder (tests, a copy of a profile).
+pub fn home() -> PathBuf {
+    home_in(
+        std::env::var_os("HYPERBOX_HOME").map(PathBuf::from),
+        std::env::home_dir(),
+    )
+}
+
+fn home_in(chosen: Option<PathBuf>, user_home: Option<PathBuf>) -> PathBuf {
+    chosen.filter(|d| d.is_absolute()).unwrap_or_else(|| {
+        user_home
+            .filter(|h| h.is_absolute())
+            .unwrap_or_else(std::env::temp_dir)
+            .join(format!(".{SLUG}"))
+    })
+}
+
+/// The settings file, in [`home`]: an INI file on every platform.
+pub fn settings_file() -> PathBuf {
+    home().join("settings.conf")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -39,5 +65,20 @@ mod tests {
             assert_eq!(SLUG, format!("hyperbox-{}", NAME.to_lowercase()));
         }
         assert_eq!(APP_PATH, format!("/{}", APP_ID.replace('.', "/")));
+    }
+
+    #[test]
+    fn the_home_folder_is_a_dot_folder_unless_one_is_chosen() {
+        let dot = PathBuf::from(format!("/home/me/.{SLUG}"));
+        assert_eq!(home_in(None, Some("/home/me".into())), dot);
+        // A relative or empty choice is ignored, like a relative XDG folder.
+        for chosen in ["", "copy"] {
+            assert_eq!(home_in(Some(chosen.into()), Some("/home/me".into())), dot);
+        }
+        assert_eq!(
+            home_in(Some("/tmp/copy".into()), Some("/home/me".into())),
+            PathBuf::from("/tmp/copy")
+        );
+        assert!(home_in(None, None).starts_with(std::env::temp_dir()));
     }
 }

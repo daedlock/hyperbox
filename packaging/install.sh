@@ -1178,9 +1178,8 @@ linux_uninstall() {
         ok "${bold}Hyperbox is removed.${reset}"
     fi
     note "Your mail, settings and secrets stay. To remove them too (this cannot be undone):"
-    note "  mail data:  rm -rf \"$data_home/Hyperbox\""
-    note "  settings:   rm -rf \"$config_home/Hyperbox\" \"$config_home/hyperbox\""
-    note "  cache:      rm -rf \"${XDG_CACHE_HOME:-$HOME/.cache}/Hyperbox\""
+    note "  data:       rm -rf \"$HOME/.hyperbox\""
+    note "  Qt cache:   rm -rf \"${XDG_CACHE_HOME:-$HOME/.cache}/Hyperbox\""
     note "  secrets:    secret-tool clear application hyperbox"
     printf '\n'
 }

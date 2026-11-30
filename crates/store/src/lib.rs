@@ -15,6 +15,8 @@ mod search;
 mod text;
 mod threading;
 
+/// The newest schema of the mail database that this build reads and writes.
+pub use schema::VERSION as SCHEMA_VERSION;
 pub use text::html_to_plain;
 
 #[cfg(test)]

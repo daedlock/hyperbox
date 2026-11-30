@@ -35,6 +35,8 @@ hyperbox-ui.workspace = true
 cxx.workspace = true
 cxx-qt.workspace = true
 cxx-qt-lib.workspace = true
+# A read-only look at a store file that did not open (`service/opening.rs`).
+rusqlite = { version = "0.40", features = ["bundled"] }
 serde = "1"
 serde_json = "1"
 # One request to GitHub's latest release for a package install (`updates.rs`).
@@ -49,8 +51,6 @@ velopack = { version = "=1.2.161", optional = true }
 # Graph on FakeGraph (`Backends::with_graph_origin`).
 hyperbox-backends = { path = "../backends", features = ["fake"] }
 hyperbox-conformance = { path = "../conformance" }
-# The upgrade test writes a store as an older build left it.
-rusqlite = { version = "0.40", features = ["bundled"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 wiremock = "0.6"
 tempfile = "3"

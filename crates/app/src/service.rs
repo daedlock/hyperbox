@@ -11,6 +11,10 @@
 //!   in place of the home folder; `HYPERBOX_OFFLINE=1` starts no Account loop and reads
 //!   no keyring, so nothing reaches a server (actions stay in the copy's queue).
 //!
+//! The store opens off the GUI thread (`Startup`, [`start_in_background`]); the app makes the
+//! bridge objects only once it is open. A store that does not open is an [`OpenFailure`] that the
+//! app shows; it never falls back to the demo.
+//!
 //! The bridge objects call [`service`] and run their work on [`Service::spawn`]; results come
 //! back to the GUI thread with cxx-qt `Threading`. Their reads go through [`Service::read`]: in
 //! real mode the app's own read connections, so a list or a thread never waits for a sync page
@@ -45,6 +49,7 @@ pub(crate) mod calendar;
 mod gmail;
 mod graph_move;
 mod microsoft;
+mod opening;
 mod sign_in;
 mod staged;
 pub use gmail::{BROWSER_TEXT, WAITING_TEXT};
@@ -55,6 +60,7 @@ pub(crate) use hyperbox_backends::signs_in_with_google;
 #[cfg(test)]
 pub(crate) use microsoft::microsoft_account;
 pub use microsoft::{MICROSOFT_BROWSER_TEXT, MICROSOFT_WAITING_TEXT, SignedInSummary};
+pub use opening::{OpenFailure, Problem};
 pub use sign_in::{SIGN_IN_TIMEOUT, SignInError, browser_issuer, done_text};
 
 use crate::keyring::Keyring;
@@ -121,8 +127,12 @@ pub struct Service {
 
 static MODE: OnceLock<Mode> = OnceLock::new();
 static SERVICE: OnceLock<Service> = OnceLock::new();
-static SAVING_CERTIFICATES: std::sync::Once = std::sync::Once::new();
-static MOVES: std::sync::Once = std::sync::Once::new();
+/// Held while the service starts, so a start on the worker and a call to [`service`] never
+/// start two.
+static STARTING: Mutex<()> = Mutex::new(());
+/// Work that waits for the service: it runs once the service has started.
+type Started = Box<dyn FnOnce(&'static Service) + Send>;
+static WHEN_STARTED: Mutex<Vec<Started>> = Mutex::new(Vec::new());
 
 /// Chooses the mode before the service starts (the app binary calls it first). Without a call,
 /// the service runs the demo, so tools and tests never touch real data.
@@ -130,21 +140,80 @@ pub fn set_mode(mode: Mode) {
     let _ = MODE.set(mode);
 }
 
-/// The app's one service, started on first use.
+/// The app's one service. Before it has started, this starts it and waits: the app opens real
+/// mail with [`start_in_background`] first, so only tools and tests wait here.
+///
+/// # Panics
+/// When the store does not open: the app shows an [`OpenFailure`] and makes no object that calls
+/// this.
 pub fn service() -> &'static Service {
-    let service = SERVICE.get_or_init(|| {
-        let mode = MODE.get().cloned().unwrap_or(Mode::Demo);
-        Service::start(&mode).unwrap_or_else(|e| {
-            eprintln!("hyperbox: the mail store did not open ({e}); showing the demo");
-            Service::start(&Mode::Demo).expect("the demo mail service starts")
-        })
-    });
-    // It needs the service's final place, so it starts after the first `get_or_init`.
-    SAVING_CERTIFICATES.call_once(|| service.save_first_certificates());
-    if moves_run() {
-        MOVES.call_once(|| service.start_moves());
+    if let Some(service) = SERVICE.get() {
+        return service;
     }
-    service
+    start_once().unwrap_or_else(|failure| {
+        panic!(
+            "hyperbox: the mail store in {} did not open: {}",
+            failure.folder.display(),
+            failure.detail
+        )
+    })
+}
+
+/// The service, when it has started.
+pub fn started() -> Option<&'static Service> {
+    SERVICE.get()
+}
+
+/// The demo has no file to open: it starts at once, so the first frame of a capture or a test
+/// already shows it.
+pub fn starts_at_once() -> bool {
+    matches!(MODE.get(), None | Some(Mode::Demo))
+}
+
+/// Starts the service on a new thread, then calls `done` on that thread. After a failure, a new
+/// call tries again.
+pub fn start_in_background(
+    done: impl FnOnce(std::result::Result<(), OpenFailure>) + Send + 'static,
+) {
+    std::thread::Builder::new()
+        .name("hyperbox-open".into())
+        .spawn(move || done(start_once().map(drop)))
+        .expect("a thread for the mail store starts");
+}
+
+/// Runs `work` once the service has started: at once when it has, else on the thread that
+/// starts it.
+pub fn when_started(work: impl FnOnce(&'static Service) + Send + 'static) {
+    let mut waiting = WHEN_STARTED.lock().unwrap_or_else(PoisonError::into_inner);
+    match SERVICE.get() {
+        Some(service) => {
+            drop(waiting);
+            work(service);
+        }
+        None => waiting.push(Box::new(work)),
+    }
+}
+
+fn start_once() -> std::result::Result<&'static Service, OpenFailure> {
+    let _starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(service) = SERVICE.get() {
+        return Ok(service);
+    }
+    let started = match MODE.get().cloned().unwrap_or(Mode::Demo) {
+        Mode::Demo => Service::start(&Mode::Demo).expect("the demo mail service starts"),
+        mode @ Mode::Real { .. } => Service::open(&mode)?,
+    };
+    let service = SERVICE.get_or_init(|| started);
+    // These need the service's final place.
+    service.save_first_certificates();
+    if moves_run() {
+        service.start_moves();
+    }
+    let waiting = std::mem::take(&mut *WHEN_STARTED.lock().unwrap_or_else(PoisonError::into_inner));
+    for work in waiting {
+        work(service);
+    }
+    Ok(service)
 }
 
 /// Only Accounts whose loops run move to Graph: real mode, not offline.
@@ -153,6 +222,24 @@ fn moves_run() -> bool {
 }
 
 impl Service {
+    /// [`Service::start`] for real mail; a failure says which file and why. The failed start's
+    /// runtime and connections are closed before the check.
+    fn open(mode: &Mode) -> std::result::Result<Self, OpenFailure> {
+        Self::start(mode).map_err(|e| {
+            let Mode::Real { data, .. } = mode else {
+                unreachable!("only real mail opens files")
+            };
+            let failure = opening::diagnose(data, &e);
+            eprintln!(
+                "hyperbox: the mail store did not open ({}, {}): {}",
+                failure.problem.key(),
+                failure.file.display(),
+                failure.detail
+            );
+            failure
+        })
+    }
+
     fn start(mode: &Mode) -> Result<Self> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)

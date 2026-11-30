@@ -258,6 +258,13 @@ Item {
             HoursNew: openFromHub(),
             HoursLong: [...openFromHub(), () => fillHours()],
             HoursAddDate: [...openFromHub(), () => click(named("bookingAddDate")), () => (probe.overlay?.children ?? []).some(p => p.visible && p.height > 200)],
+            // Hours that no event type uses, and the question before they go.
+            HoursDelete: [() => {
+                Booking.edit(JSON.stringify({ op: "putSchedule", schedule: { id: "s-weekends", name: "Weekends", timezone: "Europe/Berlin",
+                    weekly: [[[600, 840]], [], [], [], [], [], [[600, 840]]], overrides: {} } }))
+                return true
+            }, () => !!kit.schedule("s-weekends") && (page.open("hours", "s-weekends"), true),
+                () => page?.shown === "hours" && click(named("bookingDeleteHours")), () => (probe.overlay?.children ?? []).some(p => p.visible && p.height > 100 && p.opacity === 1)],
             ChangeCalendars: openFromHub(),
             YourPage: openFromHub(),
             YourPageTaken: [...openFromHub(), () => {

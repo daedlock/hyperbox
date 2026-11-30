@@ -140,6 +140,7 @@ Rectangle {
                 weekly: [[], [[540, 1020]], [[540, 1020]], [[540, 1020]], [[540, 1020]], [[540, 1020]], []], overrides: {}
             }))
             dirty: JSON.stringify(schedule) !== JSON.stringify(original)
+            readonly property var users: BookingKit.eventTypes.filter(t => t.config.scheduleId === root.itemId)
             onBack: root.open("hub")
             onSave: {
                 Booking.edit(JSON.stringify({ op: "putSchedule", schedule: hours.schedule }))
@@ -157,6 +158,31 @@ Rectangle {
                     lede: qsTr("When people can book you. Event types that use these hours change too.")
                     schedule: hours.schedule
                     onEdited: s => hours.schedule = s
+                }, ColumnLayout {
+                    // The service refuses to delete hours an event type uses, and every new
+                    // event type needs hours: the last hours stay.
+                    visible: !!hours.original && BookingKit.schedules.length > 1
+                    Layout.fillWidth: true
+                    Layout.topMargin: 12
+                    spacing: 12
+                    Separator { Layout.fillWidth: true }
+                    Label {
+                        visible: hours.users.length > 0
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        style: Theme.text.caption
+                        color: Theme.fgMuted
+                        text: (hours.users.length === 1 ? qsTr("%1 uses these hours. Give it other hours first, then delete these.")
+                            : qsTr("%1 use these hours. Give them other hours first, then delete these."))
+                            .arg(hours.users.map(t => t.title).join(", "))
+                    }
+                    Button {
+                        objectName: "bookingDeleteHours"
+                        variant: "danger"; size: "sm"
+                        enabled: hours.users.length === 0
+                        text: qsTr("Delete hours")
+                        onClicked: deleteHoursDialog.open()
+                    }
                 }]
                 drawing: [
                     BookingWeek {
@@ -173,6 +199,19 @@ Rectangle {
                         text: qsTr("Drag the top or bottom of a block to change the hours. Click an empty day to add hours.")
                     }
                 ]
+            }
+            Dialog {
+                id: deleteHoursDialog
+                title: qsTr("Delete %1?").arg(hours.original?.name ?? "")
+                body: qsTr("No event type uses these hours. Bookings stay in your calendar.")
+                confirmText: qsTr("Delete hours")
+                danger: true
+                onAccepted: {
+                    const name = hours.original.name
+                    Booking.edit(JSON.stringify({ op: "deleteSchedule", id: hours.original.id }))
+                    root.toast(qsTr("Deleted “%1”").arg(name), "trash")
+                    root.open("hub")
+                }
             }
         }
     }

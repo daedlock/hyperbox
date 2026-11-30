@@ -2,16 +2,15 @@ import QtQuick
 import Hyperbox
 import Hyperbox.Ui
 
-// Capture driver for account setup (artboards SetupChooser, SetupAddress,
-// SetupMicrosoft, SetupCalendar, ImapCustom, ImapLimits): the out file's name picks the
-// state.
-//   hyperbox-capture file://$PWD/crates/app/tests/capture/AddAccount.qml /tmp/setup/<board>-<state>-dark.png 1280 800 dark
-// States: SetupChooser-first, -adding, -hover, -pressed, -focus, -addingFocus; SetupAddress-empty,
-// -typed, -hover, -pressed, -focus, -invalid, -looking, -fastmail, -fastmailHover, -icloud,
-// -yahoo, -google, -microsoft, -unverified, -notFound, -connecting, -failed, -done;
-// ImapCustom-manual, ImapLimits-limits; microsoft-waiting, microsoft-done; calendar-notFound,
-// calendar-checking, calendar-notCalendar, calendar-otherHost, calendar-password. The demo
-// service: no network; lookup, check and calendar answers are sent as AccountSetup's signals.
+// Capture driver for account setup on one page (artboard MailOnboard): the out file's name picks
+// the state.
+//   hyperbox-capture file://$PWD/crates/app/tests/capture/AddAccount.qml /tmp/setup/<state>-dark.png 1280 800 dark
+// The artboard's screens: welcome, address, checking, password, wrong, manual, proton, confirm,
+// calendar. The states with no screen of their own: adding (another account), invalid, looking,
+// typed, icloud, gmail, google, microsoft, unverified, notFound, settings, failed, done, limits,
+// bridgeLooking, bridgeOff, trust, calendarNotFound, calendarChecking, calendarNotCalendar,
+// calendarPassword, waiting, blocked, browserError, syncing, finished. The demo service: no
+// network; lookup, check and calendar answers are sent as AccountSetup's signals.
 Item {
     id: test
     property bool busy: true
@@ -25,7 +24,7 @@ Item {
     AddAccount {
         id: flow
         anchors.fill: parent
-        firstRun: !test.scenario.startsWith("SetupChooser-adding")
+        firstRun: test.scenario !== "adding"
     }
 
     function server(host, port) { return { host: host, port: port, security: "tls" } }
@@ -38,16 +37,24 @@ Item {
             settings: { imap: server("mail." + domain, 993), smtp: server("mail." + domain, 465), user: address, sent_copy: true }
         }, extra))
     }
-    // A custom domain on Fastmail, found by its mail server records (SetupAddress fastmail).
-    function fastmail() {
+    function other(address) {
         flow.pick("other")
-        flow.address = "lina@north.example"
-        AccountSetup.found(found("lina@north.example", {
-            known: "fastmail", name: "Fastmail", source: "preset", verified: true, profile: "fastmail",
+        flow.address = address
+    }
+    // Fastmail, a known provider (MailOnboard password).
+    function fastmail() {
+        other("me@fastmail.com")
+        AccountSetup.found(found("me@fastmail.com", {
+            known: "fastmail", name: "Fastmail", source: "preset", from: "profile", verified: true, profile: "fastmail",
             calendar: true, calendar_host: "caldav.fastmail.com",
             help: { app_password: "https://www.fastmail.help/hc/en-us/articles/360058752854-App-passwords", settings: null, plans: null },
-            settings: { imap: server("imap.fastmail.com", 993), smtp: server("smtp.fastmail.com", 465), user: "lina@north.example", sent_copy: true }
+            settings: { imap: server("imap.fastmail.com", 993), smtp: server("smtp.fastmail.com", 465), user: "me@fastmail.com", sent_copy: true }
         }))
+    }
+    function proton() {
+        other("lina@pm.me")
+        AccountSetup.found(found("lina@pm.me", { known: "proton", name: "Proton Mail", source: "preset", from: "profile", verified: true, profile: "proton",
+            settings: { imap: { host: "127.0.0.1", port: 1143, security: "starttls" }, smtp: { host: "127.0.0.1", port: 1025, security: "starttls" }, user: "lina@pm.me", sent_copy: false } }))
     }
     // The mail check passed: the calendar check starts.
     function mailChecked() {
@@ -56,8 +63,7 @@ Item {
     }
     // A provider with no profile (north.example), its servers confirmed and checked.
     function north() {
-        flow.pick("other")
-        flow.address = "you@north.example"
+        other("you@north.example")
         AccountSetup.found(found("you@north.example", {}))
         flow.confirmed = true
         flow.password = "abcdabcdabcdabcd"
@@ -69,151 +75,163 @@ Item {
 
     function setUp() {
         switch (scenario) {
-        case "SetupChooser-hover": flow.otherButton.forceState = "hover"; break
-        case "SetupChooser-pressed": flow.microsoftButton.forceState = "active"; break
-        case "SetupChooser-focus": flow.otherButton.forceState = "focus"; break
-        case "SetupChooser-addingFocus": flow.backButton.forceState = "focus"; break
-        case "SetupAddress-empty":
-            flow.pick("other")
-            break
-        case "SetupAddress-typed":
-        case "SetupAddress-hover":
-        case "SetupAddress-pressed":
-        case "SetupAddress-focus":
-            flow.pick("other")
-            flow.address = "lina@north.example"
-            flow.primaryButton.forceState = { "SetupAddress-hover": "hover", "SetupAddress-pressed": "active", "SetupAddress-focus": "focus" }[scenario] ?? ""
-            break
-        case "SetupAddress-invalid":
-            flow.pick("other")
-            flow.address = "lina@north"
+        case "address": flow.pick("other"); break
+        case "typed": other("lina@north.example"); break
+        case "invalid":
+            other("lina@north")
             flow.find()
             break
-        case "SetupAddress-looking":
-            flow.pick("other")
-            flow.address = "lina@north.example"
+        case "looking":
+            other("me@fastmail.com")
             flow.busy = "finding"
             flow.lookingShown = true
             break
-        case "SetupAddress-fastmail":
+        case "password": fastmail(); break
+        case "wrong":
             fastmail()
-            break
-        case "SetupAddress-fastmailHover":
-            fastmail()
-            flow.password = "abcdabcdabcdabcd"
-            flow.foundCard.headButton.forceState = "hover"
-            break
-        case "SetupAddress-icloud":
-        case "SetupAddress-yahoo":
-            // The demo finds both by domain.
-            flow.pick("other")
-            flow.address = scenario === "SetupAddress-icloud" ? "me@icloud.com" : "me@yahoo.com"
-            flow.find()
-            break
-        case "SetupAddress-google":
-            flow.pick("other")
-            flow.address = "sam@studio.example"
-            AccountSetup.found(found("sam@studio.example", { known: "gmail", name: "Gmail", source: "preset", verified: true, profile: "google" }))
-            break
-        case "SetupAddress-microsoft":
-            flow.pick("other")
-            flow.address = "sam@work.example.com"
-            AccountSetup.found(found("sam@work.example.com", { known: "microsoft365", name: "Microsoft 365", source: "preset", verified: true, profile: "microsoft" }))
-            break
-        case "SetupAddress-unverified":
-            flow.pick("other")
-            flow.address = "lina@north.example"
-            AccountSetup.found(found("lina@north.example", {}))
-            break
-        case "SetupAddress-notFound":
-            flow.pick("other")
-            flow.address = "lina@north.example"
-            flow.find()
-            break
-        case "SetupAddress-connecting":
-            fastmail()
-            flow.password = "abcdabcdabcdabcd"
-            flow.busy = "smtp"
-            break
-        case "SetupAddress-failed":
-            fastmail()
-            flow.password = "abcdabcdabcdabcd"
+            flow.password = "abcdefghijklmn"
             AccountSetup.checked(JSON.stringify({ ok: false, side: "imap", kind: "password" }))
             break
-        case "SetupAddress-done":
+        case "checking":
             fastmail()
             flow.password = "abcdabcdabcdabcd"
-            flow.calendar = { calendars: [{ name: "Personal" }, { name: "Family" }, { name: "Team" }, { name: "Birthdays" }] }
+            flow.busy = "imap"
+            break
+        case "done":
+            fastmail()
+            flow.password = "abcdabcdabcdabcd"
+            flow.calendar = { calendars: [{ name: "Personal" }, { name: "Family" }] }
             flow.connected = true
             break
-        case "ImapCustom-manual":
-            flow.pick("other")
-            flow.address = "lina@north.example"
+        case "failed":
+            fastmail()
+            flow.password = "abcdabcdabcdabcd"
+            AccountSetup.checked(JSON.stringify({ ok: false, side: "imap", kind: "connect" }))
+            break
+        case "icloud":
+            // The demo finds iCloud by its domain.
+            other("me@icloud.com")
             flow.find()
             break
-        case "ImapLimits-limits":
-            flow.pick("other")
-            flow.address = "lina@north.example"
+        case "gmail":
+            other("sam@gmail.com")
+            AccountSetup.found(found("sam@gmail.com", { known: "gmail", name: "Gmail", source: "preset", from: "profile", verified: true, profile: "google",
+                help: { app_password: "https://myaccount.google.com/apppasswords", settings: null, plans: null } }))
+            flow.useAppPassword()
+            break
+        case "google":
+            other("sam@studio.example")
+            AccountSetup.found(found("sam@studio.example", { known: "gmail", name: "Gmail", source: "preset", verified: true, profile: "google" }))
+            break
+        case "microsoft":
+            other("sam@work.example.com")
+            AccountSetup.found(found("sam@work.example.com", { known: "microsoft365", name: "Microsoft 365", source: "preset", verified: true, profile: "microsoft" }))
+            break
+        case "unverified":
+            other("lina@north.example")
+            AccountSetup.found(found("lina@north.example", {}))
+            break
+        case "settings":
+            other("lina@north.example")
+            AccountSetup.found(found("lina@north.example", { source: "autoconfig", from: "autoconfig", verified: true }))
+            break
+        case "notFound":
+        case "manual":
+            other("you@north.example")
+            flow.find()
+            break
+        case "limits":
+            other("lina@north.example")
             AccountSetup.found(found("lina@north.example", {}))
             flow.confirmed = true
             flow.password = "abcdabcdabcdabcd"
             AccountSetup.checked(JSON.stringify({ ok: true, can_move: false, has_archive: true, settings: flow.settings() }))
             break
-        case "calendar-password":
-            fastmail()
-            flow.password = "abcdabcdabcdabcd"
-            mailChecked()
-            calendarAnswer({ ok: false, kind: "password" })
-            flow.calendarPassword = "wxyzwxyzwxyzwxyz"
+        case "proton":
+        case "bridgeLooking":
+        case "bridgeOff":
+        case "trust":
+            proton()
+            flow.primary() // Set up Bridge
             break
-        case "calendar-notFound":
+        case "calendar":
+            north()
+            calendarAnswer({ ok: false, kind: "other_host", host: "dav.hosting.example", url: "https://dav.hosting.example/" })
+            break
+        case "calendarNotFound":
             north()
             calendarAnswer({ ok: false, kind: "not_found" })
             break
-        case "calendar-checking":
+        case "calendarChecking":
             north()
             calendarAnswer({ ok: false, kind: "not_found" })
             flow.calendarUrl = "https://dav.north.example/"
             flow.findCalendar(flow.calendarUrl, false)
             break
-        case "calendar-notCalendar":
+        case "calendarNotCalendar":
             north()
             calendarAnswer({ ok: false, kind: "not_found" })
             flow.calendarUrl = "https://www.north.example/"
             flow.findCalendar(flow.calendarUrl, false)
             calendarAnswer({ ok: false, kind: "not_calendar", host: "www.north.example" })
             break
-        case "calendar-otherHost":
-            north()
-            calendarAnswer({ ok: false, kind: "other_host", host: "dav.hosting.example", url: "https://dav.hosting.example/" })
+        case "calendarPassword":
+            fastmail()
+            flow.password = "abcdabcdabcdabcd"
+            mailChecked()
+            calendarAnswer({ ok: false, kind: "password" })
             break
         // The browser steps without a browser: the sign-in's answers are set as it gives them.
-        case "microsoft-waiting":
-            flow.profile = "microsoft"
-            flow.googleUrl = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
-            flow.step = "microsoft"
+        case "waiting":
+        case "blocked":
+            flow.browserIssuer = "google"
+            flow.googleUrl = "https://accounts.google.com/o/oauth2/v2/auth"
+            flow.step = "google"
+            flow.googleBlocked = scenario === "blocked"
             break
-        case "microsoft-done":
+        case "browserError":
+            flow.browserIssuer = "google"
+            flow.step = "google"
+            flow.googleError = { state: "denied", text: "Google did not give Hyperbox access. Try again, and allow every item Hyperbox asks for.", details: "access_denied" }
+            break
+        case "confirm":
             flow.profile = "microsoft"
-            flow.microsoftSignedIn = { address: "you@work.example.com", mail: "outlook.office365.com", sending: "smtp.office365.com" }
+            flow.microsoftSignedIn = { address: "you@outlook.com", mail: "outlook.office365.com", sending: "smtp.office365.com" }
             flow.step = "microsoftConfirm"
+            break
+        case "syncing":
+            flow.syncWaitMax = 600000
+            flow.holdFirstSync("you@gmail.com", "you@gmail.com")
+            break
+        case "finished":
+            flow.addedAddress = "you@gmail.com"
+            flow.hold = "done"
             break
         }
     }
-    // After the lookup answers (demo) or the first state: the second part of a state.
+    // The second part of a state, after the first one shows.
     function then() {
         switch (scenario) {
-        case "SetupAddress-icloud":
-        case "SetupAddress-yahoo":
-            flow.password = "abcdabcdabcdabcd"
-            break
-        case "ImapCustom-manual":
+        case "manual":
             flow.primary() // Type settings
             break
+        case "bridgeOff":
+            AccountSetup.bridgeFound(JSON.stringify({ ok: false }))
+            break
+        case "proton":
+        case "trust":
+            AccountSetup.bridgeFound(JSON.stringify({ ok: true, fingerprint: "B42E917C0A5FD3681EC24B9077AF13E56D08F13A9C52BE0427D96A81F03CE722", valid_from: "2026-11-01T09:00:00Z" }))
+            break
+        }
+    }
+    function last() {
+        if (scenario === "trust") {
+            flow.password = "bridgepassword"
+            flow.primary()
         }
     }
 
-    // The card is ready after its first layout; fades still run at motion scale 0 (100 ms).
+    // Each step fades in (duration-base); the scene moves to compact over duration-slow.
     Timer {
         running: true
         interval: 200
@@ -224,15 +242,23 @@ Item {
     }
     Timer {
         id: second
-        interval: 300
+        interval: 400
         onTriggered: {
             test.then()
+            third.start()
+        }
+    }
+    Timer {
+        id: third
+        interval: 400
+        onTriggered: {
+            test.last()
             done.start()
         }
     }
     Timer {
         id: done
-        interval: 400
+        interval: 500
         onTriggered: test.busy = false
     }
 }

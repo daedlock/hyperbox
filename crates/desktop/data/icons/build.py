@@ -11,6 +11,9 @@ Hyperbox Brand artifact (page "Hyperbox brand (current)", hand-off 2026-11-28; i
 - crates/ui/images/tray/email.hyperbox.Hyperbox-tray-{waits,clear}-<px>.png: the white glyph, for a tray that
   takes pixmaps only (the app makes the black one); below 20 px the flat glyph, from 20 px the depth glyph
   [16 px flat; 24 and 32 px depth].
+- dev/: the icon of a dev profile (a debug build): the app icon with a "DEV" pill, so the launcher and the
+  taskbar tell it from the release app. The app installs it under the profile's app ID (dev_launcher.rs).
+  It is not a brand file: the letters are strokes, so the icon needs no font.
 The PNGs are rsvg-convert renders, as the brand's own hyperbox-<px>.png are.
 Run after the brand files change: python3 crates/desktop/data/icons/build.py"""
 import pathlib
@@ -23,6 +26,14 @@ IMAGES = HERE.parents[2] / 'ui' / 'images'
 APP_ID = 'email.hyperbox.Hyperbox'
 HICOLOR = (16, 22, 24, 32, 48, 64, 96, 128, 256, 512)
 TRAY = (16, 20, 22, 24, 32, 40, 44, 48, 64)
+DEV = (16, 24, 32, 48, 64, 128, 256)
+# An amber pill over the lower half of the box, and D, E and V as dark strokes, 26 px high and 20 px wide.
+DEV_PILL = '''<g>
+  <rect x="9" y="75" width="110" height="48" rx="14" fill="#ffb020" stroke="#1b1206" stroke-opacity=".35" stroke-width="2"/>
+  <path d="M27 86 V112 H35 Q47 112 47 99 Q47 86 35 86 Z M74 86 H54 V112 H74 M54 99 H70 M81 86 L91 112 L101 86"
+        fill="none" stroke="#1b1206" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+ </g>
+'''
 
 
 def render(svg, px, out):
@@ -49,6 +60,12 @@ def main():
         depth = '-depth' if px >= 20 else ''
         render(f'mono-hyperbox{depth}-white.svg', px, IMAGES / 'tray' / f'{APP_ID}-tray-waits-{px}.png')
         render(f'mono-hyperbox{depth}-clear-white.svg', px, IMAGES / 'tray' / f'{APP_ID}-tray-clear-{px}.png')
+    dev = HERE / 'dev' / 'scalable.svg'
+    dev.parent.mkdir(parents=True, exist_ok=True)
+    dev.write_text((BRAND / 'hyperbox.svg').read_text().replace('</svg>', ' ' + DEV_PILL + '</svg>'))
+    for px in DEV:
+        subprocess.run(['rsvg-convert', '-w', str(px), '-h', str(px), str(dev), '-o', str(HERE / 'dev' / f'{px}.png')],
+                       check=True)
     print('ok')
 
 

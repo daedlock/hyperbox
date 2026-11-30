@@ -567,6 +567,7 @@ Window {
             showToggle: !window.settingsOpen
             moreNote: !updateFlow.dot ? "" : updateFlow.menuAction === "update" ? qsTr("update available") : qsTr("update ready")
             contextEnabled: !window.adding && !window.calendarPending
+            profile: AppInfo.profile
             onMailRequested: reason => {
                 if (window.settingsOpen) window.closeSettings()
                 window.requestWorkspace(false, reason)

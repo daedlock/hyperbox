@@ -14,6 +14,8 @@ pub mod qobject {
         #[qml_element]
         #[qml_singleton]
         #[qproperty(QString, version, READ, CONSTANT)]
+        /// The dev profile's name (`Devel` in a debug build); "" for the release app.
+        #[qproperty(QString, profile, READ, CONSTANT)]
         #[qproperty(
             bool,
             company_logos_available,
@@ -36,6 +38,7 @@ use hyperbox_desktop::notifications::BACKGROUND_FLAG;
 
 pub struct AppInfoRust {
     version: QString,
+    profile: QString,
     company_logos_available: bool,
     start_hidden: bool,
     settings_file: QUrl,
@@ -46,6 +49,7 @@ impl Default for AppInfoRust {
         Self {
             company_logos_available: crate::sender_photo::logo_dev_token().is_some(),
             version: QString::from(hyperbox_core::version()),
+            profile: QString::from(hyperbox_core::profile::NAME),
             start_hidden: std::env::args().any(|a| a == BACKGROUND_FLAG),
             settings_file: QUrl::from_local_file(&QString::from(
                 hyperbox_core::profile::settings_file()

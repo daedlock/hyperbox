@@ -77,13 +77,16 @@ Item {
     // The old limit was for the whole test, not for each step.
     Timer { interval: 10200; running: true; onTriggered: if (driver.busy) driver.fail("Google Calendar connection stalled") }
     function connectButton() { return find(week, i => i.objectName === "connectGoogleCalendar") }
+    function title() { return find(week, i => i.objectName === "calendarSetupTitle")?.text ?? "" }
     StepDriver {
         id: driver
         interval: 60
         timeout: 10200
         steps: [
             { what: "Connect starts the sign-in", until: () => week.setupVisible && week.connectAccounts.length === 1 && test.click(test.connectButton()) },
-            { what: "the sign-in waits for the account", until: () => fake.requestedKey === "a:1" && test.connectButton() && !test.connectButton().enabled,
+            // The page says it waits (no banner says it again): its only button is Cancel.
+            { what: "the sign-in waits for the account", until: () => fake.requestedKey === "a:1" && !test.connectButton()
+                  && test.title() === "Continue in your browser" && !test.find(week, i => i.text?.includes?.("Waiting for Google")),
               then: () => week.chooseScope("a:2") },
             { what: "Cancel ends the sign-in and Connect starts it again",
               until: () => {
@@ -97,11 +100,10 @@ Item {
               } },
             { what: "the second sign-in starts", until: () => fake.attempts === 2,
               then: () => fake.calendarStatus("a:1", "consentFailed", "Calendar access was declined.") },
-            { what: "the declined banner's Connect starts a third sign-in",
-              until: () => {
-                  const banner = test.find(week, i => i.action === "Connect" && i.text.includes("access was declined"))
-                  return !!banner && test.click(test.find(banner, i => i.text === "Connect" && i.clicked !== undefined))
-              } },
+            { what: "the page's Try again starts a third sign-in, and no banner repeats the refusal",
+              until: () => test.title() === "Google did not allow access"
+                  && !test.find(week, i => i.action === "Connect" && i.text.includes("access was declined"))
+                  && test.connectButton()?.text === "Try again" && test.click(test.connectButton()) },
             { what: "the third sign-in starts", until: () => fake.attempts === 3,
               then: () => {
                   fake.connected = true
@@ -109,6 +111,7 @@ Item {
               } },
             { what: "the sync after connecting shows its progress",
               until: () => {
+                  if (test.title() !== "Getting your events") return false
                   if (fake.reads.length !== 1 || fake.reads[0].key !== "a:1") return false
                   // The sync after connecting shows progress until the engine reports its end.
                   fake.finish("syncing")

@@ -384,6 +384,8 @@ FocusScope {
     property bool meetFailed: false
     property bool ready: false
     readonly property bool setupVisible: !demoMode && week.startDate !== undefined && !calendarsAvailable
+    // The setup page also holds the page after the first connection, until its done has played.
+    readonly property bool setupShown: setupVisible || setup.holding
     CalendarSync {
         id: sync
         model: root.weekModel
@@ -394,6 +396,7 @@ FocusScope {
         weeks: root.weeksToSync
         reload: () => root.reload()
         onConsentStarted: root.browserFailed = false
+        onConnected: key => setup.accountConnected(key)
     }
     readonly property alias syncStates: sync.states
     readonly property alias authorizing: sync.authorizing
@@ -952,7 +955,8 @@ FocusScope {
                 recoveryNeeded: drafts.recoveryNeeded
                 readFailed: drafts.readFailed
                 retainedDraft: root.hasRetainedDraft
-                accounts: root.notices
+                // The setup page says itself that Google waits or did not allow access.
+                accounts: root.setupShown ? root.notices.filter(a => a.connected) : root.notices
                 noticeFor: key => root.noticeFor(key)
                 meetFailed: root.meetFailed
                 browserFailed: root.browserFailed
@@ -965,82 +969,110 @@ FocusScope {
                 onBrowserDismissed: root.browserFailed = false
             }
             Item {
-                id: stage
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                visible: !root.setupVisible
-                CalendarRangeView {
-                    id: range
+                Item {
+                    id: stage
                     anchors.fill: parent
-                    eventDelegate: Component { Block {} }
-                    today: root.today
-                    nowMinute: root.nowMinute
-                    gutter: root.width < 720 ? 45 : 64
-                    timeText: minute => root.clockText(minute, true)
-                    searchText: root.searchText
-                    matches: e => root.matches(e)
-                    canMove: e => root.canMove(e)
-                    releaseTooltip: block => { if (root.tooltipAnchor === block) root.tooltipAnchor = null }
-                    canCreate: !!root.defaultCalendar && root.draftAvailable && !root.creating && !root.editing
-                    draftShown: root.creating && root.formAnchor === range.front?.slot
-                    draftColumn: root.draftColumn
-                    draftFirst: root.draftFirst
-                    draftLast: root.draftLast
-                    readonly property var choice: root.writableCalendars.find(c => c.value === quickCreate.item?.calendarKey) || root.defaultCalendar
-                    draftColors: eventPalette.eventColors(choice?.account ?? 1, choice?.shade ?? 1, choice?.value)
-                    draftTitle: quickCreate.item?.title || qsTr("New event")
-                    neighbour: side => controller.neighbour(side)
-                    onDraftStarted: (column, day, minute) => {
-                        root.draftColumn = column
-                        root.draftDay = day
-                        root.draftFirst = minute
-                        root.draftLast = Math.min(1440, minute + 60)
+                    visible: !root.setupShown
+                    // After the setup's done: the week fades in 8 px up while the setup fades out.
+                    transform: Translate { id: stageRise }
+                    ParallelAnimation {
+                        id: stageEnter
+                        PropertyAction { target: stage; property: "opacity"; value: 0 }
+                        PropertyAction { target: stageRise; property: "y"; value: 8 }
+                        SequentialAnimation {
+                            PauseAnimation { duration: 100 * Theme.motionScale }
+                            ParallelAnimation {
+                                NumberAnimation {
+                                    target: stage; property: "opacity"; to: 1; duration: 300 * Theme.motionScale
+                                    easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
+                                }
+                                NumberAnimation {
+                                    target: stageRise; property: "y"; to: 0; duration: 300 * Theme.motionScale
+                                    easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
+                                }
+                            }
+                        }
                     }
-                    onDraftRange: (first, last) => { root.draftFirst = first; root.draftLast = last }
-                    onDraftPicked: (slot, at) => root.openQuickCreate(slot, at)
-                    onEventMoved: (occurrence, startMs, endMs) => root.moveEvent(occurrence, startMs, endMs)
-                    onDaysRequested: (days, settled) => root.shiftDays(days, settled)
-                    onContentYChanged: {
-                        if (root.selectedKey) Qt.callLater(root.updateOpenCard)
-                        if (root.creating && root.formAnchor === range.front?.slot) quickCreate.item.place()
-                        if (root.editing) eventEditor.item.place()
-                    }
-                }
-                CalendarStrip {
-                    id: monthStrip
-                    anchors.fill: parent
-                    visible: false
-                    paneCount: 2
-                    pane: CalendarMonth {
-                        property var frame: null
-                        start: frame?.start ?? root.rangeStart
-                        focusDate: frame?.viewDate ?? root.viewDate
+                    CalendarRangeView {
+                        id: range
+                        anchors.fill: parent
+                        eventDelegate: Component { Block {} }
                         today: root.today
-                        events: (frame?.data.events ?? []).filter(e => root.matches(e))
-                        paletteData: eventPalette
-                        onOpenEvent: (anchor, event, point) => root.showDetails(anchor, event, point)
-                        onMenuRequested: (anchor, event, point) => root.showMenu(anchor, event, point)
-                        onDeleteRequested: (anchor, event) => root.invokeEventAction("delete", anchor, null, event)
-                        onNewEvent: (date, anchor, point) => root.createOnDate(date, 540, anchor, point)
-                        onOpenDay: date => root.openDay(date)
+                        nowMinute: root.nowMinute
+                        gutter: root.width < 720 ? 45 : 64
+                        timeText: minute => root.clockText(minute, true)
+                        searchText: root.searchText
+                        matches: e => root.matches(e)
+                        canMove: e => root.canMove(e)
+                        releaseTooltip: block => { if (root.tooltipAnchor === block) root.tooltipAnchor = null }
+                        canCreate: !!root.defaultCalendar && root.draftAvailable && !root.creating && !root.editing
+                        draftShown: root.creating && root.formAnchor === range.front?.slot
+                        draftColumn: root.draftColumn
+                        draftFirst: root.draftFirst
+                        draftLast: root.draftLast
+                        readonly property var choice: root.writableCalendars.find(c => c.value === quickCreate.item?.calendarKey) || root.defaultCalendar
+                        draftColors: eventPalette.eventColors(choice?.account ?? 1, choice?.shade ?? 1, choice?.value)
+                        draftTitle: quickCreate.item?.title || qsTr("New event")
+                        neighbour: side => controller.neighbour(side)
+                        onDraftStarted: (column, day, minute) => {
+                            root.draftColumn = column
+                            root.draftDay = day
+                            root.draftFirst = minute
+                            root.draftLast = Math.min(1440, minute + 60)
+                        }
+                        onDraftRange: (first, last) => { root.draftFirst = first; root.draftLast = last }
+                        onDraftPicked: (slot, at) => root.openQuickCreate(slot, at)
+                        onEventMoved: (occurrence, startMs, endMs) => root.moveEvent(occurrence, startMs, endMs)
+                        onDaysRequested: (days, settled) => root.shiftDays(days, settled)
+                        onContentYChanged: {
+                            if (root.selectedKey) Qt.callLater(root.updateOpenCard)
+                            if (root.creating && root.formAnchor === range.front?.slot) quickCreate.item.place()
+                            if (root.editing) eventEditor.item.place()
+                        }
+                    }
+                    CalendarStrip {
+                        id: monthStrip
+                        anchors.fill: parent
+                        visible: false
+                        paneCount: 2
+                        pane: CalendarMonth {
+                            property var frame: null
+                            start: frame?.start ?? root.rangeStart
+                            focusDate: frame?.viewDate ?? root.viewDate
+                            today: root.today
+                            events: (frame?.data.events ?? []).filter(e => root.matches(e))
+                            paletteData: eventPalette
+                            onOpenEvent: (anchor, event, point) => root.showDetails(anchor, event, point)
+                            onMenuRequested: (anchor, event, point) => root.showMenu(anchor, event, point)
+                            onDeleteRequested: (anchor, event) => root.invokeEventAction("delete", anchor, null, event)
+                            onNewEvent: (date, anchor, point) => root.createOnDate(date, 540, anchor, point)
+                            onOpenDay: date => root.openDay(date)
+                        }
+                    }
+                    Label {
+                        visible: weekModel.error !== ""
+                        anchors.centerIn: parent; z: 3
+                        style: Theme.text.body; color: Theme.fgMuted
+                        text: weekModel.error
                     }
                 }
-                Label {
-                    visible: weekModel.error !== ""
-                    anchors.centerIn: parent; z: 3
-                    style: Theme.text.body; color: Theme.fgMuted
-                    text: weekModel.error
+                CalendarSetup {
+                    id: setup
+                    anchors.fill: parent
+                    visible: root.setupShown || leaving
+                    ground: root.islands ? Theme.island : Theme.canvas
+                    online: weekModel.onlineMode
+                    accounts: root.connectAccounts
+                    authorizing: root.authorizing
+                    noticeFor: key => root.noticeFor(key)
+                    syncStates: root.syncStates
+                    calendarsAvailable: root.calendarsAvailable
+                    onConnectRequested: account => root.startConsent(account)
+                    onCancelRequested: weekModel.cancelConsent()
+                    onHandOff: stageEnter.restart()
                 }
-            }
-            CalendarSetup {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                visible: root.setupVisible
-                syncing: root.syncBusy
-                online: weekModel.onlineMode
-                connectAccounts: root.connectAccounts
-                authorizing: root.authorizing !== ""
-                onConnectRequested: account => root.startConsent(account)
             }
         }
     }

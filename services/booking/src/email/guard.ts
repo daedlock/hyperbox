@@ -32,7 +32,7 @@ export const RECIPIENT_CAP_HOST = 5;
 export const RECIPIENT_CAP_OTHERS = 20;
 
 /** Mail that still goes to a stopped host: without it, the host cannot sign in or learn why. */
-const TO_STOPPED_HOST = new Set(["recovery"]);
+const TO_STOPPED_HOST = new Set(["recovery", "mail_suspended"]);
 
 /** The host's invitee cap is full: the job waits until `at` (the next UTC day). */
 export class MailLater extends Error {
@@ -93,7 +93,7 @@ export async function send(env: Env, host: HostRow, mail: Mail, o: Outgoing, now
        COALESCE(SUM(host_id = ?1 AND side = 'host'), 0) AS host,
        COALESCE(SUM(host_id = ?1 AND to_hash = ?2), 0) AS toFromHost,
        COALESCE(SUM(host_id <> ?1 AND to_hash = ?2), 0) AS toFromOthers
-     FROM mail_log WHERE at >= ?3 AND result IN ('sending', 'sent') AND (host_id = ?1 OR to_hash = ?2)`,
+     FROM mail_log WHERE at >= ?3 AND result IN ('sending', 'sent', 'bounce', 'complaint') AND (host_id = ?1 OR to_hash = ?2)`,
   )
     .bind(host.id, toHash, dayStart(now))
     .first<Counts>()) as Counts;

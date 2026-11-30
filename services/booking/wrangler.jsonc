@@ -43,11 +43,18 @@
   // send. Booking mail has its own subdomain, so its reputation is apart from the domain's own mail.
   "send_email": [{ "name": "EMAIL" }],
 
+  // Bounces and spam complaints of mail from notify.hyperbox.email: the Email Sending event
+  // subscription "booking-bounces" puts them on this queue (src/email/events.ts).
+  "queues": {
+    "consumers": [{ "queue": "hyperbox-mail-events", "max_batch_size": 10, "max_retries": 3, "dead_letter_queue": "hyperbox-mail-events-dlq" }]
+  },
+
   // The domain lives only here for the service: hyperbox.email (owner, 2026-11-28).
   "vars": {
     "ENV": "production",
     "PUBLIC_URL": "https://book.hyperbox.email",
     "MAIL_FROM": "book@notify.hyperbox.email",
+    "ABUSE_ADDRESS": "abuse@hyperbox.email",
     "SITE_URL": "https://hyperbox.email",
     "GOOGLE_API_BASE": "https://www.googleapis.com",
     "GOOGLE_TOKEN_URL": "https://oauth2.googleapis.com/token"

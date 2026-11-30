@@ -34,8 +34,16 @@ case "${1:-deploy}" in
     fi
     ;;
   deploy)
+    # Extra arguments would be dropped, and a "--dry-run" would deploy for real.
+    if [ "$#" -gt 1 ]; then
+      echo "./deploy.sh deploy takes no arguments. For a dry run: ./deploy.sh deploy-dry-run" >&2
+      exit 1
+    fi
     wr d1 migrations apply hyperbox-booking --remote
     wr deploy
+    ;;
+  deploy-dry-run)
+    wr deploy --dry-run --outdir "$(mktemp -d)"
     ;;
   tail)
     wr tail

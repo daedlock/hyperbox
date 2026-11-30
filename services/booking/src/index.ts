@@ -1,6 +1,8 @@
-// The Worker: the booking pages, the public and desktop APIs, and the cron.
+// The Worker: the booking pages, the public and desktop APIs, the cron, and mail events.
 
 import { cron } from "./cron.ts";
+import type { MailEvent } from "./email/events.ts";
+import { mailEvents } from "./email/events.ts";
 import type { Env } from "./env.ts";
 import { errorResponse, HttpError, json, notFound } from "./http.ts";
 import { Router } from "./router.ts";
@@ -61,4 +63,5 @@ export default {
   async scheduled(controller, env, exec) {
     exec.waitUntil(cron(env, controller.scheduledTime));
   },
-} satisfies ExportedHandler<Env>;
+  queue: (batch, env) => mailEvents(env, batch),
+} satisfies ExportedHandler<Env, MailEvent>;

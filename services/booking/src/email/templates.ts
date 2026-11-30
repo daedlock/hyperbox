@@ -269,14 +269,44 @@ export function render(template: Exclude<Template, "calendar_error">, to: "invit
   return m;
 }
 
+/** To the owner's abuse alias: a host whose mail the service stopped, and how to lift the stop. */
+export function renderAbuseReport(to: string, host: HostRow, why: string): Mail {
+  const l: Letter = {
+    subject: `Booking mail stopped: ${host.slug}`,
+    heading: "Hyperbox stopped a host's booking emails",
+    paragraphs: [why, "To lift the stop, see \"Mail abuse\" in services/booking/README.md."],
+    details: [
+      ["Host id", host.id],
+      ["Link", host.slug],
+      ["Name", plain(host.name)],
+      ["Signed up", new Date(host.created_at).toISOString()],
+    ],
+    buttons: [],
+    footer: "Sent by Hyperbox Booking.",
+  };
+  return { ...mail(l, to, "Hyperbox", null), fromName: "Hyperbox" };
+}
+
 function mail(l: Letter, to: string, hostName: string, replyTo: string | null): Mail {
   return { to, fromName: fromName(hostName), replyTo, subject: l.subject, text: toText(l), html: toHtml(l), attachments: [] };
 }
 
 /** Emails to the host that belong to no booking. */
-export function renderHostNotice(kind: "calendar_error" | "recovery" | "mail_limit", host: { name: string; email: string }, extra: { account?: string; code?: string; cap?: number }): Mail {
+export function renderHostNotice(kind: "calendar_error" | "recovery" | "mail_limit" | "mail_suspended", host: { name: string; email: string }, extra: { account?: string; code?: string; cap?: number }): Mail {
   const l: Letter =
-    kind === "mail_limit"
+    kind === "mail_suspended"
+      ? {
+          subject: "Hyperbox stopped your booking emails",
+          heading: "Your booking emails are stopped",
+          paragraphs: [
+            "A recipient reported a booking email as spam, or too many booking emails bounced. Hyperbox stopped all emails from your booking link to protect the people who get them.",
+            "Bookings still work, but invitees get no confirmations or reminders. To start the emails again, write to support@hyperbox.email.",
+          ],
+          details: [],
+          buttons: [],
+          footer: "Sent by Hyperbox Booking.",
+        }
+      : kind === "mail_limit"
       ? {
           subject: "Booking emails wait until tomorrow",
           heading: "Your booking link reached its daily email limit",

@@ -141,51 +141,16 @@ AppFrame {
     readonly property var accountSyncs: JSON.parse(AccountSetup.syncing)
     property var firstSyncs: accountSyncs.filter(a => scope < 0 || a.id === scope)
     readonly property bool showAdded: addedAccount !== "" && thread === null
-    // Each account's sync state: [{ id, name, tone, state, reason, retryAt, retryEvery }].
-    readonly property var syncStates: JSON.parse(MailService.accountStatesJson)
-    readonly property var scopeState: scope < 0 ? null : syncStates.find(a => a.id === scope) ?? null
-    readonly property string viewStatus: scopeState === null ? MailService.status
-        : ({ idle: qsTr("Synced just now"), syncing: qsTr("Syncing…"), offline: qsTr("Offline"),
-             busy: qsTr("Waiting for the server"), failed: qsTr("Sync failed"), signIn: qsTr("Sign in needed"),
-             blocked: qsTr("Mail paused") })[scopeState.state] ?? ""
-    // The account problem the banner shows: one at a time, the one that matters most first (no
-    // network, then a server that fails or asks to wait, then a failed sync, as Geary orders them).
-    readonly property var problem: ["offline", "signIn", "blocked", "busy", "failed"].map(k => syncStates.find(a => a.state === k && (scope < 0 || a.id === scope))).find(a => a !== undefined) ?? null
-    // A problem the account page's card fixes, in the footer: the account and the short cause.
-    readonly property string fixStatus: !problem || !problem.fix ? ""
-        : ({ outlookImap: qsTr("%1: IMAP is off"), fastmailPlan: qsTr("%1: password not accepted"),
-             adminConsent: qsTr("%1: mail paused"),
-             bridgeCert: problem.declined ? qsTr("%1: paused") : qsTr("%1: Bridge certificate changed") })[problem.fix].arg(problem.name)
-    // Account sync and selected-folder pages can be active independently.
-    readonly property var folderRequests: JSON.parse(inbox.folderRequestsJson || "{}")
-    readonly property var syncActivities: {
-        if (inbox.searching || problem) return []
-        const rows = []
-        const place = folder || (mailbox === "inbox" ? qsTr("Inbox") : mailboxTitle)
-        for (const account of syncStates) {
-            if (scope >= 0 && account.id !== scope) continue
-            const page = folderRequests[account.id]
-            const progress = firstSyncs.find(s => s.id === account.id)
-            if (page === undefined && account.state !== "syncing") continue
-            let details = []
-            if (page !== undefined)
-                details.push(page ? qsTr("Fetching older messages in %1").arg(place) : qsTr("Refreshing %1").arg(place))
-            if (account.state === "syncing") {
-                if (account.phase === "folders") details.push(qsTr("Checking the folder list"))
-                else if (account.phase === "headers" || progress) details.push(qsTr("Fetching message headers"))
-                else if (account.phase === "changes") details.push(qsTr("Checking for mailbox changes"))
-                else if (!details.length) details.push(qsTr("Preparing to sync"))
-                if (progress) {
-                    const n = progress.messages.toLocaleString(Format.locale, "f", 0)
-                    details.push(progress.total > 0
-                        ? qsTr("%1 of about %2 messages synced").arg(n).arg(progress.total.toLocaleString(Format.locale, "f", 0))
-                        : (progress.messages === 1 ? qsTr("1 message synced") : qsTr("%1 messages synced").arg(n)))
-                }
-            }
-            rows.push({ name: account.name, tone: account.tone, detail: details.join("\n") })
-        }
-        return rows
+    MailStatus {
+        id: status
+        threads: inbox
+        scope: root.scope
+        place: root.folder || (root.mailbox === "inbox" ? qsTr("Inbox") : root.mailboxTitle)
+        accountSyncs: root.accountSyncs
+        firstSyncs: root.firstSyncs
     }
+    readonly property alias problem: status.problem
+    readonly property alias fixStatus: status.fixStatus
     readonly property bool listEmpty: draftsView ? draftRows.count === 0 : outboxView ? outboxRows.count === 0 : inbox.threadCount === 0
     readonly property bool firstLoad: listEmpty && !inbox.searching && inbox.folderLoading && !problem && !inbox.folderError
     // In a first load the reader says mail is on its way (artboard ImapFirstSync). With no
@@ -527,7 +492,7 @@ AppFrame {
     // Each account's sidebar entry with its open state, its health (S6) and its new mail. An Inbox
     // on screen shows no new mail (notifications.md C2).
     property var openAccounts: ({})
-    readonly property var sidebarAccounts: nav.accounts.map(a => Object.assign({}, a, health(a), {
+    readonly property var sidebarAccounts: nav.accounts.map(a => Object.assign({}, a, status.health(a), {
         open: openAccounts[a.id] === true, new: lookedAt.includes(a.id) ? 0 : a.new ?? 0 }))
     // The Unified Inbox row: the total of the account counts (C4).
     readonly property int newTotal: sidebarAccounts.reduce((n, a) => n + a.new, 0)
@@ -568,22 +533,6 @@ AppFrame {
         return ids
     }, {}))
     onMarkIdsChanged: boxes.setMarks(markIds)
-    // S6 and S11: a sign-in, offline, certificate or failed sync shows on its account; offline
-    // only while another account works (else the banner says it for all).
-    function health(account) {
-        const s = syncStates.find(x => x.id === account.id)
-        const allOffline = syncStates.length > 0 && syncStates.every(x => x.state === "offline")
-        if (accountSyncs.some(f => f.id === account.id)) return { health: "syncing", healthText: qsTr("Syncing…") }
-        if (!s) return {}
-        if (s.fix === "outlookImap") return { health: "signIn", healthText: qsTr("IMAP is off") }
-        if (s.fix === "fastmailPlan") return { health: "signIn", healthText: qsTr("Password not accepted") }
-        if (s.fix === "adminConsent") return { health: "signIn", healthText: qsTr("Mail needs approval") }
-        if (s.fix === "bridgeCert") return { health: "cert", healthText: qsTr("Bridge certificate changed") }
-        if (s.state === "signIn") return { health: "signIn", healthText: qsTr("Sign-in expired") }
-        if (s.state === "offline" && !allOffline) return { health: "offline", healthText: qsTr("Not reachable") }
-        if (s.state === "failed") return { health: "failed", healthText: qsTr("Could not sync") }
-        return {}
-    }
 
     readonly property bool draftsView: mailbox === "drafts" && folder === "" && !inbox.searching
     // The Outbox (compose.md C12–C15): its own list and reader. It spans every account, and shows
@@ -595,7 +544,7 @@ AppFrame {
         id: outboxRows
         items: root.outboxItems
         accounts: root.accounts
-        signIn: root.syncStates.filter(a => a.state === "signIn").map(a => a.id)
+        signIn: status.syncStates.filter(a => a.state === "signIn").map(a => a.id)
         active: root.outboxView
         onCountChanged: Qt.callLater(root.pickOutbox)
     }
@@ -1458,24 +1407,24 @@ AppFrame {
         listEnd: !root.draftsView && !root.outboxView && !inbox.searching ? listEndLine : null
         resultsFooter: inbox.searching && !inbox.queryError
             && (root.searchState.busy || root.failedSearch.length || root.searchState.prepareError || root.searchState.more) ? searchFeedback : null
-        syncActivities: root.syncActivities
+        syncActivities: status.syncActivities
         footerStart: root.outboxView && root.outboxFailed > 0 ? qsTr("%n not sent", "", root.outboxFailed)
             : inbox.searching ? (root.searchOffline ? qsTr("Offline. Searched this computer only. Some message text is not downloaded yet.")
             : root.searchState.busy ? root.searchedHere : root.searchStatus)
             : syncActivities.length ? qsTr("Syncing…")
             : root.problem !== null && root.problem.state === "busy" && root.problem.retryAt > 0
-                && root.viewStatus === "Waiting for the server"
+                && status.viewStatus === "Waiting for the server"
             ? qsTr("%1 asks us to wait. Syncing goes on at %2.").arg(root.problem.name)
-                .arg(new Date(root.nextTryAt(root.problem, nextTryClock.now)).toLocaleTimeString(Format.locale, Locale.ShortFormat))
+                .arg(new Date(status.nextTryAt(root.problem, nextTryClock.now)).toLocaleTimeString(Format.locale, Locale.ShortFormat))
             : root.fixStatus !== "" ? root.fixStatus
-            : root.viewStatus
+            : status.viewStatus
         // Search over what is downloaded (old-mail.md S2, S4).
         footerIcon: inbox.searching && root.searchOffline ? "wifi-off" : ""
         footerTip: inbox.searching && inbox.missingBodies > 0
             ? qsTr("Hyperbox downloads message text in the background: %1 messages left.").arg(inbox.missingBodies.toLocaleString(Format.locale, "f", 0)) : ""
         footerTone: root.outboxView ? (root.outboxFailed > 0 ? "danger" : "")
             : inbox.queryError || (!inbox.searching && root.fixStatus !== "") ? "danger"
-            : !inbox.searching && (root.viewStatus === "Offline" || root.viewStatus === "Sync failed") ? "warning" : ""
+            : !inbox.searching && (status.viewStatus === "Offline" || status.viewStatus === "Sync failed") ? "warning" : ""
         // The unread count is in the header; the footer counts threads ("1 of 16 threads" while
         // a Show only filter is on).
         footerEnd: root.outboxView ? qsTr("%n waiting", "", outboxRows.count)
@@ -1521,7 +1470,7 @@ AppFrame {
                 // A problem that the account page fixes says so: danger, and "Fix".
                 tone: root.problem?.fix ? "danger" : "warning"
                 primary: !!root.problem?.fix
-                text: root.problem === null ? inbox.folderError : (root.problem.reason + " " + root.nextTry(root.problem, nextTryClock.now)).trim()
+                text: root.problem === null ? inbox.folderError : (root.problem.reason + " " + status.nextTry(root.problem, nextTryClock.now)).trim()
                 action: root.problem?.fix === "bridgeCert" ? qsTr("Review") : root.problem?.fix ? qsTr("Fix")
                     : root.problem?.state === "signIn" ? qsTr("Open Settings") : qsTr("Retry")
                 onActionClicked: {
@@ -1562,22 +1511,6 @@ AppFrame {
                 }
             }
         ]
-    }
-    // When the account tries again: "Next try in 42 s." from the server's wait, repeated while
-    // the server says the same; empty when the wait is not known.
-    function nextTry(account, now) {
-        if (account.retryAt <= 0) return ""
-        const at = nextTryAt(account, now)
-        const seconds = Math.ceil((at - now) / 1000)
-        return seconds <= 90 ? qsTr("Next try in %1 s.").arg(seconds)
-            : qsTr("Next try at %1.").arg(new Date(at).toLocaleTimeString(Format.locale, Locale.ShortFormat))
-    }
-    // The next try in ms: the server's wait, repeated while the server says the same.
-    function nextTryAt(account, now) {
-        const every = account.retryEvery * 1000
-        let at = account.retryAt
-        if (at <= now && every > 0) at += Math.ceil((now - at + 1) / every) * every
-        return at
     }
     // The header of a thread from its list row: { subject, tone, account, address }, or null.
     function rowHeader(thread) {

@@ -2,7 +2,7 @@ import QtQuick
 import Hyperbox.Ui
 
 // An account by its display name, with its dot and, where it helps, its address:
-// AccountName { tone: 1; name: "Gmail"; address: "hossam@gmail.com" }
+// AccountName { tone: 1; name: "Gmail"; address: "hossam@example.com" }
 Row {
     id: root
 

@@ -961,7 +961,7 @@ impl State {
             id: "h1".into(),
             slug: "hossam".into(),
             name: "Hossam Saraya".into(),
-            email: "hossam@gmail.com".into(),
+            email: "hossam@example.com".into(),
             timezone: "Europe/Berlin".into(),
             welcome: "Pick a time that works for you.".into(),
             avatar_url: None,
@@ -972,7 +972,7 @@ impl State {
         });
         // The demo accounts (`demo.json`): Gmail is Google, Fastmail and Work are CalDAV.
         for (id, kind, account) in [
-            ("1", ConnectionKind::Google, "hossam@gmail.com"),
+            ("1", ConnectionKind::Google, "hossam@example.com"),
             ("2", ConnectionKind::CalDav, "me@fastmail.com"),
             ("3", ConnectionKind::CalDav, "hossam@hyperbox.email"),
         ] {

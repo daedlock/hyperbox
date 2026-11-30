@@ -106,7 +106,7 @@ pub(super) type Since = HashMap<AccountId, (AccountState, i64)>;
 
 /// Why a body did not download, as MessageCard's `bodyState`, and for a server that asked to
 /// wait, when the next try may start (Unix ms; else 0).
-pub(super) fn body_failure(error: &Error, now: i64) -> (&'static str, f64) {
+pub(crate) fn body_failure(error: &Error, now: i64) -> (&'static str, f64) {
     match error {
         Error::Offline(_) => ("offline", 0.0),
         Error::NotFound(_) => ("deleted", 0.0),

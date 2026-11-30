@@ -39,131 +39,21 @@ ColumnLayout {
     signal copied(string text)
     // Which messages show in full, by id (AppShell.openMessages); a click on a collapsed one asks.
     property var openMessages: ({})
-    // Failed downloads belong to this visit. A metadata refresh may have completed some
-    // messages in the same batch. Only the missing expanded ones can offer Retry.
-    property var failedBodies: ({})
-    property real priorityMessage: -1
-    property real warmMessage: -1
-    property var warmTried: ({})
-    function requestExpandedBodies(allowWarm = false) {
-        if (!reader) return
-        const expanded = []
-        const collapsed = []
-        if (visible && !offline) {
-            const shown = Array.from(liveCards).filter(card => card.inViewport).sort((a, b) => a.viewportTop() - b.viewportTop())
-            for (const card of shown) {
-                if (!card.message?.loading || failedBodies[card.messageId]) continue
-                const id = card.messageId
-                if (openMessages[id]) {
-                    if (id === priorityMessage) expanded.unshift(id)
-                    else expanded.push(id)
-                } else if (!card.unfoldedRow) {
-                    // A row shown from a fold downloads its body only when you open it, also on a
-                    // later visit (R11).
-                    collapsed.push(id)
-                }
-            }
-        }
-        const moving = flickable?.moving ?? false
-        if (moving || expanded.length || !collapsed.includes(warmMessage)) warmMessage = -1
-        if (!moving && !expanded.length && warmMessage < 0) {
-            const next = collapsed.find(id => !warmTried[id])
-            if (next !== undefined) {
-                if (allowWarm) {
-                    warmTried = copyWith(warmTried, next, true)
-                    warmMessage = next
-                } else if (!dwell.running) dwell.start()
-            }
-        }
-        reader.requestBodies(reader.shown, JSON.stringify(expanded.slice(0, 4)), warmMessage)
+    MessageBodies {
+        id: messageBodies
+        reader: root.reader
+        flickable: root.flickable
+        liveCards: root.liveCards
+        openMessages: root.openMessages
+        byId: root.byId
+        offline: root.offline
+        visible: root.visible
+        firstId: root.firstId
     }
-    Timer {
-        id: dwell
-        interval: 350
-        onTriggered: root.requestExpandedBodies(true)
-    }
-    // A fast scroll can pass many cards. Wait for the viewport to settle before replacing
-    // pending downloads, while explicit expansion and retry still start immediately.
-    Timer {
-        id: viewportSettle
-        interval: 75
-        onTriggered: root.requestExpandedBodies()
-    }
-    function viewportChanged() {
-        dwell.stop()
-        viewportSettle.restart()
-    }
-    onOpenMessagesChanged: {
-        dwell.stop()
-        Qt.callLater(requestExpandedBodies)
-    }
-    onVisibleChanged: Qt.callLater(requestExpandedBodies)
-    Connections {
-        target: root.flickable
-        function onMovingChanged() { root.viewportChanged() }
-    }
-    onOfflineChanged: {
-        if (!offline) {
-            failedBodies = {}
-            warmTried = {}
-        }
-        Qt.callLater(requestExpandedBodies)
-    }
-    function retryBody(id) {
-        if (!reader || !byId[id]?.loading) return
-        const next = Object.assign({}, failedBodies)
-        delete next[id]
-        failedBodies = next
-        priorityMessage = id
-        requestExpandedBodies()
-    }
-    Connections {
-        target: root.reader
-        function onPreloadFinished(thread, id) {
-            if (root.reader.shown !== thread || root.warmMessage !== id) return
-            root.warmMessage = -1
-            Qt.callLater(root.requestExpandedBodies)
-        }
-        function onBodiesUnavailable(thread, json, kind, retryAt) {
-            if (root.reader.shown !== thread) return
-            const next = Object.assign({}, root.failedBodies)
-            const waits = Object.assign({}, root.bodyWaits)
-            for (const id of JSON.parse(json)) {
-                if (!root.byId[id]?.loading) continue
-                next[id] = kind
-                if (kind === "busy") waits[id] = retryAt
-            }
-            root.failedBodies = next
-            root.bodyWaits = waits
-        }
-    }
-    // Busy bodies (the server asked to wait): when each downloads by itself (Unix ms).
-    property var bodyWaits: ({})
-    // Downloads again the failed bodies that `retry` says, if the thread is still open.
-    function retryWhere(retry) {
-        const next = {}
-        for (const id in failedBodies)
-            if (!retry(id, failedBodies[id])) next[id] = failedBodies[id]
-        if (Object.keys(next).length === Object.keys(failedBodies).length) return
-        failedBodies = next
-        Qt.callLater(requestExpandedBodies)
-    }
-    // The network came back (old-mail.md R3): an offline body downloads by itself. The account
-    // states change when its sync can reach the server again.
-    Connections {
-        target: MailService
-        function onAccountStatesJsonChanged() {
-            if (!root.offline) root.retryWhere((id, kind) => kind === "offline")
-        }
-    }
-    Timer {
-        id: busyWait
-        readonly property var times: Object.keys(root.failedBodies)
-            .filter(id => root.failedBodies[id] === "busy").map(id => root.bodyWaits[id] ?? 0)
-        running: times.length > 0
-        interval: Math.max(0, Math.min(...times) - Date.now())
-        onTriggered: root.retryWhere((id, kind) => kind === "busy" && (root.bodyWaits[id] ?? 0) <= Date.now() + 50)
-    }
+    // For the tests.
+    readonly property alias failedBodies: messageBodies.failedBodies
+    function requestExpandedBodies(allowWarm = false) { messageBodies.requestExpandedBodies(allowWarm) }
+
     signal expandClicked(real id)
     signal collapseClicked(real id)
 
@@ -383,13 +273,6 @@ ColumnLayout {
         relays = new Set([...names].filter(([email, from]) => email && from.size > 1).map(([email]) => email))
         byId = map
         Qt.callLater(messageAttachments.lookupFiles)
-        const retained = Object.keys(failedBodies).filter(id => map[id]?.loading)
-        if (retained.length !== Object.keys(failedBodies).length) {
-            const next = {}
-            for (const id of retained) next[id] = failedBodies[id]
-            failedBodies = next
-        }
-        Qt.callLater(requestExpandedBodies)
         rebuild()
     }
     // reading.md R11: a long thread folds its read middle into ThreadFold rows. The plan
@@ -460,10 +343,6 @@ ColumnLayout {
     }
     // A new thread: "Show images" was for the last one.
     onFirstIdChanged: {
-        priorityMessage = -1
-        warmMessage = -1
-        warmTried = {}
-        failedBodies = {}
         loadOnce = {}
         localDetails = {}
         senderPopup.close()
@@ -604,7 +483,7 @@ ColumnLayout {
                 : stackTop < root.flickable.height && stackTop + height > 0)
             readonly property bool near: !root.flickable || (rows ? index >= rows.nearFrom && index < rows.nearTo
                 : stackTop < 2 * root.flickable.height && stackTop + height > -root.flickable.height)
-            onInViewportChanged: root.viewportChanged()
+            onInViewportChanged: messageBodies.viewportChanged()
             // `near` can read false for one layout pass while the reader keeps its place (cards
             // above get their new y before ReaderPane.keep() moves the page): the web view and
             // the photo go only when the card stays far.
@@ -640,11 +519,11 @@ ColumnLayout {
             notice: message && !message.loading ? notices : imagesBlocked ? imagesNotice : null
             // A body not here yet (old-mail.md R2–R6): the snippet and a line about it.
             readonly property string bodyFailure: message?.loading
-                ? (root.offline ? "offline" : root.failedBodies[messageId] ?? "") : ""
+                ? (root.offline ? "offline" : messageBodies.failedBodies[messageId] ?? "") : ""
             bodyState: !message?.loading ? "" : bodyFailure || "downloading"
             bodyProvider: root.provider
-            bodyRetryAt: root.bodyWaits[messageId] ?? 0
-            onBodyRetryClicked: root.retryBody(messageId)
+            bodyRetryAt: messageBodies.bodyWaits[messageId] ?? 0
+            onBodyRetryClicked: messageBodies.retryBody(messageId)
             // Every body, plain text too, is a page in the card's padding (docs/adr/0015); a wide
             // page is scaled to fit (HtmlBody).
             bodyComponent: !message || message.loading ? null : message.html ? htmlBody : message.body.length === 0 ? noText : null
@@ -663,7 +542,7 @@ ColumnLayout {
                 : root.replyLine?.message === messageId ? root.draftLine : null
             onReplyChanged: if (reply === root.replyEditor) Qt.callLater(root.revealReply)
             onExpandClicked: {
-                root.priorityMessage = messageId
+                messageBodies.priorityMessage = messageId
                 root.expandClicked(messageId)
             }
             onCollapseClicked: {

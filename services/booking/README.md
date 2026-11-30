@@ -90,6 +90,7 @@ Anyone can make a host, so the service guards its mail (`src/email/guard.ts`, `s
 - An address that bounced (hard) or reported spam goes into `suppressed`: no host mails it again.
 - One spam report, or more than 10% bounces over at least 10 mails in 7 days, stops all mail of the host (`hosts.mail_suspended_at`). The service then mails `ABUSE_ADDRESS` (the owner) and tells the host. Bookings still work.
 - Invitee mail ends with a line that names `abuse@hyperbox.email`.
+- "Book" needs a Cloudflare Turnstile token (`src/turnstile.ts`, `web/lib/turnstile.js`), besides the per-IP limit and the honeypot field. The widget shows only when Cloudflare asks for a click. It is off in dev. The site key is `TURNSTILE_SITE_KEY` in `wrangler.jsonc`; the secret is `TURNSTILE_SECRET` (`wrangler secret put`). A new widget: Cloudflare dashboard → Turnstile, mode Managed, the hostnames of the booking pages.
 
 Look at a stop, then lift it when the host is real (the owner only):
 
@@ -102,5 +103,4 @@ Events that failed three times wait in `hyperbox-mail-events-dlq`.
 
 ## Not in this service yet
 
-- A bot check (Turnstile) on "Book" after repeated tries: rate limits per IP and a honeypot field protect it now.
 - Phase 2 and 3 features that need outside accounts or a team model: payments, SMS reminders, Zoom and Teams links, custom domains, teams, round robin, routing forms.

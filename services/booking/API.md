@@ -6,7 +6,7 @@ Shapes: `src/model.ts`.
 
 Conventions:
 - JSON bodies, `content-type: application/json`. Times are ISO 8601 UTC strings (`2026-11-25T14:00:00Z`) on the wire. Dates are `YYYY-MM-DD`. Zones are IANA names. Durations and buffers are minutes.
-- Errors: `{ "error": "<code>", "message": "<text for people>", "field"?: "<field>" }`. Codes: `bad_request` 400, `unauthorized` 401, `not_found` 404, `taken` 409 (time no longer free), `slug_taken` 409, `gone` 410 (link off, single-use used), `invalid` 422 (with `field`), `too_late` 422 (inside the change notice), `rate_limited` 429, `calendar_unreachable` 503.
+- Errors: `{ "error": "<code>", "message": "<text for people>", "field"?: "<field>" }`. Codes: `bad_request` 400, `bot_check` 400 (Turnstile), `unauthorized` 401, `not_found` 404, `taken` 409 (time no longer free), `slug_taken` 409, `gone` 410 (link off, single-use used), `invalid` 422 (with `field`), `too_late` 422 (inside the change notice), `rate_limited` 429, `calendar_unreachable` 503.
 - IDs are random URL-safe strings. Never sequential.
 
 ## Public API (no auth, CORS open, used by the web pages and embeds)
@@ -17,7 +17,7 @@ Conventions:
 | `GET /api/public/hosts/:slug/:eventSlug` | `{ host: HostPublic, eventType: EventTypePublic }`. Secret ones also answer here (the link is the secret). |
 | `GET /api/public/single/:token` | Same as above plus `{ single: token }`; `410 gone` when used |
 | `GET /api/public/hosts/:slug/:eventSlug/slots?from&to&tz&duration[&single][&reschedule]` | `{ timezone, days: [{ date, slots: [{ start, seatsLeft? }] }], next: date \| null }`. `from`/`to` are dates in `tz` (at most 42 days). `next` is the first date after `to` with a slot (for "Jump to next available"). `reschedule` is a manage token: its own booking does not block. |
-| `POST /api/public/bookings` | body `BookingRequest` → `201 { booking: BookingView }`; `409 taken`; `422 invalid` |
+| `POST /api/public/bookings` | body `BookingRequest` → `201 { booking: BookingView }`; `400 bot_check` (Turnstile token missing or refused); `409 taken`; `422 invalid` |
 | `GET /api/public/bookings/:token` | `{ booking: BookingView }` (`token` = the manage token from the emails and the confirmation) |
 | `POST /api/public/bookings/:token/cancel` | `{ reason? }` → `{ booking }`; `422 too_late` |
 | `POST /api/public/bookings/:token/reschedule` | `{ start, timezone }` → `{ booking }` (same token stays valid); `409 taken`; `422 too_late` |
@@ -31,7 +31,8 @@ EventTypePublic = { slug, title, description, durations: number[], defaultDurati
   kind: "standard"|"one_off", horizonDays: number|null /* rolling window; null for a date range or no end */ }
 BookingRequest = { host: slug, eventType: slug, start, duration, timezone, name, email,
   guests?: string[], answers?: Record<questionId, string|string[]>, location?: { kind, value? },
-  single?: token, website?: string /* honeypot, must be empty */ }
+  single?: token, website?: string /* honeypot, must be empty */,
+  turnstileToken?: string /* Cloudflare Turnstile token for the action "book"; required in production */ }
 BookingView = { token, status: "confirmed"|"pending"|"canceled"|"declined", start, end, timezone,
   host: { name, slug, email }, eventType: { title, slug }, name, email, guests, answers,
   location: { kind, label } | null, place: string /* the Meet link, address, phone; "" while pending */,

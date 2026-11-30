@@ -57,6 +57,7 @@ fn main() {
                     "qml/CalendarEventAction.qml",
                     "qml/CalendarEventMenu.qml",
                     "qml/MailNavigation.qml",
+                    "qml/MailStatus.qml",
                     "qml/UpdateFlow.qml",
                     "qml/UpdateStatus.qml",
                     "qml/ReaderActions.qml",

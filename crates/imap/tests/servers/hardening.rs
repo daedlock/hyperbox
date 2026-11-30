@@ -391,6 +391,40 @@ async fn bad_to_a_sign_in_is_rejected_and_not_retried() {
     assert!(tokens.invalidated.lock().unwrap().is_empty());
 }
 
+/// An answer past its command's budget leaves the rest of it on the connection. The change is
+/// refused at once (a retry gets the same answer), and the connection is not used again.
+#[tokio::test]
+async fn an_answer_too_large_is_refused_and_its_connection_is_not_used_again() {
+    let world = World::new(PLAIN).await;
+    let uid = world.imap.lock().append(
+        "INBOX",
+        &message("a@example.com", "a"),
+        "01-Jan-2026 10:00:00 +0000",
+        &[],
+    );
+    let source = world.source();
+    source.folders().await.unwrap();
+    let huge = format!("NO {}", "x".repeat(2 << 20));
+    world.imap.lock().fail_next("SELECT", &huge);
+    let star = Action::SetFlags {
+        remote_id: format!("INBOX/101:{uid}"),
+        changes: FlagChanges {
+            starred: Some(true),
+            ..FlagChanges::default()
+        },
+    };
+    let result = source.apply(&star).await;
+    assert!(
+        matches!(&result, Err(Error::Rejected(m)) if m.ends_with("too large")),
+        "{result:?}"
+    );
+    let connections = world.imap.lock().connections;
+    source.folders().await.unwrap();
+    assert_eq!(world.imap.lock().connections, connections + 1);
+    source.apply(&star).await.unwrap();
+    assert_eq!(world.imap.lock().flags_of("INBOX", uid), ["\\Flagged"]);
+}
+
 /// Send valid continuation lines past the aggregate reply budget, then close. If the
 /// client stops counting bytes, it now sees EOF instead of an endless supply of lines.
 async fn talker(
@@ -423,7 +457,7 @@ async fn talker(
 }
 
 #[tokio::test]
-async fn a_server_that_never_stops_talking_is_a_server_error() {
+async fn a_server_that_never_stops_talking_is_refused() {
     let tls = localhost();
     let deadline = Duration::from_secs(10);
     tokio::time::timeout(deadline, async {
@@ -431,7 +465,7 @@ async fn a_server_that_never_stops_talking_is_a_server_error() {
         let config = settings((imap, Mode::Tls), (closed_port(), Mode::Tls));
         let client = source(config, password(PASSWORD), &tls);
         let ((), result) = tokio::join!(serve, client.folders());
-        assert!(matches!(&result, Err(Error::Server { message, .. }) if message.ends_with("the server sent an answer that is too large")), "IMAP response budget: {result:?}");
+        assert!(matches!(&result, Err(Error::Rejected(message)) if message.ends_with("the server sent an answer that is too large")), "IMAP response budget: {result:?}");
     })
     .await
     .expect("IMAP client and fake server exceeded the test deadline");
@@ -442,7 +476,7 @@ async fn a_server_that_never_stops_talking_is_a_server_error() {
         let client = submission(&config, password(PASSWORD), &tls);
         let raw = b"From: lina@example.com\r\nTo: omar@example.com\r\n\r\nhi\r\n";
         let ((), result) = tokio::join!(serve, client.send(raw, None));
-        assert!(matches!(&result, Err(Error::Server { message, .. }) if message.ends_with("the server sent an answer that is too large")), "SMTP response budget: {result:?}");
+        assert!(matches!(&result, Err(Error::Rejected(message)) if message.ends_with("the server sent an answer that is too large")), "SMTP response budget: {result:?}");
     })
     .await
     .expect("SMTP client and fake server exceeded the test deadline");

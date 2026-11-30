@@ -433,21 +433,23 @@ async fn a_compressed_answer_cut_mid_stream_is_offline() {
 }
 
 /// 1 GiB of inflated text from about 1 MiB on the wire: the client stops at the 1 MiB budget
-/// of NOTIFY SET's answer and never inflates the rest.
+/// of NOTIFY SET's answer and never inflates the rest. The answer is refused as too large (a
+/// retry gets it again), so the source watches with IDLE, on a new connection.
 #[tokio::test]
 async fn a_decompression_bomb_is_refused() {
     let tls = localhost();
     let mut script = Script::new("COMPRESS=DEFLATE IDLE NOTIFY");
     script.notify = Answer::Bomb;
+    script.idle = |_| Idle::Send(vec!["* 1 EXISTS\r\n"]);
     let fake = Fake::start(&tls, script).await;
     let source = fake.source(&tls);
     source.connect().await.unwrap();
 
-    let (seen, ended) = watch_until(&source, &folders(&["INBOX"]), usize::MAX).await;
-    assert!(seen.is_empty(), "{seen:?}");
-    let result = ended.expect("the watch ends");
-    assert!(
-        matches!(&result, Err(Error::Server { message, .. }) if message.ends_with("too large")),
-        "{result:?}"
-    );
+    let (seen, ended) = watch_until(&source, &folders(&["INBOX"]), 1).await;
+    assert!(ended.is_none(), "{ended:?}");
+    assert_eq!(seen, ["INBOX"]);
+    assert_eq!(fake.logged("NOTIFY SET"), 1);
+    let push = source.connect().await.unwrap().push;
+    assert_eq!(push, PushKind::Idle { many: false });
+    assert_eq!(fake.logged("NOTIFY SET"), 1, "NOTIFY is not asked again");
 }

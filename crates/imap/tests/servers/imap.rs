@@ -893,7 +893,10 @@ async fn hostile_answers_are_errors_not_panics() {
         let settings = settings((address, Mode::Tls), (closed_port(), Mode::Tls));
         let result = source(settings, password(PASSWORD), &tls).folders().await;
         assert!(
-            matches!(result, Err(Error::Server { .. } | Error::Offline(_))),
+            matches!(
+                result,
+                Err(Error::Server { .. } | Error::Offline(_) | Error::Rejected(_))
+            ),
             "{answer:?}: {result:?}"
         );
     }

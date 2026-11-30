@@ -14,7 +14,7 @@ import Hyperbox.Ui
 // scoped to such an account while other accounts have calendars says so and goes back to them
 // (CalendarTurnOn partial "proton"). After an account connects it holds the page through syncing
 // and done, then `handOff` shows the week while the column fades out.
-Flickable {
+OnboardPage {
     id: setup
 
     property bool online: true
@@ -53,8 +53,6 @@ Flickable {
     // The account that connected from this page, and the hold it keeps: "", syncing or done.
     property var connected: null
     property string hold: ""
-    // True from the hand-off until the column has faded out.
-    readonly property bool leaving: leave.running
     readonly property bool holding: hold !== "" && !leaving
     // The account the page holds for, until the week takes the page (no step between).
     property string keeping: ""
@@ -116,13 +114,12 @@ Flickable {
         const ended = sawSync && !connectedSync.syncing
         if (calendarsAvailable && (ended || waitedEnough)) {
             hold = "done"
-            // Not inside the change of `connectedSync` that called this: `finish` clears it.
+            // Not inside the change of `connectedSync` that called this: `finish` clears it
+            // (a binding loop).
             if (Theme.motionScale === 0) Qt.callLater(finish)
         } else if (!calendarsAvailable && !connectedSync.syncing
                    && (ended && ["failed", "offline"].includes(connectedSync.state) || waitedEnough)) {
-            hold = ""
-            connected = null
-            keeping = ""
+            Qt.callLater(release)
         }
     }
     Timer {
@@ -130,10 +127,13 @@ Flickable {
         interval: setup.syncWaitMax
         onTriggered: { setup.waitedEnough = true; setup.settle() }
     }
-    function finish() {
+    function release() {
         hold = ""
         connected = null
         keeping = ""
+    }
+    function finish() {
+        release()
         handOff()
     }
 
@@ -143,24 +143,14 @@ Flickable {
         id: done
         running: setup.hold === "done" && Theme.motionScale > 0
         PauseAnimation { duration: 1900 * Theme.motionScale }
-        ScriptAction { script: { leave.start(); setup.keeping = ""; setup.handOff() } }
+        ScriptAction { script: { setup.leave(); setup.keeping = ""; setup.handOff() } }
     }
-    ParallelAnimation {
-        id: leave
-        NumberAnimation {
-            target: column; property: "opacity"; from: 1; to: 0; duration: 200 * Theme.motionScale
-            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit
-        }
-        NumberAnimation {
-            target: column; property: "scale"; from: 1; to: 0.98; duration: 200 * Theme.motionScale
-            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit
-        }
-        onFinished: {
-            setup.hold = ""
-            setup.connected = null
-            column.opacity = 1
-            column.scale = 1
-        }
+    // The page shows again when no calendar is left (the column has faded out).
+    onFaded: {
+        hold = ""
+        connected = null
+        setup.column.opacity = 1
+        setup.column.scale = 1
     }
 
     readonly property string startTitle: many ? qsTr("Add your calendars")
@@ -221,7 +211,7 @@ Flickable {
             return Object.assign(base, { state: "paused", detail: qsTr("access not allowed"),
                 action: { label: qsTr("Try again"), variant: "secondary", icon: "external" } })
         if (notice.state === "password")
-            return Object.assign(base, { state: "paused", detail: qsTr("needs an app password"),
+            return Object.assign(base, { state: "paused", detail: qsTr("needs a calendar password"),
                 action: { label: qsTr("Add password"), variant: "secondary", disabled: !online } })
         if (notice.state === "noCalendar")
             return Object.assign(base, { detail: qsTr("no calendar found") })
@@ -231,155 +221,132 @@ Flickable {
         return Object.assign(base, { action: online ? connect : off })
     }
 
-    clip: true
-    contentWidth: width
-    contentHeight: Math.max(height, page.implicitHeight)
-    boundsBehavior: Flickable.StopAtBounds
+    // The column is 400 px wide: the account list fills it.
+    columnWidth: 400
 
-    // The column sits a little above the middle of the free space: 2 parts above, 3 below, as
-    // CSS flex shares it (Qt's stretch factors would share only what is left after each gap's
-    // minimum).
+    Loader {
+        Layout.alignment: Qt.AlignHCenter
+        Layout.preferredWidth: 176
+        Layout.preferredHeight: 200
+        active: setup.visible
+        sourceComponent: OnboardScene {
+            ground: setup.ground
+            mode: setup.phase === "waiting" || setup.phase === "password" ? "waiting"
+                : setup.phase === "syncing" || setup.phase === "connecting" ? "syncing"
+                : setup.phase === "done" ? "done"
+                : setup.empty ? "rest" : "idle"
+        }
+    }
+    OnboardWords {
+        titleItem.objectName: "calendarSetupTitle"
+        title: setup.empty ? setup.scopedCopy[0] ?? qsTr("Your accounts have no calendar") : setup.copy[setup.phase][0]
+        body: setup.empty ? setup.scopedCopy[1] ?? setup.calendarlessBody : setup.copy[setup.phase][1]
+        rising: setup.phase === "done"
+    }
+    ServiceList {
+        id: list
+        objectName: "calendarSetupAccounts"
+        visible: setup.many && setup.phase !== "done"
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: 24
+        Layout.preferredWidth: 400
+        Layout.maximumWidth: 400
+        label: qsTr("Accounts")
+        services: setup.rowAccounts.map(account => setup.row(account))
+        onActionClicked: index => {
+            const account = setup.rowAccounts[index]
+            if (setup.phase === "waiting") setup.cancelRequested()
+            else if (setup.noticeFor(account.key).state === "password") setup.scopeRequested(account.key)
+            else setup.connectRequested(account, "")
+        }
+    }
+    Button {
+        objectName: setup.caldav ? "connectCalendar" : "connectGoogleCalendar"
+        visible: !setup.many && !setup.empty && ["start", "denied", "failed", "offline"].includes(setup.phase)
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: 24
+        variant: "primary"
+        size: "lg"
+        icon.name: setup.caldav ? "calendar" : "google"
+        text: ["denied", "failed"].includes(setup.phase) ? qsTr("Try again")
+            : setup.caldav ? qsTr("Connect calendar") : qsTr("Connect Google Calendar")
+        enabled: setup.online
+        onClicked: setup.connectRequested(setup.account, "")
+    }
+    // The calendar's own app password (.ob__pw: 320 px, the buttons at its end).
     ColumnLayout {
-        id: page
-        width: setup.width
-        height: setup.contentHeight
-        spacing: 0
-        Item { Layout.preferredHeight: Math.max(Theme.space6, 0.4 * (setup.height - column.implicitHeight)) }
-        ColumnLayout {
-            id: column
-            Layout.alignment: Qt.AlignHCenter
-            Layout.leftMargin: 32
-            Layout.rightMargin: 32
-            Layout.maximumWidth: 400
-            spacing: 0
-
-            Loader {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 176
-                Layout.preferredHeight: 200
-                active: setup.visible
-                sourceComponent: OnboardScene {
-                    ground: setup.ground
-                    mode: setup.phase === "waiting" || setup.phase === "password" ? "waiting"
-                        : setup.phase === "syncing" || setup.phase === "connecting" ? "syncing"
-                        : setup.phase === "done" ? "done"
-                        : setup.empty ? "rest" : "idle"
-                }
-            }
-            OnboardWords {
-                titleItem.objectName: "calendarSetupTitle"
-                title: setup.empty ? setup.scopedCopy[0] ?? qsTr("Your accounts have no calendar") : setup.copy[setup.phase][0]
-                body: setup.empty ? setup.scopedCopy[1] ?? setup.calendarlessBody : setup.copy[setup.phase][1]
-                rising: setup.phase === "done"
-            }
-            ServiceList {
-                id: list
-                objectName: "calendarSetupAccounts"
-                visible: setup.many && setup.phase !== "done"
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: 24
-                Layout.preferredWidth: 400
-                Layout.maximumWidth: 400
-                label: qsTr("Accounts")
-                services: setup.rowAccounts.map(account => setup.row(account))
-                onActionClicked: index => {
-                    const account = setup.rowAccounts[index]
-                    if (setup.phase === "waiting") setup.cancelRequested()
-                    else if (setup.noticeFor(account.key).state === "password") setup.scopeRequested(account.key)
-                    else setup.connectRequested(account, "")
-                }
+        id: passwordForm
+        visible: setup.phase === "password"
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: 24
+        Layout.preferredWidth: 320
+        Layout.maximumWidth: 320
+        spacing: 12
+        function connect() {
+            if (password.text.trim() === "") password.input.forceActiveFocus()
+            else if (setup.online) setup.connectRequested(setup.account, password.text)
+        }
+        TextField {
+            id: password
+            objectName: "calendarAppPassword"
+            Layout.fillWidth: true
+            label: qsTr("App password")
+            icon: "lock"
+            echoMode: TextInput.Password
+            error: setup.phase === "password" ? setup.noticeFor(setup.account.key).message ?? "" : ""
+        }
+        Connections {
+            target: password.input
+            function onAccepted() { passwordForm.connect() }
+        }
+        RowLayout {
+            Layout.alignment: Qt.AlignRight
+            spacing: 8
+            Button {
+                visible: !!setup.account?.passwordHelp
+                size: "lg"
+                icon.name: "external"
+                text: qsTr("Open %1").arg(setup.provider)
+                onClicked: Qt.openUrlExternally(setup.account.passwordHelp)
             }
             Button {
-                objectName: setup.caldav ? "connectCalendar" : "connectGoogleCalendar"
-                visible: !setup.many && !setup.empty && ["start", "denied", "failed", "offline"].includes(setup.phase)
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: 24
+                objectName: "connectAppPassword"
                 variant: "primary"
                 size: "lg"
-                icon.name: setup.caldav ? "calendar" : "google"
-                text: ["denied", "failed"].includes(setup.phase) ? qsTr("Try again")
-                    : setup.caldav ? qsTr("Connect calendar") : qsTr("Connect Google Calendar")
+                text: qsTr("Connect")
                 enabled: setup.online
-                onClicked: setup.connectRequested(setup.account, "")
-            }
-            // The calendar's own app password (.ob__pw: 320 px, the buttons at its end).
-            ColumnLayout {
-                id: passwordForm
-                visible: setup.phase === "password"
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: 24
-                Layout.preferredWidth: 320
-                Layout.maximumWidth: 320
-                spacing: 12
-                function connect() {
-                    if (password.text.trim() === "") password.input.forceActiveFocus()
-                    else if (setup.online) setup.connectRequested(setup.account, password.text)
-                }
-                TextField {
-                    id: password
-                    objectName: "calendarAppPassword"
-                    Layout.fillWidth: true
-                    label: qsTr("App password")
-                    icon: "lock"
-                    echoMode: TextInput.Password
-                    error: setup.phase === "password" ? setup.noticeFor(setup.account.key).message ?? "" : ""
-                }
-                Connections {
-                    target: password.input
-                    function onAccepted() { passwordForm.connect() }
-                }
-                RowLayout {
-                    Layout.alignment: Qt.AlignRight
-                    spacing: 8
-                    Button {
-                        visible: !!setup.account?.passwordHelp
-                        size: "lg"
-                        icon.name: "external"
-                        text: qsTr("Open %1").arg(setup.provider)
-                        onClicked: Qt.openUrlExternally(setup.account.passwordHelp)
-                    }
-                    Button {
-                        objectName: "connectAppPassword"
-                        variant: "primary"
-                        size: "lg"
-                        text: qsTr("Connect")
-                        enabled: setup.online
-                        onClicked: passwordForm.connect()
-                    }
-                }
-            }
-            Button {
-                objectName: "addAnotherAccount"
-                visible: setup.empty && !setup.scopedAccount
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: 24
-                variant: "primary"
-                size: "lg"
-                icon.name: "plus"
-                text: qsTr("Add another account")
-                onClicked: setup.addAccountRequested()
-            }
-            Button {
-                objectName: "showAllCalendars"
-                visible: setup.empty && !!setup.scopedAccount
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: 24
-                size: "lg"
-                icon.name: "layers"
-                text: qsTr("Show all calendars")
-                onClicked: setup.showAllRequested()
-            }
-            Button {
-                objectName: "cancelGoogleCalendar"
-                visible: !setup.many && setup.phase === "waiting"
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: 24
-                size: "lg"
-                text: qsTr("Cancel")
-                onClicked: setup.cancelRequested()
+                onClicked: passwordForm.connect()
             }
         }
-        Item { Layout.fillHeight: true; Layout.minimumHeight: Theme.space6 }
     }
-    WheelScroller { flickable: setup; enabled: setup.contentHeight > setup.height }
+    Button {
+        objectName: "addAnotherAccount"
+        visible: setup.empty && !setup.scopedAccount
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: 24
+        variant: "primary"
+        size: "lg"
+        icon.name: "plus"
+        text: qsTr("Add another account")
+        onClicked: setup.addAccountRequested()
+    }
+    Button {
+        objectName: "showAllCalendars"
+        visible: setup.empty && !!setup.scopedAccount
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: 24
+        size: "lg"
+        icon.name: "layers"
+        text: qsTr("Show all calendars")
+        onClicked: setup.showAllRequested()
+    }
+    Button {
+        objectName: "cancelGoogleCalendar"
+        visible: !setup.many && setup.phase === "waiting"
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: 24
+        size: "lg"
+        text: qsTr("Cancel")
+        onClicked: setup.cancelRequested()
+    }
 }

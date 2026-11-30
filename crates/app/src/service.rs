@@ -1195,7 +1195,7 @@ mod tests {
     }
 
     /// The Account is saved with its password in the keyring only; when the keyring refuses
-    /// the password, no Account is left behind.
+    /// the password, no Account is left behind. Without its last Account, the app needs setup.
     #[test]
     fn adding_an_account_needs_the_keyring() {
         let dir = std::env::temp_dir().join(format!("hyperbox-add-test-{}", std::process::id()));
@@ -1253,6 +1253,13 @@ mod tests {
             .block_on(secrets.load(account.id, SecretKind::Password))
             .unwrap();
         assert_eq!(password.as_deref(), Some("app-password"));
+
+        // Removing the last Account needs first-run setup again (`AccountSetup.refresh`).
+        service
+            .runtime
+            .block_on(service.remove_account(account.id))
+            .unwrap();
+        assert!(service.needs_setup());
         service.runtime.block_on(service.engine.shutdown());
         let _ = std::fs::remove_dir_all(&dir);
     }

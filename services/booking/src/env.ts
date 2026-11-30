@@ -13,6 +13,8 @@ export interface Env {
   ENV: string;
   PUBLIC_URL: string;
   MAIL_FROM: string;
+  /** Where the service reports a host whose mail it stopped (the owner's abuse alias). */
+  ABUSE_ADDRESS: string;
   /**
    * The product's site (`https://<domain>`): where "/" goes and what "Powered by Hyperbox" links
    * to. Empty while there is no domain: "/" is the not-found page and the brand is plain text.

@@ -72,9 +72,33 @@ First time:
    head -c 32 /dev/urandom | base64 | wrangler secret put MASTER_KEY
    ```
    On the first secret, wrangler offers to create the Worker: say yes. Never rotate `MASTER_KEY`: every stored credential becomes unreadable (hosts must then upload their calendar access again).
-5. Deploy: `./deploy.sh`. It applies the migrations (`wrangler d1 migrations apply hyperbox-booking --remote`) and runs `wrangler deploy`. The `routes` entry attaches the custom domain `book.<domain>`.
+5. Bounces and complaints (`src/email/events.ts`): make the queues and subscribe the first one to the sending domain (the zone id is in `docs/domain.md`):
+   ```sh
+   ./deploy.sh queues create hyperbox-mail-events
+   ./deploy.sh queues create hyperbox-mail-events-dlq
+   ./deploy.sh queues subscription create hyperbox-mail-events --source email.sending --zone-id <zone id> \
+     --domain notify.hyperbox.email --events message.bounced,message.complained --name booking-bounces
+   ```
+6. Deploy: `./deploy.sh`. It applies the migrations (`wrangler d1 migrations apply hyperbox-booking --remote`) and runs `wrangler deploy`. The `routes` entry attaches the custom domain `book.<domain>`.
 
 Later deploys: `./deploy.sh`. Logs: `./deploy.sh tail`.
+
+## Mail abuse
+
+Anyone can make a host, so the service guards its mail (`src/email/guard.ts`, `src/email/events.ts`):
+
+- An address that bounced (hard) or reported spam goes into `suppressed`: no host mails it again.
+- One spam report, or more than 10% bounces over at least 10 mails in 7 days, stops all mail of the host (`hosts.mail_suspended_at`). The service then mails `ABUSE_ADDRESS` (the owner) and tells the host. Bookings still work.
+- Invitee mail ends with a line that names `abuse@hyperbox.email`.
+
+Look at a stop, then lift it when the host is real (the owner only):
+
+```sh
+./deploy.sh d1 execute hyperbox-booking --remote --command "SELECT id, slug, mail_suspended_reason FROM hosts WHERE mail_suspended_at IS NOT NULL"
+./deploy.sh d1 execute hyperbox-booking --remote --command "UPDATE hosts SET mail_suspended_at = NULL, mail_suspended_reason = NULL WHERE id = '<host id>'"
+```
+
+Events that failed three times wait in `hyperbox-mail-events-dlq`.
 
 ## Not in this service yet
 

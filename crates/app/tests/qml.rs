@@ -25,11 +25,8 @@ const WEBENGINE_START: [&str; 5] = [
 ];
 
 /// Lines the test environment causes, not the test: Chromium as root in CI's container
-/// (QTWEBENGINE_DISABLE_SANDBOX), and a private session bus with no tray host.
-const ENVIRONMENT: [&str; 2] = [
-    "Sandboxing disabled by user.",
-    "hyperbox::tray: no tray icon: ",
-];
+/// (QTWEBENGINE_DISABLE_SANDBOX).
+const ENVIRONMENT: [&str; 1] = ["Sandboxing disabled by user."];
 
 #[test]
 fn qml_tests() {
@@ -63,6 +60,9 @@ fn qml_tests() {
         // To a file, not a pipe: nothing reads it while the test runs, and a full pipe would block it.
         let log = scratch.path().join("stderr.log");
         let mut run = Command::new(env!("CARGO_BIN_EXE_hyperbox-capture"))
+            // Errors only, as the logger printed before the log file: the app's info and warning
+            // lines (a private bus has no tray or keyring) are not test failures.
+            .env("RUST_LOG", "error")
             .envs(env)
             .env("TMPDIR", scratch.path())
             .arg(format!(

@@ -40,7 +40,6 @@ NOT_FAILURES = (
     "GPUInfo not initialized on GpuInfoUpdate",
     "GLX: No XCB Connection.",
     "Sandboxing disabled by user.",
-    "hyperbox::tray: no tray icon: ",
 )
 
 
@@ -177,7 +176,10 @@ def qmltest(names, meta):
             log = Path(scratch) / "stderr.log"  # a file, not a pipe: bus services keep a pipe open
             with log.open("w") as err:
                 cmd = [capture, f"file://{test}", str(Path(scratch) / "out.png"), "1280", "800"]
-                code = run_private(cmd, {**qml_env(env), "TMPDIR": scratch}, stderr=err, timeout=90)
+                # Errors only, as the logger printed before the log file: the app's info and
+                # warning lines (a private bus has no tray or keyring) are not test failures.
+                code = run_private(cmd, {**qml_env([("RUST_LOG", "error"), *env]), "TMPDIR": scratch},
+                                   stderr=err, timeout=90)
             stderr = log.read_text(errors="replace")
             if code is None:
                 code, stderr = -1, f"killed: still running after 90 s\n{stderr}"

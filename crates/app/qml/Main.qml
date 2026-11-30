@@ -25,6 +25,10 @@ Window {
     readonly property bool mailReady: mailOpen && !AccountSetup.needed
     // "Add account" opened from the app.
     property bool adding: false
+    // Add account shows. `keepOpen` too: the first account is saved (`needed` turns false) before
+    // `adding` turns true, and without it the page began to fade out and in again on the way back
+    // from the browser sign-in.
+    readonly property bool setupShown: setupNeeded || adding || (!!setup.item?.keepOpen && !setup.item.handedOff)
     // Add account fades out: the keys go back to the workspace at once.
     onAddingChanged: if (!adding) Qt.callLater(restoreWorkspaceFocus)
     // The account just added, for the inbox's welcome.
@@ -731,13 +735,13 @@ Window {
         }
 
         // Add account fades over the app (in when opened, out into the added account's inbox).
-        WorkspaceTransition { id: setupFade; shown: window.setupNeeded || window.adding; target: setup }
+        WorkspaceTransition { id: setupFade; shown: window.setupShown; target: setup }
         Loader {
             id: setup
             z: 2
             anchors.fill: parent
-            active: !window.shuttingDown && window.mailOpen && (window.setupNeeded || window.adding || setupFade.progress > 0)
-            enabled: window.setupNeeded || window.adding
+            active: !window.shuttingDown && window.mailOpen && (window.setupShown || setupFade.progress > 0)
+            enabled: window.setupShown
             sourceComponent: AddAccount {
                 firstRun: window.setupNeeded
                 onClosed: window.adding = false

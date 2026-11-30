@@ -9,8 +9,9 @@ import Hyperbox.Ui
 // below, as CSS flex shares it (Qt's stretch factors would share only what is left after each
 // gap's minimum). A page that keeps its column still between steps sets `columnTop` itself.
 // `changeStep()` cross-fades the step under the scene (`step`: the words and what follows them):
-// out over duration-fast (ease-exit), then `stepSwapped` (the page shows the new step), in over
-// duration-base (ease-enter). The scene stays.
+// out over duration-slow, 6 px up (ease-exit), then `stepSwapped` (the page shows the new step),
+// in over duration-slow from 8 px below (ease-enter). Only opacity and a transform move, so the
+// layout stays; the scene stays. A shorter fade read as a flash (owner, 2026-12-01).
 // `leave()` is the hand-off: the column fades out (200 ms, ease-exit) while the next page comes,
 // and `faded` says it ended. The column stays faded: a page that shows again restores it.
 Flickable {
@@ -56,16 +57,30 @@ Flickable {
     }
     WheelScroller { flickable: page; enabled: page.contentHeight > page.height }
 
+    Translate { id: stepShift }
+    onStepChanged: if (step) step.transform = stepShift
     SequentialAnimation {
         id: stepFade
-        NumberAnimation {
-            target: page.step; property: "opacity"; to: 0; duration: Theme.fade(Theme.duration.fast)
-            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit
+        ParallelAnimation {
+            NumberAnimation {
+                target: page.step; property: "opacity"; to: 0; duration: Theme.fade(Theme.duration.slow)
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit
+            }
+            NumberAnimation {
+                target: stepShift; property: "y"; to: Theme.motionScale === 0 ? 0 : -6; duration: Theme.fade(Theme.duration.slow)
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit
+            }
         }
-        ScriptAction { script: page.stepSwapped() }
-        NumberAnimation {
-            target: page.step; property: "opacity"; to: 1; duration: Theme.fade(Theme.duration.base)
-            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
+        ScriptAction { script: { stepShift.y = Theme.motionScale === 0 ? 0 : 8; page.stepSwapped() } }
+        ParallelAnimation {
+            NumberAnimation {
+                target: page.step; property: "opacity"; to: 1; duration: Theme.fade(Theme.duration.slow)
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
+            }
+            NumberAnimation {
+                target: stepShift; property: "y"; to: 0; duration: Theme.fade(Theme.duration.slow)
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
+            }
         }
     }
     ParallelAnimation {

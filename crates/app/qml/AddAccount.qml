@@ -71,6 +71,8 @@ Rectangle {
     property string mailStep: "address"
     // The browser sign-in page (Google or Microsoft), to open it again.
     property string googleUrl: ""
+    // Opens a page in the browser; a test puts its own function here.
+    property var openUrl: url => Qt.openUrlExternally(url)
     // A Microsoft sign-in that waits for "Add account": { address, mail, sending }, or null.
     property var microsoftSignedIn: null
     // Which browser sign-in the keyring check is for: google | microsoft.
@@ -140,7 +142,8 @@ Rectangle {
     readonly property alias lookingSteps: lookingSteps
     readonly property alias foundCard: foundCard
     readonly property alias editButton: editButton
-    readonly property alias settingsButton: settingsButton
+    readonly property alias settingsLink: settingsLink
+    readonly property alias openAgainLink: openAgainLink
     readonly property alias googleInsteadButton: googleInsteadButton
     readonly property alias addressField: addressField
     readonly property alias passwordField: passwordField
@@ -918,7 +921,7 @@ Rectangle {
             if (account !== -1 || root.step !== "google") return
             if (state === "browser") {
                 root.googleUrl = url
-                Qt.openUrlExternally(url)
+                root.openUrl(url)
                 return
             }
             if (state === "waiting") return
@@ -950,7 +953,7 @@ Rectangle {
             const step = JSON.parse(json)
             if (state === "browser") {
                 root.googleUrl = step.url
-                Qt.openUrlExternally(step.url)
+                root.openUrl(step.url)
                 return
             }
             if (state === "waiting") return
@@ -1240,7 +1243,7 @@ Rectangle {
     // The steps that hold a form in the slot, and those that show a problem banner there.
     readonly property bool formView: !["welcome", "waiting", "syncing", "done"].includes(shownView)
     readonly property bool bannerView: ["address", "found", "password", "manual", "limits", "proton", "trust"].includes(shownView)
-    // The provider's app-password page, as the secondary action of the password.
+    // The provider's app-password page, as a link under the password field.
     readonly property string settingsText: shownView !== "password" || helpPage("app_password") === "" ? ""
         : appPasswordHint !== "" ? qsTr("Open %1 settings").arg(providerName)
         : preset === "gmail" ? qsTr("Create an app password") : ""
@@ -1348,6 +1351,19 @@ Rectangle {
                             enabled: root.busy !== "cancelling"
                             onClicked: root.back()
                         }
+                    }
+                    // The browser sign-in waits: its page again, for a browser that was closed.
+                    Button {
+                        id: openAgainLink
+                        visible: root.shownView === "waiting"
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.topMargin: 4
+                        variant: "ghost"
+                        size: "sm"
+                        icon.name: "external"
+                        enabled: root.googleUrl !== ""
+                        text: qsTr("Open the browser again")
+                        onClicked: root.openUrl(root.googleUrl)
                     }
 
                     // The slot (.ob-form): every other step, 320 px wide. In order: the checks,
@@ -1483,7 +1499,7 @@ Rectangle {
                             steps: [qsTr("Install and open Proton Mail Bridge."),
                                     qsTr("Sign in to Proton in Bridge."),
                                     qsTr("Copy the password that Bridge shows for this address.")]
-                            onHeadActionClicked: Qt.openUrlExternally(root.helpPage("app_password"))
+                            onHeadActionClicked: root.openUrl(root.helpPage("app_password"))
                         }
                         // SetupProton trust: the certificate, its fingerprint under Details.
                         HelpCard {
@@ -1504,7 +1520,7 @@ Rectangle {
                             steps: [[qsTr("In Fastmail, open "), { path: qsTr("Settings › Privacy & Security › App passwords") }, "."],
                                     [qsTr("Make a new app password with "), { strong: qsTr("Calendars") }, qsTr(" or "), { strong: qsTr("Mail, Contacts & Calendars") }, "."],
                                     qsTr("Paste it below.")]
-                            onHeadActionClicked: Qt.openUrlExternally(root.helpPage("app_password"))
+                            onHeadActionClicked: root.openUrl(root.helpPage("app_password"))
                         }
                         // SetupCalendar otherHost: what the person says yes to.
                         Facts {
@@ -1614,6 +1630,16 @@ Rectangle {
                             text: root.password
                             onTextChanged: root.password = text
                         }
+                        Button {
+                            id: settingsLink
+                            visible: root.settingsText !== ""
+                            Layout.topMargin: -8
+                            variant: "ghost"
+                            size: "sm"
+                            icon.name: "external"
+                            text: root.settingsText
+                            onClicked: root.openUrl(root.helpPage("app_password"))
+                        }
                         TextField {
                             id: bridgePasswordField
                             visible: root.shownView === "proton" && root.bridge === "password"
@@ -1706,15 +1732,6 @@ Rectangle {
                                 onClicked: root.primary()
                             }
                             Button {
-                                id: settingsButton
-                                visible: root.settingsText !== ""
-                                Layout.fillWidth: true
-                                variant: "ghost"
-                                size: "lg"
-                                text: root.settingsText
-                                onClicked: Qt.openUrlExternally(root.helpPage("app_password"))
-                            }
-                            Button {
                                 id: googleInsteadButton
                                 visible: root.shownView === "password" && root.result === "gmailPassword"
                                 Layout.fillWidth: true
@@ -1743,12 +1760,9 @@ Rectangle {
                                 enabled: root.busy !== "saving"
                                 onClicked: root.useAnotherAccount()
                             }
-                            // The password of a provider with a settings page has that page as
-                            // its second action; Esc goes back.
                             Button {
                                 id: backButton
                                 visible: !root.connected && root.shownView !== "confirm"
-                                    && !(root.shownView === "password" && root.settingsText !== "")
                                 Layout.fillWidth: true
                                 variant: "ghost"
                                 size: "lg"

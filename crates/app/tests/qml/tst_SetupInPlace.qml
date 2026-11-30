@@ -7,9 +7,10 @@ import "../../../ui/tests/support"
 // Run by crates/app/tests/qml.rs. The whole setup on one page (artboard MailOnboard), with motion
 // on, in the demo service: the scene stays the same object from the chooser to the inbox, and only
 // the words and the slot under it cross-fade. First run walks Other provider, the address, the
-// checks, the password, a refused password, the checks again and the first sync. "Add another
-// account" walks the server settings (the compact scene, a short window that scrolls), Proton
-// Mail Bridge, the Microsoft "Add this account?" and Cancel. Real clicks and keys on each primary
+// checks, the password (its provider link and Back), a refused password, the checks again and the
+// first sync. "Add another account" walks the server settings (the compact scene, a short window
+// that scrolls), Proton Mail Bridge, the Microsoft browser sign-in (open the browser again), "Add
+// this account?" and Cancel. Real clicks and keys on each primary
 // action; the demo's answers are sent as AccountSetup's and MailService's signals.
 Item {
     id: test
@@ -20,6 +21,14 @@ Item {
     property Item scene: null
     property real sceneY: 0
     property Item anotherScene: null
+    // The pages the flows opened in the browser.
+    property var opened: []
+    function open(url) {
+        opened = opened.concat([url])
+    }
+    function below(upper, lower) {
+        return lower.mapToItem(test, 0, 0).y >= upper.mapToItem(test, 0, upper.height).y
+    }
 
     function check(ok, what) {
         if (!ok) console.error("FAIL: " + what)
@@ -47,6 +56,7 @@ Item {
     AddAccount {
         id: first
         anchors.fill: parent
+        openUrl: url => test.open(url)
         onAdded: name => test.addedName = name
     }
     // Opened from the app as Main does: made when it shows.
@@ -58,6 +68,7 @@ Item {
             width: test.width
             height: test.height
             firstRun: false
+            openUrl: url => test.open(url)
             onClosed: test.closedCount += 1
         }
     }
@@ -89,6 +100,23 @@ Item {
             { what: "Fastmail found: the password", until: () => first.settled && first.view === "password" && first.passwordField.input.activeFocus,
               then: () => {
                   check(test.same(first) && first.sceneTitle.text === "Sign in to Fastmail", "the same scene, Sign in to Fastmail")
+                  // The provider page is a small link under the field; Back is the second action.
+                  check(first.settingsLink.text === "Open Fastmail settings" && first.settingsLink.icon.name === "external", "the Fastmail link")
+                  check(test.below(first.passwordField, first.settingsLink) && test.below(first.settingsLink, first.primaryButton), "the link is under the field")
+                  check(first.backButton.visible && first.backButton.text === "Back", "Back")
+                  click(first.settingsLink)
+                  check(test.opened.length === 1 && test.opened[0] === first.helpPage("app_password") && test.opened[0] !== "",
+                        "the Fastmail page opens, got " + JSON.stringify(test.opened))
+                  click(first.backButton)
+              } },
+            { what: "Back: the address, on the same page", until: () => first.settled && first.view === "address" && first.addressField.input.activeFocus,
+              then: () => {
+                  check(test.same(first) && Math.abs(test.sceneTop(first) - test.sceneY) < 1, "the same scene, in its place")
+                  check(first.address === "lina@fastmail.com" && first.found === null, "the address stays, what was found goes")
+                  key(Qt.Key_Return)
+              } },
+            { what: "the password again", until: () => first.settled && first.view === "password" && first.passwordField.input.activeFocus,
+              then: () => {
                   type("wrong-password")
                   key(Qt.Key_Return)
                   // The demo would connect to Fastmail: its answer is dropped, the test sends one.
@@ -104,6 +132,8 @@ Item {
               then: () => {
                   check(test.same(first) && test.scene.mode === "rest", "the same scene, at rest")
                   check(first.primaryButton.text === "Try again" && first.passwordField.input.selectedText === "wrong-password", "Try again, the password selected")
+                  check(first.settingsLink.visible && test.below(first.passwordField, first.settingsLink), "the Fastmail link under the error")
+                  check(first.backButton.visible && first.backButton.text === "Back", "Back")
                   type("abcdabcdabcdabcd")
                   click(first.primaryButton)
                   AccountSetup.cancel()
@@ -213,7 +243,23 @@ Item {
             { what: "the chooser", until: () => another.settled && another.view === "welcome",
               then: () => click(another.microsoftButton) },
             { what: "the demo refuses the sign-in", until: () => another.settled && another.view === "browserError",
-              then: () => MailService.microsoftSignIn(-1, "signedIn", JSON.stringify({ address: "you@outlook.com", mail: "outlook.office365.com", sending: "smtp.office365.com" })) },
+              then: () => {
+                  check(!another.openAgainLink.visible, "no link after an error")
+                  // The sign-in opens the browser (the test's function): waiting.
+                  test.opened = []
+                  another.googleError = null
+                  MailService.microsoftSignIn(-1, "browser", JSON.stringify({ url: "https://login.example.com/authorize?state=1" }))
+              } },
+            { what: "the browser sign-in waits", layout: false, until: () => another.settled && another.view === "waiting",
+              then: () => {
+                  check(JSON.stringify(test.opened) === JSON.stringify(["https://login.example.com/authorize?state=1"]), "the sign-in page, got " + JSON.stringify(test.opened))
+                  check(another.cancelButton.visible && test.below(another.cancelButton, another.openAgainLink), "the link is under Cancel")
+                  check(another.openAgainLink.icon.name === "external", "the external icon")
+                  click(another.openAgainLink)
+                  check(JSON.stringify(test.opened) === JSON.stringify(["https://login.example.com/authorize?state=1", "https://login.example.com/authorize?state=1"]),
+                        "the same page again, got " + JSON.stringify(test.opened))
+                  MailService.microsoftSignIn(-1, "signedIn", JSON.stringify({ address: "you@outlook.com", mail: "outlook.office365.com", sending: "smtp.office365.com" }))
+              } },
             { what: "Add this account?", until: () => another.settled && another.view === "confirm" && another.primaryButton.activeFocus,
               then: () => {
                   check(test.same(another) && another.sceneItem.mode === "rest", "the same scene, at rest")

@@ -56,7 +56,7 @@ Item {
               then: () => {
                   check(flow.sceneTitle.text === "Sign in to Fastmail", "the words name Fastmail, got " + flow.sceneTitle.text)
                   check(flow.passwordField.label === "App password", "an app password")
-                  check(flow.settingsButton.text === "Open Fastmail settings", "the Fastmail page")
+                  check(flow.settingsLink.text === "Open Fastmail settings", "the Fastmail page")
                   check(!flow.primaryButton.enabled, "Continue is off with no password")
                   type("abcd")
                   check(flow.primaryButton.enabled && flow.primaryButton.text === "Continue", "Continue is on")

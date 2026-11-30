@@ -5,7 +5,7 @@ import Hyperbox.Ui
 // One range of days (a day or a week) for one frozen frame: the day header, the all-day lane and
 // the hour grid, as one item that a CalendarStrip moves as one (docs/adr/0012). Events are reused
 // delegates placed from Rust's fractions; only opacity and position animate (calendar.md M7, M11,
-// M12, M14), and a new width is set once, at the start.
+// M12, M14). A new width places them again in the same frame, so they follow a resize.
 //   frame: { data: {startDate, events}, start: Date, first: int, days: int, motion: string }
 // `motion` names what changed in place: "calendars", "delete", "refresh", "create", "move" or "".
 Item {

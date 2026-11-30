@@ -32,7 +32,7 @@ FocusScope {
     readonly property bool compact: frameWidth < Theme.widthMedium
     property bool navigationOpen: false
     readonly property real panelProgress: panelMotion.progress
-    readonly property real contentLeft: compact ? 0 : dockMotion.layoutWidth
+    readonly property real contentLeft: compact ? 0 : dockMotion.visualWidth
     // Islands: the sidebar on the chrome, the calendar as one island beside it.
     readonly property bool islands: Theme.islands && !compact
     readonly property int islandGap: islands ? 6 : 0
@@ -964,7 +964,7 @@ FocusScope {
         clip: true
         Rectangle { visible: root.islands; anchors.fill: parent; color: Theme.island }
         opacity: root.compact ? 1 - root.panelProgress * 0.15 : 1
-        transform: Translate { x: root.compact ? 24 * root.panelProgress : dockMotion.offset }
+        transform: Translate { x: root.compact ? 24 * root.panelProgress : 0 }
         Loader {
             id: bookingPane
             anchors.fill: parent
@@ -1149,7 +1149,6 @@ FocusScope {
     Item {
         visible: root.islands
         anchors.fill: content
-        transform: Translate { x: dockMotion.offset }
         Rectangle {
             anchors { fill: parent; margins: -Theme.radiusMd }
             radius: Theme.radiusMd * 2

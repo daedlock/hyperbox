@@ -23,8 +23,6 @@ Rectangle {
     property bool islands: false
     readonly property int islandGap: islands ? 6 : 0
     property Item island: null
-    // The island's horizontal move while the sidebar docks (the panes move with it).
-    property real islandShift: 0
 
     color: islands ? Theme.navGround : Theme.canvas
 
@@ -34,7 +32,6 @@ Rectangle {
         y: frame.island?.y ?? 0
         width: frame.island?.width ?? 0
         height: frame.island?.height ?? 0
-        transform: Translate { x: frame.islandShift }
         radius: Theme.radiusMd
         color: Theme.island
     }

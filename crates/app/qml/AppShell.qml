@@ -14,7 +14,6 @@ AppFrame {
     // Islands: the list and the reader are islands on the chrome, beside the sidebar.
     islands: Theme.islands && !compact
     island: [pane, addedPane, summaryPane].find(p => p.visible) ?? null
-    islandShift: docked ? dockMotion.offset : 0
 
     readonly property alias readerActions: actions
     readonly property alias messageStack: stack
@@ -1017,12 +1016,10 @@ AppFrame {
         id: dockMotion
         expanded: root.docked && root.sidebarExpanded
         animate: root.docked && root.workspaceActive && root.visible
-        // The list and the reader resize with the panel, frame by frame.
-        live: true
     }
     Item {
         id: navColumn
-        readonly property real navWidth: dockMotion.layoutWidth
+        readonly property real navWidth: dockMotion.visualWidth
         // Compact: the Mailboxes page, full width (artboard NarrowRoot).
         visible: !root.compact || root.page === 0
         Layout.fillHeight: true
@@ -1389,7 +1386,6 @@ AppFrame {
         Layout.topMargin: root.islandGap
         Layout.bottomMargin: root.islandGap
         Layout.rightMargin: root.islandGap
-        transform: Translate { x: root.docked ? dockMotion.offset : 0 }
         // Compact: the list page, full width, with the way back to Mailboxes (artboard Narrow).
         // Medium under 1024 px: it may go to list-width-tight.
         visible: !root.compact || root.page === 1
@@ -1750,7 +1746,6 @@ AppFrame {
         Layout.topMargin: root.islandGap
         Layout.bottomMargin: root.islandGap
         Layout.rightMargin: root.islandGap
-        transform: Translate { x: root.docked ? dockMotion.offset : 0 }
         visible: root.readerSlot && root.addedWanted
         Layout.fillWidth: true
         Layout.fillHeight: true
@@ -1805,7 +1800,6 @@ AppFrame {
         Layout.topMargin: root.islandGap
         Layout.bottomMargin: root.islandGap
         Layout.rightMargin: root.islandGap
-        transform: Translate { x: root.docked ? dockMotion.offset : 0 }
         visible: root.readerSlot && root.showSummary && !root.addedWanted
         Layout.fillWidth: true
         Layout.fillHeight: true
@@ -1836,7 +1830,6 @@ AppFrame {
     OutboxReader {
         id: outboxReader
         enabled: root.mailContentActive
-        transform: Translate { x: root.docked ? dockMotion.offset : 0 }
         visible: root.readerSlot && root.outboxView
         Layout.minimumWidth: root.readerMinimumWidth
         Layout.preferredWidth: root.readerMinimumWidth
@@ -1868,7 +1861,6 @@ AppFrame {
         Layout.topMargin: root.islandGap
         Layout.bottomMargin: root.islandGap
         Layout.rightMargin: root.islandGap
-        transform: Translate { x: root.docked ? dockMotion.offset : 0 }
         visible: root.readerSlot && !root.addedWanted && !root.showSummary && !root.outboxView
         Layout.minimumWidth: root.readerMinimumWidth
         Layout.preferredWidth: root.readerMinimumWidth

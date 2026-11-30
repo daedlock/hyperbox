@@ -53,6 +53,7 @@ export default {
   networkErr: "Zeiten nicht geladen.",
   submitErr: "Etwas ist schiefgelaufen. Versuch es noch einmal.",
   rateLimited: "Zu viele Versuche. Warte kurz und versuch es noch einmal.",
+  botCheck: "Hyperbox konnte diesen Browser nicht prüfen. Versuch es noch einmal.",
   retry: "Neu laden",
   linkOffTitle: "Dieser Link funktioniert nicht mehr",
   linkOffDesc: "Bitte {name} um einen neuen Link.",

@@ -6,8 +6,10 @@ import "../../../ui/tests/support"
 
 // No account can have a calendar (artboard CalendarTurnOn "none"): the calendar page in the real
 // window, on a fake model with a Proton account only. The page names the provider, New event is
-// off and says why, the calendar list has no heading, and the real Add another account button
-// opens the window's add-account chooser. A second provider makes the line name both.
+// off and says why, the calendar list has no heading, the sidebar has no calendar count and no
+// Booking, and the real Add another account button opens the window's add-account chooser. A
+// Microsoft account is never named: its calendar comes with the Microsoft sign-in. A second
+// provider makes the line name both. When a calendar connects, the count and Booking come back.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -25,15 +27,23 @@ Item {
         property string error: ""
         property string weekJson: "{}"
         property bool outlook: false
+        property bool other: false
+        property bool outlookCalendar: false
         signal calendarStatus(string key, string state, string message)
         signal openConsent(string url)
         signal refreshFinished(string key, string start, string state, string message, real retryAfterSeconds)
         function loadWeek(start, scope, hidden) {
             const accounts = [{ key: "a:4", name: "Proton", address: "me@proton.example", tone: 4, provider: "Proton",
-                                service: "Proton Mail", google: false, caldav: false, connected: false, calendars: [] }]
+                                service: "Proton Mail", google: false, caldav: false, connected: false, calendarless: true, calendars: [] }]
+            // A Microsoft account from before its calendar came with the sign-in: no calendar, and
+            // not one whose provider keeps it from mail apps.
             if (outlook)
                 accounts.push({ key: "a:5", name: "Work", address: "me@outlook.example", tone: 5, provider: "Microsoft",
-                                service: "Outlook", google: false, caldav: false, connected: false, calendars: [] })
+                                service: "Outlook", google: false, caldav: false, connected: outlookCalendar, calendarless: false,
+                                calendars: outlookCalendar ? [{ key: "c:5", name: "Calendar", shade: 1, writable: true, primary: true }] : [] })
+            if (other)
+                accounts.push({ key: "a:6", name: "Home", address: "me@mail.example", tone: 6, provider: "",
+                                service: "Example Mail", google: false, caldav: false, connected: false, calendarless: true, calendars: [] })
             weekJson = JSON.stringify({ startDate: start, events: [], accounts: accounts })
         }
         function loadMonth(start, scope, hidden) { loadWeek(start, scope, hidden) }
@@ -81,13 +91,22 @@ Item {
                   check(create && !create.enabled, "New event is off with no calendar")
                   check(create?.tooltip === "Add an account that has a calendar first", "New event says why: " + create?.tooltip)
                   check(!named("calendarListLabel"), "no heading over an empty calendar list")
+                  check(!named("calendarCount"), "no calendar count under the account header")
+                  check(!named("bookingPanel"), "no Booking section with no calendar")
                   check(!named("connectGoogleCalendar") && !named("connectCalendar"), "no Connect button")
                   fake.outlook = true
                   calendar.reload()
               } },
-            { what: "two providers: the line names both", until: () => body().startsWith("Proton and Microsoft"),
+            { what: "a Microsoft account with no calendar is not named", until: () => calendar.accounts.length === 2,
               then: () => {
-                  check(body() === "Proton and Microsoft do not share their calendars with mail apps. Add an account that has one, such as Google, iCloud or Fastmail.",
+                  check(body() === "Proton does not share its calendar with mail apps. Add an account that has one, such as Google, iCloud or Fastmail.",
+                        "Microsoft is never in the line: " + body())
+                  fake.other = true
+                  calendar.reload()
+              } },
+            { what: "two providers: the line names both", until: () => body().startsWith("Proton and Example Mail"),
+              then: () => {
+                  check(body() === "Proton and Example Mail do not share their calendars with mail apps. Add an account that has one, such as Google, iCloud or Fastmail.",
                         "the line for two providers: " + body())
                   const add = named("addAnotherAccount")
                   check(add && add.enabled && add.text === "Add another account", "the Add another account button")
@@ -99,7 +118,14 @@ Item {
                   check(flow.otherButton.visible, "the chooser offers Other provider")
                   main.adding = false
               } },
-            { what: "the chooser closes", until: () => !flow }
+            { what: "the chooser closes", until: () => !flow,
+              then: () => {
+                  fake.outlookCalendar = true
+                  calendar.reload()
+              } },
+            { what: "Microsoft's calendar: the week, the count and Booking", until: () => !named("calendarSetupTitle") && !!named("bookingPanel"),
+              // One account with a calendar: the line under the header is its address (single).
+              then: () => check(named("calendarCount")?.text === "me@outlook.example", "the line is back: " + named("calendarCount")?.text) }
         ]
     }
 }

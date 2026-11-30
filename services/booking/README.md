@@ -19,6 +19,7 @@ Zero dependencies: TypeScript that `wrangler` bundles and that `node` (v23.6+) r
 | Credentials: AES-256-GCM, key per host = HKDF(`MASTER_KEY`, host id); decrypted only in memory | `src/crypto.ts` |
 | Jobs: emails, reminders, follow-ups, webhook deliveries and calendar retries are rows written in the same batch as the change. A job is claimed by its done mark before it runs, so a retry never sends twice | `src/jobs.ts`, `src/cron.ts` |
 | Emails: text and HTML, host texts with variables, `.ics` on the confirmation | `src/email/` |
+| The mail guard: every mail goes through it. A stopped host or a suppressed address gets nothing; invitee mail is capped for each host (50 a day in the first 14 days, then 300; a full cap moves the job to the next UTC day and tells the host once); one address gets at most 5 a day from one host and 20 from all others; mail to the host's own address stops at 100 a day; one action sends one mail. `mail_log` keeps one row for each mail for 30 days, with the address as SHA-256 and no body | `src/email/guard.ts` |
 | Validation of every input | `src/validate.ts` |
 
 API.md has no error code for "a schedule in use" (`409`): the service answers `{ "error": "in_use" }`.
@@ -60,7 +61,7 @@ First time:
 1. Sign in: `./deploy.sh login`
 2. Make the database, then copy the printed `database_id` into `wrangler.jsonc` (`d1_databases[0].database_id`):
    `./deploy.sh d1 create hyperbox-booking`
-3. Email Service (the sender `MAIL_FROM`, `book@hyperbox.email`; the zone `<domain>`, `hyperbox.email`, must be on the same account):
+3. Email Service (the sender `MAIL_FROM`, `book@notify.hyperbox.email`; `<domain>` is its sending domain, `notify.hyperbox.email`, and the zone `hyperbox.email` must be on the same account):
    - `./deploy.sh email sending enable <domain>`
    - `./deploy.sh email sending dns get <domain>`: check that the SPF and DKIM records exist in the zone.
    - Add a DMARC record if the zone has none: TXT `_dmarc.<domain>` = `v=DMARC1; p=quarantine; rua=mailto:<your report address>`.
@@ -71,11 +72,35 @@ First time:
    head -c 32 /dev/urandom | base64 | wrangler secret put MASTER_KEY
    ```
    On the first secret, wrangler offers to create the Worker: say yes. Never rotate `MASTER_KEY`: every stored credential becomes unreadable (hosts must then upload their calendar access again).
-5. Deploy: `./deploy.sh`. It applies the migrations (`wrangler d1 migrations apply hyperbox-booking --remote`) and runs `wrangler deploy`. The `routes` entry attaches the custom domain `book.<domain>`.
+5. Bounces and complaints (`src/email/events.ts`): make the queues and subscribe the first one to the sending domain (the zone id is in `docs/domain.md`):
+   ```sh
+   ./deploy.sh queues create hyperbox-mail-events
+   ./deploy.sh queues create hyperbox-mail-events-dlq
+   ./deploy.sh queues subscription create hyperbox-mail-events --source email.sending --zone-id <zone id> \
+     --domain notify.hyperbox.email --events message.bounced,message.complained --name booking-bounces
+   ```
+6. Deploy: `./deploy.sh`. It applies the migrations (`wrangler d1 migrations apply hyperbox-booking --remote`) and runs `wrangler deploy`. The `routes` entry attaches the custom domain `book.<domain>`.
 
 Later deploys: `./deploy.sh`. Logs: `./deploy.sh tail`.
 
+## Mail abuse
+
+Anyone can make a host, so the service guards its mail (`src/email/guard.ts`, `src/email/events.ts`):
+
+- An address that bounced (hard) or reported spam goes into `suppressed`: no host mails it again.
+- One spam report, or more than 10% bounces over at least 10 mails in 7 days, stops all mail of the host (`hosts.mail_suspended_at`). The service then mails `ABUSE_ADDRESS` (the owner) and tells the host. Bookings still work.
+- Invitee mail ends with a line that names `abuse@hyperbox.email`.
+- "Book" needs a Cloudflare Turnstile token (`src/turnstile.ts`, `web/lib/turnstile.js`), besides the per-IP limit and the honeypot field. The widget shows only when Cloudflare asks for a click. It is off in dev. The site key is `TURNSTILE_SITE_KEY` in `wrangler.jsonc`; the secret is `TURNSTILE_SECRET` (`wrangler secret put`). A new widget: Cloudflare dashboard → Turnstile, mode Managed, the hostnames of the booking pages.
+
+Look at a stop, then lift it when the host is real (the owner only):
+
+```sh
+./deploy.sh d1 execute hyperbox-booking --remote --command "SELECT id, slug, mail_suspended_reason FROM hosts WHERE mail_suspended_at IS NOT NULL"
+./deploy.sh d1 execute hyperbox-booking --remote --command "UPDATE hosts SET mail_suspended_at = NULL, mail_suspended_reason = NULL WHERE id = '<host id>'"
+```
+
+Events that failed three times wait in `hyperbox-mail-events-dlq`.
+
 ## Not in this service yet
 
-- A bot check (Turnstile) on "Book" after repeated tries: rate limits per IP and a honeypot field protect it now.
 - Phase 2 and 3 features that need outside accounts or a team model: payments, SMS reminders, Zoom and Teams links, custom domains, teams, round robin, routing forms.

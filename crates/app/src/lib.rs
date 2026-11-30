@@ -13,6 +13,7 @@ pub mod clock;
 pub mod compose;
 pub mod composer;
 pub mod desktop_theme;
+pub mod diagnostics;
 pub mod fold_rule;
 pub mod html;
 pub mod install;

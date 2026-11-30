@@ -96,7 +96,7 @@ Item {
     function popup(name) { return find(page, i => i.item?.objectName === name)?.item }
     function card() { return popup("calendarQuickCreate") }
     function editor() { return popup("calendarEventEditor") }
-    function draftWarning() { return find(page, item => item.item?.title === "Couldn’t keep your event draft")?.item }
+    function draftWarning() { return find(page, item => item.item?.title === "Hyperbox could not keep your event draft")?.item }
     function retry() {
         return find(ctrl("calendarRestoreDraftFailure"), item => item.text === "Retry" && item.clicked !== undefined && item.visible && item.enabled)
     }

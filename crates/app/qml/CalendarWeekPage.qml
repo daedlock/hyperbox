@@ -381,10 +381,18 @@ FocusScope {
     readonly property var scopedAccounts: accounts.filter(a => !scope || a.key === scope || a.calendars.some(c => c.key === scope))
     readonly property var syncAccounts: scopedAccounts.filter(a => a.connected).map(a => a.key)
     readonly property var connectAccounts: scopedAccounts.filter(a => (a.google || a.caldav) && !a.connected)
-    // The providers of the accounts that cannot have a calendar (Proton), each named once.
+    // The providers of the accounts that cannot have a calendar (Proton), each named once. A
+    // Microsoft account is never one: its calendar comes with the Microsoft sign-in.
     readonly property var calendarless: [...new Set(scopedAccounts
-        .filter(a => !a.google && !a.caldav && !a.connected && !a.calendars.length)
+        .filter(a => a.calendarless && !a.calendars.length)
         .map(a => a.provider || a.service || a.name))]
+    // The page scoped to one account that has no calendar and cannot turn one on, while another
+    // account has a calendar or can turn one on (artboard CalendarTurnOn partial "proton").
+    readonly property var calendarlessScope: {
+        const shown = a => a.connected || a.calendars.length > 0 || a.google || a.caldav
+        const account = scope.startsWith("a:") ? accounts.find(a => a.key === scope) : null
+        return account && !shown(account) && accounts.some(shown) ? account : null
+    }
     // The account whose calendar connects now, or whose first sync and done play on the setup
     // page: it stays an off row until the week takes the page.
     readonly property string connectingKey: sync.authorizing || sync.connecting || setup.keeping
@@ -413,7 +421,10 @@ FocusScope {
         syncAccounts: root.syncAccounts
         weeks: root.weeksToSync
         reload: () => root.reload()
-        onConsentStarted: root.browserFailed = false
+        onConsentStarted: {
+            root.browserFailed = false
+            root.consentUrl = ""
+        }
         onConnected: key => {
             root.firstConnect = setup.visible && !root.accounts.some(a => a.calendars.length > 0)
             setup.accountConnected(key)
@@ -568,7 +579,7 @@ FocusScope {
             if (choice.keep && shown) {
                 card.refused = message
             } else {
-                conflictToastFor(choice.keep ? qsTr("Couldn’t keep your version of “%1”. %2 refused the change.").arg(title).arg(provider) : message,
+                conflictToastFor(choice.keep ? qsTr("Hyperbox could not keep your version of “%1”. %2 refused the change.").arg(title).arg(provider) : message,
                     { tone: "error", action: choice.keep ? qsTr("Show") : "", onAct: () => root.showConflict(choice.key) })
             }
             conflictChoices.delete(request)
@@ -778,13 +789,18 @@ FocusScope {
             sync.refreshFinished(key, start, state, message, retryAfterSeconds)
         }
         function onOpenConsent(url) {
-            if (!Qt.openUrlExternally(url)) {
+            root.consentUrl = url
+            if (!root.openUrl(url)) {
                 weekModel.cancelConsent()
                 root.browserFailed = true
             }
         }
     }
     property bool browserFailed: false
+    // Google's consent page while it waits, for "Open the browser again".
+    property string consentUrl: ""
+    // Opens a page in the browser; a test puts its own function here.
+    property var openUrl: url => Qt.openUrlExternally(url)
     CalendarPalette { id: eventPalette; accounts: root.accounts; picks: root.week.picks ?? [] }
     // The calendar colors are made for the grounds of the theme in use.
     readonly property var themeGrounds: [Theme.pageGround, Theme.surface, Theme.surfaceHover, Theme.calOffHours].map(String)
@@ -1108,9 +1124,16 @@ FocusScope {
                     syncStates: root.syncStates
                     calendarsAvailable: root.calendarsAvailable
                     calendarless: root.calendarless
+                    scopedAccount: root.calendarlessScope
+                    browserUrl: root.consentUrl
+                    openUrl: root.openUrl
                     onAddAccountRequested: root.addAccountRequested()
+                    onShowAllRequested: root.chooseScope("")
                     onConnectRequested: (account, password) => root.startConsent(account, password)
                     onCancelRequested: weekModel.cancelConsent()
+                    // Back from an account's app password: to Unified Calendar when the page is
+                    // that account's own, else to the start of this page.
+                    onBackRequested: key => root.scope ? root.chooseScope("") : sync.dismiss(key)
                     onScopeRequested: key => root.chooseScope(key)
                     onHandOff: {
                         stageEnter.restart()

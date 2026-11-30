@@ -131,7 +131,7 @@ pub(super) async fn refresh(s: &Service, qt: &CxxQtThread<qobject::Composer>) {
                 }
             });
         }
-        Err(e) => eprintln!("hyperbox: drafts list: {e}"),
+        Err(e) => log::warn!("drafts list: {e}"),
     }
 }
 
@@ -288,7 +288,9 @@ impl Worker {
 fn opened(qt: &CxxQtThread<qobject::Composer>, result: Result<String>) {
     let _ = qt.queue(move |c| match result {
         Ok(json) => c.draft_opened(QString::from(json.as_str())),
-        Err(e) => c.draft_open_failed(QString::from(format!("Couldn’t open draft: {e}").as_str())),
+        Err(e) => c.draft_open_failed(QString::from(
+            format!("Hyperbox could not open the draft: {e}").as_str(),
+        )),
     });
 }
 

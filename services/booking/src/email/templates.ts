@@ -6,6 +6,7 @@ import type { Extra, Template } from "../jobs.ts";
 import { bookingIcs, eventUrl, locationLabel, manageUrl, noticeText } from "../views.ts";
 import { escapeHtml } from "../html.ts";
 import { short, when } from "./format.ts";
+import { plain } from "./plain.ts";
 
 export interface Attachment {
   filename: string;
@@ -108,7 +109,11 @@ function times(start: number, end: number, primary: string, secondary: string): 
 }
 
 export function render(template: Exclude<Template, "calendar_error">, to: "invitee" | "host", ctx: Context): Mail {
-  const { env, host, et, booking: b, extra } = ctx;
+  const { env, et: storedEt, booking: stored, extra } = ctx;
+  // Every text that a person typed goes through plain(); the place and the service's links do not.
+  const host = { ...ctx.host, name: plain(ctx.host.name) };
+  const et = { ...storedEt, title: plain(storedEt.title) };
+  const b = { ...stored, name: plain(stored.name), cancelReason: plain(stored.cancelReason) };
   const inviteeSide = to === "invitee";
   const zone = inviteeSide ? b.timezone : host.timezone;
   const otherZone = inviteeSide ? host.timezone : b.timezone;
@@ -121,7 +126,7 @@ export function render(template: Exclude<Template, "calendar_error">, to: "invit
     location: placeOf(b, to, host.name),
     manage_link: manage,
   };
-  const custom = (key: "confirmation" | "reminder" | "cancel" | "followup") => (et.config.emails[key] ? fill(et.config.emails[key] as string, vars) : null);
+  const custom = (key: "confirmation" | "reminder" | "cancel" | "followup") => (et.config.emails[key] ? fill(plain(et.config.emails[key] as string), vars) : null);
   const details: [string, string][] = [
     ["What", et.title],
     ["When", times(b.start, b.end, zone, otherZone)],
@@ -135,16 +140,16 @@ export function render(template: Exclude<Template, "calendar_error">, to: "invit
     .filter((q) => b.answers[q.id] !== undefined)
     .map((q) => {
       const a = b.answers[q.id];
-      return [q.label, Array.isArray(a) ? a.join(", ") : a];
+      return [plain(q.label), plain(Array.isArray(a) ? a.join(", ") : a)];
     });
   const changeButtons: [string, string][] = [];
   if (et.config.allowInviteeReschedule && et.kind === "standard") changeButtons.push(["Reschedule", `${manage}?action=reschedule`]);
   if (et.config.allowInviteeCancel) changeButtons.push(["Cancel", `${manage}?action=cancel`]);
   const rebook: [string, string][] = et.active && !et.deleted && et.kind === "standard" ? [["Book another time", eventUrl(env, host.slug, et.slug)]] : [];
   const invite = () => `${et.title} with ${host.name}, ${short(b.start, zone)}`;
-  const footerInvitee = `Sent by Hyperbox for ${host.name}. Reply to this email to reach ${host.name}.`;
+  const footerInvitee = `Sent by Hyperbox for ${host.name}. Reply to this email to reach ${host.name}. If you did not expect this email, report it to abuse@hyperbox.email.`;
   const footerHost = "Sent by Hyperbox Booking. Manage your bookings in Hyperbox.";
-  const message = extra.message ? [extra.message] : [];
+  const message = extra.message ? [plain(extra.message)] : [];
 
   let l: Letter;
   switch (template) {
@@ -152,7 +157,7 @@ export function render(template: Exclude<Template, "calendar_error">, to: "invit
       l = {
         subject: `Confirmed: ${invite()}`,
         heading: "You are booked",
-        paragraphs: [custom("confirmation") ?? `Your ${et.title} with ${host.name} is booked. ${host.name}'s calendar sends the invitation.`, ...(et.config.confirmationNote ? [et.config.confirmationNote] : [])],
+        paragraphs: [custom("confirmation") ?? `Your ${et.title} with ${host.name} is booked. ${host.name}'s calendar sends the invitation.`, ...(et.config.confirmationNote ? [plain(et.config.confirmationNote)] : [])],
         details,
         buttons: changeButtons,
         footer: footerInvitee,
@@ -252,7 +257,7 @@ export function render(template: Exclude<Template, "calendar_error">, to: "invit
       l = {
         subject: `${et.title} with ${host.name}`,
         heading: `Thank you for meeting ${host.name}`,
-        paragraphs: [et.config.followup ? fill(et.config.followup.text, vars) : (custom("followup") ?? "")].filter(Boolean),
+        paragraphs: [et.config.followup ? fill(plain(et.config.followup.text), vars) : (custom("followup") ?? "")].filter(Boolean),
         details: [],
         buttons: [],
         footer: footerInvitee,
@@ -264,14 +269,56 @@ export function render(template: Exclude<Template, "calendar_error">, to: "invit
   return m;
 }
 
+/** To the owner's abuse alias: a host whose mail the service stopped, and how to lift the stop. */
+export function renderAbuseReport(to: string, host: HostRow, why: string): Mail {
+  const l: Letter = {
+    subject: `Booking mail stopped: ${host.slug}`,
+    heading: "Hyperbox stopped a host's booking emails",
+    paragraphs: [why, "To lift the stop, see \"Mail abuse\" in services/booking/README.md."],
+    details: [
+      ["Host id", host.id],
+      ["Link", host.slug],
+      ["Name", plain(host.name)],
+      ["Signed up", new Date(host.created_at).toISOString()],
+    ],
+    buttons: [],
+    footer: "Sent by Hyperbox Booking.",
+  };
+  return { ...mail(l, to, "Hyperbox", null), fromName: "Hyperbox" };
+}
+
 function mail(l: Letter, to: string, hostName: string, replyTo: string | null): Mail {
   return { to, fromName: fromName(hostName), replyTo, subject: l.subject, text: toText(l), html: toHtml(l), attachments: [] };
 }
 
 /** Emails to the host that belong to no booking. */
-export function renderHostNotice(kind: "calendar_error" | "recovery", host: { name: string; email: string }, extra: { account?: string; code?: string }): Mail {
+export function renderHostNotice(kind: "calendar_error" | "recovery" | "mail_limit" | "mail_suspended", host: { name: string; email: string }, extra: { account?: string; code?: string; cap?: number }): Mail {
   const l: Letter =
-    kind === "calendar_error"
+    kind === "mail_suspended"
+      ? {
+          subject: "Hyperbox stopped your booking emails",
+          heading: "Your booking emails are stopped",
+          paragraphs: [
+            "A recipient reported a booking email as spam, or too many booking emails bounced. Hyperbox stopped all emails from your booking link to protect the people who get them.",
+            "Bookings still work, but invitees get no confirmations or reminders. To start the emails again, write to support@hyperbox.email.",
+          ],
+          details: [],
+          buttons: [],
+          footer: "Sent by Hyperbox Booking.",
+        }
+      : kind === "mail_limit"
+      ? {
+          subject: "Booking emails wait until tomorrow",
+          heading: "Your booking link reached its daily email limit",
+          paragraphs: [
+            `Hyperbox sends at most ${extra.cap} emails to invitees each day (UTC) for one booking link. The other emails go out tomorrow.`,
+            "Bookings still work. For a higher limit, write to support@hyperbox.email.",
+          ],
+          details: [],
+          buttons: [],
+          footer: "Sent by Hyperbox Booking.",
+        }
+      : kind === "calendar_error"
       ? {
           subject: "Booking cannot reach your calendar",
           heading: "Sign in to your calendar again",

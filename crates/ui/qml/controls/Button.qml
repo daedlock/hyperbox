@@ -75,7 +75,7 @@ T.Button {
     contentItem: Item {
         implicitWidth: row.implicitWidth
         implicitHeight: row.implicitHeight
-        // The label and the spinner cross-fade over duration-fast (OnboardCard T3a).
+        // The label and the spinner cross-fade over duration-fast (the Add account motion spec, T3a).
         opacity: control.loading ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: Theme.duration.fast * Theme.motionScale } }
 

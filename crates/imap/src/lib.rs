@@ -216,7 +216,7 @@ impl ImapSource {
     /// [`Self::connection`] for the commands of `lane`. A connection that failed its check is
     /// closed before a new one opens, so a slot never holds two.
     async fn connection_in(&self, slot: &mut Option<Session>, lane: Lane) -> Result<Session> {
-        if let Some(mut kept) = slot.take() {
+        if let Some(mut kept) = slot.take().filter(Session::usable) {
             kept.lane = lane;
             if kept.last_used.elapsed() < IDLE_CHECK || kept.noop().await.is_ok() {
                 return Ok(kept);
@@ -242,13 +242,17 @@ impl ImapSource {
 
     /// Keeps the connection unless the error leaves its state unknown.
     fn settle<T>(slot: &mut Option<Session>, connection: Session, result: Result<T>) -> Result<T> {
-        let keep = match &result {
-            Ok(_) => true,
-            Err(e) => matches!(
-                e,
-                Error::Rejected(_) | Error::NotFound(_) | Error::CursorExpired(_) | Error::Parse(_)
-            ),
-        };
+        let keep = connection.usable()
+            && match &result {
+                Ok(_) => true,
+                Err(e) => matches!(
+                    e,
+                    Error::Rejected(_)
+                        | Error::NotFound(_)
+                        | Error::CursorExpired(_)
+                        | Error::Parse(_)
+                ),
+            };
         if keep {
             *slot = Some(connection);
         }

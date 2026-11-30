@@ -11,6 +11,7 @@ export type ErrorCode =
   | "invalid"
   | "too_late"
   | "rate_limited"
+  | "bot_check"
   | "calendar_unreachable";
 
 export interface ErrorBody {

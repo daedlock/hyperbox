@@ -5,7 +5,7 @@ import type { EventRef } from "./calendars/types.ts";
 import { bookingById, eventTypeById, hostById } from "./db.ts";
 import type { HostRow, StoredBooking } from "./db.ts";
 import type { Ctx, Env } from "./env.ts";
-import { deliver } from "./email/send.ts";
+import { MailLater, send } from "./email/guard.ts";
 import { render, renderHostNotice } from "./email/templates.ts";
 import { removeEvent } from "./events.ts";
 import type { CalendarPayload, JobKind, NotifyPayload, WebhookPayload } from "./jobs.ts";
@@ -46,16 +46,30 @@ function stale(p: NotifyPayload, b: StoredBooking, now: number): boolean {
 // The host can turn off booking emails, except the ones that need the host to act.
 const ALWAYS_TO_HOST = new Set(["held", "approval_request", "calendar_error"]);
 
+/**
+ * The action a notice belongs to: the same booking, notice and time is one mail, even when two
+ * jobs ask for it. A host may ask to reschedule and lose a calendar once a day.
+ */
+function dedupe(c: Ctx, p: NotifyPayload, b: StoredBooking | null): string {
+  const day = Math.floor(c.now / DAY);
+  const parts = [p.template, p.to, c.host.id, b?.id ?? "", b?.start ?? "", p.extra?.oldStart ?? "", p.extra?.before ?? ""];
+  if (p.template === "ask_reschedule") parts.push(day);
+  if (p.template === "calendar_error") parts.push(p.extra?.account ?? "", day);
+  return parts.join(":");
+}
+
 async function notify(c: Ctx, bookingId: string | null, p: NotifyPayload): Promise<void> {
   if (p.to === "host" && c.host.notify_email !== 1 && !ALWAYS_TO_HOST.has(p.template)) return;
   if (p.template === "calendar_error") {
-    await deliver(c.env, renderHostNotice("calendar_error", c.host, { account: p.extra?.account }));
+    const mail = renderHostNotice("calendar_error", c.host, { account: p.extra?.account });
+    await send(c.env, c.host, mail, { template: p.template, side: "host", bookingId: null, dedupe: dedupe(c, p, null) }, c.now);
     return;
   }
   const b = bookingId ? await bookingById(c.env.DB, c.host.id, bookingId) : null;
   const et = b && (await eventTypeById(c.env.DB, c.host.id, b.eventTypeId));
   if (!b || !et || stale(p, b, c.now)) return;
-  await deliver(c.env, render(p.template, p.to, { env: c.env, host: c.host, et, booking: b, extra: p.extra ?? {} }));
+  const mail = render(p.template, p.to, { env: c.env, host: c.host, et, booking: b, extra: p.extra ?? {} });
+  await send(c.env, c.host, mail, { template: p.template, side: p.to, bookingId: b.id, dedupe: dedupe(c, p, b) }, c.now);
 }
 
 async function calendarRetry(c: Ctx, p: CalendarPayload): Promise<void> {
@@ -93,6 +107,11 @@ export async function runJobs(env: Env, now: number, hostId: string | null = nul
     try {
       await runOne(env, j, host, now);
     } catch (e) {
+      if (e instanceof MailLater) {
+        // Not a failure: the host's daily cap is full, so the job waits and keeps its tries.
+        await env.DB.prepare("UPDATE jobs SET done_at = NULL, run_at = ?, attempts = attempts - 1 WHERE id = ?").bind(e.at, j.id).run();
+        continue;
+      }
       const attempts = j.attempts + 1;
       const retry = attempts <= BACKOFF.length;
       await env.DB.prepare("UPDATE jobs SET done_at = ?, run_at = ?, last_error = ? WHERE id = ?")
@@ -112,5 +131,6 @@ export async function cron(env: Env, now: number): Promise<void> {
     env.DB.prepare("DELETE FROM jobs WHERE done_at IS NOT NULL AND done_at < ?").bind(now - 30 * DAY),
     env.DB.prepare("DELETE FROM busy_window WHERE at < ?").bind(now - 30 * DAY),
     env.DB.prepare("DELETE FROM changes WHERE at < ?").bind(now - 90 * DAY),
+    env.DB.prepare("DELETE FROM mail_log WHERE at < ?").bind(now - 30 * DAY),
   ]);
 }

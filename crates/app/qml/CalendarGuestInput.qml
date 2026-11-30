@@ -70,8 +70,8 @@ ColumnLayout {
         input.text = invalid.join(", ")
         selected = -1
         note = [...notes.values()].join(" ")
-        error = invalid.length === 1 ? qsTr("“%1” isn’t a valid email address.").arg(invalid[0])
-              : invalid.length ? qsTr("Some addresses aren’t valid. Correct them or remove them.") : ""
+        error = invalid.length === 1 ? qsTr("“%1” is not a valid email address.").arg(invalid[0])
+              : invalid.length ? qsTr("Some addresses are not valid. Correct them or remove them.") : ""
         return invalid.length === 0
     }
     // A name kept in the input is quoted again, or its comma would split it on the next commit.

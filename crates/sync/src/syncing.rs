@@ -155,7 +155,10 @@ impl Worker {
                     self.set_phase(Some(crate::SyncPhase::Headers));
                     continue;
                 }
-                page => page?,
+                page => {
+                    (self.sync_works).store(page.is_ok(), std::sync::atomic::Ordering::SeqCst);
+                    page?
+                }
             };
             // A partial page must advance its checkpoint. Retain the last durable page
             // and retry with backoff instead of spinning or sweeping an incomplete scan.

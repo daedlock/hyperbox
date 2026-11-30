@@ -135,7 +135,7 @@ Item {
               then: () => {
                   const row = guests(q)
                   type("e@example.com, bad@"); key(Qt.Key_Return)
-                  if (!check(row.guests.length === 10 && field(q).text === "bad@" && row.error === "“bad@” isn’t a valid email address.",
+                  if (!check(row.guests.length === 10 && field(q).text === "bad@" && row.error === "“bad@” is not a valid email address.",
                              "invalid stays: " + field(q).text + " / " + row.error)) return false
                   if (!check(!!find(q.contentItem, i => i.visible && i.text === row.error), "the error is on screen")) return false
                   type("example.com"); key(Qt.Key_Return)
@@ -324,7 +324,7 @@ Item {
                   clearField(q)
                   // Tab after an invalid address moves on; the address and the error stay.
                   type("bad@"); key(Qt.Key_Tab)
-                  return check(!f.activeFocus && f.text === "bad@" && guests(q).error === "“bad@” isn’t a valid email address.",
+                  return check(!f.activeFocus && f.text === "bad@" && guests(q).error === "“bad@” is not a valid email address.",
                                "Tab leaves an invalid address: focus " + f.activeFocus + " / " + f.text + " / " + guests(q).error)
               } },
             { what: "close the quick create", then: () => q.close() },

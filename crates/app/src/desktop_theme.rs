@@ -71,7 +71,7 @@ fn read() -> Reading {
     let tokens = hyperbox_tokens::bundled();
     let palettes_json = palettes_json(&tokens, &appearance.desktop_colors()).unwrap_or_else(|e| {
         // The built-in palettes stay in use.
-        eprintln!("hyperbox: System palette: {e}");
+        log::warn!("System palette: {e}");
         String::new()
     });
     Reading {

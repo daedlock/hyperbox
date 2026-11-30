@@ -174,7 +174,8 @@ pub(super) fn read_days(
                 "caldav":crate::service::caldav::can_connect(account),
                 "service":crate::service::caldav::profile_of(account).name,
                 "passwordHelp":crate::service::caldav::profile_of(account).help.app_password,
-                "connected":crate::service::calendar::connected(account)}),
+                "connected":crate::service::calendar::connected(account),
+                "calendarless":crate::service::calendar::calendarless(account)}),
         );
     }
     let mut rows = store.calendar_events(
@@ -254,7 +255,7 @@ pub(super) fn read_days(
             end_ms: None,
         };
         // One damaged row is left out; the rest of the range still shows.
-        let skip = |what: &str| eprintln!("hyperbox: skipped a calendar event with {what}");
+        let skip = |what: &str| log::warn!("skipped a calendar event with {what}");
         match &event.when {
             When::AllDay { start, end } => {
                 let (Ok(from), Ok(to)) = (start.parse::<Date>(), end.parse::<Date>()) else {
@@ -403,6 +404,33 @@ mod tests {
         let account =
             crate::service::microsoft_account("you@outlook.com".into(), "Outlook".into(), 1);
         assert_eq!(provider(&account), "Microsoft");
+    }
+
+    /// The calendar page names only providers that do not share a calendar (Proton). A
+    /// Microsoft account gets its calendar with the Microsoft sign-in: with it, it is connected;
+    /// without it (an account from before Graph), it is still never named.
+    #[test]
+    fn only_an_account_with_no_calendar_service_is_calendarless() {
+        use crate::service::calendar::{calendarless, connected};
+        let microsoft =
+            crate::service::microsoft_account("you@outlook.com".into(), "Outlook".into(), 1);
+        assert!(connected(&microsoft));
+        assert!(!calendarless(&microsoft));
+        let older = hyperbox_core::contract::model::Account {
+            calendar: None,
+            ..microsoft
+        };
+        assert!(!connected(&older));
+        assert!(!calendarless(&older));
+
+        let mut proton = hyperbox_conformance::engine::imap_account();
+        proton.address = "me@proton.example".into();
+        proton.profile = hyperbox_core::contract::model::ProfileId::Proton;
+        assert!(calendarless(&proton));
+        assert_eq!(provider(&proton), "Proton");
+        let mut fastmail = proton.clone();
+        fastmail.profile = hyperbox_core::contract::model::ProfileId::Fastmail;
+        assert!(!calendarless(&fastmail));
     }
 
     fn timed(cal: i64, uid: &str, start: i64, end: i64) -> CalendarEvent {

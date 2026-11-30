@@ -274,7 +274,7 @@ impl<N: Notifier> Delivery<N> {
                 true
             }
             Err(e) => {
-                eprintln!("hyperbox: a desktop notification failed: {e}");
+                log::warn!("a desktop notification failed: {e}");
                 false
             }
         }
@@ -289,7 +289,7 @@ impl<N: Notifier> Delivery<N> {
         {
             debug(|| format!("{key:?}: closed id {}", id.number()));
             if let Err(e) = bus.close(&id).await {
-                eprintln!("hyperbox: closing a desktop notification failed: {e}");
+                log::warn!("closing a desktop notification failed: {e}");
             }
         }
     }
@@ -325,7 +325,7 @@ impl<N: Notifier> Delivery<N> {
         {
             Ok(rows) => rows,
             Err(e) => {
-                eprintln!("hyperbox: notification mail could not be read: {e}");
+                log::warn!("notification mail could not be read: {e}");
                 return;
             }
         };
@@ -456,7 +456,7 @@ impl<N: Notifier> Delivery<N> {
                 {
                     format!("“{subject}” needs attention")
                 } else {
-                    format!("“{subject}” wasn’t sent")
+                    format!("“{subject}” was not sent")
                 };
                 self.show(
                     Key::Failed(account, id),
@@ -535,7 +535,7 @@ impl<N: Notifier> Delivery<N> {
         let (events, fired, accounts) = match read {
             Ok(read) => read,
             Err(e) => {
-                eprintln!("hyperbox: calendar reminders could not be read: {e}");
+                log::warn!("calendar reminders could not be read: {e}");
                 return None;
             }
         };
@@ -610,7 +610,7 @@ impl<N: Notifier> Delivery<N> {
                 .calendar_write(move |store| store.mark_reminders_fired(&spent, now))
                 .await
             {
-                eprintln!("hyperbox: calendar reminders could not be saved: {e}");
+                log::warn!("calendar reminders could not be saved: {e}");
             }
         }
         next
@@ -641,7 +641,7 @@ impl<N: Notifier> Delivery<N> {
         let (rows, (seen, horizons), calendars) = match read {
             Ok(read) => read,
             Err(e) => {
-                eprintln!("hyperbox: calendar changes could not be read: {e}");
+                log::warn!("calendar changes could not be read: {e}");
                 return;
             }
         };
@@ -722,7 +722,7 @@ impl<N: Notifier> Delivery<N> {
             .calendar_write(move |store| store.save_seen_calendar(&saved, &horizons))
             .await
         {
-            eprintln!("hyperbox: calendar changes could not be saved: {e}");
+            log::warn!("calendar changes could not be saved: {e}");
         }
     }
 
@@ -890,7 +890,7 @@ impl<N: Notifier> Delivery<N> {
                     )
                     .await
                     {
-                        eprintln!("hyperbox: the answer could not be saved: {e}");
+                        log::warn!("the answer could not be saved: {e}");
                     }
                 });
                 return;
@@ -984,7 +984,7 @@ pub(super) async fn run<N, F>(
                     }
                     Err(e) => {
                         if !reported {
-                            eprintln!("hyperbox: no desktop notification service: {e}");
+                            log::warn!("no desktop notification service: {e}");
                             reported = true;
                         }
                     }

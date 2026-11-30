@@ -4,6 +4,7 @@ import type { HostRow, StoredBooking, StoredEventType } from "../src/db.ts";
 import { fromName, render, renderHostNotice } from "../src/email/templates.ts";
 import type { Env } from "../src/env.ts";
 import { DEFAULT_CONFIG } from "../src/model.ts";
+import { plain } from "../src/email/plain.ts";
 import { bookingView, canCancel, noticeText, policyText } from "../src/views.ts";
 
 const env = { PUBLIC_URL: "https://book.example.com" } as Env;
@@ -55,6 +56,51 @@ test("rescheduled shows the old time struck; reminders say how soon", () => {
   assert.match(moved.html, /line-through/);
   assert.match(render("reminder", "invitee", { env, host, et, booking, extra: { before: 60 } }).subject, /in 1 hour$/);
   assert.match(renderHostNotice("recovery", host, { code: "123456" }).text, /123456/);
+});
+
+test("plain() breaks every link a mail client could make, and keeps times and words", () => {
+  const cases: [string, string][] = [
+    ["Pay at https://evil.example/login now", "Pay at evil[.]example/login now"],
+    ["HTTP://Evil.Example", "Evil[.]Example"],
+    ["see www.evil.example", "see www[.]evil[.]example"],
+    ["evil.example", "evil[.]example"],
+    ["write to boss@evil.example", "write to boss@evil[.]example"],
+    ["paypal\u200B.com", "paypal[.]com"],
+    ["xn--pypal-4ve.com", "xn--pypal-4ve[.]com"],
+    ["пример.рф", "пример[.]рф"],
+    ["evil\uFF0Eexample", "evil[.]example"],
+    ["evil\u3002example", "evil[.]example"],
+    ["javascript:alert(1)", "alert(1)"],
+    ["mailto:boss@evil.example", "boss@evil[.]example"],
+    ["See you at 10.30, room 4.2. Thanks.", "See you at 10.30, room 4.2. Thanks."],
+  ];
+  for (const [input, want] of cases) assert.equal(plain(JSON.parse(`"${input}"`)), want, input);
+});
+
+test("host text in invitee mail has no link; the service's own links and the abuse line stay", () => {
+  const phish = "Your account is locked. Verify at https://evil.example/verify or www.evil.example";
+  const bad: StoredEventType = {
+    ...et,
+    title: "Refund from evil.example",
+    config: { ...et.config, emails: { confirmation: `${phish}. Manage: {manage_link}` }, confirmationNote: "Call evil.example", allowInviteeCancel: true },
+  };
+  const badHost = { ...host, name: "Support evil.example" };
+  for (const template of ["confirmation", "canceled", "declined", "ask_reschedule", "reminder"] as const) {
+    const m = render(template, "invitee", { env, host: badHost, et: bad, booking: { ...booking, name: "Lina https://evil.example" }, extra: { message: phish, before: 60 } });
+    for (const part of [m.subject, m.fromName, m.text, m.html, ...m.attachments.map((a) => a.content)]) {
+      assert.ok(!/evil\.example|https:\/\/evil/.test(part), `${template}: ${part.slice(0, 200)}`);
+    }
+    assert.match(m.text, /report it to abuse@hyperbox\.email/);
+  }
+  const m = render("confirmation", "invitee", { env, host: badHost, et: bad, booking, extra: {} });
+  assert.match(m.text, /Manage: https:\/\/book\.example\.com\/booking\/tok_123456789/);
+  assert.match(m.html, /href="https:\/\/book\.example\.com\/booking\/tok_123456789\?action=cancel"/);
+  assert.match(m.text, /evil\[\.\]example\/verify/);
+});
+
+test("invitee answers in host mail have no link", () => {
+  const m = render("new_booking", "host", { env, host, et, booking: { ...booking, answers: { q1: "Click https://evil.example" } }, extra: {} });
+  assert.match(m.text, /Topic: Click evil\[\.\]example/);
 });
 
 test("header-breaking characters never reach the sender name", () => {

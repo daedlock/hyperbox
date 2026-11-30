@@ -429,7 +429,7 @@ fn readable(rows: Vec<rusqlite::Result<CalendarEvent>>) -> Result<Vec<CalendarEv
                 | rusqlite::Error::InvalidColumnType(..)
                 | rusqlite::Error::IntegralValueOutOfRange(..),
             ) => {
-                eprintln!("hyperbox: left out an unreadable calendar event in the upgrade");
+                log::warn!("left out an unreadable calendar event in the upgrade");
                 false
             }
             _ => true,

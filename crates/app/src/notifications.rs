@@ -222,7 +222,7 @@ impl qobject::DesktopNotifications {
             serde_json::from_value(scope),
             serde_json::from_str::<Vec<(AccountId, Scope)>>(&accounts.to_string()),
         ) else {
-            eprintln!("hyperbox: notification settings ignored: they are not valid");
+            log::warn!("notification settings ignored: they are not valid");
             return;
         };
         self.preferences.send_modify(|prefs| {

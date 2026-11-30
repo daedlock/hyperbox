@@ -457,8 +457,9 @@ async fn open(session: &mut Session, remote_id: &str, write: bool) -> Result<(St
     } else {
         session.examine(path).await
     };
+    // A refused SELECT means the mailbox is gone; an answer too large is the server's fault.
     let mailbox = match opened {
-        Err(Error::Rejected(_)) => return Err(not_found()),
+        Err(Error::Rejected(_)) if session.usable() => return Err(not_found()),
         other => other?,
     };
     if mailbox.uidvalidity != uidvalidity {

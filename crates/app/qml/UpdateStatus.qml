@@ -54,8 +54,8 @@ ColumnLayout {
         case "idle":
             if (source.lastCheckFailed && status === "idle")
                 return { icon: "info", title: qsTr("Up to date as of %1").arg(Format.displayTime(Math.floor(source.lastChecked / 1000))),
-                         caption: source.nextCheck > 0 ? qsTr("The last check didn’t finish. Hyperbox tries again at %1.").arg(clock(source.nextCheck))
-                                                       : qsTr("The last check didn’t finish."), slot: "check" }
+                         caption: source.nextCheck > 0 ? qsTr("The last check did not finish. Hyperbox tries again at %1.").arg(clock(source.nextCheck))
+                                                       : qsTr("The last check did not finish."), slot: "check" }
             return { icon: "check", title: qsTr("Hyperbox is up to date"), caption: checked(), slot: "check" }
         case "checkOff":
             return { icon: "info", title: qsTr("Automatic checks are off"),
@@ -63,9 +63,9 @@ ColumnLayout {
         case "offline":
             return { icon: "wifi-off", title: qsTr("You are offline"), caption: qsTr("Hyperbox checks when you are back online."), slot: "check" }
         case "failed":
-            return { icon: "alert", tone: "warning", title: qsTr("Couldn’t check for updates"),
-                     caption: source.nextCheck > 0 ? qsTr("GitHub didn’t answer. Hyperbox tries again at %1.").arg(clock(source.nextCheck))
-                                                   : qsTr("GitHub didn’t answer."), slot: "check" }
+            return { icon: "alert", tone: "warning", title: qsTr("Hyperbox could not check for updates"),
+                     caption: source.nextCheck > 0 ? qsTr("GitHub did not answer. Hyperbox tries again at %1.").arg(clock(source.nextCheck))
+                                                   : qsTr("GitHub did not answer."), slot: "check" }
         case "downloading": {
             const size = source.newSize
             const amount = size > 0 ? qsTr("%1 of %2 MB").arg(megabytes(size * source.progress)).arg(megabytes(size)) : ""
@@ -93,7 +93,7 @@ ColumnLayout {
         case "restarting":
             return { dot: true, title: qsTr("Restarting Hyperbox"), caption: qsTr("Opens again in a few seconds."), slot: "restart" }
         case "installFailed":
-            return { icon: "alert", tone: "danger", title: qsTr("Hyperbox %1 didn’t install").arg(flow.prefs.restartVersion),
+            return { icon: "alert", tone: "danger", title: qsTr("Hyperbox %1 did not install").arg(flow.prefs.restartVersion),
                      caption: qsTr("Hyperbox keeps %1 for now and tries again when you quit.").arg(flow.version), slot: "restart" }
         }
         return { icon: "check", title: "", caption: "", slot: "" }
@@ -339,7 +339,7 @@ ColumnLayout {
             spacing: 4
             TextLink {
                 id: notesLink
-                text: qsTr("What’s new in %1").arg(root.version)
+                text: qsTr("What is new in %1").arg(root.version)
                 onClicked: root.openUrl(root.releasesUrl + "/tag/v" + root.version)
             }
             Icon { name: "external"; size: 12; color: Theme.accent }

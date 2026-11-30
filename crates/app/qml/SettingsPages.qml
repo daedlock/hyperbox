@@ -406,7 +406,7 @@ Item {
             }
             SettingRow {
                 title: qsTr("Dim read threads")
-                description: qsTr("Dim text, avatars and icons in threads you’ve read.")
+                description: qsTr("Dim text, avatars and icons in threads you have read.")
                 Switch {
                     text: qsTr("Dim read threads")
                     hideLabel: true
@@ -720,7 +720,7 @@ Item {
                     : aboutPage.kind === "package" ? (aboutPage.flow.source.packageSource !== ""
                         ? qsTr("Installed from %1. Your package manager updates Hyperbox.").arg(aboutPage.flow.source.packageSource)
                         : qsTr("Packaged by your distribution. Your package manager updates Hyperbox."))
-                    : qsTr("Hyperbox can’t update this copy itself.")
+                    : qsTr("Hyperbox cannot update this copy itself.")
                 UpdateStatus {
                     id: updateStatus
                     flow: aboutPage.flow
@@ -754,7 +754,7 @@ Item {
                 }
             }
             SettingRow {
-                title: qsTr("What’s new")
+                title: qsTr("What is new")
                 description: qsTr("Hyperbox %1").arg(aboutPage.flow.version)
                 ColumnLayout {
                     Layout.fillWidth: true

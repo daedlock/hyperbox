@@ -3,8 +3,11 @@
 
 use std::sync::Arc;
 
-use hyperbox_core::contract::model::{Endpoint, MailBackend, Security, ServiceConfig};
+use hyperbox_core::contract::model::{
+    CalendarBackend, CredentialRef, Endpoint, GrantId, MailBackend, Security, ServiceConfig,
+};
 
+use super::defaults::{Listed, Source, defaults, slug_candidates, slugify};
 use super::*;
 
 /// The app's demo service starts on its own runtime (it blocks on it), so it starts before

@@ -26,7 +26,7 @@ use super::sign_in::{SignInError, refused_log};
 
 /// The copy of the steps that are not errors (the Connecting artboard, the F15 toast).
 pub const BROWSER_TEXT: &str =
-    "Google’s sign-in page is open. Approve access there and you’ll come straight back here.";
+    "Google’s sign-in page is open. Approve access there and you will come straight back here.";
 pub const WAITING_TEXT: &str = "Waiting for Google…";
 
 /// A new Gmail Account (id 0 until the store saves it): Gmail over IMAP and SMTP with a Google
@@ -120,7 +120,7 @@ impl Service {
         browser(sign_in.url());
         let grant = sign_in.finish().await.map_err(SignInError::from);
         if let Some(line) = grant.as_ref().err().and_then(|e| refused_log("Google", e)) {
-            eprintln!("{line}");
+            log::warn!("{line}");
         }
         let grant = grant?;
         let address = google.oauth.verified_email(&grant).await?;
@@ -919,7 +919,7 @@ pub(super) mod tests {
         let log = refused_log("Google", &err).unwrap();
         assert_eq!(
             log,
-            "hyperbox: Google sign-in refused: Google answered 401 Unauthorized: invalid_client"
+            "Google sign-in refused: Google answered 401 Unauthorized: invalid_client"
         );
         let shown = format!("{log} {} {err:?}", err.details());
         assert!(

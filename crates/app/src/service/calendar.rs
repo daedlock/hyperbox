@@ -53,6 +53,16 @@ pub(crate) fn connected(account: &Account) -> bool {
     account.calendar.is_some()
 }
 
+/// The Account cannot have a calendar in Hyperbox: its provider does not share one with mail
+/// apps (Proton). A Microsoft Account is never one: the Microsoft sign-in brings its calendar
+/// (Graph), and one from before that has no calendar that a step here could turn on.
+pub(crate) fn calendarless(account: &Account) -> bool {
+    !connected(account)
+        && !supports_google(account)
+        && !super::caldav::can_connect(account)
+        && super::caldav::profile_of(account).calendar.is_none()
+}
+
 pub(crate) fn valid_guests(guests: &[String]) -> Result<()> {
     if guests
         .iter()
@@ -158,7 +168,7 @@ impl Service {
         drop(readers);
         // The account's calendar loop starts (or starts again) with this grant.
         if let Err(e) = self.engine.set_calendar_source(id, source) {
-            eprintln!("hyperbox: the calendar does not sync until the next start: {e}");
+            log::warn!("the calendar does not sync until the next start: {e}");
         }
         Ok(true)
     }
@@ -303,7 +313,7 @@ impl Service {
                 Ok(update) => snapshots.push(update),
                 Err((error, _)) if account_wide(&error) => return Err(error),
                 Err((error, remote)) => {
-                    eprintln!("hyperbox: a calendar was not refreshed: {error}");
+                    log::warn!("a calendar was not refreshed: {error}");
                     first_error.get_or_insert(error);
                     failed.push((
                         remote.name,
@@ -330,7 +340,7 @@ impl Service {
             return Ok(Refresh::Superseded);
         }
         for count in skipped {
-            eprintln!("hyperbox: skipped {count} unreadable events in a calendar");
+            log::warn!("skipped {count} unreadable events in a calendar");
         }
         match first_error {
             Some(error) if all_failed => Err(error),

@@ -413,7 +413,7 @@ impl qobject::AttachmentFiles {
             match call(path).await {
                 Ok(()) => {}
                 Err(e) => {
-                    eprintln!("hyperbox: the desktop portal did not open the file: {e}");
+                    log::warn!("the desktop portal did not open the file: {e}");
                     let _ = qt.queue(move |mut files| files.as_mut().launch_failed(url, folder));
                 }
             }
@@ -856,7 +856,7 @@ fn clear_dir(root: &Path) {
         && meta.permissions().mode() & 0o077 == 0
         && let Err(e) = std::fs::remove_dir_all(root)
     {
-        eprintln!("hyperbox: the opened attachments were not cleared: {e}");
+        log::warn!("the opened attachments were not cleared: {e}");
     }
 }
 

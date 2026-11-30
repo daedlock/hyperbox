@@ -91,7 +91,7 @@ AppFrame {
         id: draftRetention
         objectName: "mailWorkspaceDraftError"
         property int requestReason: Qt.TabFocusReason
-        title: qsTr("Couldn’t keep this draft")
+        title: qsTr("Hyperbox could not keep this draft")
         body: qsTr("Your draft is still open. Check the sending account and available storage, then try again.")
         cancelText: qsTr("Keep editing")
         confirmText: qsTr("Retry and switch")

@@ -96,7 +96,7 @@ impl qobject::Tray {
             let tray = match tray {
                 Ok(tray) => tray,
                 Err(e) => {
-                    eprintln!("hyperbox: no tray icon: {e}");
+                    log::warn!("no tray icon: {e}");
                     return;
                 }
             };

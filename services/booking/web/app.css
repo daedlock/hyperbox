@@ -159,6 +159,11 @@ svg.ic { flex-shrink: 0; display: block; }
   border: 0;
 }
 
+/* Turnstile: empty unless Cloudflare asks for a click; then the widget sits under "Book". */
+.bot-check:not(:empty) {
+  margin-top: 16px;
+}
+
 .hp-field {
   position: absolute;
   inset-inline-start: -9999px;

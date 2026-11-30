@@ -249,6 +249,9 @@ pub(crate) struct Conn {
     /// The ALPN protocol id (RFC 7301): `imap` or `smtp`.
     alpn: &'static [u8],
     budget: usize,
+    /// The client stopped reading in the middle of an answer that was too large: the next bytes
+    /// are the rest of it, so this connection gives no more answers (`too_large`).
+    cut: bool,
 }
 
 impl Conn {
@@ -268,6 +271,7 @@ impl Conn {
             tls,
             alpn,
             budget: 0,
+            cut: false,
         };
         match server.security {
             Security::Tls => conn.wrap_tls().await,
@@ -294,6 +298,7 @@ impl Conn {
             tls,
             alpn,
             budget,
+            cut,
         } = self;
         let name = ServerName::try_from(host.clone())
             .map_err(|_| Error::Invalid(format!("not a server name: {host}")))?;
@@ -325,6 +330,7 @@ impl Conn {
             tls,
             alpn,
             budget,
+            cut,
         })
     }
 
@@ -337,6 +343,7 @@ impl Conn {
             tls,
             alpn,
             budget,
+            cut,
         } = self;
         let inner = io.into_inner();
         Self {
@@ -345,6 +352,7 @@ impl Conn {
             tls,
             alpn,
             budget,
+            cut,
         }
     }
 
@@ -353,9 +361,15 @@ impl Conn {
         self.budget = bytes;
     }
 
+    /// False after an answer that was too large: the session must not be kept.
+    pub(crate) fn usable(&self) -> bool {
+        !self.cut
+    }
+
     /// Wait without consuming a partial response. IDLE has a longer silence limit than a
     /// command in progress. Once the first byte arrives the normal framing timeouts apply.
     pub(crate) async fn readable(&mut self) -> Result<()> {
+        self.check_cut()?;
         match self.io.fill_buf().await {
             Ok([]) => Err(offline(&self.host, "the server closed the connection")),
             Ok(_) => Ok(()),
@@ -365,6 +379,7 @@ impl Conn {
 
     /// Reads one line, with its line end, onto `buf`.
     pub(crate) async fn read_line(&mut self, buf: &mut Vec<u8>) -> Result<()> {
+        self.check_cut()?;
         let limit = self.budget.min(MAX_LINE) as u64;
         let mut limited = (&mut self.io).take(limit);
         let n = timeout(IO_TIMEOUT, limited.read_until(b'\n', buf))
@@ -374,15 +389,16 @@ impl Conn {
         self.budget -= n;
         match buf.last() {
             Some(b'\n') if n > 0 => Ok(()),
-            _ if n as u64 == limit => Err(too_large(&self.host)),
+            _ if n as u64 == limit => Err(self.too_large()),
             _ => Err(offline(&self.host, "the server closed the connection")),
         }
     }
 
     /// Reads exactly `len` more bytes onto `buf`.
     pub(crate) async fn read_exact(&mut self, buf: &mut Vec<u8>, len: usize) -> Result<()> {
+        self.check_cut()?;
         if len > self.budget {
-            return Err(too_large(&self.host));
+            return Err(self.too_large());
         }
         self.budget -= len;
         let end = buf.len() + len;
@@ -404,6 +420,7 @@ impl Conn {
     /// Writes in parts, each with its own timeout, so a large message on a slow link does not
     /// time out as a whole.
     pub(crate) async fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        self.check_cut()?;
         let io = self.io.get_mut();
         for part in bytes.chunks(CHUNK) {
             timeout(IO_TIMEOUT, io.write_all(part))
@@ -427,10 +444,25 @@ impl Conn {
     }
 }
 
-fn too_large(host: &str) -> Error {
-    Error::Server {
-        message: format!("{host}: the server sent an answer that is too large"),
-        retry_after: None,
+impl Conn {
+    /// `Rejected`, not `Server`: the budget is per command, so the same command gets the same
+    /// answer again, and a retry never ends. A sync keeps retrying it (`sync.rs` makes a refused
+    /// sync a server error); a queued action fails at once, and a body or a file is skipped.
+    /// The connection is cut: a caller that goes on after a refused command (the next mailbox)
+    /// gets this error again, and the pool does not keep it.
+    fn too_large(&mut self) -> Error {
+        self.cut = true;
+        Error::Rejected(format!(
+            "{}: the server sent an answer that is too large",
+            self.host
+        ))
+    }
+
+    fn check_cut(&mut self) -> Result<()> {
+        if self.cut {
+            return Err(self.too_large());
+        }
+        Ok(())
     }
 }
 

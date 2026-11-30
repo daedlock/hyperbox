@@ -1,0 +1,87 @@
+name: Bug report
+description: Hyperbox did something wrong, stopped, or did not start.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for your report. Issues are public: remove personal data (addresses, names, subjects, message text, server names) from everything you paste or attach. [docs/bug-report.md](https://github.com/daedlock/hyperbox/blob/main/docs/bug-report.md) tells you where the log and crash files are and what to remove.
+  - type: input
+    id: version
+    attributes:
+      label: Hyperbox version
+      description: Settings → About, or the first line of `hyperbox.log`.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install type
+      options:
+        - AppImage (install script or download)
+        - AUR (hyperbox-bin)
+        - Source build
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distribution and desktop
+      placeholder: "Fedora 43, GNOME on Wayland"
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Account type
+      description: The type only. Do not give the address.
+      multiple: true
+      options:
+        - Gmail
+        - Microsoft (Outlook, Microsoft 365)
+        - Fastmail
+        - iCloud
+        - Yahoo
+        - Proton Mail Bridge
+        - Other IMAP server
+        - CalDAV calendar
+        - No account
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: What you did, step by step.
+      placeholder: |
+        1. Open a thread in the Unified Inbox.
+        2. Press Delete.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+      description: What you expected Hyperbox to do.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual
+      description: What Hyperbox did. A screenshot helps; hide personal data first.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log and crash report
+      description: |
+        Attach or paste `hyperbox.log` and the newest `crash-*.txt`, if there is one. They are in `~/.hyperbox/logs/` (`~/.hyperbox-devel/logs/` for a debug build). Read them and remove personal data first.
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Personal data
+      options:
+        - label: I removed personal data from this report and its attachments.
+          required: true

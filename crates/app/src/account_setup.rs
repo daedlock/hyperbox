@@ -534,7 +534,7 @@ impl qobject::AccountSetup {
                 // The demo refuses on purpose (`Invalid`); anything else is worth a log line.
                 Err(e) => {
                     if !matches!(e, Error::Invalid(_)) {
-                        eprintln!("hyperbox: the account was not saved: {e}");
+                        log::error!("the account was not saved: {e}");
                     }
                     json!({ "ok": false, "kind": "failed" })
                 }

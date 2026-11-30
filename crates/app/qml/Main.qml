@@ -235,6 +235,8 @@ Window {
         }
     }
     function explainDenial() {
+        // The shell can load before startMail sets desktop: both follow mailOpen.
+        if (!desktopStarted) return
         if (desktop.liveProfile && desktop.backgroundReady && !Tray.available
                 && !desktop.backgroundAllowed && !notificationPrefs.explainedDenial && shell.item && lookingAtMail) {
             notificationPrefs.explainedDenial = true
@@ -348,10 +350,10 @@ Window {
             const compose = shell.item.compose
             if (compose.sheet.visible) return
             if (updateFlow.startToast === "updated")
-                compose.showToast({ message: qsTr("Hyperbox is updated to %1").arg(updateFlow.version), action: qsTr("What’s new") },
+                compose.showToast({ message: qsTr("Hyperbox is updated to %1").arg(updateFlow.version), action: qsTr("What is new") },
                                   () => updateFlow.aboutRequested("notes"))
             else
-                compose.showToast({ message: qsTr("Hyperbox %1 didn’t install").arg(updatePrefs.restartVersion), action: qsTr("Details"), tone: "error" },
+                compose.showToast({ message: qsTr("Hyperbox %1 did not install").arg(updatePrefs.restartVersion), action: qsTr("Details"), tone: "error" },
                                   () => updateFlow.aboutRequested("restart"))
             updateFlow.startToastShown()
         }
@@ -493,7 +495,7 @@ Window {
         savePlacement()
         if (shell.item?.compose.quitting) return
         // The tray or the desktop's background permission keeps Hyperbox running.
-        if (shell.item && (Tray.available || desktop.liveProfile && desktop.backgroundAllowed)) {
+        if (shell.item && (Tray.available || desktopStarted && desktop.liveProfile && desktop.backgroundAllowed)) {
             close.accepted = false
             if (!shell.item.compose.flushDrafts()) return
             hide()

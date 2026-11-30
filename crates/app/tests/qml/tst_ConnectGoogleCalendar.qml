@@ -3,16 +3,23 @@ import QtTest
 import Hyperbox
 import "../../../ui/tests/support"
 
-// Exercise the screen with two mail accounts and no browser, keyring or network.
+// Exercise the screen with two mail accounts and no browser, keyring or network. While Google's
+// page waits, the real "Open the browser again" opens the same page again.
 Item {
     id: test
     readonly property bool busy: driver.busy
+    // The pages the screen opened in the browser.
+    property var opened: []
     TestEvent { id: input }
     CalendarWeekPage {
         id: week
         anchors.fill: parent
         demoMode: false
         weekModel: fake
+        openUrl: url => {
+            test.opened = test.opened.concat([url])
+            return true
+        }
     }
 
     QtObject {
@@ -45,6 +52,7 @@ Item {
             requestedKey = key
             attempts++
             calendarStatus(key, "authorizing", "")
+            openConsent("https://accounts.example.com/consent/" + attempts)
         }
         function cancelConsent() {
             cancellations++
@@ -87,7 +95,13 @@ Item {
             // The page says it waits (no banner says it again): its only button is Cancel.
             { what: "the sign-in waits for the account", until: () => fake.requestedKey === "a:1" && !test.connectButton()
                   && test.title() === "Continue in your browser" && !test.find(week, i => i.text?.includes?.("Waiting for Google")),
-              then: () => week.chooseScope("a:2") },
+              then: () => {
+                  if (test.opened.join() !== "https://accounts.example.com/consent/1") throw new Error("Google's page: " + test.opened)
+                  if (!test.click(test.find(week, i => i.objectName === "calendarOpenBrowserAgain"))) throw new Error("no Open the browser again")
+                  if (test.opened.join() !== "https://accounts.example.com/consent/1,https://accounts.example.com/consent/1")
+                      throw new Error("the same page again: " + test.opened)
+                  week.chooseScope("a:2")
+              } },
             { what: "Cancel ends the sign-in and Connect starts it again",
               until: () => {
                   if (week.authorizing) {

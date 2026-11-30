@@ -230,8 +230,8 @@ impl Service {
                 unreachable!("only real mail opens files")
             };
             let failure = opening::diagnose(data, &e);
-            eprintln!(
-                "hyperbox: the mail store did not open ({}, {}): {}",
+            log::error!(
+                "the mail store did not open ({}, {}): {}",
                 failure.problem.key(),
                 failure.file.display(),
                 failure.detail
@@ -262,7 +262,7 @@ impl Service {
                 data,
                 offline: true,
             } => {
-                eprintln!("hyperbox: offline: no account syncs, the keyring is not used");
+                log::info!("offline: no account syncs, the keyring is not used");
                 let secrets: Arc<dyn Secrets> = Arc::new(MemorySecrets::new());
                 let parts = runtime.block_on(Self::open_offline(data, secrets))?;
                 (parts, None, None)
@@ -275,7 +275,7 @@ impl Service {
             Mode::Real { data, .. } => data.join("attachments"),
         };
         if let Err(e) = runtime.block_on(parts.engine.open_files(file_options(files))) {
-            eprintln!("hyperbox: the attachment cache did not open: {e}");
+            log::warn!("the attachment cache did not open: {e}");
         }
         if matches!(mode, Mode::Real { offline: false, .. }) {
             let engine = parts.engine.clone();
@@ -402,7 +402,7 @@ impl Service {
             if sync {
                 match backends.build(&account) {
                     Ok(session) => engine.start(account.id, session, DEFAULT_POLL)?,
-                    Err(e) => eprintln!("hyperbox: {} does not sync: {e}", account.address),
+                    Err(e) => log::warn!("account {} does not sync: {e}", account.id.0),
                 }
             }
             accounts.insert(account.id, account);
@@ -489,14 +489,10 @@ impl Service {
         };
         if let Err(e) = stored {
             if let Err(gone) = secrets.delete(id, SecretKind::Password).await {
-                eprintln!(
-                    "hyperbox: a password of an account not added stays in the keyring: {gone}"
-                );
+                log::warn!("a password of an account not added stays in the keyring: {gone}");
             }
             if let Err(undo) = self.engine.remove_account(id).await {
-                eprintln!(
-                    "hyperbox: the account without a password stays until the next start: {undo}"
-                );
+                log::warn!("the account without a password stays until the next start: {undo}");
             }
             return Err(e);
         }
@@ -554,7 +550,7 @@ impl Service {
                 SecretKind::CalendarWriteRefreshTokenClient,
             ] {
                 if let Err(e) = secrets.delete(id, kind).await {
-                    eprintln!("hyperbox: a removed account's secret stays in the keyring: {e}");
+                    log::warn!("a removed account's secret stays in the keyring: {e}");
                 }
             }
         }
@@ -1286,7 +1282,7 @@ mod tests {
     }
 
     /// The Account is saved with its password in the keyring only; when the keyring refuses
-    /// the password, no Account is left behind.
+    /// the password, no Account is left behind. Without its last Account, the app needs setup.
     #[test]
     fn adding_an_account_needs_the_keyring() {
         let dir = std::env::temp_dir().join(format!("hyperbox-add-test-{}", std::process::id()));
@@ -1344,6 +1340,13 @@ mod tests {
             .block_on(secrets.load(account.id, SecretKind::Password))
             .unwrap();
         assert_eq!(password.as_deref(), Some("app-password"));
+
+        // Removing the last Account needs first-run setup again (`AccountSetup.refresh`).
+        service
+            .runtime
+            .block_on(service.remove_account(account.id))
+            .unwrap();
+        assert!(service.needs_setup());
         service.runtime.block_on(service.engine.shutdown());
         let _ = std::fs::remove_dir_all(&dir);
     }

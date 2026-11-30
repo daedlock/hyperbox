@@ -337,8 +337,8 @@ pub(super) fn read_days(
 }
 
 /// The name in the color menu's "<provider>’s color" and the conflict card's "Use
-/// <provider>’s"; empty when the app does not know it. Microsoft covers Outlook.com and
-/// Microsoft 365.
+/// <provider>’s", and the calendar page's line about a provider with no calendar ("Proton");
+/// empty when the app does not know it. Microsoft covers Outlook.com and Microsoft 365.
 fn provider(account: &hyperbox_core::contract::model::Account) -> &'static str {
     use hyperbox_core::contract::model::ProfileId;
     match account.profile {
@@ -347,7 +347,8 @@ fn provider(account: &hyperbox_core::contract::model::Account) -> &'static str {
         ProfileId::Fastmail => "Fastmail",
         ProfileId::Icloud => "iCloud",
         ProfileId::Yahoo => "Yahoo",
-        ProfileId::Proton | ProfileId::Generic => "",
+        ProfileId::Proton => "Proton",
+        ProfileId::Generic => "",
     }
 }
 

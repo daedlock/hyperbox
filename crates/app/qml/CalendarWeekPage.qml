@@ -13,6 +13,8 @@ FocusScope {
     signal bookingSettingsRequested(string view)
     signal moreRequested(Item anchor)
     signal sidebarExpansionRequested(bool expanded)
+    // Add account (Main.qml): no account here can have a calendar.
+    signal addAccountRequested()
     // One account choice for both apps (sidebar.md rule 2): the rail's account, -1 for all.
     property real accountScope: -1
     signal accountScopeRequested(real account)
@@ -379,6 +381,10 @@ FocusScope {
     readonly property var scopedAccounts: accounts.filter(a => !scope || a.key === scope || a.calendars.some(c => c.key === scope))
     readonly property var syncAccounts: scopedAccounts.filter(a => a.connected).map(a => a.key)
     readonly property var connectAccounts: scopedAccounts.filter(a => (a.google || a.caldav) && !a.connected)
+    // The providers of the accounts that cannot have a calendar (Proton), each named once.
+    readonly property var calendarless: [...new Set(scopedAccounts
+        .filter(a => !a.google && !a.caldav && !a.connected && !a.calendars.length)
+        .map(a => a.provider || a.service || a.name))]
     // The account whose calendar connects now, or whose first sync and done play on the setup
     // page: it stays an off row until the week takes the page.
     readonly property string connectingKey: sync.authorizing || sync.connecting || setup.keeping
@@ -1101,6 +1107,8 @@ FocusScope {
                     noticeFor: key => root.noticeFor(key)
                     syncStates: root.syncStates
                     calendarsAvailable: root.calendarsAvailable
+                    calendarless: root.calendarless
+                    onAddAccountRequested: root.addAccountRequested()
                     onConnectRequested: (account, password) => root.startConsent(account, password)
                     onCancelRequested: weekModel.cancelConsent()
                     onScopeRequested: key => root.chooseScope(key)

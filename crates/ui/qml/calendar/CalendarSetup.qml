@@ -9,7 +9,8 @@ import Hyperbox.Ui
 // (artboard CalendarTurnOn "partial"); the page names it. The phase follows the connection: start,
 // waiting (Google's page is open in the browser), connecting (CalDAV), password (the mail password
 // did not open the calendar: an app password field), none (no calendar found), failed, denied,
-// offline. No account here can have a calendar (only Proton, say): the scene rests, the line names
+// wrongAccount (Google's page signed in with another account: the page names it and the account's
+// own), offline. No account here can have a calendar (only Proton, say): the scene rests, the line names
 // the providers and the action adds another account (artboard CalendarTurnOn "none"). The page
 // scoped to such an account while other accounts have calendars says so and goes back to them
 // (CalendarTurnOn partial "proton"). After an account connects it holds the page through syncing
@@ -70,6 +71,9 @@ OnboardPage {
     readonly property var rowAccounts: hold !== "" ? keptAccounts : accounts
     readonly property bool many: rowAccounts.length > 1
     readonly property string deniedKey: accounts.find(a => noticeFor(a.key).state === "consentFailed")?.key ?? ""
+    // The account whose consent chose another Google account, and that account's address.
+    readonly property var wrongAccount: accounts.find(a => noticeFor(a.key).state === "wrongAccount") ?? null
+    readonly property string chosenAddress: wrongAccount ? noticeFor(wrongAccount.key).message ?? "" : ""
     // The one account of the page (no list), and how its connection stands.
     readonly property var account: many ? null : rowAccounts[0] ?? null
     readonly property string notice: account ? noticeFor(account.key).state ?? "" : ""
@@ -82,6 +86,7 @@ OnboardPage {
         : notice === "password" ? "password"
         : notice === "noCalendar" ? "none"
         : notice === "connectFailed" ? "failed"
+        : wrongAccount ? "wrongAccount"
         : deniedKey !== "" ? "denied"
         : !online ? "offline"
         : "start"
@@ -212,6 +217,10 @@ OnboardPage {
                    qsTr("Your mail password does not open the calendar. Make an app password with calendar access in your %1 settings.").arg(provider)],
         none: [qsTr("No calendar found"), qsTr("Hyperbox did not find a calendar for %1.").arg(account?.address ?? "")],
         failed: [startTitle, account ? noticeFor(account.key).message ?? "" : ""],
+        wrongAccount: [qsTr("That is a different Google account"),
+                       many ? qsTr("You chose %1 for %2. On the Google page, choose %3.").arg(chosenAddress)
+                                  .arg(wrongAccount?.name || wrongAccount?.address || "").arg(wrongAccount?.address ?? "")
+                            : qsTr("You chose %1. On the Google page, choose %2.").arg(chosenAddress).arg(wrongAccount?.address ?? "")],
         denied: [qsTr("Google did not allow access"),
                  many ? qsTr("Allow calendar access on the Google page, or connect another account.")
                       : qsTr("Allow calendar access on the Google page.")],
@@ -237,6 +246,9 @@ OnboardPage {
         if (["connecting", "syncing", "done"].includes(phase))
             return Object.assign(base, account.key === connecting || account.key === connected?.key
                 ? { state: "run", detail: qsTr("getting events…") } : { action: off })
+        if (phase === "wrongAccount" && account.key === wrongAccount?.key)
+            return Object.assign(base, { state: "paused", detail: qsTr("different Google account"),
+                action: { label: qsTr("Try again"), variant: "secondary", icon: "external" } })
         if (phase === "denied" && account.key === deniedKey)
             return Object.assign(base, { state: "paused", detail: qsTr("access not allowed"),
                 action: { label: qsTr("Try again"), variant: "secondary", icon: "external" } })
@@ -299,13 +311,13 @@ OnboardPage {
         }
         Button {
             objectName: setup.caldav ? "connectCalendar" : "connectGoogleCalendar"
-            visible: !setup.shown.many && !setup.shown.empty && ["start", "denied", "failed", "offline"].includes(setup.shown.phase)
+            visible: !setup.shown.many && !setup.shown.empty && ["start", "denied", "wrongAccount", "failed", "offline"].includes(setup.shown.phase)
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 24
             variant: "primary"
             size: "lg"
             icon.name: setup.caldav ? "calendar" : "google"
-            text: ["denied", "failed"].includes(setup.shown.phase) ? qsTr("Try again")
+            text: ["denied", "wrongAccount", "failed"].includes(setup.shown.phase) ? qsTr("Try again")
                 : setup.caldav ? qsTr("Connect calendar") : qsTr("Connect Google Calendar")
             enabled: setup.online
             onClicked: setup.connectRequested(setup.account, "")

@@ -5,7 +5,7 @@ import "support"
 
 // Run by crates/app/tests/qml.rs. The calendar page with no calendar (artboard CalendarOnboard):
 // it clicks the real buttons for one and for many Google accounts in each phase (start, waiting,
-// denied, offline) and checks the signals, the copy and which actions are off. A step change
+// denied, wrongAccount, offline) and checks the signals, the copy and which actions are off. A step change
 // cross-fades the words and the step, as in the account setup; while the browser waits, the real
 // "Open the browser again" opens Google's page again. Then an account connects: the page holds
 // through syncing and done, and hands off to the week. Then reduced motion in a waiting row, a
@@ -110,6 +110,16 @@ Item {
                 check(again.text === "Try again", "the button says Try again: " + again.text)
                 click(again)
                 check(requested.join() === "a:1,a:1", "Try again asks again: " + requested)
+                consent = { "a:1": { state: "wrongAccount", message: "other@example.com" } }
+              } },
+            { what: "one account chose another Google account: both addresses, Try again", until: () => setup.settled, then: () => {
+                check(title() === "That is a different Google account", "the wrong-account title: " + title())
+                check(setup.shownWords[1] === "You chose other@example.com. On the Google page, choose you@example.com.",
+                      "the wrong-account line: " + setup.shownWords[1])
+                const again = button("connectGoogleCalendar")
+                check(again.text === "Try again" && again.icon.name === "google", "Try again with the Google mark: " + again.text)
+                click(again)
+                check(requested.join() === "a:1,a:1,a:1", "Try again starts the consent again: " + requested)
                 consent = {}
                 setup.online = false
               } },
@@ -123,7 +133,7 @@ Item {
                 checkPlace()
                 check(!button("connectGoogleCalendar"), "no single button for many accounts")
                 click(list().actionButton(1))
-                check(requested[2] === "a:2", "the row's Connect asks for its account: " + requested)
+                check(requested[3] === "a:2", "the row's Connect asks for its account: " + requested)
                 setup.authorizing = "a:2"
               } },
             { what: "many accounts wait: the row cancels, the others are off", until: () => setup.settled, then: () => {
@@ -141,7 +151,20 @@ Item {
                 check(again.text === "Try again", "the denied row says Try again: " + again.text)
                 click(again)
                 click(list().actionButton(0))
-                check(requested.slice(3).join() === "a:2,a:1", "Try again and Connect ask for their accounts: " + requested)
+                check(requested.slice(4).join() === "a:2,a:1", "Try again and Connect ask for their accounts: " + requested)
+                consent = { "a:2": { state: "wrongAccount", message: "other@example.com" } }
+              } },
+            { what: "many accounts, one chose another Google account: its row tries again", until: () => setup.settled, then: () => {
+                check(title() === "That is a different Google account", "the wrong-account title: " + title())
+                check(setup.shownWords[1] === "You chose other@example.com for Work. On the Google page, choose you@north.example.",
+                      "the many wrong-account line: " + setup.shownWords[1])
+                const row = list().services[1]
+                check(row.state === "paused" && row.detail === "different Google account", "the row says why: " + row.detail)
+                const again = list().actionButton(1)
+                check(again.text === "Try again", "the row says Try again: " + again.text)
+                check(list().actionButton(0).enabled && list().actionButton(0).text === "Connect", "the other row stays usable")
+                click(again)
+                check(requested.slice(6).join() === "a:2", "the row's Try again asks for its account: " + requested)
                 consent = {}
                 setup.online = false
               } },

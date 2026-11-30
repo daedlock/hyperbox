@@ -152,7 +152,7 @@ Item {
         id: warning
         active: false
         sourceComponent: Dialog {
-            title: qsTr("Couldn’t keep your event draft")
+            title: qsTr("Hyperbox could not keep your event draft")
             body: qsTr("Your edits are still here. Retry to save them before leaving Calendar.")
             cancelText: qsTr("Keep editing")
             confirmText: qsTr("Retry and switch")

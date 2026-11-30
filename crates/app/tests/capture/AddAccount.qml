@@ -18,8 +18,8 @@ Item {
     height: 800
 
     readonly property string out: Qt.application.arguments.filter(a => !a.startsWith("-qmljsdebugger="))[2]
-    // The state; a theme at the end of the name ("-dark", "-light") and a size are not part of it.
-    readonly property string scenario: out.replace(/^.*\//, "").replace(/\.png$/, "").replace(/-(dark|light)$/, "").replace(/-\d+x\d+$/, "")
+    // The state; a theme at the end of the name ("-dark", "-system-light") and a size are not part of it.
+    readonly property string scenario: out.replace(/^.*\//, "").replace(/\.png$/, "").replace(/-(system-)?(dark|light)$/, "").replace(/-\d+x\d+$/, "")
 
     AddAccount {
         id: flow

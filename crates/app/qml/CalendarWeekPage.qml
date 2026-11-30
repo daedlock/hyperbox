@@ -576,7 +576,7 @@ FocusScope {
             if (choice.keep && shown) {
                 card.refused = message
             } else {
-                conflictToastFor(choice.keep ? qsTr("Couldn’t keep your version of “%1”. %2 refused the change.").arg(title).arg(provider) : message,
+                conflictToastFor(choice.keep ? qsTr("Hyperbox could not keep your version of “%1”. %2 refused the change.").arg(title).arg(provider) : message,
                     { tone: "error", action: choice.keep ? qsTr("Show") : "", onAct: () => root.showConflict(choice.key) })
             }
             conflictChoices.delete(request)

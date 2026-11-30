@@ -14,7 +14,9 @@ base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
 url = "2"
 hyperbox-avatars = { path = "../avatars" }
-env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
+# The log facade that the engine crates, rustls, reqwest and Velopack write to; RUST_LOG syntax.
+log = "0.4"
+env_filter = { version = "2", default-features = false, features = ["std"] }
 hyperbox-auth = { path = "../auth" }
 hyperbox-backends = { path = "../backends" }
 hyperbox-booking = { path = "../booking" }

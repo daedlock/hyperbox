@@ -35,8 +35,8 @@ pub fn serve_bus() {
     crate::service::service().spawn(async {
         match serve(|request| launch(&request.token, request.launch == Launch::Compose)).await {
             Ok(Some(_connection)) => std::future::pending::<()>().await,
-            Ok(None) => eprintln!("hyperbox: another Hyperbox receives the desktop's launches"),
-            Err(e) => eprintln!("hyperbox: no launches from the desktop over D-Bus: {e}"),
+            Ok(None) => log::info!("another Hyperbox receives the desktop's launches"),
+            Err(e) => log::warn!("no launches from the desktop over D-Bus: {e}"),
         }
     });
 }
@@ -128,7 +128,7 @@ impl Instance {
     /// alongside the mail service and its SQLite connections.
     pub fn stop_accepting(&self) {
         if let Err(e) = fs::remove_file(&self.endpoint) {
-            eprintln!("hyperbox: could not remove the launcher socket: {e}");
+            log::warn!("could not remove the launcher socket: {e}");
         }
     }
 }

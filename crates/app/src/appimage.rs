@@ -27,17 +27,20 @@ pub struct AppImage {
 }
 
 impl AppImage {
-    /// `None` when this process does not run from an AppImage.
+    /// `None` when this process does not run from an AppImage. A program that another AppImage
+    /// started inherits that one's variables, so the running program must be inside `$APPDIR`.
     pub fn from_env() -> Option<Self> {
         let var = |name| {
             std::env::var_os(name)
                 .filter(|v| !v.is_empty())
                 .map(PathBuf::from)
         };
-        Some(Self {
+        let app = Self {
             path: var("APPIMAGE")?,
             dir: var("APPDIR")?,
-        })
+        };
+        let exe = std::env::current_exe().ok()?;
+        exe.starts_with(&app.dir).then_some(app)
     }
 }
 
@@ -55,8 +58,8 @@ pub enum Integration {
 /// Writes what is missing or out of date in `data_home`. Failures are logged; the app still runs.
 pub fn integrate(app: &AppImage, data_home: &Path) -> Integration {
     let Some(path) = app.path.to_str().filter(|p| quotable(p)) else {
-        eprintln!(
-            "hyperbox: the AppImage's path has a character that a desktop entry cannot hold \
+        log::warn!(
+            "the AppImage's path has a character that a desktop entry cannot hold \
              (\" ` $ \\ % or a line break); move it to get a launcher entry: {}",
             app.path.display()
         );
@@ -88,7 +91,7 @@ pub fn integrate(app: &AppImage, data_home: &Path) -> Integration {
     let mut outcome = Integration::Done;
     for (file, bytes) in icons.chain(files) {
         if let Err(e) = write_if_changed(&file, &bytes) {
-            eprintln!("hyperbox: cannot write {}: {e}", file.display());
+            log::warn!("cannot write {}: {e}", file.display());
             outcome = Integration::Failed;
         }
     }

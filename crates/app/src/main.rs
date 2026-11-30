@@ -12,12 +12,8 @@ const VERSION: &str = match option_env!("HYPERBOX_VERSION") {
 
 fn main() {
     hyperbox_core::set_version(VERSION);
-    // Engine reports (sync failures, account states) on stderr; RUST_LOG changes the level.
-    // Velopack logs each step of its start at info.
-    env_logger::Builder::from_env(
-        env_logger::Env::default().default_filter_or("info,velopack=warn"),
-    )
-    .init();
+    // The log (stderr and the profile's log file; RUST_LOG changes the level) and crash reports.
+    hyperbox::diagnostics::start();
     // Before anything else (docs/adr/0017): an install hook exits here, and an update that the
     // last run downloaded but did not apply is applied now (the new version then starts). A
     // package install, or a build with HYPERBOX_DISABLE_AUTOUPDATE=1, runs no Velopack code.
@@ -39,9 +35,9 @@ fn main() {
     // Before any thread exists (it forks), and before Qt WebEngine: Chromium stops the whole app
     // when its sandbox cannot start.
     if let Some(text) = hyperbox::sandbox::check() {
-        eprintln!("hyperbox: {text}");
+        log::error!("{text}");
         if let Err(e) = hyperbox::notify_once("Hyperbox cannot start its mail reader", &text) {
-            eprintln!("hyperbox: {e}");
+            log::error!("no notification of the sandbox: {e}");
         }
         std::process::exit(1);
     }
@@ -70,7 +66,7 @@ fn main() {
                 Ok(Some(primary)) => Some(primary),
                 Ok(None) => return,
                 Err(error) => {
-                    eprintln!("hyperbox: could not open or activate this profile: {error}");
+                    log::error!("could not open or activate this profile: {error}");
                     std::process::exit(1);
                 }
             }

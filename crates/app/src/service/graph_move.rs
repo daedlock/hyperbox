@@ -82,8 +82,8 @@ impl Service {
         }
         self.spawn(async move {
             match self.move_to_graph(id).await {
-                Ok(()) => eprintln!("hyperbox: account {} is on Microsoft Graph", id.0),
-                Err(e) => eprintln!("hyperbox: account {} stays on IMAP for now: {e}", id.0),
+                Ok(()) => log::info!("account {} is on Microsoft Graph", id.0),
+                Err(e) => log::warn!("account {} stays on IMAP for now: {e}", id.0),
             }
             moving().remove(&id);
         });
@@ -115,10 +115,7 @@ impl Service {
                 Switched::Done => break,
                 Switched::Waits(what) => {
                     drop(_changing);
-                    eprintln!(
-                        "hyperbox: account {}: the move to Graph waits for {what}",
-                        id.0
-                    );
+                    log::info!("account {}: the move to Graph waits for {what}", id.0);
                     tokio::time::sleep(wait).await;
                     wait = (wait * 2).min(LONGEST);
                 }

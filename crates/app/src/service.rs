@@ -135,7 +135,7 @@ pub fn service() -> &'static Service {
     let service = SERVICE.get_or_init(|| {
         let mode = MODE.get().cloned().unwrap_or(Mode::Demo);
         Service::start(&mode).unwrap_or_else(|e| {
-            eprintln!("hyperbox: the mail store did not open ({e}); showing the demo");
+            log::error!("the mail store did not open ({e}); showing the demo");
             Service::start(&Mode::Demo).expect("the demo mail service starts")
         })
     });
@@ -175,7 +175,7 @@ impl Service {
                 data,
                 offline: true,
             } => {
-                eprintln!("hyperbox: offline: no account syncs, the keyring is not used");
+                log::info!("offline: no account syncs, the keyring is not used");
                 let secrets: Arc<dyn Secrets> = Arc::new(MemorySecrets::new());
                 let parts = runtime.block_on(Self::open_offline(data, secrets))?;
                 (parts, None, None)
@@ -188,7 +188,7 @@ impl Service {
             Mode::Real { data, .. } => data.join("attachments"),
         };
         if let Err(e) = runtime.block_on(parts.engine.open_files(file_options(files))) {
-            eprintln!("hyperbox: the attachment cache did not open: {e}");
+            log::warn!("the attachment cache did not open: {e}");
         }
         if matches!(mode, Mode::Real { offline: false, .. }) {
             let engine = parts.engine.clone();
@@ -315,7 +315,7 @@ impl Service {
             if sync {
                 match backends.build(&account) {
                     Ok(session) => engine.start(account.id, session, DEFAULT_POLL)?,
-                    Err(e) => eprintln!("hyperbox: {} does not sync: {e}", account.address),
+                    Err(e) => log::warn!("account {} does not sync: {e}", account.id.0),
                 }
             }
             accounts.insert(account.id, account);
@@ -402,14 +402,10 @@ impl Service {
         };
         if let Err(e) = stored {
             if let Err(gone) = secrets.delete(id, SecretKind::Password).await {
-                eprintln!(
-                    "hyperbox: a password of an account not added stays in the keyring: {gone}"
-                );
+                log::warn!("a password of an account not added stays in the keyring: {gone}");
             }
             if let Err(undo) = self.engine.remove_account(id).await {
-                eprintln!(
-                    "hyperbox: the account without a password stays until the next start: {undo}"
-                );
+                log::warn!("the account without a password stays until the next start: {undo}");
             }
             return Err(e);
         }
@@ -467,7 +463,7 @@ impl Service {
                 SecretKind::CalendarWriteRefreshTokenClient,
             ] {
                 if let Err(e) = secrets.delete(id, kind).await {
-                    eprintln!("hyperbox: a removed account's secret stays in the keyring: {e}");
+                    log::warn!("a removed account's secret stays in the keyring: {e}");
                 }
             }
         }

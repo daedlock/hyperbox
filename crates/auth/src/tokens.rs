@@ -221,8 +221,8 @@ impl Tokens {
             return;
         };
         if let Err(e) = secrets.store(*account, *kind, refresh_token).await {
-            eprintln!(
-                "hyperbox: account {}: cannot save the new refresh token: {e}",
+            log::error!(
+                "account {}: cannot save the new refresh token: {e}",
                 account.0
             );
         }

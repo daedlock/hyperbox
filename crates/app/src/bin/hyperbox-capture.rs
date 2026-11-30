@@ -13,6 +13,8 @@ fn main() {
         eprintln!("usage: hyperbox-capture <source-url> <out.png> <width> <height> [theme]");
         std::process::exit(64);
     }
+    // Engine warnings on stderr, as the app logs them; no log file.
+    hyperbox::diagnostics::start_stderr();
     // Same pixels on every machine: no desktop window, no scaling, no desktop theme. The offscreen
     // platform falls back to the software renderer, which cannot draw shaders; force the GPU
     // renderer that the app uses on Linux. Qt logs go to stderr, not the journal.

@@ -255,7 +255,7 @@ pub(super) fn read_days(
             end_ms: None,
         };
         // One damaged row is left out; the rest of the range still shows.
-        let skip = |what: &str| eprintln!("hyperbox: skipped a calendar event with {what}");
+        let skip = |what: &str| log::warn!("skipped a calendar event with {what}");
         match &event.when {
             When::AllDay { start, end } => {
                 let (Ok(from), Ok(to)) = (start.parse::<Date>(), end.parse::<Date>()) else {

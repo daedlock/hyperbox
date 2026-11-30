@@ -50,6 +50,11 @@ pub fn settings_file() -> PathBuf {
     home().join("settings.conf")
 }
 
+/// The log files and crash reports, in [`home`].
+pub fn logs() -> PathBuf {
+    home().join("logs")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

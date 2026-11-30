@@ -267,7 +267,7 @@ async fn run_outbox_actions(
             }
             OutboxAction::Hold(id, held) => {
                 if let Err(e) = s.engine.set_undo_held(id, held).await {
-                    eprintln!("hyperbox: could not change the undo window: {e}");
+                    log::warn!("could not change the undo window: {e}");
                 }
                 continue;
             }
@@ -294,7 +294,7 @@ async fn run_outbox_actions(
                 qt.queue(move |composer| match result {
                     Ok(()) => composer.sent_now(),
                     Err(e) => {
-                        eprintln!("hyperbox: could not send the queued messages: {e}");
+                        log::error!("could not send the queued messages: {e}");
                         composer.send_now_failed()
                     }
                 })
@@ -342,7 +342,7 @@ impl cxx_qt::Initialize for qobject::Composer {
                         &items.iter().map(OutboxView::new).collect::<Vec<_>>(),
                     )),
                     Err(e) => {
-                        eprintln!("hyperbox: the outbox did not load: {e}");
+                        log::warn!("the outbox did not load: {e}");
                         None
                     }
                 };
@@ -414,7 +414,7 @@ impl qobject::Composer {
                     qt.queue(move |composer| composer.started(QString::from(json.as_str())))
                 }
                 Err(e) => {
-                    eprintln!("hyperbox: the composer did not open: {e}");
+                    log::warn!("the composer did not open: {e}");
                     Ok(())
                 }
             };
@@ -475,7 +475,7 @@ impl qobject::Composer {
                         composer.as_mut().rust_mut().contacts = contacts
                     });
                 }
-                Err(e) => eprintln!("hyperbox: the people for suggestions did not load: {e}"),
+                Err(e) => log::warn!("the people for suggestions did not load: {e}"),
             }
         });
     }
@@ -522,7 +522,7 @@ impl qobject::Composer {
                 Ok(draft) => to_json(&OutboxBody::new(&draft)),
                 Err(e) => {
                     if !matches!(e, Error::NotFound(_)) {
-                        eprintln!("hyperbox: the Outbox message could not be read: {e}");
+                        log::warn!("the Outbox message could not be read: {e}");
                     }
                     String::new()
                 }

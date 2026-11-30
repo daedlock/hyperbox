@@ -681,7 +681,7 @@ impl qobject::CalendarWeekModel {
                 Ok(()) => String::new(),
                 Err(Error::Invalid(m) | Error::Rejected(m) | Error::NotFound(m)) => m,
                 Err(e) => {
-                    eprintln!("hyperbox: a calendar change was not saved: {e}");
+                    log::error!("a calendar change was not saved: {e}");
                     "Could not save this change. Try again.".into()
                 }
             };
@@ -904,7 +904,7 @@ impl qobject::CalendarWeekModel {
                     }
                     Ok(false) => ("consentFailed", WRITE_PERMISSION.to_owned()),
                     Err(e) => {
-                        eprintln!("hyperbox: calendar write permission failed: {e}");
+                        log::warn!("calendar write permission failed: {e}");
                         ("consentFailed", e.to_string())
                     }
                 };
@@ -1129,7 +1129,7 @@ impl qobject::CalendarWeekModel {
                 .calendar_write(move |store| store.set_calendar_pick(id, pick.as_ref()))
                 .await;
             if let Err(e) = saved {
-                eprintln!("hyperbox: a calendar color was not saved: {e}");
+                log::warn!("a calendar color was not saved: {e}");
             }
             // The write made every layout stale; the range shows what the store holds.
             let _ = qt.queue(|model| model.reload());
@@ -1163,7 +1163,7 @@ impl qobject::CalendarWeekModel {
                         (shown, QString::default())
                     }
                     Err(e) => {
-                        eprintln!("hyperbox: calendar week could not be read: {e}");
+                        log::warn!("calendar week could not be read: {e}");
                         (
                             QString::from("{}"),
                             QString::from("Could not load this week."),

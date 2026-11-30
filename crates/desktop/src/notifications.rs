@@ -227,10 +227,10 @@ pub fn debug_enabled() -> bool {
     *ON
 }
 
-/// Prints one decision when [`debug_enabled`]. The message is built only then.
+/// Logs one decision when [`debug_enabled`]. The message is built only then.
 pub fn debug(message: impl FnOnce() -> String) {
     if debug_enabled() {
-        eprintln!("hyperbox notify: {}", message());
+        log::info!("{}", message());
     }
 }
 

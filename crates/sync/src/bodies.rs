@@ -1,6 +1,7 @@
-//! Expanded messages use the foreground provider quota. The selected folder fetches missing
-//! bodies newest first, starting one second after selection, in 512 KiB chunks separated by
-//! 200 ms. Remaining folders fill during idle account rounds, as Geary does.
+//! Expanded messages use the foreground provider quota. New mail fetches its bodies as it
+//! arrives, the same way. The selected folder fetches missing bodies newest first, starting one
+//! second after selection, in 512 KiB chunks separated by 200 ms. Remaining folders fill during
+//! idle account rounds, as Geary does.
 
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -234,6 +235,60 @@ impl Worker {
                     () = &mut fetch, if !done => {
                         if changed { break }
                         done = true;
+                    }
+                }
+            }
+        }
+    }
+
+    /// New mail gets its bodies at once, as a person's open does. A push starts a sync that
+    /// holds the account's background connection for seconds, and a person often opens new mail
+    /// at once (from a notification or the top row): without this, the open downloads it.
+    pub(crate) async fn fetch_arrivals(&self) {
+        let mut events = self.events.subscribe();
+        loop {
+            let mut messages = match events.recv().await {
+                Ok(Event::NewMail { account, messages }) if account == self.account => messages,
+                Err(RecvError::Closed) => return,
+                _ => continue,
+            };
+            // A burst after a long time offline: the newest few now, the rest in the background.
+            messages.sort_by_key(|&(id, _)| std::cmp::Reverse(id.0));
+            messages.truncate(AT_ONCE);
+            for (id, _) in messages {
+                let missing = self
+                    .db
+                    .call(move |s| {
+                        let (_, meta, body) = s.store.message(id)?;
+                        Ok(body.missing.then_some(meta.remote_id))
+                    })
+                    .await;
+                let remote_id = match missing {
+                    Ok(Some(remote_id)) => remote_id,
+                    Ok(None) | Err(Error::NotFound(_)) => continue,
+                    Err(e) => {
+                        log::warn!("account {}: new mail bodies: {e}", self.account.0);
+                        break;
+                    }
+                };
+                let account = self.account;
+                let source = self.source.as_ref();
+                match fetch(
+                    &self.db,
+                    source,
+                    &self.in_flight,
+                    account,
+                    remote_id,
+                    Priority::Reader,
+                )
+                .await
+                {
+                    Ok(Fetched::Saved) => self.emit(Event::ThreadsChanged { account }),
+                    Ok(Fetched::Gone | Fetched::Busy | Fetched::Complete) => {}
+                    // The background download tries again later.
+                    Err(e) => {
+                        log::info!("account {}: a new mail body waits: {e}", account.0);
+                        break;
                     }
                 }
             }

@@ -809,3 +809,43 @@ async fn a_stalled_body_ends_with_retry_within_the_budget() {
     assert_eq!(start.elapsed(), hyperbox_sync::READER_BUDGET);
     assert!(t.body(1).await.missing);
 }
+
+/// New mail that IDLE brings into the open folder downloads its body at once, while the sync
+/// that the push starts holds the background connection: a person who opens it then must not
+/// wait for the download.
+#[tokio::test(start_paused = true)]
+async fn new_mail_gets_its_body_while_the_sync_holds_the_background_connection() {
+    let fake = gmail_fake(None);
+    let push = std::sync::Arc::new(tokio::sync::Notify::new());
+    fake.script().folder_push = [("INBOX".to_owned(), push.clone())].into();
+    let t = setup(gmail_account(), fake.clone()).await;
+    t.start();
+    run_for(1).await;
+    let page = |changes| {
+        Ok(Changes {
+            changes,
+            more: false,
+            cursor: SyncCursor("head".into()),
+        })
+    };
+    fake.script().folder_pages.push_back(page(vec![]));
+    t.engine.select_folder(t.account, Some("INBOX".into()));
+    t.engine
+        .folder_page(t.account, "INBOX".into(), None)
+        .await
+        .unwrap();
+    run_for(2).await;
+    assert!(fake.script().body_ids.is_empty());
+
+    let mut arrival = fake.summary(1, days_ago(0.0));
+    if let Change::Summary(summary) = &mut arrival {
+        summary.arrived = true;
+    }
+    fake.script().folder_pages.push_back(page(vec![arrival]));
+    fake.script().sync_delay = Some(Duration::from_secs(5));
+    fake.script().prefetch_busy_until = Some(tokio::time::Instant::now() + Duration::from_secs(6));
+    push.notify_one();
+    run_for(1).await;
+    assert_eq!(fake.script().body_ids, ["m1"]);
+    assert!(!t.body(1).await.missing);
+}

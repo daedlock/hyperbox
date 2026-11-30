@@ -60,7 +60,7 @@ First time:
 1. Sign in: `./deploy.sh login`
 2. Make the database, then copy the printed `database_id` into `wrangler.jsonc` (`d1_databases[0].database_id`):
    `./deploy.sh d1 create hyperbox-booking`
-3. Email Service (the sender `MAIL_FROM`, `book@hyperbox.email`; the zone `<domain>`, `hyperbox.email`, must be on the same account):
+3. Email Service (the sender `MAIL_FROM`, `book@notify.hyperbox.email`; `<domain>` is its sending domain, `notify.hyperbox.email`, and the zone `hyperbox.email` must be on the same account):
    - `./deploy.sh email sending enable <domain>`
    - `./deploy.sh email sending dns get <domain>`: check that the SPF and DKIM records exist in the zone.
    - Add a DMARC record if the zone has none: TXT `_dmarc.<domain>` = `v=DMARC1; p=quarantine; rua=mailto:<your report address>`.

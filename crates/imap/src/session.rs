@@ -175,6 +175,11 @@ pub(crate) struct Session {
 }
 
 impl Session {
+    /// False after an answer that was too large: its connection gives no more answers.
+    pub(crate) fn usable(&self) -> bool {
+        self.conn.usable()
+    }
+
     /// Connects, starts TLS, signs in, and turns on QRESYNC when the server has it.
     pub(crate) async fn open(
         server: &Server,
@@ -213,7 +218,7 @@ impl Session {
                 self.conn = self.conn.compress();
                 Ok(self)
             }
-            Err(Error::Rejected(_)) => Ok(self),
+            Err(Error::Rejected(_)) if self.usable() => Ok(self),
             Err(e) => Err(e),
         }
     }
@@ -518,7 +523,7 @@ impl Session {
             .await
         {
             Ok(answer) => answer,
-            Err(Error::Rejected(_)) => return Ok(None),
+            Err(Error::Rejected(_)) if self.usable() => return Ok(None),
             Err(e) => return Err(e),
         };
         let same = |name: &str| same_mailbox(&unquote(name), path);

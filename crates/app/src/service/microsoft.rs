@@ -146,7 +146,7 @@ impl Service {
             .err()
             .and_then(|e| refused_log("Microsoft", e))
         {
-            eprintln!("{line}");
+            log::warn!("{line}");
         }
         let grant = grant?;
         let address = microsoft.oauth.verified_email(&grant).await?;

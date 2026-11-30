@@ -287,7 +287,7 @@ impl Bookings {
 
     fn save(state: &State) {
         if let Err(e) = state.local.save() {
-            eprintln!("hyperbox: the booking copy was not saved: {e}");
+            log::error!("the booking copy was not saved: {e}");
         }
     }
 
@@ -295,10 +295,7 @@ impl Bookings {
     /// the real profile only: the demo and the tools have no desktop side effects.
     fn report(state: &State, failure: &Failure) {
         if state.reach == Reach::Ok && service().desktop_enabled() {
-            eprintln!(
-                "hyperbox: booking could not read the service: {}",
-                failure.text()
-            );
+            log::warn!("booking could not read the service: {}", failure.text());
         }
     }
 
@@ -368,7 +365,7 @@ impl Bookings {
                     state.reach = Reach::Auth;
                 }
             }
-            Err(e) => eprintln!("hyperbox: the booking key was not read: {e}"),
+            Err(e) => log::warn!("the booking key was not read: {e}"),
         }
     }
 
@@ -437,8 +434,8 @@ impl Bookings {
             }
         }
         for (edit, failure) in &drained.refused {
-            eprintln!(
-                "hyperbox: the booking service refused a change of {}: {}",
+            log::warn!(
+                "the booking service refused a change of {}: {}",
                 edit.target(),
                 failure.text()
             );

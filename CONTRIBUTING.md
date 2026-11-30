@@ -7,6 +7,7 @@ Thank you for your help. This file tells you how the code is set up, how to buil
 - Read [`CONTEXT.md`](CONTEXT.md). It is the glossary: use its words in code and UI (account, thread, folder, draft, Outbox).
 - Read the [decisions](docs/adr/) your change touches. They say why the code is the way it is. If one is wrong, say so in an issue before you change the code.
 - For a large change, open an issue first, so that we can agree on the plan.
+- To report a bug, use the bug report form. [docs/bug-report.md](docs/bug-report.md) tells you where the log and crash files are and what to remove from them.
 
 ## The repository
 
@@ -74,6 +75,7 @@ HYPERBOX_CAPTURE_TZ=Europe/Berlin python3 tools/hb.py capture crates/app/tests/c
 - **Mail is never lost.** Code that deletes or moves mail gets a test of its worst interrupted case: cut off midway, offline, restarted.
 - **No real data.** No real accounts, passwords, tokens or mail in code, tests or fixtures. Use the fakes and example.com addresses.
 - **Network clients** use rustls only, never follow redirects to other hosts, and put no URLs, tokens or ids in error text.
+- **Logs** use the `log` macros (`log::warn!`), never `eprintln!`. A line names an account by its number, never by its address, and holds no subject, body, token or server id ([ADR 0018](docs/adr/0018-logs-and-crash-reports.md)).
 
 ### UI rules
 

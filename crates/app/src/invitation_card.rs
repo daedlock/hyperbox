@@ -293,7 +293,7 @@ impl qobject::InvitationModel {
                 }),
                 Ok(None) => None,
                 Err(e) => {
-                    eprintln!("hyperbox: the invitation of a message did not read: {e}");
+                    log::warn!("the invitation of a message did not read: {e}");
                     None
                 }
             };

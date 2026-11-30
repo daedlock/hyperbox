@@ -367,10 +367,7 @@ impl Backends {
             Calendar::Graph => match self.graph(account, tokens()?) {
                 Ok(source) => Some(Arc::new(source)),
                 Err(e) => {
-                    eprintln!(
-                        "hyperbox: {} cannot read its calendar: {e}",
-                        account.address
-                    );
+                    log::warn!("account {} cannot read its calendar: {e}", account.id.0);
                     None
                 }
             },
@@ -397,10 +394,7 @@ impl Backends {
                 match CalDav::new(self.caldav_net(), credentials, home, quirks) {
                     Ok(source) => Some(Arc::new(source.with_address(&account.address))),
                     Err(e) => {
-                        eprintln!(
-                            "hyperbox: {} cannot read its calendar: {e}",
-                            account.address
-                        );
+                        log::warn!("account {} cannot read its calendar: {e}", account.id.0);
                         None
                     }
                 }
@@ -511,7 +505,7 @@ impl Backends {
             Some(Issuer::Google) | None => ("Google", self.google().map(|g| g.oauth)),
         };
         let oauth = oauth.map_err(|e| {
-            eprintln!("hyperbox: {} cannot sign in: {e}", account.address);
+            log::warn!("account {} cannot sign in: {e}", account.id.0);
             e.to_string()
         });
         let tokens = Arc::new(AccountTokens::new(

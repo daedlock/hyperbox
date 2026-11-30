@@ -216,7 +216,7 @@ impl qobject::Booking {
 
     fn edit(self: Pin<&mut Self>, json: &QString) -> bool {
         let Ok(edit) = serde_json::from_str::<Edit>(&json.to_string()) else {
-            eprintln!("hyperbox: a booking edit was not valid");
+            log::warn!("a booking edit was not valid");
             return false;
         };
         service().spawn(async move { bookings().edit(edit).await });

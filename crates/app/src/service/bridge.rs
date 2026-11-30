@@ -83,9 +83,7 @@ impl Service {
                 };
                 for id in ids {
                     if let Err(e) = self.save_first_certificate(id).await {
-                        eprintln!(
-                            "hyperbox: the Bridge certificate is trusted until a restart: {e}"
-                        );
+                        log::warn!("the Bridge certificate is trusted until a restart: {e}");
                     }
                 }
             }
@@ -241,7 +239,7 @@ impl Service {
             })
             .await;
             if !matches!(started, Ok(Some(()))) {
-                eprintln!("hyperbox: Proton Mail Bridge did not start");
+                log::warn!("Proton Mail Bridge did not start");
             }
         });
     }

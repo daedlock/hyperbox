@@ -89,7 +89,7 @@ pub(crate) async fn locate(
                 session.examine(&path).await
             };
             match opened {
-                Err(Error::Rejected(_)) => {
+                Err(Error::Rejected(_)) if session.usable() => {
                     refused = true;
                     continue;
                 }

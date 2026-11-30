@@ -131,7 +131,7 @@ pub(super) async fn refresh(s: &Service, qt: &CxxQtThread<qobject::Composer>) {
                 }
             });
         }
-        Err(e) => eprintln!("hyperbox: drafts list: {e}"),
+        Err(e) => log::warn!("drafts list: {e}"),
     }
 }
 

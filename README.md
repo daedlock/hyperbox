@@ -237,13 +237,14 @@ The decisions behind the design are in [`docs/adr/`](docs/adr/), and the crate m
 | [User guide](docs/guide.md) | Google Calendar, sender photos, notifications, the system theme. |
 | [Install](docs/install.md) | The installer, the AUR package, the AppImage, the keyring, and a source install. |
 | [Release](docs/release.md) | How a Linux release is built and published: the secrets, the tag, the AUR. |
+| [Report a bug](docs/bug-report.md) | What to put in a bug report, where the log and crash files are, and what to remove first. |
 | [Contributing](CONTRIBUTING.md) | The crates, the dev tools, and the rules for a good change. |
 | [Decisions](docs/adr/) | Architecture decision records. |
 | [Glossary](CONTEXT.md) | The words Hyperbox uses in code and UI. |
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: it explains how to build fast, how to test QML without a build, and what we check in a review.
+Bug reports, ideas and pull requests are welcome. For a bug, [docs/bug-report.md](docs/bug-report.md) tells you where the log and crash files are. For a change, read [CONTRIBUTING.md](CONTRIBUTING.md) first: it explains how to build fast, how to test QML without a build, and what we check in a review.
 
 ## License
 

@@ -386,7 +386,7 @@ impl SqliteStore {
             .db()?
             .filter_map(|row| match row {
                 Err(e) if unreadable(&e) => {
-                    eprintln!("hyperbox: skipped an unreadable calendar event");
+                    log::warn!("skipped an unreadable calendar event");
                     None
                 }
                 row => Some(row),
@@ -526,7 +526,7 @@ impl SqliteStore {
                 })
                 .map_err(|e| {
                     if !matches!(e, rusqlite::Error::QueryReturnedNoRows) {
-                        eprintln!("hyperbox: skipped an unreadable repeating event");
+                        log::warn!("skipped an unreadable repeating event");
                     }
                 })
                 .ok()

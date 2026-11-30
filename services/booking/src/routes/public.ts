@@ -7,6 +7,7 @@ import { gone, json, notFound, readJson } from "../http.ts";
 import { clientIp, pageLimit, rateLimit } from "../ratelimit.ts";
 import type { Route, Router } from "../router.ts";
 import { slotsAnswer, slotsParams } from "../slots.ts";
+import { checkTurnstile } from "../turnstile.ts";
 import { bookingRequest, instant, message, object, zone } from "../validate.ts";
 import { bookingIcs, bookingView, eventTypePublic, hostPublic } from "../views.ts";
 import { ctx, locked, pathParam, SLUG, TOKEN } from "./common.ts";
@@ -115,7 +116,9 @@ export function publicRoutes(router: Router): void {
 
     .on("POST", "/api/public/bookings", async (r) => {
       await rateLimit(r.env, "book", clientIp(r.req), 20, 600, r.now);
-      const input = bookingRequest(await readJson(r.req));
+      const body = await readJson(r.req);
+      await checkTurnstile(r.env, body.turnstileToken, clientIp(r.req));
+      const input = bookingRequest(body);
       const h = await hostBySlug(r.env.DB, input.host);
       if (!h) throw notFound();
       const id = (await locked(r, h.id, { op: "book", input })) as string;

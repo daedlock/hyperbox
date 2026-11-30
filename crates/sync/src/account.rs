@@ -24,7 +24,7 @@ use crate::bodies::InFlight;
 use crate::clock::{Backoff, Clock};
 use crate::db::{Db, State};
 use crate::edits::{AfterMove, Resolution};
-use crate::jobs::{Job, Queued};
+use crate::jobs::{self, Job, Queued};
 use crate::{AccountState, Event, Service, SyncPhase};
 
 /// The longest the loop sleeps without a look at the clock: monotonic time stops while the
@@ -119,6 +119,13 @@ pub struct Worker {
     /// The blocked services (contract v14d), until [`Worker::unblock`]. Kept in memory only:
     /// a new start tries each service once (docs/adr/0006, contract v14d).
     pub blocked: Mutex<HashMap<Service, (Blocked, Option<String>)>>,
+    /// The server answered the last sync request (true before the first; `connect` and each
+    /// page set it). While it did not, the server may fail as a whole, so a job's server error
+    /// does not count (`flush_queue`).
+    pub sync_works: AtomicBool,
+    /// `flush_queue` of this round stopped at a server error that did not count: a sync that
+    /// works after it shows that the server works, and the job's next error counts.
+    pub(crate) jobs_wait_for_sync: AtomicBool,
 }
 
 impl Worker {
@@ -279,9 +286,12 @@ impl Worker {
     }
 
     /// A failed Outbox Message or job does not stop the sync, so new mail still comes; the
-    /// first error is returned after it. A refused sign-in or a blocked mail service stops
-    /// everything.
+    /// first error is returned after it. A job that only its own Message fails gives no error
+    /// here (`flush_queue`): the account shows working, and the job shows in
+    /// [`Engine::failed_actions`](crate::Engine::failed_actions) when it fails for good. A
+    /// refused sign-in or a blocked mail service stops everything.
     async fn round(&self, sync_due: bool) -> Result<()> {
+        self.jobs_wait_for_sync.store(false, Ordering::SeqCst);
         let local = self.local_work().await;
         if matches!(local, Err(Error::Auth(_) | Error::Blocked { .. })) {
             return local;
@@ -295,12 +305,23 @@ impl Worker {
         }
         let synced = match self.connect().await {
             Ok(()) => self.sync().await,
-            Err(e) => Err(e),
+            Err(e) => {
+                self.sync_works.store(false, Ordering::SeqCst);
+                Err(e)
+            }
         };
         self.set_phase(None);
         if synced.is_ok() {
             self.older_work().await;
         }
+        let local = match local {
+            Err(Error::Server { .. })
+                if synced.is_ok() && self.jobs_wait_for_sync.load(Ordering::SeqCst) =>
+            {
+                Ok(())
+            }
+            other => other,
+        };
         local.and(synced)
     }
 
@@ -360,11 +381,12 @@ impl Worker {
         }
     }
 
-    /// The next due Outbox Message or server draft, of the services that are not blocked.
+    /// The next due Outbox Message, server draft or queued job, of the services that are not
+    /// blocked.
     pub(crate) async fn next_local_work(&self) -> Result<Option<i64>> {
         let account = self.account;
         let outbox = !self.is_blocked(Service::Submit);
-        let drafts = !self.is_blocked(Service::Mail);
+        let mail = !self.is_blocked(Service::Mail);
         self.db
             .call(move |s| {
                 let outbox = if outbox {
@@ -372,12 +394,15 @@ impl Worker {
                 } else {
                     None
                 };
-                let drafts = if drafts {
-                    s.queue.next_draft_due(account)?
+                let (drafts, jobs) = if mail {
+                    (
+                        s.queue.next_draft_due(account)?,
+                        s.queue.next_job_due(account)?,
+                    )
                 } else {
-                    None
+                    (None, None)
                 };
-                Ok(outbox.into_iter().chain(drafts).min())
+                Ok(outbox.into_iter().chain(drafts).chain(jobs).min())
             })
             .await
     }
@@ -409,12 +434,29 @@ impl Worker {
         let _ = self.events.send(event);
     }
 
-    /// Sends the queued jobs in order. A transient, sign-in or blocked error stops here and
-    /// keeps the job; a permanent one drops the job and is reported.
+    /// Sends the queued jobs that may go, in order (`jobs.rs`). What an error does:
+    /// - offline, sign-in, blocked, or a server that asked to wait (`retry_after`): the
+    ///   account waits, not the job. The batch stops here and the job keeps its count.
+    /// - another server error while the account works: the job's own problem (one Message the
+    ///   server cannot change). It counts, the job waits, and the batch goes on with the jobs of
+    ///   other Messages; it is not the account's error, so a sync that works shows the account
+    ///   working. A second one in a row stops the batch as the server's error: the server fails
+    ///   as a whole, and the next jobs must not each spend a try on it.
+    /// - a server error while the last sync did not work: perhaps the server's, as a whole. It
+    ///   does not count, so an outage does not use up the jobs' tries, and the batch stops with
+    ///   the error: the account waits. When the sync of the same round works, the round drops
+    ///   this error (`round`), and the job's next error counts.
+    /// - any other error: the job is dropped and reported.
     async fn flush_queue(&self) -> Result<()> {
         let account = self.account;
+        let mut server_failed = false;
         loop {
-            let Some(queued) = self.db.call(move |s| s.queue.claim_job(account)).await? else {
+            let now = self.clock.now_ms();
+            let Some(queued) = self
+                .db
+                .call(move |s| s.queue.claim_job(account, now))
+                .await?
+            else {
                 return Ok(());
             };
             let result = match &queued.job {
@@ -427,8 +469,10 @@ impl Worker {
                 Job::Moved { .. } => Ok(Applied::Unchanged),
             };
             let id = queued.id;
+            let sync_works = self.sync_works.load(Ordering::SeqCst);
             match result {
                 Ok(applied) => {
+                    server_failed = false;
                     let (held, changed) = self
                         .db
                         .call(move |s| after_apply(s, account, queued, applied))
@@ -442,13 +486,59 @@ impl Worker {
                     }
                     continue;
                 }
+                Err(
+                    error @ Error::Server {
+                        retry_after: None, ..
+                    },
+                ) if sync_works => {
+                    log::warn!("account {}: a change waits: {error}", account.0);
+                    let counted = error.clone();
+                    let failed = self
+                        .db
+                        .call(move |s| s.queue.count_failure(id, now, &counted))
+                        .await?;
+                    if failed {
+                        self.emit(Event::ActionFailed {
+                            account,
+                            error: error.clone(),
+                        });
+                    }
+                    if std::mem::replace(&mut server_failed, true) {
+                        return Err(error);
+                    }
+                }
                 Err(e)
                     if e.is_transient() || matches!(e, Error::Auth(_) | Error::Blocked { .. }) =>
                 {
-                    self.db.call(move |s| s.queue.retry_job(id)).await?;
+                    if matches!(
+                        e,
+                        Error::Server {
+                            retry_after: None,
+                            ..
+                        }
+                    ) {
+                        self.jobs_wait_for_sync.store(true, Ordering::SeqCst);
+                    }
+                    // A server error waits (also when it does not count), so a long sync that
+                    // sends local work between its pages does not send it after each page.
+                    let next_at = match &e {
+                        Error::Server {
+                            retry_after: Some(secs),
+                            ..
+                        } => now.saturating_add(
+                            i64::try_from(secs.saturating_mul(1000)).unwrap_or(i64::MAX),
+                        ),
+                        Error::Server { .. } => now + jobs::wait_after(1).as_millis() as i64,
+                        _ => 0,
+                    };
+                    let kept = e.clone();
+                    self.db
+                        .call(move |s| s.queue.retry_job(id, next_at, &kept))
+                        .await?;
                     return Err(e);
                 }
                 Err(error) => {
+                    server_failed = false;
                     log::warn!("account {}: action failed: {error}", account.0);
                     self.emit(Event::ActionFailed { account, error });
                     let reconcile = self

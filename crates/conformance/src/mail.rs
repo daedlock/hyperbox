@@ -75,6 +75,9 @@ pub struct Script {
     /// Answers to `apply`, `send` and `append`, in order; `Ok` when none is left (`send`:
     /// `send_keeps_copy` decides the Sent copy).
     pub apply_answers: VecDeque<Result<()>>,
+    /// `apply` of an action on these Messages always fails with this error (a Message the
+    /// server cannot change), after `apply_answers`.
+    pub apply_errors: HashMap<String, Error>,
     pub send_answers: VecDeque<Result<SentCopy>>,
     pub append_answers: VecDeque<Result<()>>,
     /// Attachment bytes by `(remote_id, part)`.
@@ -666,6 +669,14 @@ impl MailSource for Fake {
             }
             let mut s = self.script();
             s.apply_answers.pop_front().unwrap_or(Ok(()))?;
+            let remote_id = match action {
+                Action::SetFlags { remote_id, .. }
+                | Action::Move { remote_id, .. }
+                | Action::Trash { remote_id } => remote_id,
+            };
+            if let Some(error) = s.apply_errors.get(remote_id) {
+                return Err(error.clone());
+            }
             let applied = s.act(action)?;
             s.applied.push(action.clone());
             if std::mem::take(&mut s.lose_next_answer) {

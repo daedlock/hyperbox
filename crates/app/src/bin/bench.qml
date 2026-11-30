@@ -273,10 +273,12 @@ Window {
         interval: 250
         onTriggered: {
             waited += interval
-            // Real mail (no demo clock) has its rows from the first page.
-            const synced = MailService.status === "Synced just now"
-                && shell.threads.threadCount >= (MailService.nowMs > 0 ? 200 : 1)
-            if (waited >= 1500 && (synced || waited > 120000)) {
+            // Real mail (no demo clock) is offline: it never shows "Synced just now", and it has its
+            // rows from the first page.
+            const ready = MailService.nowMs > 0
+                ? MailService.status === "Synced just now" && shell.threads.threadCount >= 200
+                : shell.threads.threadCount >= 1
+            if (waited >= 1500 && (ready || waited > 120000)) {
                 stop()
                 console.log("BENCH-SYNCED " + waited + " ms, " + shell.threads.threadCount + " rows loaded")
                 root.next()

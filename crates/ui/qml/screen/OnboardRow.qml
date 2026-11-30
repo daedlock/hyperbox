@@ -103,6 +103,7 @@ Item {
     Connections {
         target: row.card
         function onSteppingChanged() { if (row.card.stepping) row.settle() }
+        function onJumped() { row.settle() }
     }
 
     SequentialAnimation {

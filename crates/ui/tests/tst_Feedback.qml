@@ -206,13 +206,29 @@ Item {
         const bare = make(`EmptyState { width: 420; title: "Pick a thread"; body: "6 threads in Work, 1 unread." }`)
         check(!bare.contentItem.children[5].visible, "no action row without actions")
         bare.destroy()
-        // emptyBox: the brand's empty box, 128 px, in place of the tile ("Inbox clear").
-        const boxed = make(`EmptyState { width: 420; emptyBox: true; title: "Inbox clear"; body: "Nothing new." }`)
-        const [emptyBox, emptyTile] = boxed.contentItem.children
-        check(emptyBox.visible && !emptyTile.visible, "the empty box shows in place of the tile")
-        check(emptyBox.status === Image.Ready && emptyBox.width === 128 && emptyBox.height === 128, `the empty box is a 128 px image, got status ${emptyBox.status}, ${emptyBox.width}×${emptyBox.height}`)
-        check(emptyBox.y === 0 && emptyBox.x === Math.round((boxed.contentItem.width - 128) / 2), "the box is centered above the title")
-        boxed.destroy()
+        // Two actions stack when the pane is too narrow for them in a row.
+        const narrow = make(`EmptyState {
+            width: 240; title: "Inbox clear"
+            actions: [{ label: "Compose", icon: "pencil", kbd: "C" }, { label: "Go to Unified Inbox", kbd: "G I", ghost: true }]
+        }`)
+        const stack = narrow.contentItem.children[5]
+        check(stack.columns === 1 && stack.width <= narrow.availableWidth, `narrow: the actions stack inside the pane, got ${stack.columns} columns, ${stack.width} px`)
+        narrow.width = 420
+        check(stack.columns === 2, "wide: the actions sit in a row")
+        narrow.destroy()
+        // scene: the onboarding scene at rest, 132 px, in place of the tile, with the onboarding's
+        // type and spacing (artboard MailOnboard inbox, folder and search).
+        const scened = make(`EmptyState { width: 420; scene: "mail"; title: "Inbox clear"; body: "Nothing new."; actions: [{ label: "Compose" }] }`)
+        const [sceneLoader, sceneTile, sceneTitle, sceneBody, , sceneActions] = scened.contentItem.children
+        const art = sceneLoader.item
+        check(sceneLoader.visible && !sceneTile.visible && art.kind === "mail" && art.mode === "rest" && art.cards, "the scene at rest, with mail cards, in place of the tile")
+        check(art.width === 132 && art.height === 150 && sceneLoader.x === (scened.contentItem.width - 132) / 2, `132 × 150, centered, got ${art.width} × ${art.height} at ${sceneLoader.x}`)
+        check(sceneTitle.y - sceneLoader.y - sceneLoader.height === 16 && sceneBody.y - sceneTitle.y - sceneTitle.height === 6
+              && sceneActions.y - sceneBody.y - sceneBody.height === 20, "16 px to the title, 6 to the body, 20 to the actions")
+        check(sceneTitle.style === Theme.text.title && sceneBody.style === Theme.text.body, "the onboarding's title and body type")
+        scened.scene = "empty"
+        check(!sceneLoader.item.cards, "no search results: the empty box alone")
+        scened.destroy()
 
         // Toast: a short life closes it; hover or focus pauses it; the action closes it.
         toasts.plain = make(`Toast { lifetime: 200; message: "Archived"; action: "Undo"; kbd: "Z" }`)

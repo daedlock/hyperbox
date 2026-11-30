@@ -65,10 +65,12 @@ Item {
             { what: "the chooser: three choices", until: () => flow.step === "welcome" && flow.googleButton.activeFocus,
               then: () => {
                   Theme.motionScale = 0
-                  check(flow.card.title === "Add your first account" && flow.card.body === "Choose your email provider.", "the first-run words")
+                  flow.syncWaitMax = 100
+                  check(flow.scene === "welcome" && flow.sceneTitle.text === "Add your first account"
+                        && flow.sceneBody.text === "Read Gmail, Outlook, iCloud and all your other mail in one fast inbox.", "the first-run words")
                   check(flow.googleButton.visible && flow.microsoftButton.visible && flow.otherButton.visible, "Google, Microsoft, Other provider")
                   check(flow.otherButton.text === "Other provider", "Other provider, got " + flow.otherButton.text)
-                  check(!flow.primaryButton.visible && !flow.backButton.visible, "first run: no Cancel")
+                  check(!flow.cancelButton.visible, "first run: no Cancel")
                   click(flow.microsoftButton)
               } },
             { what: "Microsoft: no lookup, the browser sign-in reaches the demo service",
@@ -273,7 +275,11 @@ Item {
                   check(flow.connectSteps.steps.every(s => s.state === "done") && flow.connectSteps.steps[2].meta === "2 calendars", "every check done, got " + JSON.stringify(flow.connectSteps.steps))
                   check(test.addedName === "", "not yet: Connected holds for min-spinner")
               } },
-            { what: "added after min-spinner", until: () => test.addedName === "north.example" },
+            { what: "first run: the first sync holds the page", until: () => flow.scene === "syncing",
+              then: () => check(flow.sceneTitle.text === "Getting your mail" && test.addedName === "", "Getting your mail, not added yet") },
+            { what: "then done names the address", until: () => flow.scene === "done",
+              then: () => check(flow.sceneBody.text === "lina@north.example is on this computer.", "the address, got " + flow.sceneBody.text) },
+            { what: "added after done", until: () => test.addedName === "north.example" },
         ]
     }
 }

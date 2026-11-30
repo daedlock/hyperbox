@@ -70,7 +70,7 @@ Item {
             { what: "C opens a new message from the open thread's account", until: () => sheet.opened,
               then: () => {
                   check(sheet.title === "New message", "the title is New message, got " + sheet.title)
-                  check(sheet.fromAddress === "hossam@gmail.com" && sheet.accounts.find(a => a.address === sheet.fromAddress).name === "Gmail", "From is the open thread's account")
+                  check(sheet.fromAddress === "hossam@example.com" && sheet.accounts.find(a => a.address === sheet.fromAddress).name === "Gmail", "From is the open thread's account")
                   check(sheet.toInput.activeFocus, "the focus starts in To")
                   sheet.recipientText = "lin"
               } },

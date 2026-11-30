@@ -8,7 +8,7 @@ use hyperbox_tokens::color::{Oklch, contrast};
 use lol_html::html_content::Element;
 use lol_html::{RewriteStrSettings, element, rewrite_str, text};
 
-use crate::mail_theme::{MailTheme, Poles, Role, composite, parse_color};
+use crate::mail_theme::{MailTheme, Poles, Role, TEXT_CONTRAST, composite, parse_color};
 
 pub(super) enum Page {
     Original,
@@ -345,10 +345,10 @@ fn srgb(bytes: [u8; 3]) -> [f64; 3] {
 fn legacy_text(color: Oklch, ground: Oklch) -> String {
     let mut rgb = rgb_bytes(color);
     let ground = ground.srgb();
-    if contrast(srgb(rgb), ground) < 7.0 {
-        // Rounding a just-passing CSS color into a legacy #rrggbb can lose AAA.
+    if contrast(srgb(rgb), ground) < TEXT_CONTRAST {
+        // Rounding a just-passing CSS color into a legacy #rrggbb can lose the margin.
         let lighten = contrast([1.0; 3], ground) > contrast([0.0; 3], ground);
-        while contrast(srgb(rgb), ground) < 7.0 {
+        while contrast(srgb(rgb), ground) < TEXT_CONTRAST {
             let next = rgb.map(|v| {
                 if lighten {
                     v.saturating_add(1)

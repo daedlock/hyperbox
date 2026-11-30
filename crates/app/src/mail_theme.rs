@@ -5,6 +5,10 @@
 use hyperbox_tokens::color::{Oklch, contrast, over};
 use std::{borrow::Cow, collections::HashMap};
 
+/// Text is solved to this ratio, above AAA's 7:1, because a stylesheet class can give the
+/// text's cell a ground a little different from the one the text was solved against.
+pub const TEXT_CONTRAST: f64 = 7.5;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Poles {
     pub surface: Oklch,
@@ -65,7 +69,7 @@ impl MailTheme {
     pub fn readable(&self, text: Oklch, ground: Oklch) -> Oklch {
         let ground = composite(ground, self.poles.surface).srgb();
         let ratio = |ink: Oklch| contrast(over(ink.srgb(), ink.alpha, ground), ground);
-        if text.alpha == 0.0 || ratio(text) >= 7.0 {
+        if text.alpha == 0.0 || ratio(text) >= TEXT_CONTRAST {
             return text;
         }
         let black = Oklch::new(0., 0., text.h).with_alpha(text.alpha);
@@ -75,19 +79,19 @@ impl MailTheme {
         } else {
             white
         };
-        shift_lightness(text, best.l, ratio)
+        shift_lightness(text, best.l, TEXT_CONTRAST, ratio)
     }
 }
 
-/// Find the smallest lightness change that passes. Trim chroma only when necessary
-/// to keep the result representable by the sRGB screen. Leave room for CSS rounding.
-fn shift_lightness(color: Oklch, toward: f64, ratio: impl Fn(Oklch) -> f64) -> Oklch {
+/// Find the smallest lightness change that reaches `target`. Trim chroma only when
+/// necessary to keep the result representable by the sRGB screen.
+fn shift_lightness(color: Oklch, toward: f64, target: f64, ratio: impl Fn(Oklch) -> f64) -> Oklch {
     let at = |l| Oklch { l, ..color }.into_gamut();
     let (mut start, mut end) = (color.l, toward);
-    if ratio(at(end)) >= 7.01 {
+    if ratio(at(end)) >= target {
         for _ in 0..15 {
             let middle = (start + end) * 0.5;
-            if ratio(at(middle)) >= 7.01 {
+            if ratio(at(middle)) >= target {
                 end = middle;
             } else {
                 start = middle;
@@ -135,16 +139,27 @@ impl Poles {
                         if (75.0..122.0).contains(&mapped.h) {
                             light *= 0.75;
                         }
+                        // A pale, saturated mark (a highlighter) must stay visibly apart
+                        // from the card, or the sender's emphasis disappears.
+                        if l > 0.8 && color.c >= 0.05 {
+                            light = light.max(self.surface.l + 0.12);
+                            mapped.c = mapped.c.max(0.06);
+                        }
                     }
                     light
                 }
                 Role::Text => {
-                    let blue = !neutral && (235.0..280.0).contains(&color.h);
-                    let floor = if blue && l < 0.5 { 0.60 } else { 0.55 };
-                    if blue {
+                    if !neutral && (235.0..280.0).contains(&color.h) {
                         mapped.h = mix(235., 253., (color.h - 235.) / 45.);
                     }
-                    mix(floor, self.fg.l, (2. * l - 1.).abs())
+                    // Dark ink (most body text) stays near fg, as plain mail does; only
+                    // midtones fall toward the floor, where `readable` takes over.
+                    let t = if l < 0.5 {
+                        1. - (2. * l).powi(2)
+                    } else {
+                        2. * l - 1.
+                    };
+                    mix(0.62, self.fg.l, t)
                 }
             }
         };
@@ -159,7 +174,9 @@ impl Poles {
                 } else {
                     (1., [0.; 3])
                 };
-                mapped = shift_lightness(mapped, toward, |ground| contrast(ink, ground.srgb()));
+                // Leave room for CSS rounding.
+                mapped =
+                    shift_lightness(mapped, toward, 7.01, |ground| contrast(ink, ground.srgb()));
             }
         }
         mapped
@@ -744,6 +761,54 @@ mod tests {
                 t.readable(translucent, t.poles.surface).alpha,
                 translucent.alpha
             );
+        }
+    }
+
+    #[test]
+    fn dark_marks_stay_visible_and_dark_ink_stays_near_fg() {
+        let ratio = |a: Oklch, b: Oklch| contrast(a.srgb(), b.srgb());
+        for mut t in themes().into_iter().filter(|t| t.poles.dark) {
+            let surface = t.poles.surface;
+            // A sender's highlighter mark.
+            let mark = t.map(color("#fff3ab"), Role::Background);
+            assert!(ratio(mark, surface) >= 1.4, "{mark} on {surface}");
+            let ink = t.map(color("#222"), Role::Text);
+            let ink = t.readable(ink, mark);
+            assert!(ratio(ink, mark) >= 7.0, "{ink} on {mark}");
+            // Body text in the usual dark greys reads like plain mail, not at the AAA floor.
+            for (text, least) in [("#000", 15.), ("#222", 11.5), ("#333", 9.5)] {
+                let ink = t.map(color(text), Role::Text);
+                assert!(ratio(ink, surface) >= least, "{text}: {ink}");
+            }
+            for grey in 0..16 {
+                let ink = t.map(color(&format!("#{grey:x}{grey:x}{grey:x}")), Role::Text);
+                let ink = t.readable(ink, surface);
+                assert!(ratio(ink, surface) >= 7.0, "{grey}: {ink}");
+            }
+        }
+    }
+
+    #[test]
+    fn text_solved_on_its_parent_keeps_aaa_on_a_class_cell() {
+        for mut t in themes() {
+            let surface = t.poles.surface;
+            // A stylesheet class can paint the cell; the text was solved on the parent. A dark
+            // theme maps these cells near the card; a light one keeps them, so only near-white
+            // cells fit in the margin there.
+            let cells: &[&str] = if t.poles.dark {
+                &["#e8e8e8", "#eeeeee", "#f4f4f4", "#fafafa"]
+            } else {
+                &["#f7f7f7", "#fafafa"]
+            };
+            for cell in cells {
+                let ground = t.map(color(cell), Role::Background);
+                for text in ["#555", "#666", "#707070", "#777", "#7b838f", "#888", "#999"] {
+                    let ink = t.map(color(text), Role::Text);
+                    let ink = t.readable(ink, surface);
+                    let actual = contrast(ink.srgb(), ground.srgb());
+                    assert!(actual >= 7.0, "{text} on {cell}: {actual}");
+                }
+            }
         }
     }
 

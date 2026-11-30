@@ -150,8 +150,8 @@ Item {
                   check(!flow.foundCard.visible, "no card: the field says how")
                   check(flow.passwordField.label === "App password" && flow.passwordField.hint === "Fastmail needs an app password for mail apps. Make one in your Fastmail settings.",
                         "the label and the hint, got " + flow.passwordField.hint)
-                  check(flow.settingsButton.visible && flow.settingsButton.text === "Open Fastmail settings" && flow.helpPage("app_password") === test.fastmailPage, "the Fastmail page")
-                  check(!flow.backButton.visible, "the page is the second action")
+                  check(flow.settingsLink.visible && flow.settingsLink.text === "Open Fastmail settings" && flow.helpPage("app_password") === test.fastmailPage, "the Fastmail page")
+                  check(flow.backButton.visible && flow.backButton.text === "Back", "Back is the second action")
                   const s = flow.settings()
                   check(s.imap.host === "imap.fastmail.com" && s.imap.port === 993 && s.smtp.host === "smtp.fastmail.com" && s.user === "lina@fastmail.com",
                         "Fastmail's servers, got " + JSON.stringify(s))

@@ -16,12 +16,19 @@ Window {
 
     minimumWidth: shell.item ? shell.item.windowMinimumWidth : 640
 
-    // "Add account" opened from the app; first-run setup shows while there is no account.
+    // The mail store opens off the GUI thread (Startup). Nothing that uses the mail service
+    // (MailService, AccountSetup, Booking, DesktopNotifications, the tray) is made before it is
+    // open; a store that does not open shows why, never the demo.
+    readonly property bool mailOpen: Startup.ready
+    // First-run setup shows while there is no account.
+    readonly property bool setupNeeded: mailOpen && AccountSetup.needed
+    readonly property bool mailReady: mailOpen && !AccountSetup.needed
+    // "Add account" opened from the app.
     property bool adding: false
     // Add account shows. `keepOpen` too: the first account is saved (`needed` turns false) before
     // `adding` turns true, and without it the page began to fade out and in again on the way back
     // from the browser sign-in.
-    readonly property bool setupShown: AccountSetup.needed || adding || (!!setup.item?.keepOpen && !setup.item.handedOff)
+    readonly property bool setupShown: setupNeeded || adding || (!!setup.item?.keepOpen && !setup.item.handedOff)
     // Add account fades out: the keys go back to the workspace at once.
     onAddingChanged: if (!adding) Qt.callLater(restoreWorkspaceFocus)
     // The account just added, for the inbox's welcome.
@@ -164,9 +171,10 @@ Window {
 
     // The engine uses account IDs for routing. Keep the address with each saved preference
     // so reusing a removed account's ID cannot mute someone else's mail.
-    readonly property var notificationAccounts: JSON.parse(MailService.accountsJson)
+    readonly property var notificationAccounts: mailOpen ? JSON.parse(MailService.accountsJson) : []
     readonly property string notificationScopes: JSON.stringify(notificationAccounts.map(a => [a.id, notificationPrefs.scopeFor(a)]).filter(([, scope]) => scope !== "same"))
-    property QtObject desktop: DesktopNotifications
+    // Set when the store is open (startMail); a test gives its own.
+    property QtObject desktop: null
     property bool desktopStarted: false
     function configureNotifications() {
         if (desktopStarted) desktop.configure(notificationPrefs.scope, notificationScopes, /ap/i.test(Format.locale.timeFormat(Locale.ShortFormat)))
@@ -206,7 +214,7 @@ Window {
     // pixmaps only gets white on a dark desktop, black on a light one.
     readonly property bool trayMailWaits: (shell.item?.newTotal ?? 0) > 0
     onTrayMailWaitsChanged: showTrayIcon()
-    function showTrayIcon() { Tray.setIcon(trayMailWaits, DesktopTheme.dark) }
+    function showTrayIcon() { if (desktopStarted) Tray.setIcon(trayMailWaits, DesktopTheme.dark) }
     Connections {
         target: DesktopTheme
         function onDarkChanged() { window.showTrayIcon() }
@@ -231,6 +239,8 @@ Window {
         }
     }
     function explainDenial() {
+        // The shell can load before startMail sets desktop: both follow mailOpen.
+        if (!desktopStarted) return
         if (desktop.liveProfile && desktop.backgroundReady && !Tray.available
                 && !desktop.backgroundAllowed && !notificationPrefs.explainedDenial && shell.item && lookingAtMail) {
             notificationPrefs.explainedDenial = true
@@ -300,7 +310,7 @@ Window {
     UpdateFlow {
         id: updateFlow
         prefs: updatePrefs
-        offline: MailService.status === "Offline"
+        offline: window.mailOpen && MailService.status === "Offline"
         // Through the normal quit path (C16 asks about the Outbox); the update applies only when
         // the quit really happens. It waits for the popup that asked (More, the palette) to
         // finish its exit: a window torn down during an exit transition crashes Qt.
@@ -364,7 +374,7 @@ Window {
     // A booking change while the window is active: a toast where the person looks (the Notifier
     // shows it while the window is not active).
     Connections {
-        target: Booking
+        target: window.mailOpen ? Booking : null
         function onNotice(summary, start, booking) {
             if (!window.lookingAtMail || !shell.item) return
             const when = start ? " · " + Format.locale.toString(new Date(start), "ddd, MMM d") + ", "
@@ -489,7 +499,7 @@ Window {
         savePlacement()
         if (shell.item?.compose.quitting) return
         // The tray or the desktop's background permission keeps Hyperbox running.
-        if (shell.item && (Tray.available || desktop.liveProfile && desktop.backgroundAllowed)) {
+        if (shell.item && (Tray.available || desktopStarted && desktop.liveProfile && desktop.backgroundAllowed)) {
             close.accepted = false
             if (!shell.item.compose.flushDrafts()) return
             hide()
@@ -540,7 +550,7 @@ Window {
         // The app rail (sidebar.md direction B): one rail for mail, calendar and settings, so it
         // never moves; the page beside it shows the app for the account chosen in it.
         readonly property Item page: window.displayingCalendar ? calendar.item : shell.item
-        readonly property bool railShown: !AccountSetup.needed && !!shell.item
+        readonly property bool railShown: window.mailReady && !!shell.item
             && (window.settingsOpen || (page?.railShown ?? true))
         readonly property real pageLeft: railShown ? Theme.railWidth : 0
         AppRail {
@@ -584,7 +594,7 @@ Window {
         Loader {
             id: shell
             anchors { fill: parent; leftMargin: stage.pageLeft }
-            active: !window.shuttingDown && !AccountSetup.needed
+            active: !window.shuttingDown && window.mailReady
             visible: (!window.settingsOpen || settingsFade.progress < 1) && (!window.displayingCalendar || workspaceFade.progress < 1)
             enabled: !window.settingsOpen && !window.displayingCalendar && !window.adding
             onLoaded: window.explainDenial()
@@ -628,14 +638,14 @@ Window {
         // so the first visit shows it at once (a cold build took 145 ms on real mail).
         Timer {
             interval: 1500
-            running: !window.calendarVisited && !!shell.item?.mailboxChosen && !AccountSetup.needed
+            running: !window.calendarVisited && !!shell.item?.mailboxChosen && window.mailReady
             onTriggered: window.calendarVisited = true
         }
         Loader {
             id: calendar
             objectName: "calendarLoader"
             anchors { fill: parent; leftMargin: stage.pageLeft }
-            active: window.calendarVisited && !window.shuttingDown && !AccountSetup.needed
+            active: window.calendarVisited && !window.shuttingDown && window.mailReady
             asynchronous: true
             visible: active && (!window.settingsOpen || settingsFade.progress < 1) && (window.displayingCalendar || workspaceFade.progress > 0)
             enabled: window.displayingCalendar && !window.settingsOpen && !window.adding
@@ -701,7 +711,7 @@ Window {
         Loader {
             id: settingsView
             anchors { fill: parent; leftMargin: stage.pageLeft }
-            active: !window.shuttingDown && (window.settingsOpen || settingsFade.progress > 0) && !AccountSetup.needed
+            active: !window.shuttingDown && (window.settingsOpen || settingsFade.progress > 0) && window.mailReady
             enabled: window.settingsOpen && !window.adding
             onLoaded: window.routeSettingsAccount()
             sourceComponent: SettingsView {
@@ -730,10 +740,10 @@ Window {
             id: setup
             z: 2
             anchors.fill: parent
-            active: !window.shuttingDown && (window.setupShown || setupFade.progress > 0)
+            active: !window.shuttingDown && window.mailOpen && (window.setupShown || setupFade.progress > 0)
             enabled: window.setupShown
             sourceComponent: AddAccount {
-                firstRun: AccountSetup.needed
+                firstRun: window.setupNeeded
                 onClosed: window.adding = false
                 onAdded: (name, calendars) => {
                     window.addedCalendars = calendars
@@ -754,7 +764,7 @@ Window {
         }
     }
 
-    readonly property bool workspaceKeys: !AccountSetup.needed && !adding && !settingsOpen
+    readonly property bool workspaceKeys: mailReady && !adding && !settingsOpen
         && (calendarPending || ((displayingCalendar ? calendar.item?.calendarKeys : shell.item?.mailKeys) ?? false))
     Shortcut { sequence: "G,C"; enabled: window.workspaceKeys; onActivated: window.requestWorkspace(true, Qt.TabFocusReason) }
     Shortcut { sequence: "G,M"; enabled: window.workspaceKeys; onActivated: window.requestWorkspace(false, Qt.TabFocusReason) }
@@ -763,7 +773,7 @@ Window {
     // Ctrl , opens Settings, and closes it again (design-system page SettingsNav).
     Shortcut {
         sequence: "Ctrl+,"
-        enabled: !AccountSetup.needed && !window.adding
+        enabled: window.mailReady && !window.adding
         onActivated: {
             if (window.settingsOpen) window.closeSettings()
             else window.showSettings(Qt.TabFocusReason)
@@ -784,7 +794,7 @@ Window {
     }
     // The last account removed: first-run setup starts again from Welcome.
     Connections {
-        target: AccountSetup
+        target: window.mailOpen ? AccountSetup : null
         function onNeededChanged() {
             if (AccountSetup.needed) { window.settingsOpen = false; window.calendarOpen = false; window.calendarVisited = false }
             // The first account is saved: first-run setup stays as an added account until it
@@ -827,6 +837,12 @@ Window {
     Component.onCompleted: {
         if (updateFlow.startToast === "") updateFlow.firstRun()
         if (appearanceSettings.theme !== "system") applyTheme()
+        if (mailOpen) startMail()
+    }
+    onMailOpenChanged: if (mailOpen) startMail()
+    // The parts that use the mail service, once the store is open.
+    function startMail() {
+        if (!desktop) desktop = DesktopNotifications
         desktopStarted = true
         Booking.setNotify(bookingPrefs.notify)
         desktop.setForeground(lookingAtMail)

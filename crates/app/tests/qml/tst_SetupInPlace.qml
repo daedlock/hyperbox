@@ -201,6 +201,11 @@ Item {
                   check(another.primaryButton.text === "Try again", "Try again")
                   key(Qt.Key_Escape)
               } },
+            // The scene resizes at the swap, with the new step: while the form fades out it keeps its
+            // size, so the column does not slide up and back down.
+            { what: "Back: the scene keeps its size while the form fades out", layout: false,
+              until: () => another.scenePage.stepFading && another.shownView === "manual",
+              then: () => check(another.sceneItem.width === 120, "compact during the exit, got " + another.sceneItem.width) },
             { what: "Back: what was found, the full scene", until: () => another.settled && another.view === "found" && another.sceneItem.width === 200,
               then: () => key(Qt.Key_Escape) },
 

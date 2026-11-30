@@ -132,6 +132,7 @@ fn main() {
                 "src/invitation_card.rs",
                 "src/mailboxes.rs",
                 "src/desktop_theme.rs",
+                "src/startup.rs",
                 "src/notifications.rs",
                 "src/thread_list_model.rs",
                 "src/tray.rs",

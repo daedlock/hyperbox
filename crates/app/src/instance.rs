@@ -29,15 +29,18 @@ pub fn launch(token: &str, compose: bool) {
 }
 
 /// Receives launches from the desktop: `org.freedesktop.Application` on the session bus, for the
-/// `DBusActivatable` desktop entry (docs/adr/0009). Call once, after the window loaded.
+/// `DBusActivatable` desktop entry (docs/adr/0009). Call once, after the window loaded. It starts
+/// when the mail store is open; until then, a launch reaches this process through its socket.
 pub fn serve_bus() {
     use hyperbox_desktop::application::{Launch, serve};
-    crate::service::service().spawn(async {
-        match serve(|request| launch(&request.token, request.launch == Launch::Compose)).await {
-            Ok(Some(_connection)) => std::future::pending::<()>().await,
-            Ok(None) => log::info!("another Hyperbox receives the desktop's launches"),
-            Err(e) => log::warn!("no launches from the desktop over D-Bus: {e}"),
-        }
+    crate::service::when_started(|service| {
+        service.spawn(async {
+            match serve(|request| launch(&request.token, request.launch == Launch::Compose)).await {
+                Ok(Some(_connection)) => std::future::pending::<()>().await,
+                Ok(None) => log::info!("another Hyperbox receives the desktop's launches"),
+                Err(e) => log::warn!("no launches from the desktop over D-Bus: {e}"),
+            }
+        });
     });
 }
 

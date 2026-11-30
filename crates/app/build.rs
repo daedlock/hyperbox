@@ -74,6 +74,7 @@ fn main() {
                     "qml/AddAccount.qml",
                     "qml/HtmlBody.qml",
                     "qml/MessageAttachments.qml",
+                    "qml/MessageBodies.qml",
                     "qml/MessageStack.qml",
                     "qml/InvitationCard.qml",
                     "qml/InvitationView.qml",

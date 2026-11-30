@@ -87,7 +87,9 @@ impl Service {
         let mut ticket = self.sign_in.begin();
         async move {
             let secrets = self.keyring()?;
-            let (oauth, grant, address) = ticket.guard(self.google_sign_in(false, browser)).await?;
+            let (oauth, grant, address) = ticket
+                .guard(self.google_sign_in(false, None, browser))
+                .await?;
             let _changing = self.account_changes.lock().await;
             if self
                 .accounts()
@@ -109,14 +111,18 @@ impl Service {
     pub(super) async fn google_sign_in(
         &self,
         gmail_api: bool,
+        expected: Option<&str>,
         browser: impl FnOnce(&str) + Send,
     ) -> std::result::Result<(OAuth, Grant, String), SignInError> {
         let google = self.backends.google()?;
-        let sign_in = if gmail_api {
+        let mut sign_in = if gmail_api {
             google.oauth.sign_in_for_legacy_gmail().await?
         } else {
             google.oauth.sign_in().await?
         };
+        if let Some(address) = expected {
+            sign_in = sign_in.expecting(address);
+        }
         browser(sign_in.url());
         let grant = sign_in.finish().await.map_err(SignInError::from);
         if let Some(line) = grant.as_ref().err().and_then(|e| refused_log("Google", e)) {
@@ -514,6 +520,14 @@ pub(super) mod tests {
         opened: oneshot::Receiver<String>,
         params: &str,
     ) -> u16 {
+        browser_page(opened, params).await.0
+    }
+
+    /// [`browser`], and the page the loopback answered with.
+    pub(in crate::service) async fn browser_page(
+        opened: oneshot::Receiver<String>,
+        params: &str,
+    ) -> (u16, String) {
         let consent = Url::parse(&opened.await.unwrap()).unwrap();
         assert_eq!(consent.host_str(), Some("accounts.example.com"));
         let query: HashMap<String, String> = consent.query_pairs().into_owned().collect();
@@ -522,7 +536,8 @@ pub(super) mod tests {
             query["redirect_uri"], query["state"]
         );
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
-        client.get(back).send().await.unwrap().status().as_u16()
+        let response = client.get(back).send().await.unwrap();
+        (response.status().as_u16(), response.text().await.unwrap())
     }
 
     #[test]
@@ -768,8 +783,18 @@ pub(super) mod tests {
         test.wait_for(id, |s| *s == AccountState::SignInNeeded);
 
         let (open, opened) = opener();
-        let (again, _) = test
-            .block_on(async { tokio::join!(s.reconnect(id, open), browser(opened, "code=fake")) });
+        let (again, (status, page)) = test.block_on(async {
+            tokio::join!(s.reconnect(id, open), browser_page(opened, "code=fake"))
+        });
+        // The browser waited for the address check and says it too.
+        assert_eq!(status, 400);
+        assert!(
+            page.contains(
+                "You signed in as other@example.com. Go back to Hyperbox and choose \
+                 someone@example.com on the Google page."
+            ),
+            "{page}"
+        );
 
         match again {
             Err(e @ SignInError::WrongAccount { .. }) => {

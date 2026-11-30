@@ -18,6 +18,7 @@ use hyperbox_gmail::calendar::BASE_URL;
 use hyperbox_store::calendar::FailedCalendar;
 use jiff::{ToSpan, civil::Date, tz::TimeZone};
 use std::collections::HashSet;
+use std::fmt;
 use tokio::sync::oneshot;
 
 /// How a refresh ended when it did not fail as a whole.
@@ -28,6 +29,46 @@ pub(crate) enum Refresh {
     Synced { failed: Vec<String> },
     /// A newer refresh or a local save finished first. Nothing changed; nothing to report.
     Superseded,
+}
+
+/// Why a Google calendar consent did not connect the calendar.
+#[derive(Debug)]
+pub(crate) enum ConsentError {
+    /// The person chose `got` on Google's page; the account is `expected`. Only a new consent
+    /// with the other account fixes it: nothing tries again on its own (the contract's `Auth`).
+    WrongAccount {
+        expected: String,
+        got: String,
+    },
+    Failed(Error),
+}
+
+impl From<Error> for ConsentError {
+    fn from(e: Error) -> Self {
+        ConsentError::Failed(e)
+    }
+}
+
+impl ConsentError {
+    /// What happened and the next step, for the person.
+    pub(crate) fn text(&self) -> String {
+        match self {
+            ConsentError::WrongAccount { expected, got } => {
+                format!("You chose {got}. On the Google page, choose {expected}.")
+            }
+            ConsentError::Failed(e) => e.to_string(),
+        }
+    }
+}
+
+/// For logs: no address.
+impl fmt::Display for ConsentError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ConsentError::WrongAccount { .. } => f.write_str("Google gave a different account"),
+            ConsentError::Failed(e) => e.fmt(f),
+        }
+    }
 }
 
 /// Errors that hold for every calendar of the account: stop the whole refresh.
@@ -103,11 +144,12 @@ impl Service {
         id: AccountId,
         browser: impl FnOnce(&str),
         cancelled: oneshot::Receiver<()>,
-    ) -> Result<bool> {
+    ) -> std::result::Result<bool, ConsentError> {
         if !self.desktop_enabled() {
             return Err(Error::Offline(
                 "Calendar connections are unavailable in this mode.".into(),
-            ));
+            )
+            .into());
         }
         self.authorize_calendar_with(id, browser, cancelled, oauth()?, BASE_URL)
             .await
@@ -120,7 +162,7 @@ impl Service {
         mut cancelled: oneshot::Receiver<()>,
         oauth: GoogleOAuth,
         base_url: &str,
-    ) -> Result<bool> {
+    ) -> std::result::Result<bool, ConsentError> {
         let account = self.account(id).filter(supports_google).ok_or_else(|| {
             Error::Invalid("Select a Google account to connect its calendar.".into())
         })?;
@@ -180,7 +222,7 @@ impl Service {
         write: bool,
         browser: impl FnOnce(&str),
         cancelled: &mut oneshot::Receiver<()>,
-    ) -> Result<Option<Grant>> {
+    ) -> std::result::Result<Option<Grant>, ConsentError> {
         let authorize = async {
             self.keyring_ready().await?;
             let sign_in = if write {
@@ -191,9 +233,12 @@ impl Service {
             browser(sign_in.url());
             sign_in.finish().await.map_err(|e| match e {
                 SignInFailure::Refused(reason) if reason.contains("access_denied") => {
-                    Error::Auth("Calendar access was declined.".into())
+                    Error::Auth("Calendar access was declined.".into()).into()
                 }
-                other => other.into(),
+                SignInFailure::WrongAccount { expected, got } => {
+                    ConsentError::WrongAccount { expected, got }
+                }
+                other => Error::from(other).into(),
             })
         };
         tokio::select! {
@@ -211,11 +256,12 @@ impl Service {
         id: AccountId,
         browser: impl FnOnce(&str),
         cancelled: oneshot::Receiver<()>,
-    ) -> Result<bool> {
+    ) -> std::result::Result<bool, ConsentError> {
         if !self.desktop_enabled() {
             return Err(Error::Offline(
                 "Calendar connections are unavailable in this mode.".into(),
-            ));
+            )
+            .into());
         }
         self.authorize_calendar_writes_with(id, browser, cancelled, oauth()?, BASE_URL)
             .await
@@ -228,7 +274,7 @@ impl Service {
         mut cancelled: oneshot::Receiver<()>,
         oauth: GoogleOAuth,
         base: &str,
-    ) -> Result<bool> {
+    ) -> std::result::Result<bool, ConsentError> {
         let account = self.account(id).filter(connected).ok_or_else(|| {
             Error::Invalid("Connect Google Calendar before saving events.".into())
         })?;
@@ -245,7 +291,7 @@ impl Service {
         };
         let _change = self.account_changes.lock().await;
         if !self.account(id).is_some_and(|account| connected(&account)) {
-            return Err(Error::NotFound("This account was removed.".into()));
+            return Err(Error::NotFound("This account was removed.".into()).into());
         }
         let mut writers = self.backends.calendars().lock_writers().await;
         if cancelled.try_recv() != Err(oneshot::error::TryRecvError::Empty) {

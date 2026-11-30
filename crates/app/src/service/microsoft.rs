@@ -84,7 +84,8 @@ impl Service {
         let mut ticket = self.sign_in.begin();
         async move {
             self.keyring()?;
-            let (oauth, grant, address) = ticket.guard(self.microsoft_sign_in(browser)).await?;
+            let (oauth, grant, address) =
+                ticket.guard(self.microsoft_sign_in(None, browser)).await?;
             if self.account_with_address(&address).is_some() {
                 return Err(SignInError::AlreadyAdded(address));
             }
@@ -135,10 +136,14 @@ impl Service {
     /// address. The caller's ticket bounds the wait.
     pub(super) async fn microsoft_sign_in(
         &self,
+        expected: Option<&str>,
         browser: impl FnOnce(&str) + Send,
     ) -> std::result::Result<(OAuth, Grant, String), SignInError> {
         let microsoft = self.backends.microsoft()?;
-        let sign_in = microsoft.oauth.sign_in().await?;
+        let mut sign_in = microsoft.oauth.sign_in().await?;
+        if let Some(address) = expected {
+            sign_in = sign_in.expecting(address);
+        }
         browser(sign_in.url());
         let grant = sign_in.finish().await.map_err(SignInError::from);
         if let Some(line) = grant

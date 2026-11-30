@@ -132,6 +132,97 @@ async fn approve(consent: oneshot::Receiver<String>, permission: &str) {
     );
 }
 
+/// The person chose another Google account on the consent page: the typed error names both
+/// addresses, the browser page says it, and nothing is saved.
+#[test]
+fn a_calendar_consent_with_another_google_account_is_wrong_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let profile = Mode::Real {
+        data: dir.path().to_owned(),
+        offline: true,
+    };
+    let id = SqliteStore::open(dir.path().join("mail.sqlite"))
+        .unwrap()
+        .add_account(&gmail_imap(false))
+        .unwrap();
+    let service = Service::start(&profile).unwrap();
+    service.runtime.block_on(async {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .respond_with(response(json!({
+                "access_token": "calendar-access", "refresh_token": "calendar-refresh",
+                "expires_in": 3600, "token_type": "Bearer",
+                "scope": format!("openid email {CALENDAR_READONLY_SCOPE}")
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/userinfo"))
+            .respond_with(response(
+                json!({"email": "other@example.com", "email_verified": true}),
+            ))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let oauth = oauth_for_base(Url::parse(&server.uri()).unwrap());
+        let (_cancel, cancelled) = oneshot::channel();
+        let (open, consent) = oneshot::channel();
+        let base = server.uri();
+        let grant = service.authorize_calendar_with(
+            id,
+            |url| open.send(url.to_owned()).unwrap(),
+            cancelled,
+            oauth,
+            &base,
+        );
+        let (result, page) = tokio::join!(grant, redirect_page(consent));
+        match result {
+            Err(error @ ConsentError::WrongAccount { .. }) => {
+                assert_eq!(
+                    error.text(),
+                    format!("You chose other@example.com. On the Google page, choose {ADDRESS}.")
+                );
+                assert!(!error.to_string().contains("example.com"), "a log line");
+            }
+            other => panic!("expected WrongAccount, got {other:?}"),
+        }
+        assert!(
+            page.contains(&format!(
+                "You signed in as other@example.com. Go back to Hyperbox and choose {ADDRESS} on \
+                 the Google page."
+            )),
+            "{page}"
+        );
+        let secrets = service.secrets.as_ref().unwrap();
+        let saved = secrets.load(id, SecretKind::CalendarRefreshToken).await;
+        assert_eq!(saved.unwrap(), None);
+        assert_eq!(service.account(id).unwrap().calendar, None);
+        server.verify().await;
+    });
+}
+
+/// The browser's redirect with a code; returns the page the loopback answered with.
+async fn redirect_page(consent: oneshot::Receiver<String>) -> String {
+    let consent = Url::parse(&consent.await.unwrap()).unwrap();
+    let query: HashMap<_, _> = consent.query_pairs().into_owned().collect();
+    let mut redirect = Url::parse(&query["redirect_uri"]).unwrap();
+    redirect
+        .query_pairs_mut()
+        .append_pair("code", "fake-code")
+        .append_pair("state", &query["state"]);
+    let browser = reqwest::Client::builder().no_proxy().build().unwrap();
+    browser
+        .get(redirect)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap()
+}
+
 async fn read_week(service: &Service, account: AccountId) -> Value {
     read_week_of(service, account, MONDAY).await
 }

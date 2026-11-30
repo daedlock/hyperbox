@@ -25,7 +25,9 @@ use serde_json::json;
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
-use super::super::gmail::tests::{MICROSOFT_CLIENT, Test, browser, ok, opener, revoked, save};
+use super::super::gmail::tests::{
+    MICROSOFT_CLIENT, Test, browser, browser_page, ok, opener, revoked, save,
+};
 use super::super::sign_in::done_text;
 use super::*;
 
@@ -373,8 +375,13 @@ fn sign_in_again_with_another_microsoft_account_is_refused() {
     });
     let s = &test.service;
     let (open, opened) = opener();
-    let (again, _) =
-        test.block_on(async { tokio::join!(s.reconnect(id, open), browser(opened, "code=fake")) });
+    let (again, (_, page)) = test
+        .block_on(async { tokio::join!(s.reconnect(id, open), browser_page(opened, "code=fake")) });
+    assert!(
+        page.contains("<h1 id=\"title\">Wrong account</h1>"),
+        "{page}"
+    );
+    assert!(page.contains("on the Microsoft page"), "{page}");
     let error = again.unwrap_err();
     assert_eq!(error.state(), "wrongAccount");
     assert_eq!(

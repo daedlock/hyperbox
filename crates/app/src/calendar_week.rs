@@ -171,6 +171,14 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "connectCalendar"]
         fn connect_calendar(self: Pin<&mut CalendarWeekModel>, key: QString);
+        /// Turns on the CalDAV calendar of an IMAP account (`a:<id>`) with its mail password,
+        /// or with `password` when it is not empty (the calendar's own app password). Answers
+        /// with `calendarStatus`: "connecting", then "connected", "password" (the password did
+        /// not open the calendar; the message is empty for the mail password), "noCalendar" or
+        /// "connectFailed" with its message.
+        #[qinvokable]
+        #[cxx_name = "connectCaldav"]
+        fn connect_caldav(self: Pin<&mut CalendarWeekModel>, key: QString, password: QString);
         #[qinvokable]
         #[cxx_name = "cancelConsent"]
         fn cancel_consent(self: Pin<&mut CalendarWeekModel>);
@@ -342,6 +350,37 @@ fn sync_state(state: AccountState) -> (&'static str, String, u64) {
     })
 }
 
+/// How a CalDAV connection ended, for `calendarStatus`. Nothing here retries: a server that
+/// failed for now says so and the person tries again; a refused password or a missing calendar
+/// asks for something else.
+fn caldav_status(
+    result: hyperbox_core::contract::Result<()>,
+    typed: bool,
+    provider: &str,
+) -> (&'static str, String) {
+    match result {
+        Ok(()) => ("connected", String::new()),
+        Err(Error::Auth(_)) if typed => (
+            "password",
+            "This app password did not open the calendar. Check it and try again.".into(),
+        ),
+        Err(Error::Auth(_)) => ("password", String::new()),
+        Err(Error::Offline(_)) => (
+            "connectFailed",
+            "Hyperbox is offline. Connect to the internet to continue.".into(),
+        ),
+        Err(Error::Server { .. }) => (
+            "connectFailed",
+            format!("{provider} did not answer. Try again in a moment."),
+        ),
+        Err(Error::Storage(_)) => (
+            "connectFailed",
+            "Hyperbox could not save the calendar. Try again.".into(),
+        ),
+        Err(_) => ("noCalendar", String::new()),
+    }
+}
+
 /// A week the engine's window does not hold: it is read on demand (docs/adr/0011).
 fn outside_window(start: &str) -> bool {
     use jiff::ToSpan;
@@ -370,6 +409,8 @@ pub struct CalendarWeekModelRust {
     refreshes: HashMap<AccountId, tokio::task::AbortHandle>,
     /// An open Google sign-in (read or write permission); `None` otherwise.
     consent: Option<oneshot::Sender<()>>,
+    /// Accounts whose CalDAV calendar is being turned on.
+    connecting: HashSet<AccountId>,
     task: Option<tokio::task::AbortHandle>,
     /// The last range read, to show queue results.
     shown: Option<ahead::Key>,
@@ -410,6 +451,7 @@ impl Default for CalendarWeekModelRust {
             consent_generation: 0,
             refreshes: HashMap::new(),
             consent: None,
+            connecting: HashSet::new(),
             task: None,
             shown: None,
             requested: HashSet::new(),
@@ -930,6 +972,40 @@ impl qobject::CalendarWeekModel {
         });
     }
 
+    fn connect_caldav(mut self: Pin<&mut Self>, key: QString, password: QString) {
+        let key = key.to_string();
+        let Some(id) = account_id(&key) else { return };
+        if !self.as_mut().rust_mut().connecting.insert(id) {
+            return;
+        }
+        let password = crate::account_setup::secret(&password);
+        let own = (!password.is_empty()).then_some(password);
+        let typed = own.is_some();
+        self.as_mut().calendar_status(
+            QString::from(key.as_str()),
+            QString::from("connecting"),
+            QString::default(),
+        );
+        let qt = self.qt_thread();
+        service().spawn(async move {
+            let result = service().connect_caldav_calendar(id, own).await;
+            let provider = service()
+                .account(id)
+                .map(|a| crate::service::caldav::profile_of(&a).name)
+                .filter(|name| !name.is_empty())
+                .unwrap_or("The server");
+            let (state, text) = caldav_status(result, typed, provider);
+            let _ = qt.queue(move |mut model| {
+                model.as_mut().rust_mut().connecting.remove(&id);
+                model.calendar_status(
+                    QString::from(key.as_str()),
+                    QString::from(state),
+                    QString::from(text.as_str()),
+                );
+            });
+        });
+    }
+
     fn cancel_consent(mut self: Pin<&mut Self>) {
         if let Some(cancel) = self.as_mut().rust_mut().consent.take() {
             let _ = cancel.send(());
@@ -1107,5 +1183,75 @@ impl qobject::CalendarWeekModel {
             });
         });
         self.as_mut().rust_mut().task = Some(task);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each failure of a CalDAV connection asks the person for the right next step, and no
+    /// state retries by itself: a refused password asks for one (the mail password's refusal
+    /// with no text, a typed one's with its own), offline and a server failure offer Try again,
+    /// a missing calendar offers nothing.
+    #[test]
+    fn each_caldav_failure_names_its_state() {
+        let cases = [
+            (Ok(()), false, ("connected", "")),
+            (Err(Error::Auth("401".into())), false, ("password", "")),
+            (
+                Err(Error::Auth("401".into())),
+                true,
+                (
+                    "password",
+                    "This app password did not open the calendar. Check it and try again.",
+                ),
+            ),
+            (
+                Err(Error::Offline("refused".into())),
+                false,
+                (
+                    "connectFailed",
+                    "Hyperbox is offline. Connect to the internet to continue.",
+                ),
+            ),
+            (
+                Err(Error::Server {
+                    message: "503 from https://caldav.example/".into(),
+                    retry_after: None,
+                }),
+                false,
+                (
+                    "connectFailed",
+                    "Fastmail did not answer. Try again in a moment.",
+                ),
+            ),
+            (
+                Err(Error::Storage("keyring locked".into())),
+                true,
+                (
+                    "connectFailed",
+                    "Hyperbox could not save the calendar. Try again.",
+                ),
+            ),
+            (
+                Err(Error::NotFound("none".into())),
+                false,
+                ("noCalendar", ""),
+            ),
+            (
+                Err(Error::Rejected("403".into())),
+                false,
+                ("noCalendar", ""),
+            ),
+        ];
+        for (result, typed, (state, text)) in cases {
+            let what = format!("{result:?}");
+            assert_eq!(
+                caldav_status(result, typed, "Fastmail"),
+                (state, text.to_owned()),
+                "{what}"
+            );
+        }
     }
 }

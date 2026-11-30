@@ -627,26 +627,11 @@ async fn find_calendar(net: Arc<dyn Net>, request: &CalendarRequest, password: &
             None => return json!({ "ok": false, "kind": "invalid" }),
         },
         None => {
-            let found = discovery.find(&request.address).await;
-            let hint = request
+            let host = request
                 .profile
                 .and_then(|id| PROFILES.iter().find(|p| p.id == id))
-                .and_then(|p| p.calendar.as_ref())
-                .and_then(|c| match c.service {
-                    CalendarService::CalDav(url) => Candidate::typed(url),
-                    _ => None,
-                });
-            match (found, hint) {
-                (Ok(DavFound::Service(s)), _) => Ok(DavFound::Service(s)),
-                // The provider's host decides about the password; its other failures leave the
-                // address's own answer.
-                (found, Some(hint)) => match discovery.connect(hint).await {
-                    Ok(DavFound::Service(s)) => Ok(DavFound::Service(s)),
-                    Err(e @ Error::Auth(_)) => Err(e),
-                    _ => found,
-                },
-                (found, None) => found,
-            }
+                .and_then(|p| caldav_host(p));
+            find_home(&discovery, &request.address, host).await
         }
     };
     let typed_host = || {
@@ -695,6 +680,34 @@ async fn find_calendar(net: Arc<dyn Net>, request: &CalendarRequest, password: &
         "discovered": caldav_discovered(&service.quirks),
         "calendars": calendars,
     })
+}
+
+/// The CalDAV host of a provider profile, if its calendar is on CalDAV.
+pub(crate) fn caldav_host(profile: &Profile) -> Option<&'static str> {
+    match profile.calendar.as_ref()?.service {
+        CalendarService::CalDav(url) => Some(url),
+        _ => None,
+    }
+}
+
+/// The calendar home of `address`: its own discovery first; when that finds no home, the
+/// provider's CalDAV `host`. The provider's host decides about the password; its other failures
+/// leave the address's own answer.
+pub(crate) async fn find_home(
+    discovery: &hyperbox_caldav::Discovery,
+    address: &str,
+    host: Option<&str>,
+) -> hyperbox_core::contract::Result<DavFound> {
+    let found = discovery.find(address).await;
+    match (found, host.and_then(Candidate::typed)) {
+        (Ok(DavFound::Service(s)), _) => Ok(DavFound::Service(s)),
+        (found, Some(hint)) => match discovery.connect(hint).await {
+            Ok(DavFound::Service(s)) => Ok(DavFound::Service(s)),
+            Err(e @ Error::Auth(_)) => Err(e),
+            _ => found,
+        },
+        (found, None) => found,
+    }
 }
 
 /// The swatch of each calendar by the CalendarColors rule (`hyperbox_tokens::calendar`): the

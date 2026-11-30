@@ -171,6 +171,9 @@ pub(super) fn read_days(
             json!({"key":account_key,"name":account.name,"tone":account.tone,"calendars":list,
                 "provider":provider(account),
                 "address":account.address,"google":crate::service::calendar::supports_google(account),
+                "caldav":crate::service::caldav::can_connect(account),
+                "service":crate::service::caldav::profile_of(account).name,
+                "passwordHelp":crate::service::caldav::profile_of(account).help.app_password,
                 "connected":crate::service::calendar::connected(account)}),
         );
     }

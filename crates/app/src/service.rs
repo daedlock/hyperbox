@@ -40,6 +40,7 @@ use tokio::runtime::Runtime;
 mod adding;
 pub(crate) mod booking;
 pub mod bridge;
+pub(crate) mod caldav;
 pub(crate) mod calendar;
 mod gmail;
 mod graph_move;

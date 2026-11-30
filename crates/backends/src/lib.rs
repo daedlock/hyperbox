@@ -129,7 +129,8 @@ impl Backends {
         self
     }
 
-    fn caldav_net(&self) -> Arc<dyn Net> {
+    /// The network CalDAV goes through: the system's, or a fake one in tests.
+    pub fn caldav_net(&self) -> Arc<dyn Net> {
         Arc::clone(
             self.caldav_net
                 .get_or_init(|| Arc::new(SystemNet::new()) as Arc<dyn Net>),

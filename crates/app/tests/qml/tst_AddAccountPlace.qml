@@ -4,8 +4,9 @@ import QtTest
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. Where the first-run card sits and how it moves (motion
-// spec T0–T2, Hyperbox Screens): centered across; its top set by the chooser
+// Run by crates/app/tests/qml.rs. Where the setup card sits and how it moves (motion
+// spec T0–T2, Hyperbox Screens), here for another account (first run shows its chooser on the
+// full window, tst_MailOnboarding): centered across; its top set by the chooser
 // (the chooser's center at 45% of the window height, never closer than 24 px to the top, and room
 // below for the tallest usual step). The top stays for every step, so the lockup never moves, the
 // app-password how-to included; a taller step moves the card up only as far as necessary; a window
@@ -40,7 +41,7 @@ Item {
         id: frame
         width: 1890
         height: 992
-        AddAccount { id: flow; anchors.fill: parent }
+        AddAccount { id: flow; anchors.fill: parent; firstRun: false }
     }
 
     property real startHeight: 0
@@ -90,7 +91,7 @@ Item {
             { what: "Welcome in a large window", until: () => flow.card.height > 0 && flow.card.ready,
               then: () => {
                   checkCentered("1890 × 992, Welcome")
-                  check(Math.abs(flow.chooserHeight - flow.card.height) <= 1, "the chooser sets the top")
+                  check(Math.abs(flow.chooserHeight - flow.card.chooser()) <= 1, "the chooser (without its Cancel row) sets the top")
                   check(Math.abs(box().y - chooserTop(992)) <= 1, "the chooser's center at 45%, got y " + box().y)
                   resize(1100, 700)
               } },

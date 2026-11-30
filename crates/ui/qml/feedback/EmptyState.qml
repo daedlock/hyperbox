@@ -9,15 +9,21 @@ import Hyperbox.Ui
 //         icon: "check"; title: qsTr("Inbox clear"); body: qsTr("Nothing new since 09:41.")
 //         actions: [{ label: qsTr("Compose"), icon: "pencil", kbd: "C" }]
 //     }
-// An action is { label, icon, kbd, primary, ghost } (secondary by default), at most two.
+// An action is { label, icon, kbd, primary, ghost } (secondary by default), at most two; they
+// stack when the pane is too narrow for both in a row.
 // `extra` goes between the body and the actions (CalendarConnected: the calendars found).
-// `emptyBox` shows the brand's empty box, 128 px, in place of the icon: the "Inbox clear" states
-// (Hyperbox Brand hand-off: hyperbox-empty.svg; "The icon in use", empty state 128 px).
+// `scene` shows the onboarding scene, 132 px, at rest, in place of the icon (artboard
+// MailOnboard: an empty mailbox): "mail" with its mail cards, "empty" as the empty box alone (no
+// search results). The words then take the onboarding's type and spacing. Keep the icon for an
+// error or a wait: the scene says that all is well.
 T.Control {
     id: root
 
     property string icon: "check"
-    property bool emptyBox: false
+    property string scene: ""
+    // The color of the scene box's opening: the page's ground, also on a list (artboard
+    // MailOnboard: the canvas).
+    property color ground: Theme.pageGround
     property string title
     property string body
     property var actions: []
@@ -25,10 +31,11 @@ T.Control {
 
     signal actionClicked(int index)
 
-    // .hb-empty__body: max-width 280px.
-    readonly property int bodyMaxWidth: 280
+    // .hb-empty__body: max-width 280px; with the scene, .ob-pane .ob__col: max-width 300px.
+    readonly property int bodyMaxWidth: scene !== "" ? 300 : 280
     // CSS text-wrap: balance: the narrowest width that keeps the line count of a full-width wrap.
-    readonly property int bodyWidth: balancedWidth(body, bodyMetrics.font, bodyMaxWidth)
+    // The scene's column wraps as usual.
+    readonly property int bodyWidth: scene !== "" ? bodyMaxWidth : balancedWidth(body, bodyMetrics.font, bodyMaxWidth)
 
     implicitWidth: Math.round(Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding))
     implicitHeight: Math.round(Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding))
@@ -84,23 +91,25 @@ T.Control {
     }
 
     contentItem: ColumnLayout {
-        spacing: root.spacing
+        // .ob-pane: the title 16 px under the scene, the body 6 px under the title.
+        spacing: root.scene !== "" ? 6 : root.spacing
 
-        Image {
-            visible: root.emptyBox
+        Loader {
+            active: root.scene !== ""
+            visible: active
             Layout.alignment: Qt.AlignHCenter
-            Layout.bottomMargin: 6
-            Layout.preferredWidth: 128
-            Layout.preferredHeight: 128
-            source: root.emptyBox ? "../images/hyperbox-empty.png" : ""
-            sourceSize: Qt.size(128, 128)
-            smooth: true
-            mipmap: true
-            Accessible.ignored: true
+            Layout.bottomMargin: 10
+            sourceComponent: OnboardScene {
+                kind: "mail"
+                mode: "rest"
+                cards: root.scene === "mail"
+                size: 132
+                ground: root.ground
+            }
         }
         Rectangle {
             // .hb-empty__icon: a 40 px tile, margin-bottom 6px.
-            visible: !root.emptyBox
+            visible: root.scene === ""
             Layout.alignment: Qt.AlignHCenter
             Layout.bottomMargin: 6
             implicitWidth: 40
@@ -117,7 +126,7 @@ T.Control {
             Layout.alignment: Qt.AlignHCenter
             Layout.fillWidth: true
             Layout.maximumWidth: Math.ceil(implicitWidth)
-            style: Theme.text.heading
+            style: root.scene !== "" ? Theme.text.title : Theme.text.heading
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
             text: root.title
@@ -127,7 +136,7 @@ T.Control {
             Layout.alignment: Qt.AlignHCenter
             Layout.fillWidth: true
             Layout.maximumWidth: root.bodyWidth
-            style: Theme.text.row
+            style: root.scene !== "" ? Theme.text.body : Theme.text.row
             color: Theme.fgMuted
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
@@ -139,13 +148,21 @@ T.Control {
             Layout.alignment: Qt.AlignHCenter
             sourceComponent: root.extra
         }
-        Row {
-            // .hb-empty__actions: gap 8px, margin-top 10px.
+        Grid {
+            // .hb-empty__actions: gap 8px, margin-top 10px; with the scene, .ob__cta: 20px.
             visible: root.actions.length > 0
             Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: 10
+            Layout.topMargin: root.scene !== "" ? 14 : 10
             spacing: 8
+            columns: rowWidth <= root.availableWidth ? Math.max(1, actionButtons.count) : 1
+            horizontalItemAlignment: Grid.AlignHCenter
+            readonly property real rowWidth: {
+                let width = 8 * (actionButtons.count - 1)
+                for (let i = 0; i < actionButtons.count; i++) width += actionButtons.itemAt(i)?.implicitWidth ?? 0
+                return width
+            }
             Repeater {
+                id: actionButtons
                 model: root.actions
                 Button {
                     required property var modelData

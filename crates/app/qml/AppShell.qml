@@ -1501,7 +1501,7 @@ AppFrame {
         // A filter that matches nothing shows only its end line, never the mailbox's empty state.
         emptyState: root.outboxView || (listOptions.filtering && !root.draftsView) ? null : inbox.searching ? (inbox.queryError || inbox.folderLoading || root.searchState.busy
             || (root.searchState.eligible && !root.searchState.started && !root.searchState.settled) ? null : noMatches) : root.problem !== null || inbox.folderError ? noMailYet
-            : root.mailbox === "inbox" && root.folder === "" && root.scope < 0 ? inboxClear : mailboxEmpty
+            : mailboxEmpty
         loading: root.firstLoad
         skeletonDelay: root.localRead ? 0 : Theme.timing.delaySkeleton
 
@@ -1631,52 +1631,41 @@ AppFrame {
             onSignInClicked: root.openAccountSettings(root.listEnd.accountId)
         }
     }
-    // A sync that finished with no thread (artboard InboxClear).
-    Component {
-        id: inboxClear
-        EmptyState {
-            emptyBox: true
-            title: qsTr("Inbox clear")
-            body: root.syncedAt > 0
-                ? qsTr("Nothing new since %1. New mail will show up here.").arg(new Date(root.syncedAt).toLocaleTimeString(Format.locale, Locale.ShortFormat))
-                : qsTr("New mail will show up here.")
-            actions: [{ label: qsTr("Compose"), icon: "pencil", kbd: "C" }]
-            onActionClicked: compose.newMessage()
-        }
-    }
-    // An empty mailbox (reading.md "Mailboxes"), and one account's empty Inbox (S7,
-    // artboard AccountClear).
+    // An empty mailbox: the onboarding scene at rest, its mail cards floating over the box
+    // (artboard MailOnboard inbox and folder). The Inbox (Unified, or one account's) is clear
+    // since the last sync; one account's Inbox also says what the other accounts hold.
+    readonly property var composeAction: ({ key: "compose", label: qsTr("Compose"), icon: "pencil", kbd: "C" })
     Component {
         id: mailboxEmpty
         EmptyState {
-            readonly property string name: root.scopeAccount ? root.scopeAccount.name : ""
-            readonly property int othersUnread: root.nav.unified - (root.scopeAccount ? root.scopeAccount.unread : 0)
+            readonly property int othersUnread: root.scopeAccount && !root.singleAccount
+                ? root.nav.unified - root.scopeAccount.unread : 0
             readonly property string since: root.syncedAt > 0
                 ? new Date(root.syncedAt).toLocaleTimeString(Format.locale, Locale.ShortFormat) : ""
             // The key "" is a folder: setMailbox sets it before the folder's name.
             readonly property var words: root.folder !== "" || root.mailbox === ""
-                ? { icon: "folder", title: qsTr("Nothing in %1").arg(root.mailboxTitle), body: "" }
+                ? { title: qsTr("Nothing in %1").arg(root.mailboxTitle), body: qsTr("Threads you move to %1 show up here.").arg(root.mailboxTitle) }
                 : ({
-                    inbox: root.singleAccount
-                        ? { box: true, title: qsTr("Inbox clear"), body: since ? qsTr("Nothing new since %1. New mail will show up here.").arg(since) : qsTr("New mail will show up here.") }
-                        : { box: true, title: qsTr("%1 is clear").arg(name),
-                            body: (since ? qsTr("Nothing new in %1 since %2.").arg(name).arg(since) : qsTr("Nothing new in %1.").arg(name))
-                                + (othersUnread > 0 ? "\n" + qsTr("Other accounts have %1 unread.").arg(othersUnread) : "") },
-                    starred: { icon: "star", title: qsTr("No starred threads"), body: qsTr("Star a thread to keep it here.") },
-                    sent: { icon: "send", title: qsTr("Nothing sent yet"), body: qsTr("Mail you send shows up here.") },
-                    drafts: { icon: "file", title: qsTr("No drafts"), body: qsTr("Drafts you start are saved here.") },
-                    archive: { icon: "archive", title: qsTr("Archive is empty"), body: qsTr("Archived threads are kept here.") },
-                    trash: { icon: "trash", title: qsTr("Trash is empty"), body: qsTr("Deleted threads stay here until the server removes them.") },
-                    spam: { icon: "shield", title: qsTr("No spam"), body: "" }
+                    inbox: { title: qsTr("Inbox clear"),
+                             body: (since ? qsTr("Nothing new since %1.").arg(since) : qsTr("New mail will show up here."))
+                                 + (othersUnread > 0 ? "\n" + qsTr("Other accounts have %1 unread.").arg(othersUnread) : ""),
+                             actions: [root.composeAction].concat(othersUnread > 0
+                                 ? [{ key: "unified", label: qsTr("Go to Unified Inbox"), kbd: "G I", ghost: true }] : []) },
+                    starred: { title: qsTr("No starred threads"), body: qsTr("Star a thread to keep it here.") },
+                    sent: { title: qsTr("Nothing sent yet"), body: qsTr("Mail you send shows up here."), actions: [root.composeAction] },
+                    drafts: { title: qsTr("No drafts"), body: qsTr("Drafts you start are saved here."), actions: [root.composeAction] },
+                    archive: { title: qsTr("Archive is empty"), body: qsTr("Archived threads are kept here.") },
+                    trash: { title: qsTr("Trash is empty"), body: qsTr("Deleted threads stay here until the server removes them.") },
+                    spam: { title: qsTr("No spam"), body: qsTr("Mail marked as spam shows up here.") }
                 })[root.mailbox]
-            // A clear inbox shows the empty box.
-            emptyBox: words.box === true
-            icon: words.icon ?? ""
+            scene: "mail"
             title: words.title
             body: words.body
-            actions: root.mailbox === "inbox" && !root.singleAccount && othersUnread > 0
-                ? [{ label: qsTr("Go to Unified Inbox"), kbd: "G I" }] : []
-            onActionClicked: root.go(-1, "inbox", "")
+            actions: words.actions ?? []
+            onActionClicked: index => {
+                if (actions[index].key === "compose") compose.newMessage()
+                else root.go(-1, "inbox", "")
+            }
         }
     }
     // No thread, and an account cannot sync (LoadingEmptyKit, offline pane); the banner
@@ -1739,11 +1728,12 @@ AppFrame {
     }
     Component {
         id: noMatches
+        // The box with no cards (artboard MailOnboard search).
         EmptyState {
-            icon: "search"
+            scene: "empty"
             title: qsTr("No mail matches")
             body: root.finishedSearch.length ? qsTr("Nothing on this computer or on %1 matched this search.").arg(root.searchNames(root.finishedSearch)) : qsTr("Nothing on this computer matches this search.")
-            actions: [{ label: qsTr("Clear search"), kbd: "Esc", ghost: true }]
+            actions: [{ label: qsTr("Clear search"), icon: "x", kbd: "Esc" }]
             onActionClicked: {
                 list.search.text = ""
                 list.search.chips = []

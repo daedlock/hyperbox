@@ -81,14 +81,11 @@ Item {
                   flow.googleError = null
                   signal("waiting", JSON.stringify({ text: "Waiting for Microsoft…", url: "", details: "" }))
               } },
-            { what: "waiting for Microsoft (SetupMicrosoft waiting)", until: () => flow.openAgainButton.visible,
+            { what: "waiting for Microsoft (MailOnboard waiting)", until: () => flow.scene === "waiting" && flow.cancelButton.visible,
               then: () => {
-                  check(flow.card.title === "Continue in your browser", "the title, got " + flow.card.title)
-                  check(flow.card.body === "Microsoft’s sign-in page is open. Sign in there and you will come straight back here.",
-                        "the body, got " + flow.card.body)
-                  check(flow.openAgainButton.text === "Open the browser again", "Open the browser again")
-                  check(!flow.primaryButton.visible, "no primary action while waiting")
-                  check(flow.backButton.visible && flow.backButton.text === "Cancel", "Cancel")
+                  check(flow.sceneTitle.text === "Continue in your browser", "the title, got " + flow.sceneTitle.text)
+                  check(flow.sceneBody.text === "Sign in to Microsoft, then come back.", "the body, got " + flow.sceneBody.text)
+                  check(!flow.page.visible, "first run: the full window, no card")
                   signal("signedIn", test.signedIn)
               } },
             { what: "Add this account? (SetupMicrosoft done)", until: () => flow.step === "microsoftConfirm" && flow.primaryButton.activeFocus,
@@ -138,6 +135,8 @@ Item {
               } },
             { what: "Continue with Microsoft again", until: () => flow.step === "microsoft" && flow.googleError !== null,
               then: () => signal("done", JSON.stringify({ text: "Microsoft 365 added.", url: "", details: "" })) },
+            { what: "done holds for the first sync", until: () => flow.scene === "syncing",
+              then: () => flow.syncWaitMax = 0 },
             { what: "done adds the account", until: () => test.addedName === "Microsoft 365",
               then: () => {
                   flow.visible = false

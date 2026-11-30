@@ -22,12 +22,20 @@ import Hyperbox.Ui
 // AccountSetup tests the servers, finds the CalDAV calendar (no pick step: every calendar found
 // is connected) and saves the account; the Google and Microsoft paths call MailService.
 // A step change slides (OnboardCard); everything inside a step changes in place.
+// First-run setup (artboard MailOnboard) shows the chooser, the browser sign-in and the first
+// sync on the full window with the onboarding scene; every other step uses the card, and the two
+// cross-fade. After the first account is saved the page holds: "Getting your mail" until its
+// newest mail is in, then the done sequence and the hand-off to the inbox (`added`).
 // The capture driver and the tests set the state properties directly.
 Rectangle {
     id: root
 
     // First run needs an account. A person adding another can close the provider chooser.
     property bool firstRun: true
+    // This flow started as first-run setup: it keeps its pages after the account is saved, when
+    // `firstRun` turns false.
+    property bool onboarding: false
+    onFirstRunChanged: if (firstRun) onboarding = true
     // welcome (the chooser) | address (Other provider) | manual | limits | calendar | google |
     // microsoft | microsoftConfirm
     property string step: "welcome"
@@ -121,10 +129,16 @@ Rectangle {
     // The account is saved and syncs; `calendars` ([{ name, color }]) are the ones it connected.
     signal added(string name, var calendars)
 
-    // For the tests: the controls they click and read.
-    readonly property alias googleButton: googleButton
-    readonly property alias microsoftButton: microsoftButton
-    readonly property alias otherButton: otherButton
+    // For the tests: the controls they click and read. First-run setup has its chooser on the
+    // full window.
+    readonly property Item googleButton: onboarding ? sceneChooser.google : cardChooser.google
+    readonly property Item microsoftButton: onboarding ? sceneChooser.microsoft : cardChooser.microsoft
+    readonly property Item otherButton: onboarding ? sceneChooser.other : cardChooser.other
+    readonly property alias cancelButton: sceneCancel
+    readonly property alias scenePage: scenePage
+    readonly property alias sceneAppPasswordButton: sceneAppPassword
+    readonly property alias sceneTitle: sceneTitle
+    readonly property alias sceneBody: sceneBody
     readonly property alias lookingSteps: lookingSteps
     readonly property alias foundCard: foundCard
     readonly property alias foundHead: foundHead
@@ -439,8 +453,8 @@ Rectangle {
 
     function back() {
         // A save cannot be stopped half-way; a Google cancel waits for its answer; "Connected"
-        // closes by itself.
-        if (busy === "cancelling" || busy === "saving" || connected) return
+        // and the first sync close by themselves.
+        if (busy === "cancelling" || busy === "saving" || connected || hold !== "") return
         if (step === "calendar") {
             // Skip: the account is saved without a calendar.
             skipCalendar()
@@ -488,7 +502,7 @@ Rectangle {
     }
 
     function primary() {
-        if (!primaryEnabled || connected) return
+        if (!primaryEnabled || connected || hold !== "") return
         if (inBrowser) {
             if (!googleError) return
             if (googleError.state === "duplicate") closed()
@@ -755,7 +769,77 @@ Rectangle {
     Timer {
         id: connectedHold
         interval: Theme.timing.minSpinner
-        onTriggered: root.added(root.addedName, root.calendar ? root.calendar.calendars : [])
+        onTriggered: {
+            if (root.onboarding) root.holdFirstSync(root.addedName, root.address.trim())
+            else root.handOff()
+        }
+    }
+    function handOff() {
+        added(addedName, calendar ? calendar.calendars : [])
+    }
+
+    // ---- First-run: the first sync and done ----
+
+    // syncing (the newest mail comes in) | done (the success sequence) | "": no hold.
+    property string hold: ""
+    // The address the done line names.
+    property string addedAddress: ""
+    // The longest "Getting your mail" waits before done (a big or slow first sync goes on in the
+    // inbox), and the shortest it shows.
+    property int syncWaitMax: 15000
+    property int syncShowMin: 1000
+    // Main keeps the page while it may still add the first account: AccountSetup's `needed`
+    // turns false when the account is saved, before the flow here ends.
+    readonly property bool keepOpen: connected || hold !== "" || inBrowser || step === "microsoftConfirm"
+
+    function holdFirstSync(name, address) {
+        addedName = name
+        addedAddress = address
+        waitedEnough = false
+        shownEnough = false
+        hold = "syncing"
+        syncCap.restart()
+        syncMin.restart()
+        settleSync()
+    }
+    // The new account's sync state ({ state }) and its first sync's count ({ messages }).
+    readonly property var heldState: hold === "" ? null
+        : JSON.parse(MailService.accountStatesJson).find(a => a.name === addedName) ?? null
+    readonly property var heldProgress: hold === "" ? null
+        : JSON.parse(AccountSetup.syncing).find(a => a.name === addedName) ?? null
+    onHeldStateChanged: settleSync()
+    onHeldProgressChanged: settleSync()
+    property bool waitedEnough: false
+    property bool shownEnough: false
+    Timer { id: syncCap; interval: root.syncWaitMax; onTriggered: { root.waitedEnough = true; root.settleSync() } }
+    Timer { id: syncMin; interval: root.syncShowMin; onTriggered: { root.shownEnough = true; root.settleSync() } }
+    // Once: the page goes on showing while Main fades it out.
+    property bool handedOff: false
+    function toInbox() {
+        if (handedOff) return
+        handedOff = true
+        handOff()
+    }
+    // Done when the newest mail is in, the first sync ended, or it took long enough. An account
+    // that cannot sync goes to the inbox at once: its banner says why.
+    function settleSync() {
+        if (hold !== "syncing" || handedOff) return
+        const state = heldState ? heldState.state : ""
+        if (["offline", "signIn", "blocked", "busy", "failed"].includes(state)) return toInbox()
+        const mailIn = (heldProgress ? heldProgress.messages : 0) > 0
+        if (waitedEnough || (shownEnough && (mailIn || state === "idle"))) {
+            hold = "done"
+            if (Theme.motionScale === 0) toInbox()
+        }
+    }
+    // 0-1700 ms: the scene's done sequence (the words rise at 600 ms). 1900 ms: the column fades
+    // out (ease-exit); 2000 ms: the inbox takes the window (artboard CalendarOnboard's timings).
+    SequentialAnimation {
+        running: root.hold === "done" && Theme.motionScale > 0
+        PauseAnimation { duration: 1900 * Theme.motionScale }
+        ScriptAction { script: sceneLeave.start() }
+        PauseAnimation { duration: 100 * Theme.motionScale }
+        ScriptAction { script: root.toInbox() }
     }
 
     Connections {
@@ -880,8 +964,11 @@ Rectangle {
             if (state === "waiting") return
             root.busy = ""
             if (state === "done") {
-                // Saved first, as on the IMAP path: refresh() can close this screen.
-                root.added(text.endsWith(" added.") ? text.slice(0, -" added.".length) : "Gmail", [])
+                // Saved first, as on the IMAP path: refresh() can close this screen. A Gmail
+                // account's name is its address.
+                const name = text.endsWith(" added.") ? text.slice(0, -" added.".length) : "Gmail"
+                if (root.onboarding) root.holdFirstSync(name, name)
+                else root.added(name, [])
                 AccountSetup.refresh()
             } else if (state === "cancelled" || state === "replaced") {
                 // The person asked for it: no message (G4).
@@ -912,7 +999,9 @@ Rectangle {
                 root.microsoftSignedIn = step
                 root.step = "microsoftConfirm"
             } else if (state === "done") {
-                root.added(step.text.endsWith(" added.") ? step.text.slice(0, -" added.".length) : "Microsoft", [])
+                const name = step.text.endsWith(" added.") ? step.text.slice(0, -" added.".length) : "Microsoft"
+                if (root.onboarding) root.holdFirstSync(name, root.microsoftSignedIn ? root.microsoftSignedIn.address : name)
+                else root.added(name, [])
                 AccountSetup.refresh()
             } else if (state === "cancelled" || state === "replaced") {
                 root.goBack(root.googleFrom)
@@ -955,7 +1044,7 @@ Rectangle {
     function focusStep() {
         if (locked) return
         switch (step) {
-        case "welcome": googleButton.forceActiveFocus(); break
+        case "welcome": root.googleButton.forceActiveFocus(); break
         case "address":
             if (working) break
             if (wantsPassword) passwordField.input.forceActiveFocus()
@@ -978,7 +1067,10 @@ Rectangle {
             break
         }
     }
-    Component.onCompleted: focusStep()
+    Component.onCompleted: {
+        onboarding = firstRun
+        focusStep()
+    }
 
     // Esc never saves: on a calendar card it does nothing (Skip saves the account).
     Keys.onEscapePressed: if (step !== "calendar") back()
@@ -1093,6 +1185,8 @@ Rectangle {
     Flickable {
         id: page
         anchors.fill: parent
+        visible: cardFade.progress > 0
+        enabled: root.scene === ""
         contentWidth: width
         contentHeight: Math.max(height, card.y + card.height + 24)
         boundsBehavior: Flickable.StopAtBounds
@@ -1122,13 +1216,12 @@ Rectangle {
                 : root.step === "manual" ? qsTr("Server settings")
                 : qsTr("Almost ready")
             body: root.step === "calendar" ? root.calendarBody
-                : root.step === "welcome" ? qsTr("Choose your email provider.")
+                : root.step === "welcome" ? root.chooserBody
                 : root.step === "address" ? qsTr("Hyperbox finds your provider from your address.")
                 : root.step === "proton" ? (root.bridge === "trust" ? qsTr("Bridge makes its own certificate, so no authority can vouch for it. Hyperbox trusts it for Bridge on this computer only, and stops if it ever changes.")
                     : root.bridge === "password" ? qsTr("Type your Proton address and the password from Bridge.")
                     : qsTr("Proton encrypts your mail, so mail apps read it through Proton Mail Bridge, an app from Proton. Bridge runs on this computer, and Hyperbox connects only to it."))
-                : root.step === "google" ? qsTr("Google’s sign-in page is open. Approve access there and you’ll come straight back here.")
-                : root.step === "microsoft" ? qsTr("Microsoft’s sign-in page is open. Sign in there and you will come straight back here.")
+                : root.inBrowser ? root.browserBody
                 : root.step === "microsoftConfirm" ? qsTr("Microsoft signed you in as %1.")
                     .arg("<span style=\"color: %1; font-weight: 500\">%2</span>".arg(Theme.fg).arg(root.escaped(root.microsoftSignedIn ? root.microsoftSignedIn.address : "")))
                 : root.step === "manual" ? (root.found && root.found.source !== "none"
@@ -1136,8 +1229,7 @@ Rectangle {
                     : qsTr("We couldn’t find published settings for %1. Check the suggested servers with your provider before connecting.").arg(root.domain))
                 : qsTr("The connection works. One thing to know first.")
 
-            // F1 Welcome (SetupChooser): Google, Microsoft, Other provider, then where the mail
-            // lives.
+            // F1 Welcome (SetupChooser) for another account: the first-run chooser's buttons.
             OnboardRow {
                 card: card
                 shown: root.step === "welcome"
@@ -1156,71 +1248,11 @@ Rectangle {
                             text: root.banner ? root.banner.text : ""
                         }
                     }
-                    ColumnLayout {
+                    ProviderButtons {
+                        id: cardChooser
                         Layout.fillWidth: true
-                        spacing: 8
-                        Button {
-                            id: googleButton
-                            Layout.fillWidth: true
-                            size: "lg"
-                            icon.name: "google"
-                            text: qsTr("Continue with Google")
-                            enabled: !root.working
-                            onClicked: root.pick("google")
-                        }
-                        Button {
-                            id: microsoftButton
-                            Layout.fillWidth: true
-                            size: "lg"
-                            icon.name: "microsoft"
-                            text: qsTr("Continue with Microsoft")
-                            enabled: !root.working
-                            onClicked: root.pick("microsoft")
-                        }
-                        Button {
-                            id: otherButton
-                            Layout.fillWidth: true
-                            size: "lg"
-                            icon.name: "mail"
-                            text: qsTr("Other provider")
-                            enabled: !root.working
-                            onClicked: root.pick("other")
-                        }
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        style: Theme.text.caption
-                        color: Theme.fgMuted
-                        wrapMode: Text.WordWrap
-                        text: qsTr("Google and Microsoft open your browser to sign in. Use Other provider for Fastmail, iCloud, Yahoo, Proton and all other email services.")
-                    }
-                }
-            }
-            // The note: a 1 px line, 16 px, then the lock and where the mail lives.
-            OnboardRow {
-                card: card
-                shown: root.step === "welcome"
-                gap: 24
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 16
-                    Separator {}
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 10
-                        Icon {
-                            Layout.alignment: Qt.AlignTop
-                            name: "lock"
-                            size: 16
-                            color: Theme.fgMuted
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            style: Theme.text.caption
-                            color: Theme.fgMuted
-                            wrapMode: Text.Wrap
-                            text: qsTr("Your mail and sign-in details stay on this computer. Hyperbox has no servers of its own.")
-                        }
+                        working: root.working
+                        onPicked: key => root.pick(key)
                     }
                 }
             }
@@ -1811,6 +1843,214 @@ Rectangle {
                     }
                 }
             }
+        }
+    }
+
+    // ---- First-run pages (artboard MailOnboard) ----
+
+    // The full-window page on show: welcome | waiting | syncing | done, or "" for the card.
+    readonly property string scene: hold !== "" ? hold
+        : !onboarding ? ""
+        : step === "welcome" ? "welcome"
+        : inBrowser && googleError === null ? "waiting" : ""
+    // The page's words and parts: the last page, also while it fades out.
+    property string shownScene: ""
+    onSceneChanged: {
+        if (scene !== "") shownScene = scene
+        // The card took its new step behind the page: it shows it at once, with no motion.
+        else Qt.callLater(card.jump)
+    }
+    // The card and the page cross-fade; the card leaves at once, so its new words never show
+    // on the way out.
+    WorkspaceTransition { id: sceneFade; shown: root.scene !== ""; target: scenePage }
+    WorkspaceTransition { id: cardFade; shown: root.scene === ""; animate: root.scene === ""; target: page }
+
+    readonly property string chooserBody: qsTr("Read Gmail, Outlook, iCloud and all your other mail in one fast inbox.")
+    readonly property string browserBody: browserIssuer === "microsoft"
+        ? qsTr("Sign in to Microsoft, then come back.") : qsTr("Sign in to Google, then come back.")
+    readonly property var sceneCopy: ({
+        welcome: [qsTr("Add your first account"), chooserBody],
+        waiting: [qsTr("Continue in your browser"), browserBody],
+        syncing: [qsTr("Getting your mail"), qsTr("Your newest mail comes first.")],
+        done: [qsTr("Your inbox is ready"), qsTr("%1 is on this computer.").arg(addedAddress)]
+    })
+    // A problem on the chooser (the keyring), or Google's "Access blocked" hint while it waits.
+    readonly property var sceneBanner: shownScene === "welcome" ? banner : shownScene === "waiting" ? googleBanner : null
+
+    Flickable {
+        id: scenePage
+        anchors.fill: parent
+        visible: sceneFade.progress > 0
+        enabled: root.scene !== ""
+        contentWidth: width
+        contentHeight: Math.max(height, sceneLayout.implicitHeight)
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+
+        // The column sits a little above the middle of the free space: 2 parts above, 3 below,
+        // as CSS flex shares it (Qt's stretch factors would share only what is left after each
+        // gap's minimum).
+        ColumnLayout {
+            id: sceneLayout
+            width: scenePage.width
+            height: scenePage.contentHeight
+            spacing: 0
+            Item { Layout.preferredHeight: Math.max(Theme.space6, 0.4 * (scenePage.height - sceneColumn.implicitHeight)) }
+            ColumnLayout {
+                id: sceneColumn
+                Layout.alignment: Qt.AlignHCenter
+                Layout.leftMargin: 32
+                Layout.rightMargin: 32
+                Layout.maximumWidth: 380
+                spacing: 0
+
+                Loader {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.preferredWidth: 200
+                    Layout.preferredHeight: 228
+                    active: scenePage.visible
+                    sourceComponent: OnboardScene {
+                        kind: "mail"
+                        size: 200
+                        ground: root.islands ? Theme.island : Theme.canvas
+                        mode: ({ welcome: "idle", waiting: "waiting", syncing: "syncing", done: "done" })[root.shownScene] ?? "idle"
+                    }
+                }
+                ColumnLayout {
+                    id: sceneWords
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.fillWidth: true
+                    Layout.topMargin: 16
+                    spacing: 6
+                    // The done words rise 4 px as they fade in, from 600 ms.
+                    property real shown: 1
+                    opacity: shown
+                    transform: Translate { y: 4 * (1 - sceneWords.shown) }
+                    SequentialAnimation {
+                        running: root.hold === "done" && Theme.motionScale > 0
+                        PropertyAction { target: sceneWords; property: "shown"; value: 0 }
+                        PauseAnimation { duration: 600 * Theme.motionScale }
+                        NumberAnimation {
+                            target: sceneWords; property: "shown"; to: 1; duration: 400 * Theme.motionScale
+                            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
+                        }
+                    }
+                    Label {
+                        id: sceneTitle
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        style: Theme.text.title
+                        color: Theme.fg
+                        text: root.sceneCopy[root.shownScene]?.[0] ?? ""
+                        Accessible.role: Accessible.Heading
+                    }
+                    Label {
+                        id: sceneBody
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        style: Theme.text.body
+                        color: Theme.fgMuted
+                        text: root.sceneCopy[root.shownScene]?.[1] ?? ""
+                    }
+                }
+                Banner {
+                    visible: root.sceneBanner !== null
+                    Layout.fillWidth: true
+                    Layout.topMargin: 24
+                    tone: root.sceneBanner ? root.sceneBanner.tone : ""
+                    icon: root.sceneBanner ? root.sceneBanner.icon : "alert"
+                    text: root.sceneBanner ? root.sceneBanner.text : ""
+                }
+                ProviderButtons {
+                    id: sceneChooser
+                    visible: root.shownScene === "welcome"
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.topMargin: 28
+                    Layout.fillWidth: false
+                    Layout.preferredWidth: 300
+                    working: root.working
+                    onPicked: key => root.pick(key)
+                }
+                RowLayout {
+                    visible: root.shownScene === "waiting"
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.topMargin: 24
+                    spacing: 8
+                    Button {
+                        id: sceneAppPassword
+                        visible: root.offersAppPassword
+                        variant: "ghost"
+                        size: "lg"
+                        icon.name: "lock"
+                        text: qsTr("Use an app password")
+                        onClicked: root.useAppPassword()
+                    }
+                    Button {
+                        id: sceneCancel
+                        size: "lg"
+                        text: qsTr("Cancel")
+                        enabled: root.busy !== "cancelling"
+                        onClicked: root.back()
+                    }
+                }
+            }
+            Item { Layout.fillHeight: true; Layout.minimumHeight: Theme.space6 }
+        }
+        WheelScroller { flickable: scenePage; enabled: scenePage.contentHeight > scenePage.height }
+
+        // The hand-off: the column fades out (200 ms, ease-exit) while the inbox comes.
+        ParallelAnimation {
+            id: sceneLeave
+            NumberAnimation {
+                target: sceneColumn; property: "opacity"; to: 0; duration: 200 * Theme.motionScale
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit
+            }
+            NumberAnimation {
+                target: sceneColumn; property: "scale"; to: 0.98; duration: 200 * Theme.motionScale
+                easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit
+            }
+        }
+    }
+
+    // The chooser's three choices (artboard MailOnboard welcome): Google first and filled, then
+    // Microsoft, then Other provider as a ghost.
+    component ProviderButtons: ColumnLayout {
+        property bool working: false
+        readonly property alias google: google
+        readonly property alias microsoft: microsoft
+        readonly property alias other: other
+        signal picked(string key)
+        spacing: 8
+        Button {
+            id: google
+            Layout.fillWidth: true
+            variant: "primary"
+            size: "lg"
+            icon.name: "google"
+            text: qsTr("Continue with Google")
+            enabled: !parent.working
+            onClicked: parent.picked("google")
+        }
+        Button {
+            id: microsoft
+            Layout.fillWidth: true
+            size: "lg"
+            icon.name: "microsoft"
+            text: qsTr("Continue with Microsoft")
+            enabled: !parent.working
+            onClicked: parent.picked("microsoft")
+        }
+        Button {
+            id: other
+            Layout.fillWidth: true
+            variant: "ghost"
+            size: "lg"
+            icon.name: "mail"
+            text: qsTr("Other provider")
+            enabled: !parent.working
+            onClicked: parent.picked("other")
         }
     }
 

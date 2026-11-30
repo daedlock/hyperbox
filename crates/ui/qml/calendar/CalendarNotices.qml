@@ -55,10 +55,12 @@ ColumnLayout {
                 readonly property var modelData: row.modelData
                 readonly property var notice: notices.noticeFor(modelData.key)
                 readonly property bool waiting: notice.state === "authorizing"
-                readonly property bool needsConsent: notice.state === "expired" || notice.state === "consentFailed"
+                readonly property bool needsConsent: ["expired", "consentFailed", "wrongAccount"].includes(notice.state)
                 icon: waiting ? "calendar" : "alert"
                 tone: waiting ? "" : "warning"
-                text: modelData.address + " · " + (waiting ? qsTr("Waiting for Google…") : notice.message ?? "")
+                text: modelData.address + " · " + (waiting ? qsTr("Waiting for Google…")
+                    : notice.state === "wrongAccount" ? qsTr("You chose %1. On the Google page, choose %2.").arg(notice.message).arg(modelData.address)
+                    : notice.message ?? "")
                 action: waiting ? qsTr("Cancel") : needsConsent ? qsTr("Connect") : qsTr("Retry")
                 enabled: !notice.serverUntil || notice.serverUntil <= Date.now()
                 onActionClicked: {

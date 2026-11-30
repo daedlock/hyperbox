@@ -629,8 +629,33 @@ async fn calendar_consent_requires_the_selected_account_and_calendar_permission(
         );
         assert_eq!(q["login_hint"], "p@example.com");
         let url = redirect(&consent, &format!("state={}&code=test-code", q["state"]));
-        let (outcome, _) = tokio::join!(sign_in.finish(), browser(&url));
+        let (outcome, (status, page)) = tokio::join!(sign_in.finish(), browser(&url));
         assert_eq!(outcome.is_ok(), succeeds, "{outcome:?}");
+        assert_eq!(status == 200, succeeds, "{page}");
+        // The browser page says how the sign-in ended: it waited for the account check.
+        match outcome {
+            Ok(_) => assert!(page.contains("You are signed in to Google"), "{page}"),
+            Err(SignInFailure::WrongAccount { expected, got }) => {
+                assert_eq!(
+                    (expected.as_str(), got.as_str()),
+                    ("p@example.com", address)
+                );
+                assert!(
+                    page.contains(
+                        "You signed in as other@example.com. Go back to Hyperbox and choose \
+                         p@example.com on the Google page."
+                    ),
+                    "{page}"
+                );
+                let error = Error::from(SignInFailure::WrongAccount { expected, got });
+                assert!(matches!(&error, Error::Auth(m) if !m.contains("example.com")));
+            }
+            Err(SignInFailure::Refused(_)) => assert!(page.contains("Access not given")),
+            Err(other) => {
+                assert!(!matches!(other, SignInFailure::BadClient(_)));
+                assert!(page.contains("Sign-in did not finish"), "{page}");
+            }
+        }
     }
 }
 

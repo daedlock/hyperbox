@@ -168,6 +168,10 @@ pub mod qobject {
             scope: QString,
             hidden: QString,
         );
+        /// Asks Google for the calendar of a Google account (`a:<id>`) in the browser. Answers
+        /// with `calendarStatus`: "authorizing", then "connected", "cancelled", "wrongAccount"
+        /// (the message is the address chosen on Google's page) or "consentFailed" with its
+        /// message.
         #[qinvokable]
         #[cxx_name = "connectCalendar"]
         fn connect_calendar(self: Pin<&mut CalendarWeekModel>, key: QString);
@@ -266,7 +270,7 @@ pub mod qobject {
 }
 
 use crate::service::{
-    calendar::{Refresh, connected},
+    calendar::{ConsentError, Refresh, connected},
     service,
 };
 use cxx_qt::{CxxQtType, Threading};
@@ -905,7 +909,7 @@ impl qobject::CalendarWeekModel {
                     Ok(false) => ("consentFailed", WRITE_PERMISSION.to_owned()),
                     Err(e) => {
                         log::warn!("calendar write permission failed: {e}");
-                        ("consentFailed", e.to_string())
+                        ("consentFailed", e.text())
                     }
                 };
                 model.calendar_status(
@@ -961,7 +965,9 @@ impl qobject::CalendarWeekModel {
                 let (state, text) = match result {
                     Ok(true) => ("connected", String::new()),
                     Ok(false) => ("cancelled", String::new()),
-                    Err(e) => ("consentFailed", e.to_string()),
+                    // The page names the account's own address next to the chosen one.
+                    Err(ConsentError::WrongAccount { got, .. }) => ("wrongAccount", got),
+                    Err(e) => ("consentFailed", e.text()),
                 };
                 model.calendar_status(
                     QString::from(key.as_str()),

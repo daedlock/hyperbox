@@ -1,5 +1,7 @@
 //! The loopback redirect (RFC 8252 7.3): a one-time HTTP listener on `127.0.0.1` and a random
-//! port. The issuer sends the browser back to it with `code` and `state`, or with `error`.
+//! port. The issuer sends the browser back to it with `code` and `state`, or with `error`. The
+//! browser waits for its page until the sign-in knows how it ended ([`Reply`]), so the page
+//! never says "signed in" for a code that the issuer then refuses or for another account.
 
 use std::net::Ipv4Addr;
 use std::sync::Arc;
@@ -8,6 +10,7 @@ use std::time::Duration;
 use hyperbox_core::contract::{Blocked, Error, Result};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::oneshot;
 use tokio::task::JoinSet;
 use url::form_urlencoded;
 
@@ -19,6 +22,10 @@ const MAX_HEAD: usize = 16 * 1024;
 /// The pause after a failed `accept` (too many open files, for example), so a lasting failure
 /// does not spin the loop.
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
+/// How long the browser waits for the outcome of the code exchange and the account check
+/// before it gets the neutral signed-in page. The exchange and the check take a second or two;
+/// a slow issuer must not keep the tab loading for the whole request timeout.
+const ANSWER_WAIT: Duration = Duration::from_secs(15);
 
 /// The browser pages (artboard `BrowserSignin`), drawn on the BrowserSignin artboard (Hyperbox Screens). Each is
 /// one self-contained file: inline CSS, icon and fonts, no scripts.
@@ -26,8 +33,12 @@ const SIGNED_IN: &str = include_str!("../templates/done.html");
 const REFUSED: &str = include_str!("../templates/refused.html");
 const FAILED: &str = include_str!("../templates/error.html");
 const OTHER_SIGN_IN: &str = include_str!("../templates/other.html");
+const WRONG_ACCOUNT: &str = include_str!("../templates/wrong.html");
 /// Where the pages name the provider that signed the person in.
 const PROVIDER: &str = "{provider}";
+/// Where the wrong-account page names the address the person chose and the one to choose.
+const GOT: &str = "{got}";
+const EXPECTED: &str = "{expected}";
 /// The pages need nothing from outside; this blocks everything else.
 const CSP: &str = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:";
 
@@ -35,6 +46,34 @@ pub struct Loopback {
     listener: TcpListener,
     redirect_uri: String,
     provider: &'static str,
+    /// [`ANSWER_WAIT`]; shorter in tests.
+    answer_wait: Duration,
+}
+
+/// The page the browser gets after the code exchange.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Page {
+    SignedIn,
+    /// The issuer did not give a required permission.
+    Refused,
+    /// The person chose `got` on the issuer's page; this sign-in is for `expected`.
+    WrongAccount {
+        expected: String,
+        got: String,
+    },
+    Failed,
+}
+
+/// The browser's redirect request, open until [`Reply::send`]. A reply that is dropped, or that
+/// comes after [`ANSWER_WAIT`], gives the neutral signed-in page.
+#[derive(Debug)]
+pub(crate) struct Reply(oneshot::Sender<Page>);
+
+impl Reply {
+    pub fn send(self, page: Page) {
+        // The tab may be closed: the page is a courtesy.
+        let _ = self.0.send(page);
+    }
 }
 
 impl Loopback {
@@ -51,6 +90,7 @@ impl Loopback {
             listener,
             redirect_uri: format!("http://127.0.0.1:{port}"),
             provider,
+            answer_wait: ANSWER_WAIT,
         })
     }
 
@@ -59,18 +99,25 @@ impl Loopback {
         &self.redirect_uri
     }
 
-    /// Waits for the redirect with this `state` and returns its `code`; `error` there (the
-    /// person said no) is [`Error::Auth`], and only that is, except a tenant that needs its
-    /// admin's approval first: that is `Blocked(AdminConsent)` with no `help`. A redirect with another `state` gets a 400 and other
-    /// requests (a favicon) a 404; the wait goes on, so neither can stop a sign-in.
-    pub async fn code(self, state: &str) -> Result<String> {
+    /// Waits for the redirect with this `state` and returns its `code`, and the [`Reply`] that
+    /// gives the browser its page. `error` there (the person said no) is [`Error::Auth`], and
+    /// only that is, except a tenant that needs its admin's approval first: that is
+    /// `Blocked(AdminConsent)` with no `help`; the browser gets its page at once. A redirect with
+    /// another `state` gets a 400 and other requests (a favicon) a 404; the wait goes on, so
+    /// neither can stop a sign-in.
+    pub async fn code(self, state: &str) -> Result<(String, Reply)> {
         let state: Arc<str> = state.into();
         let mut connections = JoinSet::new();
         loop {
             tokio::select! {
                 accepted = self.listener.accept() => match accepted {
                     Ok((stream, _)) => {
-                        connections.spawn(serve(stream, Arc::clone(&state), self.provider));
+                        connections.spawn(serve(
+                            stream,
+                            Arc::clone(&state),
+                            self.provider,
+                            self.answer_wait,
+                        ));
                     }
                     Err(_) => tokio::time::sleep(ACCEPT_RETRY).await,
                 },
@@ -97,30 +144,79 @@ enum Request {
     Redirect(Result<String>),
 }
 
-/// Answers one connection. `None` when it was not the redirect of this sign-in.
+/// Answers one connection. `None` when it was not the redirect of this sign-in. The redirect
+/// with a code keeps its connection in a task of its own, which answers when the [`Reply`]
+/// comes: [`Loopback::code`] returns, and its other connections close, before that.
 async fn serve(
     mut stream: TcpStream,
     state: Arc<str>,
     provider: &'static str,
-) -> Option<Result<String>> {
+    answer_wait: Duration,
+) -> Option<Result<(String, Reply)>> {
     let head = tokio::time::timeout(READ_TIMEOUT, read_head(&mut stream))
         .await
         .ok()??;
     let request = parse(&head, &state);
     let (status, page) = match &request {
+        Request::Redirect(Ok(code)) => {
+            let (reply, page) = oneshot::channel();
+            tokio::spawn(async move {
+                let page = tokio::time::timeout(answer_wait, page)
+                    .await
+                    .ok()
+                    .and_then(|page| page.ok())
+                    .unwrap_or(Page::SignedIn);
+                let (status, page) = render(&page);
+                let _ = respond(&mut stream, status, &page.replace(PROVIDER, provider)).await;
+            });
+            return Some(Ok((code.clone(), Reply(reply))));
+        }
         // A favicon or a stray request: no page.
         Request::Other => ("404 Not Found", ""),
         Request::OtherSignIn => ("400 Bad Request", OTHER_SIGN_IN),
-        Request::Redirect(Ok(_)) => ("200 OK", SIGNED_IN),
         Request::Redirect(Err(Error::Auth(_))) => ("400 Bad Request", REFUSED),
         Request::Redirect(Err(_)) => ("400 Bad Request", FAILED),
     };
     // The browser page is a courtesy: the outcome stands when it cannot be written.
     let _ = respond(&mut stream, status, &page.replace(PROVIDER, provider)).await;
     match request {
-        Request::Redirect(outcome) => Some(outcome),
-        Request::Other | Request::OtherSignIn => None,
+        Request::Redirect(Err(e)) => Some(Err(e)),
+        Request::Redirect(Ok(_)) | Request::Other | Request::OtherSignIn => None,
     }
+}
+
+/// The status and the page for the outcome of a code exchange, with the provider still to fill.
+fn render(page: &Page) -> (&'static str, String) {
+    match page {
+        Page::SignedIn => ("200 OK", SIGNED_IN.into()),
+        Page::Refused => ("400 Bad Request", REFUSED.into()),
+        Page::Failed => ("400 Bad Request", FAILED.into()),
+        // The addresses come from the issuer and from the account: HTML-escaped, `{` too, so
+        // that an address cannot hold a placeholder that a later replace fills.
+        Page::WrongAccount { expected, got } => (
+            "400 Bad Request",
+            WRONG_ACCOUNT
+                .replace(GOT, &escape(got))
+                .replace(EXPECTED, &escape(expected)),
+        ),
+    }
+}
+
+/// Text for an HTML element or attribute.
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            '{' => out.push_str("&#123;"),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Reads up to the blank line that ends the request head, so closing the socket does not reset
@@ -329,7 +425,7 @@ mod tests {
 
     #[test]
     fn the_pages_name_the_provider_that_signed_in() {
-        for page in [SIGNED_IN, REFUSED, FAILED] {
+        for page in [SIGNED_IN, REFUSED, FAILED, WRONG_ACCOUNT] {
             assert!(page.contains(PROVIDER), "a page does not name the provider");
             let page = page.replace(PROVIDER, "Microsoft");
             assert!(page.contains("Microsoft"));
@@ -337,6 +433,82 @@ mod tests {
                 assert!(!page.contains(other), "a Microsoft page names {other}");
             }
         }
+    }
+
+    /// A loopback that waits `wait` for its reply, and the browser's connection after the
+    /// redirect with `code=c` came in.
+    async fn redirected(wait: Duration) -> (Reply, TcpStream) {
+        let mut loopback = Loopback::bind("Google").await.unwrap();
+        loopback.answer_wait = wait;
+        let address = loopback.redirect_uri()["http://".len()..].to_owned();
+        let code = tokio::spawn(loopback.code("s1"));
+        let mut browser = TcpStream::connect(&address).await.unwrap();
+        browser.write_all(&get("/?state=s1&code=c")).await.unwrap();
+        let (code, reply) = code.await.unwrap().unwrap();
+        assert_eq!(code, "c");
+        (reply, browser)
+    }
+
+    async fn read_page(browser: &mut TcpStream) -> String {
+        let mut page = String::new();
+        browser.read_to_string(&mut page).await.unwrap();
+        page
+    }
+
+    /// The browser gets no page until the sign-in knows how it ended, then the true one: a
+    /// different account gets the wrong-account page with both addresses, escaped.
+    #[tokio::test]
+    async fn the_browser_waits_for_the_outcome() {
+        let (reply, mut browser) = redirected(Duration::from_secs(60)).await;
+        let mut byte = [0u8; 1];
+        assert!(
+            tokio::time::timeout(Duration::from_millis(300), browser.read(&mut byte))
+                .await
+                .is_err(),
+            "the page came before the outcome"
+        );
+        reply.send(Page::WrongAccount {
+            expected: "p@example.com".into(),
+            got: "<b>{expected}</b>@example.com".into(),
+        });
+        let page = read_page(&mut browser).await;
+        assert!(page.starts_with("HTTP/1.1 400 Bad Request\r\n"), "{page}");
+        assert!(page.contains("<h1 id=\"title\">Wrong account</h1>"));
+        assert!(page.contains(
+            "You signed in as &lt;b&gt;&#123;expected}&lt;/b&gt;@example.com. Go back to \
+             Hyperbox and choose p@example.com on the Google page."
+        ));
+        for placeholder in [GOT, EXPECTED, PROVIDER] {
+            assert!(!page.contains(placeholder), "{placeholder} is left");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_good_outcome_gets_the_signed_in_page() {
+        let (reply, mut browser) = redirected(Duration::from_secs(60)).await;
+        reply.send(Page::SignedIn);
+        let page = read_page(&mut browser).await;
+        assert!(page.starts_with("HTTP/1.1 200 OK\r\n"), "{page}");
+        assert!(page.contains("You are signed in to Google"));
+    }
+
+    /// An outcome that does not come in time, or a sign-in that was dropped, gives the neutral
+    /// signed-in page: the tab does not load for ever.
+    #[tokio::test]
+    async fn no_outcome_in_time_gets_the_neutral_page() {
+        let (reply, mut browser) = redirected(Duration::from_millis(200)).await;
+        let page = tokio::time::timeout(Duration::from_secs(10), read_page(&mut browser))
+            .await
+            .expect("no page after the wait");
+        assert!(page.contains("You are signed in to Google"), "{page}");
+        drop(reply);
+
+        let (reply, mut browser) = redirected(Duration::from_secs(60)).await;
+        drop(reply);
+        let page = tokio::time::timeout(Duration::from_secs(10), read_page(&mut browser))
+            .await
+            .expect("no page after the drop");
+        assert!(page.contains("You are signed in to Google"), "{page}");
     }
 
     #[test]

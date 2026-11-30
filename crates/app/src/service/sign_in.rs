@@ -198,6 +198,9 @@ impl From<SignInFailure> for SignInError {
     fn from(failure: SignInFailure) -> Self {
         match failure {
             SignInFailure::Refused(reason) => SignInError::Denied(reason),
+            SignInFailure::WrongAccount { expected, got } => {
+                SignInError::WrongAccount { expected, got }
+            }
             SignInFailure::BadClient(reason) => SignInError::BadClient(reason),
             SignInFailure::Other(e) => SignInError::Failed(e),
         }
@@ -355,14 +358,21 @@ impl Service {
                         id.0
                     )))
                 })?;
-            let (oauth, grant, address) = match issuer {
+            // The sign-in checks the address, so the browser page can say when it is another
+            // account.
+            let expected = Some(account.address.as_str());
+            let (oauth, grant, _) = match issuer {
                 Issuer::Google => {
                     let gmail_api = account.mail.backend == MailBackend::GmailRest;
                     ticket
-                        .guard(self.google_sign_in(gmail_api, browser))
+                        .guard(self.google_sign_in(gmail_api, expected, browser))
                         .await?
                 }
-                Issuer::Microsoft => ticket.guard(self.microsoft_sign_in(browser)).await?,
+                Issuer::Microsoft => {
+                    ticket
+                        .guard(self.microsoft_sign_in(expected, browser))
+                        .await?
+                }
                 // `browser_issuer` gives no Fastmail yet: its sign-in waits for its artboard.
                 Issuer::Fastmail => {
                     return Err(SignInError::Failed(Error::Invalid(
@@ -370,12 +380,6 @@ impl Service {
                     )));
                 }
             };
-            if !address.eq_ignore_ascii_case(&account.address) {
-                return Err(SignInError::WrongAccount {
-                    expected: account.address,
-                    got: address,
-                });
-            }
             let _changing = self.account_changes.lock().await;
             let account = self
                 .account(id)

@@ -23,8 +23,9 @@ QtObject {
     // Per account: the last result ({state, message}), `syncing` while a sync runs, and `asked`
     // when the person asked for it (only then the toolbar shows progress).
     property var states: ({})
-    // Per account: how its connection stands ({state, message}): "authorizing", "consentFailed"
-    // (Google), "password", "noCalendar", "connectFailed" (CalDAV).
+    // Per account: how its connection stands ({state, message}): "authorizing", "consentFailed",
+    // "wrongAccount" (Google; the message is the address chosen on Google's page), "password",
+    // "noCalendar", "connectFailed" (CalDAV).
     property var consent: ({})
     property string authorizing: ""
     // The account whose CalDAV calendar connects now (no browser), or "".
@@ -34,7 +35,7 @@ QtObject {
     readonly property var notices: accounts.filter(a => {
         if (a.key === authorizing) return true
         const state = noticeFor(a.key).state
-        return scopedAccounts.includes(a) && ["failed", "offline", "retrying", "expired", "consentFailed"].includes(state)
+        return scopedAccounts.includes(a) && ["failed", "offline", "retrying", "expired", "consentFailed", "wrongAccount"].includes(state)
     })
 
     function update(key, value) {
@@ -86,7 +87,7 @@ QtObject {
     }
     function statusChanged(key, state, message) {
         const next = Object.assign({}, consent)
-        if (["authorizing", "consentFailed", "password", "noCalendar", "connectFailed"].includes(state))
+        if (["authorizing", "consentFailed", "wrongAccount", "password", "noCalendar", "connectFailed"].includes(state))
             next[key] = {state: state, message: message}
         else delete next[key]
         consent = next

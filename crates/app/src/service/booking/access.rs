@@ -12,6 +12,7 @@ use tokio::sync::oneshot;
 
 use super::defaults::calendar_kind;
 use super::{Answer, Bookings, Consent, Kind, Refusal, service};
+use crate::service::calendar::ConsentError;
 
 impl Bookings {
     /// Gives the service the calendar access of one more account (or new access after a
@@ -287,7 +288,8 @@ impl Keyring {
                 field: String::new(),
                 code: "cancelled".into(),
             }),
-            Err(e) => Err(Refusal::text(crate::calendar_week::user_text(&e))),
+            Err(ConsentError::Failed(e)) => Err(Refusal::text(crate::calendar_week::user_text(&e))),
+            Err(e) => Err(Refusal::text(e.text())),
         }
     }
 }

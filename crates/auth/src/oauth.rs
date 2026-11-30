@@ -17,7 +17,7 @@ use crate::config::{
 use crate::error;
 use crate::id_token;
 use crate::issuers::{ClientKind, IdentityClaim, IssuerId, OAuthProfile, Resource};
-use crate::loopback::Loopback;
+use crate::loopback::{Loopback, Page};
 use crate::pkce;
 
 const LEGACY_REST_SCOPE: &str = "https://www.googleapis.com/auth/gmail.modify";
@@ -32,15 +32,12 @@ const MAX_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// What a sign-in asks for. Only Google has the legacy and calendar permissions: they exist
 /// for Google accounts made before one consent (ADR 0016 D7). A calendar grant belongs to an
-/// existing account selected in Hyperbox; a mail sign-in can also add a new account, so its
-/// caller checks the address.
+/// existing account selected in Hyperbox (its address is the [`SignIn::expecting`] one); a mail
+/// sign-in can also add a new account.
 enum Permission {
     Mail,
     LegacyMail,
-    Calendar {
-        address: String,
-        scope: &'static str,
-    },
+    Calendar { scope: &'static str },
 }
 
 impl Permission {
@@ -156,11 +153,15 @@ impl OAuth {
                 "Choose an account to connect its calendar.".into(),
             ));
         }
-        self.sign_in_with_scope(Permission::Calendar {
-            address: address.to_owned(),
-            scope,
-        })
-        .await
+        let mut sign_in = self
+            .sign_in_with_scope(Permission::Calendar { scope })
+            .await?;
+        // Google's page offers this account first.
+        sign_in
+            .url
+            .query_pairs_mut()
+            .append_pair("login_hint", address);
+        Ok(sign_in.expecting(address))
     }
 
     async fn sign_in_with_scope(&self, permission: Permission) -> Result<SignIn> {
@@ -195,10 +196,8 @@ impl OAuth {
             .append_pair("state", &state)
             .extend_pairs(profile.authorize_params);
         match &permission {
-            Permission::Calendar { address, .. } => {
-                url.query_pairs_mut()
-                    .append_pair("prompt", "consent")
-                    .append_pair("login_hint", address);
+            Permission::Calendar { .. } => {
+                url.query_pairs_mut().append_pair("prompt", "consent");
             }
             _ if !profile.prompt.is_empty() => {
                 url.query_pairs_mut().append_pair("prompt", profile.prompt);
@@ -208,6 +207,7 @@ impl OAuth {
         Ok(SignIn {
             oauth: self.clone(),
             permission,
+            expected: None,
             loopback,
             redirect_uri,
             verifier,
@@ -220,10 +220,14 @@ impl OAuth {
     /// (Google), or from the `id_token` of the sign-in (Microsoft).
     pub async fn verified_email(&self, grant: &Grant) -> Result<String> {
         let name = self.profile().name;
+        // The `id_token`'s address, or the one the sign-in checked already.
+        if let Some(email) = &grant.email {
+            return Ok(email.clone());
+        }
         if self.profile().identity == IdentityClaim::IdTokenEmail {
-            return grant.email.clone().ok_or_else(|| {
-                Error::Rejected(format!("{name} did not return an email address."))
-            });
+            return Err(Error::Rejected(format!(
+                "{name} did not return an email address."
+            )));
         }
         #[derive(Deserialize)]
         struct UserInfo {
@@ -275,7 +279,7 @@ impl OAuth {
         }
         self.token(&params).await.map_err(|failure| match failure {
             SignInFailure::Refused(m) | SignInFailure::BadClient(m) => Error::Auth(m),
-            SignInFailure::Other(e) => e,
+            other => other.into(),
         })
     }
 
@@ -347,6 +351,8 @@ impl OAuth {
 pub struct SignIn {
     oauth: OAuth,
     permission: Permission,
+    /// The address the grant must be for, when the sign-in is for an account in Hyperbox.
+    expected: Option<String>,
     loopback: Loopback,
     redirect_uri: String,
     verifier: Zeroizing<String>,
@@ -360,114 +366,155 @@ impl SignIn {
         self.url.as_str()
     }
 
+    /// The grant must be for `address` (an account in Hyperbox signs in again, or allows its
+    /// calendar): [`SignIn::finish`] checks the verified address, and the browser page says
+    /// when the person chose another account.
+    pub fn expecting(mut self, address: &str) -> Self {
+        self.expected = Some(address.trim().to_owned());
+        self
+    }
+
     /// Waits until the browser comes back to the loopback address, checks `state`, and trades
-    /// the code for tokens. A denied permission or a different calendar account gives
-    /// [`SignInFailure::Refused`]. A refused client gives [`SignInFailure::BadClient`].
+    /// the code for tokens. A denied permission gives [`SignInFailure::Refused`], an account
+    /// other than the [`SignIn::expecting`] one [`SignInFailure::WrongAccount`], a refused
+    /// client [`SignInFailure::BadClient`]. The browser waits for its page until this outcome
+    /// is known.
     pub async fn finish(self) -> std::result::Result<Grant, SignInFailure> {
-        let profile = self.oauth.profile();
-        let redirect_uri = self.redirect_uri;
-        let code = self.loopback.code(&self.state).await.map_err(|e| match e {
+        let (code, reply) = self.loopback.code(&self.state).await.map_err(|e| match e {
             Error::Auth(m) => SignInFailure::Refused(m),
             // "Need admin approval": the admin-consent page fixes it.
             e => SignInFailure::Other(self.oauth.with_help(e)),
         })?;
-        // The first access token is for the first resource.
-        let scope = self.oauth.scope_for(profile.resources[0]);
-        let mut params = vec![
-            ("grant_type", "authorization_code"),
-            ("code", code.as_str()),
-            ("code_verifier", self.verifier.as_str()),
-            ("redirect_uri", redirect_uri.as_str()),
-        ];
-        if let Some(scope) = &scope {
-            params.push(("scope", scope));
-        }
-        let tokens = self.oauth.token(&params).await?;
-        if let Some(scope) = &tokens.scope {
-            if !self.permission.granted_by(profile, scope) {
-                let message = match self.permission {
-                    Permission::Calendar {
-                        scope: CALENDAR_EVENTS_SCOPE,
-                        ..
-                    } => "Allow Hyperbox to save events in Google Calendar.".into(),
-                    Permission::Calendar { .. } => {
-                        "Allow calendar access to see your events in Hyperbox.".into()
-                    }
-                    _ if profile.issuer == IssuerId::Google => {
-                        "Hyperbox needs access to Gmail: sign in again and allow it".into()
-                    }
-                    _ => format!(
-                        "Hyperbox needs access to your {} mail: sign in again and allow it",
-                        profile.name
-                    ),
-                };
-                return Err(SignInFailure::Refused(message));
-            }
-            if profile.identity == IdentityClaim::Userinfo
-                && !scope.split_whitespace().any(|s| {
-                    matches!(
-                        s,
-                        "email" | "https://www.googleapis.com/auth/userinfo.email"
-                    )
-                })
-            {
-                return Err(SignInFailure::Refused(format!(
-                    "Hyperbox needs your verified {} email address.",
-                    profile.name
-                )));
-            }
-        }
-        let email = match profile.identity {
-            IdentityClaim::Userinfo => None,
-            IdentityClaim::IdTokenEmail => Some(
-                tokens
-                    .id_token
-                    .as_deref()
-                    .and_then(|t| id_token::email(t, &self.oauth.client.id))
-                    .ok_or_else(|| {
-                        SignInFailure::Refused(format!(
-                            "Hyperbox needs the email address of your {} account.",
-                            profile.name
-                        ))
-                    })?,
-            ),
-        };
-        // The issuers always send one for this flow; an answer without one is not the
-        // documented answer (the table in `error.rs`).
-        let refresh_token = tokens
-            .refresh_token
-            .filter(|t| !t.is_empty())
-            .ok_or_else(|| Error::Server {
-                message: format!("{} gave no refresh token", profile.name),
-                retry_after: None,
-            })?;
-        let personal = tokens
-            .id_token
-            .as_deref()
-            .and_then(|t| self.oauth.personal(t));
-        let grant = Grant {
-            refresh_token,
-            access: tokens.access,
-            email,
-            personal,
-        };
-        if let Permission::Calendar { address, .. } = &self.permission {
-            let verified_address = self.oauth.verified_email(&grant).await?;
-            if !verified_address.eq_ignore_ascii_case(address) {
-                return Err(SignInFailure::Refused(
-                    "Choose the Google account that matches this Hyperbox account.".into(),
-                ));
-            }
-        }
-        Ok(grant)
+        let outcome = exchange(
+            &self.oauth,
+            &self.permission,
+            self.expected.as_deref(),
+            &code,
+            &self.verifier,
+            &self.redirect_uri,
+        )
+        .await;
+        reply.send(match &outcome {
+            Ok(_) => Page::SignedIn,
+            Err(SignInFailure::Refused(_)) => Page::Refused,
+            Err(SignInFailure::WrongAccount { expected, got }) => Page::WrongAccount {
+                expected: expected.clone(),
+                got: got.clone(),
+            },
+            Err(SignInFailure::BadClient(_) | SignInFailure::Other(_)) => Page::Failed,
+        });
+        outcome
     }
+}
+
+/// Trades `code` for a [`Grant`] and checks what it holds: the permission and, when `expected`
+/// is set, the verified address.
+async fn exchange(
+    oauth: &OAuth,
+    permission: &Permission,
+    expected: Option<&str>,
+    code: &str,
+    verifier: &str,
+    redirect_uri: &str,
+) -> std::result::Result<Grant, SignInFailure> {
+    let profile = oauth.profile();
+    // The first access token is for the first resource.
+    let scope = oauth.scope_for(profile.resources[0]);
+    let mut params = vec![
+        ("grant_type", "authorization_code"),
+        ("code", code),
+        ("code_verifier", verifier),
+        ("redirect_uri", redirect_uri),
+    ];
+    if let Some(scope) = &scope {
+        params.push(("scope", scope));
+    }
+    let tokens = oauth.token(&params).await?;
+    if let Some(scope) = &tokens.scope {
+        if !permission.granted_by(profile, scope) {
+            let message = match permission {
+                Permission::Calendar {
+                    scope: CALENDAR_EVENTS_SCOPE,
+                } => "Allow Hyperbox to save events in Google Calendar.".into(),
+                Permission::Calendar { .. } => {
+                    "Allow calendar access to see your events in Hyperbox.".into()
+                }
+                _ if profile.issuer == IssuerId::Google => {
+                    "Hyperbox needs access to Gmail: sign in again and allow it".into()
+                }
+                _ => format!(
+                    "Hyperbox needs access to your {} mail: sign in again and allow it",
+                    profile.name
+                ),
+            };
+            return Err(SignInFailure::Refused(message));
+        }
+        if profile.identity == IdentityClaim::Userinfo
+            && !scope.split_whitespace().any(|s| {
+                matches!(
+                    s,
+                    "email" | "https://www.googleapis.com/auth/userinfo.email"
+                )
+            })
+        {
+            return Err(SignInFailure::Refused(format!(
+                "Hyperbox needs your verified {} email address.",
+                profile.name
+            )));
+        }
+    }
+    let email = match profile.identity {
+        IdentityClaim::Userinfo => None,
+        IdentityClaim::IdTokenEmail => Some(
+            tokens
+                .id_token
+                .as_deref()
+                .and_then(|t| id_token::email(t, &oauth.client.id))
+                .ok_or_else(|| {
+                    SignInFailure::Refused(format!(
+                        "Hyperbox needs the email address of your {} account.",
+                        profile.name
+                    ))
+                })?,
+        ),
+    };
+    // The issuers always send one for this flow; an answer without one is not the
+    // documented answer (the table in `error.rs`).
+    let refresh_token = tokens
+        .refresh_token
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| Error::Server {
+            message: format!("{} gave no refresh token", profile.name),
+            retry_after: None,
+        })?;
+    let personal = tokens.id_token.as_deref().and_then(|t| oauth.personal(t));
+    let mut grant = Grant {
+        refresh_token,
+        access: tokens.access,
+        email,
+        personal,
+    };
+    if let Some(expected) = expected {
+        let got = oauth.verified_email(&grant).await?;
+        if !got.eq_ignore_ascii_case(expected) {
+            return Err(SignInFailure::WrongAccount {
+                expected: expected.to_owned(),
+                got,
+            });
+        }
+        grant.email = Some(got);
+    }
+    Ok(grant)
 }
 
 /// Why a sign-in gave no [`Grant`], sorted by what fixes it.
 #[derive(Debug)]
 pub enum SignInFailure {
-    /// The person declined a required permission or selected a different account.
+    /// The person declined a required permission.
     Refused(String),
+    /// The person chose `got` on the issuer's page; the sign-in was for `expected`. A new
+    /// sign-in with the other account fixes it.
+    WrongAccount { expected: String, got: String },
     /// The token endpoint refused the client (a wrong client id or secret, a deleted client).
     /// Only a fixed client configuration fixes it; a new sign-in does not.
     BadClient(String),
@@ -481,12 +528,16 @@ impl From<Error> for SignInFailure {
     }
 }
 
-/// The contract kind, for callers that need only that: a refusal is `Auth` (sign in again), a
-/// refused client is `Rejected` (a retry never helps).
+/// The contract kind, for callers that need only that: a refusal or another account is `Auth`
+/// (sign in again), a refused client is `Rejected` (a retry never helps). The message has no
+/// address: it can reach a log.
 impl From<SignInFailure> for Error {
     fn from(failure: SignInFailure) -> Self {
         match failure {
             SignInFailure::Refused(m) => Error::Auth(m),
+            SignInFailure::WrongAccount { .. } => {
+                Error::Auth("The sign-in chose a different account.".into())
+            }
             SignInFailure::BadClient(m) => Error::Rejected(m),
             SignInFailure::Other(e) => e,
         }
@@ -494,8 +545,8 @@ impl From<SignInFailure> for Error {
 }
 
 /// What a sign-in gives: the refresh token to keep in a keyring entry, a first access token
-/// for the profile's first resource, and the address from the `id_token` when the issuer
-/// proves the address that way.
+/// for the profile's first resource, and the verified address when the sign-in has it: from
+/// the `id_token` when the issuer proves the address that way, or the one it checked.
 pub struct Grant {
     refresh_token: Zeroizing<String>,
     access: AccessToken,

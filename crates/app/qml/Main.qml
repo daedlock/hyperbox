@@ -652,6 +652,7 @@ Window {
                 function onMailRequested(reason) { window.requestWorkspace(false, reason) }
                 function onSettingsRequested(reason) { window.showSettings(reason) }
                 function onBookingSettingsRequested(view) { window.openBookingAt(view) }
+                function onAddAccountRequested() { window.adding = true }
                 function onMoreRequested(anchor) { shell.item?.openGlobalMore(anchor, calendar.item) }
                 function onSidebarExpansionRequested(expanded) { if (shell.item) shell.item.sidebarExpanded = expanded }
                 function onAccountScopeRequested(account) {

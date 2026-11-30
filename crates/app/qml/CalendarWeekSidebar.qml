@@ -286,7 +286,11 @@ Rectangle {
             enabled: side.canCreate
             variant: "primary"; leading: true
             icon.name: "plus"; text: qsTr("New event")
-            tooltip: qsTr("New event"); kbd: "N"
+            // Off with no calendar to write to: the tooltip says why.
+            tooltip: side.canCreate || side.accounts.length ? qsTr("New event")
+                : side.offAccounts.length ? qsTr("Connect a calendar first")
+                : qsTr("Add an account that has a calendar first")
+            kbd: "N"
             onClicked: side.newEventRequested()
         }
         ColumnLayout {
@@ -320,7 +324,10 @@ Rectangle {
                 onKeyboardMoved: value => side.focusDay(value)
                 onDateClicked: value => { side.keyboardDate = value; side.dateRequested(value) }
             }
+            // No heading over an empty list (no account here can have a calendar).
             Label {
+                objectName: "calendarListLabel"
+                visible: side.panelAccount !== null || side.accounts.length > 0 || side.offAccounts.length > 0
                 Layout.topMargin: 12; Layout.leftMargin: 9; Layout.bottomMargin: 2
                 text: qsTr("Calendars")
                 style: Theme.text.labelSm; color: Theme.fgSubtle

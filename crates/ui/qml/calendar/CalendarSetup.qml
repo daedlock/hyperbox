@@ -9,7 +9,8 @@ import Hyperbox.Ui
 // (artboard CalendarTurnOn "partial"); the page names it. The phase follows the connection: start,
 // waiting (Google's page is open in the browser), connecting (CalDAV), password (the mail password
 // did not open the calendar: an app password field), none (no calendar found), failed, denied,
-// offline. After an account connects it holds the page through syncing and done, then `handOff`
+// offline. No account here can have a calendar (only Proton, say): the scene rests, the line names
+// the providers and the action adds another account (artboard CalendarTurnOn "none"). After an account connects it holds the page through syncing and done, then `handOff`
 // shows the week while the column fades out.
 Flickable {
     id: setup
@@ -29,11 +30,14 @@ Flickable {
     // Each account's sync: { syncing, state } (CalendarSync.states).
     property var syncStates: ({})
     property bool calendarsAvailable: false
+    // The providers, by name, of the accounts that cannot have a calendar ("Proton").
+    property var calendarless: []
     // The color behind the page: the scene's opening has it.
     property color ground: Theme.pageGround
     // Connect the account's calendar; `password` is a CalDAV app password, else "".
     signal connectRequested(var account, string password)
     signal cancelRequested()
+    signal addAccountRequested()
     // The person picks one account (a row that needs its own app password).
     signal scopeRequested(string key)
     // The week takes the page: done has played, or there was nothing to play.
@@ -67,7 +71,8 @@ Flickable {
         : deniedKey !== "" ? "denied"
         : !online ? "offline"
         : "start"
-    readonly property bool empty: phase === "start" && accounts.length === 0
+    // No account to connect: offline or not, the page offers another account.
+    readonly property bool empty: hold === "" && accounts.length === 0
     onPhaseChanged: if (phase === "password") Qt.callLater(() => password.input.forceActiveFocus())
     // A typed password belongs to one account and one try.
     readonly property string accountKey: account?.key ?? ""
@@ -159,6 +164,14 @@ Flickable {
         ? qsTr("See and manage your events next to your mail, and let people book time with you.")
         : caldav ? qsTr("%1. Hyperbox signs in with your mail password.").arg(account.address)
         : qsTr("%1. Its events show next to your other calendars.").arg(account?.address ?? "")
+    readonly property string calendarlessBody: {
+        const names = calendarless.length > 1
+            ? qsTr("%1 and %2").arg(calendarless.slice(0, -1).join(", ")).arg(calendarless[calendarless.length - 1])
+            : calendarless[0] ?? ""
+        return (calendarless.length > 1 ? qsTr("%1 do not share their calendars with mail apps.")
+                                        : qsTr("%1 does not share its calendar with mail apps.")).arg(names)
+            + " " + qsTr("Add an account that has one, such as Google, iCloud or Fastmail.")
+    }
     readonly property var copy: ({
         start: [startTitle, startBody],
         waiting: [qsTr("Continue in your browser"), qsTr("Allow Hyperbox to see your calendar, then come back.")],
@@ -236,13 +249,14 @@ Flickable {
                     ground: setup.ground
                     mode: setup.phase === "waiting" || setup.phase === "password" ? "waiting"
                         : setup.phase === "syncing" || setup.phase === "connecting" ? "syncing"
-                        : setup.phase === "done" ? "done" : "idle"
+                        : setup.phase === "done" ? "done"
+                        : setup.empty ? "rest" : "idle"
                 }
             }
             OnboardWords {
                 titleItem.objectName: "calendarSetupTitle"
-                title: setup.empty ? qsTr("No calendars available") : setup.copy[setup.phase][0]
-                body: setup.empty ? "" : setup.copy[setup.phase][1]
+                title: setup.empty ? qsTr("Your accounts have no calendar") : setup.copy[setup.phase][0]
+                body: setup.empty ? setup.calendarlessBody : setup.copy[setup.phase][1]
                 rising: setup.phase === "done"
             }
             ServiceList {
@@ -320,6 +334,17 @@ Flickable {
                         onClicked: passwordForm.connect()
                     }
                 }
+            }
+            Button {
+                objectName: "addAnotherAccount"
+                visible: setup.empty
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 24
+                variant: "primary"
+                size: "lg"
+                icon.name: "plus"
+                text: qsTr("Add another account")
+                onClicked: setup.addAccountRequested()
             }
             Button {
                 objectName: "cancelGoogleCalendar"

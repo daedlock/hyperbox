@@ -111,8 +111,14 @@ async fn edit_queued_offline_before_v16_is_sent_once_after_the_upgrade() {
             )
             .unwrap();
         }
+        // Undo what migrations 20 and later add, so the file is the one schema 19 wrote.
         db.execute_batch(
-            "ALTER TABLE calendar_actions DROP COLUMN recurrence_id; PRAGMA user_version = 19;",
+            "ALTER TABLE calendar_actions DROP COLUMN recurrence_id;
+             ALTER TABLE messages DROP COLUMN bcc_list;
+             DROP TABLE calendar_reminders_fired;
+             DROP TABLE calendar_seen;
+             DROP TABLE calendar_seen_horizons;
+             PRAGMA user_version = 19;",
         )
         .unwrap();
     }

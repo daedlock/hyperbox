@@ -10,8 +10,10 @@ import Hyperbox.Ui
 // waiting (Google's page is open in the browser), connecting (CalDAV), password (the mail password
 // did not open the calendar: an app password field), none (no calendar found), failed, denied,
 // offline. No account here can have a calendar (only Proton, say): the scene rests, the line names
-// the providers and the action adds another account (artboard CalendarTurnOn "none"). After an account connects it holds the page through syncing and done, then `handOff`
-// shows the week while the column fades out.
+// the providers and the action adds another account (artboard CalendarTurnOn "none"). The page
+// scoped to such an account while other accounts have calendars says so and goes back to them
+// (CalendarTurnOn partial "proton"). After an account connects it holds the page through syncing
+// and done, then `handOff` shows the week while the column fades out.
 Flickable {
     id: setup
 
@@ -32,12 +34,17 @@ Flickable {
     property bool calendarsAvailable: false
     // The providers, by name, of the accounts that cannot have a calendar ("Proton").
     property var calendarless: []
+    // The one account in scope when it has no calendar and no way to turn one on while other
+    // accounts have calendars: { name, provider, calendarless }, else null.
+    property var scopedAccount: null
     // The color behind the page: the scene's opening has it.
     property color ground: Theme.pageGround
     // Connect the account's calendar; `password` is a CalDAV app password, else "".
     signal connectRequested(var account, string password)
     signal cancelRequested()
     signal addAccountRequested()
+    // Back to Unified Calendar, from an account with no calendar.
+    signal showAllRequested()
     // The person picks one account (a row that needs its own app password).
     signal scopeRequested(string key)
     // The week takes the page: done has played, or there was nothing to play.
@@ -168,10 +175,16 @@ Flickable {
         const names = calendarless.length > 1
             ? qsTr("%1 and %2").arg(calendarless.slice(0, -1).join(", ")).arg(calendarless[calendarless.length - 1])
             : calendarless[0] ?? ""
+        const add = qsTr("Add an account that has one, such as Google, iCloud or Fastmail.")
+        if (!names) return add
         return (calendarless.length > 1 ? qsTr("%1 do not share their calendars with mail apps.")
                                         : qsTr("%1 does not share its calendar with mail apps.")).arg(names)
-            + " " + qsTr("Add an account that has one, such as Google, iCloud or Fastmail.")
+            + " " + add
     }
+    // The provider's line only when the provider is the reason (a Microsoft account from before
+    // its calendar came with the sign-in has none to name).
+    readonly property var scopedCopy: scopedAccount ? [qsTr("%1 has no calendar").arg(scopedAccount.name),
+        scopedAccount.calendarless ? qsTr("%1 does not share its calendar with mail apps.").arg(scopedAccount.provider || scopedAccount.name) : ""] : []
     readonly property var copy: ({
         start: [startTitle, startBody],
         waiting: [qsTr("Continue in your browser"), qsTr("Allow Hyperbox to see your calendar, then come back.")],
@@ -255,8 +268,8 @@ Flickable {
             }
             OnboardWords {
                 titleItem.objectName: "calendarSetupTitle"
-                title: setup.empty ? qsTr("Your accounts have no calendar") : setup.copy[setup.phase][0]
-                body: setup.empty ? setup.calendarlessBody : setup.copy[setup.phase][1]
+                title: setup.empty ? setup.scopedCopy[0] ?? qsTr("Your accounts have no calendar") : setup.copy[setup.phase][0]
+                body: setup.empty ? setup.scopedCopy[1] ?? setup.calendarlessBody : setup.copy[setup.phase][1]
                 rising: setup.phase === "done"
             }
             ServiceList {
@@ -337,7 +350,7 @@ Flickable {
             }
             Button {
                 objectName: "addAnotherAccount"
-                visible: setup.empty
+                visible: setup.empty && !setup.scopedAccount
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: 24
                 variant: "primary"
@@ -345,6 +358,16 @@ Flickable {
                 icon.name: "plus"
                 text: qsTr("Add another account")
                 onClicked: setup.addAccountRequested()
+            }
+            Button {
+                objectName: "showAllCalendars"
+                visible: setup.empty && !!setup.scopedAccount
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 24
+                size: "lg"
+                icon.name: "layers"
+                text: qsTr("Show all calendars")
+                onClicked: setup.showAllRequested()
             }
             Button {
                 objectName: "cancelGoogleCalendar"

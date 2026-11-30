@@ -17,6 +17,9 @@ export interface HostRow {
   locale: string;
   api_key_hash: string;
   created_at: number;
+  /** Set while the host's mail is stopped (src/email/guard.ts). */
+  mail_suspended_at: number | null;
+  mail_suspended_reason: string | null;
 }
 
 export interface EventTypeRow {

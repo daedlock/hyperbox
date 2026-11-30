@@ -30,6 +30,9 @@ Rectangle {
     // Unified Calendar, no "Accounts" label and no account row.
     readonly property bool single: accounts.length === 1 && offAccounts.length === 0
     property bool canCreate: false
+    // No calendar at all yet (artboard CalendarTurnOn "none"): no calendar count and no Booking,
+    // which needs a calendar.
+    readonly property bool hasCalendar: accounts.some(a => a.calendars.length > 0)
     signal newEventRequested()
     // Booking (booking.md "Entry points"): the page to open ("setup", "bookings", "new",
     // "et:<id>"), and the open one.
@@ -267,6 +270,8 @@ Rectangle {
                 }
             }
             Label {
+                objectName: "calendarCount"
+                visible: side.panelAccount !== null || side.hasCalendar
                 Layout.fillWidth: true
                 style: Theme.text.caption
                 color: Theme.fgSubtle
@@ -426,8 +431,12 @@ Rectangle {
                 }
                 WheelScroller { flickable: parent }
             }
-            // At the panel's foot (.pn__book: margin-top auto).
+            // At the panel's foot (.pn__book: margin-top auto). It comes back under the list, so
+            // nothing above it moves; it fades in.
             BookingPanel {
+                visible: side.hasCalendar
+                opacity: visible ? 1 : 0
+                Behavior on opacity { OpacityAnimator { duration: Theme.fade(Theme.duration.fast) } }
                 Layout.fillWidth: true
                 Layout.bottomMargin: 8
                 current: side.bookingView === "bookings"

@@ -19,6 +19,7 @@ Zero dependencies: TypeScript that `wrangler` bundles and that `node` (v23.6+) r
 | Credentials: AES-256-GCM, key per host = HKDF(`MASTER_KEY`, host id); decrypted only in memory | `src/crypto.ts` |
 | Jobs: emails, reminders, follow-ups, webhook deliveries and calendar retries are rows written in the same batch as the change. A job is claimed by its done mark before it runs, so a retry never sends twice | `src/jobs.ts`, `src/cron.ts` |
 | Emails: text and HTML, host texts with variables, `.ics` on the confirmation | `src/email/` |
+| The mail guard: every mail goes through it. A stopped host or a suppressed address gets nothing; invitee mail is capped for each host (50 a day in the first 14 days, then 300; a full cap moves the job to the next UTC day and tells the host once); one address gets at most 5 a day from one host and 20 from all others; mail to the host's own address stops at 100 a day; one action sends one mail. `mail_log` keeps one row for each mail for 30 days, with the address as SHA-256 and no body | `src/email/guard.ts` |
 | Validation of every input | `src/validate.ts` |
 
 API.md has no error code for "a schedule in use" (`409`): the service answers `{ "error": "in_use" }`.
@@ -60,7 +61,7 @@ First time:
 1. Sign in: `./deploy.sh login`
 2. Make the database, then copy the printed `database_id` into `wrangler.jsonc` (`d1_databases[0].database_id`):
    `./deploy.sh d1 create hyperbox-booking`
-3. Email Service (the sender `MAIL_FROM`, `book@hyperbox.email`; the zone `<domain>`, `hyperbox.email`, must be on the same account):
+3. Email Service (the sender `MAIL_FROM`, `book@notify.hyperbox.email`; `<domain>` is its sending domain, `notify.hyperbox.email`, and the zone `hyperbox.email` must be on the same account):
    - `./deploy.sh email sending enable <domain>`
    - `./deploy.sh email sending dns get <domain>`: check that the SPF and DKIM records exist in the zone.
    - Add a DMARC record if the zone has none: TXT `_dmarc.<domain>` = `v=DMARC1; p=quarantine; rua=mailto:<your report address>`.

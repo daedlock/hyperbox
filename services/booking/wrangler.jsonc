@@ -39,14 +39,15 @@
     "run_worker_first": ["/", "/api/*", "/booking/*", "/s/*", "/embed.js", "/__dev/*"]
   },
 
-  // Email Sending: hyperbox.email is onboarded on the account (docs/domain.md), so MAIL_FROM can send.
+  // Email Sending: notify.hyperbox.email is onboarded on the account (docs/domain.md), so MAIL_FROM can
+  // send. Booking mail has its own subdomain, so its reputation is apart from the domain's own mail.
   "send_email": [{ "name": "EMAIL" }],
 
   // The domain lives only here for the service: hyperbox.email (owner, 2026-11-28).
   "vars": {
     "ENV": "production",
     "PUBLIC_URL": "https://book.hyperbox.email",
-    "MAIL_FROM": "book@hyperbox.email",
+    "MAIL_FROM": "book@notify.hyperbox.email",
     "SITE_URL": "https://hyperbox.email",
     "GOOGLE_API_BASE": "https://www.googleapis.com",
     "GOOGLE_TOKEN_URL": "https://oauth2.googleapis.com/token"

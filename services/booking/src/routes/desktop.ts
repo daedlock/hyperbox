@@ -8,7 +8,7 @@ import { hostKey, seal } from "../crypto.ts";
 import { csv } from "../csv.ts";
 import { bookingById, eventTypeById, hostBySlug, scheduleById, toBooking, toEventType, toSchedule } from "../db.ts";
 import type { BookingRow, CalendarRow, ConnectionRow, EventTypeRow, HostRow, ScheduleRow, StoredBooking, StoredEventType } from "../db.ts";
-import { deliver } from "../email/send.ts";
+import { send } from "../email/guard.ts";
 import { renderHostNotice } from "../email/templates.ts";
 import { isDev } from "../env.ts";
 import type { Env } from "../env.ts";
@@ -19,7 +19,7 @@ import type { EventType } from "../model.ts";
 import { clientIp, rateLimit } from "../ratelimit.ts";
 import type { Route, Router } from "../router.ts";
 import { slotsAnswer, slotsParams } from "../slots.ts";
-import { addDays, daysBetween, wall } from "../time.ts";
+import { addDays, DAY, daysBetween, wall } from "../time.ts";
 import * as v from "../validate.ts";
 import { webhookAad, webhookSecret } from "../webhooks.ts";
 import { bookingHostView, eventTypeView, hostUrl, hostView, isoTime, singleUrl } from "../views.ts";
@@ -107,7 +107,7 @@ async function recover(r: Route): Promise<Response> {
       .bind(email, host.id, await recoveryHash(email, code), r.now + 15 * 60_000)
       .run();
     // Sent after the answer: the time to answer says nothing about whether the address exists.
-    r.exec.waitUntil(deliver(r.env, renderHostNotice("recovery", host, { code })));
+    r.exec.waitUntil(send(r.env, host, renderHostNotice("recovery", host, { code }), { template: "recovery", side: "host", bookingId: null, dedupe: null }, r.now));
   }
   return json({}, 202);
 }
@@ -159,7 +159,11 @@ async function patchHost(r: Route, host: HostRow): Promise<Response> {
   return json(hostView(r.env, updated as HostRow));
 }
 
-/** Turn off: every row of the host goes, credentials first. Calendar events stay in the calendars. */
+/**
+ * Turn off: every row of the host goes, credentials first. Calendar events stay in the calendars.
+ * The mail log stays until the cron removes it (30 days, hashed addresses only): a new host must
+ * not reset the caps of the address it mailed.
+ */
 async function turnOff(r: Route, host: HostRow): Promise<Response> {
   const tables = ["connections", "calendars", "busy_window", "schedules", "event_types", "single_use", "bookings", "jobs", "changes", "webhooks", "recovery"];
   await r.env.DB.batch([
@@ -465,6 +469,12 @@ async function askReschedule(r: Route, host: HostRow): Promise<Response> {
   const b = await bookingById(r.env.DB, host.id, id);
   if (!b) throw notFound("This booking does not exist.");
   if ((b.status !== "confirmed" && b.status !== "pending") || b.start <= r.now) throw invalid("status", "Only a booking that has not started can move.");
+  const asked = await r.env.DB.prepare(
+    "SELECT 1 FROM jobs WHERE booking_id = ? AND kind = 'notify' AND json_extract(payload, '$.template') = 'ask_reschedule' AND run_at > ?",
+  )
+    .bind(b.id, r.now - DAY)
+    .first();
+  if (asked) throw new HttpError(429, "rate_limited", `You asked ${b.name} for a new time less than a day ago. Ask again tomorrow.`);
   await notifyJob(r.env.DB, host.id, b.id, { template: "ask_reschedule", to: "invitee", extra: { message: msg } }, r.now).run();
   flushJobs(r, host.id);
   return hostBooking(r, host, id);

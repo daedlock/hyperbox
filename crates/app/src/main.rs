@@ -2,7 +2,16 @@ use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
 
 const MAIN_QML: &str = "qrc:/qt/qml/Hyperbox/qml/Main.qml";
 
+/// The version this binary reports: the release's (the release build sets `HYPERBOX_VERSION`),
+/// else the workspace manifest's placeholder. Only this file reads the variable: a new version
+/// compiles main.rs again and nothing else, so the compile cache serves every crate.
+const VERSION: &str = match option_env!("HYPERBOX_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 fn main() {
+    hyperbox_core::set_version(VERSION);
     // Engine reports (sync failures, account states) on stderr; RUST_LOG changes the level.
     // Velopack logs each step of its start at info.
     env_logger::Builder::from_env(

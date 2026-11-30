@@ -1,6 +1,6 @@
 # Make a Linux release
 
-The release workflow (`.github/workflows/release.yml`, [ADR 0017](adr/0017-distribution-and-updates.md)) makes a release in one run: it sets the version, tags it, builds Hyperbox once for each architecture, each on a native runner (x86_64 now; aarch64 is ready but off, see below). Each build job runs **one** cargo build in an Ubuntu 22.04 container with Qt 6.12.0 from Qt's own builds (`packaging/appimage/build.sh`). linuxdeploy puts Qt and Qt WebEngine next to the binary in an AppDir, and the job makes all of the architecture's files from that one AppDir:
+The release workflow (`.github/workflows/release.yml`, [ADR 0017](adr/0017-distribution-and-updates.md)) makes a release in one run: it tags the next version, builds Hyperbox once for each architecture, each on a native runner (x86_64 now; aarch64 is ready but off, see below). Each build job runs **one** cargo build in an Ubuntu 22.04 container with Qt 6.12.0 from Qt's own builds (`packaging/appimage/build.sh`). linuxdeploy puts Qt and Qt WebEngine next to the binary in an AppDir, and the job makes all of the architecture's files from that one AppDir:
 
 | File | For |
 | --- | --- |
@@ -16,7 +16,7 @@ It adds `SHA256SUMS` and publishes the GitHub release with all the files and not
 The feed is the GitHub releases of `daedlock/hyperbox`: the app asks GitHub's API for the latest releases and reads `releases.linux-<arch>.json` from them (`crates/app/src/updater.rs`). Each architecture is a Velopack channel (`linux-x86_64`, `linux-aarch64`). The pack ID `Hyperbox` and the channel names are in every installed AppImage: never change them.
 
 - Before it packs, the build downloads the last published release's full package (`vpk download github`), so `vpk pack` also makes a delta package from it. The first release has no delta.
-- The `publish` job uploads this version's AppImages, update packages and feeds, the AUR tarballs and `SHA256SUMS` with `gh release create`. The last release's full package (downloaded for the delta) stays out.
+- `prepare` makes the release as a draft; each build job uploads its architecture's AppImage, update packages, feed and AUR tarball to it; `publish` adds `SHA256SUMS` and `install.sh` and makes it public. Installed AppImages see the new version only then, with every file in place. The last release's full package (downloaded for the delta) stays out.
 - A pre-release is not in the feed. To take back a bad release, delete it or mark it a pre-release; an AppImage that already updated stays on that version until a newer one comes.
 - The tarball has no Velopack files (`usr/bin/UpdateNix`, `usr/bin/sq.version`), so the AUR package never updates itself; the Arch source package (`PKGBUILD.source`) is built without the `updater` feature.
 
@@ -110,6 +110,10 @@ None of these is confidential: a client ID is in every sign-in URL, and anyone c
 
 `crates/auth/build.rs` and `crates/app/build.rs` read them at build time. A build without them still works: sign-in then reads the environment or `~/.hyperbox/*.env` (`~/.hyperbox-devel/` in a debug build) at run time. The environment and those files also come before the built-in client.
 
+## The version
+
+The version lives in the git tags, not in `Cargo.toml`: its `[workspace.package] version` is the placeholder `0.0.0-dev` on purpose. Every crate gets `CARGO_PKG_VERSION` as a compile input, so a version in `Cargo.toml` made each release compile the whole workspace again (about 4 minutes), code change or not. The release build passes the tag as `HYPERBOX_VERSION`; only `crates/app/src/main.rs` reads it (`option_env!`) and hands it to `hyperbox_core::set_version()`, which About, the update check and the HTTP clients' User-Agent read. A build by hand reports `0.0.0-dev`. `packaging/appimage/build.sh` and `packaging/aur/PKGBUILD.source` set the variable for the binary they build.
+
 ## Make the release
 
 1. Open Actions → **Release** → **Run workflow**, on `main`.
@@ -119,15 +123,15 @@ The run does the rest:
 
 | Job | What it does |
 | --- | --- |
-| `prepare` | Reads the version in the root `Cargo.toml` (`[workspace.package] version`; every crate uses it), sets the next one, runs `cargo update --workspace` for `Cargo.lock`, commits "Release vX.Y.Z" as `github-actions[bot]`, tags `vX.Y.Z`, and pushes both to `main`. |
-| `build (x86_64)` (and `build (aarch64)` when it is on) | Check out that commit and build (see above). |
-| `publish` | Makes the GitHub release `vX.Y.Z` (published, not a draft) with all the files and `SHA256SUMS`. |
+| `prepare` | Takes the last version from the highest `vX.Y.Z` tag, computes the next one, tags the commit `vX.Y.Z` as `github-actions[bot]`, pushes the tag and makes the draft release. No commit: the version is the tag. |
+| `build (x86_64)` (and `build (aarch64)` when it is on) | Build that commit (see above) with `HYPERBOX_VERSION=X.Y.Z`, and upload the files to the draft. |
+| `publish` | Adds `SHA256SUMS` (every architecture's lines) and `install.sh`, and publishes the draft. |
 
-**Dry run:** run it with `dry_run` on, from any branch. `prepare` makes the commit and the tag but pushes nothing (the build jobs get the commit from the run), the builds use no secrets, and there is no release. The files are the run's artifacts: download them to test an AppImage or the AUR package.
+**Dry run:** run it with `dry_run` on, from any branch. `prepare` computes the version but makes no tag and no release, and the builds use no secrets. The files are the run's artifacts: download them to test an AppImage or the AUR package.
 
-**A tag by hand** also works: push a tag `vX.Y.Z` on a commit whose `Cargo.toml` says `X.Y.Z`. `prepare` then only checks the version.
+**A tag by hand** also works: push a tag `vX.Y.Z`; its version is the release's.
 
-If a build fails after `prepare` pushed, the commit and the tag stay: use "Re-run failed jobs" when the cause was outside the code (the jobs use the same commit). When the code must change, merge the fix and run the workflow again: the next version replaces the failed one.
+If a build fails after `prepare` pushed the tag, the tag and the draft stay (a draft is invisible to installed AppImages): use "Re-run failed jobs" when the cause was outside the code. When the code must change, delete the draft and the tag, merge the fix and run the workflow again.
 
 Nothing remains by hand: the `aur` job updates the AUR package `hyperbox-bin` after `publish` (below). A release is one click.
 

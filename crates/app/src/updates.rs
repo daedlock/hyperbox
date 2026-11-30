@@ -632,7 +632,7 @@ impl Worker {
     fn refresh_installed(&mut self) {
         let Kind::Package(_) = kind() else { return };
         if let Some(version) = install::installed_package_version()
-            && install::is_newer(&version, hyperbox_core::VERSION)
+            && install::is_newer(&version, hyperbox_core::version())
         {
             self.report(Report {
                 state: Some("installed"),
@@ -691,7 +691,7 @@ fn check_github() -> Result<Option<Found>, String> {
         .map_err(|e| format!("no runtime: {e}"))?;
     let body = runtime.block_on(async {
         let client = reqwest::Client::builder()
-            .user_agent(format!("Hyperbox/{}", hyperbox_core::VERSION))
+            .user_agent(format!("Hyperbox/{}", hyperbox_core::version()))
             .redirect(reqwest::redirect::Policy::none())
             .https_only(true)
             .timeout(Duration::from_secs(20))
@@ -711,7 +711,7 @@ fn check_github() -> Result<Option<Found>, String> {
             .await
             .map_err(|_| "GitHub's answer did not arrive".to_owned())
     })?;
-    latest_from_json(&body, hyperbox_core::VERSION)
+    latest_from_json(&body, hyperbox_core::version())
 }
 
 /// The newer release in GitHub's `releases/latest` answer, if it is newer than `current`.

@@ -31,7 +31,8 @@ prepare() {
 
 build() {
   cd "${pkgname}-${pkgver}"
-  export CARGO_TARGET_DIR=target CARGO_BUILD_RUSTC_WRAPPER=
+  # The version comes from the tag, not from Cargo.toml (its version is a placeholder).
+  export CARGO_TARGET_DIR=target CARGO_BUILD_RUSTC_WRAPPER= HYPERBOX_VERSION="$pkgver"
   # No updater: pacman updates this package (docs/adr/0017).
   cargo build --frozen --release -p hyperbox --bin hyperbox --no-default-features
 }

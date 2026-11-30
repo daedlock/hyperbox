@@ -45,7 +45,7 @@ impl Default for AppInfoRust {
     fn default() -> Self {
         Self {
             company_logos_available: crate::sender_photo::logo_dev_token().is_some(),
-            version: QString::from(hyperbox_core::VERSION),
+            version: QString::from(hyperbox_core::version()),
             start_hidden: std::env::args().any(|a| a == BACKGROUND_FLAG),
             settings_file: QUrl::from_local_file(&QString::from(
                 hyperbox_core::profile::settings_file()

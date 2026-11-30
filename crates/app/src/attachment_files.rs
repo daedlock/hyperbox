@@ -835,17 +835,10 @@ fn free_name(dir: &Path, name: &str) -> PathBuf {
     path
 }
 
-/// The folder for this run's files of attached messages: in the user's runtime folder
-/// (owner-only, cleared at log out), else in the temporary folder.
+/// The folder for this run's files of attached messages: `opened` in the profile's home folder
+/// (owner-only), cleared at each start.
 pub(crate) fn open_root() -> PathBuf {
-    runtime_dir().join(format!("{}-attachments", hyperbox_core::profile::SLUG))
-}
-
-fn runtime_dir() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(std::env::temp_dir)
+    hyperbox_core::profile::home().join("opened")
 }
 
 /// Removes the files an earlier run wrote there: the app calls it once at start. Only a real,

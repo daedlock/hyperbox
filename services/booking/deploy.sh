@@ -16,7 +16,7 @@ case "${1:-deploy}" in
   secrets)
     # The Google client must be the desktop app's client: the refresh tokens the app uploads
     # belong to it. Values go from the file to wrangler's stdin, never to the terminal.
-    env_file="${XDG_CONFIG_HOME:-$HOME/.config}/hyperbox/google.env"
+    env_file="${HYPERBOX_HOME:-$HOME/.hyperbox}/google.env"
     value() { sed -n "s/^HYPERBOX_$1=//p" "$env_file" | tr -d '\n'; }
     value GOOGLE_CLIENT_ID | wr secret put GOOGLE_CLIENT_ID
     value GOOGLE_CLIENT_SECRET | wr secret put GOOGLE_CLIENT_SECRET

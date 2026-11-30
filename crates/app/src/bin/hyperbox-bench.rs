@@ -13,7 +13,7 @@ fn main() {
         std::process::exit(64);
     }
     // The real desktop and its GPU path, as the app runs. Only the settings are kept apart, so the
-    // list width the bench sets never reaches the real ~/.config.
+    // list width the bench sets never reaches the real profile.
     // SAFETY: no other thread exists yet.
     unsafe {
         hyperbox::configure_rendering();
@@ -21,6 +21,10 @@ fn main() {
         std::env::set_var(
             "XDG_CONFIG_HOME",
             std::env::temp_dir().join("hyperbox-bench-config"),
+        );
+        std::env::set_var(
+            "HYPERBOX_HOME",
+            std::env::temp_dir().join("hyperbox-bench-home"),
         );
         // The demo mail repeated to `rows` threads (16 per copy), through the real engine.
         let rows: usize = std::env::args()

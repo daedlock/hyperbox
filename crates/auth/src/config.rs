@@ -2,8 +2,8 @@
 //!
 //! [`OAuthClient::from_config_for`] reads the environment first (the profile's
 //! [`client_id_var`](crate::OAuthProfile::client_id_var) and, for a client with a secret, its
-//! secret variable), else the client file `$XDG_CONFIG_HOME/hyperbox/<file>` (or
-//! `~/.config/hyperbox/<file>`; `Hyperbox/` also works): `KEY=VALUE` lines with the same names.
+//! secret variable), else the client file `<file>` in the profile's home folder
+//! ([`hyperbox_core::profile::home`]): `KEY=VALUE` lines with the same names.
 //! Google's file is `google.env` ([`CLIENT_ID_VAR`], [`CLIENT_SECRET_VAR`]); Microsoft's is
 //! `microsoft.env` ([`MICROSOFT_CLIENT_ID_VAR`](crate::MICROSOFT_CLIENT_ID_VAR)). The file must
 //! be private (mode 600): a file that other users can read is refused.
@@ -94,11 +94,10 @@ impl OAuthClient {
         profile: &'static OAuthProfile,
     ) -> std::result::Result<Self, ClientError> {
         let var = |name: &str| std::env::var(name).ok();
-        let dir = |name: &str| std::env::var_os(name).map(PathBuf::from);
         Self::load(
             profile,
             var,
-            &client_files(profile.client_file, dir("XDG_CONFIG_HOME"), dir("HOME")),
+            &hyperbox_core::profile::home().join(profile.client_file),
         )
         .or_else(|e| match e {
             ClientError::NotSetUp { .. } => Self::built_in(profile, BUILT_IN).ok_or(e),
@@ -118,23 +117,22 @@ impl OAuthClient {
         Self::from_vars(profile, value).ok()
     }
 
-    /// From the variables when they name a client id, else from the first of `files` that is
-    /// there.
+    /// From the variables when they name a client id, else from `file` when it is there.
     fn load(
         profile: &'static OAuthProfile,
         var: impl Fn(&str) -> Option<String>,
-        files: &[PathBuf],
+        file: &Path,
     ) -> std::result::Result<Self, ClientError> {
         let not_set_up = || ClientError::NotSetUp {
-            file: files.first().cloned().unwrap_or_default(),
+            file: file.to_owned(),
         };
         if var(profile.client_id_var).is_some_and(|id| !id.trim().is_empty()) {
             return Self::from_vars(profile, var).map_err(|_| not_set_up());
         }
-        match files.iter().find(|f| f.symlink_metadata().is_ok()) {
-            Some(file) => Self::from_file(profile, file),
-            None => Err(not_set_up()),
+        if file.symlink_metadata().is_err() {
+            return Err(not_set_up());
         }
+        Self::from_file(profile, file)
     }
 
     /// Reads a client file. Error texts never quote the file's lines: they hold the secret.
@@ -248,22 +246,6 @@ impl From<ClientError> for Error {
     fn from(e: ClientError) -> Self {
         Error::Invalid(e.to_string())
     }
-}
-
-/// Where a client file `name` can be: `hyperbox/<name>`, then `Hyperbox/<name>`, in
-/// `$XDG_CONFIG_HOME` (when it is an absolute path) or else in `$HOME/.config`.
-fn client_files(name: &str, config_home: Option<PathBuf>, home: Option<PathBuf>) -> Vec<PathBuf> {
-    let base = config_home.filter(|d| d.is_absolute()).or_else(|| {
-        home.filter(|h| !h.as_os_str().is_empty())
-            .map(|h| h.join(".config"))
-    });
-    base.map(|b| {
-        ["hyperbox", "Hyperbox"]
-            .iter()
-            .map(|d| b.join(d).join(name))
-            .collect()
-    })
-    .unwrap_or_default()
 }
 
 /// `KEY=VALUE` lines: blank lines and `#` comments are skipped, `export ` before a key is
@@ -386,17 +368,16 @@ mod tests {
             Self(dir)
         }
 
-        /// Writes `<folder>/google.env` with this mode.
-        fn client_file(&self, folder: &str, text: &str, mode: u32) -> PathBuf {
-            let file = self.0.join(folder).join("google.env");
-            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        /// Writes `google.env` with this mode.
+        fn client_file(&self, text: &str, mode: u32) -> PathBuf {
+            let file = self.file();
             std::fs::write(&file, text).unwrap();
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
             file
         }
 
-        fn files(&self) -> Vec<PathBuf> {
-            client_files("google.env", Some(self.0.clone()), None)
+        fn file(&self) -> PathBuf {
+            self.0.join("google.env")
         }
     }
 
@@ -411,53 +392,24 @@ mod tests {
         export HYPERBOX_GOOGLE_CLIENT_SECRET=\"fake-secret\"\n";
 
     #[test]
-    fn the_client_file_is_in_the_config_folder() {
-        let files = client_files("google.env", Some("/cfg".into()), Some("/home/me".into()));
-        assert_eq!(
-            files,
-            [
-                PathBuf::from("/cfg/hyperbox/google.env"),
-                PathBuf::from("/cfg/Hyperbox/google.env")
-            ]
-        );
-        // An empty or relative XDG_CONFIG_HOME is ignored, as the XDG spec says.
-        for config in [None, Some(PathBuf::from("")), Some(PathBuf::from("cfg"))] {
-            let files = client_files("google.env", config, Some("/home/me".into()));
-            assert_eq!(
-                files[0],
-                PathBuf::from("/home/me/.config/hyperbox/google.env")
-            );
-        }
-        assert!(client_files("google.env", None, None).is_empty());
-    }
-
-    #[test]
     fn reads_the_client_file() {
         let dir = TempDir::new("reads");
-        dir.client_file("hyperbox", FILE, 0o600);
-        let client = OAuthClient::load(&GOOGLE, vars(&[]), &dir.files()).unwrap();
+        dir.client_file(FILE, 0o600);
+        let client = OAuthClient::load(&GOOGLE, vars(&[]), &dir.file()).unwrap();
         assert_eq!(client.id, "fake-id.apps.example.com");
         assert_eq!(client.secret.as_deref(), Some("fake-secret"));
     }
 
     #[test]
-    fn the_capitalized_folder_works_too() {
-        let dir = TempDir::new("capital");
-        dir.client_file("Hyperbox", FILE, 0o400);
-        let client = OAuthClient::load(&GOOGLE, vars(&[]), &dir.files()).unwrap();
-        assert_eq!(client.id, "fake-id.apps.example.com");
-    }
-
-    #[test]
     fn the_environment_comes_before_the_file() {
         let dir = TempDir::new("env-first");
-        dir.client_file("hyperbox", FILE, 0o644);
+        dir.client_file(FILE, 0o644);
         let env = [(CLIENT_ID_VAR, "env-id"), (CLIENT_SECRET_VAR, "env-secret")];
-        let client = OAuthClient::load(&GOOGLE, vars(&env), &dir.files()).unwrap();
+        let client = OAuthClient::load(&GOOGLE, vars(&env), &dir.file()).unwrap();
         assert_eq!(client.id, "env-id");
         assert_eq!(client.secret.as_deref(), Some("env-secret"));
         // An empty variable is no client id: the file counts.
-        let client = OAuthClient::load(&GOOGLE, vars(&[(CLIENT_ID_VAR, " ")]), &dir.files());
+        let client = OAuthClient::load(&GOOGLE, vars(&[(CLIENT_ID_VAR, " ")]), &dir.file());
         assert!(
             matches!(client, Err(ClientError::Exposed { .. })),
             "{client:?}"
@@ -468,8 +420,8 @@ mod tests {
     fn a_file_others_can_read_is_refused() {
         let dir = TempDir::new("exposed");
         for mode in [0o644, 0o640, 0o604, 0o660, 0o601] {
-            let file = dir.client_file("hyperbox", FILE, mode);
-            match OAuthClient::load(&GOOGLE, vars(&[]), &dir.files()) {
+            let file = dir.client_file(FILE, mode);
+            match OAuthClient::load(&GOOGLE, vars(&[]), &dir.file()) {
                 Err(e @ ClientError::Exposed { .. }) => {
                     assert_eq!(e, ClientError::Exposed { file, mode });
                     let text = e.to_string();
@@ -484,10 +436,10 @@ mod tests {
     #[test]
     fn no_file_and_no_variable_says_where_the_file_goes() {
         let dir = TempDir::new("missing");
-        match OAuthClient::load(&GOOGLE, vars(&[]), &dir.files()) {
+        match OAuthClient::load(&GOOGLE, vars(&[]), &dir.file()) {
             Err(e @ ClientError::NotSetUp { .. }) => {
                 let text = e.to_string();
-                assert!(text.contains("hyperbox/google.env"), "{text}");
+                assert!(text.contains(&dir.file().display().to_string()), "{text}");
                 assert!(text.contains(CLIENT_ID_VAR), "{text}");
             }
             other => panic!("expected NotSetUp, got {other:?}"),
@@ -517,11 +469,10 @@ mod tests {
     fn a_file_without_a_client_id_is_unreadable_and_not_quoted() {
         let dir = TempDir::new("no-id");
         dir.client_file(
-            "hyperbox",
             "HYPERBOX_GOOGLE_CLIENT_SECRET=fake-secret\nnot a pair\n",
             0o600,
         );
-        match OAuthClient::load(&GOOGLE, vars(&[]), &dir.files()) {
+        match OAuthClient::load(&GOOGLE, vars(&[]), &dir.file()) {
             Err(e @ ClientError::Unreadable { .. }) => {
                 let text = e.to_string();
                 assert!(text.contains(CLIENT_ID_VAR), "{text}");
@@ -557,8 +508,7 @@ mod tests {
     #[test]
     fn a_microsoft_client_is_public_and_has_its_own_file() {
         let dir = TempDir::new("microsoft");
-        let file = dir.0.join("hyperbox").join("microsoft.env");
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let file = dir.0.join("microsoft.env");
         std::fs::write(
             &file,
             "HYPERBOX_MICROSOFT_CLIENT_ID=00000000-0000-0000-0000-000000000001\n\
@@ -566,13 +516,12 @@ mod tests {
         )
         .unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let files = client_files(MICROSOFT.client_file, Some(dir.0.clone()), None);
-        let client = OAuthClient::load(&MICROSOFT, vars(&[]), &files).unwrap();
+        let client = OAuthClient::load(&MICROSOFT, vars(&[]), &file).unwrap();
         assert_eq!(client.id, "00000000-0000-0000-0000-000000000001");
         assert_eq!(client.secret, None);
         // A Google client in the environment is not a Microsoft client.
         let google = [(CLIENT_ID_VAR, "google-id"), (CLIENT_SECRET_VAR, "s")];
-        let client = OAuthClient::load(&MICROSOFT, vars(&google), &files).unwrap();
+        let client = OAuthClient::load(&MICROSOFT, vars(&google), &file).unwrap();
         assert_eq!(client.id, "00000000-0000-0000-0000-000000000001");
         // A public client drops a secret it is given.
         assert_eq!(
@@ -586,12 +535,12 @@ mod tests {
     #[test]
     fn no_microsoft_client_names_its_variable_and_file() {
         let dir = TempDir::new("microsoft-missing");
-        let files = client_files(MICROSOFT.client_file, Some(dir.0.clone()), None);
-        let e = OAuthClient::load(&MICROSOFT, vars(&[]), &files).unwrap_err();
+        let file = dir.0.join(MICROSOFT.client_file);
+        let e = OAuthClient::load(&MICROSOFT, vars(&[]), &file).unwrap_err();
         let text = e.to_string();
         assert!(text.starts_with("Microsoft sign-in"), "{text}");
         assert!(text.contains("HYPERBOX_MICROSOFT_CLIENT_ID"), "{text}");
-        assert!(text.contains("hyperbox/microsoft.env"), "{text}");
+        assert!(text.contains(&file.display().to_string()), "{text}");
         assert!(!text.contains(CLIENT_SECRET_VAR), "{text}");
     }
 }

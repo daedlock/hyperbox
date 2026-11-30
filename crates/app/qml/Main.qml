@@ -84,10 +84,11 @@ Window {
     property bool settingsOpen: false
     property real settingsAccount: -1
 
-    // The Appearance settings, kept between runs (~/.config/Hyperbox/Hyperbox.conf). One object
-    // for the app, so a change in Settings reaches the mail at once.
+    // The Appearance settings, kept between runs (settings.conf in the profile's home folder). One
+    // object for the app, so a change in Settings reaches the mail at once.
     Settings {
         id: appearanceSettings
+        location: AppInfo.settingsFile
         category: "appearance"
         // system | dark | light
         property string theme: "system"
@@ -110,6 +111,7 @@ Window {
 
     Settings {
         id: privacySettings
+        location: AppInfo.settingsFile
         category: "privacy"
         property bool blockRemoteImages: false
         property bool gravatar: false
@@ -118,6 +120,7 @@ Window {
 
     Settings {
         id: notificationPrefs
+        location: AppInfo.settingsFile
         category: "notifications"
         // "Notify me about" for all accounts: "all", "people" or "nothing".
         property string scope: "people"
@@ -276,6 +279,7 @@ Window {
     // check, and the versions that decide the toast at start (U8, U11).
     Settings {
         id: updatePrefs
+        location: AppInfo.settingsFile
         category: "updates"
         property bool checkAutomatically: true
         property bool installAutomatically: true
@@ -349,6 +353,7 @@ Window {
 
     Settings {
         id: bookingPrefs
+        location: AppInfo.settingsFile
         category: "booking"
         property bool notify: true
     }
@@ -414,6 +419,7 @@ Window {
 
     Settings {
         id: placement
+        location: AppInfo.settingsFile
         category: "window"
         property rect normalBounds: Qt.rect(0, 0, 0, 0)
         property bool maximized: false

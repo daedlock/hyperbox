@@ -40,7 +40,7 @@ Date: 2026-11-11. Status: accepted. Task: HB-098 (architect). Extends 0006 (loca
 - `ScrollBar` (Hyperbox.Ui): a thin overlay bar (6 px thumb in line-strong, fg-subtle on hover; the design's `scrollbar-width: thin`), shown while the view scrolls and 700 ms after, while hovered or dragged; it fades out over duration-slow.
 
 ### Dev switches (never in the UI, never default)
-- `HYPERBOX_DATA_DIR=<folder>`: the app uses that folder in place of `$XDG_DATA_HOME/Hyperbox`.
+- `HYPERBOX_DATA_DIR=<folder>`: the app uses that folder in place of the mail data in the profile's home folder (`~/.hyperbox`).
 - `HYPERBOX_OFFLINE=1`: no Account loop starts and the keyring is not used; actions stay in the folder's queue. `hyperbox-bench` with `HYPERBOX_DATA_DIR` is always offline. `design/review/bench.py --data <folder>` runs the bench on a fresh copy of the folder and deletes the copy after.
 
 ## Why

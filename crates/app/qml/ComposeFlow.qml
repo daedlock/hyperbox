@@ -275,6 +275,7 @@ Item {
     // A new message sends from the Account used last (owner decision).
     Settings {
         id: settings
+        location: AppInfo.settingsFile
         category: "compose"
         property string lastFrom
     }

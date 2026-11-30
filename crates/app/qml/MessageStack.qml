@@ -344,6 +344,7 @@ ColumnLayout {
     spacing: 6 // .hb-reader__scroll gap
 
     Settings {
+        location: AppInfo.settingsFile
         category: "privacy"
         property alias imagesFrom: root.imagesFrom
     }

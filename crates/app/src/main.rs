@@ -50,10 +50,11 @@ fn main() {
     if let Some(appimage) = hyperbox::appimage::AppImage::from_env() {
         hyperbox::appimage::integrate(&appimage, &data_home);
     }
+    move_home();
     let mode = if demo {
         hyperbox::service::Mode::Demo
     } else {
-        hyperbox::service::Mode::real(data_home.join(hyperbox_core::profile::FOLDER))
+        hyperbox::service::Mode::real(hyperbox_core::profile::home())
     };
     let instance = match &mode {
         hyperbox::service::Mode::Real { data, .. } => {
@@ -107,6 +108,34 @@ fn main() {
     hyperbox::updater::apply_on_quit();
     hyperbox::updates::after_quit();
     std::process::exit(code);
+}
+
+/// The files of a build from before the profile's home folder move there, once; also before
+/// the demo, so it never makes the home first. A chosen home (`HYPERBOX_HOME`) is not the
+/// profile's: nothing moves into it. When the move stops, Hyperbox does not start.
+fn move_home() {
+    use hyperbox::move_home::{Old, Shared, move_home};
+    if std::env::var_os("HYPERBOX_HOME").is_some() {
+        return;
+    }
+    let Some(old) = Old::of_this_profile() else {
+        return;
+    };
+    let home = hyperbox_core::profile::home();
+    match move_home(&old, &home, Shared::of_this_profile()) {
+        Ok(true) => eprintln!(
+            "hyperbox: moved the files of this profile to {}",
+            home.display()
+        ),
+        Ok(false) => {}
+        Err(e) => {
+            eprintln!("hyperbox: {e}");
+            if let Err(e) = hyperbox::notify_once("Hyperbox did not start", &e.to_string()) {
+                eprintln!("hyperbox: {e}");
+            }
+            std::process::exit(1);
+        }
+    }
 }
 
 /// `--register`: 0 when the launcher files are right, 2 when another install's desktop entry

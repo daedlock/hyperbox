@@ -218,7 +218,7 @@ Item {
               then: () => test.click(test.find(stack.fileMenu.contentItem, "MenuItem", i => i.text === "Open in app" && i.visible)) },
             { what: "Open fetches the file to a private folder for the desktop", until: () => test.opened.length === 1,
               then: () => {
-                  check(/^file:\/\/\/.*\/(hyperbox-attachments|hyperbox-demo-\d+\.attachments)\/\d+-2\/itinerary-updated\.pdf$/.test(test.opened[0]), "a local file URL, got " + test.opened[0])
+                  check(/^file:\/\/\/.*\/(opened|hyperbox-demo-\d+\.attachments)\/\d+-2\/itinerary-updated\.pdf$/.test(test.opened[0]), "a local file URL, got " + test.opened[0])
                   check(test.file(0).phase === "rest", "the file is back at rest")
                   check(test.openedHere, "a file opened in an app is here at once, so it is never offline")
                   stack.offline = true

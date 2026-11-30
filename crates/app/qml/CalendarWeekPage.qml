@@ -50,6 +50,7 @@ FocusScope {
     // left them (sidebar.md S11).
     property var openGroups: []
     Settings {
+        location: AppInfo.settingsFile
         category: "calendar"
         property string openGroups: "[]"
         Component.onCompleted: {

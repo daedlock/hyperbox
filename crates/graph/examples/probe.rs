@@ -8,7 +8,7 @@
 //! ```
 //!
 //! `<account-id>`: the Hyperbox account number of a Microsoft account. The probe first reads the
-//! account from the app's database (read-only, `HYPERBOX_DATA_DIR` or `$XDG_DATA_HOME/Hyperbox`)
+//! account from the app's database (read-only, `HYPERBOX_DATA_DIR` or the profile's home folder)
 //! and stops unless it is a Microsoft account: a Google token must never go to Microsoft. Only
 //! then does it read the refresh token from the keyring (a rotated token is saved back, as the
 //! app does). The output is one line per check: PASS, FAIL, SKIP or NOTE, with an error kind at
@@ -121,11 +121,7 @@ fn database() -> Result<PathBuf, String> {
     if let Some(dir) = std::env::var_os("HYPERBOX_DATA_DIR") {
         return Ok(PathBuf::from(dir).join("mail.sqlite"));
     }
-    let data = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-        .ok_or("no XDG_DATA_HOME and no HOME")?;
-    Ok(data.join("Hyperbox").join("mail.sqlite"))
+    Ok(hyperbox_core::profile::home().join("mail.sqlite"))
 }
 
 /// The OAuth issuer of the account's mail grant (contract v13, `oauth_grants`), read without

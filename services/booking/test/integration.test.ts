@@ -477,6 +477,8 @@ test("host actions, the list, CSV and insights", async () => {
   assert.equal(ask.status, 200);
   const asked = await mail("remy@example.com", "Hossam asks to find a new time");
   assert.match(asked.text, /Can we move\?/);
+  const again = await desk("POST", `/api/v1/bookings/${id}/ask-reschedule`, { message: "And again?" });
+  assert.equal(again.status, 429, "one ask a day for each booking");
   const moved = await desk("POST", `/api/v1/bookings/${id}/reschedule`, { start: iso(at(18)) });
   assert.equal(moved.status, 200, "the host may move outside the hours");
   assert.equal(moved.body.booking.start, iso(at(18)));

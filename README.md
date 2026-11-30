@@ -183,7 +183,7 @@ Each profile keeps every file in its home folder, on every platform (`%USERPROFI
 └── launcher.sock       the running app's launch socket
 ```
 
-Only the keyring items and the desktop's launcher files (the desktop entry, the D-Bus service and the icons in `~/.local/share`) are outside it. A build from before 2026-11-30 kept the files in `~/.local/share/Hyperbox`, `~/.config/Hyperbox` and `~/.config/hyperbox`; the first start of a newer build moves them into the home folder (`crates/app/src/move_home.rs`). `HYPERBOX_HOME=<folder>` (an absolute path) names another home folder; nothing moves into it.
+Only the keyring items and the desktop's launcher files (the desktop entry, the D-Bus service and the icons in `~/.local/share`) are outside it. A build from before 2026-11-30 kept the files in `~/.local/share/Hyperbox`, `~/.config/Hyperbox` and `~/.config/hyperbox`; Hyperbox does not move them. `HYPERBOX_HOME=<folder>` (an absolute path) names another home folder.
 
 Set `HYPERBOX_PROFILE` in `.env` (or in the build environment) to choose another profile: a name (letters, digits, `_`) such as `HYPERBOX_PROFILE=Test2` gives a second separate copy, and `HYPERBOX_PROFILE=release` makes any build the release app. Rebuild after a change. Each profile has its own OAuth client files and Material palette. A dev profile shows the release app's icon in notifications and the tray; its window has no desktop entry, so the desktop may show a generic icon. `HYPERBOX_DATA_DIR=<folder>` still points any profile at another data folder (for example, a copy of real mail).
 

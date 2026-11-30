@@ -73,6 +73,7 @@ fn main() {
                     "qml/OutboxReader.qml",
                     "qml/AddAccount.qml",
                     "qml/HtmlBody.qml",
+                    "qml/MessageAttachments.qml",
                     "qml/MessageStack.qml",
                     "qml/InvitationCard.qml",
                     "qml/InvitationView.qml",

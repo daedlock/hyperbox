@@ -8,7 +8,8 @@ import Hyperbox.Ui
 // Scenes: T1 (chooser to the address), T2 (Back), T4 (looking), T5 (Fastmail found after the
 // checks: the password), T5g (Google found before delay-spinner), T6 (the checks end with a
 // refused app password), T7 (the checks end, Connected holds), T1w (Type settings: the scene
-// moves to compact, 200 to 120 px), R1 and R5 (T1 and T5 with reduced motion). The start state
+// moves to compact, 200 to 120 px), G1 (back from the Google sign-in: Continue in your browser to
+// Getting your mail, the cube from waiting to the fast stream), R1 and R5 (T1 and T5 with reduced motion). The start state
 // is set with motion off; the change runs at motion scale 1 (R*: 0). Frames:
 // <dir>/<scene>-<theme>/f<NNN>-<ms>.png every 16 ms, named by the time since the change.
 Item {
@@ -71,6 +72,10 @@ Item {
             address("lina@north.example")
             flow.find() // the demo finds nothing: No settings found
             break
+        case "G1":
+            flow.googleFrom = "welcome"
+            flow.step = "google"
+            break
         }
     }
     // The change, with motion on (reduced: off).
@@ -87,6 +92,7 @@ Item {
         case "T6": AccountSetup.checked(JSON.stringify({ ok: false, side: "imap", kind: "password" })); break
         case "T7": AccountSetup.checked(JSON.stringify({ ok: true, can_move: true, has_archive: true, settings: flow.settings() })); break
         case "T1w": flow.primary(); break
+        case "G1": MailService.googleSignIn(-1, "done", "sam@example.com added.", "", ""); break
         }
     }
     // Later answers: Google before delay-spinner; the calendar check and the save end.
@@ -105,7 +111,7 @@ Item {
 
     property double t0: 0
     property int n: 0
-    readonly property int length: scene === "T7" ? 1100 : scene === "T4" || scene === "T1w" ? 700 : 520
+    readonly property int length: scene === "T7" ? 1100 : scene === "T4" || scene === "T1w" || scene === "G1" ? 700 : 520
     Timer {
         id: shoot
         interval: 16

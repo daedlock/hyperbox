@@ -65,6 +65,10 @@ QtObject {
     readonly property color acct3: _palette.acct3
     readonly property color acct4: _palette.acct4
     readonly property color scrim: _palette.scrim
+    readonly property color markFaceTop: _palette.markFaceTop
+    readonly property color markFaceLeft: _palette.markFaceLeft
+    readonly property color markFaceRight: _palette.markFaceRight
+    readonly property color markStroke: _palette.markStroke
     readonly property color calOffHours: _palette.calOffHours
     readonly property color cal1Fill: _palette.cal1Fill
     readonly property color cal1Hover: _palette.cal1Hover
@@ -307,6 +311,10 @@ QtObject {
             acct3: "#cedd46",
             acct4: "#ab58be",
             scrim: "#99000000",
+            markFaceTop: "#26272a",
+            markFaceLeft: "#202023",
+            markFaceRight: "#1a1a1d",
+            markStroke: "#464649",
             calOffHours: "#0d0d10",
             cal1Fill: "#02435d",
             cal1Hover: "#034b68",
@@ -421,6 +429,10 @@ QtObject {
             acct3: "#737c06",
             acct4: "#731f85",
             scrim: "#2409090b",
+            markFaceTop: "#e5e5e8",
+            markFaceLeft: "#efeff2",
+            markFaceRight: "#f6f6f9",
+            markStroke: "#b7b7b9",
             calOffHours: "#f5f5f8",
             cal1Fill: "#c4e9ff",
             cal1Hover: "#aadcf9",
@@ -535,6 +547,10 @@ QtObject {
             acct3: "#cedd46",
             acct4: "#ab58be",
             scrim: "#99000000",
+            markFaceTop: "#232924",
+            markFaceLeft: "#1c221d",
+            markFaceRight: "#161c18",
+            markStroke: "#424844",
             calOffHours: "#090f0b",
             cal1Fill: "#02435d",
             cal1Hover: "#034b68",
@@ -649,6 +665,10 @@ QtObject {
             acct3: "#737c06",
             acct4: "#731f85",
             scrim: "#24101511",
+            markFaceTop: "#dfe6e1",
+            markFaceLeft: "#e9f0eb",
+            markFaceRight: "#f0f7f2",
+            markStroke: "#b2b7b4",
             calOffHours: "#f1f8f3",
             cal1Fill: "#c4e9ff",
             cal1Hover: "#aadcf9",

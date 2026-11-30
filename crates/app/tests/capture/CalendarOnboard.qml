@@ -1,0 +1,82 @@
+import QtQuick
+import Hyperbox
+import Hyperbox.Ui
+
+// Capture driver for the calendar page with no calendar (artboard CalendarOnboard), on a fake
+// calendar model: no account, browser or network. The out file's name picks the phase (start,
+// waiting, syncing, done, denied, offline) and "many" for two Google accounts. The scene moves
+// (motion scale 1) and the grab waits `at` ms ("at1500"), so a still shows the motion as the
+// artboard's renders do.
+//   hyperbox-capture file://$PWD/crates/app/tests/capture/CalendarOnboard.qml /tmp/onboard/waiting-many-at1200.png 1280 800 dark
+Item {
+    id: test
+    property bool busy: true
+    width: 1280
+    height: 800
+
+    readonly property string out: Qt.application.arguments.filter(a => !a.startsWith("-qmljsdebugger="))[2]
+    readonly property string name: out.replace(/^.*\//, "")
+    readonly property string phase: ["waiting", "syncing", "done", "denied", "offline"].find(p => name.includes(p)) ?? "start"
+    readonly property bool many: name.includes("many")
+    readonly property int at: Number((name.match(/at(\d+)/) ?? [0, 1500])[1])
+
+    CalendarWeekPage {
+        id: week
+        anchors.fill: parent
+        demoMode: false
+        weekModel: fake
+    }
+
+    QtObject {
+        id: fake
+        property string initialDate: "2026-11-30"
+        property bool onlineMode: test.phase !== "offline"
+        property bool loading: false
+        property string error: ""
+        property string weekJson: "{}"
+        property bool connected: false
+        property bool synced: false
+        signal calendarStatus(string key, string state, string message)
+        signal openConsent(string url)
+        signal refreshFinished(string key, string start, string state, string message, real retryAfterSeconds)
+
+        function loadWeek(start, scope, hidden) {
+            const accounts = [{ key: "a:1", name: "Gmail", address: "you@example.com", tone: 1, google: true,
+                                connected: connected, calendars: synced ? [{ key: "c:1", name: "Personal", shade: 1, writable: true }] : [] }]
+            if (test.many)
+                accounts.push({ key: "a:2", name: "Work", address: "you@north.example", tone: 3, google: true, connected: false, calendars: [] })
+            weekJson = JSON.stringify({ startDate: start, events: [], accounts: accounts })
+        }
+        function loadMonth(start, scope, hidden) { loadWeek(start, scope, hidden) }
+        function connectCalendar(key) {}
+        function cancelConsent() {}
+        function refreshWeek(start, key) {}
+    }
+
+    Timer {
+        id: drive
+        interval: 300
+        running: true
+        onTriggered: {
+            Theme.motionScale = 1
+            if (test.phase === "waiting") fake.calendarStatus("a:1", "authorizing", "")
+            else if (test.phase === "denied") fake.calendarStatus("a:1", "consentFailed", "Calendar access was declined.")
+            else if (test.phase === "syncing" || test.phase === "done") {
+                fake.connected = true
+                fake.calendarStatus("a:1", "connected", "")
+                fake.refreshFinished("a:1", "", "syncing", "", 0)
+                if (test.phase === "done") {
+                    fake.synced = true
+                    fake.refreshFinished("a:1", "", "synced", "", 0)
+                    week.reload()
+                }
+            }
+            hold.start()
+        }
+    }
+    Timer {
+        id: hold
+        interval: test.at
+        onTriggered: test.busy = false
+    }
+}

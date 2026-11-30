@@ -17,6 +17,8 @@ QtObject {
     // Reads the range again from the store.
     property var reload: () => {}
     signal consentStarted()
+    // Google gave an account's calendar.
+    signal connected(string key)
 
     // Per account: the last result ({state, message}), `syncing` while a sync runs, and `asked`
     // when the person asked for it (only then the toolbar shows progress).
@@ -77,6 +79,7 @@ QtObject {
         authorizing = state === "authorizing" ? key : ""
         if (state === "connected") {
             update(key, {})
+            connected(key)
             reload()
             Qt.callLater(refreshDue, key)
         }

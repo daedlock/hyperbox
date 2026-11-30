@@ -340,10 +340,10 @@ Window {
             const compose = shell.item.compose
             if (compose.sheet.visible) return
             if (updateFlow.startToast === "updated")
-                compose.showToast({ message: qsTr("Hyperbox is updated to %1").arg(updateFlow.version), action: qsTr("What’s new") },
+                compose.showToast({ message: qsTr("Hyperbox is updated to %1").arg(updateFlow.version), action: qsTr("What is new") },
                                   () => updateFlow.aboutRequested("notes"))
             else
-                compose.showToast({ message: qsTr("Hyperbox %1 didn’t install").arg(updatePrefs.restartVersion), action: qsTr("Details"), tone: "error" },
+                compose.showToast({ message: qsTr("Hyperbox %1 did not install").arg(updatePrefs.restartVersion), action: qsTr("Details"), tone: "error" },
                                   () => updateFlow.aboutRequested("restart"))
             updateFlow.startToastShown()
         }

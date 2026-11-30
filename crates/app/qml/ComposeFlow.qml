@@ -218,7 +218,7 @@ Item {
         sheetWriter.flush()
         replyWriter.flush()
         if (Composer.flushDrafts()) return true
-        if (reportError) notify(qsTr("Couldn’t save your draft. Free up space and try again."))
+        if (reportError) notify(qsTr("Hyperbox could not save your draft. Free up space and try again."))
         return false
     }
     // The composition that waits for `started`.
@@ -943,7 +943,7 @@ Item {
             }
             // Undo works until it leaves, also offline.
             if (offline)
-                flow.showToast({ message: qsTr("Queued “%1”. It sends when you’re back online.").arg(flow.title(state)),
+                flow.showToast({ message: qsTr("Queued “%1”. It sends when you are back online.").arg(flow.title(state)),
                                  icon: "clock", undo: true, outbox: outbox }, () => flow.undo(outbox))
             else
                 flow.showToast({ message: qsTr("Sending “%1”").arg(flow.title(state)), icon: "send",
@@ -990,7 +990,7 @@ Item {
             if (flow.sendingNow) {
                 flow.stopQuit()
                 flow.quitDialog.close()
-                flow.notify(qsTr("Couldn’t send all queued messages. Check the Outbox and try again."))
+                flow.notify(qsTr("Hyperbox could not send all queued messages. Check the Outbox and try again."))
             }
         }
         function onDelivered(outbox) {
@@ -1191,11 +1191,11 @@ Item {
             if (!flow.empty(state) && flow.account(state.account) && Composer.flushDrafts())
                 flow.showToast({message: qsTr("Draft saved"), action: qsTr("Open")}, () => flow.resumeDraft(state.draftId))
             else if (!flow.empty(state)) {
-                flow.notify(flow.account(state.account) ? qsTr("Couldn’t save your draft.") : qsTr("Choose a From account to save this draft."))
+                flow.notify(flow.account(state.account) ? qsTr("Hyperbox could not save your draft.") : qsTr("Choose a From account to save this draft."))
                 Qt.callLater(() => {
                     flow.show(state, true)
                     sheetWriter.failed = true
-                    sheetWriter.statusText = qsTr("Couldn’t save draft")
+                    sheetWriter.statusText = qsTr("Hyperbox could not save the draft")
                 })
             }
         }

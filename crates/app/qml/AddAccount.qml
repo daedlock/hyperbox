@@ -1174,12 +1174,12 @@ Rectangle {
     property string shownKey: ""
     property var shownWords: ["", ""]
     // The view on show is the current one and no fade runs.
-    readonly property bool settled: shownKey === viewKey && !stepFade.running
+    readonly property bool settled: shownKey === viewKey && !scenePage.stepFading
     // The found card keeps its last words while it fades out.
     property var shownFound: null
     onFoundInfoChanged: if (foundInfo) shownFound = foundInfo
-    onViewKeyChanged: if (shownKey !== "") stepFade.restart()
-    onWordsChanged: if (!stepFade.running && view === shownView) shownWords = words
+    onViewKeyChanged: if (shownKey !== "") scenePage.changeStep()
+    onWordsChanged: if (!scenePage.stepFading && view === shownView) shownWords = words
     // A refused password in the view on show: its field again, the password selected.
     onProblemKindChanged: if (problemKind === "password" && settled) Qt.callLater(focusStep)
     function show() {
@@ -1188,19 +1188,6 @@ Rectangle {
         shownWords = words
         scenePage.contentY = 0
         Qt.callLater(focusStep)
-    }
-    // Out over duration-fast, in over duration-base (the motion tokens); the scene stays.
-    SequentialAnimation {
-        id: stepFade
-        NumberAnimation {
-            target: stepColumn; property: "opacity"; to: 0; duration: Theme.fade(Theme.duration.fast)
-            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit
-        }
-        ScriptAction { script: root.show() }
-        NumberAnimation {
-            target: stepColumn; property: "opacity"; to: 1; duration: Theme.fade(Theme.duration.base)
-            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
-        }
     }
 
     // The scene follows the step: the stream on the chooser; cards at rest while the person types
@@ -1267,11 +1254,13 @@ Rectangle {
         id: scenePage
         anchors.fill: parent
         columnTop: root.columnY
+        step: stepColumn
+        onStepSwapped: root.show()
         onHeightChanged: resizing.restart()
         Connections {
             target: scenePage.column
             function onImplicitHeightChanged() {
-                if (root.shownView === "welcome" && !stepFade.running) root.restHeight = scenePage.column.implicitHeight
+                if (root.shownView === "welcome" && !scenePage.stepFading) root.restHeight = scenePage.column.implicitHeight
             }
         }
 

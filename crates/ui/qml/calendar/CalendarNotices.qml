@@ -30,7 +30,7 @@ ColumnLayout {
         visible: active
         sourceComponent: Banner {
             objectName: "calendarRestoreDraftFailure"
-            tone: "warning"; text: notices.readFailed ? qsTr("Couldn’t restore your event draft.") : qsTr("Couldn’t update the saved event draft.")
+            tone: "warning"; text: notices.readFailed ? qsTr("Hyperbox could not restore your event draft.") : qsTr("Hyperbox could not update the saved event draft.")
             action: qsTr("Retry"); onActionClicked: notices.retryRecovery()
         }
     }

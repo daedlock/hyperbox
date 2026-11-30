@@ -93,7 +93,7 @@ ColumnLayout {
         labelWidth: fields.inline ? 28 : 64
         leftPadding: fields.inline ? 18 : 16
         rightPadding: fields.inline ? 12 : 16
-        error: invalid ? qsTr("“%1” isn’t a valid address. Edit it or remove it to send.").arg(invalid.name) : ""
+        error: invalid ? qsTr("“%1” is not a valid address. Edit it or remove it to send.").arg(invalid.name) : ""
 
         function commit() {
             const text = input.text.trim()

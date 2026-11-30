@@ -134,9 +134,9 @@ Item {
             shell().openCommandPalette()
             for (const key of [Qt.Key_U, Qt.Key_P, Qt.Key_D]) input.keyClick(key, Qt.NoModifier, -1)
         } else if (s === "updated") {
-            shell().compose.showToast({ message: qsTr("Hyperbox is updated to %1").arg(AppInfo.version), action: qsTr("What’s new") }, () => {})
+            shell().compose.showToast({ message: qsTr("Hyperbox is updated to %1").arg(AppInfo.version), action: qsTr("What is new") }, () => {})
         } else if (s === "install-failed") {
-            shell().compose.showToast({ message: qsTr("Hyperbox %1 didn’t install").arg("9.9.9"), action: qsTr("Details"), tone: "error" }, () => {})
+            shell().compose.showToast({ message: qsTr("Hyperbox %1 did not install").arg("9.9.9"), action: qsTr("Details"), tone: "error" }, () => {})
         } else if (s === "switch-focus") {
             named("installAutomaticallySwitch").forceActiveFocus(Qt.TabFocusReason)
         } else if (s === "checking" || s === "failed") {

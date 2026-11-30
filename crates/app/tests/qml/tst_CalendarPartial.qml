@@ -6,19 +6,26 @@ import "../../../ui/tests/support"
 // One calendar on, two off (artboard CalendarTurnOn "partial"), on a fake model: no browser,
 // keyring or network. The sidebar lists every account that can have a calendar; the off rows
 // are real buttons that pick the account, the page's Connect starts that account's connection,
-// the password state's Connect sends the app password, and a success turns the row into an
-// account group. Unified Calendar shows no banner about the accounts still off.
+// the password state's Connect sends the app password, its settings link opens the provider's page
+// and its Back goes to Unified Calendar, and a success turns the row into an account group.
+// Unified Calendar shows no banner about the accounts still off.
 Item {
     id: test
     width: 1280
     height: 800
     readonly property bool busy: driver.busy
+    // The pages the screen opened in the browser.
+    property var opened: []
     TestEvent { id: input }
     CalendarWeekPage {
         id: week
         anchors.fill: parent
         demoMode: false
         weekModel: fake
+        openUrl: url => {
+            test.opened = test.opened.concat([url])
+            return true
+        }
     }
 
     QtObject {
@@ -127,8 +134,20 @@ Item {
               until: () => fake.caldav.length === 1 && fake.caldav[0].join() === "a:2,"
                   && test.title() === "Getting your events" && test.offRow("Fastmail")?.busy,
               then: () => fake.calendarStatus("a:2", "password", "") },
-            { what: "Fastmail refused the mail password: the app password form",
+            { what: "Fastmail refused the mail password: the app password form, its settings link and Back",
               until: () => test.title() === "Fastmail needs an app password" && test.named("calendarAppPassword")?.visible,
+              then: () => {
+                  const link = test.named("calendarPasswordSettings")
+                  if (link?.text !== "Open Fastmail settings") throw new Error("the settings link: " + link?.text)
+                  if (!test.click(link)) throw new Error("no settings link")
+                  if (test.opened.join() !== "https://www.fastmail.com/settings/security/apps") throw new Error("the settings page: " + test.opened)
+                  if (!test.click(test.named("calendarPasswordBack"))) throw new Error("no Back")
+              } },
+            { what: "Back: Unified Calendar, Fastmail still off",
+              until: () => week.scope === "" && !week.setupShown && test.offRow("Fastmail")?.visible },
+            { what: "the Fastmail row picks it again", until: () => test.click(test.offRow("Fastmail")) },
+            { what: "the app password form again",
+              until: () => week.scope === "a:2" && test.title() === "Fastmail needs an app password" && test.named("calendarAppPassword")?.visible,
               then: () => {
                   const field = test.named("calendarAppPassword")
                   field.input.forceActiveFocus()

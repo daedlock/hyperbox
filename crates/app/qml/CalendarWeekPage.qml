@@ -421,7 +421,10 @@ FocusScope {
         syncAccounts: root.syncAccounts
         weeks: root.weeksToSync
         reload: () => root.reload()
-        onConsentStarted: root.browserFailed = false
+        onConsentStarted: {
+            root.browserFailed = false
+            root.consentUrl = ""
+        }
         onConnected: key => {
             root.firstConnect = setup.visible && !root.accounts.some(a => a.calendars.length > 0)
             setup.accountConnected(key)
@@ -786,13 +789,18 @@ FocusScope {
             sync.refreshFinished(key, start, state, message, retryAfterSeconds)
         }
         function onOpenConsent(url) {
-            if (!Qt.openUrlExternally(url)) {
+            root.consentUrl = url
+            if (!root.openUrl(url)) {
                 weekModel.cancelConsent()
                 root.browserFailed = true
             }
         }
     }
     property bool browserFailed: false
+    // Google's consent page while it waits, for "Open the browser again".
+    property string consentUrl: ""
+    // Opens a page in the browser; a test puts its own function here.
+    property var openUrl: url => Qt.openUrlExternally(url)
     CalendarPalette { id: eventPalette; accounts: root.accounts; picks: root.week.picks ?? [] }
     // The calendar colors are made for the grounds of the theme in use.
     readonly property var themeGrounds: [Theme.pageGround, Theme.surface, Theme.surfaceHover, Theme.calOffHours].map(String)
@@ -1117,10 +1125,15 @@ FocusScope {
                     calendarsAvailable: root.calendarsAvailable
                     calendarless: root.calendarless
                     scopedAccount: root.calendarlessScope
+                    browserUrl: root.consentUrl
+                    openUrl: root.openUrl
                     onAddAccountRequested: root.addAccountRequested()
                     onShowAllRequested: root.chooseScope("")
                     onConnectRequested: (account, password) => root.startConsent(account, password)
                     onCancelRequested: weekModel.cancelConsent()
+                    // Back from an account's app password: to Unified Calendar when the page is
+                    // that account's own, else to the start of this page.
+                    onBackRequested: key => root.scope ? root.chooseScope("") : sync.dismiss(key)
                     onScopeRequested: key => root.chooseScope(key)
                     onHandOff: {
                         stageEnter.restart()

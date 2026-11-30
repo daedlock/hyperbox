@@ -10,7 +10,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+# The release workflow passes the version (the tag) as HYPERBOX_VERSION; a build by hand gets the
+# manifest's placeholder. The binary reports the same value (crates/app/src/main.rs reads it).
+version=${HYPERBOX_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)}
+export HYPERBOX_VERSION=$version
 arch=$(uname -m)
 out=${OUT:-dist}
 # vpk takes a folder whose name ends in .AppDir as a finished AppDir.

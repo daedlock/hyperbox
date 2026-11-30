@@ -11,5 +11,5 @@ docker run --rm \
   -v hyperbox-appimage-target:/build \
   -e CARGO_TARGET_DIR=/build -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" \
   -e HYPERBOX_GOOGLE_CLIENT_ID -e HYPERBOX_GOOGLE_CLIENT_SECRET -e HYPERBOX_MICROSOFT_CLIENT_ID \
-  -e HYPERBOX_LOGO_DEV_TOKEN \
+  -e HYPERBOX_LOGO_DEV_TOKEN -e HYPERBOX_VERSION \
   hyperbox-appimage bash -c "packaging/appimage/build.sh && chown -R $(id -u):$(id -g) dist"

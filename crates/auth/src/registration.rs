@@ -102,7 +102,7 @@ async fn register(profile: &'static OAuthProfile, endpoint: &Url) -> Result<Stri
         "response_types": ["code"],
         "scope": profile.sign_in_scope(),
         "software_id": SOFTWARE_ID,
-        "software_version": env!("CARGO_PKG_VERSION"),
+        "software_version": hyperbox_core::version(),
     });
     let response = crate::oauth::http_client()?
         .post(endpoint.clone())

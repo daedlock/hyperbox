@@ -66,7 +66,7 @@ pub(crate) fn http_client() -> Result<Client> {
         .timeout(REQUEST_TIMEOUT)
         // The endpoints never redirect; a redirect must not carry the form elsewhere.
         .redirect(Policy::none())
-        .user_agent(concat!("hyperbox/", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("hyperbox/{}", hyperbox_core::version()))
         .build()
         .map_err(|e| Error::Invalid(format!("cannot start the HTTP client: {e}")))
 }

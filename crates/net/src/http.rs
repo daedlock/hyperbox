@@ -296,7 +296,7 @@ impl Builder {
         let build = |redirect| {
             let client = Client::builder()
                 .use_rustls_tls()
-                .user_agent(concat!("hyperbox/", env!("CARGO_PKG_VERSION")))
+                .user_agent(format!("hyperbox/{}", hyperbox_core::version()))
                 .redirect(redirect);
             let client = if self.timeouts {
                 client

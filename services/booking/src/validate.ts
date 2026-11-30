@@ -242,11 +242,16 @@ function reminders(v: unknown): Reminder[] {
   });
 }
 
+// Host texts that go into emails to strangers are short: a long text is room for a spam letter.
+const TITLE_MAX = 80;
+const EMAIL_TEXT_MAX = 1000;
+const NOTE_MAX = 500;
+
 function emailTexts(v: unknown): EmailTexts {
   const o = object(v, "config.emails");
   const out: EmailTexts = {};
   for (const k of ["confirmation", "reminder", "cancel", "followup"] as const) {
-    if (o[k] !== undefined && o[k] !== null && o[k] !== "") out[k] = text(o[k], `config.emails.${k}`, 5000, { multiline: true });
+    if (o[k] !== undefined && o[k] !== null && o[k] !== "") out[k] = text(o[k], `config.emails.${k}`, EMAIL_TEXT_MAX, { multiline: true });
   }
   return out;
 }
@@ -299,13 +304,13 @@ export function eventConfig(v: unknown, allowHttp = false): EventTypeConfig {
   if (has("allowInviteeReschedule")) c.allowInviteeReschedule = bool(o.allowInviteeReschedule, "config.allowInviteeReschedule");
   if (has("redirectUrl")) c.redirectUrl = o.redirectUrl === null || o.redirectUrl === "" ? null : url(o.redirectUrl, "config.redirectUrl", allowHttp);
   if (has("passDetailsToRedirect")) c.passDetailsToRedirect = bool(o.passDetailsToRedirect, "config.passDetailsToRedirect");
-  if (has("confirmationNote")) c.confirmationNote = optionalText(o.confirmationNote, "config.confirmationNote", 2000, true);
+  if (has("confirmationNote")) c.confirmationNote = optionalText(o.confirmationNote, "config.confirmationNote", NOTE_MAX, true);
   if (has("reminders")) c.reminders = reminders(o.reminders);
   if (has("followup")) {
     if (o.followup === null) c.followup = null;
     else {
       const f = object(o.followup, "config.followup");
-      c.followup = { after: int(f.after, "config.followup.after", 0, 43200), text: text(f.text, "config.followup.text", 5000, { min: 1, multiline: true }) };
+      c.followup = { after: int(f.after, "config.followup.after", 0, 43200), text: text(f.text, "config.followup.text", EMAIL_TEXT_MAX, { min: 1, multiline: true }) };
     }
   }
   if (has("emails")) c.emails = emailTexts(o.emails);
@@ -320,7 +325,7 @@ export function eventType(body: Obj, id: string, allowHttp = false): EventType {
   return {
     id,
     slug: eventSlug(body.slug),
-    title: text(body.title, "title", 120, { min: 1 }),
+    title: text(body.title, "title", TITLE_MAX, { min: 1 }),
     description: optionalText(body.description, "description", 5000, true),
     secret: bool(body.secret ?? false, "secret"),
     active: bool(body.active ?? true, "active"),
@@ -583,7 +588,7 @@ export interface OneOffInput {
 
 export function oneOff(body: Obj, allowHttp = false): OneOffInput {
   return {
-    title: text(body.title, "title", 120, { min: 1 }),
+    title: text(body.title, "title", TITLE_MAX, { min: 1 }),
     description: optionalText(body.description, "description", 5000, true),
     duration: int(body.duration, "duration", 5, 720),
     location: location(body.location, "location", allowHttp),
@@ -593,5 +598,5 @@ export function oneOff(body: Obj, allowHttp = false): OneOffInput {
 }
 
 export function message(body: Obj, field = "message"): string {
-  return optionalText(body[field], field, 2000, true);
+  return optionalText(body[field], field, NOTE_MAX, true);
 }

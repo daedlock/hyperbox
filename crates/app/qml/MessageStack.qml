@@ -669,7 +669,9 @@ ColumnLayout {
             Component {
                 id: htmlBody
                 HtmlBody {
-                    instant: root.instantMotion
+                    // When the card is waiting to measure before unfolding, MessageCard owns the
+                    // reveal fade; snap web opacity to 1 while hidden so cold opens do not double-fade.
+                    instant: root.instantMotion || card.waitingForBody
                     reader: root.reader
                     messageId: card.message?.html && !card.message.loading ? card.messageId : -1
                     look: root.look

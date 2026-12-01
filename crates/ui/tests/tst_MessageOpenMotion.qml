@@ -199,6 +199,17 @@ Item {
                 test.check(test.lateHeightChanges === 0,
                     "height changed after openness reached 1 on warm open: " + test.lateHeightChanges)
                 test.tracking = false
+                // Reverse mid-flight while closing and confirm the spring settles cleanly.
+                card.collapsed = true
+            }},
+            { what: "reverse spring mid-close", until: () => card.openness < 0.85 && card.openness > 0.05, then: () => {
+                test.check(card.height < test.compactHeight + 520 && card.height > test.compactHeight,
+                    "mid-close height stayed between open and collapsed, got " + card.height)
+                card.collapsed = false
+            }},
+            { what: "reversed spring settles open", until: () => card.openness === 1, then: () => {
+                test.check(card.height >= test.compactHeight + 520,
+                    "mid-close reversal returned to full measured height, got " + card.height)
                 // Tall card in a 360 px viewport caps animated travel to the visible span, then
                 // attaches the off-screen remainder before openness reaches 1.
                 test.trackingTall = true

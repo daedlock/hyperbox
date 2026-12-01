@@ -132,8 +132,7 @@ T.Control {
     // Drives the header handover (snippet -> recipients, actions, chevron). Starts immediately on
     // click even when a cold HTML body is still measuring, so the click never feels dead.
     property real headerOpenness: 0
-    // Decoupled body opacity while opening; uses delayCardBody + base fade so the body unfolds
-    // smoothly instead of snapping in while the card is barely open.
+    // Decoupled body opacity while opening so the body fades in smoothly with the spring unfold.
     property real bodyOpacity: 0
     // Optional scrolling viewport for tall cards: caps the animated travel to the visible span and
     // attaches the off-screen remainder once the card edge clears the viewport bottom.
@@ -152,11 +151,16 @@ T.Control {
     property bool waitingForBody: false
     property bool bodyTimedOut: false
     property bool heightCapped: false
+    property real springTarget: headerInset
+    property real springVelocity: 0
+    property real springOpenSpan: 1
+    property bool springClosing: false
+    property bool springDrivesOpenness: false
     readonly property real bodySlideOffset: Theme.motionScale === 0 || instantMotion ? 0
-        : (collapsed ? -4 : -8) * (1 - openness)
+        : (collapsed ? -5 : -10) * (1 - openness)
     readonly property real bodyRevealOpacity: Theme.motionScale === 0 || instantMotion
         ? Motion.incoming(openness, collapsed ? 0.6 : 0.22)
-        : (collapsed ? Math.min(bodyOpacity, Motion.incoming(openness, 0.6)) : bodyOpacity)
+        : (collapsed ? Math.min(bodyOpacity, Motion.incoming(openness, 0.6), Motion.incoming(headerOpenness, handOver)) : bodyOpacity)
 
     function targetSpace() {
         return collapsed ? headerInset : bodyGap + (bodyLoader.item ? bodyLoader.item.implicitHeight : 0) + bodyBottom
@@ -166,7 +170,7 @@ T.Control {
         const topInViewport = mapToItem(viewport, 0, 0).y
         const headerHeight = headerInset + header.implicitHeight
         // Let the card's bottom edge travel 36 px past the viewport bottom before attaching any
-        // off-screen remainder so the full animation curve plays in view.
+        // off-screen remainder so the full spring curve plays in view.
         const remaining = viewport.height - (topInViewport + headerHeight) + 36
         return Math.max(headerInset + 120, remaining)
     }
@@ -211,27 +215,65 @@ T.Control {
         animation.to = value
         animation.start()
     }
-    function startBodyFadeIn() {
+    function finishHeightSpring() {
+        heightSpring.running = false
+        springVelocity = 0
+        if (heightCapped && !collapsed) {
+            heightCapped = false
+            spaceBelowHeader = naturalSpace
+        } else {
+            spaceBelowHeader = springTarget
+        }
+        if (springDrivesOpenness) {
+            springDrivesOpenness = false
+            openness = collapsed ? 0 : 1
+        }
+        if (collapsed) bodyOpacity = 0
+    }
+    function startHeightSpring(target, driveOpenness) {
+        if (Theme.motionScale === 0 || root.instantMotion) {
+            heightSpring.running = false
+            springVelocity = 0
+            heightCapped = false
+            springDrivesOpenness = false
+            spaceBelowHeader = naturalSpace
+            openness = collapsed ? 0 : 1
+            return
+        }
+        springTarget = target
+        springClosing = collapsed
+        if (driveOpenness !== undefined) springDrivesOpenness = driveOpenness
+        if (!collapsed) {
+            springOpenSpan = Math.max(1, target - headerInset)
+        } else if (spaceBelowHeader > headerInset + 1) {
+            springOpenSpan = Math.max(1, spaceBelowHeader - headerInset)
+        }
+        if (Math.abs(spaceBelowHeader - springTarget) < 0.5 && Math.abs(springVelocity) < 8) {
+            finishHeightSpring()
+            return
+        }
+        heightSpring.running = true
+    }
+    function startBodyFadeIn(fromColdWait) {
         bodyFadeIn.stop()
         if (Theme.motionScale === 0 || root.instantMotion) {
             bodyOpacity = 1
             return
         }
         if (bodyOpacity >= 1) return
-        // Brief pause on a fresh open so the card starts unfolding before the body fades in;
-        // resume immediately with no pause on a mid-flight reversal.
-        const pauseMs = bodyOpacity <= 0.01 ? Math.round(Theme.duration.delayCardBody * 0.7 * Theme.motionScale) : 0
-        const fadeMs = Math.max(1, Theme.duration.slow * Theme.motionScale - pauseMs)
+        // With the spring's soft takeoff, start fading almost immediately (0 ms after a cold wait
+        // or reversal, 16 ms on a fresh warm open) so the card never slides open as an empty box.
+        const pauseMs = !fromColdWait && bodyOpacity <= 0.01 ? Math.round(16 * Theme.motionScale) : 0
+        const fadeMs = Math.max(1, Math.round(150 * Theme.motionScale))
         bodyFadePause.duration = pauseMs
         bodyFadeAnim.duration = fadeMs
         bodyFadeIn.start()
     }
-    function beginOpen() {
+    function beginOpen(fromColdWait) {
         const target = cappedTarget(targetSpace())
-        moveTo(heightMotion, target)
-        moveTo(disclosureMotion, 1)
-        moveTo(headerMotion, 1)
-        startBodyFadeIn()
+        startHeightSpring(target, openness < 1)
+        moveTo(headerMotion, 1, Math.round(180 * Theme.motionScale))
+        startBodyFadeIn(fromColdWait === true)
     }
     function cancelBodyWait() {
         waitingForBody = false
@@ -253,7 +295,7 @@ T.Control {
     }
     onOpennessChanged: {
         // Keep direct openness stepping (tests and reduced motion) synchronized.
-        if (!headerMotion.running && !waitingForBody)
+        if (!headerMotion.running && !waitingForBody && !heightSpring.running)
             headerOpenness = openness
         if (collapsed && openness === 0)
             bodyOpacity = 0
@@ -263,7 +305,8 @@ T.Control {
         // Hydrating an already-open card from "downloading" to an unmeasured HTML body: hold the
         // current skeleton height until the page measures instead of shrinking to the 44 px stub.
         if (bodyState === "" && Theme.motionScale > 0 && !instantMotion && !isBodyMeasured()) {
-            heightMotion.stop()
+            heightSpring.running = false
+            springVelocity = 0
             bodyFadeIn.stop()
             bodyOpacity = 0
             bodyTimedOut = false
@@ -281,17 +324,19 @@ T.Control {
             bodyFadeIn.stop()
             if (Theme.motionScale > 0 && !instantMotion) {
                 const cap = visibleSpaceCap()
-                if (spaceBelowHeader > cap)
+                if (spaceBelowHeader > cap) {
                     spaceBelowHeader = cap
+                    springVelocity = 0
+                }
             }
-            moveTo(headerMotion, 0)
-            moveTo(disclosureMotion, 0)
-            moveTo(heightMotion, headerInset)
+            moveTo(headerMotion, 0, Math.round(120 * Theme.motionScale))
+            startHeightSpring(headerInset, true)
             return
         }
         if (needsBodyWait()) {
-            disclosureMotion.stop()
-            heightMotion.stop()
+            heightSpring.running = false
+            springVelocity = 0
+            springDrivesOpenness = false
             bodyFadeIn.stop()
             bodyOpacity = 0
             heightCapped = false
@@ -299,11 +344,11 @@ T.Control {
             paintSettle.running = false
             bodyWait.restart()
             // Start the header handover right away so the click feels immediate while the body measures.
-            moveTo(headerMotion, 1, Theme.duration.base * Theme.motionScale)
+            moveTo(headerMotion, 1, Math.round(150 * Theme.motionScale))
             return
         }
         cancelBodyWait()
-        beginOpen()
+        beginOpen(false)
     }
     onBodyMeasuredChanged: {
         if (!waitingForBody || !bodyMeasured) return
@@ -312,7 +357,7 @@ T.Control {
             paintSettle.running = true
         } else {
             waitingForBody = false
-            beginOpen()
+            beginOpen(true)
         }
     }
     onNaturalSpaceChanged: {
@@ -320,7 +365,8 @@ T.Control {
         if (!collapsed && !bodyTimedOut && Theme.motionScale > 0 && !instantMotion && !isBodyMeasured()) {
             // Body switched to an unmeasured async body (for example, downloading -> HtmlBody):
             // hold the current height until it measures instead of shrinking to the 44 px stub.
-            heightMotion.stop()
+            heightSpring.running = false
+            springVelocity = 0
             bodyFadeIn.stop()
             bodyOpacity = 0
             waitingForBody = true
@@ -329,19 +375,22 @@ T.Control {
             return
         }
         const target = cappedTarget(naturalSpace)
-        moveTo(heightMotion, target)
+        startHeightSpring(target)
     }
     onInstantMotionChanged: {
         if (!ready || !instantMotion) return
         heightCapped = false
         if (waitingForBody) {
             cancelBodyWait()
-            beginOpen()
-        } else if (heightMotion.running || disclosureMotion.running || headerMotion.running || bodyFadeIn.running) {
+            beginOpen(true)
+        } else if (heightSpring.running || headerMotion.running || bodyFadeIn.running) {
+            heightSpring.running = false
+            springVelocity = 0
+            springDrivesOpenness = false
             bodyFadeIn.stop()
             moveTo(headerMotion, collapsed ? 0 : 1)
-            moveTo(disclosureMotion, collapsed ? 0 : 1)
-            moveTo(heightMotion, naturalSpace)
+            spaceBelowHeader = naturalSpace
+            openness = collapsed ? 0 : 1
             bodyOpacity = collapsed ? 0 : 1
         }
     }
@@ -351,10 +400,13 @@ T.Control {
             if (root.ready && Theme.motionScale === 0) {
                 root.heightCapped = false
                 root.cancelBodyWait()
+                heightSpring.running = false
+                root.springVelocity = 0
+                root.springDrivesOpenness = false
                 bodyFadeIn.stop()
                 root.moveTo(headerMotion, root.collapsed ? 0 : 1)
-                root.moveTo(disclosureMotion, root.collapsed ? 0 : 1)
-                root.moveTo(heightMotion, root.naturalSpace)
+                root.spaceBelowHeader = root.naturalSpace
+                root.openness = root.collapsed ? 0 : 1
                 root.bodyOpacity = root.collapsed ? 0 : 1
             }
         }
@@ -367,7 +419,47 @@ T.Control {
             running = false
             if (!root.waitingForBody) return
             root.waitingForBody = false
-            root.beginOpen()
+            root.beginOpen(true)
+        }
+    }
+    // Critically-damped spring for card height: lifts off from zero velocity instead of slamming
+    // from frame 1, glides smoothly to rest at any display refresh rate, and preserves momentum on
+    // mid-flight reversal.
+    FrameAnimation {
+        id: heightSpring
+        onTriggered: {
+            if (Theme.motionScale === 0 || root.instantMotion) {
+                root.finishHeightSpring()
+                return
+            }
+            const rawDt = frameTime > 0 ? Math.min(0.05, frameTime) : (1 / 60)
+            const dt = rawDt / Math.max(0.01, Theme.motionScale)
+            const stiffness = root.springClosing ? 480 : 340
+            const damping = 2 * Math.sqrt(stiffness)
+            const substeps = 4
+            const h = dt / substeps
+            let pos = root.spaceBelowHeader
+            let vel = root.springVelocity
+            const target = root.springTarget
+            for (let i = 0; i < substeps; ++i) {
+                const acc = -stiffness * (pos - target) - damping * vel
+                vel += acc * h
+                pos += vel * h
+            }
+            if (pos < root.headerInset) {
+                pos = root.headerInset
+                if (vel < 0) vel = 0
+            }
+            root.springVelocity = vel
+            if (Math.abs(pos - target) < 0.5 && Math.abs(vel) < 8) {
+                root.finishHeightSpring()
+                return
+            }
+            root.spaceBelowHeader = pos
+            if (root.springDrivesOpenness) {
+                const progress = (pos - root.headerInset) / root.springOpenSpan
+                root.openness = Math.max(0.001, Math.min(0.999, progress))
+            }
         }
     }
     Timer {
@@ -377,7 +469,7 @@ T.Control {
             if (!root.waitingForBody) return
             root.bodyTimedOut = true
             root.waitingForBody = false
-            root.beginOpen()
+            root.beginOpen(true)
         }
     }
     NumberAnimation {
@@ -388,28 +480,6 @@ T.Control {
         easing.type: Easing.BezierSpline
         easing.bezierCurve: Theme.easing.standard
     }
-    NumberAnimation {
-        id: disclosureMotion
-        target: root
-        property: "openness"
-        duration: root.motionDuration
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: Theme.easing.standard
-    }
-    NumberAnimation {
-        id: heightMotion
-        target: root
-        property: "spaceBelowHeader"
-        duration: root.motionDuration
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: Theme.easing.standard
-        onFinished: {
-            if (root.heightCapped && !root.collapsed) {
-                root.heightCapped = false
-                root.spaceBelowHeader = root.naturalSpace
-            }
-        }
-    }
     SequentialAnimation {
         id: bodyFadeIn
         PauseAnimation { id: bodyFadePause; duration: 0 }
@@ -418,9 +488,8 @@ T.Control {
             target: root
             property: "bodyOpacity"
             to: 1
-            duration: Theme.duration.base * Theme.motionScale
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Theme.easing.enter
+            duration: Math.round(150 * Theme.motionScale)
+            easing.type: Easing.OutQuad
         }
     }
 
@@ -740,7 +809,11 @@ T.Control {
                 Accessible.checkable: true
                 Accessible.checked: !root.collapsed
                 Accessible.description: root.collapsed ? [root.snippet || root.email, root.exactTime || root.time].filter(Boolean).join(", ") : (root.exactTime || root.time)
-                onClicked: root.collapsed ? root.expandClicked() : root.collapseClicked()
+                onClicked: {
+                    quietFocus = true
+                    if (root.collapsed) root.expandClicked()
+                    else root.collapseClicked()
+                }
                 Keys.onReturnPressed: clicked()
                 Keys.onEnterPressed: clicked()
             }

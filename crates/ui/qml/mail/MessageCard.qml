@@ -18,6 +18,9 @@ T.Control {
     property string time
     property string exactTime
     property bool collapsed: false
+    // Closed, keep the body that the last open made (the host keeps a few: each HTML page is a
+    // Chromium renderer). Set only for a card that has been open.
+    property bool keepBody: false
     // The message has a star: a filled star before the time.
     property bool starred: false
     // A collapsed row that was unread when the thread opened: a 6 px accent-solid dot
@@ -507,7 +510,9 @@ T.Control {
                 top: header.bottom; topMargin: root.bodyGap
                 left: parent.left; right: parent.right
             }
-            active: !root.collapsed || root.openness > 0
+            // A closed card with `keepBody` keeps its body: open again, it has its page, its
+            // selection and its loaded images. Closed, it is transparent and takes no input.
+            active: !root.collapsed || root.openness > 0 || root.keepBody
             enabled: !root.collapsed
             // Opening, it comes in from early on; closing, it is gone before the snippet comes
             // back, so the snippet never shows over its own first line.

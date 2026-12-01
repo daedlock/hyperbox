@@ -26,7 +26,12 @@ pub enum Role {
 
 pub struct MailTheme {
     pub poles: Poles,
-    mapped: HashMap<(Role, [u64; 4]), Oklch>,
+    /// The colors being mapped are the page's own ground (the body, a full-width wrapper): white
+    /// and the light greys around a mail's content become the card, so the mail joins the card
+    /// instead of sitting in frames of its own (artboard ReadHtml, "match theme"). A block inside
+    /// the content (a shaded tile, #eee and darker) keeps its shade.
+    pub page: bool,
+    mapped: HashMap<(Role, [u64; 4], bool), Oklch>,
     text_on_ground: HashMap<([u64; 4], [u64; 4]), Oklch>,
 }
 
@@ -46,17 +51,24 @@ impl MailTheme {
     pub fn new(poles: Poles) -> Self {
         Self {
             poles,
+            page: false,
             mapped: HashMap::new(),
             text_on_ground: HashMap::new(),
         }
     }
 
     pub fn map(&mut self, color: Oklch, role: Role) -> Oklch {
-        let key = (role, channels(color));
+        let page = self.page && role == Role::Background;
+        let key = (role, channels(color), page);
         if let Some(cached) = self.mapped.get(&key) {
             return *cached;
         }
-        let mapped = self.poles.map(color, role);
+        let l = if color.l > 0.99999 { 1. } else { color.l };
+        let mapped = if page && l >= PAGE_GROUND && neutral_background(color, l) {
+            self.poles.surface.with_alpha(color.alpha)
+        } else {
+            self.poles.map(color, role)
+        };
         // A document can choose a different color on every character.
         if self.mapped.len() < 4096 {
             self.mapped.insert(key, mapped);
@@ -101,12 +113,19 @@ fn shift_lightness(color: Oklch, toward: f64, target: f64, ratio: impl Fn(Oklch)
     at(end)
 }
 
+/// The lightness from which a neutral background can be the page's ground (#f2f2f2 and lighter).
+const PAGE_GROUND: f64 = 0.955;
+
+/// Greys, and the near-white blues mail uses as greys.
+fn neutral_background(color: Oklch, l: f64) -> bool {
+    color.c < 0.025 || (l > 0.80 && color.c < 0.055 && (205.0..285.0).contains(&color.h))
+}
+
 impl Poles {
     fn map(self, color: Oklch, role: Role) -> Oklch {
         let l = if color.l > 0.99999 { 1. } else { color.l };
-        let near_white_blue = l > 0.80 && color.c < 0.055 && (205.0..285.0).contains(&color.h);
         let neutral = match role {
-            Role::Background => color.c < 0.025 || near_white_blue,
+            Role::Background => neutral_background(color, l),
             _ => l < 0.2 || color.c < 0.045,
         };
         let pole = match role {
@@ -728,6 +747,38 @@ mod tests {
         let muted = t.readable(muted, surface);
         assert!(muted.l < t.poles.fg.l && contrast(muted.srgb(), surface.srgb()) >= 7.0);
         assert_eq!(t.map(red.with_alpha(0.25), Role::Border).alpha, 0.25);
+    }
+
+    #[test]
+    fn page_grounds_join_the_card_and_shaded_blocks_stay_apart() {
+        for mut t in themes() {
+            let surface = t.poles.surface.to_string();
+            t.page = true;
+            for page in [
+                "white", "#fafafa", "#f6f6f6", "#f4f4f5", "#f2f2f2", "#f4f7fb",
+            ] {
+                assert_eq!(
+                    t.map(color(page), Role::Background).to_string(),
+                    surface,
+                    "{page}"
+                );
+            }
+            let half = t.map(color("#f4f4f5").with_alpha(0.5), Role::Background);
+            assert_eq!(half.alpha, 0.5);
+            for block in ["#eeeeee", "#e5e7eb", "#fff3ab", "#5e6ad2"] {
+                assert_ne!(
+                    t.map(color(block), Role::Background).to_string(),
+                    surface,
+                    "{block}"
+                );
+            }
+            // Inside the content the same greys stay apart from the card (the cache keeps both).
+            t.page = false;
+            assert_ne!(
+                t.map(color("#f4f4f5"), Role::Background).to_string(),
+                surface
+            );
+        }
     }
 
     #[test]

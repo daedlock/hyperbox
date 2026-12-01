@@ -82,7 +82,9 @@ Item {
     property url hoveredLink
 
     signal measured(real height)
-    signal contextRequested(Item anchor, real x, real y)
+    // `page`: the page's part of the menu, { text: the selection, link: the link under the pointer,
+    // selectAll() }.
+    signal contextRequested(Item anchor, real x, real y, var page)
     // A link the user clicked, for the desktop's browser.
     signal linkActivated(url link)
     // A key the page did not use (Space, PageDown, …: the page never scrolls), for the reader.
@@ -372,7 +374,9 @@ Item {
                 // Chromium's page menu (back, reload, view source) does not belong to a mail.
                 onContextMenuRequested: request => {
                     request.accepted = true
-                    root.contextRequested(web, request.position.x, request.position.y)
+                    root.contextRequested(web, request.position.x, request.position.y, {
+                        text: request.selectedText, link: request.linkUrl.toString(),
+                        selectAll: () => web.triggerWebAction(WebEngineView.SelectAll) })
                 }
                 // The page's console (blocked loads, for one) is not the app's log.
                 onJavaScriptConsoleMessage: (level, message, line, source) => {}

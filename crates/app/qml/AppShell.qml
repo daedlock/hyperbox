@@ -1780,7 +1780,7 @@ AppFrame {
             id: stack
             instantMotion: root.compact
             menusOpen: !root.mailContentActive || actions.menusOpen || root.globalMenusOpen || compose.sheet.visible
-            onMessageMenuRequested: (message, anchor, x, y, keyboard) => actions.showMessage(message, anchor, x, y, keyboard)
+            onMessageMenuRequested: (message, anchor, x, y, keyboard, page) => actions.showMessage(message, anchor, x, y, keyboard, page)
             onComposeRequested: (kind, message) => compose.open(kind, message)
             replyMessage: compose.replyMessage
             replyLine: compose.replyLine
@@ -1814,6 +1814,7 @@ AppFrame {
             onNotice: text => compose.notify(text)
             onToast: (options, action) => compose.showToast(options, action)
             onOpenUrl: link => Qt.openUrlExternally(link)
+            onMailtoRequested: link => compose.newMessageFromLink(link)
             onCalendarRequested: root.calendarRequested(Qt.OtherFocusReason)
             onLaunchRequested: (file, ask) => desktopFiles.launch(file, ask)
             onFolderRequested: file => desktopFiles.showInFolder(file)

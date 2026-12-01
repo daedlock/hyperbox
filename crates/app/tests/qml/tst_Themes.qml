@@ -5,8 +5,10 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 import "../../../ui/tests/support/reveal.js" as Scroll
 
-// Run by crates/app/tests/qml.rs. The theme engine in the real window (docs/adr/0019): a click on a
-// stock theme's card puts its colors on the app; New theme opens the editor beside the mail, a
+// Run by crates/app/tests/qml.rs. The theme engine in the real window (docs/adr/0019): the picker
+// shows one row until Show all; a click on a stock theme's tile puts its colors on the app, and the
+// row keeps the theme in use after Show fewer; Add theme › New theme opens the editor beside the
+// mail; New theme opens the editor beside the mail, a
 // quick hue changes the accent at once, and Save and use keeps the theme and puts it in use; the
 // card menu deletes it, and Undo brings it back; Paste from clipboard imports a base16 scheme.
 Item {
@@ -40,7 +42,7 @@ Item {
 
     readonly property Item stage: main.contentItem.children[0]
     readonly property var settings: stage.children.find(c => c.item && c.item.removeDialog)?.item ?? null
-    readonly property var section: settings ? findBy(settings, c => c.importButton !== undefined && c.cardMenu !== undefined) : null
+    readonly property var section: settings ? findBy(settings, c => c.addButton !== undefined && c.cardMenu !== undefined) : null
     readonly property var editor: stage.children.find(c => c.item && c.item.madeVersion !== undefined)?.item ?? null
     readonly property var importer: stage.children.find(c => c.preview !== undefined) ?? null
     readonly property var list: Themes.listJson ? JSON.parse(Themes.listJson) : []
@@ -61,19 +63,25 @@ Item {
                   check(test.list.every(e => (e.dark.fails?.length ?? 0) === 0 && (e.light.fails?.length ?? 0) === 0), "every stock theme meets the audit")
                   test.click(test.find(main.contentItem, "Settings"))
               } },
-            { what: "Settings shows the theme cards", until: () => test.section !== null && test.card("Nord") !== null && test.settings.parent.opacity === 1,
+            { what: "Settings shows one row of themes", until: () => test.section !== null && test.card("Hyperbox") !== null && test.settings.parent.opacity === 1,
               then: () => {
-                  check(test.card("Hyperbox") && test.card("Desktop"), "Hyperbox and Desktop come first")
-                  test.click(test.card("Nord"))
+                  check(test.card("Desktop"), "Hyperbox and Desktop come first")
+                  check(test.section.shown.length === test.section.columns && test.card("Kanagawa") === null, "one row shows, got " + test.section.shown.length)
+                  test.click(test.section.moreToggle)
               } },
-            { what: "a click on Nord puts it in use", until: () => test.settings.appearance.theme === "stock:nord" && test.card("Nord").selected,
-              then: () => {} },
-            { what: "Nord's colors are on the app", until: () => Theme.current.startsWith("system-") && Qt.colorEqual(Theme.canvas, Theme.systemPalettes[Theme.current].canvas)
-                      && Theme.systemPalettes[Theme.current].canvas === test.list.find(e => e.id === "stock:nord")[Theme.current === "system-dark" ? "dark" : "light"].palette.canvas,
+            { what: "Show all shows every theme", until: () => test.card("Kanagawa") !== null,
+              then: () => test.click(test.card("Kanagawa")) },
+            { what: "a click on Kanagawa puts it in use", until: () => test.settings.appearance.theme === "stock:kanagawa" && test.card("Kanagawa").selected,
+              then: () => test.click(test.section.moreToggle) },
+            { what: "Show fewer keeps the theme in use in the row", until: () => !test.section.expanded && test.card("Kanagawa") !== null && test.section.shown.length === test.section.columns },
+            { what: "Kanagawa's colors are on the app", until: () => Theme.current.startsWith("system-") && Qt.colorEqual(Theme.canvas, Theme.systemPalettes[Theme.current].canvas)
+                      && Theme.systemPalettes[Theme.current].canvas === test.list.find(e => e.id === "stock:kanagawa")[Theme.current === "system-dark" ? "dark" : "light"].palette.canvas,
               then: () => {
                   test.accentBefore = Theme.accentSolid
-                  test.click(test.find(test.section, "New theme"))
+                  test.click(test.section.addButton)
               } },
+            { what: "the Add theme menu opens", until: () => test.section.addMenu.opened,
+              then: () => test.click(test.find(test.section.addMenu.contentItem, "New theme…")) },
             { what: "New theme opens the editor beside the mail", until: () => test.editor !== null && test.editor.made !== null && !main.settingsOpen,
               then: () => {
                   check(test.editor.draft.name === "Untitled theme", "a new theme is untitled, got " + test.editor.draft.name)
@@ -86,8 +94,9 @@ Item {
                   test.savedId = test.settings.appearance.theme
                   const c = test.card("Untitled theme")
                   check(c.selected, "the new card is selected")
-                  check(c.subtitle === "Saved", "the card says Saved, got " + c.subtitle)
-                  test.click(c.moreButton)
+                  check(c.result === "Saved", "the tile says Saved, got " + c.result)
+                  // A right click opens the tile's menu, as its … button does.
+                  events.mouseClick(c, c.width / 2, 20, Qt.RightButton, Qt.NoModifier, -1)
               } },
             { what: "the card menu opens", until: () => test.section.cardMenu.opened,
               then: () => test.click(test.find(test.section.cardMenu.contentItem, "Delete")) },
@@ -103,10 +112,10 @@ Item {
                       + "base0B: \"b8bb26\"\nbase0C: \"8ec07c\"\nbase0D: \"83a598\"\nbase0E: \"d3869b\"\nbase0F: \"d65d0e\"\n"
                   clipboard.selectAll()
                   clipboard.copy()
-                  test.click(test.section.importButton)
+                  test.click(test.section.addButton)
               } },
-            { what: "the Import menu opens", until: () => test.section.importMenu.opened,
-              then: () => test.click(test.find(test.section.importMenu.contentItem, "Paste from clipboard…")) },
+            { what: "the Add theme menu opens for an import", until: () => test.section.addMenu.opened,
+              then: () => test.click(test.find(test.section.addMenu.contentItem, "Paste from clipboard…")) },
             { what: "the clipboard text shows in the import dialog", until: () => test.importer.dialog.opened,
               then: () => {
                   check(test.importer.preview.name === "Gruvbox test", "the scheme's name, got " + test.importer.preview.name)
@@ -114,7 +123,7 @@ Item {
                   test.click(test.find(test.importer.dialog.contentItem, "Import and use"))
               } },
             { what: "Import and use puts the imported theme in use", until: () => !test.importer.dialog.visible && test.list.some(e => e.name === "Gruvbox test" && e.id === test.settings.appearance.theme),
-              then: () => check(test.card("Gruvbox test")?.subtitle === "Imported", "the card says Imported") }
+              then: () => check(test.card("Gruvbox test")?.result === "Imported", "the tile says Imported") }
         ]
     }
 }

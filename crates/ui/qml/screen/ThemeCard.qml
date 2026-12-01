@@ -3,24 +3,29 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// One theme in the picker (artboard ThemePicker): its preview in the version on show, its name with
-// the check when it is in use, and a subtitle that says where it comes from. A short result
-// ("Copied to the clipboard", "Saved") takes the subtitle's place for a while; a theme whose own
-// single colors fail AAA says "Below AAA" with Fix colors. The … button opens the card's menu; a
-// deleted theme stays faded with Undo in that place.
+// One theme in the picker (artboard ThemePicker): a small swatch in the theme's own colors and its
+// name. The theme in use has a ring in fg. The … button shows on hover and focus (a right click opens
+// the same menu); where a theme comes from shows in its tooltip. A second line shows only for a
+// state: a short result ("Saved"), "Below AAA" with Fix colors on the theme in use, or Undo after a
+// delete.
 T.AbstractButton {
     id: root
 
     property string name
-    property string subtitle
-    // "" | "warn" (Below AAA) | "result" (a short result in place of the subtitle)
-    property string subtitleKind: ""
+    // Where the theme comes from ("Mocha · Latte", "From KDE"): the tooltip.
+    property string origin
+    // A short result in the second line for a while ("Saved", "Copied to the clipboard").
+    property string result
     property var colors: ({})
     property bool selected: false
     property bool deleted: false
     property bool unavailable: false
+    // The theme's own single colors fail AAA.
+    property bool below: false
     property bool showMore: true
-    property bool showFix: false
+    // The swatch's height. The picker gives every tile the same one: half of a tile's width,
+    // rounded once, so the names line up.
+    property real swatchHeight: Math.round(width * 0.5)
     property bool menuOpen: false
     property string forceState: ""
 
@@ -30,99 +35,167 @@ T.AbstractButton {
     signal fixClicked()
 
     readonly property bool _hovered: (hovered || forceState === "hover") && !unavailable && !deleted
+    readonly property bool _moreShown: showMore && !deleted && !unavailable && (_hovered || visualFocus || more.activeFocus || menuOpen)
+    readonly property string _second: deleted ? qsTr("Deleted") : result !== "" ? result : below && selected ? qsTr("Below AAA") : ""
 
-    // A deleted card stays enabled, or its Undo button would be dead: it takes no focus, and the
-    // page ignores its clicks.
+    // A deleted card stays enabled, or its Undo link would be dead: it takes no focus, and the page
+    // ignores its clicks.
     focusPolicy: deleted ? Qt.NoFocus : Qt.StrongFocus
     hoverEnabled: true
-    implicitWidth: 200
-    implicitHeight: content.implicitHeight + 8
+    implicitWidth: 136
+    implicitHeight: content.implicitHeight
     Accessible.role: Accessible.RadioButton
     Accessible.checkable: true
     Accessible.checked: selected
     Accessible.name: name
-    Accessible.description: subtitle
+    Accessible.description: below ? qsTr("Below AAA") : origin
 
-    background: Surface {
-        level: root.selected ? null : Theme.shadow.card
-        radius: Theme.radiusLg
-        color: root.down && !root.deleted ? Theme.surfaceCardPressed : root._hovered ? Theme.surfaceCardHover : Theme.surfaceCard
-        // In use: a 1.5 px ring in fg in place of the card shadow.
-        Rectangle {
-            anchors.fill: parent
-            visible: root.selected
-            radius: Theme.radiusLg
-            color: "transparent"
-            border.width: 1.5
-            border.color: Theme.fg
+    readonly property string tooltip: unavailable ? qsTr("Hyperbox found no desktop colors. Choose a color scheme in your desktop settings.")
+                                      : below ? qsTr("%1. Some colors are below AAA (7:1)").arg(origin)
+                                      : origin
+    // Made on the first hover or focus, as IconButton's: the picker makes many tiles at once.
+    readonly property bool _tipWanted: (hovered || visualFocus) && !deleted && !more.hovered && tooltip !== ""
+    property bool _tipMade: false
+    on_TipWantedChanged: if (_tipWanted) _tipMade = true
+    Loader {
+        active: root._tipMade
+        sourceComponent: Tooltip {
+            parent: root
+            delay: TooltipState.open > 0 ? 0 : Theme.timing.delayTooltip
+            visible: root._tipWanted
+            text: root.tooltip
+            y: root.height + Theme.space2
         }
-        FocusRing { anchors.fill: parent; radius: Theme.radiusLg; visible: root.visualFocus || root.forceState === "focus" }
     }
 
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        enabled: root.showMore && !root.deleted && !root.unavailable
+        onTapped: root.moreClicked()
+    }
+
+    background: null
     contentItem: ColumnLayout {
         id: content
-        spacing: 0
-        opacity: root.deleted ? 0.3 : 1
-        ThemeMini {
+        spacing: 6
+
+        // The swatch, with the in-use ring 2 px outside it.
+        Item {
             Layout.fillWidth: true
-            Layout.margins: 4
-            Layout.bottomMargin: 0
-            colors: root.colors
-            outline: root.unavailable
+            Layout.preferredHeight: root.swatchHeight
+            opacity: root.deleted ? 0.4 : 1
+            Rectangle {
+                anchors { fill: parent; margins: -3 }
+                radius: Theme.radiusMd + 3
+                color: "transparent"
+                border.width: 1.5
+                border.color: root.selected ? Theme.fg : root._hovered ? Theme.lineStrong : "transparent"
+            }
+            FocusRing { anchors { fill: parent; margins: -3 } radius: Theme.radiusMd + 3; visible: root.visualFocus || root.forceState === "focus" }
+            Swatch { anchors.fill: parent; colors: root.colors; outline: root.unavailable }
         }
+
         RowLayout {
             Layout.fillWidth: true
-            Layout.minimumHeight: 44
-            Layout.leftMargin: 12
-            Layout.rightMargin: 6
-            spacing: 6
-            ColumnLayout {
+            Layout.preferredHeight: 20
+            spacing: 4
+            Label {
                 Layout.fillWidth: true
-                spacing: 0
-                RowLayout {
-                    spacing: 6
-                    Label {
-                        Layout.fillWidth: true
-                        style: Theme.text.label
-                        color: root.unavailable || root.deleted ? Theme.fgMuted : Theme.fg
-                        elide: Text.ElideRight
-                        text: root.name
-                    }
-                    Icon { visible: root.selected; name: "check"; size: 14; color: Theme.fg }
-                }
-                RowLayout {
-                    spacing: 4
-                    Icon { visible: root.subtitleKind === "warn"; name: "alert"; size: 12; color: Theme.warning }
-                    Label {
-                        Layout.fillWidth: !root.showFix
-                        style: Theme.text.caption
-                        color: root.subtitleKind === "warn" ? Theme.warning : root.unavailable ? Theme.fgSubtle : Theme.fgMuted
-                        elide: Text.ElideRight
-                        text: root.subtitle + (root.showFix ? " ·" : "")
-                    }
-                    TextLink {
-                        visible: root.showFix
-                        Layout.fillWidth: true
-                        text: qsTr("Fix colors")
-                        onClicked: root.fixClicked()
-                    }
-                }
+                style: Theme.text.caption
+                color: root.unavailable || root.deleted ? Theme.fgMuted : Theme.fg
+                elide: Text.ElideRight
+                text: root.name
             }
-            Button {
-                visible: root.deleted
-                size: "sm"
-                icon.name: "undo"
-                text: qsTr("Undo")
-                onClicked: root.undoClicked()
-            }
+            Icon { visible: root.below && !root.deleted; name: "alert"; size: 12; color: Theme.warning }
             IconButton {
                 id: more
-                visible: root.showMore && !root.deleted && !root.unavailable
+                // Kept in the row while hidden, so the name does not move on hover.
+                opacity: root._moreShown ? 1 : 0
+                enabled: root.showMore && !root.deleted && !root.unavailable
+                Layout.preferredWidth: 20
+                Layout.preferredHeight: 20
                 size: "sm"
                 icon.name: "more"
                 text: qsTr("Options for %1").arg(root.name)
                 forceState: root.menuOpen ? "active" : ""
                 onClicked: root.moreClicked()
+            }
+        }
+
+        RowLayout {
+            visible: root._second !== ""
+            Layout.fillWidth: true
+            Layout.topMargin: -4
+            spacing: 4
+            Label {
+                style: Theme.text.caption
+                color: root.below && root.result === "" && !root.deleted ? Theme.warning : Theme.fgMuted
+                elide: Text.ElideRight
+                Layout.maximumWidth: root.width - (link.visible ? link.implicitWidth + 4 : 0)
+                text: root._second
+            }
+            TextLink {
+                id: link
+                visible: root.deleted || (root.below && root.selected && root.result === "")
+                text: root.deleted ? qsTr("Undo") : qsTr("Fix colors")
+                onClicked: root.deleted ? root.undoClicked() : root.fixClicked()
+            }
+            Item { Layout.fillWidth: true }
+        }
+    }
+
+    // The theme at a glance: the window ground, the sidebar with three account dots, a title and a
+    // text line, and the accent as an unread dot and a button.
+    component Swatch: Rectangle {
+        id: swatch
+        property var colors: ({})
+        property bool outline: false
+        function tone(name, fallback) { return outline ? "transparent" : (colors[name] ?? fallback) }
+        function ink(name, fallback) { return outline ? Theme.lineStrong : (colors[name] ?? fallback) }
+        radius: Theme.radiusMd
+        color: tone("canvas", Theme.canvas)
+        border.width: 1
+        border.color: outline ? Theme.lineStrong : (colors.line ?? Theme.line)
+        clip: true
+        RowLayout {
+            anchors { fill: parent; margins: 1 }
+            spacing: 0
+            Rectangle {
+                Layout.fillHeight: true
+                Layout.preferredWidth: parent.width * 0.26
+                color: swatch.tone("surface", Theme.surface)
+                Column {
+                    anchors { left: parent.left; top: parent.top; leftMargin: 7; topMargin: 8 }
+                    spacing: 5
+                    Repeater {
+                        model: 3
+                        Rectangle {
+                            required property int index
+                            width: 5; height: 5; radius: 2.5
+                            color: swatch.ink("acct" + (index + 1), Theme.acct1)
+                        }
+                    }
+                }
+            }
+            Item {
+                Layout.fillHeight: true
+                Layout.fillWidth: true
+                Column {
+                    anchors { fill: parent; margins: 8 }
+                    spacing: 5
+                    Row {
+                        spacing: 4
+                        Rectangle { width: 5; height: 5; radius: 2.5; anchors.verticalCenter: parent.verticalCenter; color: swatch.ink("accent", Theme.accent) }
+                        Rectangle { width: (parent.parent.width - 9) * 0.62; height: 4; radius: 2; color: swatch.ink("fg", Theme.fg) }
+                    }
+                    Rectangle { width: parent.width * 0.86; height: 4; radius: 2; color: swatch.ink("fgSubtle", Theme.fgSubtle); opacity: swatch.outline ? 1 : 0.6 }
+                    Rectangle { width: parent.width * 0.7; height: 4; radius: 2; color: swatch.ink("fgSubtle", Theme.fgSubtle); opacity: swatch.outline ? 1 : 0.6 }
+                }
+                Rectangle {
+                    anchors { right: parent.right; bottom: parent.bottom; margins: 8 }
+                    width: parent.width * 0.32; height: 9; radius: 3
+                    color: swatch.ink("accentSolid", Theme.accentSolid)
+                }
             }
         }
     }

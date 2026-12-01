@@ -10,7 +10,8 @@ import "../../../ui/tests/support"
 // ThemeEditor and ThemeImport) on the real window (Main.qml) in the demo. The out file's name picks
 // the state, the mode and the window size:
 //   TMPDIR=$(mktemp -d) hyperbox-capture file://$PWD/crates/app/tests/capture/ThemesApp.qml <dir>/picker-dark-1440x900.png 1440 900
-// States: picker, picker-stock (Nord in use), menu (a card's menu), deleted, editor, editor-single,
+// States: picker, picker-all (Show all), picker-stock (Nord in use), hover, add (the Add theme menu),
+// menu (a card's menu), deleted, editor, editor-single,
 // import, import-error. Run each with its own TMPDIR: the themes it saves stay in its home.
 Item {
     id: test
@@ -61,7 +62,7 @@ Item {
     }
     Item { id: probe; parent: test.main ? test.main.contentItem : null; readonly property var overlay: T.Overlay.overlay }
     function overlay() { return { visible: true, children: [main.contentItem, probe.overlay].filter(i => !!i) } }
-    function section() { return find(main.contentItem, i => i.importButton !== undefined && i.cardMenu !== undefined) }
+    function section() { return find(main.contentItem, i => i.addButton !== undefined && i.cardMenu !== undefined) }
     function editor() { return find(main.contentItem, i => i.madeVersion !== undefined && i.draft !== undefined) }
     function importer() { return main.contentItem.children[0].children.find(c => c.preview !== undefined) }
     function card(name) { return find(section()?.grid, i => i.colors !== undefined && i.Accessible.name === name) }
@@ -78,7 +79,7 @@ Item {
     }
     function act() {
         const s = state
-        if (s.startsWith("picker") || s === "menu" || s === "deleted" || s.startsWith("import")) {
+        if (s.startsWith("picker") || s === "menu" || s === "hover" || s === "add" || s === "deleted" || s.startsWith("import")) {
             main.openSettingsSection(qsTr("Appearance"))
         } else if (s.startsWith("editor")) {
             main.editTheme(main.contentItem.children[0].children.find(c => c.preview !== undefined).themes.entry("custom:moss-000001"), false)
@@ -86,7 +87,13 @@ Item {
     }
     function act2() {
         const s = state
-        if (s === "menu") {
+        if (s === "picker-all" || s === "menu-all") {
+            section().expanded = true
+        } else if (s === "hover") {
+            input.mouseMove(card("Nord"), 40, 20, -1, Qt.NoButton, Qt.NoModifier)
+        } else if (s === "add") {
+            section().addButton.clicked()
+        } else if (s === "menu") {
             const c = card("Moss")
             c.moreClicked()
         } else if (s === "deleted") {

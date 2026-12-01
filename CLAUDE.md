@@ -11,7 +11,7 @@ This file is the shared memory of the team. Every agent reads it at the start. `
 - **Commit and PR for every task** (owner, 2026-11-19). A task is not done until its work is committed on a task branch and a pull request to `main` on `daedlock/hyperbox` exists. This includes small fixes. The agent that does the task commits, pushes the branch, opens the PR and merges it; no other session does it. Give the PR link in the report (and in the project item if the task came from the board).
 
 ## The repo (owner, 2026-11-29)
-All work, releases and the release workflow live in the public, open-source repo `daedlock/hyperbox`: it is `origin`. The old private repo (`daedlock/hyperbox-dev`) is archived: never push, commit or open a PR there. Its history is the remote `dev-archive`, for reading only. The repo is public: never commit personal data (the owner's addresses, real mail, screenshots of real accounts) or secrets; keys go in the gitignored `.env` (`.env.example`) or in GitHub Actions secrets.
+All work, releases and the release workflow live in the public, open-source repo `daedlock/hyperbox`: it is `origin`. The private repo `daedlock/hyperbox-dev` is for project management only (see **Tasks**): never push code, commit or open a PR there. Its old code history is the remote `dev-archive`, for reading only. The repo is public: never commit personal data (the owner's addresses, real mail, screenshots of real accounts) or secrets; keys go in the gitignored `.env` (`.env.example`) or in GitHub Actions secrets.
 
 ## A task from the owner in a new session (owner, 2026-11-20)
 The owner starts a normal session (thread) for each task or bug; there is no coordinating session. The project root (`~/code/projects/hushbox`) is always the `main` branch at `origin/main`: never edit, commit, switch branches or build there; it is where sessions start and where the tools run. Do not create a GitHub Project item for ad-hoc tasks or fixes asked for in chat: the PR holds the goal, diff, checks and status. The session does the whole task itself:
@@ -23,7 +23,7 @@ A review, when the change needs one, runs in the same slot (`slot.py join <branc
 
 ## Start of a session
 1. Read `README.md` (repo map) and `CONTEXT.md` (glossary).
-2. Open the [private Hyperbox project](https://github.com/users/daedlock/projects/4) only when the owner names an `HB-NNN` task or asks you to pick a planned Todo task. Read an item with `gh project item-list 4 --owner daedlock --query 'HB-NNN' --format json` (the CLI needs the `project` scope).
+2. Open the task in `daedlock/hyperbox-dev` (see **Tasks**) only when the owner names an `HB-NNN` task or asks you to pick a planned Todo task: `gh issue list -R daedlock/hyperbox-dev --search 'HB-NNN in:title'`, then `gh issue view <number> -R daedlock/hyperbox-dev --comments`.
 3. Read the ADRs in `docs/adr/` that your task touches (dated records: a file one cites under `product/`, `design/` or `tasks/` is in git history before `22f6d1c8`). They are decisions: follow them, or stop and report why one is wrong.
 4. For design or UI work, open the design artifacts (see **Design lives in artifacts**).
 
@@ -98,9 +98,11 @@ The design is not in this repo. It lives in claude.ai artifacts on the owner's p
 - Make a new artifact only when a task tells you to; add its URL to this table in the same PR.
 - The landing page is the separate repo `daedlock/hushbox-site`.
 
-## Tasks (updated 2026-11-20)
+## Tasks (updated 2026-12-01)
+- **Project management happens in the private repo `daedlock/hyperbox-dev`** (owner, 2026-12-01). The public repo `daedlock/hyperbox` has no task issues: its issues are public. A task is an issue in `hyperbox-dev` with `HB-NNN` at the start of its title, on the [private Hyperbox project](https://github.com/users/daedlock/projects/4) board. Use `gh issue` (`create`, `view`, `comment`, `edit`) with `-R daedlock/hyperbox-dev`; put evidence and notes in comments, not in edits of the body. Older items on the board can still be draft items: convert one to an issue in `hyperbox-dev` when you work on it.
+- A PR in `daedlock/hyperbox` names its task as `daedlock/hyperbox-dev#N`. Only people with access to `hyperbox-dev` see the link; write nothing private in the public PR.
 - Do not create a GitHub Project item for ad-hoc tasks or fixes asked for in chat: the PR holds the goal, diff, checks and status.
-- Use the private project only when working on an existing `HB-NNN` backlog item or when the owner asks to track a planned item. Set its Status (In Progress, Review, Done) with `gh project item-edit`; read the body into a file first and write only when that read succeeded (see Lessons). Keep private planning details in the project.
+- Use `hyperbox-dev` only when working on an existing `HB-NNN` backlog item or when the owner asks to track a planned item. Set its board Status (In Progress, Review, Done) with `gh project item-edit`; to change a body, read it into a file first and write only when that read succeeded (see Lessons). Keep private planning details in `hyperbox-dev`.
 - Do not log time or add `## Time` sections. Ask the owner questions in chat, not in a separate board item.
 
 ## Design rules (from the owner)

@@ -33,6 +33,7 @@ fn main() {
             .cpp_file("cpp/fonts.cpp")
             .cpp_files(["cpp/calendargridlines.h", "cpp/calendargridlines.cpp"])
             .cpp_files(["cpp/relativetime.h", "cpp/relativetime.cpp"])
+            .cpp_files(["cpp/richtextformatter.h", "cpp/richtextformatter.cpp"])
             .cc_builder(|cc| {
                 // Avoid a temporary assembly file for each generated QML source.
                 cc.flag_if_supported("-pipe");

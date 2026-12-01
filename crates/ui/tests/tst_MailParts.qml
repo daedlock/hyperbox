@@ -316,7 +316,8 @@ Item {
     }
 
     function inlineReplies() {
-        const reply = make(`InlineReply { width: 640; to: ["Lina Haddad"]; text: "Yes please" }`)
+        const reply = make(`InlineReply { width: 640; to: ["Lina Haddad"] }`)
+        reply.editor.load("", "Yes please")
         const ring = reply.background.children[0]
         check(ring.rings[0].width === 1 && same(ring.rings[0].color, Theme.accentSolid), "the focus ring is 1 px accent-solid")
         check(!ring.visible, "no accent ring while the reply is not focused")

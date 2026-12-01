@@ -85,6 +85,8 @@ async fn a_reply_all_reaches_the_server_with_its_headers_and_an_undone_one_does_
         text: "Push it to 10:30, please.".into(),
         message: meta.id.0,
         at: None,
+        html: None,
+        plain: false,
     };
     let draft = request.draft(Some((&meta, &body)), 0).unwrap();
     engine
@@ -170,6 +172,8 @@ async fn sending_now_preserves_the_original_reply_after_a_server_delete() {
         text: "Sounds good.".into(),
         message: meta.id.0,
         at: None,
+        html: None,
+        plain: false,
     };
     let draft = request.draft(Some((&meta, &body)), 0).unwrap();
     let id = engine
@@ -246,6 +250,8 @@ async fn an_html_forward_draft_survives_a_restart_and_sends_its_server_draft_mim
         text: "FYI".into(),
         message: meta.id.0,
         at: None,
+        html: None,
+        plain: false,
     };
     let logo = DraftAttachment {
         name: "logo.png".into(),

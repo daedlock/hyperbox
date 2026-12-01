@@ -87,7 +87,7 @@ Item {
                   check(!replyBar().enabled && replyBar().opacity < 1, "the ReplyBar fades out while the box opens")
                   type("See you then")
               } },
-            { what: "the text is typed", until: () => reply.text === "See you then",
+            { what: "the text is typed", until: () => reply.editor.content().text === "See you then",
               then: () => {
                   const first = card(test.firstId)
                   if (first.collapsed) click(first)
@@ -97,7 +97,7 @@ Item {
             { what: "a second Reply moves the box with its text", until: () => compose.replyMessage === test.firstId && toast.visible && card(test.firstId).replyOpacity === 1,
               then: () => {
                   check(hostOf(reply) === card(test.firstId), "the box is inside the first card")
-                  check(reply.text === "See you then", "the text moved with it, got " + reply.text)
+                  check(reply.editor.content().text === "See you then", "the text moved with it, got " + reply.editor.content().text)
                   check(reply.to.join() === test.messages[0].from, "the reply goes to the first message's sender, got " + reply.to.join())
                   check(!card(test.middleId).replying, "the middle card has no box")
                   check(toast.message === "Reply moved to " + test.firstSender + "’s message" && toast.action === "Undo", "the toast offers Undo, got " + toast.message)
@@ -120,7 +120,7 @@ Item {
             { what: "Undo send opens the box again in the same message", until: () => compose.replying && test.outbox.length === 0,
               then: () => {
                   check(compose.replyMessage === test.firstId, "in the first message")
-                  check(reply.text === "See you then", "with its text, got " + reply.text)
+                  check(reply.editor.content().text === "See you then", "with its text, got " + reply.editor.content().text)
                   events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1)
               } },
             { what: "Esc leaves a draft line in the card", until: () => !compose.replying && compose.replyLine?.message === test.firstId,
@@ -134,7 +134,7 @@ Item {
               } },
             { what: "a click on the line opens the box again", until: () => compose.replying && compose.replyMessage === test.firstId,
               then: () => {
-                  check(reply.text === "See you then", "with its text")
+                  check(reply.editor.content().text === "See you then", "with its text")
                   reply.discardClicked()
               } },
             { what: "Discard closes it", until: () => !compose.replying && card(test.firstId).replySpace === 0 && compose.replyLine === null },

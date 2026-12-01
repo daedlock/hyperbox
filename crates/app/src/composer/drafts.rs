@@ -286,6 +286,18 @@ impl Worker {
     }
 }
 
+/// How long the GUI thread waits for the writes queued before a flush (quit, close).
+const FLUSH_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Queues a barrier with `queue` and waits for it, at most `wait`: true when every write before
+/// it is saved. A write that takes longer (a large file from a slow disk) gives false, so the
+/// window refuses to close and keeps the editor, instead of freezing; the write goes on.
+fn barrier(queue: impl FnOnce(SyncSender<bool>), wait: std::time::Duration) -> bool {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    queue(tx);
+    rx.recv_timeout(wait).unwrap_or(false)
+}
+
 fn opened(qt: &CxxQtThread<qobject::Composer>, result: Result<String>) {
     let _ = qt.queue(move |c| match result {
         Ok(json) => c.draft_opened(QString::from(json.as_str())),
@@ -316,9 +328,10 @@ impl qobject::Composer {
         self.queue_outbox(OutboxAction::Editor(Action::Open(id.to_string())));
     }
     pub(super) fn flush_drafts(&self) -> bool {
-        let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        self.queue_outbox(OutboxAction::Editor(Action::Barrier(tx)));
-        rx.recv().unwrap_or(false)
+        barrier(
+            |reply| self.queue_outbox(OutboxAction::Editor(Action::Barrier(reply))),
+            FLUSH_WAIT,
+        )
     }
 
     pub(super) fn open_server_draft(&self, message: f64) {
@@ -439,6 +452,22 @@ mod tests {
             Some((meta, &MessageBody::default())),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_flush_waits_for_the_writes_before_it_and_no_longer() {
+        use std::time::{Duration, Instant};
+        let wait = Duration::from_millis(200);
+        assert!(barrier(|reply| reply.send(true).unwrap(), wait));
+        assert!(!barrier(|reply| reply.send(false).unwrap(), wait));
+        // A writer still busy with an earlier write (a large file): the GUI thread gets free.
+        let (stuck, held) = std::sync::mpsc::channel();
+        let start = Instant::now();
+        assert!(!barrier(|reply| stuck.send(reply).unwrap(), wait));
+        assert!(start.elapsed() < Duration::from_secs(2));
+        drop(held);
+        // A writer that stopped answers no.
+        assert!(!barrier(drop, wait));
     }
 
     #[test]

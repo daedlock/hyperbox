@@ -2,12 +2,11 @@ import QtQuick
 import Hyperbox.Ui
 import "support"
 
-// Opening a card with an async body (such as HtmlBody) starts the header handover immediately
-// while holding height until the body measures, then unfolds smoothly to the target height (capped
-// to the viewport on tall cards until the bottom edge clears the viewport) with no mid-flight or
-// late height jump. Hydrating an already-open downloading card into an unmeasured HTML body holds
-// the skeleton height instead of shrinking to the 44 px stub. A body that never finishes measuring
-// still opens after the safety timeout.
+// A card opens on the click, also when its async body (such as HtmlBody) is not ready: it unfolds
+// to the body's placeholder height at once, takes the body's height when it is ready, and then
+// stays (capped to the viewport on tall cards until the bottom edge clears the viewport).
+// Hydrating an already-open downloading card into an unmeasured HTML body holds the skeleton
+// height instead of shrinking to the 44 px stub. A body that never gets ready still opens.
 Item {
     id: test
     width: 600
@@ -161,28 +160,27 @@ Item {
                 test.tracking = true
                 card.collapsed = false
             }},
-            // Wait two ticks while the async body is still unmeasured: height holds closed while
-            // the header handover starts immediately.
-            { what: "holds height while unmeasured (1)", layout: false, then: () => {
-                test.check(card.openness === 0, "card started opening before body measured: openness=" + card.openness)
-                test.check(card.height === test.compactHeight, "card height changed before body measured: " + card.height)
+            // The body is not ready: the card opens anyway, on the next frame.
+            { what: "opens at once while unmeasured", layout: false, then: () => {
+                test.check(card.openness > 0 && card.headerOpenness > 0,
+                    "the card waited for its body: openness=" + card.openness + ", header=" + card.headerOpenness)
             }},
-            { what: "header responds while unmeasured (2)", layout: false, then: () => {
-                test.check(card.openness === 0, "card still waits while body is unmeasured: openness=" + card.openness)
-                test.check(card.headerOpenness > 0, "header handover did not start during cold wait: headerOpenness=" + card.headerOpenness)
+            { what: "unfolds to the placeholder", until: () => card.openness === 1, then: () => {
+                test.check(card.height === test.compactHeight + 44 - card.headerInset + card.bodyGap + card.bodyBottom,
+                    "the card opened to its body's placeholder height, got " + card.height)
                 test.asyncReady = true
             }},
-            { what: "cold open completes", until: () => card.openness === 1, then: () => {
-                test.check(card.height >= test.compactHeight + 520, "cold open reached measured height, got " + card.height)
+            { what: "takes the body's height when ready", until: () => card.height >= test.compactHeight + 520
+                  && Math.abs(card.spaceBelowHeader - card.naturalSpace) < 0.5, then: () => {
                 test.check(card.bodySlideOffset === 0, "body slide offset settled at 0, got " + card.bodySlideOffset)
                 test.check(card.bodyRevealOpacity === 1, "body reveal opacity settled at 1, got " + card.bodyRevealOpacity)
+                test.resetCounters()
+                test.reachedOpen = true
             }},
-            // Wait long enough to catch a mismatched heightMotion duration after openness === 1.
-            { what: "cold open stays still after animation", interval: 160, then: () => {
-                test.check(test.naturalChangesDuringOpen === 0,
-                    "naturalSpace changed during cold open: " + test.naturalChangesDuringOpen)
+            // Long enough to catch a height motion that ran on after the body's height came.
+            { what: "cold open stays still after it settled", interval: 160, then: () => {
                 test.check(test.lateHeightChanges === 0,
-                    "height changed after openness reached 1 on cold open: " + test.lateHeightChanges)
+                    "height changed after the cold open settled: " + test.lateHeightChanges)
                 test.tracking = false
                 card.keepBody = true
                 card.collapsed = true
@@ -228,8 +226,8 @@ Item {
                 test.trackingHydration = false
                 stuckCard.collapsed = false
             }},
-            { what: "unmeasured body still opens after fallback timeout", until: () => stuckCard.openness === 1, then: () => {
-                test.check(stuckCard.height > test.compactHeight, "fallback timeout opened stuck card, got " + stuckCard.height)
+            { what: "a body that is never ready still opens", until: () => stuckCard.openness === 1, then: () => {
+                test.check(stuckCard.height > test.compactHeight, "the stuck card opened, got " + stuckCard.height)
             }}
         ]
     }

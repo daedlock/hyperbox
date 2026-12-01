@@ -147,9 +147,6 @@ T.Control {
     // (owner, 2026-11-12).
     property bool instantMotion: false
     readonly property int motionDuration: (collapsed ? Theme.duration.base : Theme.duration.slow) * Theme.motionScale
-    readonly property bool bodyMeasured: bodyState !== "" || bodyComponent === null
-        || (bodyLoader.item !== null && bodyLoader.item.bodyMeasured)
-    property bool waitingForBody: false
     // A body that was not here has come: the snippet and the skeleton stay while its page
     // prepares under them (hidden, no height), so the card never shows an empty space between the
     // skeleton and the page. `holdingStatus` reads only values that keep their value when the body
@@ -163,7 +160,6 @@ T.Control {
         if (bodyState === "" && (bodyComponent === null || pageReady)) hydrating = false
     }
     onPageReadyChanged: Qt.callLater(checkHydrated)
-    property bool bodyTimedOut: false
     property bool heightCapped: false
     readonly property real bodySlideOffset: Theme.motionScale === 0 || instantMotion ? 0
         : (collapsed ? -4 : -8) * (1 - openness)
@@ -195,15 +191,6 @@ T.Control {
         }
         heightCapped = false
         return space
-    }
-    function isBodyMeasured() {
-        if (bodyState !== "" || bodyComponent === null) return true
-        if (!bodyLoader.item) return false
-        return bodyLoader.item.isBodyMeasured()
-    }
-    function needsBodyWait() {
-        return !collapsed && openness === 0 && !bodyTimedOut
-            && Theme.motionScale > 0 && !instantMotion && !isBodyMeasured()
     }
 
     // Animate from the current frame on reversal or remeasurement. Standalone animations
@@ -246,11 +233,6 @@ T.Control {
         moveTo(headerMotion, 1)
         startBodyFadeIn()
     }
-    function cancelBodyWait() {
-        waitingForBody = false
-        bodyWait.stop()
-        paintSettle.running = false
-    }
     Component.onCompleted: {
         hydrating = bodyState !== ""
         openness = collapsed ? 0 : 1
@@ -267,8 +249,14 @@ T.Control {
     }
     onOpennessChanged: {
         // Keep direct openness stepping (tests and reduced motion) synchronized.
-        if (!headerMotion.running && !waitingForBody)
+        if (!headerMotion.running)
             headerOpenness = openness
+        // Fully open: a tall body's off-screen remainder comes now, with the last step of the motion.
+        if (openness === 1 && heightCapped && !collapsed) {
+            heightMotion.stop()
+            heightCapped = false
+            spaceBelowHeader = naturalSpace
+        }
         if (collapsed && openness === 0)
             bodyOpacity = 0
     }
@@ -280,9 +268,7 @@ T.Control {
         if (!ready) return
         if (collapsed) {
             hydrating = false
-            bodyTimedOut = false
             heightCapped = false
-            cancelBodyWait()
             bodyFadeIn.stop()
             if (Theme.motionScale > 0 && !instantMotion) {
                 const cap = visibleSpaceCap()
@@ -294,55 +280,20 @@ T.Control {
             moveTo(heightMotion, headerInset)
             return
         }
-        if (needsBodyWait()) {
-            disclosureMotion.stop()
-            heightMotion.stop()
-            bodyFadeIn.stop()
-            bodyOpacity = 0
-            heightCapped = false
-            waitingForBody = true
-            paintSettle.running = false
-            bodyWait.restart()
-            // Start the header handover right away so the click feels immediate while the body measures.
-            moveTo(headerMotion, 1, Theme.duration.base * Theme.motionScale)
-            return
-        }
-        cancelBodyWait()
+        // The click opens the card at once, to the body's last known height or its skeleton; the
+        // page fades in over the skeleton when it is ready, and the card takes its height then
+        // (owner, 2026-12-01: a header that waited for the page felt like a dead click).
         beginOpen()
     }
-    onBodyMeasuredChanged: {
-        if (!waitingForBody || !bodyMeasured) return
-        bodyWait.stop()
-        if (bodyLoader.item?.asyncBody) {
-            paintSettle.running = true
-        } else {
-            waitingForBody = false
-            beginOpen()
-        }
-    }
     onNaturalSpaceChanged: {
-        if (!ready || waitingForBody || needsBodyWait()) return
-        if (!collapsed && !holdingStatus && !bodyTimedOut && Theme.motionScale > 0 && !instantMotion && !isBodyMeasured()) {
-            // Body switched to an unmeasured async body:
-            // hold the current height until it measures instead of shrinking to the 44 px stub.
-            heightMotion.stop()
-            bodyFadeIn.stop()
-            bodyOpacity = 0
-            waitingForBody = true
-            paintSettle.running = false
-            bodyWait.restart()
-            return
-        }
+        if (!ready) return
         const target = cappedTarget(naturalSpace)
         moveTo(heightMotion, target)
     }
     onInstantMotionChanged: {
         if (!ready || !instantMotion) return
         heightCapped = false
-        if (waitingForBody) {
-            cancelBodyWait()
-            beginOpen()
-        } else if (heightMotion.running || disclosureMotion.running || headerMotion.running || bodyFadeIn.running) {
+        if (heightMotion.running || disclosureMotion.running || headerMotion.running || bodyFadeIn.running) {
             bodyFadeIn.stop()
             moveTo(headerMotion, collapsed ? 0 : 1)
             moveTo(disclosureMotion, collapsed ? 0 : 1)
@@ -355,34 +306,12 @@ T.Control {
         function onMotionScaleChanged() {
             if (root.ready && Theme.motionScale === 0) {
                 root.heightCapped = false
-                root.cancelBodyWait()
                 bodyFadeIn.stop()
                 root.moveTo(headerMotion, root.collapsed ? 0 : 1)
                 root.moveTo(disclosureMotion, root.collapsed ? 0 : 1)
                 root.moveTo(heightMotion, root.naturalSpace)
                 root.bodyOpacity = root.collapsed ? 0 : 1
             }
-        }
-    }
-    // One frame lets the body ColumnLayout polish its new implicitHeight before the
-    // open motion starts, and aligns the start of the motion with the frame boundary.
-    FrameAnimation {
-        id: paintSettle
-        onTriggered: {
-            running = false
-            if (!root.waitingForBody) return
-            root.waitingForBody = false
-            root.beginOpen()
-        }
-    }
-    Timer {
-        id: bodyWait
-        interval: 350
-        onTriggered: {
-            if (!root.waitingForBody) return
-            root.bodyTimedOut = true
-            root.waitingForBody = false
-            root.beginOpen()
         }
     }
     NumberAnimation {
@@ -791,16 +720,8 @@ T.Control {
 
         Item {
             implicitHeight: column.implicitHeight
-            readonly property bool asyncBody: bodyContent.item !== null && bodyContent.item.ready !== undefined
-            readonly property bool bodyMeasured: root.bodyState !== "" || root.bodyComponent === null
-                || (bodyContent.item !== null && (bodyContent.item.ready ?? true))
             // The page has its final height (`HtmlBody.ready`), or the body is not a page.
             readonly property bool pageReady: bodyContent.item !== null && (bodyContent.item.ready ?? true)
-            function isBodyMeasured() {
-                if (root.bodyState !== "" || root.bodyComponent === null) return true
-                if (!bodyContent.item) return false
-                return bodyContent.item.ready !== undefined ? bodyContent.item.ready : true
-            }
 
             ColumnLayout {
                 id: column
@@ -959,6 +880,8 @@ T.Control {
                     Layout.maximumWidth: Number.POSITIVE_INFINITY
                     lines: [92, 100, 64]
                     color: Theme.surfaceCardPressed
+                    // At once: the card opened on the click, and its body area is never empty.
+                    delay: 0
                     pending: fetch.downloading
                     label: fetch.label
                 }

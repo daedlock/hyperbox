@@ -4,9 +4,10 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Expanding a collapsed HTML message (small, large, or wide fixed-width) waits for its measured
-// height so the open animation runs once with no mid-flight layout jump and no height change after
-// the animation ends.
+// A click on a collapsed HTML message (small, large, or wide fixed-width) opens the card at once:
+// the skeleton shows in every frame until the page is ready, the page fades in, and the card takes
+// its height once; after that the height stays. A page kept from the last open shows at once, at
+// its height (owner, 2026-12-01: a header that waited for the page felt like a dead click).
 Item {
     id: test
     width: 900
@@ -63,16 +64,51 @@ Item {
         }
     }
 
+    // The card under watch: when the click came, the frames it took to start opening, the frames
+    // with neither a skeleton nor the page on screen once it was open, and its height once settled.
     property var watched: null
+    property double clickedAt: 0
+    property int framesToOpen: -1
+    property int frames: 0
+    property int emptyFrames: 0
     property int naturalChangesDuringOpen: 0
-    property int lateHeightChanges: 0
-    property bool reachedOpen: false
+    property real settledHeight: 0
 
-    function watch(id) {
+    function open(id) {
         watched = stack.cardOf(id)
+        frames = 0
+        framesToOpen = -1
+        emptyFrames = 0
         naturalChangesDuringOpen = 0
-        lateHeightChanges = 0
-        reachedOpen = false
+        watched.expandClicked()
+    }
+    function body(card) {
+        const find = item => {
+            if (item instanceof HtmlBody) return item
+            for (const child of item.children) {
+                const found = find(child)
+                if (found) return found
+            }
+            return null
+        }
+        return find(card)
+    }
+    function onScreen(item) {
+        for (let at = item; at; at = at.parent)
+            if (!at.visible || at.opacity <= 0) return false
+        return true
+    }
+    FrameAnimation {
+        running: test.watched !== null
+        onTriggered: {
+            const card = test.watched
+            test.frames++
+            if (test.framesToOpen < 0 && card.openness > 0) test.framesToOpen = test.frames
+            const page = test.body(card)
+            if (card.openness < 1 || !page || page.ready) return
+            const skeleton = page.children.find(c => c.objectName === "bodyLoadingStatus")
+            if (!(skeleton && skeleton.shown && test.onScreen(skeleton))) test.emptyFrames++
+        }
     }
     Connections {
         target: test.watched
@@ -80,16 +116,16 @@ Item {
             if (test.watched.openness > 0 && test.watched.openness < 1)
                 test.naturalChangesDuringOpen++
         }
-        function onOpennessChanged() {
-            if (test.watched.openness === 1)
-                test.reachedOpen = true
-        }
-        function onImplicitHeightChanged() {
-            if (test.reachedOpen)
-                test.lateHeightChanges++
-        }
     }
     function check(ok, msg) { if (!ok) console.error("FAIL: " + msg) }
+    // The card's motion has ended at the height of its body.
+    function settled() {
+        return !watched.heightCapped && Math.abs(watched.spaceBelowHeader - watched.naturalSpace) < 0.5
+    }
+    function checkOpen(what) {
+        check(framesToOpen >= 1 && framesToOpen <= 2, what + " started to open after " + framesToOpen + " frames")
+        check(emptyFrames === 0, what + " showed neither a skeleton nor the page for " + emptyFrames + " frames")
+    }
 
     Component.onCompleted: {
         Theme.motionScale = 1
@@ -106,42 +142,34 @@ Item {
         interval: 25
         timeout: 10000
         steps: [
-            { what: "cards mounted", until: () => stack.cardOf(1) !== null && stack.cardOf(2) !== null && stack.cardOf(3) !== null, then: () => {
-                test.watch(1)
-                stack.cardOf(1).expandClicked()
+            { what: "cards mounted", until: () => stack.cardOf(1) !== null && stack.cardOf(2) !== null && stack.cardOf(3) !== null,
+              then: () => test.open(1) },
+            { what: "small HTML shows", until: () => test.body(test.watched)?.ready, then: () => test.checkOpen("small HTML") },
+            { what: "small HTML settles", until: () => test.settled(), then: () => test.settledHeight = test.watched.height },
+            { what: "small HTML stays", interval: 300, then: () => {
+                test.check(test.watched.height === test.settledHeight, "small HTML height changed after it settled")
+                test.open(2)
             }},
-            { what: "small HTML finishes opening", until: () => stack.cardOf(1).openness === 1 },
-            { what: "small HTML stays still after open", interval: 220, then: () => {
-                test.check(test.naturalChangesDuringOpen === 0, "small HTML naturalSpace changed during open: " + test.naturalChangesDuringOpen)
-                test.check(test.lateHeightChanges === 0, "small HTML height changed after open: " + test.lateHeightChanges)
-                test.watch(2)
-                stack.cardOf(2).expandClicked()
+            { what: "large HTML shows", until: () => test.body(test.watched)?.ready, then: () => test.checkOpen("large HTML") },
+            { what: "large HTML settles", until: () => test.settled(), then: () => test.settledHeight = test.watched.height },
+            { what: "large HTML stays", interval: 300, then: () => {
+                test.check(test.watched.height > 600, "large HTML reached full height, got " + test.watched.height)
+                test.check(test.watched.height === test.settledHeight, "large HTML height changed after it settled")
+                test.open(3)
             }},
-            { what: "large HTML finishes opening", until: () => stack.cardOf(2).openness === 1 },
-            { what: "large HTML stays still after open", interval: 220, then: () => {
-                test.check(stack.cardOf(2).height > 600, "large HTML reached full height, got " + stack.cardOf(2).height)
-                test.check(test.naturalChangesDuringOpen === 0, "large HTML naturalSpace changed during open: " + test.naturalChangesDuringOpen)
-                test.check(test.lateHeightChanges === 0, "large HTML height changed after open: " + test.lateHeightChanges)
-                test.watch(3)
-                stack.cardOf(3).expandClicked()
-            }},
-            { what: "wide HTML finishes opening", until: () => stack.cardOf(3).openness === 1 },
-            { what: "wide HTML stays still after open", interval: 260, then: () => {
-                test.check(stack.cardOf(3).height > 300, "wide HTML reached full scaled height, got " + stack.cardOf(3).height)
-                test.check(test.naturalChangesDuringOpen === 0, "wide HTML naturalSpace changed during open: " + test.naturalChangesDuringOpen)
-                test.check(test.lateHeightChanges === 0, "wide HTML height changed after open: " + test.lateHeightChanges)
-                // Collapse and reopen warm to verify kept body opens cleanly too.
+            { what: "wide HTML shows", until: () => test.body(test.watched)?.ready, then: () => test.checkOpen("wide HTML") },
+            { what: "wide HTML settles", until: () => test.settled(), then: () => test.settledHeight = test.watched.height },
+            { what: "wide HTML stays", interval: 300, then: () => {
+                test.check(test.watched.height > 300, "wide HTML reached full scaled height, got " + test.watched.height)
+                test.check(test.watched.height === test.settledHeight, "wide HTML height changed after it settled")
                 test.watched = null
                 stack.cardOf(2).collapseClicked()
             }},
-            { what: "large HTML closes", until: () => stack.cardOf(2).openness === 0, then: () => {
-                test.watch(2)
-                stack.cardOf(2).expandClicked()
-            }},
-            { what: "warm large HTML finishes opening", until: () => stack.cardOf(2).openness === 1 },
-            { what: "warm large HTML stays still after open", interval: 220, then: () => {
+            { what: "large HTML closes", until: () => stack.cardOf(2).openness === 0, then: () => test.open(2) },
+            { what: "warm large HTML opens", until: () => test.watched.openness === 1, then: () => {
                 test.check(test.naturalChangesDuringOpen === 0, "warm large HTML naturalSpace changed during open: " + test.naturalChangesDuringOpen)
-                test.check(test.lateHeightChanges === 0, "warm large HTML height changed after open: " + test.lateHeightChanges)
+                const skeleton = test.body(test.watched).children.find(c => c.objectName === "bodyLoadingStatus")
+                test.check(!skeleton.shown, "a kept page shows no skeleton")
             }}
         ]
     }

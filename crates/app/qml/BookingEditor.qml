@@ -82,79 +82,50 @@ FocusScope {
     Timer { id: copiedLater; interval: 1500; onTriggered: root.copied = false }
     readonly property string linkUrl: BookingKit.url + "/" + draft.slug
 
-    Flickable {
-        id: flick
+    SettingsPage {
+        id: settingsPage
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: footer.visible ? footer.top : parent.bottom }
-        contentWidth: width
-        contentHeight: page.implicitHeight + page.y + 56
-        boundsBehavior: Flickable.StopAtBounds
-        clip: true
-        WheelScroller { flickable: flick }
-        ColumnLayout {
-            id: page
-            // The Settings page column: centered, at most 880 px, 48 px sides (24 px when narrow).
-            readonly property int side: flick.width < 640 ? 24 : 48
-            x: Math.max(side, (flick.width - width) / 2)
-            y: flick.width < 640 ? 28 : 40
-            width: Math.min(880, flick.width - 2 * side)
-            spacing: 0
-            transform: rise.shift
-            EnterRise { id: rise; target: page; running: true }
+        // BookingSettingsPage draws the ground, with the island's corners.
+        color: "transparent"
+        back: qsTr("Booking")
+        backName: "bookingEditorBack"
+        backKbd: "Esc"
+        onBackClicked: root.back()
+        title: root.draft.title || qsTr("Untitled")
+        lede: BookingKit.link + "/<span style='font-weight:500'>" + root.draft.slug + "</span>"
+        // The event type's color bar, beside the title and link.
+        heading: Rectangle { implicitWidth: 4; Layout.fillHeight: true; radius: 2; color: BookingKit.color(root.draft.config.color) }
+        // On, Copy link, Open.
+        header: [
+            Switch {
+                objectName: "bookingEditorActive"
+                hideLabel: true
+                text: qsTr("People can book it")
+                checked: root.draft.active
+                onToggled: {
+                    // On and off apply at once, as in the list.
+                    root.original = Object.assign({}, root.original, { active: checked })
+                    root.set({ active: checked })
+                    if (root.saved) Booking.edit(JSON.stringify({ op: "putEventType", eventType: Object.assign({}, root.saved, { active: checked }) }))
+                }
+            },
+            Label { Layout.rightMargin: 8; style: Theme.text.control; color: Theme.fgMuted; text: root.draft.active ? qsTr("On") : qsTr("Off") },
             Button {
-                objectName: "bookingEditorBack"
-                // In the top padding, as a Settings page's back, so the title keeps its place.
-                Layout.topMargin: -34
-                Layout.leftMargin: -13
-                Layout.bottomMargin: 4
-                variant: "ghost"; size: "sm"; leading: true; icon.name: "chevron-left"; kbd: "Esc"
-                text: qsTr("Booking")
-                onClicked: root.back()
-            }
-            // .ed__head: the color bar, the title and link; On, Copy link, Open.
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                Rectangle { implicitWidth: 4; Layout.fillHeight: true; radius: 2; color: BookingKit.color(root.draft.config.color) }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    Label { Layout.fillWidth: true; style: Theme.text.title; font.pixelSize: 24; lineHeight: 32; elide: Text.ElideRight; text: root.draft.title || qsTr("Untitled"); Accessible.role: Accessible.Heading }
-                    Label {
-                        Layout.fillWidth: true
-                        style: Theme.text.row
-                        color: Theme.fgMuted
-                        textFormat: Text.StyledText
-                        elide: Text.ElideRight
-                        text: BookingKit.link + "/<span style='font-weight:500'>" + root.draft.slug + "</span>"
-                    }
-                }
-                Switch {
-                    objectName: "bookingEditorActive"
-                    hideLabel: true
-                    text: qsTr("People can book it")
-                    checked: root.draft.active
-                    onToggled: {
-                        // On and off apply at once, as in the list.
-                        root.original = Object.assign({}, root.original, { active: checked })
-                        root.set({ active: checked })
-                        if (root.saved) Booking.edit(JSON.stringify({ op: "putEventType", eventType: Object.assign({}, root.saved, { active: checked }) }))
-                    }
-                }
-                Label { Layout.rightMargin: 8; style: Theme.text.control; color: Theme.fgMuted; text: root.draft.active ? qsTr("On") : qsTr("Off") }
-                Button {
-                    objectName: "bookingEditorCopy"
-                    size: "sm"
-                    icon.name: root.copied ? "check" : "copy"
-                    text: root.copied ? qsTr("Copied") : qsTr("Copy link")
-                    onClicked: { BookingKit.copy(root.linkUrl); root.copied = true; copiedLater.restart() }
-                }
-                IconButton { size: "sm"; icon.name: "external"; text: qsTr("Open the page in the browser"); onClicked: Qt.openUrlExternally(root.linkUrl) }
-            }
+                objectName: "bookingEditorCopy"
+                size: "sm"
+                icon.name: root.copied ? "check" : "copy"
+                text: root.copied ? qsTr("Copied") : qsTr("Copy link")
+                onClicked: { BookingKit.copy(root.linkUrl); root.copied = true; copiedLater.restart() }
+            },
+            IconButton { size: "sm"; icon.name: "external"; text: qsTr("Open the page in the browser"); onClicked: Qt.openUrlExternally(root.linkUrl) }
+        ]
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
             // .ed__tabs: six tabs over a line (kit Tabs); Basics shows a dot while the link is taken.
             Tabs {
                 objectName: "bookingTabs"
                 Layout.fillWidth: true
-                Layout.topMargin: 24
                 label: qsTr("Event type settings")
                 options: [{ value: "basics", label: qsTr("Basics"), error: root.slugError !== "" }, { value: "when", label: qsTr("When") },
                           { value: "limits", label: qsTr("Limits") }, { value: "questions", label: qsTr("Questions") },
@@ -166,7 +137,7 @@ FocusScope {
             RowLayout {
                 Layout.fillWidth: true
                 Layout.topMargin: 24
-                spacing: 40
+                spacing: 32
                 Loader {
                     Layout.fillWidth: true
                     Layout.maximumWidth: 520
@@ -174,8 +145,8 @@ FocusScope {
                     sourceComponent: ({ basics: basicsTab, when: whenTab, limits: limitsTab, questions: questionsTab, notify: notifyTab, advanced: advancedTab })[root.tab]
                 }
                 ColumnLayout {
-                    Layout.preferredWidth: 340
-                    Layout.maximumWidth: 340
+                    Layout.preferredWidth: 320
+                    Layout.maximumWidth: 320
                     Layout.alignment: Qt.AlignTop
                     spacing: 8
                     RowLayout {

@@ -13,9 +13,14 @@ Rectangle {
     property string title
     property string lede
     property string back
+    // The back button's object name and shortcut hint ("Esc"), for a page with its own Esc.
+    property string backName
+    property string backKbd
     // Content to the title's right, such as an account's header uses its avatar before it.
     property alias heading: headingSlot.data
     property alias header: headerSlot.data
+    // Under the title and lede, 16 px down (the setup's steps).
+    property alias subheader: subheaderSlot.data
     default property alias groups: column.data
     readonly property alias flickable: flick
     readonly property bool narrow: width < 640
@@ -94,10 +99,12 @@ Rectangle {
                 Layout.topMargin: -34
                 Layout.bottomMargin: 4
                 Layout.leftMargin: -13
+                objectName: root.backName
                 variant: "ghost"
                 size: "sm"
                 leading: true
                 icon.name: "chevron-left"
+                kbd: root.backKbd
                 text: root.back
                 onClicked: root.backClicked()
             }
@@ -130,7 +137,16 @@ Rectangle {
                         style: Theme.text.body
                         color: Theme.fgSubtle
                         wrapMode: Text.WordWrap
+                        // A part may be bold (an event type's link name).
+                        textFormat: Text.StyledText
                         text: root.lede
+                    }
+                    ColumnLayout {
+                        id: subheaderSlot
+                        visible: children.length > 0
+                        Layout.fillWidth: true
+                        Layout.topMargin: 12
+                        spacing: 0
                     }
                 }
                 RowLayout {

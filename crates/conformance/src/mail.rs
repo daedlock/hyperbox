@@ -44,6 +44,9 @@ pub struct Remote {
 #[derive(Default)]
 pub struct Script {
     pub mirror_hold: Option<Arc<tokio::sync::Notify>>,
+    /// `connect` says the server keeps no draft copies (Graph, JMAP), and `mirror_draft`
+    /// refuses as the contract's default does.
+    pub no_draft_mirror: bool,
     pub mirrored: Vec<(i64, Option<Vec<u8>>)>,
     /// The server's Messages by `remote_id`. `Fake::page` and `Fake::seed` fill it; `apply`
     /// changes it.
@@ -395,7 +398,7 @@ impl MailSource for Fake {
                 PushKind::None
             },
             server_search: true,
-            draft_mirror: true,
+            draft_mirror: !s.no_draft_mirror,
             body_on_demand: true,
         });
         Box::pin(std::future::ready(r))
@@ -692,7 +695,15 @@ impl MailSource for Fake {
         raw: Option<&'a [u8]>,
     ) -> BoxFuture<'a, Result<Option<String>>> {
         Box::pin(async move {
-            let hold = self.call("mirror")?.mirror_hold.clone();
+            let (refused, hold) = {
+                let script = self.call("mirror")?;
+                (script.no_draft_mirror, script.mirror_hold.clone())
+            };
+            if refused {
+                return Err(Error::Rejected(
+                    "Draft sync is unavailable for this account.".into(),
+                ));
+            }
             if let Some(hold) = hold {
                 hold.notified().await;
             }

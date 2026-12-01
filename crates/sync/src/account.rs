@@ -387,6 +387,7 @@ impl Worker {
         let account = self.account;
         let outbox = !self.is_blocked(Service::Submit);
         let mail = !self.is_blocked(Service::Mail);
+        let drafts = mail && self.mirrors_drafts() == Some(true);
         self.db
             .call(move |s| {
                 let outbox = if outbox {
@@ -394,13 +395,15 @@ impl Worker {
                 } else {
                     None
                 };
-                let (drafts, jobs) = if mail {
-                    (
-                        s.queue.next_draft_due(account)?,
-                        s.queue.next_job_due(account)?,
-                    )
+                let jobs = if mail {
+                    s.queue.next_job_due(account)?
                 } else {
-                    (None, None)
+                    None
+                };
+                let drafts = if drafts {
+                    s.queue.next_draft_due(account)?
+                } else {
+                    None
                 };
                 Ok(outbox.into_iter().chain(drafts).chain(jobs).min())
             })

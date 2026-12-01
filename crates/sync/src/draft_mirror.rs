@@ -43,9 +43,38 @@ impl Queue {
     }
 }
 
+impl Queue {
+    /// A source that keeps no server copies (Graph, JMAP): no copy is due, and none will be.
+    fn drop_draft_mirrors(&self, account: AccountId) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE draft_mirrors SET pending=0 WHERE account=? AND pending",
+                [account.0],
+            )
+            .db()?;
+        Ok(())
+    }
+}
+
 impl Worker {
+    /// Whether the source keeps server copies of drafts; `None` until the first connect.
+    pub(crate) fn mirrors_drafts(&self) -> Option<bool> {
+        self.capabilities.borrow().as_ref().map(|c| c.draft_mirror)
+    }
+
     pub(crate) async fn flush_drafts(&self) -> Result<()> {
         let account = self.account;
+        match self.mirrors_drafts() {
+            // The first connect says; the round after it uploads.
+            None => return Ok(()),
+            Some(false) => {
+                return self
+                    .db
+                    .call(move |s| s.queue.drop_draft_mirrors(account))
+                    .await;
+            }
+            Some(true) => {}
+        }
         for _ in 0..4 {
             let now = self.clock.now_ms() / 1000;
             let Some(pending) = self

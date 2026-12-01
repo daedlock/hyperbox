@@ -326,3 +326,51 @@ async fn imported_file_positions_survive_edits_and_discard_undo() {
         Some("6")
     );
 }
+
+/// Graph and JMAP keep no server copies of drafts (`draft_mirror: false`): a save never tries
+/// one, so no error reaches the person, and no copy stays due.
+#[tokio::test]
+async fn a_source_without_draft_copies_is_never_asked_for_one() {
+    let source = Fake::new(imap_folders());
+    source.script().no_draft_mirror = true;
+    let mut app = setup(imap_account(), source.clone()).await;
+    let edit = |revision| EditorDraft {
+        key: "22222222-1234-4123-8123-222222222222".into(),
+        account: app.account,
+        revision,
+        updated: 100,
+        editor: revision.to_string(),
+        summary: String::new(),
+        content: Draft {
+            from: Some(Address {
+                name: None,
+                email: "author@example.com".into(),
+            }),
+            text: revision.to_string(),
+            ..Default::default()
+        },
+    };
+    app.engine.save_editor(edit(1), None).await.unwrap();
+    app.start();
+    until(|| !source.calls("sync").is_empty()).await;
+    app.engine.save_editor(edit(2), None).await.unwrap();
+    let queue = rusqlite::Connection::open(app.dir.path().join("queue.sqlite3")).unwrap();
+    let pending = || -> i64 {
+        queue
+            .query_row(
+                "SELECT count(*) FROM draft_mirrors WHERE pending",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    until(|| pending() == 0).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(source.calls("mirror").is_empty());
+    let failed = app
+        .events()
+        .into_iter()
+        .any(|e| matches!(e, hyperbox_sync::Event::ActionFailed { .. }));
+    assert!(!failed, "a draft save showed an error");
+    assert_eq!(pending(), 0);
+}

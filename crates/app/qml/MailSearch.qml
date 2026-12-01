@@ -62,10 +62,11 @@ QtObject {
         },
         Connections {
             target: mailSearch.pane.search
-            // "from:stripe " becomes a chip when the operator is finished with a space.
+            // "from:stripe " becomes a chip when the operator is finished with a space, if it is
+            // a query; a clause that is not one stays text, and the search popover shows the fix.
             function onTextChanged() {
                 const m = mailSearch.pane.search.text.match(/^(.*?)(-?[a-z]+:\S+) $/)
-                if (m) {
+                if (m && mailSearch.threads.queryProblem(m[2]) === "") {
                     mailSearch.pane.search.chips = mailSearch.pane.search.chips.concat([m[2]])
                     mailSearch.pane.search.text = m[1]
                 }

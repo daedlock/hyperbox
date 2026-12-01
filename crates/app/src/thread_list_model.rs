@@ -177,6 +177,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setQuery"]
         fn set_query(self: Pin<&mut ThreadListModel>, text: &QString);
+        /// Why `text` is not a query (the parser's message), or empty when it is one. The search
+        /// field asks before a typed clause becomes a chip.
+        #[qinvokable]
+        #[cxx_name = "queryProblem"]
+        fn query_problem(self: &ThreadListModel, text: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_name = "searchServer"]
@@ -1021,6 +1026,13 @@ impl qobject::ThreadListModel {
                 model.reload();
             });
         });
+    }
+
+    fn query_problem(&self, text: &QString) -> QString {
+        match search(&text.to_string()) {
+            Ok(_) => QString::default(),
+            Err(e) => QString::from(e.to_string().as_str()),
+        }
     }
 
     fn set_query(mut self: Pin<&mut Self>, text: &QString) {

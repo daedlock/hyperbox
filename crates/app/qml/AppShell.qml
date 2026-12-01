@@ -1220,6 +1220,13 @@ AppFrame {
 
     // Search (artboards Search and SearchEmpty): operators become chips, the rest is free text.
     readonly property string query: (list.search.chips.join(" ") + " " + list.search.text).trim()
+    readonly property alias searchAssistant: searchAssistant
+    SearchAssistant {
+        id: searchAssistant
+        field: list.search
+        threads: inbox
+        accounts: root.sidebarAccounts
+    }
     MailSearch {
         id: mailSearch
         threads: inbox
@@ -1241,8 +1248,8 @@ AppFrame {
     readonly property bool searchOffline: inbox.missingBodies > 0 && mailSearch.finishedSearch.length === 0
         && (mailSearch.failedSearch.some(a => a.state === "offline") || problem?.state === "offline")
     readonly property string searchProgress: qsTr("Searching %1…").arg(mailSearch.searchNames(mailSearch.pendingSearch))
+    // A query error shows only in the search popover, while the field has focus (SearchAssistant).
     readonly property string searchStatus: {
-        if (inbox.queryError) return inbox.queryError
         if (inbox.folderError) return inbox.folderError
         if (searchState.prepareError) return qsTr("Could not read search results from this computer.")
         if (searchState.busy) return searchProgress
@@ -1348,7 +1355,7 @@ AppFrame {
         footerTip: inbox.searching && inbox.missingBodies > 0
             ? qsTr("Hyperbox downloads message text in the background: %1 messages left.").arg(inbox.missingBodies.toLocaleString(Format.locale, "f", 0)) : ""
         footerTone: root.outboxView ? (root.outboxFailed > 0 ? "danger" : "")
-            : inbox.queryError || (!inbox.searching && root.fixStatus !== "") ? "danger"
+            : !inbox.searching && root.fixStatus !== "" ? "danger"
             : !inbox.searching && (status.viewStatus === "Offline" || status.viewStatus === "Sync failed") ? "warning" : ""
         // The unread count is in the header; the footer counts threads ("1 of 16 threads" while
         // a Show only filter is on).

@@ -559,6 +559,11 @@ impl Contacts {
         Self { people }
     }
 
+    /// The first `limit` people in rank order.
+    pub fn top(&self, limit: usize) -> Vec<&Person> {
+        self.people.iter().take(limit).collect()
+    }
+
     /// At most `limit` people whose name (any word) or address starts with `text`, without the
     /// addresses in `exclude` (the chips already there).
     pub fn suggest(&self, text: &str, exclude: &[String], limit: usize) -> Vec<&Person> {

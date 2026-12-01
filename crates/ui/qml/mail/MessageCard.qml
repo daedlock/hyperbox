@@ -133,23 +133,53 @@ T.Control {
     // places: the one goes out by this point of the motion, the other comes in after it.
     readonly property real handOver: 0.35
     property real spaceBelowHeader: headerInset
-    readonly property real naturalSpace: collapsed ? headerInset : bodyGap + bodyLoader.implicitHeight + bodyBottom
+    readonly property real naturalSpace: collapsed ? headerInset : bodyGap + (bodyLoader.item ? bodyLoader.item.implicitHeight : 0) + bodyBottom
     // Opens and resizes without motion: in a compact window the page push is the only motion
     // (owner, 2026-11-12).
     property bool instantMotion: false
     readonly property int motionDuration: (collapsed ? Theme.duration.base : Theme.duration.slow) * Theme.motionScale
+    readonly property bool bodyMeasured: bodyState !== "" || bodyComponent === null
+        || (bodyLoader.item !== null && bodyLoader.item.bodyMeasured)
+    property bool waitingForBody: false
+    property bool bodyTimedOut: false
+
+    function targetSpace() {
+        return collapsed ? headerInset : bodyGap + (bodyLoader.item ? bodyLoader.item.implicitHeight : 0) + bodyBottom
+    }
+    function isBodyMeasured() {
+        if (bodyState !== "" || bodyComponent === null) return true
+        if (!bodyLoader.item) return false
+        return bodyLoader.item.isBodyMeasured()
+    }
+    function needsBodyWait() {
+        return !collapsed && openness === 0 && !bodyTimedOut
+            && Theme.motionScale > 0 && !instantMotion && !isBodyMeasured()
+    }
 
     // Animate from the current frame on reversal or remeasurement. Standalone animations
     // can be stopped synchronously when the desktop switches to reduced motion.
     function moveTo(animation, value) {
+        const targetDuration = (collapsed ? Theme.duration.base : Theme.duration.slow) * Theme.motionScale
+        if (Theme.motionScale === 0 || root.instantMotion) {
+            animation.stop()
+            root[animation.property] = value
+            return
+        }
+        if (animation.running && animation.to === value && animation.duration === targetDuration) return
         animation.stop()
         if (root[animation.property] === value) return
-        if (Theme.motionScale === 0 || root.instantMotion) {
-            root[animation.property] = value
-        } else {
-            animation.to = value
-            animation.start()
-        }
+        animation.duration = targetDuration
+        animation.to = value
+        animation.start()
+    }
+    function beginOpen() {
+        moveTo(heightMotion, targetSpace())
+        moveTo(disclosureMotion, 1)
+    }
+    function cancelBodyWait() {
+        waitingForBody = false
+        bodyWait.stop()
+        paintSettle.running = false
     }
     Component.onCompleted: {
         openness = collapsed ? 0 : 1
@@ -162,15 +192,75 @@ T.Control {
         }
         ready = true
     }
-    onCollapsedChanged: if (ready) moveTo(disclosureMotion, collapsed ? 0 : 1)
-    onNaturalSpaceChanged: if (ready) moveTo(heightMotion, naturalSpace)
+    onCollapsedChanged: {
+        if (!ready) return
+        if (collapsed) {
+            bodyTimedOut = false
+            cancelBodyWait()
+            moveTo(disclosureMotion, 0)
+            moveTo(heightMotion, headerInset)
+            return
+        }
+        if (needsBodyWait()) {
+            disclosureMotion.stop()
+            heightMotion.stop()
+            waitingForBody = true
+            paintSettle.running = false
+            bodyWait.restart()
+            return
+        }
+        cancelBodyWait()
+        beginOpen()
+    }
+    onBodyMeasuredChanged: {
+        if (!waitingForBody || !bodyMeasured) return
+        bodyWait.stop()
+        if (bodyLoader.item?.asyncBody) {
+            paintSettle.running = true
+        } else {
+            waitingForBody = false
+            beginOpen()
+        }
+    }
+    onNaturalSpaceChanged: {
+        if (!ready || waitingForBody || needsBodyWait()) return
+        moveTo(heightMotion, naturalSpace)
+    }
+    onInstantMotionChanged: {
+        if (ready && instantMotion && waitingForBody) {
+            cancelBodyWait()
+            beginOpen()
+        }
+    }
     Connections {
         target: Theme
         function onMotionScaleChanged() {
             if (root.ready && Theme.motionScale === 0) {
+                root.cancelBodyWait()
                 root.moveTo(disclosureMotion, root.collapsed ? 0 : 1)
                 root.moveTo(heightMotion, root.naturalSpace)
             }
+        }
+    }
+    // One frame lets the body ColumnLayout polish its new implicitHeight before the
+    // open motion starts, and aligns the start of the motion with the frame boundary.
+    FrameAnimation {
+        id: paintSettle
+        onTriggered: {
+            running = false
+            if (!root.waitingForBody) return
+            root.waitingForBody = false
+            root.beginOpen()
+        }
+    }
+    Timer {
+        id: bodyWait
+        interval: 350
+        onTriggered: {
+            if (!root.waitingForBody) return
+            root.bodyTimedOut = true
+            root.waitingForBody = false
+            root.beginOpen()
         }
     }
     NumberAnimation {
@@ -541,6 +631,14 @@ T.Control {
 
         Item {
             implicitHeight: column.implicitHeight
+            readonly property bool asyncBody: bodyContent.item !== null && bodyContent.item.ready !== undefined
+            readonly property bool bodyMeasured: root.bodyState !== "" || root.bodyComponent === null
+                || (bodyContent.item !== null && (bodyContent.item.ready ?? true))
+            function isBodyMeasured() {
+                if (root.bodyState !== "" || root.bodyComponent === null) return true
+                if (!bodyContent.item) return false
+                return bodyContent.item.ready !== undefined ? bodyContent.item.ready : true
+            }
 
             ColumnLayout {
                 id: column
@@ -565,6 +663,7 @@ T.Control {
                 }
 
                 Loader {
+                    id: bodyContent
                     active: root.bodyComponent !== null && root.bodyState === ""
                     visible: active
                     Layout.fillWidth: true
@@ -759,6 +858,7 @@ T.Control {
         id: htmlFrame
 
         ColumnLayout {
+            readonly property bool ready: page.item !== null && (page.item.ready ?? true)
             spacing: 0
             Separator {}
             Loader {

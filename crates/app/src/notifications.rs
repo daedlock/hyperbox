@@ -40,6 +40,15 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "stillRunning"]
         fn still_running(self: &DesktopNotifications);
+        /// A new version of Hyperbox; `button` is the next step's label, or empty for none.
+        #[qinvokable]
+        #[cxx_name = "updateAvailable"]
+        fn update_available(
+            self: &DesktopNotifications,
+            title: &QString,
+            body: &QString,
+            button: &QString,
+        );
 
         #[qsignal]
         fn activated(
@@ -150,7 +159,7 @@ pub struct DesktopNotificationsRust {
     autostart: bool,
     requesting: bool,
     preferences: watch::Sender<Preferences>,
-    first_close: Option<mpsc::Sender<()>>,
+    requests: Option<mpsc::Sender<delivery::Request>>,
 }
 
 impl Default for DesktopNotificationsRust {
@@ -170,7 +179,7 @@ impl Default for DesktopNotificationsRust {
                 twelve_hour: false,
             })
             .0,
-            first_close: None,
+            requests: None,
         }
     }
 }
@@ -194,8 +203,8 @@ impl cxx_qt::Initialize for qobject::DesktopNotifications {
             });
             return;
         }
-        let (send, receive) = mpsc::channel(1);
-        self.as_mut().rust_mut().first_close = Some(send);
+        let (send, receive) = mpsc::channel(4);
+        self.as_mut().rust_mut().requests = Some(send);
         let (finished, done) = std::sync::mpsc::channel();
         *STOPPED.lock().unwrap_or_else(|e| e.into_inner()) = Some(done);
         let worker = delivery::run(
@@ -243,8 +252,21 @@ impl qobject::DesktopNotifications {
     }
 
     fn still_running(&self) {
-        if let Some(send) = &self.first_close {
-            let _ = send.try_send(());
+        self.request(delivery::Request::StillRunning);
+    }
+
+    fn update_available(&self, title: &QString, body: &QString, button: &QString) {
+        let button = button.to_string();
+        self.request(delivery::Request::AppUpdate {
+            title: title.to_string(),
+            body: body.to_string(),
+            button: (!button.is_empty()).then_some(button),
+        });
+    }
+
+    fn request(&self, request: delivery::Request) {
+        if let Some(send) = &self.requests {
+            let _ = send.try_send(request);
         }
     }
 

@@ -24,10 +24,12 @@ T.Button {
     property bool onCard: false
     // In the sidebar or the rail: hover, pressed and on use the navigation colors (islands chrome).
     property bool onNav: false
+    // On an inverted card (a call-to-action toast): fg-on-primary, the pressed primary fill under the pointer.
+    property bool onInverse: false
     // False when the part around it draws the focus ring (a collapsed MessageCard rings the card).
     property bool ownFocusRing: true
-    readonly property color hoverFill: onCard ? Theme.surfaceCardHover : onNav ? Theme.navHover : Theme.surfaceHover
-    readonly property color pressedFill: onCard ? Theme.surfaceCardPressed : onNav ? Theme.navPressed : Theme.surfacePressed
+    readonly property color hoverFill: onInverse ? Theme.primaryActive : onCard ? Theme.surfaceCardHover : onNav ? Theme.navHover : Theme.surfaceHover
+    readonly property color pressedFill: onInverse ? Theme.primaryActive : onCard ? Theme.surfaceCardPressed : onNav ? Theme.navPressed : Theme.surfacePressed
 
     readonly property bool showHover: hovered || forceState === "hover"
     readonly property bool showActive: down || forceState === "active"
@@ -48,7 +50,7 @@ T.Button {
     Component.onCompleted: if (text === "") console.warn("IconButton: set text, it is the accessible name and the tooltip")
 
     // The icon color, as CSS: fg on hover and when toggled on; pressing changes only the fill.
-    readonly property color foreground: !enabled ? Theme.fgDisabled : showHover || active ? Theme.fg : Theme.fgMuted
+    readonly property color foreground: !enabled ? Theme.fgDisabled : onInverse ? Theme.fgOnPrimary : showHover || active ? Theme.fg : Theme.fgMuted
 
     contentItem: Item {
         Icon {

@@ -256,6 +256,12 @@ Window {
     }
 
     function openNotification(kind, account, target, detail) {
+        // The update's button takes the step; a click on its text shows the toast again.
+        if (kind === "updateAction") return updateFlow.takeOffer()
+        if (kind === "update") {
+            updatePrefs.offerDismissed = 0
+            return
+        }
         if (!shell.item || kind === "open") return
         // A booking opens in the bookings list; a lost calendar opens Settings › Booking.
         if (kind === "booking") return openBookingAt("bookings", detail)
@@ -312,6 +318,10 @@ Window {
         property string failToastFor: ""
         // The release notes the feed gave, by version (UpdateFlow.installedNotes).
         property string notesJson: "{}"
+        // The new version's toast was dismissed at this time (ms); it hides for a day.
+        property real offerDismissed: 0
+        // The desktop notification showed for this version and step ("0.3.0:update").
+        property string notifiedOffer: ""
     }
     readonly property alias updates: updateFlow
     UpdateFlow {
@@ -367,6 +377,38 @@ Window {
                 compose.showToast({ message: qsTr("Hyperbox %1 did not install").arg(updatePrefs.restartVersion), action: qsTr("Details"), tone: "error" },
                                   () => updateFlow.aboutRequested("restart"))
             updateFlow.startToastShown()
+        }
+    }
+    // A new version: the inverted toast with the next step ("Update now", "Restart to update"),
+    // while the person looks at mail and no other toast shows. Dismiss hides it for a day.
+    Timer {
+        interval: 1200
+        repeat: true
+        running: updateFlow.offer !== "" && updateFlow.startToast === "" && !!shell.item && window.visible
+            && window.lookingAtMail && !window.settingsOpen
+        onTriggered: {
+            const compose = shell.item.compose
+            if (compose.sheet.visible || compose.toast.visible || updateFlow.offerSnoozed(Date.now())) return
+            compose.showToast({ message: updateFlow.offerTitle, icon: "download", action: updateFlow.offerAction,
+                                tone: "inverse", onDismiss: () => updateFlow.dismissOffer() },
+                              () => updateFlow.takeOffer())
+        }
+    }
+    // The desktop notification: once for each version and step.
+    readonly property string updateOfferKey: updateFlow.offer === "" ? "" : updateFlow.newVersion + ":" + updateFlow.offer
+    onUpdateOfferKeyChanged: notifyUpdate()
+    function notifyUpdate() {
+        if (!desktopStarted || updateOfferKey === "" || updatePrefs.notifiedOffer === updateOfferKey) return
+        updatePrefs.notifiedOffer = updateOfferKey
+        desktop.updateAvailable(updateFlow.offerTitle, updateFlow.offerBody,
+                                updateFlow.offer === "details" ? "" : updateFlow.offerAction)
+    }
+    Connections {
+        target: updateFlow
+        // The step changed (the download started or ended): the toast shows the new one.
+        function onOfferChanged() {
+            const toast = shell.item?.compose.toast
+            if (toast && toast.visible && toast.inverse) toast.close()
         }
     }
     // P4: a package manager may have installed a newer version while Hyperbox ran.
@@ -931,6 +973,7 @@ Window {
         desktop.setCalendarShown(lookingAtCalendar)
         configureNotifications()
         if (desktop.liveProfile) desktop.requestBackground(notificationPrefs.login)
+        notifyUpdate()
         showTrayIcon()
         Tray.start(qsTr("Hyperbox"), qsTr("Open Hyperbox"), qsTr("Compose"), qsTr("Quit Hyperbox"))
     }

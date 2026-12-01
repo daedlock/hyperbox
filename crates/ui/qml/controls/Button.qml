@@ -34,16 +34,20 @@ T.Button {
     property bool onCard: false
     // In the sidebar or the settings list: hover and pressed use the navigation colors (islands chrome).
     property bool onNav: false
+    // On an inverted card (a call-to-action toast): primary flips to the surface fill and fg; the
+    // other variants take fg-on-primary, with the pressed primary fill under the pointer.
+    property bool onInverse: false
     // A button wider than its content starts it at the left (.hb-sidebar__compose), not centered.
     property bool leading: false
-    readonly property color hoverFill: onCard ? Theme.surfaceCardHover : onNav ? Theme.navHover : Theme.surfaceHover
-    readonly property color pressedFill: onCard ? Theme.surfaceCardPressed : onNav ? Theme.navPressed : Theme.surfacePressed
+    readonly property color hoverFill: onInverse ? Theme.primaryActive : onCard ? Theme.surfaceCardHover : onNav ? Theme.navHover : Theme.surfaceHover
+    readonly property color pressedFill: onInverse ? Theme.primaryActive : onCard ? Theme.surfaceCardPressed : onNav ? Theme.navPressed : Theme.surfacePressed
 
     readonly property bool showHover: hovered || forceState === "hover"
     readonly property bool showActive: down || forceState === "active"
     readonly property bool filled: variant === "primary" || variant === "tonal" && checked
     readonly property color foreground: !enabled ? Theme.fgDisabled
-        : filled ? Theme.fgOnPrimary
+        : filled ? (onInverse ? Theme.fg : Theme.fgOnPrimary)
+        : onInverse ? Theme.fgOnPrimary
         : variant === "danger" ? Theme.danger
         : variant === "ghost" && !showHover ? Theme.fgMuted // as CSS: pressing changes the fill, hover the color
         : Theme.fg
@@ -124,7 +128,8 @@ T.Button {
         // .hb-btn--loading keeps its fill: callers disable a loading button, and the disabled fill
         // would hide the on-primary spinner.
         color: control.filled
-            ? (!control.enabled && !control.loading ? Theme.surfaceSelected : control.showActive ? Theme.primaryActive : control.showHover ? Theme.primaryHover : Theme.primary)
+            ? (control.onInverse ? (control.showActive ? Theme.surfaceCardPressed : control.showHover ? Theme.surfaceCardHover : Theme.surfaceRaised)
+               : !control.enabled && !control.loading ? Theme.surfaceSelected : control.showActive ? Theme.primaryActive : control.showHover ? Theme.primaryHover : Theme.primary)
             : control.variant === "tonal"
             ? (control.enabled && (control.showActive || control.showHover) ? Theme.surfacePressed : control.enabled ? Theme.surfaceSelected : "transparent")
             : (control.enabled && control.showActive ? control.pressedFill : control.enabled && control.showHover ? control.hoverFill : "transparent")
@@ -149,7 +154,7 @@ T.Button {
         size: 14
         label: control.loadingLabel
         labelStyle: control.size === "sm" ? Theme.text.labelSm : Theme.text.label
-        color: control.filled ? Theme.fgOnPrimary : control.variant === "danger" ? Theme.danger : Theme.fgMuted
+        color: control.onInverse ? control.foreground : control.filled ? Theme.fgOnPrimary : control.variant === "danger" ? Theme.danger : Theme.fgMuted
     }
 
     // A disabled button gets no hover of its own: its parent's pointer, inside this button. A

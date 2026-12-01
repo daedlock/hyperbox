@@ -48,6 +48,9 @@ T.Popup {
     property bool formatBarShown: true
     // Clipboard HTML → the editor's HTML (RichTextArea.cleanHtml).
     property alias cleanHtml: bodyEdit.cleanHtml
+    // The app's spell checker (SpellCheck.engine); null: no spell check.
+    property QtObject spelling: null
+    readonly property alias spellCheck: spellCheck
     // [{ name, size, image, phase, progress }], as Attachment.
     property var attachments: []
     property bool sending: false
@@ -101,6 +104,7 @@ T.Popup {
     }
     // A new message starts in To; a draft with recipients starts at the end of its text.
     onAboutToShow: {
+        spellCheck.ignored = []
         if (recipients.length === 0) {
             fields.toInput.focus = true
         } else {
@@ -308,6 +312,12 @@ T.Popup {
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Message")
                         Component.onCompleted: if (control.body) load(control.body, "")
+
+                        SpellCheck {
+                            id: spellCheck
+                            editor: bodyEdit
+                            engine: control.spelling
+                        }
                     }
 
                     ComposeDropArea {

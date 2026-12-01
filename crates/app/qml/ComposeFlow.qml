@@ -283,7 +283,10 @@ Item {
         // The formatting bar under each composer, as it was left.
         property bool sheetFormatBar: true
         property bool replyFormatBar: false
+        // The spell check language (Spelling.choice): a code, "off", or "" for the system's.
+        property string spelling
     }
+    Binding { target: Spelling; property: "choice"; value: settings.spelling }
 
     function newMessage() { open("new", -1) }
     function newMessageTo(address) {
@@ -400,6 +403,7 @@ Item {
             replyState = state
             replyEditor.mode = state.kind
             replyEditor.quoteOpen = false
+            replyEditor.spellCheck.ignored = []
             replyEditor.recipientEditor.reset(!!state.ccShown, !!state.bccShown)
             loadBody(replyEditor.editor, state)
             restoreInputs(replyEditor.recipientEditor, state)
@@ -1090,6 +1094,7 @@ Item {
     onReplyEditorChanged: if (replyEditor) {
         replyEditor.pasteAttachment = () => flow.pasteFiles(flow.replyState)
         replyEditor.cleanHtml = html => Composer.cleanHtml(html)
+        replyEditor.spelling = Spelling
     }
     Binding { target: flow.replyEditor; property: "formatBarShown"; value: settings.replyFormatBar }
     Connections {
@@ -1125,6 +1130,7 @@ Item {
         sourceComponent: BookingComposeMenu {
             canSendLater: flow.bookingEditor?.canSendLater ?? false
             plainText: flow.bookingEditor?.plainText ?? false
+            onSpellingChosen: choice => settings.spelling = choice
             onPlainTextToggled: if (flow.bookingEditor) flow.setPlainText(flow.bookingEditor, !flow.bookingEditor.plainText)
             onShareTimesRequested: flow.openShareTimes(flow.bookingEditor)
             onSendLaterRequested: flow.bookingEditor?.sendLaterClicked()
@@ -1220,6 +1226,7 @@ Item {
         canAttach: !!sender
         pasteAttachment: () => flow.pasteFiles(flow.sheetState)
         cleanHtml: html => Composer.cleanHtml(html)
+        spelling: Spelling
         formatBarShown: settings.sheetFormatBar
         onFormatBarShownChanged: settings.sheetFormatBar = formatBarShown
         onAttachClicked: flow.chooseFiles(flow.sheetState)

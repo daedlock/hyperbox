@@ -5,7 +5,8 @@ import Hyperbox.Ui
 // A draft's More menu (booking.md H-3, H-4; artboards BookAppComposeMenu, BookAppComposeMenuOff):
 // "Insert booking link ›" (each event type, or a single-use link) and "Share times…", then
 // "Send later…". While booking is off: "Set up booking…", which opens Settings › Booking.
-// `insert` puts text at the draft's caret. Last, "Plain text": the draft without formats.
+// `insert` puts text at the draft's caret. Last, "Spelling ›" (SpellingMenu) and "Plain text": the
+// draft without formats.
 Item {
     id: root
     objectName: "bookingComposeMenu"
@@ -16,6 +17,7 @@ Item {
     // The draft is in plain text mode: "Plain text" has its check.
     property bool plainText: false
     signal plainTextToggled()
+    signal spellingChosen(string choice)
     signal shareTimesRequested()
     signal setupRequested()
     signal sendLaterRequested()
@@ -91,6 +93,7 @@ Item {
             onTriggered: root.sendLaterRequested()
         }
         MenuSeparator {}
+        SpellingMenu { onChosen: choice => root.spellingChosen(choice) }
         MenuItem {
             id: plainOn
             objectName: "plainTextItem"
@@ -120,6 +123,7 @@ Item {
             onTriggered: root.sendLaterRequested()
         }
         MenuSeparator {}
+        SpellingMenu { onChosen: choice => root.spellingChosen(choice) }
         MenuItem {
             id: plainOff
             objectName: "plainTextItem"

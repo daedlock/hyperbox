@@ -194,6 +194,24 @@ fn dates_follow_the_rows() {
 }
 
 #[test]
+fn no_thread_repeats_a_message() {
+    for thread in served() {
+        let texts: Vec<_> = thread
+            .messages
+            .iter()
+            .map(|(_, _, text)| text.trim())
+            .collect();
+        let unique: HashSet<_> = texts.iter().collect();
+        assert_eq!(
+            unique.len(),
+            texts.len(),
+            "{}: {texts:?}",
+            thread.summary.subject
+        );
+    }
+}
+
+#[test]
 fn messages_match_their_rows() {
     for thread in served() {
         let summary = &thread.summary;

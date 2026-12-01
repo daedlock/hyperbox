@@ -655,7 +655,6 @@ Item {
                     note: root.windowChosen !== "" ? qsTr("Hyperbox uses %1 from its next start. You do not need to do anything.").arg(words[root.windowChosen]) : ""
                     Select {
                         id: windowControl
-                        compact: true
                         Layout.preferredWidth: 240
                         label: qsTr("Sync window")
                         hideLabel: true
@@ -737,7 +736,6 @@ Item {
                     })[root.notifications.scope]
                     Select {
                         objectName: "notifyScope"
-                        compact: true
                         Layout.preferredWidth: 240
                         label: qsTr("Notify about")
                         hideLabel: true
@@ -763,7 +761,6 @@ Item {
                         leading: AccountAvatar { name: scopeRow.modelData.name; tone: scopeRow.modelData.tone }
                         Select {
                             objectName: "accountScope"
-                            compact: true
                             Layout.preferredWidth: 240
                             label: qsTr("Notify about, %1").arg(scopeRow.modelData.name)
                             hideLabel: true

@@ -102,10 +102,10 @@ Item {
             const opts = options(seg)
             check(same(opts[1].contentItem.color, Theme.fg) && same(opts[0].contentItem.color, Theme.fgMuted),
                   `${id} the selected option is fg, the others fg-muted`)
-            // .hb-field__box: control-off border; accent-solid with focus; danger with an error, also with focus.
+            // .hb-field__box: line-strong border; accent-solid with focus; danger with an error, also with focus.
             const field = (extra) => Qt.createQmlObject(`import Hyperbox.Ui; TextField { label: "A"; hint: "h"; ${extra} }`, root)
             const rest = field(""), focus = field('forceState: "focus"'), error = field('error: "e"'), both = field('error: "e"; forceState: "focus"')
-            check(same(rest.borderColor, Theme.controlOff), `${id} field border at rest is control-off`)
+            check(same(rest.borderColor, Theme.lineStrong), `${id} field border at rest is line-strong`)
             check(same(focus.borderColor, Theme.accentSolid), `${id} field border with focus is accent-solid`)
             check(same(error.borderColor, Theme.danger) && same(both.borderColor, Theme.danger), `${id} field border with an error is danger, also with focus`)
             check(!focusHalo(rest).visible && focusHalo(focus).visible && focusHalo(both).visible
@@ -164,8 +164,8 @@ Item {
             check(same(boxOnDis.fill, Theme.fgDisabled) && same(boxOnDis.borderColor, Theme.fgDisabled), `${id} checkbox on disabled: fg-disabled fill`)
 
             // Segmented: an option that is not selected turns fg on hover, and gets surface-pressed
-            // behind it when pressed; the selected one does not change. Disabled: fg-disabled labels,
-            // the thumb without its shadow.
+            // behind it when pressed; the selected one does not change. The thumb has a control-off
+            // ring; disabled: fg-disabled labels, the ring in line.
             const seg = (extra) => m(`Segmented { label: "Reply mode"; options: ["Reply", "Reply all"]; value: "Reply"; ${extra} }`)
             const hov = options(seg('forceState: "hover"; forceValue: "Reply all"'))
             check(same(hov[1].contentItem.color, Theme.fg) && hov[1].background.color.a === 0, `${id} segmented hover: fg label, no fill`)
@@ -176,8 +176,8 @@ Item {
             check(selAct[0].background.color.a === 0, `${id} segmented: pressing the selected option changes nothing`)
             const segDis = seg('enabled: false; forceState: "hover"; forceValue: "Reply all"')
             check(options(segDis).every(o => same(o.contentItem.color, Theme.fgDisabled)), `${id} segmented disabled: fg-disabled labels, no hover`)
-            check(find(segDis, c => c.objectName === "thumb").level === null && find(seg(""), c => c.objectName === "thumb").level === Theme.shadow.card,
-                  `${id} segmented disabled: the thumb stays without its shadow`)
+            check(same(find(segDis, c => c.objectName === "thumb").border.color, Theme.line) && same(find(seg(""), c => c.objectName === "thumb").border.color, Theme.controlOff),
+                  `${id} segmented: a control-off ring on the thumb, line when disabled`)
 
             // TextField: control-hover border on hover; an error stays danger; focus wins over hover.
             // Disabled: a surface box with a line border, everything fg-disabled.
@@ -190,8 +190,9 @@ Item {
             check([disLabel.color, disHint.color, dis.input.color, find(dis, c => c.text === "p" && c.font !== undefined).color, find(dis, c => c.name === "mail").color]
                   .every(c => same(c, Theme.fgDisabled)), `${id} field disabled: label, hint, value, placeholder and icon are fg-disabled`)
             check(!focusHalo(field('enabled: false; forceState: "focus"')).visible, `${id} a disabled field shows no focus`)
-            check(same(disBox.background.color, Theme.surface) && same(field("").contentItem.children[1].background.color, Theme.canvas),
-                  `${id} field box: canvas, surface when disabled`)
+            check(same(disBox.background.color, Theme.surface) && field("").contentItem.children[1].background.color.a === 0
+                  && field("").contentItem.children[1].background.implicitHeight === Theme.controlMd,
+                  `${id} field box: 32 px, transparent, surface when disabled`)
 
             for (const o of made) o.destroy()
         }

@@ -83,9 +83,10 @@ T.Control {
         implicitWidth: row.implicitWidth
         implicitHeight: row.implicitHeight
 
-        // .hb-seg__thumb: lighter than the track, and slides to the selected option. It follows the
-        // option that the layout placed; it computes no position of its own.
-        Surface {
+        // .hb-seg__thumb: lighter than the track, with a 1 px control-off ring (the Settings look),
+        // and slides to the selected option. It follows the option that the layout placed; it
+        // computes no position of its own.
+        Rectangle {
             id: thumb
             objectName: "thumb"
             // Off until the thumb has a place: the first layout must place it, not slide it in from 0.
@@ -98,10 +99,11 @@ T.Control {
             anchors.bottom: parent.bottom
             x: current ? current.x : 0
             width: current ? current.width : 0
-            // Disabled: the thumb stays, without its shadow.
-            level: root.enabled ? Theme.shadow.card : null
             radius: Theme.radiusMd - root.padding
             color: Theme.controlThumb
+            border.width: 1
+            // Disabled: the thumb stays, with a quieter ring.
+            border.color: root.enabled ? Theme.controlOff : Theme.line
             Behavior on x {
                 enabled: thumb.slides
                 XAnimator { duration: Theme.duration.base * Theme.motionScale; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.standard }

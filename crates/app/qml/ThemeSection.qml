@@ -138,7 +138,6 @@ ColumnLayout {
             description: qsTr("Use another theme for the light version.")
             Select {
                 id: lightSelect
-                compact: true
                 Layout.preferredWidth: 240
                 label: qsTr("Theme for light mode")
                 hideLabel: true

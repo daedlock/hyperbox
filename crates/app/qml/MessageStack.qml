@@ -509,6 +509,9 @@ ColumnLayout {
             // The rows of the step that empties a fold show their words only after the fold's
             // went out, all together, so the second row never shows before the first.
             contentItem.opacity: rows ? rows.firstFade : 1
+            // A step's rows come in while its block grows (FoldBlock rows.reveal). Rows past the
+            // reader's end are not read each frame.
+            opacity: rows && rows.growing && index <= rows.shownTo ? rows.reveal(index, y, height) : 1
 
             Layout.fillWidth: true
             visible: message !== null
@@ -1005,12 +1008,26 @@ ColumnLayout {
                     Item {
                         anchors { fill: parent; topMargin: -8; leftMargin: -8; rightMargin: -8; bottomMargin: -3 * block.progress }
                         clip: block.progress < 1
-                        opacity: block.fade
+                        // The step that empties the fold crossfades as one; other steps fade by row.
+                        opacity: block.last ? block.fade : 1
                         ColumnLayout {
                             id: rows
                             anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 8; rightMargin: 8; topMargin: 8 + block.pad }
                             spacing: 6
                             readonly property bool foldRows: true
+                            // While a step's block grows, a row comes in as it gets fully inside
+                            // the block, so the clip never cuts through a row's words; and the
+                            // first rows come in turn, stagger-enter apart, so a long step (Show
+                            // all) shows where its rows come from.
+                            readonly property bool growing: block.progress < 1 && !block.last
+                            readonly property int staggered: 4
+                            function reveal(index, y, height) {
+                                const inside = Math.max(0, Math.min(1, (block.height - block.pad - y) / Math.max(1, height)))
+                                const lead = Math.min(index, staggered) * Theme.duration.staggerEnter
+                                const span = Theme.duration.slow - staggered * Theme.duration.staggerEnter
+                                const turn = Math.max(0, Math.min(1, (block.fade * Theme.duration.slow - lead) / span))
+                                return inside * turn
+                            }
                             readonly property real firstFade: block.firstFade
                             readonly property int shownFrom: block.shownFrom
                             readonly property int shownTo: block.shownTo

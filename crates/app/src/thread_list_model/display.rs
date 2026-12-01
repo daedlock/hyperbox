@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use hyperbox_core::contract::model::{AccountId, ThreadRow};
-use hyperbox_core::contract::query::{Query, State, Term};
+use hyperbox_core::contract::query::{Clause, Query, State, Term};
 
 use super::Row;
 
@@ -16,10 +16,11 @@ pub(super) struct Filters {
     pub unread: bool,
     pub starred: bool,
     pub files: bool,
+    pub people: bool,
 }
 
 impl Filters {
-    /// From QML's names: "unread", "starred", "files", separated by commas.
+    /// From QML's names: "unread", "starred", "files", "people", separated by commas.
     pub fn parse(text: &str) -> Self {
         let mut filters = Self::default();
         for name in text.split(',').map(str::trim) {
@@ -27,6 +28,7 @@ impl Filters {
                 "unread" => filters.unread = true,
                 "starred" => filters.starred = true,
                 "files" => filters.files = true,
+                "people" => filters.people = true,
                 _ => {}
             }
         }
@@ -34,7 +36,7 @@ impl Filters {
     }
 
     pub fn any(self) -> bool {
-        self.unread || self.starred || self.files
+        self.unread || self.starred || self.files || self.people
     }
 
     pub fn apply(self, mut query: Query) -> Query {
@@ -46,6 +48,12 @@ impl Filters {
         }
         if self.files {
             query = query.and(Term::HasAttachment);
+        }
+        if self.people {
+            query.clauses.push(Clause {
+                negated: true,
+                term: Term::Is(State::Automated),
+            });
         }
         query
     }
@@ -315,9 +323,204 @@ mod tests {
 
     #[test]
     fn filters_parse_and_add_their_terms() {
-        let f = Filters::parse("unread,files");
-        assert!(f.unread && f.files && !f.starred && f.any());
-        assert_eq!(f.apply(Query::default()).clauses.len(), 2);
+        let f = Filters::parse("unread,files,people");
+        assert!(f.unread && f.files && !f.starred && f.people && f.any());
+        let query = f.apply(Query::default());
+        assert_eq!(query.clauses.len(), 3);
+        assert_eq!(
+            query.clauses[2],
+            Clause {
+                negated: true,
+                term: Term::Is(State::Automated),
+            }
+        );
         assert!(!Filters::parse("").any());
+    }
+
+    #[test]
+    fn people_filter_keeps_personal_mail_and_hides_machine_mail() {
+        use hyperbox_core::contract::model::FolderRole;
+        use hyperbox_core::contract::source::RemoteFolder;
+        use hyperbox_core::contract::store::{Page, Store};
+        use hyperbox_store::SqliteStore;
+
+        let mut store = SqliteStore::in_memory().unwrap();
+        let mut account = crate::service::gmail_api_account("me@example.com", "Work", 1);
+        account.id = store.add_account(&account).unwrap();
+        let inbox = store
+            .set_folders(
+                account.id,
+                &[RemoteFolder {
+                    remote_id: "INBOX".into(),
+                    name: "Inbox".into(),
+                    role: Some(FolderRole::Inbox),
+                }],
+            )
+            .unwrap()[0]
+            .id;
+
+        let mut next_date = 1_760_000_000_i64;
+        let mut deliver = |id: &str, thread: Option<&str>, raw: &str| {
+            next_date += 60;
+            let (mut meta, body) =
+                hyperbox_mime::parse(raw.as_bytes(), account.id, id, Some(next_date)).unwrap();
+            meta.folders = vec![inbox];
+            meta.provider_thread = Some(thread.unwrap_or(id).into());
+            store.upsert_message(&meta, &body).unwrap();
+        };
+
+        // Personal mail that must stay visible.
+        deliver(
+            "direct",
+            None,
+            "From: Lina Haddad <lina@example.com>\r\n\
+             To: me@example.com\r\n\
+             Subject: Direct personal note\r\n\r\n\
+             See you at lunch.",
+        );
+        deliver(
+            "dmarc-groups",
+            None,
+            "From: \"'Lina Haddad' via Team\" <team@example.com>\r\n\
+             To: team@example.com\r\n\
+             List-Id: <team.example.com>\r\n\
+             List-Post: <mailto:team@example.com>\r\n\
+             Precedence: list\r\n\
+             Subject: DMARC Google Groups post\r\n\r\n\
+             Here are my notes.",
+        );
+        deliver(
+            "dmarc-mailman",
+            None,
+            "From: Team <team@example.com>\r\n\
+             Reply-To: Omar Farouk <omar@example.com>\r\n\
+             X-Original-From: Omar Farouk <omar@example.com>\r\n\
+             List-Id: <team.example.com>\r\n\
+             List-Post: <mailto:team@example.com>\r\n\
+             Precedence: list\r\n\
+             Subject: DMARC Mailman post\r\n\r\n\
+             Count me in.",
+        );
+        deliver(
+            "proton",
+            None,
+            "From: Sara Nabil <sara@example.com>\r\n\
+             To: me@example.com\r\n\
+             X-Pm-Message-Id: <abc123@protonmail.example>\r\n\
+             X-Pm-Origin: internal\r\n\
+             Subject: Proton personal mail\r\n\r\n\
+             Sent from Proton.",
+        );
+        // Mixed thread: automated notice followed by a person's reply stays visible.
+        deliver(
+            "mixed-machine",
+            Some("mixed"),
+            "From: Shop <no-reply@shop.example.com>\r\n\
+             To: me@example.com\r\n\
+             Subject: Mixed thread\r\n\r\n\
+             Order created.",
+        );
+        deliver(
+            "mixed-person",
+            Some("mixed"),
+            "From: Karim Mansour <karim@example.com>\r\n\
+             To: me@example.com\r\n\
+             Subject: Mixed thread\r\n\r\n\
+             I handled this order.",
+        );
+
+        // Machine mail that must be hidden.
+        deliver(
+            "newsletter",
+            None,
+            "From: Weekly News <editor@news.example.com>\r\n\
+             To: me@example.com\r\n\
+             List-Id: Weekly <news.example.com>\r\n\
+             List-Unsubscribe: <mailto:leave@news.example.com>\r\n\
+             Subject: Weekly newsletter\r\n\r\n\
+             Top stories.",
+        );
+        deliver(
+            "notification",
+            None,
+            "From: Example <notifications@example.com>\r\n\
+             To: me@example.com\r\n\
+             Subject: Issue assigned\r\n\r\n\
+             A ticket changed.",
+        );
+        deliver(
+            "receipt",
+            None,
+            "From: Shop <no-reply@shop.example.com>\r\n\
+             To: me@example.com\r\n\
+             Feedback-ID: 123:receipt:shop\r\n\
+             Subject: Receipt for order 42\r\n\r\n\
+             Paid.",
+        );
+        deliver(
+            "auto-reply",
+            None,
+            "From: Sam Lee <sam@example.com>\r\n\
+             To: me@example.com\r\n\
+             Auto-Submitted: auto-replied\r\n\
+             Subject: Out of office\r\n\r\n\
+             Back Monday.",
+        );
+        deliver(
+            "bounce",
+            None,
+            "From: Mail System <postmaster@example.com>\r\n\
+             To: me@example.com\r\n\
+             Content-Type: multipart/report; report-type=delivery-status; boundary=\"b\"\r\n\
+             Subject: Delivery failed\r\n\r\n\
+             --b\r\n\
+             Could not deliver.\r\n\
+             --b--",
+        );
+        deliver(
+            "list-itself",
+            None,
+            "From: Team <team@example.com>\r\n\
+             Reply-To: <team@example.com>\r\n\
+             List-Id: <team.example.com>\r\n\
+             List-Post: <mailto:team@example.com>\r\n\
+             Subject: List reminder\r\n\r\n\
+             Monthly list rules.",
+        );
+
+        let all = store
+            .threads(
+                &Query::unified_inbox(),
+                Page {
+                    before: None,
+                    limit: 50,
+                },
+            )
+            .unwrap();
+        assert_eq!(all.len(), 11);
+
+        let query = Filters::parse("people").apply(Query::unified_inbox());
+        let rows = store
+            .threads(
+                &query,
+                Page {
+                    before: None,
+                    limit: 50,
+                },
+            )
+            .unwrap();
+        let mut subjects: Vec<&str> = rows.iter().map(|r| r.subject.as_str()).collect();
+        subjects.sort_unstable();
+        assert_eq!(
+            subjects,
+            [
+                "DMARC Google Groups post",
+                "DMARC Mailman post",
+                "Direct personal note",
+                "Mixed thread",
+                "Proton personal mail",
+            ]
+        );
+        assert!(rows.iter().all(|r| !r.automated));
     }
 }

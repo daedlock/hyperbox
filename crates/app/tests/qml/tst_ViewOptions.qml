@@ -122,7 +122,33 @@ Item {
               then: () => {
                   check(pane.groups.length === 0, "no groups after Reset")
                   check(view.count === 16 && pane.footerEnd === "16 threads", "every thread shows again")
+                  click(named(popover.contentItem, "onlyPeople"))
+              } },
+            { what: "Show only People hides automated mail", until: () => view.count === 9 && pane.viewModified,
+              then: () => {
+                  check(named(pane, "filterChip-people") !== null, "the People chip shows under search")
+                  check(pane.footerEnd === "9 of 16 threads", "footer 9 of 16, got " + pane.footerEnd)
+                  check(pane.filterEnd === "Only threads from people show.", "the people end line, got " + pane.filterEnd)
+                  for (let i = 0; i < view.count; i++) {
+                      const idx = shell.threads.index(i, 0)
+                      check(!shell.threads.data(idx, 0x0100 + 9), "row " + i + " (" + shell.threads.data(idx, 0x0100 + 1) + ") is not automated")
+                  }
+                  click(named(popover.contentItem, "onlyFiles"))
+              } },
+            { what: "Show only People and Files keeps only personal threads with files", until: () => view.count === 4,
+              then: () => {
+                  check(named(pane, "filterChip-files") !== null && named(pane, "filterChip-people") !== null, "both chips show")
+                  check(pane.footerEnd === "4 of 16 threads", "footer 4 of 16, got " + pane.footerEnd)
+                  check(pane.filterEnd === "Only threads from people with files show.", "the combined end line, got " + pane.filterEnd)
                   key(Qt.Key_Escape)
+              } },
+            { what: "Esc closes the popover after People filter", until: () => !popover.opened && !popover.visible,
+              then: () => click(named(pane, "filterChip-files")) },
+            { what: "the Files chip leaves People on", until: () => view.count === 9 && pane.filterChips.length === 1,
+              then: () => click(named(pane, "filterChip-people")) },
+            { what: "the People chip shows all threads again", until: () => view.count === 16 && !pane.viewModified,
+              then: () => {
+                  check(pane.filterChips.length === 0 && pane.filterEnd === "", "no chips and no end line after clearing People")
               } },
         ]
     }

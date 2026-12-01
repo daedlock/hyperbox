@@ -231,6 +231,8 @@ Item {
     // The toast's action button, and what Z undoes while the toast shows (the last action only).
     property var toastAction: null
     property var undoAction: null
+    // What Dismiss (or Esc) on the toast does besides closing it (`options.onDismiss`).
+    property var toastDismiss: null
     // The Outbox Message that the toast is about, or -1.
     property real toastOutbox: -1
     property real heldOutbox: -1
@@ -727,6 +729,7 @@ Item {
         toast.kbd = options.kbd ?? ""
         toast.countdown = options.countdown ?? false
         toastAction = toast.action !== "" ? action : null
+        toastDismiss = options.onDismiss ?? null
         undoAction = options.undo ? action : null
         toastOutbox = options.outbox ?? -1
         toast.show()
@@ -1036,6 +1039,7 @@ Item {
     Connections {
         target: flow.toast
         function onActionClicked() { if (flow.toastAction) flow.toastAction() }
+        function onDismissed() { if (flow.toastDismiss) flow.toastDismiss() }
         function onAboutToHide() { flow.toastOutbox = -1 }
         function onClosed() {
             flow.undoAction = null

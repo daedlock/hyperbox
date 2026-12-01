@@ -168,7 +168,12 @@ Item {
 
                 height: sizing ? 1 : root.pageHeight
                 visible: !failed
-                opacity: measured ? 1 : 0
+                // Never fully opaque. Qt Quick draws an item above 0.999 without blending, and the
+                // view's texels that Chromium has not painted yet (a new view, a page that grows or
+                // measures again) are transparent: drawn without blending, they cut a hole in the
+                // window, and the desktop showed through the reader (owner, 2026-12-01). Blended,
+                // they show `backing`. 0.998 is not visible against it.
+                opacity: measured ? 0.998 : 0
                 // The page fades in over the placeholder (reading.md R4).
                 Behavior on opacity {
                     enabled: !root.instant
@@ -195,6 +200,14 @@ Item {
                 settings.showScrollBars: false
 
                 backgroundColor: root.plain ? "transparent" : root.themed ? Theme.surfaceCard : "white"
+                // Under the page and in its fade: what the texels Chromium has not painted show.
+                Rectangle {
+                    id: backing
+                    z: -1
+                    anchors.fill: parent
+                    visible: !root.plain
+                    color: web.backgroundColor
+                }
 
                 // The page loads only once the view has its width: a page laid out 0 px wide is
                 // very tall and narrow, and its height would be wrong (Geary does the same).

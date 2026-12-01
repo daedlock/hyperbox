@@ -232,14 +232,6 @@ ColumnLayout {
 
     // Per thread: messages whose images load this time ("Show images").
     property var loadOnce: ({})
-    // A responsive HTML page has a different height at each width. Keep only recent
-    // measurements. Mutating the map does not refresh every card in the reader.
-    readonly property var heights: new Map()
-    function rememberHeight(key, height) {
-        heights.delete(key)
-        heights.set(key, height)
-        if (heights.size > 128) heights.delete(heights.keys().next().value)
-    }
 
     spacing: 6 // .hb-reader__scroll gap
 
@@ -696,12 +688,15 @@ ColumnLayout {
                     // A plain-text diff box scrolls up to the card edge (.hb-plain__diff).
                     bleed: plain ? card.inset : 0
                     near: card.kept
-                    readonly property string heightKey: card.messageId + "/" + Math.round(width)
-                    knownHeight: root.heights.get(heightKey) ?? 0
+                    // A responsive page has a different height at each width, and remote images
+                    // change it. The saved height (also after a restart) opens the card at once to
+                    // the page's final height.
+                    readonly property string heightKey: card.messageId + "/" + Math.round(width) + (card.images ? "/images" : "")
+                    knownHeight: (PageHeights.revision, PageHeights.height(heightKey))
                     bytes: card.message ? card.message.size : 0
                     profile: root.mailProfile ? root.mailProfile.instance() : null
                     onContextRequested: (anchor, x, y, page) => root.messageMenuRequested(card.message, anchor, x, y, false, page)
-                    onMeasured: height => root.rememberHeight(heightKey, height)
+                    onMeasured: height => PageHeights.remember(heightKey, height)
                     onLinkActivated: url => root.link(url)
                     onReadingKey: event => root.flickable?.readingKey?.(event)
                 }

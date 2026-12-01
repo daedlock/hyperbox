@@ -28,6 +28,7 @@ pub mod mailboxes;
 mod menu_actions;
 mod notifications;
 mod outbox;
+pub mod page_heights;
 
 pub use notifications::{notify_once, send_test_notification};
 pub mod plain;

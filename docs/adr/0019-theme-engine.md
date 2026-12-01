@@ -16,7 +16,8 @@ Hyperbox has 107 color tokens with designed lightness steps, and an audit that e
   - `accent`: one OKLCH color. Accent tokens take its hue and scale their chroma by its chroma (ADR 0005).
   - `neutral`: one OKLCH color. Grounds, lines and text take its hue and chroma; its lightness is not used. Without it, the neutrals are Hyperbox's own.
   - `tokens`: optional overrides, token name to OKLCH color, for single colors that the person sets in the advanced editor.
-- **One engine** makes every palette: `hyperbox_tokens::theme::derive(tokens, scheme, seed)`. It is the ADR 0005 engine (`system_theme`) with the seed as its input: start from the System sample palette, move hue and chroma, keep lightness steps, move dots and status colors apart, repair contrast. Overrides apply last and are not repaired (see AAA below).
+- **One engine** makes every palette: `hyperbox_tokens::theme::derive(tokens, scheme, seed)`. It is the ADR 0005 engine (`system_theme`) with the seed as its input: start from the System sample palette, move hue and chroma, keep lightness steps, keep dots and status colors apart, repair contrast. Overrides apply last and are not repaired (see AAA below).
+- **Account dots keep their hue** in every theme and in both versions: a dot is how a person tells accounts apart, so Work is the same color everywhere. This changes the ADR 0005 rule (move the hue first). A dot moves its lightness only (within 0.30 to 0.92), the least that keeps it at least 0.20 (OKLab) from `accent`, the color of the unread dot beside it, and at least 0.15 apart in lightness when their hues are within 45°, and at 3:1 on the surface; chroma drops only to stay in the sRGB gamut. Lightness keeps dots apart in protan and deutan vision too. Status colors keep the ADR 0005 rule (lightness first).
 - A theme with only one scheme gets the other scheme from the same seed: the engine has the lightness steps of both.
 - **Themes in the app:**
   - **Hyperbox**: the designed Dark and Light themes (no seed). Built in.
@@ -66,8 +67,10 @@ Each value comes from the first source that has it. All parsers take untrusted t
   - Hyperbox theme (above), with its overrides.
   - KDE color scheme (`.colors`, same keys as `kdeglobals`).
   - qt6ct and qt5ct color scheme (`.conf`, `[ColorScheme]`).
-  - base16 and base24 schemes (YAML, tinted-theming): `base0D` is the accent, `base00` the neutral; the scheme is dark when `base00` is dark.
-  - pywal (`colors.json`): `special.background` is the neutral, `colors.color4` the accent.
+  - base16 and base24 schemes (YAML, tinted-theming): `base0D` is the accent; the neutral takes the hue of the mean of `base00`, `base01` and `base05` (backgrounds and text) and the chroma of the backgrounds, at least 0.012, so a warm scheme stays warm; the scheme is dark when `base00` is dark. The import dialog shows the 16 colors of the file.
+  - pywal (`colors.json`): the neutral from `special.background` and `special.foreground` as above, `colors.color4` the accent.
+  - Every imported or desktop accent gets a chroma floor of 0.09, so it stays apart from the text color. The editor has no floor: a person may choose a gray accent.
+  - **A dark ground keeps its lightness** as far as AAA allows: when the source's dark ground (Material `surface`, the KDE or qt6ct window color, `base00`, the pywal background) is lighter than Hyperbox's canvas, every neutral ground and line moves up by the same step, so the Hyperbox steps between them stay, up to the lightest canvas at which the text tokens can still meet their rules on the lightest ground (about L 0.25; Hyperbox Dark is 0.18). Text moves up to meet the rules, never the ground down. Light versions keep Hyperbox's light grounds.
   - matugen JSON (`matugen … --json hex`): `colors.dark` and `colors.light`, `primary` and `surface`.
   - GTK 4 CSS (`@define-color accent_bg_color`, `window_bg_color`).
 - **Export**: "Export to file" writes the `.hyperbox-theme` file through the system file dialog; "Copy as text" copies the same JSON.
@@ -81,7 +84,10 @@ Each value comes from the first source that has it. All parsers take untrusted t
 ### The app
 - `ThemeEngine` (QML singleton, replaces `DesktopTheme`): the list of themes (Hyperbox, Desktop, custom), the active palettes, the audit result of the draft, and import, export, save and delete. File and D-Bus work runs on a worker thread (`cxx_qt::Threading`, ADR 0008).
 - `Theme` gets the two palettes of the active theme as today's `systemPalettes`; `Theme.current` is `<scheme>` of the active theme.
-- The editor applies its draft to the running window (as T3 Code does), so the person sees real mail in the new colors. Cancel goes back to the saved theme.
+- **The editor** is a panel docked at the right edge of the running window. The draft applies to the whole window (as T3 Code does), so the person judges it on real mail. Under 1600 px the sidebar folds to the rail and the list takes its narrow width while the panel is open. Edit or New theme in Settings closes Settings onto the mail window; Save and Close go back to Settings › Appearance with the theme chosen. Cancel with unsaved changes asks first.
+- **Motion.** Choosing a theme moves the selection at once, then the colors cross-fade (`ThemeStage`, 200 ms). Dragging a slider recolors the window in the same frame, with no cross-fade (a fade per step lags behind the thumb); a quick hue, the version, Reset and Fix use the cross-fade. The panel opens with its surface in place and its content from +32 px (200 ms, ease-enter); the reader relayouts once, never per frame (its HTML body is a web view).
+- **Controls**: Hue (degrees), Strength (percent of chroma 0.20), Tint (percent of chroma 0.04). Single colors lists each token by a plain name and its token name, with the changed mark, Reset, its lowest contrast against the grounds it is used on, and its target (7:1 text, 8.5:1 secondary text, 3:1 fills); tokens below AAA come first, and an open token names its lowest ground and outlines its uses in the window.
+- While the editor is open and the list is narrower than 400 px, the list uses the two-line Comfortable rows, so subjects stay readable. The Density setting does not change.
 
 ## Why
 - One engine for the desktop, the editor and imports keeps one set of rules. A theme can never get a state step or a dot separation that the audit did not check.

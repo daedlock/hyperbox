@@ -351,7 +351,12 @@ QtObject {
         SearchAssist {
             id: assist
             field: assistant.field
-            visible: assistant.mode !== ""
+            shown: assistant.mode !== ""
+            // The reader and the sidebar take no focus on a click: the press takes it out.
+            onPressedOutside: {
+                assistant.dismissed = true
+                assistant.field.input.focus = false
+            }
             mode: assistant.mode
             filters: assistant.shownFilters
             recent: assistant.recentShown

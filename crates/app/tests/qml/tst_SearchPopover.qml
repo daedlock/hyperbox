@@ -5,7 +5,8 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // The search popover: a click on a filter, the grey completion and Tab, Backspace on a chip, a
-// query error and its fix, Esc, the keyboard in the filter row, and the quiet error out of focus.
+// query error and its fix, Esc, the keyboard in the filter row, the quiet error out of focus, and
+// a press outside.
 Item {
     id: test
     width: 1280
@@ -100,10 +101,15 @@ Item {
               } },
             { what: "out of focus, the error is quiet", until: () => !test.field.input.activeFocus && test.field.problem !== "",
               then: () => {
-                  test.expect(test.assistant.mode === "" && !test.assistant.popover.visible, "no popover out of focus")
+                  test.expect(test.assistant.mode === "" && !test.assistant.popover.opened, "no popover out of focus")
                   test.expect(test.find(test.field, i => i.Accessible.name === test.field.problem && i.clicked !== undefined) !== null, "the alert shows in the field")
                   test.field.clearQuery()
+                  test.field.input.forceActiveFocus(Qt.ShortcutFocusReason)
               } },
+            { what: "the popover opens again", until: () => test.assistant.popover.opened,
+              // The reader takes no focus on a click.
+              then: () => input.mouseClick(shell, shell.width - 200, shell.height / 2, Qt.LeftButton, Qt.NoModifier, -1) },
+            { what: "a press in the reader closes it", until: () => !test.assistant.popover.visible && !test.field.input.activeFocus },
         ]
     }
 }

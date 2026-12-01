@@ -392,9 +392,10 @@ AppFrame {
         function onNotice(text) { compose.notify(text) }
     }
     // Over the reader, 24 px above its bottom (.hb-toast; artboards Offline and ImapFirstSync).
+    // The update offer is about the whole app, not the open thread: it centres in the window.
     Toast {
         id: toast
-        parent: root.readerArea
+        parent: inverse ? T.Overlay.overlay : root.readerArea
     }
     // The pane in the reader's place now: the bar and the toast sit over it.
     // In a compact window the list page holds them too (artboard MultiSelectNarrow).

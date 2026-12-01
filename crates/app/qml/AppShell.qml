@@ -232,15 +232,24 @@ AppFrame {
         reader.open(currentThread)
         pane.follow()
         readSoon()
-        const i = list.currentIndex
         if (!draftsView) {
             stack.pin(currentThread)
-            prepareThread(inbox.threadId(i + 1))
-            prepareThread(inbox.threadId(i - 1))
+            prepareNeighbors.restart()
         }
         followThread()
     }
 
+    // The neighbors are read and prepared once the thread's open motion has ended, so their work
+    // never shares its frames (it delayed the thread's show by 20-30 ms, and each made a view).
+    Timer {
+        id: prepareNeighbors
+        interval: Theme.duration.slow + 50
+        onTriggered: {
+            const i = list.currentIndex
+            root.prepareThread(inbox.threadId(i + 1))
+            root.prepareThread(inbox.threadId(i - 1))
+        }
+    }
     // A thread likely next is read ahead, and the page of its newest message is made on the reader's
     // shelf, so its open shows the page at once (a read already in makes the page now; one on its
     // way makes it when it comes).

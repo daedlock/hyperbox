@@ -41,7 +41,8 @@ Item {
           then: () => {
               check(body.pageHeight === test.settled && test.reports <= 3,
                     "page " + test.page + " keeps its height: " + test.settled + " -> " + body.pageHeight + ", " + test.reports + " reports")
-              check(body.pageHeight < 600, "page " + test.page + " is about one screen of content, not " + body.pageHeight)
+              // The view starts as tall as the window, so `100vh` is one window.
+              check(body.pageHeight < test.Window.height + 120, "page " + test.page + " is about one screen of content, not " + body.pageHeight)
               if (++test.page < test.pages.length) {
                   test.reports = 0
                   test.settled = 0

@@ -115,3 +115,17 @@ _Avoid_: Availability, hours
 **Booking service**:
 The Hyperbox web service that shows Booking pages and makes Bookings, separate from the app.
 _Avoid_: Booking server, backend
+
+### Appearance
+
+**Theme**:
+The colors of the app, with a dark and a light version: Hyperbox, Desktop, a stock theme or the person's own (docs/adr/0019).
+_Avoid_: Skin, color scheme (that is the desktop's or another app's)
+
+**Mode**:
+Which version of the Theme shows: System (as the desktop), Dark or Light.
+_Avoid_: Theme (for dark or light), appearance
+
+**Seed**:
+The few colors a Theme is made from: an accent, a neutral and single colors. The theme engine makes every other color from them.
+_Avoid_: Base colors, palette (the palette is all the colors)

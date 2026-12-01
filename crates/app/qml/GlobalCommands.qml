@@ -70,9 +70,9 @@ Item {
                 { id: "goCalendar", label: qsTr("Go to Calendar"), icon: "calendar", kbd: "G C", current: commands.onCalendar, run: () => w.showWorkspace(true) },
                 { id: "settings", label: qsTr("Settings"), icon: "settings", kbd: "Ctrl ,", current: w.settingsOpen, run: () => w.showSettings(Qt.TabFocusReason) },
                 { id: "checkMail", label: qsTr("Check for new mail"), icon: "refresh", run: () => MailService.retry() })
-            const theme = [["system", qsTr("Theme: System")], ["dark", qsTr("Theme: Dark")], ["light", qsTr("Theme: Light")]]
-                .map(([value, label]) => ({ id: "theme:" + value, label, icon: "droplet", current: commands.appearance.theme === value,
-                                            run: () => commands.appearance.theme = value }))
+            const theme = [["system", qsTr("Mode: System")], ["dark", qsTr("Mode: Dark")], ["light", qsTr("Mode: Light")]]
+                .map(([value, label]) => ({ id: "mode:" + value, label, icon: "droplet", current: commands.appearance.mode === value,
+                                            run: () => commands.appearance.mode = value }))
             return [{ title: qsTr("Workspace"), items: workspace.concat(commands.updateItems()) },
                     { title: qsTr("Appearance"), items: theme },
                     { title: qsTr("Booking"), items: commands.bookingItems() }]

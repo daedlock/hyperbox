@@ -11,8 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::Error;
-use crate::audit::{RULES, ThemeColors, audit};
+use crate::audit::{GROUNDS, Palette, RULES, ThemeColors, audit};
 use crate::color::{Oklch, parse_hex};
+use crate::color::{contrast, over};
 use crate::model::Tokens;
 use crate::qml;
 use crate::system::{DesktopColors, Scheme, build, repair};
@@ -232,23 +233,43 @@ pub fn derive(tokens: &Tokens, scheme: Scheme, seed: &Seed) -> Result<Made, Erro
         _ => 0.0,
     };
     let steps = (full.abs() / 0.005).ceil() as usize;
-    for k in (0..=steps).rev() {
+    let at = |k: usize| {
         let shift = if steps == 0 {
             0.0
         } else {
             full * k as f64 / steps as f64
         };
         let made = build(tokens, scheme, &desktop, shift)?;
-        if k == 0 || audit(&made.colors)?.is_empty() {
-            let fails = audit(&made.colors)?;
-            return Ok(Made {
-                colors: made.colors,
-                shadows: made.shadows,
-                fails,
-            });
+        let fails = audit(&made.colors)?;
+        Ok::<_, Error>(Made {
+            colors: made.colors,
+            shadows: made.shadows,
+            fails,
+        })
+    };
+    // The kept ground first; when it fails, the largest step toward Hyperbox's own ground that
+    // passes. The audit holds at step 0 (`build`), and a smaller shift breaks fewer pairs, so a
+    // binary search finds it in a few builds.
+    let made = at(steps)?;
+    if made.fails.is_empty() || steps == 0 {
+        return Ok(made);
+    }
+    let (mut good, mut bad) = (0, steps);
+    let mut best = None;
+    while bad - good > 1 {
+        let mid = (good + bad) / 2;
+        let m = at(mid)?;
+        if m.fails.is_empty() {
+            good = mid;
+            best = Some(m);
+        } else {
+            bad = mid;
         }
     }
-    unreachable!("k == 0 returns")
+    match best {
+        Some(m) => Ok(m),
+        None => at(0),
+    }
 }
 
 /// The palette of one version with the seed's single-color edits on top.
@@ -280,8 +301,58 @@ pub fn fix(tokens: &Tokens, scheme: Scheme, seed: &Seed) -> Result<Seed, Error> 
     Ok(out)
 }
 
-/// A version as `Theme.qml` and the editor read it: the palette, the audit result, and each
-/// edited token's lowest contrast.
+/// The tokens the editor's Single colors list shows, with the target each one needs.
+const LISTED: [(&str, f64); 9] = [
+    ("fg", 7.0),
+    ("fg-muted", 8.5),
+    ("fg-subtle", 7.0),
+    ("fg-disabled", 0.0),
+    ("accent", 7.0),
+    ("accent-solid", 3.0),
+    ("highlight", 7.0),
+    ("canvas", 7.0),
+    ("surface", 7.0),
+];
+
+/// For each listed token: its lowest contrast, the target and the ground where it is lowest.
+/// Text against the grounds text sits on; the fill against the canvas; the highlight with fg on
+/// top of it; a ground with fg on it; disabled text is not checked.
+fn ratios(colors: &ThemeColors) -> Result<Map<String, Value>, Error> {
+    let p = Palette(colors);
+    let mut out = Map::new();
+    for (token, need) in LISTED {
+        let (ratio, ground) = match token {
+            "fg-disabled" => (None, ""),
+            "accent-solid" => (Some(p.worst(token, &["canvas"])?), "canvas"),
+            "highlight" => {
+                let h = p.get("highlight")?;
+                let mixed = over(h.srgb(), h.alpha, p.rgb("surface")?);
+                (Some(contrast(p.rgb("fg")?, mixed)), "surface")
+            }
+            "canvas" | "surface" => (Some(contrast(p.rgb("fg")?, p.rgb(token)?)), token),
+            _ => {
+                let fg = p.rgb(token)?;
+                let (mut low, mut at) = (f64::INFINITY, "");
+                for g in GROUNDS {
+                    let r = contrast(fg, p.rgb(g)?);
+                    if r < low {
+                        (low, at) = (r, g);
+                    }
+                }
+                (Some(low), at)
+            }
+        };
+        out.insert(
+            token.into(),
+            serde_json::json!({ "ratio": ratio, "need": need, "ground": ground,
+                                "below": ratio.is_some_and(|r| r < need) }),
+        );
+    }
+    Ok(out)
+}
+
+/// A version as `Theme.qml` and the editor read it: the palette, the token values, the audit
+/// result, and the contrast of the tokens the editor lists.
 pub fn version_json(tokens: &Tokens, made: &Made) -> Result<Value, Error> {
     let palette: Map<String, Value> = qml::palette(tokens, &made.colors, &made.shadows)?
         .into_iter()
@@ -290,6 +361,7 @@ pub fn version_json(tokens: &Tokens, made: &Made) -> Result<Value, Error> {
         "palette": palette,
         "colors": made.colors,
         "fails": made.fails,
+        "ratios": ratios(&made.colors)?,
     }))
 }
 

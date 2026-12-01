@@ -24,6 +24,11 @@ T.Dialog {
     property string body
     property list<string> details
     property string extraText
+    // Fields under the body (.hb-dialog__fields: 16 px above, 12 px apart), as the import dialog's
+    // previews and name field.
+    property alias fields: fieldsColumn.data
+    // The card's width; 420 as .hb-dialog, wider for a dialog with previews.
+    property int cardWidth: 420
     property string confirmText
     property string cancelText: qsTr("Cancel")
     property bool danger: false
@@ -85,7 +90,7 @@ T.Dialog {
 
         // .hb-dialog: width 420px, padding 20px, gap 8px. The width is fixed: the title and the body
         // wrap inside it.
-        implicitWidth: 420
+        implicitWidth: control.cardWidth
         implicitHeight: Math.round(Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding))
         padding: 20
         spacing: 8
@@ -145,6 +150,13 @@ T.Dialog {
                     wrapMode: Text.WordWrap
                     text: modelData
                 }
+            }
+            ColumnLayout {
+                id: fieldsColumn
+                visible: children.length > 0
+                Layout.fillWidth: true
+                Layout.topMargin: 8
+                spacing: 12
             }
             // .hb-dialog__actions: right-aligned, gap 8px, margin-top 12px; the extra action at the
             // left (margin-right auto). On a floating layer the buttons use the raised hover and

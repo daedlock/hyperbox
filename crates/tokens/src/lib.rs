@@ -48,7 +48,7 @@ pub fn load(path: &Path) -> Result<Tokens, Error> {
 pub struct Error(String);
 
 impl Error {
-    pub(crate) fn new(message: impl Into<String>) -> Self {
+    pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }
 }

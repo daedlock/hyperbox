@@ -5,7 +5,8 @@ import "../../../ui/tests/support"
 
 // The invitation card's real controls. A click on Yes, Maybe and No answers through the
 // model (Engine::answer_invitation); the keyboard moves the focus with the arrows and answers with
-// Enter only; a refused answer shows its words and locks the answer; "Open in calendar" on a guest's
+// Enter only; an answer that did not go shows its words and the answer from before, and the answer
+// works again; one the engine refused for good also locks the answer; "Open in calendar" on a guest's
 // answer asks for the calendar.
 Item {
     id: test
@@ -27,7 +28,7 @@ Item {
     QtObject {
         id: fake
         readonly property string json: JSON.stringify(test.shown)
-        signal answerFailed(string text)
+        signal answerFailed(string text, bool retry)
         function load(message, account) {}
         function answer(value) { test.answers = test.answers.concat([value]) }
     }
@@ -98,11 +99,29 @@ Item {
             { what: "Enter answers", until: () => answers.length === 4,
               then: () => {
                   check(answers[3] === "maybe", answers)
-                  fake.answerFailed("Hyperbox cannot write an answer to this invitation.")
+                  test.shown = invitation({ answer: "yes" })
+              } },
+            { what: "the engine has Yes", until: () => named("invitationAnswer").value === "yes",
+              then: () => click(option("Maybe")) },
+            { what: "Maybe shows while it goes", until: () => answers.length === 5 && named("invitationAnswer").value === "maybe",
+              then: () => fake.answerFailed("Hyperbox could not read or save its calendar data. Try again.", true) },
+            { what: "an answer that did not go shows the answer from before",
+              until: () => named("invitationAnswer").value === "yes",
+              then: () => {
+                  check(named("invitationAnswer").enabled, "the answer works again")
+                  check(find(named("invitationStatus"), i => i.text === "Hyperbox could not read or save its calendar data. Try again."), "the words")
+                  click(option("No"))
+              } },
+            { what: "the answer goes again", until: () => answers.length === 6,
+              then: () => {
+                  check(answers[5] === "no", answers)
+                  check(!find(view, i => i.text === "Hyperbox could not read or save its calendar data. Try again."), "the words of the last failure go")
+                  fake.answerFailed("Hyperbox cannot write an answer to this invitation.", false)
               } },
             { what: "a refused answer says why and locks the answer",
               until: () => !named("invitationAnswer").enabled,
               then: () => {
+                  check(named("invitationAnswer").value === "yes", "the answer from before")
                   check(find(named("invitationStatus"), i => i.text === "Hyperbox cannot write an answer to this invitation."), "the words")
                   test.shown = invitation({ method: "reply", outcome: "answer", id: -1,
                       answers: [{ name: "Omar Farouk", email: "omar@example.org", answer: "yes" }], tally: { yes: 2, maybe: 0, no: 0, none: 1 } })

@@ -425,6 +425,12 @@ fn row_date(threads: &[ThreadSummary], row: usize) -> Timestamp {
     TODAY - days_ago * DAY + DAY_TIMES[place]
 }
 
+/// The owner's replies in a demo thread, oldest first.
+const OWN_REPLIES: [&str; 2] = [
+    "Thanks, I will read it today.",
+    "I read it. The redlines look fine to me.",
+];
+
 /// `count` Messages that alternate between the sender and the Account owner, so the newest is
 /// from the sender. The newest has the snippet as its body and the row's attachment.
 fn letters(summary: &ThreadSummary, owner: &str, date: Timestamp) -> Vec<Letter> {
@@ -452,7 +458,11 @@ fn letters(summary: &ThreadSummary, owner: &str, date: Timestamp) -> Vec<Letter>
             };
             let text = match (back, mine) {
                 (0, _) => summary.snippet.clone(),
-                (_, true) => "Thanks, I will read it today.".into(),
+                // Each of your replies in a thread says something new, from the oldest on.
+                (_, true) => {
+                    let reply = (summary.count.max(1) - 1 - back) / 2;
+                    OWN_REPLIES[reply as usize % OWN_REPLIES.len()].into()
+                }
                 (_, false) => "Here is the latest version. Let me know what you think.".into(),
             };
             Letter {

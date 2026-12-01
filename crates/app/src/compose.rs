@@ -399,7 +399,7 @@ fn prefixed(subject: &str, prefix: &str, known: &[&str]) -> String {
 
 /// The original's References and its own Message-ID, oldest first, without repeats or ids that
 /// cannot go in a header.
-fn references(meta: &MessageMeta) -> Vec<String> {
+pub(crate) fn references(meta: &MessageMeta) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for id in meta.references.iter().chain(&meta.message_id) {
         if usable_id(id) && !out.contains(id) {
@@ -411,7 +411,7 @@ fn references(meta: &MessageMeta) -> Vec<String> {
 
 /// A message id that the MIME builder takes (as `hyperbox_mime::build` checks it): a malformed
 /// one in someone else's mail is left out of a reply, not a reason to refuse it.
-fn usable_id(id: &str) -> bool {
+pub(crate) fn usable_id(id: &str) -> bool {
     let id = id.trim().trim_start_matches('<').trim_end_matches('>');
     !id.is_empty()
         && id

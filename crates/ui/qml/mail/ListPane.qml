@@ -25,10 +25,9 @@ T.Control {
     // Multi-select (ActionBar README): some rows are checked. Rows show their checkbox, the
     // current row is the keyboard cursor (an outline), and a click opens a row without a check.
     property bool selecting: false
-    // Threads a bulk action takes out: they fade together over duration-exit; when they leave
-    // the model the rows below close the gap over duration-base (`collapsing`).
+    // Threads a bulk action takes out: they fade together over duration-exit, then fold over
+    // duration-base while the rows below close the gap; then they can leave the model.
     property var leavingThreads: []
-    property bool collapsing: false
     signal threadMenuRequested(real thread, Item anchor, real x, real y, bool keyboard)
     // A checkbox click or Ctrl click: check or uncheck one row.
     signal toggleRequested(int index)
@@ -516,44 +515,6 @@ T.Control {
                 }
             }
 
-            // A bulk action: the rows under the removed ones close the gap together. A filter
-            // turned on: the rows that leave fade first, then the rest close up.
-            removeDisplaced: Transition {
-                enabled: root.collapsing || root.filterMotion
-                SequentialAnimation {
-                    PauseAnimation { duration: root.filterMotion ? Theme.fade(Theme.duration.exit) : 0 }
-                    NumberAnimation {
-                        property: "y"
-                        duration: Theme.duration.base * Theme.motionScale
-                        easing.type: Easing.BezierSpline
-                        easing.bezierCurve: Theme.easing.standard
-                    }
-                }
-            }
-            remove: Transition {
-                enabled: root.filterMotion
-                NumberAnimation {
-                    property: "opacity"
-                    to: 0
-                    duration: Theme.fade(Theme.duration.exit)
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Theme.easing.exit
-                }
-            }
-            // A filter turned off: the rows that come back fade in in their places (no height
-            // animation).
-            add: Transition {
-                enabled: root.filterMotion
-                NumberAnimation {
-                    property: "opacity"
-                    from: 0
-                    to: 1
-                    duration: Theme.fade(Theme.duration.base)
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Theme.easing.standard
-                }
-            }
-
             WheelScroller {
                 id: rowsScroller
                 flickable: rows
@@ -737,8 +698,13 @@ T.Control {
                 ListView.onPooled: pooled = true
                 ListView.onReused: {
                     pooled = false
-                    fadeOut.stop()
+                    leave.stop()
+                    enter.stop()
+                    slide.stop()
                     opacity = 1
+                    fold = 1
+                    shift.y = 0
+                    placedY = NaN
                 }
                 photoSource: resolver.item?.source ?? ""
                 Loader {
@@ -757,18 +723,66 @@ T.Control {
                 highlighted: ListView.isCurrentItem && !root.selecting
                 // A drag over the checkboxes ends with no click: the drag set the rows.
                 onCheckClicked: if (!checkDrag.dragged) root.toggleRequested(index)
-                // A bulk action's rows fade out together, then leave the model; a reused row
-                // starts whole.
+                // The list's motion is the rows' own, never a ListView transition or delayRemove:
+                // with either, Qt 6.12 parks rows that an insert pushes out and can take one back
+                // for another index, so a new search answer showed rows of the last one on top of
+                // it (QQuickItemViewPrivate::createItem).
+                // A bulk action's rows fade together, then fold to no height while the rows below
+                // close the gap; then they leave the model. A reused row starts whole.
                 readonly property bool leaving: root.leavingThreads.includes(model.threadId)
-                onLeavingChanged: if (leaving) fadeOut.restart()
+                onLeavingChanged: if (leaving) leave.restart()
+                property real fold: 1
+                height: implicitHeight * fold
+                SequentialAnimation {
+                    id: leave
+                    NumberAnimation {
+                        target: threadRow
+                        property: "opacity"
+                        to: 0
+                        duration: Theme.fade(Theme.duration.exit)
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.easing.exit
+                    }
+                    NumberAnimation {
+                        target: threadRow
+                        property: "fold"
+                        to: 0
+                        duration: Theme.duration.base * Theme.motionScale
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.easing.standard
+                    }
+                }
+                // A filter turned off: the rows that come back fade in in their places.
+                ListView.onAdd: if (root.filterMotion) enter.restart()
                 NumberAnimation {
-                    id: fadeOut
+                    id: enter
                     target: threadRow
                     property: "opacity"
-                    to: 0
-                    duration: Theme.fade(Theme.duration.exit)
+                    from: 0
+                    to: 1
+                    duration: Theme.fade(Theme.duration.base)
                     easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Theme.easing.exit
+                    easing.bezierCurve: Theme.easing.standard
+                }
+                // A filter turned on: the rows that stay slide up into place. The view has put
+                // them there; the shift only draws them from where they were.
+                property real placedY: NaN
+                onYChanged: {
+                    if (root.filterMotion && y < placedY) {
+                        shift.y += placedY - y
+                        slide.restart()
+                    }
+                    placedY = y
+                }
+                transform: Translate { id: shift }
+                NumberAnimation {
+                    id: slide
+                    target: shift
+                    property: "y"
+                    to: 0
+                    duration: Theme.duration.base * Theme.motionScale
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.easing.standard
                 }
                 TapHandler {
                     acceptedButtons: Qt.RightButton

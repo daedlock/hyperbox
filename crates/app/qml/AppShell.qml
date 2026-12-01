@@ -293,8 +293,9 @@ AppFrame {
         else compose.notify(entry.reason)
     }
     // A bulk Archive, Delete, Move to Inbox or Move (ActionBar README "Motion"): the rows fade
-    // together over duration-exit, then leave together and the rows below close the gap over
-    // duration-base. The cursor goes to the first row after them; the toast names the count.
+    // together over duration-exit, then fold while the rows below close the gap over
+    // duration-base, then leave. The cursor goes to the first row after them; the toast names
+    // the count.
     property var removal: null
     function removeTogether(rows, kind, destination = -1, name = "") {
         if (removal) return
@@ -311,18 +312,12 @@ AppFrame {
     }
     Timer {
         id: fadeRows
-        interval: Theme.fade(Theme.duration.exit)
+        interval: Theme.fade(Theme.duration.exit) + Theme.duration.base * Theme.motionScale
         onTriggered: root.finishRemoval()
-    }
-    Timer {
-        id: collapseRows
-        interval: Theme.duration.base * Theme.motionScale
-        onTriggered: list.collapsing = false
     }
     function finishRemoval() {
         const r = removal
         removal = null
-        list.collapsing = Theme.motionScale > 0
         for (const row of r.rows) {
             if (r.kind === "archive") inbox.archive(row.id)
             else if (r.kind === "delete") inbox.trash(row.id)
@@ -332,7 +327,6 @@ AppFrame {
         list.leavingThreads = []
         inbox.clearChecked()
         if (r.next >= 0) list.currentIndex = inbox.rowOf(r.next)
-        collapseRows.restart()
         const n = r.rows.length
         const threads = n === 1 ? qsTr("1 thread") : qsTr("%1 threads").arg(n.toLocaleString(Format.locale, "f", 0))
         // Undo for these actions comes with the engine's undo call.

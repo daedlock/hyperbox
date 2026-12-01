@@ -24,6 +24,14 @@ ColumnLayout {
     // The thread column stops at 820 px and centers in a wide reader (README "Reader in a wide
     // window"); the toolbar uses the same inset, so its buttons line up with the column.
     readonly property int columnPad: Math.max(readerPad, Math.floor((width - Theme.readerColumnMax) / 2))
+    // The thread header's subject line (ThreadHeader.title): once it has scrolled under the
+    // toolbar, the toolbar shows the subject.
+    property Item subjectItem: null
+    readonly property bool subjectPassed: {
+        scroll.contentY; scroll.contentHeight // mapToItem is not tracked
+        return !!subjectItem && subjectItem.visible
+            && subjectItem.mapToItem(scroll.contentItem, 0, subjectItem.height).y <= scroll.contentY
+    }
 
     // An opened thread shows its newest message (owner, 2026-11-12). `follow()` keeps `anchor`
     // in view while the content grows (bodies that show over several frames, HTML views that
@@ -171,6 +179,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.toolbarVisible
         readerPad: root.columnPad
+        subjectShown: root.subjectPassed
     }
 
     Flickable {

@@ -64,7 +64,8 @@ Item {
         entries.push({separator:true})
         entries.push(rows.every(c => c.inSpam)
             ? action("notSpam", qsTr("Not spam"), "inbox", "", rows.some(c => c.inboxId < 0) ? qsTr("This account has no Inbox folder.") : "")
-            : action("spam", qsTr("Mark as spam"), "spam", "", rows.some(c => c.spamId < 0) ? qsTr("This account has no Spam folder.") : "", true))
+            // Plain text: spam can be undone ("Not spam"), so only Delete is red (artboard MenuThread).
+            : action("spam", qsTr("Mark as spam"), "spam", "", rows.some(c => c.spamId < 0) ? qsTr("This account has no Spam folder.") : ""))
         // Permanent deletion needs the provider operation and a confirmation first.
         if (rows.every(c => !c.inTrash && !c.inSpam)) entries.push(action("delete", qsTr("Delete"), "trash", "#", "", true))
         return entries

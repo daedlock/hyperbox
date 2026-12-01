@@ -14,6 +14,8 @@ ColumnLayout {
     property string address
     property var folders: []
     property bool starred: false
+    // The subject line: ReaderPane shows the subject in its toolbar once this has scrolled away.
+    readonly property alias title: subjectLine
 
     // .hb-threadhead: gap 8px; margin-bottom 14px (the parent's spacing comes on top).
     spacing: 8
@@ -22,6 +24,7 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 8
         Label {
+            id: subjectLine
             Layout.fillWidth: true
             Layout.maximumWidth: Math.ceil(implicitWidth)
             style: Theme.text.title

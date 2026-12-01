@@ -157,13 +157,27 @@ impl Worker {
             .call(move |s| {
                 let append = match sent {
                     SentCopy::ServerKept(_) => None,
-                    SentCopy::AppendNeeded => sent_folder(s, account).map(|folder| Job::Append {
-                        folder,
-                        flags: Flags {
+                    SentCopy::AppendNeeded => {
+                        let flags = Flags {
                             seen: true,
                             ..Flags::default()
-                        },
-                    }),
+                        };
+                        // The send is done: a store error here only defers the folder.
+                        Some(match sent_folder(s, account) {
+                            Ok(Some(folder)) => Job::Append { folder, flags },
+                            Ok(None) => {
+                                log::warn!(
+                                    "account {}: no Sent folder yet, the sent copy waits for one",
+                                    account.0
+                                );
+                                Job::AppendSent { flags }
+                            }
+                            Err(e) => {
+                                log::warn!("account {}: folders: {e}", account.0);
+                                Job::AppendSent { flags }
+                            }
+                        })
+                    }
                 };
                 let changes = FlagChanges {
                     answered: Some(true),
@@ -204,25 +218,19 @@ impl Worker {
     }
 }
 
-/// The Account's Sent Folder, for the Sent copy.
-fn sent_folder(s: &State, account: AccountId) -> Option<String> {
-    match s.store.folders(account) {
-        Ok(folders) => {
-            let sent = folders
-                .into_iter()
-                .find(|f| f.role == Some(FolderRole::Sent));
-            if sent.is_none() {
-                log::warn!(
-                    "account {}: no Sent folder, the sent copy is not kept",
-                    account.0
-                );
-            }
-            sent.map(|f| f.remote_id)
-        }
-        Err(e) => {
-            log::warn!("account {}: folders: {e}", account.0);
-            None
-        }
+/// The Account's Sent Folder (a `remote_id`), for the Sent copy.
+pub(crate) fn sent_folder(s: &State, account: AccountId) -> Result<Option<String>> {
+    Ok(s.store
+        .folders(account)?
+        .into_iter()
+        .find(|f| f.role == Some(FolderRole::Sent))
+        .map(|f| f.remote_id))
+}
+
+impl Worker {
+    pub(crate) async fn sent_folder(&self) -> Result<Option<String>> {
+        let account = self.account;
+        self.db.call(move |s| sent_folder(s, account)).await
     }
 }
 

@@ -514,6 +514,7 @@ ColumnLayout {
             opacity: rows && rows.growing && index <= rows.shownTo ? rows.reveal(index, y, height) : 1
 
             Layout.fillWidth: true
+            viewport: root.flickable
             visible: message !== null
             collapsed: root.openMessages[messageId] !== true
             keepBody: root.keptBodies.includes(messageId)

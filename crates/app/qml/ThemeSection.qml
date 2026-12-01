@@ -6,11 +6,11 @@ import QtQuick.Layouts
 import Hyperbox.Ui
 import Hyperbox
 
-// Settings › Appearance › Theme (artboard ThemePicker): one card per theme, in the version on show.
-// Hyperbox and the Desktop theme first, then the person's themes, then the stock themes. A click
-// puts a theme in use; the … menu edits, duplicates, exports, copies or deletes it. A result
-// ("Copied to the clipboard", "Saved") shows in the card's subtitle for 4 s; a deleted theme stays
-// as a faded card with Undo for 8 s. Import reads a file or the clipboard; New theme opens the editor.
+// Settings › Appearance › Theme (artboard ThemePicker): one row per theme, in a grid: Hyperbox and
+// the Desktop theme first, then the person's themes, then the stock themes. A click puts a theme in
+// use; the … menu edits, duplicates, exports, copies or deletes it. A result ("Copied to the
+// clipboard", "Saved") shows in the row for 4 s; a deleted theme stays with Undo for 8 s. Add theme
+// opens the editor or imports from a file or the clipboard.
 ColumnLayout {
     id: root
 
@@ -26,9 +26,9 @@ ColumnLayout {
     property var result: null
     // { id, entry, theme, wasActive } of a deleted theme while Undo is open.
     property var deleted: null
-    readonly property alias importButton: importButton
+    readonly property alias addButton: addButton
     readonly property alias grid: grid
-    readonly property alias importMenu: importMenu
+    readonly property alias addMenu: addMenu
     readonly property alias cardMenu: cardMenu
 
     function showResult(id, text) {
@@ -44,6 +44,8 @@ ColumnLayout {
             custom.push(deleted.entry)
         return out.concat(custom, stock)
     }
+    // As many rows side by side as fit at 168 px or more, 2 to 4.
+    readonly property int columns: Math.max(2, Math.min(4, Math.floor((width + 8) / (168 + 8))))
 
     function use(id) {
         if (themes.scheme === "light" && appearance.themeLight !== "")
@@ -80,7 +82,7 @@ ColumnLayout {
         })
     }
 
-    spacing: 14
+    spacing: 12
     Layout.fillWidth: true
     Layout.maximumWidth: 880
 
@@ -105,28 +107,22 @@ ColumnLayout {
         }
         Item { Layout.fillWidth: true }
         Button {
-            id: importButton
+            id: addButton
             variant: "ghost"
             size: "sm"
-            icon.name: "download"
-            text: qsTr("Import")
-            forceState: importMenu.visible ? "active" : ""
-            onClicked: importMenu.popup(importButton, importButton.width - importMenu.width, importButton.height + 4)
-        }
-        Button {
-            size: "sm"
             icon.name: "plus"
-            text: qsTr("New theme")
-            onClicked: root.editRequested(null, true)
+            text: qsTr("Add theme")
+            forceState: addMenu.visible ? "active" : ""
+            onClicked: addMenu.popup(addButton, addButton.width - addMenu.width, addButton.height + 4)
         }
     }
 
     GridLayout {
         id: grid
         Layout.fillWidth: true
-        columns: 4
-        columnSpacing: 12
-        rowSpacing: 12
+        columns: root.columns
+        columnSpacing: 8
+        rowSpacing: 8
         Repeater {
             model: root.cards.length
             delegate: ThemeCard {
@@ -134,33 +130,26 @@ ColumnLayout {
                 required property int index
                 readonly property var entry: root.cards[index]
                 readonly property bool isDeleted: !!root.deleted && root.deleted.id === entry.id
-                readonly property bool below: !isDeleted && entry.kind === "custom"
-                    && ((entry.dark.fails?.length ?? 0) > 0 || (entry.light.fails?.length ?? 0) > 0)
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 name: entry.name
+                origin: entry.origin ?? ""
                 colors: entry[root.themes.scheme].palette
                 unavailable: entry.kind === "desktop" && !root.themes.desktopFound
                 deleted: isDeleted
+                below: !isDeleted && entry.kind === "custom"
+                    && ((entry.dark.fails?.length ?? 0) > 0 || (entry.light.fails?.length ?? 0) > 0)
                 selected: !isDeleted && root.themes.activeId === entry.id
-                subtitle: root.result && root.result.id === entry.id ? root.result.text
-                    : isDeleted ? qsTr("Deleted")
-                    : unavailable ? qsTr("No desktop colors")
-                    : below ? qsTr("Below AAA")
-                    : entry.origin
-                subtitleKind: below && !(root.result && root.result.id === entry.id) ? "warn" : ""
-                showFix: below && selected
+                result: root.result && root.result.id === entry.id ? root.result.text : ""
                 menuOpen: cardMenu.visible && cardMenu.entry === entry
-                ToolTip.visible: unavailable && (hovered || visualFocus)
-                ToolTip.text: qsTr("Hyperbox found no desktop colors. Choose a color scheme in your desktop settings.")
                 onClicked: if (!unavailable && !isDeleted) root.use(entry.id)
                 onMoreClicked: {
                     cardMenu.entry = entry
                     cardMenu.below = below
-                    cardMenu.popup(card.moreButton, card.moreButton.width - cardMenu.width, card.moreButton.height + 4)
+                    // Under the row, right edges aligned: a right click opens it with the … hidden.
+                    cardMenu.popup(card, card.width - cardMenu.width, card.height + 4)
                 }
                 onUndoClicked: root.undoDelete()
-                onFixClicked: root.editRequested(entry, false)
             }
         }
     }
@@ -188,9 +177,11 @@ ColumnLayout {
     Timer { id: undoTimer; interval: 8000; onTriggered: root.deleted = null }
 
     Menu {
-        id: importMenu
+        id: addMenu
         width: 248
-        MenuItem { icon.name: "file"; text: qsTr("From a file…"); onTriggered: root.importRequested("file") }
+        MenuItem { icon.name: "pencil"; text: qsTr("New theme…"); onTriggered: root.editRequested(null, true) }
+        MenuSeparator {}
+        MenuItem { icon.name: "file"; text: qsTr("Import from a file…"); onTriggered: root.importRequested("file") }
         MenuItem { icon.name: "copy"; text: qsTr("Paste from clipboard…"); onTriggered: root.importRequested("clipboard") }
         MenuSeparator {}
         MenuText { text: qsTr("Reads Hyperbox, KDE, qt6ct, base16, base24, pywal, matugen and GTK 4 colors") }

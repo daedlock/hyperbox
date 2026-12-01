@@ -233,7 +233,9 @@ T.Pane {
             Layout.leftMargin: 8
             Layout.rightMargin: 8 + root.islandGap
             Layout.topMargin: 10
-            Layout.bottomMargin: 8
+            // 4 px here and 4 px inside the scroll: the first row's focus ring (4 px outside the
+            // row) must not touch the scroll's clip.
+            Layout.bottomMargin: 4
             enabled: root.contextEnabled
             variant: "primary"
             leading: true
@@ -251,7 +253,7 @@ T.Pane {
             Layout.fillHeight: true
             Layout.bottomMargin: root.islandGap
             Layout.rightMargin: root.islandGap
-            contentHeight: column.implicitHeight + 12
+            contentHeight: column.implicitHeight + 16
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             interactive: false
@@ -274,7 +276,7 @@ T.Pane {
 
             ColumnLayout {
                 id: column
-                anchors { top: parent.top; left: parent.left; right: parent.right; leftMargin: 8; rightMargin: 8 }
+                anchors { top: parent.top; left: parent.left; right: parent.right; topMargin: 4; leftMargin: 8; rightMargin: 8 }
                 spacing: 1
 
                 // All accounts: the Unified Inbox and the mailboxes that span accounts.

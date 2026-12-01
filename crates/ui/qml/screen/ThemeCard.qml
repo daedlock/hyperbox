@@ -3,127 +3,127 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// One theme in the picker (artboard ThemePicker): its preview in the version on show, its name with
-// the check when it is in use, and a subtitle that says where it comes from. A short result
-// ("Copied to the clipboard", "Saved") takes the subtitle's place for a while; a theme whose own
-// single colors fail AAA says "Below AAA" with Fix colors. The … button opens the card's menu; a
-// deleted theme stays faded with Undo in that place.
+// One theme in the picker (artboard ThemePicker): one row with a dot in the theme's own colors (its
+// window ground and its accent), the name, and the check when it is in use. The … button shows on
+// hover and focus (a right click opens the same menu); where a theme comes from shows in the
+// tooltip. A short result ("Saved") takes the check's place for a while; a deleted theme shows Undo
+// there.
 T.AbstractButton {
     id: root
 
     property string name
-    property string subtitle
-    // "" | "warn" (Below AAA) | "result" (a short result in place of the subtitle)
-    property string subtitleKind: ""
+    // Where the theme comes from ("Mocha · Latte", "From KDE"): the tooltip.
+    property string origin
+    // A short result at the end of the row for a while ("Saved", "Copied to the clipboard").
+    property string result
     property var colors: ({})
     property bool selected: false
     property bool deleted: false
     property bool unavailable: false
+    // The theme's own single colors fail AAA.
+    property bool below: false
     property bool showMore: true
-    property bool showFix: false
     property bool menuOpen: false
     property string forceState: ""
 
     readonly property alias moreButton: more
     signal moreClicked()
     signal undoClicked()
-    signal fixClicked()
 
     readonly property bool _hovered: (hovered || forceState === "hover") && !unavailable && !deleted
+    readonly property bool _moreShown: showMore && !deleted && !unavailable && (_hovered || visualFocus || more.activeFocus || menuOpen)
 
-    // A deleted card stays enabled, or its Undo button would be dead: it takes no focus, and the
-    // page ignores its clicks.
+    // A deleted row stays enabled, or its Undo link would be dead: it takes no focus, and the page
+    // ignores its clicks.
     focusPolicy: deleted ? Qt.NoFocus : Qt.StrongFocus
     hoverEnabled: true
-    implicitWidth: 200
-    implicitHeight: content.implicitHeight + 8
+    implicitWidth: 168
+    implicitHeight: 36
+    leftPadding: 10
+    rightPadding: 6
     Accessible.role: Accessible.RadioButton
     Accessible.checkable: true
     Accessible.checked: selected
     Accessible.name: name
-    Accessible.description: subtitle
+    Accessible.description: below ? qsTr("Below AAA") : origin
 
-    background: Surface {
-        level: root.selected ? null : Theme.shadow.card
-        radius: Theme.radiusLg
-        color: root.down && !root.deleted ? Theme.surfaceCardPressed : root._hovered ? Theme.surfaceCardHover : Theme.surfaceCard
-        // In use: a 1.5 px ring in fg in place of the card shadow.
-        Rectangle {
-            anchors.fill: parent
-            visible: root.selected
-            radius: Theme.radiusLg
-            color: "transparent"
-            border.width: 1.5
-            border.color: Theme.fg
+    readonly property string tooltip: unavailable ? qsTr("Hyperbox found no desktop colors. Choose a color scheme in your desktop settings.")
+                                      : below ? qsTr("%1. Some colors are below AAA (7:1)").arg(origin)
+                                      : origin
+    // Made on the first hover or focus, as IconButton's: the picker makes many rows at once.
+    readonly property bool _tipWanted: (hovered || visualFocus) && !deleted && !more.hovered && tooltip !== ""
+    property bool _tipMade: false
+    on_TipWantedChanged: if (_tipWanted) _tipMade = true
+    Loader {
+        active: root._tipMade
+        sourceComponent: Tooltip {
+            parent: root
+            delay: TooltipState.open > 0 ? 0 : Theme.timing.delayTooltip
+            visible: root._tipWanted
+            text: root.tooltip
+            y: root.height + Theme.space2
         }
-        FocusRing { anchors.fill: parent; radius: Theme.radiusLg; visible: root.visualFocus || root.forceState === "focus" }
     }
 
-    contentItem: ColumnLayout {
-        id: content
-        spacing: 0
-        opacity: root.deleted ? 0.3 : 1
-        ThemeMini {
-            Layout.fillWidth: true
-            Layout.margins: 4
-            Layout.bottomMargin: 0
-            colors: root.colors
-            outline: root.unavailable
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        enabled: root.showMore && !root.deleted && !root.unavailable
+        onTapped: root.moreClicked()
+    }
+
+    background: Rectangle {
+        radius: Theme.radiusMd
+        color: root.down && !root.deleted ? Theme.surfacePressed : root._hovered ? Theme.surfaceHover : "transparent"
+        border.width: root.selected ? 1.5 : 1
+        border.color: root.selected ? Theme.fg : Theme.line
+        FocusRing { radius: Theme.radiusMd; visible: root.visualFocus || root.forceState === "focus" }
+    }
+
+    contentItem: RowLayout {
+        spacing: 8
+        // The theme at a glance: its window ground with its accent in the middle.
+        Rectangle {
+            Layout.preferredWidth: 18
+            Layout.preferredHeight: 18
+            radius: 9
+            opacity: root.deleted ? 0.4 : 1
+            color: root.unavailable ? "transparent" : (root.colors.canvas ?? Theme.canvas)
+            border.width: 1
+            border.color: root.unavailable ? Theme.lineStrong : (root.colors.lineStrong ?? Theme.lineStrong)
+            Rectangle {
+                anchors.centerIn: parent
+                width: 8; height: 8; radius: 4
+                color: root.unavailable ? Theme.lineStrong : (root.colors.accentSolid ?? Theme.accentSolid)
+            }
         }
-        RowLayout {
+        Label {
             Layout.fillWidth: true
-            Layout.minimumHeight: 44
-            Layout.leftMargin: 12
-            Layout.rightMargin: 6
-            spacing: 6
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 0
-                RowLayout {
-                    spacing: 6
-                    Label {
-                        Layout.fillWidth: true
-                        style: Theme.text.label
-                        color: root.unavailable || root.deleted ? Theme.fgMuted : Theme.fg
-                        elide: Text.ElideRight
-                        text: root.name
-                    }
-                    Icon { visible: root.selected; name: "check"; size: 14; color: Theme.fg }
-                }
-                RowLayout {
-                    spacing: 4
-                    Icon { visible: root.subtitleKind === "warn"; name: "alert"; size: 12; color: Theme.warning }
-                    Label {
-                        Layout.fillWidth: !root.showFix
-                        style: Theme.text.caption
-                        color: root.subtitleKind === "warn" ? Theme.warning : root.unavailable ? Theme.fgSubtle : Theme.fgMuted
-                        elide: Text.ElideRight
-                        text: root.subtitle + (root.showFix ? " ·" : "")
-                    }
-                    TextLink {
-                        visible: root.showFix
-                        Layout.fillWidth: true
-                        text: qsTr("Fix colors")
-                        onClicked: root.fixClicked()
-                    }
-                }
-            }
-            Button {
-                visible: root.deleted
-                size: "sm"
-                icon.name: "undo"
-                text: qsTr("Undo")
-                onClicked: root.undoClicked()
-            }
-            IconButton {
-                id: more
-                visible: root.showMore && !root.deleted && !root.unavailable
-                size: "sm"
-                icon.name: "more"
-                text: qsTr("Options for %1").arg(root.name)
-                forceState: root.menuOpen ? "active" : ""
-                onClicked: root.moreClicked()
-            }
+            style: Theme.text.row
+            color: root.unavailable || root.deleted ? Theme.fgMuted : Theme.fg
+            elide: Text.ElideRight
+            text: root.name
+        }
+        Icon { visible: root.below && !root.deleted; name: "alert"; size: 12; color: Theme.warning }
+        Label {
+            visible: root.result !== "" && !root.deleted
+            style: Theme.text.caption
+            color: Theme.fgMuted
+            text: root.result
+        }
+        Icon { visible: root.selected && root.result === "" && !root._moreShown; name: "check"; size: 14; color: Theme.fg }
+        TextLink {
+            visible: root.deleted
+            text: qsTr("Undo")
+            onClicked: root.undoClicked()
+        }
+        IconButton {
+            id: more
+            visible: root._moreShown
+            size: "sm"
+            icon.name: "more"
+            text: qsTr("Options for %1").arg(root.name)
+            forceState: root.menuOpen ? "active" : ""
+            onClicked: root.moreClicked()
         }
     }
 }

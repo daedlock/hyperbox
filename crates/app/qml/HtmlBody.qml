@@ -90,7 +90,13 @@ Item {
     // A key the page did not use (Space, PageDown, …: the page never scrolls), for the reader.
     signal readingKey(var event)
 
-    implicitHeight: pageHeight > 0 ? pageHeight : knownHeight > 0 ? knownHeight : loading.implicitHeight
+    // Until the page shows: the height it last showed at, the known height or the skeleton's. The
+    // page measures before it shows, and a card that took that height first grew around an empty
+    // box; it takes the new height when the page fades in.
+    implicitHeight: ready ? pageHeight : shownHeight > 0 ? shownHeight : knownHeight > 0 ? knownHeight : loading.implicitHeight
+    property real shownHeight: 0
+    onReadyChanged: if (ready) shownHeight = pageHeight
+    onPageHeightChanged: if (ready) shownHeight = pageHeight
     // Taller pages are cut here (`frame`): the view draws into one GPU texture, and 16384 px is the
     // largest size every desktop GPU supports.
     readonly property int maxHeight: 16384
@@ -104,7 +110,13 @@ Item {
         objectName: "bodyLoadingStatus"
         anchors { left: parent.left; right: parent.right; top: parent.top }
         pending: root.near && !root.ready
-        delay: 250
+        // At once: the card opens on the click, and its body is never an empty box. It crossfades
+        // with the page.
+        delay: 0
+        Behavior on opacity {
+            enabled: !root.instant
+            NumberAnimation { duration: Theme.fade(Theme.duration.base) }
+        }
         color: Theme.surfaceCardPressed
         lines: [92, 100, 64]
         label: root.bytes > 0 ? qsTr("Loading message · %1").arg(Format.size(root.bytes)) : qsTr("Loading message")

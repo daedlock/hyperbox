@@ -15,6 +15,14 @@ Item {
     property real shownAt: 0
 
     AppShell { id: shell; anchors.fill: parent }
+    // The moment the content shows: a step runs only once the layout settles, and the newest card's
+    // open motion keeps it busy for a while.
+    Connections {
+        target: shell
+        function onThreadShownChanged() {
+            if (shell.threadShown === test.unreadThread && test.shownAt === 0) test.shownAt = Date.now()
+        }
+    }
 
     function check(ok, what) { if (!ok) console.error("FAIL: " + what) }
     // The shell's own reader (AppFrame puts the shell's objects in its content).
@@ -52,9 +60,7 @@ Item {
                 check(shell.threads.unreadCount === 1, "nothing is marked read before the content shows")
                 reader().open(test.unreadThread)
             }},
-            { what: "the content shows", until: () => shell.thread !== null && shell.threadShown === test.unreadThread, then: () => {
-                test.shownAt = Date.now()
-            }},
+            { what: "the content shows", until: () => shell.thread !== null && test.shownAt > 0 },
             { what: "the thread is marked read after the read delay", until: () => shell.threads.unreadCount === 0, then: () => {
                 check(Date.now() - test.shownAt >= 550, "marked read 600 ms after its content shows, got " + (Date.now() - test.shownAt) + " ms")
             }},

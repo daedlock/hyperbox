@@ -83,9 +83,10 @@ Item {
                 check(card.bodyState === "downloading" && !body(), "a body on its way is not a web view yet")
                 const snippet = find(card, c => c.objectName === "bodySnippet")
                 check(snippet && snippet.visible && snippet.text.endsWith("…"), "the snippet shows first (old-mail.md R2)")
-                check(!status().shown, "first frame is quiet")
+                check(status().pending && status().delay === 0, "the skeleton waits no delay: the card opened on the click")
             }},
             { what: "the skeleton lines show", until: () => status().shown, then: () => {
+                check(driver.waited <= 100, "the skeleton lines showed after " + driver.waited + " ms")
                 const card = find(stack, c => c instanceof MessageCard)
                 check(status().mapToItem(card, 0, 0).x === 18, "placeholder aligns with the header inset")
                 check(status().height === reserved, "showing the skeleton lines moves nothing")

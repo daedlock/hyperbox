@@ -40,6 +40,9 @@ NOT_FAILURES = (
     "GPUInfo not initialized on GpuInfoUpdate",
     "GLX: No XCB Connection.",
     "Sandboxing disabled by user.",
+    # A web view removed while Chromium still hands it a frame (HtmlBody's view leaves a card that
+    # goes far): the frame was for a view that is gone.
+    "SharedImageManager::ProduceMemory: Trying to Produce a Memory representation from a non-existent mailbox.",
 )
 
 

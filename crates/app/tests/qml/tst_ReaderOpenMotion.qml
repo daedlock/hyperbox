@@ -4,9 +4,10 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// A click on a collapsed HTML message (small, large, or wide fixed-width) opens the card at once:
-// the skeleton shows in every frame until the page is ready, the page fades in, and the card takes
-// its height once; after that the height stays. A page kept from the last open shows at once, at
+// A click on a collapsed HTML message (small, large, or wide fixed-width) opens the card at once.
+// A page ready within delay-skeleton fades in with no skeleton before it (a skeleton for that time
+// only flashed); a later one has its skeleton in every frame until it is ready. The card takes the
+// page's height once; after that the height stays. A page kept from the last open shows at once, at
 // its height (owner, 2026-12-01: a header that waited for the page felt like a dead click).
 Item {
     id: test
@@ -65,11 +66,13 @@ Item {
     }
 
     // The card under watch: when the click came, the frames it took to start opening, the frames
-    // with neither a skeleton nor the page on screen once it was open, and its height once settled.
+    // that showed a skeleton for a page not yet late (a flash), the frames with neither a skeleton
+    // nor the page once the page was late, and its height once settled.
     property var watched: null
     property double clickedAt: 0
     property int framesToOpen: -1
     property int frames: 0
+    property int flashFrames: 0
     property int emptyFrames: 0
     property int naturalChangesDuringOpen: 0
     property real settledHeight: 0
@@ -78,7 +81,9 @@ Item {
         watched = stack.cardOf(id)
         frames = 0
         framesToOpen = -1
+        flashFrames = 0
         emptyFrames = 0
+        clickedAt = Date.now()
         naturalChangesDuringOpen = 0
         watched.expandClicked()
     }
@@ -105,9 +110,13 @@ Item {
             test.frames++
             if (test.framesToOpen < 0 && card.openness > 0) test.framesToOpen = test.frames
             const page = test.body(card)
-            if (card.openness < 1 || !page || page.ready) return
+            if (!page || page.ready) return
             const skeleton = page.children.find(c => c.objectName === "bodyLoadingStatus")
-            if (!(skeleton && skeleton.shown && test.onScreen(skeleton))) test.emptyFrames++
+            const showing = skeleton && skeleton.shown && test.onScreen(skeleton)
+            const waited = Date.now() - test.clickedAt
+            if (waited < Theme.timing.delaySkeleton && showing) test.flashFrames++
+            // Late: the skeleton has had its delay and its fade-in.
+            else if (waited > Theme.timing.delaySkeleton + Theme.duration.base + 50 && !showing) test.emptyFrames++
         }
     }
     Connections {
@@ -124,7 +133,8 @@ Item {
     }
     function checkOpen(what) {
         check(framesToOpen >= 1 && framesToOpen <= 2, what + " started to open after " + framesToOpen + " frames")
-        check(emptyFrames === 0, what + " showed neither a skeleton nor the page for " + emptyFrames + " frames")
+        check(flashFrames === 0, what + " flashed a skeleton for " + flashFrames + " frames before its page")
+        check(emptyFrames === 0, what + " was late and showed neither a skeleton nor the page for " + emptyFrames + " frames")
     }
 
     Component.onCompleted: {

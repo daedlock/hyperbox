@@ -110,9 +110,9 @@ Item {
         objectName: "bodyLoadingStatus"
         anchors { left: parent.left; right: parent.right; top: parent.top }
         pending: root.near && !root.ready
-        // At once: the card opens on the click, and its body is never an empty box. It crossfades
-        // with the page.
-        delay: 0
+        // Only for a slow page. A page on this computer is ready in about 150 ms, inside the card's
+        // open motion, and a skeleton for that time only flashed (owner, 2026-12-01). It
+        // crossfades with the page.
         Behavior on opacity {
             enabled: !root.instant
             NumberAnimation { duration: Theme.fade(Theme.duration.base) }
@@ -176,9 +176,11 @@ Item {
                 // shows.
                 property bool measured: false
 
-                // The last known height of this message until the page reports, so a cached page
-                // paints at its height from the first frame.
-                height: Math.max(1, root.pageHeight > 0 ? root.pageHeight : root.knownHeight)
+                // The last known height of this message until the page reports, else the window's:
+                // the first layout then paints all that can show, and the page shows on its first
+                // report (a 1 px view needed a second round of 33-66 ms).
+                height: Math.max(1, root.pageHeight > 0 ? root.pageHeight
+                    : root.knownHeight > 0 ? root.knownHeight : root.Window.height)
                 visible: !failed
                 // Never fully opaque. Qt Quick draws an item above 0.999 without blending, and the
                 // view's texels that Chromium has not painted yet (a new view, a page that grows or
@@ -225,8 +227,9 @@ Item {
                 // at that height. An app script (ApplicationWorld: it runs while the mail's own
                 // JavaScript is off) reports the height of the root, which is the content's height
                 // (`max-content`, html.rs) at any view height, so the view never shrinks to measure.
-                // It reports after two frames, so the layout of each report has painted, and it says
-                // when the fonts and images are done. It reports through the title. The token is new
+                // It reports in the frame after a change (the page fades in over its backing, so a
+                // frame painted in that time never shows a hole), and it says when the fonts and
+                // images are done. It reports through the title. The token is new
                 // for each load: a mail's own <title>, or a late report of the page before (seen
                 // under load), cannot pass for a report of this one.
                 property string token
@@ -255,7 +258,7 @@ Item {
                         function queue() {
                             if (queued) return
                             queued = true
-                            requestAnimationFrame(() => requestAnimationFrame(send))
+                            requestAnimationFrame(send)
                         }
                         new ResizeObserver(queue).observe(root)
                         addEventListener("resize", queue)
@@ -343,9 +346,10 @@ Item {
                         root.pageHeight = next
                         if (measured) root.measured(next)
                     }
-                    // Shown once the fonts and images are done and the page has painted at the
-                    // view's height: the first frame of the page is its final one.
-                    if (!measured && done && Math.abs(inner * scale - web.height) < 1)
+                    // Shown once the fonts and images are done and the layout has painted all of the
+                    // page that can show (its height, at most the window's): the first frame of the
+                    // page is its final one.
+                    if (!measured && done && inner * scale >= Math.min(next, root.Window.height) - 1)
                         show()
                 }
                 function show() {

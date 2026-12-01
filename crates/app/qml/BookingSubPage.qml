@@ -22,28 +22,31 @@ FocusScope {
         id: flick
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: footer.visible ? footer.top : parent.bottom }
         contentWidth: width
-        contentHeight: column.implicitHeight + 28 + 56
+        contentHeight: column.implicitHeight + column.y + 56
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         WheelScroller { flickable: flick }
         ColumnLayout {
             id: column
-            anchors { left: parent.left; top: parent.top; leftMargin: 56; topMargin: 28 }
-            width: Math.min(880, flick.width - 112)
+            // The Settings page column: centered, at most 880 px, 48 px sides (24 px when narrow).
+            readonly property int side: flick.width < 640 ? 24 : 48
+            x: Math.max(side, (flick.width - width) / 2)
+            y: flick.width < 640 ? 28 : 40
+            width: Math.min(880, flick.width - 2 * side)
             spacing: 0
             transform: rise.shift
             EnterRise { id: rise; target: column; running: true }
-            // .ed__back: margin −6px 0 14px −8px.
             Button {
                 objectName: "bookingSubPageBack"
-                Layout.topMargin: -6
-                Layout.leftMargin: -8
-                Layout.bottomMargin: 14
-                variant: "ghost"; size: "sm"; icon.name: "chevron-left"; kbd: "Esc"
+                // In the top padding, as a Settings page's back, so the title keeps its place.
+                Layout.topMargin: -34
+                Layout.leftMargin: -13
+                Layout.bottomMargin: 4
+                variant: "ghost"; size: "sm"; leading: true; icon.name: "chevron-left"; kbd: "Esc"
                 text: qsTr("Booking")
                 onClicked: root.back()
             }
-            Label { Layout.bottomMargin: 24; style: Theme.text.title; text: root.title; Accessible.role: Accessible.Heading }
+            Label { Layout.bottomMargin: 24; style: Theme.text.title; font.pixelSize: 24; lineHeight: 32; text: root.title; Accessible.role: Accessible.Heading }
             ColumnLayout { id: body; Layout.fillWidth: true; spacing: 0 }
         }
     }

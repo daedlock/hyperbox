@@ -14,9 +14,10 @@ Rectangle {
     property string mark
     property color markColor: Theme.fgSubtle
     property string note
-    // The page's column: at most `columnWidth`, `sideMargin` from the left (.bk-scroll padding).
+    // The page's column: at most `columnWidth`, centered, 48 px sides (24 px when narrow), as the
+    // Settings pages.
     property int columnWidth: 880
-    property int sideMargin: 56
+    readonly property int sideMargin: width < 640 ? 24 : 48
     default property alias actions: actionRow.data
 
     implicitHeight: 60
@@ -25,8 +26,9 @@ Rectangle {
     Separator { anchors { left: parent.left; right: parent.right; top: parent.top } }
 
     RowLayout {
-        anchors { left: parent.left; top: parent.top; bottom: parent.bottom; leftMargin: root.sideMargin }
+        anchors { top: parent.top; bottom: parent.bottom }
         width: Math.min(root.columnWidth, parent.width - 2 * root.sideMargin)
+        x: Math.max(root.sideMargin, (parent.width - width) / 2)
         spacing: 8
 
         // .bk-foot__note: 400 12px/16px fg-muted, its mark 8 px before it, 24 px before the actions.

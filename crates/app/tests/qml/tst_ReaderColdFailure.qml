@@ -44,6 +44,7 @@ Item {
                 check(preview.item.text === "Could not load this thread: the mail database did not answer." && preview.item.tone === "danger",
                       "the cause, in danger (old-mail.md R8): " + preview.item.text)
                 check(preview.item.Accessible.role === Accessible.StatusBar, "a polite status, not an alert")
+                check(preview.seen, "a banner on screen counts as seen: the thread fades in when it loads")
                 const retry = test.button(preview)
                 input.mouseClick(retry, retry.width / 2, retry.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
             }},

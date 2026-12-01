@@ -3,7 +3,9 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// A headers-only snapshot becomes the real, already-local newsletter without changing its ID.
+// A headers-only snapshot becomes the real, already-local newsletter without changing its ID. From
+// the moment the body comes until its page shows, a skeleton is on screen in every frame: the card
+// once hid its skeleton while the page prepared, and showed an empty space for 200-500 ms.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -11,6 +13,31 @@ Item {
     property real reserved: 0
     property real measured: 0
     property string newsletter
+    // Frames between the body's arrival and its page with no skeleton on screen.
+    property bool watchingGap: false
+    property int emptyFrames: 0
+    function onScreen(item) {
+        for (let at = item; at; at = at.parent)
+            if (!at.visible || at.opacity <= 0) return false
+        return true
+    }
+    function skeletonOnScreen() {
+        const card = find(stack, c => c instanceof MessageCard)
+        const skeletons = []
+        const collect = item => {
+            if (item instanceof Skeleton) skeletons.push(item)
+            for (const child of item.children) collect(child)
+        }
+        collect(card)
+        return skeletons.some(s => s.shown && onScreen(s))
+    }
+    FrameAnimation {
+        running: test.watchingGap
+        onTriggered: {
+            if (test.body()?.ready) test.watchingGap = false
+            else if (!test.skeletonOnScreen()) test.emptyFrames++
+        }
+    }
     readonly property var snapshot: reader.json ? JSON.parse(reader.json).messages : []
 
     ThreadListModel { id: inbox }
@@ -63,9 +90,11 @@ Item {
                 check(status().mapToItem(card, 0, 0).x === 18, "placeholder aligns with the header inset")
                 check(status().height === reserved, "showing the skeleton lines moves nothing")
                 check(!find(card, c => c.objectName === "bodySlow" && c.visible), "the slow line waits delay-slow-status")
+                watchingGap = true
                 headersOnly = false
             }},
             { what: "the real body measures", until: () => body()?.ready && body().pageHeight > 200, then: () => {
+                check(emptyFrames === 0, "no skeleton and no page on screen for " + emptyFrames + " frames")
                 check(!status().shown && body().html.length > 0, "same-ID hydration replaces the loading state")
                 const loading = find(body(), c => c.objectName === "bodyLoadingStatus")
                 check(loading.label === "Loading message", "an unknown size is not shown as 0 B: " + loading.label)

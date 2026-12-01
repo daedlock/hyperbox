@@ -150,6 +150,19 @@ T.Control {
     readonly property bool bodyMeasured: bodyState !== "" || bodyComponent === null
         || (bodyLoader.item !== null && bodyLoader.item.bodyMeasured)
     property bool waitingForBody: false
+    // A body that was not here has come: the snippet and the skeleton stay while its page
+    // prepares under them (hidden, no height), so the card never shows an empty space between the
+    // skeleton and the page. `holdingStatus` reads only values that keep their value when the body
+    // comes: a binding that also read `bodyState` saw the hold false for an instant, and the
+    // skeleton started its delay again (200-500 ms with nothing on screen).
+    property bool hydrating: false
+    readonly property bool pageReady: bodyLoader.item?.pageReady ?? false
+    readonly property bool holdingStatus: hydrating && !pageReady
+    // After the bindings of the change settle: a body with no page to wait for ends the hold too.
+    function checkHydrated() {
+        if (bodyState === "" && (bodyComponent === null || pageReady)) hydrating = false
+    }
+    onPageReadyChanged: Qt.callLater(checkHydrated)
     property bool bodyTimedOut: false
     property bool heightCapped: false
     readonly property real bodySlideOffset: Theme.motionScale === 0 || instantMotion ? 0
@@ -239,6 +252,7 @@ T.Control {
         paintSettle.running = false
     }
     Component.onCompleted: {
+        hydrating = bodyState !== ""
         openness = collapsed ? 0 : 1
         headerOpenness = openness
         bodyOpacity = openness
@@ -259,22 +273,13 @@ T.Control {
             bodyOpacity = 0
     }
     onBodyStateChanged: {
-        if (!ready || collapsed || openness === 0) return
-        // Hydrating an already-open card from "downloading" to an unmeasured HTML body: hold the
-        // current skeleton height until the page measures instead of shrinking to the 44 px stub.
-        if (bodyState === "" && Theme.motionScale > 0 && !instantMotion && !isBodyMeasured()) {
-            heightMotion.stop()
-            bodyFadeIn.stop()
-            bodyOpacity = 0
-            bodyTimedOut = false
-            waitingForBody = true
-            paintSettle.running = false
-            bodyWait.restart()
-        }
+        if (bodyState !== "") hydrating = true
+        else Qt.callLater(checkHydrated)
     }
     onCollapsedChanged: {
         if (!ready) return
         if (collapsed) {
+            hydrating = false
             bodyTimedOut = false
             heightCapped = false
             cancelBodyWait()
@@ -317,8 +322,8 @@ T.Control {
     }
     onNaturalSpaceChanged: {
         if (!ready || waitingForBody || needsBodyWait()) return
-        if (!collapsed && !bodyTimedOut && Theme.motionScale > 0 && !instantMotion && !isBodyMeasured()) {
-            // Body switched to an unmeasured async body (for example, downloading -> HtmlBody):
+        if (!collapsed && !holdingStatus && !bodyTimedOut && Theme.motionScale > 0 && !instantMotion && !isBodyMeasured()) {
+            // Body switched to an unmeasured async body:
             // hold the current height until it measures instead of shrinking to the 44 px stub.
             heightMotion.stop()
             bodyFadeIn.stop()
@@ -789,6 +794,8 @@ T.Control {
             readonly property bool asyncBody: bodyContent.item !== null && bodyContent.item.ready !== undefined
             readonly property bool bodyMeasured: root.bodyState !== "" || root.bodyComponent === null
                 || (bodyContent.item !== null && (bodyContent.item.ready ?? true))
+            // The page has its final height (`HtmlBody.ready`), or the body is not a page.
+            readonly property bool pageReady: bodyContent.item !== null && (bodyContent.item.ready ?? true)
             function isBodyMeasured() {
                 if (root.bodyState !== "" || root.bodyComponent === null) return true
                 if (!bodyContent.item) return false
@@ -818,20 +825,27 @@ T.Control {
                 }
 
                 Loader {
+                    active: root.bodyState !== "" || root.holdingStatus
+                    visible: active
+                    Layout.fillWidth: true
+                    sourceComponent: bodyStatus
+                }
+
+                Loader {
                     id: bodyContent
                     active: root.bodyComponent !== null && root.bodyState === ""
                     visible: active
+                    // Under the held skeleton: it prepares hidden and takes no height.
+                    opacity: root.holdingStatus ? 0 : 1
+                    Behavior on opacity {
+                        enabled: Theme.motionScale > 0 && !root.instantMotion
+                        NumberAnimation { duration: Theme.duration.base * Theme.motionScale; easing.type: Easing.OutCubic }
+                    }
+                    Layout.preferredHeight: root.holdingStatus ? 0 : -1
                     Layout.fillWidth: true
                     Layout.leftMargin: root.html ? -root.inset : 0
                     Layout.rightMargin: root.html ? -root.inset : 0
                     sourceComponent: root.html ? htmlFrame : root.bodyComponent
-                }
-
-                Loader {
-                    active: root.bodyState !== ""
-                    visible: active
-                    Layout.fillWidth: true
-                    sourceComponent: bodyStatus
                 }
 
                 // .hb-msg__tilerow: the tiles wrap in a row, 8px apart, and never grow; "Save all (n)"
@@ -932,7 +946,8 @@ T.Control {
             ColumnLayout {
                 id: fetch
                 objectName: "bodyFetch"
-                readonly property bool downloading: root.bodyState === "downloading"
+                // The skeleton also stays while the page that came prepares (`holdingStatus`).
+                readonly property bool downloading: root.bodyState === "downloading" || root.bodyState === "" && root.holdingStatus
                 readonly property string label: root.bodyProgress !== ""
                     ? qsTr("Downloading the message · %1").arg(root.bodyProgress) : qsTr("Downloading the message…")
                 visible: downloading
@@ -962,7 +977,7 @@ T.Control {
                     id: slow
                     property bool done: false
                     interval: Theme.timing.delaySlowStatus
-                    running: fetch.downloading
+                    running: root.bodyState === "downloading"
                     onRunningChanged: if (running) done = false
                     onTriggered: done = true
                 }

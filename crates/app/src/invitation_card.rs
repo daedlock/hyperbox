@@ -23,10 +23,11 @@ pub mod qobject {
         #[qinvokable]
         fn answer(self: Pin<&mut InvitationModel>, value: &QString);
 
-        /// The answer was refused; `text` says why, for people.
+        /// The answer did not go; `text` says why, for people. `retry`: false when the engine
+        /// refused it for good (the invitation cannot take an answer), so the card locks.
         #[qsignal]
         #[cxx_name = "answerFailed"]
-        fn answer_failed(self: Pin<&mut InvitationModel>, text: QString);
+        fn answer_failed(self: Pin<&mut InvitationModel>, text: QString, retry: bool);
     }
 
     impl cxx_qt::Threading for InvitationModel {}
@@ -36,6 +37,7 @@ use std::pin::Pin;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
+use hyperbox_core::contract::Error;
 use hyperbox_core::contract::calendar::{Rsvp, When};
 use hyperbox_core::contract::model::{AccountId, MessageId};
 use hyperbox_ical::itip::Method;
@@ -370,9 +372,10 @@ impl qobject::InvitationModel {
             let _ = qt.queue(move |mut model| match done {
                 Ok(()) => model.reload(),
                 Err(e) => {
+                    let retry = !matches!(e, Error::Rejected(_) | Error::NotFound(_));
                     model
                         .as_mut()
-                        .answer_failed(QString::from(user_text(&e).as_str()));
+                        .answer_failed(QString::from(user_text(&e).as_str()), retry);
                     model.reload();
                 }
             });

@@ -37,6 +37,9 @@ pub(super) fn page(html: &str, look: &str) -> Page {
     }));
     let own = Cell::new(false);
     let ground = Rc::new(Cell::new(surface));
+    // Still at the page's level: every element above that painted a background was a page
+    // wrapper (MailTheme::page).
+    let page_level = Rc::new(Cell::new(true));
     let mut style_text = String::new();
     let html_style = Cell::new(false);
     let result = rewrite_str(
@@ -68,7 +71,7 @@ pub(super) fn page(html: &str, look: &str) -> Page {
                         own.set(true);
                     }
                     if !own.get() {
-                        attributes(el, &mut palette.borrow_mut(), &ground)?;
+                        attributes(el, &mut palette.borrow_mut(), &ground, &page_level)?;
                     }
                     Ok(())
                 }),
@@ -264,23 +267,41 @@ fn pin_query(media: &str, dark: bool) -> String {
     out
 }
 
-struct RestoreGround {
-    current: Rc<Cell<Oklch>>,
-    old: Oklch,
+struct Restore<T: Copy> {
+    current: Rc<Cell<T>>,
+    old: T,
 }
-impl Drop for RestoreGround {
+impl<T: Copy> Drop for Restore<T> {
     fn drop(&mut self) {
         self.current.set(self.old)
     }
+}
+
+/// The page's own box: the document, or an element as wide as it (an outer wrapper table).
+fn page_wrapper(el: &Element) -> bool {
+    let full = |value: &str| value.trim() == "100%";
+    matches!(el.tag_name().as_str(), "html" | "body")
+        || el.get_attribute("width").is_some_and(|w| full(&w))
+        || el.get_attribute("style").is_some_and(|style| {
+            parts(&style).any(|part| {
+                matches!(part, Part::Declaration(raw) if fields(raw)
+                    .is_some_and(|(name, value, _, _)| name.eq_ignore_ascii_case("width") && full(value)))
+            })
+        })
 }
 
 fn attributes(
     el: &mut Element,
     theme: &mut MailTheme,
     inherited: &Rc<Cell<Oklch>>,
+    page_level: &Rc<Cell<bool>>,
 ) -> lol_html::HandlerResult {
     let parent = inherited.get();
     let mut ground = parent;
+    let at_page = page_level.get();
+    let wrapper = page_wrapper(el);
+    theme.page = at_page && wrapper;
+    let mut painted = false;
     for attr in ["background", "bgcolor"] {
         if let Some(raw) = el.get_attribute(attr) {
             // 'background' commonly names an image, even a relative URL like "red".
@@ -292,13 +313,16 @@ fn attributes(
                 let mapped = theme.map(color, Role::Background);
                 let bytes = rgb_bytes(mapped);
                 el.set_attribute(attr, &legacy_color(bytes))?;
+                painted = true;
                 // HTML presentation attributes paint their actual eight-bit color.
                 ground = Oklch::from_srgb(srgb(bytes));
             }
         }
     }
     if let Some(style) = el.get_attribute("style") {
-        ground = local_ground(&style, theme, parent).unwrap_or(ground);
+        let local = local_ground(&style, theme, parent);
+        painted |= local.is_some();
+        ground = local.unwrap_or(ground);
         let mut result = String::with_capacity(style.len());
         for part in parts(&style) {
             match part {
@@ -316,14 +340,24 @@ fn attributes(
             el.set_attribute(attr, &legacy_text(theme.readable(fg, ground), ground))?;
         }
     }
-    if ground != parent
+    theme.page = false;
+    // A painted box that is not the page's own (the mail's card) ends the page's level inside it.
+    let leaves_page = at_page && painted && !wrapper;
+    if (ground != parent || leaves_page)
         && let Some(end) = el.end_tag_handlers()
     {
         inherited.set(ground);
-        let restore = RestoreGround {
-            current: inherited.clone(),
-            old: parent,
-        };
+        page_level.set(at_page && !leaves_page);
+        let restore = (
+            Restore {
+                current: inherited.clone(),
+                old: parent,
+            },
+            Restore {
+                current: page_level.clone(),
+                old: at_page,
+            },
+        );
         // The parser also drops a handler when malformed markup implicitly closes its element.
         end.push(Box::new(move |_| {
             drop(restore);
@@ -674,6 +708,44 @@ mod tests {
         }
         let original = document(input, false, DARK, false);
         assert!(original.ends_with(input) && !original.contains(":where(html,body"));
+    }
+
+    #[test]
+    fn page_grounds_join_the_card_but_blocks_in_the_content_keep_their_shade() {
+        // The demo newsletters' shape: a grey page (body and a full-width wrapper), a white card,
+        // and inside it a grey tile and a full-width grey block.
+        let input = r##"<body style="background:#f4f5f8"><table width="100%" style="background:#f4f5f8"><tr><td>
+            <table width="600" style="background:#ffffff"><tr><td width="33%" style="background:#f7f7fa">14</td></tr>
+            <tr><td><table width="100%" style="background:#f6f9fc"><tr><td>Total</td></tr></table></td></tr></table>
+            <table width="100%" bgcolor="#f4f5f8"><tr><td>Footer</td></tr></table></td></tr></table></body>"##;
+        for look in [
+            DARK,
+            "--hb-scheme:light;--hb-surface:#ffffff;--hb-fg:#16161a;--hb-link:#3d2fd6",
+        ] {
+            let Page::Themed(out) = page(input, look) else {
+                panic!("themed")
+            };
+            let grounds: Vec<&str> = out
+                .split("background:")
+                .skip(1)
+                .map(|rest| rest.split(['"', ';']).next().unwrap().trim())
+                .collect();
+            let [body, wrapper, card, tile, block] = grounds[..] else {
+                panic!("{grounds:?}")
+            };
+            assert!(body == wrapper && wrapper == card, "{grounds:?}");
+            assert!(tile != card && block != card, "{grounds:?}");
+            // After the card, the page's level is back: a full-width grey there is the page again.
+            let footer = out
+                .split("bgcolor=\"")
+                .nth(1)
+                .unwrap()
+                .split('"')
+                .next()
+                .unwrap();
+            let card_rgb = rgb_bytes(parse_color(card).unwrap());
+            assert_eq!(footer, legacy_color(card_rgb), "{out}");
+        }
     }
 
     #[test]

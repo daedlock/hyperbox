@@ -39,6 +39,9 @@ T.Control {
     property bool narrow: false
     // A file inside an attached message (P6): Preview only; the previewer saves it.
     property bool previewOnly: false
+    // The file is shown only, with no actions, menu, keys or drag: the Outbox, whose files are
+    // not on this computer to open or save. At rest it looks the same.
+    property bool inert: false
     // Draws a state without input, for the gallery and the state matrix: hover | focus.
     property string forceState: ""
 
@@ -79,8 +82,8 @@ T.Control {
     implicitWidth: 168
     implicitHeight: thumbArea.height + 36
     padding: 0
-    hoverEnabled: true
-    focusPolicy: Qt.StrongFocus
+    hoverEnabled: !inert
+    focusPolicy: inert ? Qt.NoFocus : Qt.StrongFocus
     opacity: dragging || draggingOut ? 0.6 : 1 // .hb-tile--dragging
     Accessible.role: Accessible.Grouping
     Accessible.name: name + ", " + size + (offline ? ", " + qsTr("not on this computer") : "")
@@ -88,6 +91,7 @@ T.Control {
         : runsCode ? qsTr("Hyperbox does not open files that can run programs.") : ""
 
     Keys.onPressed: event => {
+        if (root.inert) return
         const ctrl = event.modifiers & Qt.ControlModifier
         const plain = event.modifiers === Qt.NoModifier || event.modifiers === Qt.KeypadModifier
         if ((event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && plain) {
@@ -115,7 +119,7 @@ T.Control {
     DragHandler {
         id: dragOut
         target: null
-        enabled: !root.offline && root.phase !== "gone"
+        enabled: !root.inert && !root.offline && root.phase !== "gone"
         onActiveChanged: if (active) root.dragStarted()
     }
     readonly property bool draggingOut: dragOut.active
@@ -126,9 +130,11 @@ T.Control {
 
     // A click on the body focuses the tile and shows its actions; it opens nothing.
     TapHandler {
+        enabled: !root.inert
         onTapped: root.forceActiveFocus(Qt.MouseFocusReason)
     }
     TapHandler {
+        enabled: !root.inert
         acceptedButtons: Qt.RightButton
         onTapped: eventPoint => root.contextRequested(eventPoint.position.x, eventPoint.position.y, false)
     }
@@ -271,7 +277,7 @@ T.Control {
                 visible: opacity > 0
                 states: State {
                     name: "shown"
-                    when: root.showHover || root.focusWithin || root.menuOpen
+                    when: !root.inert && (root.showHover || root.focusWithin || root.menuOpen)
                     PropertyChanges { actions.opacity: 1 }
                 }
                 transitions: Transition {

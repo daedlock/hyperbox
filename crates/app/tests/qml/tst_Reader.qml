@@ -16,6 +16,8 @@ Item {
     id: test
     readonly property bool busy: driver.busy
     property var opened: []
+    // mailto: links, for Hyperbox's own compose.
+    property var composed: []
     property var notices: []
     property var clicked: ({})
     // The opened file was on this computer when the desktop got it.
@@ -85,6 +87,7 @@ Item {
             flickable: pane.flickable
             onExpandClicked: id => test.clicked = Object.assign({}, test.clicked, { [id]: true })
             onOpenUrl: link => test.opened = test.opened.concat([link.toString()])
+            onMailtoRequested: link => test.composed = test.composed.concat([link.toString()])
             onNotice: text => test.notices = test.notices.concat([text])
             onToast: options => test.notices = test.notices.concat([options.message])
             onLaunchRequested: file => {
@@ -184,13 +187,16 @@ Item {
                   check(test.revisit.length > 0 && test.revisit.every(h => h === test.digestHeight),
                         "the card never jumps in any frame while the view loads, got " + test.revisit.join(" "))
                   test.revisit = null
-                  // Links go to the desktop's browser; other schemes go nowhere.
+                  // Web links go to the desktop's browser, mail links to Hyperbox's compose; other
+                  // schemes go nowhere.
                   stack.link("https://linear.example.com/hyperbox/digest")
                   stack.link("mailto:billing@fly.example.com")
                   stack.link("file:///etc/passwd")
                   stack.link("javascript:alert(1)")
-                  check(JSON.stringify(test.opened) === '["https://linear.example.com/hyperbox/digest","mailto:billing@fly.example.com"]',
-                        "only web and mail links open, got " + JSON.stringify(test.opened))
+                  check(JSON.stringify(test.opened) === '["https://linear.example.com/hyperbox/digest"]',
+                        "only web links open in the browser, got " + JSON.stringify(test.opened))
+                  check(JSON.stringify(test.composed) === '["mailto:billing@fly.example.com"]',
+                        "a mail link opens Hyperbox's compose, got " + JSON.stringify(test.composed))
                   test.opened = []
                   test.openThread("Photos from the weekend")
               } },

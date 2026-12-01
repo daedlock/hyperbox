@@ -295,6 +295,28 @@ Item {
         if (blocked) notify(blocked)
         else open("forward", target)
     }
+    // A mailto: link in a mail (RFC 6068): a new message to its addresses, with its Cc, Bcc,
+    // subject and body.
+    function newMessageFromLink(link) {
+        const fields = mailtoFields(link)
+        open("new", -1, fields.to, fields)
+    }
+    // The parts of a mailto: link: { to, cc, bcc, subject, body }. The link is the sender's
+    // text: an escape that does not decode stays as it is written, and nothing throws.
+    function mailtoFields(link) {
+        const text = String(link).replace(/^mailto:/i, "")
+        const query = text.indexOf("?")
+        const decode = part => { try { return decodeURIComponent(part) } catch (e) { return part } }
+        const fields = { to: [decode(query < 0 ? text : text.slice(0, query))], cc: [], bcc: [], subject: [], body: [] }
+        for (const pair of query < 0 ? [] : text.slice(query + 1).split("&")) {
+            const equals = pair.indexOf("=")
+            const name = decode(equals < 0 ? pair : pair.slice(0, equals)).toLowerCase()
+            if (Object.prototype.hasOwnProperty.call(fields, name)) fields[name].push(equals < 0 ? "" : decode(pair.slice(equals + 1)))
+        }
+        const list = values => values.filter(v => v.trim() !== "").join(", ")
+        return { to: list(fields.to), cc: list(fields.cc), bcc: list(fields.bcc),
+                 subject: fields.subject[0] ?? "", body: (fields.body[0] ?? "").replace(/\r\n?/g, "\n") }
+    }
 
     function isReply(kind) { return kind === "reply" || kind === "replyAll" }
     function keyOf(state) {
@@ -319,7 +341,8 @@ Item {
         return state.recipients.length === 0 && (state.kind === "forward" || state.subject.trim() === "")
     }
 
-    function open(kind, msg, address = "") {
+    // `link`: a mailto: link's { cc, bcc, subject, body } for a new message.
+    function open(kind, msg, address = "", link = null) {
         if (kind !== "new" && replyState && inThread(msg)) {
             // One box per thread. On its own Message only the mode changes.
             if (replyState.message === msg) {
@@ -357,7 +380,7 @@ Item {
                 return
             }
         }
-        awaiting = { kind: kind, message: msg, address: address }
+        awaiting = { kind: kind, message: msg, address: address, link: link }
         Composer.start(kind, msg)
     }
 
@@ -397,6 +420,11 @@ Item {
         hydrating = false
         sheetWriter.reset(revision(state) > 0)
         if (!revision(state) && !empty(state)) sheetWriter.edit()
+    }
+
+    function linkRecipients(link) {
+        const field = (text, name) => JSON.parse(Composer.recipients(text)).map(r => Object.assign(r, { field: name }))
+        return field(link.cc, "cc").concat(field(link.bcc, "bcc"))
     }
 
     // Plain text as the sheet's rich text: one paragraph per line.
@@ -904,6 +932,7 @@ Item {
             if (!flow.awaiting || flow.awaiting.kind !== s.kind || flow.awaiting.message !== s.message)
                 return
             const address = flow.awaiting.address
+            const link = flow.awaiting.link
             const moving = flow.awaiting.moveFrom
             flow.awaiting = null
             if (moving) {
@@ -918,9 +947,10 @@ Item {
                 account: s.account >= 0 ? s.account : (from ? from.id : -1),
                 replies: { reply: s.reply, replyAll: s.replyAll },
                 subjects: { reply: s.replySubject, forward: s.forwardSubject },
-                recipients: address ? JSON.parse(Composer.recipients(address)) : s.kind === "replyAll" ? s.replyAll
-                    : s.kind === "forward" ? [] : s.reply,
-                subject: s.subject, text: ""
+                recipients: (address ? JSON.parse(Composer.recipients(address)) : s.kind === "replyAll" ? s.replyAll
+                    : s.kind === "forward" ? [] : s.reply).concat(link ? flow.linkRecipients(link) : []),
+                ccShown: !!link?.cc, bccShown: !!link?.bcc,
+                subject: link?.subject || s.subject, text: link?.body ?? ""
             })
         }
         function onSent(key, outbox, offline) {

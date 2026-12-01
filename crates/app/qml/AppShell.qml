@@ -128,7 +128,7 @@ AppFrame {
     readonly property bool showSummary: selecting && openedThread !== currentThread
     onSelectingChanged: {
         openedThread = -1
-        if (!selecting && readerOnScreen) markRead.restart()
+        if (!selecting) readSoon()
     }
 
     // The account just added (its name), until the app restarts. The newest thread does
@@ -229,7 +229,7 @@ AppFrame {
         actions.dismiss()
         reader.open(currentThread)
         pane.follow()
-        if (readerOnScreen) markRead.restart()
+        readSoon()
         const i = list.currentIndex
         if (!draftsView) {
             reader.prefetch(inbox.threadId(i + 1))
@@ -239,7 +239,11 @@ AppFrame {
     }
 
     // A thread that shows after its loading state was on screen fades in; a fast one does not.
-    onThreadShownChanged: if (threadShown === currentThread && loadStatus.seen) pane.fadeIn()
+    onThreadShownChanged: {
+        if (threadShown !== currentThread) return
+        if (loadStatus.seen) pane.fadeIn()
+        readSoon()
+    }
 
     ReaderState {
         id: reading
@@ -261,8 +265,11 @@ AppFrame {
     }
     // A background delivery can populate an empty list and select its first row.
     // Give the reader its normal read delay only while the person can see it.
-    onReaderOnScreenChanged: {
-        if (readerOnScreen) markRead.restart()
+    onReaderOnScreenChanged: readSoon()
+    // The read delay counts from when the thread's content shows: a thread that loads for longer
+    // than the delay is read after it shows, not never.
+    function readSoon() {
+        if (readerOnScreen && currentThread >= 0 && threadShown === currentThread) markRead.restart()
         else markRead.stop()
     }
     Timer {
@@ -365,7 +372,7 @@ AppFrame {
         enabled: root.mailKeys && root.showSummary && root.currentThread >= 0
         onActivated: {
             root.openedThread = root.currentThread
-            if (root.readerOnScreen) markRead.restart()
+            root.readSoon()
         }
     }
     // Shift J, Shift K: the cursor moves and the range runs from the anchor to it.
@@ -1287,7 +1294,7 @@ AppFrame {
         onCheckDragMoved: index => inbox.checkDragTo(index)
         onOpenRequested: index => {
             root.openedThread = inbox.threadId(index)
-            if (root.readerOnScreen) markRead.restart()
+            root.readSoon()
         }
         onThreadMenuRequested: (id, anchor, x, y, keyboard) => actions.showThread(id, anchor, x, y, keyboard)
         // Within 100 px of the end, or no scrolling at all: 50 more (local first, then the
@@ -1776,7 +1783,7 @@ AppFrame {
             id: stack
             instantMotion: root.compact
             menusOpen: !root.mailContentActive || actions.menusOpen || root.globalMenusOpen || compose.sheet.visible
-            onMessageMenuRequested: (message, anchor, x, y, keyboard) => actions.showMessage(message, anchor, x, y, keyboard)
+            onMessageMenuRequested: (message, anchor, x, y, keyboard, page) => actions.showMessage(message, anchor, x, y, keyboard, page)
             onComposeRequested: (kind, message) => compose.open(kind, message)
             replyMessage: compose.replyMessage
             replyLine: compose.replyLine
@@ -1810,6 +1817,7 @@ AppFrame {
             onNotice: text => compose.notify(text)
             onToast: (options, action) => compose.showToast(options, action)
             onOpenUrl: link => Qt.openUrlExternally(link)
+            onMailtoRequested: link => compose.newMessageFromLink(link)
             onCalendarRequested: root.calendarRequested(Qt.OtherFocusReason)
             onLaunchRequested: (file, ask) => desktopFiles.launch(file, ask)
             onFolderRequested: file => desktopFiles.showInFolder(file)

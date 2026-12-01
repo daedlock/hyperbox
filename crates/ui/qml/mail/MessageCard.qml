@@ -18,6 +18,9 @@ T.Control {
     property string time
     property string exactTime
     property bool collapsed: false
+    // Closed, keep the body that the last open made (the host keeps a few: each HTML page is a
+    // Chromium renderer). Set only for a card that has been open.
+    property bool keepBody: false
     // The message has a star: a filled star before the time.
     property bool starred: false
     // A collapsed row that was unread when the thread opened: a 6 px accent-solid dot
@@ -54,7 +57,8 @@ T.Control {
     // card, it takes the card's bottom corners (.hb-msg__body--html). The app no longer uses it
     // (every body sits in the card padding); the designer updates the README.
     property bool html: false
-    // Your own unsent mail (the Outbox): no Reply, Reply all, More or details.
+    // Your own unsent mail (the Outbox): no Reply, Reply all, More or details; its files are shown
+    // only (not on this computer to open or save).
     property bool readOnly: false
     property bool canReplyAll: false
     // The reply box or the draft line of this message. The card takes it as its bottom part: it
@@ -507,7 +511,9 @@ T.Control {
                 top: header.bottom; topMargin: root.bodyGap
                 left: parent.left; right: parent.right
             }
-            active: !root.collapsed || root.openness > 0
+            // A closed card with `keepBody` keeps its body: open again, it has its page, its
+            // selection and its loaded images. Closed, it is transparent and takes no input.
+            active: !root.collapsed || root.openness > 0 || root.keepBody
             enabled: !root.collapsed
             // Opening, it comes in from early on; closing, it is gone before the snippet comes
             // back, so the snippet never shows over its own first line.
@@ -603,6 +609,7 @@ T.Control {
                                 readonly property var modelData: root.attachments[index] ?? ({ name: "", size: "" })
                                 width: root.narrowFiles ? tileFlow.width : implicitWidth
                                 narrow: root.narrowFiles
+                                inert: root.readOnly
                                 name: modelData.name
                                 size: modelData.size
                                 kind: modelData.kind ?? "other"
@@ -629,7 +636,7 @@ T.Control {
                     }
                     TextLink {
                         objectName: "saveAll"
-                        visible: root.attachments.length > 1
+                        visible: root.attachments.length > 1 && !root.readOnly
                         Layout.alignment: root.narrowFiles ? Qt.AlignRight : Qt.AlignRight | Qt.AlignBottom
                         Layout.bottomMargin: root.narrowFiles ? 0 : 10
                         text: qsTr("Save all (%1)").arg(root.attachments.length)

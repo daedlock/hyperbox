@@ -201,7 +201,8 @@ Item {
                 visible: root.tooltipShown || main.hovered || main.visualFocus
                 text: root.actionText
                 kbd: "Enter"
-                x: 60
+                // Over the card above's time at the end of the row, not over its words (.hb-fold__tip).
+                x: main.width - width - 8
                 y: -height - 4
             }
         }

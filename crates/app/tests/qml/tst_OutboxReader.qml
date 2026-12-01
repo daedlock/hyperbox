@@ -5,14 +5,21 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. The Outbox reader's banners (compose.md C14, C15; artboards
-// Outbox "waiting", SendFailed) with real clicks: a failed message offers Retry and Edit draft, a
-// message waiting for sign-in offers Sign in, and a sending one can be neither edited nor deleted.
+// Outbox "waiting", SendFailed) with real clicks: a failed message offers Retry and Edit draft, with
+// or without a reason, and shows its files; a message waiting for sign-in offers Sign in, and a
+// sending one can be neither edited nor deleted.
 Item {
     id: test
     readonly property bool busy: driver.busy
     width: 900
     height: 700
     property var clicked: []
+    // The Outbox reads for the message shown: the test sets the body after the engine's answer.
+    property int reads: 0
+    Connections {
+        target: Composer
+        function onOutboxRead(id, json) { if (id === reader.messageId) test.reads++ }
+    }
 
     function check(ok, what) {
         if (!ok) console.error("FAIL: " + what)
@@ -43,6 +50,29 @@ Item {
         return find(reader)
     }
     TestEvent { id: events }
+    // The card's "Save all" link, shown or not.
+    function saveAll() {
+        const find = item => {
+            for (const c of item.children) {
+                if (c.objectName === "saveAll") return c
+                const found = find(c)
+                if (found) return found
+            }
+            return null
+        }
+        return find(card())
+    }
+    function card() {
+        const find = item => {
+            for (const c of item.children) {
+                if (c.visible && c.attachmentTile !== undefined) return c
+                const found = find(c)
+                if (found) return found
+            }
+            return null
+        }
+        return find(reader)
+    }
 
     OutboxReader {
         id: reader
@@ -69,6 +99,28 @@ Item {
               then: () => {
                   check(test.clicked.join() === "retry,edit", "got " + test.clicked.join())
                   test.clicked = []
+                  test.reads = 0
+                  reader.message = Object.assign({}, reader.message, { id: 4, reason: "" })
+              } },
+            { what: "a failed message with no reason", until: () => test.reads === 1,
+              then: () => {
+                  check(test.banner().text === "Hyperbox could not send this message. Edit the draft or try again.",
+                      "a sentence with no empty reason, got " + test.banner().text)
+                  reader.body = { to: ["Karim Mansour"], text: "Thanks Karim, both redlines look fine.",
+                                  files: [{ name: "Contract-v3-signed.pdf", size: 19293798 }, { name: "scans.zip", size: 9542041 }] }
+              } },
+            { what: "the message shows its files", until: () => test.card()?.attachmentTile(1)?.width > 0,
+              then: () => {
+                  const files = test.card().attachments
+                  check(files.map(f => f.name).join() === "Contract-v3-signed.pdf,scans.zip", "the files, got " + files.map(f => f.name))
+                  check(files[0].size === Format.size(19293798) && files[0].kind === "pdf", "size and kind as the reader shows them")
+                  const tile = test.card().attachmentTile(0)
+                  check(tile.name === "Contract-v3-signed.pdf", "a tile for each file")
+                  // The files are not on this computer to open or save: the tiles show them only.
+                  check(tile.inert && tile.focusPolicy === Qt.NoFocus, "no actions, keys or focus on an Outbox file")
+                  events.mouseMove(tile, tile.width / 2, tile.height / 2, -1, Qt.NoButton, Qt.NoModifier)
+                  check(!tile.showHover, "no hover look on a file with no actions")
+                  check(test.saveAll() !== null && !test.saveAll().visible, "no Save all")
                   reader.message = Object.assign({}, reader.message, { id: 2, state: "queued", reason: "" })
                   reader.waiting = true
               } },

@@ -148,7 +148,8 @@ ColumnLayout {
         easing.type: Easing.BezierSpline
         easing.bezierCurve: Theme.easing.standard
     }
-    signal messageMenuRequested(var message, Item anchor, real x, real y, bool keyboard)
+    // `page`: from a right-click in a mail page, its part of the menu (HtmlBody.contextRequested).
+    signal messageMenuRequested(var message, Item anchor, real x, real y, bool keyboard, var page)
     signal composeRequested(string kind, real message)
     signal senderSearchRequested(string address)
     signal senderComposeRequested(string address)
@@ -181,6 +182,15 @@ ColumnLayout {
                  && root.Window.activeFocusItem?.cursorPosition === undefined
         onActivated: root.toggleDetails(root.contextId())
     }
+    // The cards closed last keep their page, so a close and a reopen keep the selection and the
+    // loaded images. Each page is a Chromium renderer process, so only the last three stay.
+    property var keptBodies: []
+    readonly property int keptBodyCount: 3
+    function bodyClosed(id, closed) {
+        const rest = keptBodies.filter(kept => kept !== id)
+        keptBodies = closed ? rest.concat([id]).slice(-keptBodyCount) : rest
+    }
+
     function copyText(text) {
         if (!text) return
         clipboard.text = text
@@ -207,6 +217,8 @@ ColumnLayout {
     }
     // A link or an opened file, for the desktop (Qt.openUrlExternally).
     signal openUrl(url link)
+    // A mailto: link in a mail: Hyperbox writes the message itself.
+    signal mailtoRequested(url link)
     // "Open in calendar" on an invitation card.
     signal calendarRequested()
     // A toast over the reader ({ message, action, tone }); `action` runs on its action.
@@ -366,7 +378,10 @@ ColumnLayout {
     property bool matchHtmlMail: true
     property real activeThreadId: -1
     property var mailColorOverrides: ({})
-    onActiveThreadIdChanged: mailColorOverrides = ({})
+    onActiveThreadIdChanged: {
+        mailColorOverrides = ({})
+        keptBodies = []
+    }
     onMatchHtmlMailChanged: mailColorOverrides = ({})
     function themedFor(messageId) {
         return mailColorOverrides[messageId] ?? matchHtmlMail
@@ -382,7 +397,8 @@ ColumnLayout {
     }
     function link(url) {
         const scheme = url.toString().split(":")[0].toLowerCase()
-        if (["http", "https", "mailto"].includes(scheme)) root.openUrl(url)
+        if (scheme === "mailto") root.mailtoRequested(url)
+        else if (["http", "https"].includes(scheme)) root.openUrl(url)
     }
     function allowImagesFrom(who) {
         if (who !== "" && !root.imagesFrom.includes(who)) root.imagesFrom = root.imagesFrom.concat([who])
@@ -493,10 +509,15 @@ ColumnLayout {
             // The rows of the step that empties a fold show their words only after the fold's
             // went out, all together, so the second row never shows before the first.
             contentItem.opacity: rows ? rows.firstFade : 1
+            // A step's rows come in while its block grows (FoldBlock rows.reveal). Rows past the
+            // reader's end are not read each frame.
+            opacity: rows && rows.growing && index <= rows.shownTo ? rows.reveal(index, y, height) : 1
 
             Layout.fillWidth: true
             visible: message !== null
             collapsed: root.openMessages[messageId] !== true
+            keepBody: root.keptBodies.includes(messageId)
+            onCollapsedChanged: root.bodyClosed(messageId, collapsed)
             unread: root.planUnread.has(messageId)
             from: message ? message.from : ""
             photoSource: senderPhoto.source
@@ -531,8 +552,8 @@ ColumnLayout {
             details: message && root.detailsVisible(messageId) ? detailPanel : null
             onDetailsClicked: root.toggleDetails(messageId)
             onSenderClicked: anchor => senderPopup.show(anchor, message)
-            onMoreClicked: anchor => root.messageMenuRequested(message, anchor, 0, anchor.height, anchor.visualFocus)
-            onContextRequested: (anchor, x, y, keyboard) => root.messageMenuRequested(message, anchor, x, y, keyboard)
+            onMoreClicked: anchor => root.messageMenuRequested(message, anchor, 0, anchor.height, anchor.visualFocus, null)
+            onContextRequested: (anchor, x, y, keyboard) => root.messageMenuRequested(message, anchor, x, y, keyboard, null)
             canReplyAll: message?.can_reply_all === true
             onReplyClicked: root.composeRequested("reply", messageId)
             onReplyAllClicked: root.composeRequested("replyAll", messageId)
@@ -659,7 +680,7 @@ ColumnLayout {
                     knownHeight: root.heights.get(heightKey) ?? 0
                     bytes: card.message ? card.message.size : 0
                     profile: root.mailProfile ? root.mailProfile.instance() : null
-                    onContextRequested: (anchor, x, y) => card.contextRequested(anchor, x, y, false)
+                    onContextRequested: (anchor, x, y, page) => root.messageMenuRequested(card.message, anchor, x, y, false, page)
                     onMeasured: height => root.rememberHeight(heightKey, height)
                     onLinkActivated: url => root.link(url)
                     onReadingKey: event => root.flickable?.readingKey?.(event)
@@ -987,12 +1008,26 @@ ColumnLayout {
                     Item {
                         anchors { fill: parent; topMargin: -8; leftMargin: -8; rightMargin: -8; bottomMargin: -3 * block.progress }
                         clip: block.progress < 1
-                        opacity: block.fade
+                        // The step that empties the fold crossfades as one; other steps fade by row.
+                        opacity: block.last ? block.fade : 1
                         ColumnLayout {
                             id: rows
                             anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 8; rightMargin: 8; topMargin: 8 + block.pad }
                             spacing: 6
                             readonly property bool foldRows: true
+                            // While a step's block grows, a row comes in as it gets fully inside
+                            // the block, so the clip never cuts through a row's words; and the
+                            // first rows come in turn, stagger-enter apart, so a long step (Show
+                            // all) shows where its rows come from.
+                            readonly property bool growing: block.progress < 1 && !block.last
+                            readonly property int staggered: 4
+                            function reveal(index, y, height) {
+                                const inside = Math.max(0, Math.min(1, (block.height - block.pad - y) / Math.max(1, height)))
+                                const lead = Math.min(index, staggered) * Theme.duration.staggerEnter
+                                const span = Theme.duration.slow - staggered * Theme.duration.staggerEnter
+                                const turn = Math.max(0, Math.min(1, (block.fade * Theme.duration.slow - lead) / span))
+                                return inside * turn
+                            }
                             readonly property real firstFade: block.firstFade
                             readonly property int shownFrom: block.shownFrom
                             readonly property int shownTo: block.shownTo

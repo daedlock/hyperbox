@@ -4,13 +4,13 @@ Hyperbox Brand artifact (page "Hyperbox brand (current)", hand-off 2026-11-28; i
 
 - hicolor/scalable/apps/email.hyperbox.Hyperbox.svg and hicolor/<px>x<px>/apps/email.hyperbox.Hyperbox.png:
   the installed app icon, the indigo box [one icon for light and dark desktops].
-- hicolor/symbolic/apps/email.hyperbox.Hyperbox[-clear]-symbolic.svg: the one-colour glyph that the desktop
-  recolours, for the tray [top bars, trays and panels]: mail waits, or inbox clear.
+- hicolor/symbolic/apps/email.hyperbox.Hyperbox[-clear]-symbolic.svg: the one-colour depth glyph (right face at
+  60 %) that the desktop recolours, for the tray [top bars, trays and panels]: mail waits, or inbox clear.
 - crates/ui/images/hyperbox-icon.png and @2x: the app icon in the app (first run, 48 px) and the notification.
 - crates/ui/images/hyperbox-empty.png and @2x: the empty box [“Inbox clear” states], 128 px.
 - crates/ui/images/tray/email.hyperbox.Hyperbox-tray-{waits,clear}-<px>.png: the white glyph, for a tray that
-  takes pixmaps only (the app makes the black one); below 20 px the flat glyph, from 20 px the depth glyph
-  [16 px flat; 24 and 32 px depth].
+  takes pixmaps only (the app makes the black one); the depth glyph at every size
+  [16, 24 and 32 px: the depth glyph].
 - dev/: the icon of a dev profile (a debug build): the app icon with a "DEV" pill, so the launcher and the
   taskbar tell it from the release app. The app installs it under the profile's app ID (dev_launcher.rs).
   It is not a brand file: the letters are strokes, so the icon needs no font.
@@ -57,9 +57,8 @@ def main():
     render('hyperbox-empty.svg', 128, IMAGES / 'hyperbox-empty.png')
     render('hyperbox-empty.svg', 256, IMAGES / 'hyperbox-empty@2x.png')
     for px in TRAY:
-        depth = '-depth' if px >= 20 else ''
-        render(f'mono-hyperbox{depth}-white.svg', px, IMAGES / 'tray' / f'{APP_ID}-tray-waits-{px}.png')
-        render(f'mono-hyperbox{depth}-clear-white.svg', px, IMAGES / 'tray' / f'{APP_ID}-tray-clear-{px}.png')
+        render('mono-hyperbox-depth-white.svg', px, IMAGES / 'tray' / f'{APP_ID}-tray-waits-{px}.png')
+        render('mono-hyperbox-depth-clear-white.svg', px, IMAGES / 'tray' / f'{APP_ID}-tray-clear-{px}.png')
     dev = HERE / 'dev' / 'scalable.svg'
     dev.parent.mkdir(parents=True, exist_ok=True)
     dev.write_text((BRAND / 'hyperbox.svg').read_text().replace('</svg>', ' ' + DEV_PILL + '</svg>'))

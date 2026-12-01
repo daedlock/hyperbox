@@ -240,6 +240,7 @@ Item {
                     echo = -1
                     resize.stop()
                     giveUp.stop()
+                    growSettle.stop()
                     still.release()
                     sizing = true
                     zooming = false
@@ -282,6 +283,12 @@ Item {
                         resize.restart()
                         return
                     }
+                    // Images that load one after the other grow the page in steps: each step
+                    // resizes the view, and Chromium draws the new part a frame later. One change
+                    // for the steps of `growSettle` shows one jump, not one per image.
+                    if (!growSettle.running) growSettle.start()
+                }
+                function applyGrowth() {
                     const height = Math.ceil(contentsSize.height)
                     if (height <= root.pageHeight || height === echo || root.pageHeight >= root.maxHeight) return
                     if (height - root.pageHeight >= lastGrowth) {
@@ -344,6 +351,11 @@ Item {
                     id: resize
                     interval: 150
                     onTriggered: still.take()
+                }
+                Timer {
+                    id: growSettle
+                    interval: 100
+                    onTriggered: if (web.measured && !web.sizing) web.applyGrowth()
                 }
                 // The page kept its height: no size change comes, so the last height stands.
                 Timer {

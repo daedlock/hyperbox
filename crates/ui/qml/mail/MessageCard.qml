@@ -18,9 +18,11 @@ T.Control {
     property string time
     property string exactTime
     property bool collapsed: false
-    // Closed, keep the body that the last open made (the host keeps a few: each HTML page is a
-    // Chromium renderer). Set only for a card that has been open.
+    // Closed, keep the body: the one that the last open made, or one the host prepares before a
+    // click (the host keeps a few: each HTML page is a Chromium renderer).
     property bool keepBody: false
+    // The pointer or the keyboard focus is on the collapsed card: it may open next.
+    readonly property bool mayOpen: collapsed && (compactHit.containsMouse || disclosure.activeFocus)
     // The message has a star: a filled star before the time.
     property bool starred: false
     // A collapsed row that was unread when the thread opened: a 6 px accent-solid dot
@@ -145,6 +147,10 @@ T.Control {
     // Opens and resizes without motion: in a compact window the page push is the only motion
     // (owner, 2026-11-12).
     property bool instantMotion: false
+    // Opens and closes without motion: the card takes its new height and shows its body in one
+    // frame. A reader opens many messages, and a motion on each one is noise (owner, 2026-12-01).
+    property bool noMotion: true
+    readonly property bool snapHeight: Theme.motionScale === 0 || instantMotion || noMotion
     readonly property int motionDuration: (collapsed ? Theme.duration.base : Theme.duration.slow) * Theme.motionScale
     readonly property bool bodyMeasured: bodyState !== "" || bodyComponent === null
         || (bodyLoader.item !== null && bodyLoader.item.bodyMeasured)
@@ -175,7 +181,7 @@ T.Control {
         return Math.max(headerInset + 120, remaining)
     }
     function cappedTarget(space) {
-        if (collapsed || Theme.motionScale === 0 || root.instantMotion) {
+        if (collapsed || snapHeight) {
             heightCapped = false
             return space
         }
@@ -203,7 +209,7 @@ T.Control {
         const targetDuration = customDuration !== undefined
             ? customDuration
             : (collapsed ? Theme.duration.base : Theme.duration.slow) * Theme.motionScale
-        if (Theme.motionScale === 0 || root.instantMotion) {
+        if (snapHeight) {
             animation.stop()
             root[animation.property] = value
             return
@@ -231,7 +237,7 @@ T.Control {
         if (collapsed) bodyOpacity = 0
     }
     function startHeightSpring(target, driveOpenness) {
-        if (Theme.motionScale === 0 || root.instantMotion) {
+        if (snapHeight) {
             heightSpring.running = false
             springVelocity = 0
             heightCapped = false
@@ -256,7 +262,7 @@ T.Control {
     }
     function startBodyFadeIn(fromColdWait) {
         bodyFadeIn.stop()
-        if (Theme.motionScale === 0 || root.instantMotion) {
+        if (snapHeight) {
             bodyOpacity = 1
             return
         }
@@ -270,9 +276,10 @@ T.Control {
         bodyFadeIn.start()
     }
     function beginOpen(fromColdWait) {
+        // The header first: without motion, its open height and the body's come in one change.
+        moveTo(headerMotion, 1, Math.round(180 * Theme.motionScale))
         const target = cappedTarget(targetSpace())
         startHeightSpring(target, openness < 1)
-        moveTo(headerMotion, 1, Math.round(180 * Theme.motionScale))
         startBodyFadeIn(fromColdWait === true)
     }
     function cancelBodyWait() {
@@ -322,7 +329,7 @@ T.Control {
             heightCapped = false
             cancelBodyWait()
             bodyFadeIn.stop()
-            if (Theme.motionScale > 0 && !instantMotion) {
+            if (!snapHeight) {
                 const cap = visibleSpaceCap()
                 if (spaceBelowHeader > cap) {
                     spaceBelowHeader = cap
@@ -428,7 +435,7 @@ T.Control {
     FrameAnimation {
         id: heightSpring
         onTriggered: {
-            if (Theme.motionScale === 0 || root.instantMotion) {
+            if (root.snapHeight) {
                 root.finishHeightSpring()
                 return
             }

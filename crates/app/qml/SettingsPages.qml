@@ -24,6 +24,8 @@ Item {
     required property QtObject privacy
     required property QtObject notifications
     required property QtObject desktop
+    // { preparedPages } (QtCore Settings in Main.qml; the reader reads it).
+    required property QtObject advanced
     // UpdateFlow (Main.qml): Settings › About.
     required property QtObject updates
     // The section to show: one of `sections`.
@@ -33,7 +35,7 @@ Item {
     // The account whose page shows (S2); -1 for the account list.
     property real accountId: -1
 
-    readonly property var sections: [qsTr("Appearance"), qsTr("Accounts"), qsTr("Notifications"), qsTr("Booking"), qsTr("About")]
+    readonly property var sections: [qsTr("Appearance"), qsTr("Accounts"), qsTr("Notifications"), qsTr("Booking"), qsTr("Advanced"), qsTr("About")]
     readonly property var accounts: JSON.parse(MailService.accountsJson)
     readonly property var states: JSON.parse(MailService.accountStatesJson)
     readonly property var account: accounts.find(a => a.id === accountId) ?? null
@@ -102,7 +104,7 @@ Item {
     }
     // The stack follows `section` and `account`: a section replaces it, with the motion's
     // direction from the menu order; an account's page opens on top of Accounts.
-    readonly property var sectionPages: [appearancePage, accountsPage, notificationsPage, bookingPage, aboutPage]
+    readonly property var sectionPages: [appearancePage, accountsPage, notificationsPage, bookingPage, advancedPage, aboutPage]
     readonly property alias aboutPage: aboutPage
     readonly property alias updateStatus: updateStatus
 
@@ -692,6 +694,33 @@ Item {
             onOpenBridge: root.openBridge()
             onFixChanged: if (fix === "bridgeCert" && root.accountId >= 0) MailService.bridgeCertificates(root.accountId)
             onRemoveClicked: root.askRemove(root.account)
+        }
+    }
+
+    SectionPage {
+        id: advancedPage
+        title: qsTr("Advanced")
+        lede: qsTr("How Hyperbox uses the memory of this computer. Changes apply right away.")
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+
+            SettingRow {
+                title: qsTr("Prepare messages")
+                description: qsTr("Hyperbox prepares the messages you are likely to open next, so they open at once. Each prepared message uses about 40 MB of memory.")
+                Segmented {
+                    objectName: "preparedPagesControl"
+                    label: qsTr("Prepare messages")
+                    options: [
+                        { value: 0, label: qsTr("Off") },
+                        { value: 2, label: qsTr("2 messages") },
+                        { value: 4, label: qsTr("4 messages") }
+                    ]
+                    value: root.advanced.preparedPages
+                    onActivated: v => root.advanced.preparedPages = v
+                }
+            }
         }
     }
 

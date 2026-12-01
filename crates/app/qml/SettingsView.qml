@@ -17,6 +17,7 @@ AppFrame {
     required property QtObject privacy
     required property QtObject notifications
     required property QtObject desktop
+    required property QtObject advanced
     // UpdateFlow (Main.qml): Settings › About.
     required property QtObject updates
 
@@ -84,6 +85,7 @@ AppFrame {
         privacy: root.privacy
         notifications: root.notifications
         desktop: root.desktop
+        advanced: root.advanced
         updates: root.updates
         onAdded: (name, calendars) => root.added(name, calendars)
         onOpenOutbox: root.openOutbox()

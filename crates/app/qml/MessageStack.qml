@@ -191,6 +191,46 @@ ColumnLayout {
     function bodyClosed(id, closed) {
         const rest = keptBodies.filter(kept => kept !== id)
         keptBodies = closed ? rest.concat([id]).slice(-keptBodyCount) : rest
+        if (!closed) preparedBodies = preparedBodies.filter(prepared => prepared !== id)
+    }
+    // Collapsed messages that may open next (under the pointer, with the keyboard focus, the
+    // newest unread one) load their page hidden, so a click shows it in the next frame at its
+    // final height, with no skeleton. Each page is a Chromium renderer (about 37 MB), so at most
+    // `preparedPages` stay, the oldest goes first, and all go after `preparedLife` without a
+    // click. 0 turns it off (Settings › Advanced).
+    property int preparedPages: 2
+    property var preparedBodies: []
+    readonly property int preparedLife: 30000
+    function prepareBody(id) {
+        if (preparedPages <= 0 || openMessages[id] === true || keptBodies.includes(id) || flickable?.moving) return
+        // Only a card near the visible part has a page (HtmlBody.near); a row from a fold
+        // downloads its body only when you open it (R11).
+        if (!Array.from(liveCards).some(card => card.messageId === id && card.kept && !card.unfoldedRow)) return
+        preparedBodies = preparedBodies.filter(prepared => prepared !== id).concat([id]).slice(-preparedPages)
+        preparedRelease.restart()
+    }
+    function prepareLikely() {
+        for (let i = messages.length - 1; i >= 0; --i) {
+            const id = messages[i].id
+            if (planUnread.has(id) && openMessages[id] !== true) {
+                prepareBody(id)
+                return
+            }
+        }
+    }
+    onPreparedPagesChanged: preparedBodies = preparedPages > 0 ? preparedBodies.slice(-preparedPages) : []
+    Timer {
+        id: preparedRelease
+        interval: root.preparedLife
+        onTriggered: root.preparedBodies = []
+    }
+    Timer {
+        id: likelySettle
+        interval: 400
+        onTriggered: {
+            if (root.flickable?.moving) restart()
+            else root.prepareLikely()
+        }
     }
 
     function copyText(text) {
@@ -352,6 +392,8 @@ ColumnLayout {
         loadOnce = {}
         localDetails = {}
         senderPopup.close()
+        // Its newest unread message is prepared once the reader is still.
+        if (preparedPages > 0) likelySettle.restart()
     }
 
     // The card's look for HTML mail that is only text (html::document): theme colors, the body
@@ -375,6 +417,7 @@ ColumnLayout {
     onActiveThreadIdChanged: {
         mailColorOverrides = ({})
         keptBodies = []
+        preparedBodies = []
     }
     onMatchHtmlMailChanged: mailColorOverrides = ({})
     function themedFor(messageId) {
@@ -524,7 +567,13 @@ ColumnLayout {
             viewport: root.flickable
             visible: message !== null
             collapsed: root.openMessages[messageId] !== true
-            keepBody: root.keptBodies.includes(messageId)
+            keepBody: root.keptBodies.includes(messageId) || root.preparedBodies.includes(messageId)
+            // A short rest, so a pointer that passes over the cards prepares none of them.
+            Timer {
+                interval: 80
+                running: card.mayOpen && root.preparedPages > 0
+                onTriggered: root.prepareBody(card.messageId)
+            }
             // Not while the card is made: its first `collapsed` is no close, and a page kept for it
             // would load hidden for a message nobody opened.
             onCollapsedChanged: if (ready) root.bodyClosed(messageId, collapsed)

@@ -28,6 +28,8 @@ Item {
     required property QtObject privacy
     required property QtObject notifications
     required property QtObject desktop
+    // { preparedPages } (QtCore Settings in Main.qml; the reader reads it).
+    required property QtObject advanced
     // UpdateFlow (Main.qml): Settings › General.
     required property QtObject updates
     // The section to show: one of `sections`.
@@ -40,13 +42,15 @@ Item {
     property real accountId: -1
 
     readonly property var sections: [qsTr("General"), qsTr("Appearance"), qsTr("Accounts"), qsTr("Notifications"),
-        qsTr("Privacy"), qsTr("Booking"), qsTr("About")]
+        qsTr("Privacy"), qsTr("Booking"), qsTr("Advanced"), qsTr("About")]
     readonly property var icons: ({ [qsTr("General")]: "sliders", [qsTr("Appearance")]: "droplet", [qsTr("Accounts")]: "people",
-        [qsTr("Notifications")]: "bell", [qsTr("Privacy")]: "shield", [qsTr("Booking")]: "link", [qsTr("About")]: "info" })
+        [qsTr("Notifications")]: "bell", [qsTr("Privacy")]: "shield", [qsTr("Booking")]: "link", [qsTr("Advanced")]: "settings",
+        [qsTr("About")]: "info" })
     readonly property var summaries: ({ [qsTr("General")]: qsTr("Startup and updates"),
         [qsTr("Appearance")]: qsTr("Theme, layout, mail list and messages"), [qsTr("Accounts")]: qsTr("Your accounts and sync"),
         [qsTr("Notifications")]: qsTr("New mail and bookings"), [qsTr("Privacy")]: qsTr("Remote images and sender photos"),
-        [qsTr("Booking")]: qsTr("Link, event types and hours"), [qsTr("About")]: qsTr("Version, what is new and source code") })
+        [qsTr("Booking")]: qsTr("Link, event types and hours"), [qsTr("Advanced")]: qsTr("Speed and memory"),
+        [qsTr("About")]: qsTr("Version, what is new and source code") })
     readonly property var accounts: JSON.parse(MailService.accountsJson)
     readonly property var states: JSON.parse(MailService.accountStatesJson)
     readonly property var account: accounts.find(a => a.id === accountId) ?? null
@@ -90,7 +94,7 @@ Item {
     readonly property alias aboutPage: aboutPage
     readonly property alias updateStatus: updateStatus
     readonly property alias bookingPage: bookingPage
-    readonly property var sectionPages: [generalPage, appearancePage, accountsPage, notificationsPage, privacyPage, bookingPage, aboutPage]
+    readonly property var sectionPages: [generalPage, appearancePage, accountsPage, notificationsPage, privacyPage, bookingPage, advancedPage, aboutPage]
 
     // An account was added from Settings, with the calendars it connected.
     signal added(string name, var calendars)
@@ -874,6 +878,34 @@ Item {
                         hideLabel: true
                         checked: root.privacy.companyLogos
                         onToggled: root.privacy.companyLogos = checked
+                    }
+                }
+            }
+        }
+    }
+
+    // Settings › Advanced: how Hyperbox trades memory for speed.
+    Section {
+        id: advancedPage
+        title: qsTr("Advanced")
+        lede: qsTr("How Hyperbox uses the memory of this computer. Changes apply right away.")
+
+        SettingGroup {
+            title: qsTr("Messages")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Prepare messages")
+                    description: qsTr("Hyperbox prepares the messages you are likely to open next, so they open at once. Each prepared message uses about 40 MB of memory.")
+                    Segmented {
+                        objectName: "preparedPagesControl"
+                        label: qsTr("Prepare messages")
+                        options: [
+                            { value: 0, label: qsTr("Off") },
+                            { value: 2, label: qsTr("2 messages") },
+                            { value: 4, label: qsTr("4 messages") }
+                        ]
+                        value: root.advanced.preparedPages
+                        onActivated: v => root.advanced.preparedPages = v
                     }
                 }
             }

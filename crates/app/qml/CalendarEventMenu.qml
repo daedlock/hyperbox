@@ -8,14 +8,17 @@ Menu {
     property var sourcePoint: null
     property var occurrence
     property bool choosing: false
-    readonly property bool hasMeeting: !occurrence?.cancelled && /^https:\/\/[^\s]+$/i.test(occurrence?.joinUrl ?? "")
+    // The event's actions (CalendarWeekPage.eventActions): the palette shows the same ones.
+    property var actions: []
     signal chosen(string action, Item anchor, var point, var occurrence)
 
-    function showFor(anchor, point, event) {
+    function action(id) { return actions.find(a => a.id === id) ?? null }
+    function showFor(anchor, point, event, eventActions) {
         choosing = false
         sourceItem = anchor
         sourcePoint = point
         occurrence = event
+        actions = eventActions
         if (point === null) popupFromKeyboard(anchor)
         else popup(anchor, point.x, point.y)
     }
@@ -24,39 +27,32 @@ Menu {
         chosen(action, sourceItem, sourcePoint, occurrence)
     }
     onClosed: if (!choosing && sourceItem?.visible) sourceItem.forceActiveFocus(Qt.PopupFocusReason)
-    MenuItem { text: qsTr("Open event"); onTriggered: menu.choose("open") }
-    MenuItem {
-        visible: menu.hasMeeting; height: visible ? implicitHeight : 0
-        text: menu.occurrence?.meetingProvider ? qsTr("Join %1").arg(menu.occurrence.meetingProvider) : qsTr("Join meeting")
-        icon.name: "external"; onTriggered: menu.choose("join")
-    }
-    MenuItem {
-        visible: menu.hasMeeting; height: visible ? implicitHeight : 0
-        text: qsTr("Copy meeting link"); icon.name: "copy"; onTriggered: menu.choose("copy")
-    }
-    MenuItem {
-        visible: menu.occurrence?.editable === true
-        height: visible ? implicitHeight : 0
-        text: menu.occurrence?.recurringInstance ? qsTr("Edit this occurrence") : qsTr("Edit event")
-        icon.name: "pencil"; onTriggered: menu.choose("edit")
-    }
+    MenuItem { text: menu.action("open")?.label ?? ""; onTriggered: menu.choose("open") }
     Repeater {
-        model: menu.occurrence?.canRespond && !menu.occurrence?.cancelled ? [
-            { label: qsTr("Accept"), verb: "accepted", response: "yes" }, { label: qsTr("Maybe"), verb: "tentative", response: "maybe" },
-            { label: qsTr("Decline"), verb: "declined", response: "no" }] : []
+        model: menu.actions.filter(a => ["join", "copy", "edit"].includes(a.id))
         MenuItem {
             required property var modelData
             text: modelData.label
-            checkable: true; checked: menu.occurrence?.response === modelData.response
-            onTriggered: menu.choose(modelData.verb)
+            icon.name: modelData.icon
+            onTriggered: menu.choose(modelData.id)
         }
     }
-    MenuSeparator { visible: !!menu.occurrence?.editable || !!menu.occurrence?.canRemove; height: visible ? implicitHeight : 0 }
+    Repeater {
+        model: menu.actions.filter(a => a.response)
+        MenuItem {
+            required property var modelData
+            text: modelData.label
+            checkable: true; checked: modelData.current
+            onTriggered: menu.choose(modelData.id)
+        }
+    }
+    MenuSeparator { visible: !!menu.removal; height: visible ? implicitHeight : 0 }
+    readonly property var removal: actions.find(a => a.danger) ?? null
     MenuItem {
-        visible: (!!menu.occurrence?.editable || !!menu.occurrence?.canRemove) && !menu.occurrence?.cancelled
+        visible: !!menu.removal
         height: visible ? implicitHeight : 0
-        text: menu.occurrence?.editable ? qsTr("Delete event") : qsTr("Remove from my calendar")
+        text: menu.removal?.label ?? ""
         icon.name: "trash"; danger: true
-        onTriggered: menu.choose(menu.occurrence?.editable ? "delete" : "remove")
+        onTriggered: menu.choose(menu.removal.id)
     }
 }

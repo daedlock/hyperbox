@@ -8,7 +8,8 @@ Item {
     readonly property bool busy: driver.busy
     property real first: -1
     property real digest: -1
-    AppShell { id: shell; width: parent.width; height: parent.height }
+    AppShell { id: shell; width: parent.width; height: parent.height; commandCenter: commands }
+    CommandCenter { id: commands; sources: shell.commandSources; keysEnabled: shell.paletteKeys }
 
     function find(item, matches) {
         if (!item || !item.visible) return null

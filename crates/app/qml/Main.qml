@@ -389,9 +389,10 @@ Window {
     // A reminder or a change opens its event card; a cancellation or a summary opens its day;
     // the missed-reminders summary opens today.
     property var calendarTarget: null
-    function openCalendarAt(key, date) {
+    // `create`: a new event today (the palette's "New event" from Mail or Settings).
+    function openCalendarAt(key, date, create = false) {
         settingsOpen = false
-        calendarTarget = { key: key, date: date }
+        calendarTarget = { key: key, date: date, create: create }
         requestWorkspace(true)
         showCalendarTarget()
     }
@@ -399,7 +400,9 @@ Window {
         if (!calendarTarget || !displayingCalendar) return
         const target = calendarTarget
         calendarTarget = null
-        if (target.key) calendar.item.openEvent(target.key, target.date)
+        // After the page takes the keys: it makes an event only while it is the active page.
+        if (target.create) Qt.callLater(() => calendar.item?.createOnDate(calendar.item.today))
+        else if (target.key) calendar.item.openEvent(target.key, target.date)
         else if (target.date) calendar.item.selectDate(calendar.item.parseDate(target.date))
         else calendar.item.goToday()
     }
@@ -793,6 +796,34 @@ Window {
             else (displayingCalendar ? calendar.item : shell.item)?.restoreAfterSettings(workspaceFocusReason)
         })
     }
+    // Mail or Calendar from anywhere, as the rail opens them.
+    function showWorkspace(wantCalendar) {
+        if (settingsOpen) closeSettings()
+        requestWorkspace(wantCalendar, Qt.TabFocusReason)
+    }
+
+    // The one command palette (Ctrl K): the focus and the selection of the page on show first,
+    // then the page, then the whole app.
+    CommandCenter {
+        id: commandCenter
+        keysEnabled: window.mailReady && !window.adding && !window.calendarPending
+            && (window.settingsOpen ? !(settingsView.item?.pages.busy ?? true)
+                : ((window.displayingCalendar ? calendar.item?.paletteKeys : shell.item?.paletteKeys) ?? false))
+        sources: !window.mailReady ? [] : globalCommands.sources
+            .concat(!window.settingsOpen && !window.displayingCalendar ? shell.item?.commandSources ?? [] : [])
+            .concat(!window.settingsOpen && window.displayingCalendar ? calendar.item?.commandSources ?? [] : [])
+    }
+    GlobalCommands {
+        id: globalCommands
+        host: window
+        appearance: appearanceSettings
+        updates: updateFlow
+        mailShell: shell.item
+        calendarPage: calendar.item
+        settings: settingsView.item
+    }
+    Binding { target: shell.item; property: "commandCenter"; value: commandCenter; when: !!shell.item }
+
     // The last account removed: first-run setup starts again from Welcome.
     Connections {
         target: window.mailOpen ? AccountSetup : null

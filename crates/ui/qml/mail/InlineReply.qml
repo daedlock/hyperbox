@@ -6,7 +6,7 @@ import Hyperbox.Ui
 // The reply box (R, Shift R, F): the recipients with a Reply / Reply all / Forward switch, the body,
 // and a footer with attach, pop out, discard, the draft status, Send later and Send. `joined`: it is
 // the bottom part of the MessageCard it answers, so the card draws the surface and the ring.
-// InlineReply { to: ["Lina Haddad"]; text: "…"; status: qsTr("Draft saved") }
+// InlineReply { to: ["Lina Haddad"]; status: qsTr("Draft saved") }; reply.editor.load(html, text)
 // Keys in the body: Ctrl Enter sends, Ctrl Shift Enter pops out, Esc closes and keeps the draft.
 T.Control {
     id: root
@@ -34,7 +34,12 @@ T.Control {
     // Forward needs the body and its files: offline without them, the Forward option is
     // disabled with its reason.
     property bool forwardOffline: false
-    property alias text: body.text
+    // Plain text mode: no formats and no formatting bar.
+    property alias plainText: body.plainText
+    // The formatting bar over the footer; the Formatting button shows and hides it.
+    property bool formatBarShown: false
+    // Clipboard HTML → the editor's HTML (RichTextArea.cleanHtml).
+    property alias cleanHtml: body.cleanHtml
     // "Draft saved", "Saving…" or "Couldn't save draft" (with statusError).
     property string status: qsTr("Draft saved")
     property bool statusError: false
@@ -80,17 +85,11 @@ T.Control {
     // The "…" button and its menu (Insert booking link, Share times): shown when the app has them.
     property bool canMore: false
     signal moreClicked(Item anchor)
-    // Puts plain `text` at the body's caret.
-    function insertText(text) {
-        body.forceActiveFocus(Qt.OtherFocusReason)
-        body.insert(body.cursorPosition, text)
-    }
+    // Puts plain `text` at the body's caret; links stay links.
+    function insertText(text) { body.insertText(text) }
     // Replaces the text from `start` to `end` with plain `text`: a block that changes as it is
     // made (Share times). The body's caret position, for where that block starts.
-    function replaceText(start, end, text) {
-        body.remove(start, end)
-        body.insert(start, text)
-    }
+    function replaceText(start, end, text) { body.replaceText(start, end, text) }
     function caret() { return body.cursorPosition }
 
     implicitWidth: Math.round(Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding))
@@ -166,15 +165,12 @@ T.Control {
         Item {
             Layout.fillWidth: true
             implicitHeight: body.implicitHeight
-            T.TextArea {
+            RichTextArea {
                 id: body
                 anchors { left: parent.left; top: parent.top }
                 height: parent.height
                 width: Math.min(parent.width, Math.round(52 * bodyMetrics.ch + leftPadding + rightPadding))
-                Keys.onPressed: event => {
-                            if (event.matches(StandardKey.Paste) && root.canAttach && root.pasteAttachment)
-                                event.accepted = !!root.pasteAttachment()
-                        }
+                pasteAttachment: root.canAttach ? root.pasteAttachment : null
                 // Fills the card up to its maximum: a wrapped text's own width follows the width it is
                 // given, so it cannot also set the implicit width. The height follows contentHeight, as
                 // the Qt styles do; implicitContentHeight gave a polish loop.
@@ -332,6 +328,15 @@ T.Control {
             onRemoved: index => root.attachmentRemoved(index)
         }
 
+        FormatBar {
+            objectName: "formatBar"
+            visible: root.formatBarShown && !root.plainText
+            editor: body
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            Layout.topMargin: 4
+        }
+
         // .hb-reply__foot: height 48px, padding 0 10px 0 12px, gap 2px.
         RowLayout {
             Layout.fillWidth: true
@@ -346,8 +351,18 @@ T.Control {
                 onCard: true
                 icon.name: "paperclip"
                 text: qsTr("Attach files")
-                    kbd: "Ctrl Shift A"
+                kbd: "Ctrl Shift A"
                 onClicked: root.attachClicked()
+            }
+            IconButton {
+                objectName: "formatToggle"
+                visible: !root.plainText
+                size: "sm"
+                onCard: true
+                icon.name: "type"
+                text: root.formatBarShown ? qsTr("Hide formatting") : qsTr("Formatting")
+                active: root.formatBarShown
+                onClicked: root.formatBarShown = !root.formatBarShown
             }
             IconButton {
                 size: "sm"

@@ -72,7 +72,7 @@ Item {
             { what: "Reply from thread menu", until: () => item("reply"), then: () => { initialAccount = actions.targets[0].accountId; click(item("reply")) } },
             { what: "reply targets newest message", until: () => shell.compose.replyState?.message === newest,
               then: () => {
-                  shell.compose.replyEditor.text = "Keep my draft"
+                  shell.compose.replyEditor.editor.load("", "Keep my draft")
                   shell.compose.editRecipients(true, [{name:"Manual", email:"manual@example.com",invalid:false}], "cc")
                   shell.compose.closeReply()
               } },
@@ -80,7 +80,7 @@ Item {
               then: () => click(button(card(), "Reply all")) },
             { what: "header replies to all on the selected message", until: () => shell.compose.replyState?.kind === "replyAll", then: () => {
                 check(shell.compose.replyState.message === newest, "direct Reply all targets its message")
-                check(shell.compose.replyEditor.text === "Keep my draft" &&
+                check(shell.compose.replyEditor.editor.content().text === "Keep my draft" &&
                       shell.compose.replyState.recipients.some(r => r.email === "manual@example.com"), "mode change keeps the draft and manually added recipients")
                 check(shell.compose.replyState.recipients.some(r => r.field === "cc" && r.name === "Omar Farouk"), "direct Reply all includes Omar")
                 shell.compose.closeReply()

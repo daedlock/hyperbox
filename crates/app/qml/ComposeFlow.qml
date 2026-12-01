@@ -280,6 +280,9 @@ Item {
         location: AppInfo.settingsFile
         category: "compose"
         property string lastFrom
+        // The formatting bar under each composer, as it was left.
+        property bool sheetFormatBar: true
+        property bool replyFormatBar: false
     }
 
     function newMessage() { open("new", -1) }
@@ -398,7 +401,7 @@ Item {
             replyEditor.mode = state.kind
             replyEditor.quoteOpen = false
             replyEditor.recipientEditor.reset(!!state.ccShown, !!state.bccShown)
-            replyEditor.text = state.text
+            loadBody(replyEditor.editor, state)
             restoreInputs(replyEditor.recipientEditor, state)
             hydrating = false
             replyWriter.reset(revision(state) > 0)
@@ -413,9 +416,7 @@ Item {
         sheet.title = state.kind === "new" ? qsTr("New message") : state.kind === "forward" ? qsTr("Forward") : qsTr("Reply")
         sheet.subject = state.subject
         sheet.recipientEditor.reset(!!state.ccShown, !!state.bccShown)
-        // A comment that differs per composition: the body changes, so the editor takes it
-        // even when the text is the same as the last one.
-        sheet.body = html(state.text) + "<!--" + state.key + "-->"
+        loadBody(sheet.bodyEditor, state)
         restoreInputs(sheet.recipientEditor, state)
         if (workspaceActive) sheet.open()
         else sheetSuspended = true
@@ -429,10 +430,31 @@ Item {
         return field(link.cc, "cc").concat(field(link.bcc, "bcc"))
     }
 
-    // Plain text as the sheet's rich text: one paragraph per line.
-    function html(text) {
-        return text.split("\n").map(line => "<p>" + line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</p>").join("")
+    // A composition's body into an editor: its formatted HTML, or its text (plain text mode, and
+    // drafts from before the formatted editor).
+    function loadBody(editor, state) {
+        editor.plainText = !!state.plain
+        editor.load(state.plain ? "" : state.html ?? "", state.text)
     }
+    // The More menu's "Plain text": rich to plain keeps the text with its lists, links and quotes
+    // written out and drops the formats; plain to rich keeps the text as it is.
+    function setPlainText(host, on) {
+        const inline = host !== sheet
+        const editor = inline ? replyEditor.editor : sheet.bodyEditor
+        if (editor.plainText === on) return
+        if (on) {
+            const text = Composer.plainText(editor.format.html())
+            editor.plainText = true
+            editor.load("", text)
+        } else {
+            editor.plainText = false
+        }
+        if (inline) replyState = replyFields(false)
+        else sheetState = sheetFields(false)
+    }
+    // Compose in plain text (Settings › Appearance › Compose): Settings writes it later, so it
+    // is read from the file when a composition starts.
+    function plainByDefault() { return String(settings.value("plainText", false)) === "true" }
 
     function inputs(fields) {
         return {to: fields.toInput.text, cc: fields.ccInput.text, bcc: fields.bccInput.text}
@@ -454,16 +476,19 @@ Item {
     }
     function sheetFields(commit = true) {
         if (commit) sheet.recipientEditor.commitPending()
+        const body = sheet.bodyEditor.content()
         return Object.assign({}, sheetState, {
             ccShown: sheet.recipientEditor.ccShown, bccShown: sheet.recipientEditor.bccShown,
             pendingInputs: inputs(sheet.recipientEditor), subject: sheet.subject,
-            text: sheet.bodyEditor.getText(0, sheet.bodyEditor.length).replace(/[\u2028\u2029]/g, "\n")
+            text: body.text, html: body.html, plain: sheet.bodyEditor.plainText
         })
     }
     function replyFields(commit = true) {
         if (commit) replyEditor.recipientEditor.commitPending()
+        const body = replyEditor.editor.content()
         return Object.assign({}, replyState, {
-            pendingInputs: inputs(replyEditor.recipientEditor), text: replyEditor.text, ccShown: replyEditor.recipientEditor.ccShown,
+            pendingInputs: inputs(replyEditor.recipientEditor), text: body.text, html: body.html,
+            plain: replyEditor.editor.plainText, ccShown: replyEditor.recipientEditor.ccShown,
             bccShown: replyEditor.recipientEditor.bccShown
         })
     }
@@ -533,7 +558,7 @@ Item {
     // Focus into the box: the body with the caret at `caret`, or To for a new forward.
     function focusReply(caret = -1) {
         if (!workspaceActive) return
-        if (replyState?.kind === "forward" && replyState.recipients.length === 0 && replyEditor.text === "") {
+        if (replyState?.kind === "forward" && replyState.recipients.length === 0 && replyEditor.editor.length === 0) {
             replyEditor.recipientEditor.toInput.forceActiveFocus()
         } else {
             replyEditor.editor.forceActiveFocus()
@@ -602,7 +627,7 @@ Item {
         pending[state.key] = state
         Composer.send(state.key, JSON.stringify({
             draftId: state.draftId, kind: state.kind, account: state.account, recipients: state.recipients,
-            subject: state.subject, text: state.text, message: state.message
+            subject: state.subject, text: state.text, html: state.html ?? "", plain: !!state.plain, message: state.message
         }))
     }
 
@@ -953,7 +978,7 @@ Item {
                 recipients: (address ? JSON.parse(Composer.recipients(address)) : s.kind === "replyAll" ? s.replyAll
                     : s.kind === "forward" ? [] : s.reply).concat(link ? flow.linkRecipients(link) : []),
                 ccShown: !!link?.cc, bccShown: !!link?.bcc,
-                subject: link?.subject || s.subject, text: link?.body ?? ""
+                subject: link?.subject || s.subject, text: link?.body ?? "", plain: flow.plainByDefault()
             })
         }
         function onSent(key, outbox, offline) {
@@ -1062,7 +1087,15 @@ Item {
     Binding { target: flow.replyEditor; property: "attachments"; value: flow.filesOf(flow.replyState) }
     Binding { target: flow.replyEditor; property: "canAttach"; value: !!flow.replyState && flow.replyState.account >= 0 }
     Binding { target: flow.replyEditor; property: "canSend"; value: !flow.fileStatus(flow.replyState) && flow.hasRecipient(flow.replyState, flow.replyEditor?.recipientEditor) }
-    onReplyEditorChanged: if (replyEditor) replyEditor.pasteAttachment = () => flow.pasteFiles(flow.replyState)
+    onReplyEditorChanged: if (replyEditor) {
+        replyEditor.pasteAttachment = () => flow.pasteFiles(flow.replyState)
+        replyEditor.cleanHtml = html => Composer.cleanHtml(html)
+    }
+    Binding { target: flow.replyEditor; property: "formatBarShown"; value: settings.replyFormatBar }
+    Connections {
+        target: flow.replyEditor
+        function onFormatBarShownChanged() { settings.replyFormatBar = flow.replyEditor.formatBarShown }
+    }
     Binding { target: flow.replyEditor; property: "status"; value: replyWriter.failed ? replyWriter.statusText : flow.fileStatus(flow.replyState) || replyWriter.statusText }
     Binding { target: flow.replyEditor; property: "statusError"; value: replyWriter.failed }
     Binding { target: flow.replyEditor; property: "recipients"; value: flow.replyState?.recipients ?? [] }
@@ -1081,7 +1114,8 @@ Item {
     // them.
     Binding { target: flow.replyEditor; property: "canMore"; value: true }
     // The draft the menu and Share times work on.
-    property Item bookingEditor: null
+    // The sheet is a popup, not an Item.
+    property QtObject bookingEditor: null
     // "Set up booking…" from a draft: Settings › Booking, then back to it (`reply`: its first
     // recipient's first name).
     signal bookingSetupRequested(string reply)
@@ -1090,6 +1124,8 @@ Item {
         active: false
         sourceComponent: BookingComposeMenu {
             canSendLater: flow.bookingEditor?.canSendLater ?? false
+            plainText: flow.bookingEditor?.plainText ?? false
+            onPlainTextToggled: if (flow.bookingEditor) flow.setPlainText(flow.bookingEditor, !flow.bookingEditor.plainText)
             onShareTimesRequested: flow.openShareTimes(flow.bookingEditor)
             onSendLaterRequested: flow.bookingEditor?.sendLaterClicked()
             onMessage: text => flow.notify(text)
@@ -1103,7 +1139,7 @@ Item {
         id: shareTimesLoader
         active: false
         sourceComponent: BookingShareTimes {
-            anchor: flow.bookingEditor ?? flow
+            anchor: flow.bookingEditor === sheet ? sheet.bodyEditor : flow.bookingEditor ?? flow
             editor: flow.bookingEditor
         }
     }
@@ -1183,6 +1219,9 @@ Item {
         attachments: flow.filesOf(flow.sheetState)
         canAttach: !!sender
         pasteAttachment: () => flow.pasteFiles(flow.sheetState)
+        cleanHtml: html => Composer.cleanHtml(html)
+        formatBarShown: settings.sheetFormatBar
+        onFormatBarShownChanged: settings.sheetFormatBar = formatBarShown
         onAttachClicked: flow.chooseFiles(flow.sheetState)
         canMore: true
         onMoreClicked: anchor => flow.openBookingMenu(anchor, sheet)

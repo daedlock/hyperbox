@@ -5,7 +5,7 @@ import Hyperbox.Ui
 // A draft's More menu (booking.md H-3, H-4; artboards BookAppComposeMenu, BookAppComposeMenuOff):
 // "Insert booking link ›" (each event type, or a single-use link) and "Share times…", then
 // "Send later…". While booking is off: "Set up booking…", which opens Settings › Booking.
-// `insert` puts text at the draft's caret.
+// `insert` puts text at the draft's caret. Last, "Plain text": the draft without formats.
 Item {
     id: root
     objectName: "bookingComposeMenu"
@@ -13,6 +13,9 @@ Item {
     // The button the menus and Share times open from.
     property Item opener: null
     property bool canSendLater: false
+    // The draft is in plain text mode: "Plain text" has its check.
+    property bool plainText: false
+    signal plainTextToggled()
     signal shareTimesRequested()
     signal setupRequested()
     signal sendLaterRequested()
@@ -26,6 +29,8 @@ Item {
     // Menus rise 4 px from their button (bottom left), 140 ms.
     function openFrom(button) {
         opener = button
+        // A click toggles a checkable item's own check: it follows the draft again.
+        for (const item of [plainOn, plainOff]) item.checked = Qt.binding(() => root.plainText)
         const menu = BookingKit.turnedOn ? onMenu : offMenu
         menu.popup(button, 0, -menu.implicitHeight - 4)
     }
@@ -85,6 +90,15 @@ Item {
             icon.name: "clock"
             onTriggered: root.sendLaterRequested()
         }
+        MenuSeparator {}
+        MenuItem {
+            id: plainOn
+            objectName: "plainTextItem"
+            text: qsTr("Plain text")
+            checkable: true
+            checked: root.plainText
+            onTriggered: root.plainTextToggled()
+        }
     }
     Menu {
         id: offMenu
@@ -104,6 +118,15 @@ Item {
             text: qsTr("Send later…")
             icon.name: "clock"
             onTriggered: root.sendLaterRequested()
+        }
+        MenuSeparator {}
+        MenuItem {
+            id: plainOff
+            objectName: "plainTextItem"
+            text: qsTr("Plain text")
+            checkable: true
+            checked: root.plainText
+            onTriggered: root.plainTextToggled()
         }
     }
 }

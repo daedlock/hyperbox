@@ -576,6 +576,26 @@ Item {
                 }
             }
         }
+        SettingGroup {
+            title: qsTr("Compose")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Compose in plain text")
+                    description: qsTr("New messages have no formatting. Change it for one message in its More menu.")
+                    Switch {
+                        objectName: "composePlainTextSwitch"
+                        text: qsTr("Compose in plain text")
+                        hideLabel: true
+                        checked: composePrefs.plainText
+                        // The composer reads the file when a message starts: write it now.
+                        onToggled: {
+                            composePrefs.plainText = checked
+                            composePrefs.setValue("plainText", checked)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     Section {
@@ -820,6 +840,13 @@ Item {
             }
         }
     }
+    Settings {
+        id: composePrefs
+        location: AppInfo.settingsFile
+        category: "compose"
+        property bool plainText: false
+    }
+
     Settings {
         id: bookingPrefs
         location: AppInfo.settingsFile

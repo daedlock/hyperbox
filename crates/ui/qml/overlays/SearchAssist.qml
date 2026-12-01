@@ -6,7 +6,7 @@ import Hyperbox.Ui
 // The search popover: one surface under a SearchField, only while the field has focus.
 //     SearchAssist {
 //         field: search                 // it opens 8 px under the field, as wide as the field
-//         visible: mode !== ""
+//         shown: mode !== ""            // not `visible`: a press outside closes it by itself
 //         mode: "filters"               // filters | options | problem
 //         filters: [{ label: "From", icon: "people" }, …]
 //         recent: [{ words: [{ kind: "From", value: "Lina Haddad" }], text: "" }]
@@ -18,6 +18,8 @@ import Hyperbox.Ui
 // the filters come first, then the recent searches). A click picks (`filterPicked`,
 // `recentPicked`, `optionPicked`). `teachIndex` is the item under the pointer, else the keyboard's:
 // the owner shows its query text in the teach line. No scrim: the list under it never moves.
+// A press outside the popover and the field closes it and emits `pressedOutside()` (the owner
+// takes the focus out of the field); the press still goes on to what is under it.
 T.Popup {
     id: control
 
@@ -36,6 +38,14 @@ T.Popup {
     signal filterPicked(int index)
     signal recentPicked(int index)
     signal optionPicked(int index)
+    signal pressedOutside()
+
+    property bool shown: false
+    onShownChanged: shown ? open() : close()
+    Component.onCompleted: if (shown) open()
+    // A close while it should show is a press outside, unless it opens again at once: Qt ends a
+    // running exit transition with `closed` when open() comes during it.
+    onClosed: if (shown) Qt.callLater(() => { if (shown && !visible) pressedOutside() })
 
     onModeChanged: hoverIndex = -1
     function escaped(text) { return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
@@ -47,7 +57,7 @@ T.Popup {
     implicitHeight: Math.round(implicitContentHeight + topPadding + bottomPadding)
     padding: 0
     focus: false
-    closePolicy: T.Popup.NoAutoClose
+    closePolicy: T.Popup.CloseOnPressOutsideParent
 
     background: Surface {
         level: Theme.shadow.popover

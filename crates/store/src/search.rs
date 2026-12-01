@@ -164,7 +164,7 @@ pub fn for_remote(conn: &Connection, account: AccountId, ids: &[String]) -> Resu
 /// A query's tests and SQL parameters for one page.
 pub(crate) struct Plan {
     pub(crate) tests: Vec<Test>,
-    params: Vec<Value>,
+    pub(crate) params: Vec<Value>,
     limit: usize,
 }
 
@@ -194,14 +194,18 @@ impl Plan {
     }
 
     pub(crate) fn scan(&self, conn: &Connection) -> Result<Vec<ThreadRow>> {
+        run(conn, &self.scan_sql(), &self.params)
+    }
+
+    /// The scan plan's SQL: the newest Threads, each probed through its Messages.
+    pub(crate) fn scan_sql(&self) -> String {
         let filter = join(self.tests.iter().map(Test::scan_form));
-        let sql = format!(
+        format!(
             "{ROW} FROM (SELECT * FROM threads t WHERE {AFTER_PAGE} {NEWEST_FIRST}
                          LIMIT ?3 * {WINDOW_PER_ROW}) t
              WHERE EXISTS (SELECT 1 FROM messages m WHERE m.thread = t.id AND {filter})
              {NEWEST_FIRST} LIMIT ?3"
-        );
-        run(conn, &sql, &self.params)
+        )
     }
 
     pub(crate) fn collect(&self, conn: &Connection) -> Result<Vec<ThreadRow>> {
@@ -339,7 +343,15 @@ impl Test {
             Term::HasAttachment => Forms::same("m.has_attachments = 1", None),
             Term::After(t) => Forms::same("m.date >= ?", Some(Value::Integer(*t))),
             Term::Before(t) => Forms::same("m.date < ?", Some(Value::Integer(*t))),
-            Term::Account(a) => Forms::same("m.account = ?", Some(Value::Integer(a.0))),
+            // The `+` keeps the planner off the account indexes in a probe: it looks one
+            // Thread's Messages up by `m.thread`, and an account index would read every
+            // Message of the account for each probed Thread (seconds on a real store).
+            Term::Account(a) => Forms {
+                probe: "+m.account = ?".into(),
+                set: "m.account = ?".into(),
+                value: Some(Value::Integer(a.0)),
+                full_text: false,
+            },
         };
         let number = |test: String| match forms.value {
             Some(_) => test.replace('?', &format!("?{}", params.len() + 1)),

@@ -11,7 +11,7 @@ import "../../../ui/tests/support"
 // way on "Change calendars" and "Your page". Each drawing sits as those pages placed it: in a column
 // that fills, beside a form that fills too. The week's day columns stay at least 36 px and their
 // names apart; the free times' start labels never touch; the page card holds its rows. BookingGrid
-// keeps the form at 360 px and the drawing at the rest, and puts the drawing under the form when the
+// keeps the form at 320 px and the drawing at the rest, and puts the drawing under the form when the
 // page is too narrow for both. A description of several lines shows every line (it showed only the
 // first). The hours' times of different widths still line up from day to day. The bookings list
 // in a 958 px pane (a 1280 px window with the sidebar) keeps its filter and export in the pane.
@@ -151,15 +151,15 @@ Item {
             { what: "the grid's columns", then: () => {
                 const form = grid.children[0], drawing = grid.children[1]
                 check(!grid.stacked, "880 px holds both")
-                check(form.width === 360, "the form is 360 px beside a part that fills: " + form.width)
-                check(gridWeek.width === 880 - 360 - 48, "the drawing takes the rest: " + gridWeek.width)
-                check(drawing.x === 360 + 48, "48 px apart: " + drawing.x)
+                check(form.width === 320, "the form is 320 px beside a part that fills: " + form.width)
+                check(gridWeek.width === 880 - 320 - 32, "the drawing takes the rest: " + gridWeek.width)
+                check(drawing.x === 320 + 32, "32 px apart: " + drawing.x)
                 grid.Layout.fillWidth = false
                 grid.Layout.preferredWidth = 1000
               } },
             { what: "a wider grid", until: () => grid.width === 1000, then: () => {
-                check(grid.children[0].width === 360, "the form stays 360 px: " + grid.children[0].width)
-                check(gridWeek.width === 1000 - 360 - 48, "the drawing takes the rest: " + gridWeek.width)
+                check(grid.children[0].width === 320, "the form stays 320 px: " + grid.children[0].width)
+                check(gridWeek.width === 1000 - 320 - 32, "the drawing takes the rest: " + gridWeek.width)
                 grid.Layout.preferredWidth = 600
               } },
             { what: "a narrow grid stacks", until: () => grid.width === 600, then: () => {

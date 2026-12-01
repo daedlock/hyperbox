@@ -18,37 +18,17 @@ FocusScope {
     Keys.onEscapePressed: if (!dirty) root.back()
     Shortcut { sequence: "Ctrl+S"; enabled: root.visible && root.dirty && root.canSave; onActivated: root.save() }
 
-    Flickable {
-        id: flick
+    SettingsPage {
+        id: settingsPage
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: footer.visible ? footer.top : parent.bottom }
-        contentWidth: width
-        contentHeight: column.implicitHeight + column.y + 56
-        boundsBehavior: Flickable.StopAtBounds
-        clip: true
-        WheelScroller { flickable: flick }
-        ColumnLayout {
-            id: column
-            // The Settings page column: centered, at most 880 px, 48 px sides (24 px when narrow).
-            readonly property int side: flick.width < 640 ? 24 : 48
-            x: Math.max(side, (flick.width - width) / 2)
-            y: flick.width < 640 ? 28 : 40
-            width: Math.min(880, flick.width - 2 * side)
-            spacing: 0
-            transform: rise.shift
-            EnterRise { id: rise; target: column; running: true }
-            Button {
-                objectName: "bookingSubPageBack"
-                // In the top padding, as a Settings page's back, so the title keeps its place.
-                Layout.topMargin: -34
-                Layout.leftMargin: -13
-                Layout.bottomMargin: 4
-                variant: "ghost"; size: "sm"; leading: true; icon.name: "chevron-left"; kbd: "Esc"
-                text: qsTr("Booking")
-                onClicked: root.back()
-            }
-            Label { Layout.bottomMargin: 24; style: Theme.text.title; font.pixelSize: 24; lineHeight: 32; text: root.title; Accessible.role: Accessible.Heading }
-            ColumnLayout { id: body; Layout.fillWidth: true; spacing: 0 }
-        }
+        // BookingSettingsPage draws the ground, with the island's corners.
+        color: "transparent"
+        title: root.title
+        back: qsTr("Booking")
+        backName: "bookingSubPageBack"
+        backKbd: "Esc"
+        onBackClicked: root.back()
+        ColumnLayout { id: body; Layout.fillWidth: true; spacing: 0 }
     }
     ActionFooter {
         id: footer

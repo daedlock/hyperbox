@@ -44,7 +44,7 @@ ColumnLayout {
     BalancedLabel {
         Layout.topMargin: 4
         horizontalAlignment: Text.AlignLeft
-        maximumWidth: 360
+        maximumWidth: 320
         style: Theme.text.row
         lineHeight: 20
         color: Theme.fgMuted

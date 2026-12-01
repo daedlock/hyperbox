@@ -115,55 +115,39 @@ FocusScope {
     }
     Keys.onEnterPressed: event => Keys.returnPressed(event)
 
-    Flickable {
-        id: flick
+    SettingsPage {
+        id: settingsPage
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: footer.top }
-        contentWidth: width
-        contentHeight: page.implicitHeight + page.y + 56
-        boundsBehavior: Flickable.StopAtBounds
-        clip: true
-        WheelScroller { flickable: flick }
-
-        ColumnLayout {
-            id: page
-            // The Settings page column: centered, at most 880 px, 48 px sides (24 px when narrow).
-            readonly property int side: flick.width < 640 ? 24 : 48
-            x: Math.max(side, (flick.width - width) / 2)
-            y: flick.width < 640 ? 28 : 40
-            width: Math.min(880, flick.width - 2 * side)
-            spacing: 0
-            // .bk-setup__top: the title and the steps, 16 px apart, 28 px above the step.
-            Label { style: Theme.text.title; font.pixelSize: 24; lineHeight: 32; text: qsTr("Set up booking"); Accessible.role: Accessible.Heading }
-            Stepper {
-                Layout.topMargin: 16
-                Layout.bottomMargin: 28
-                labels: [qsTr("Your link"), qsTr("Calendars"), qsTr("Hours")]
-                current: root.step - 1
-            }
-            BookingGrid {
-                id: grid
+        // BookingSettingsPage draws the ground, with the island's corners.
+        color: "transparent"
+        title: qsTr("Set up booking")
+        subheader: Stepper {
+            labels: [qsTr("Your link"), qsTr("Calendars"), qsTr("Hours")]
+            current: root.step - 1
+        }
+        BookingGrid {
+            id: grid
+            Layout.fillWidth: true
+            transform: rise.shift
+            EnterRise { id: rise; target: grid }
+            label: [qsTr("Your page"), qsTr("How Hyperbox finds your free times"), qsTr("Your week")][root.step - 1]
+            labelExtras: [Label {
+                visible: root.step === 3
+                style: Theme.text.labelSm
+                lineHeight: 24
+                color: Theme.fgSubtle
+                text: BookingKit.zoneLabel(root.draft.schedule?.timezone ?? "")
+            }]
+            form: [Loader {
                 Layout.fillWidth: true
-                transform: rise.shift
-                EnterRise { id: rise; target: grid }
-                label: [qsTr("Your page"), qsTr("How Hyperbox finds your free times"), qsTr("Your week")][root.step - 1]
-                labelExtras: [Label {
-                    visible: root.step === 3
-                    style: Theme.text.labelSm
-                    lineHeight: 24
-                    color: Theme.fgSubtle
-                    text: BookingKit.zoneLabel(root.draft.schedule?.timezone ?? "")
-                }]
-                form: [Loader {
-                    Layout.fillWidth: true
-                    sourceComponent: root.step === 1 ? linkForm
-                        : root.step === 2 ? calendarsForm
-                        : root.turning || root.stopped ? turningForm : hoursForm
-                }]
-                drawing: [Loader {
-                    Layout.fillWidth: true
-                    sourceComponent: [pageAside, calendarsAside, weekAside][root.step - 1]
-                }]
-            }
+                sourceComponent: root.step === 1 ? linkForm
+                    : root.step === 2 ? calendarsForm
+                    : root.turning || root.stopped ? turningForm : hoursForm
+            }]
+            drawing: [Loader {
+                Layout.fillWidth: true
+                sourceComponent: [pageAside, calendarsAside, weekAside][root.step - 1]
+            }]
         }
     }
 
@@ -212,7 +196,7 @@ FocusScope {
             BalancedLabel {
                 Layout.topMargin: 4
                 horizontalAlignment: Text.AlignLeft
-                maximumWidth: 360
+                maximumWidth: 320
                 style: Theme.text.row
                 lineHeight: 20
                 color: Theme.fgMuted

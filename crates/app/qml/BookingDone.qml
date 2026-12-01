@@ -37,24 +37,16 @@ FocusScope {
             : qsTr("%1 is off.").arg(names[0]))
     }
 
-    Flickable {
-        id: flick
+    SettingsPage {
+        id: settingsPage
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: footer.top }
-        contentWidth: width
-        contentHeight: page.implicitHeight + page.y + 56
-        boundsBehavior: Flickable.StopAtBounds
-        clip: true
-        WheelScroller { flickable: flick }
+        // BookingSettingsPage draws the ground, with the island's corners.
+        color: "transparent"
+        title: qsTr("Your link is ready")
+        subheader: Stepper { labels: [qsTr("Your link"), qsTr("Calendars"), qsTr("Hours")]; current: 3 }
         ColumnLayout {
-            id: page
-            // The Settings page column: centered, at most 880 px, 48 px sides (24 px when narrow).
-            readonly property int side: flick.width < 640 ? 24 : 48
-            x: Math.max(side, (flick.width - width) / 2)
-            y: flick.width < 640 ? 28 : 40
-            width: Math.min(880, flick.width - 2 * side)
+            Layout.fillWidth: true
             spacing: 0
-            Label { style: Theme.text.title; font.pixelSize: 24; lineHeight: 32; text: qsTr("Your link is ready"); Accessible.role: Accessible.Heading }
-            Stepper { Layout.topMargin: 16; Layout.bottomMargin: 28; labels: [qsTr("Your link"), qsTr("Calendars"), qsTr("Hours")]; current: 3 }
             BookingGrid {
                 id: grid
                 Layout.fillWidth: true
@@ -68,7 +60,7 @@ FocusScope {
                 form: [
                     BalancedLabel {
                         horizontalAlignment: Text.AlignLeft
-                        maximumWidth: 360
+                        maximumWidth: 320
                         style: Theme.text.row
                         lineHeight: 20
                         color: Theme.fgMuted

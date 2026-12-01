@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 import Hyperbox.Ui
 
-// .bk-grid (artboards BookAppSetupLink … BookAppSetupHours, BookAppDone): the form in a 360 px
-// column and, 48 px to its right, a drawing with its label over it ("Your week"), as wide as the
+// .bk-grid (artboards BookAppSetupLink … BookAppSetupHours, BookAppDone): the form in a 320 px
+// column and, 32 px to its right, a drawing with its label over it ("Your week"), as wide as the
 // rest of the page. The setup, "Your link is ready" and the pages of Settings › Booking (hours,
 // calendars, your page) use it, so each page has the same columns. On a page too narrow for both,
 // the drawing goes under the form, never narrower than `drawingMinimum` beside it.
@@ -16,18 +16,18 @@ GridLayout {
     property alias form: formColumn.data
     property alias drawing: drawingColumn.data
     property real drawingMinimum: 352
-    readonly property bool stacked: width < 360 + columnSpacing + drawingMinimum
+    readonly property bool stacked: width < 320 + columnSpacing + drawingMinimum
 
     columns: stacked ? 1 : 2
-    columnSpacing: 48
+    columnSpacing: 32
     rowSpacing: 32
 
     // A fixed column (ADR 0003: min = preferred = max).
     ColumnLayout {
         id: formColumn
-        Layout.preferredWidth: 360
-        Layout.minimumWidth: 360
-        Layout.maximumWidth: 360
+        Layout.preferredWidth: 320
+        Layout.minimumWidth: 320
+        Layout.maximumWidth: 320
         Layout.alignment: Qt.AlignTop
         spacing: 0
     }

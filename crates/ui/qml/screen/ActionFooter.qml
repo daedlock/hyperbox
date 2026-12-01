@@ -16,7 +16,7 @@ Rectangle {
     property string note
     // The page's column: at most `columnWidth`, centered, 48 px sides (24 px when narrow), as the
     // Settings pages.
-    property int columnWidth: 880
+    property int columnWidth: 720
     readonly property int sideMargin: width < 640 ? 24 : 48
     default property alias actions: actionRow.data
 

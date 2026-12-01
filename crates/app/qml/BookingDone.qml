@@ -41,16 +41,19 @@ FocusScope {
         id: flick
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: footer.top }
         contentWidth: width
-        contentHeight: page.implicitHeight + 28 + 56
+        contentHeight: page.implicitHeight + page.y + 56
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         WheelScroller { flickable: flick }
         ColumnLayout {
             id: page
-            anchors { left: parent.left; top: parent.top; leftMargin: 56; topMargin: 28 }
-            width: Math.min(880, flick.width - 112)
+            // The Settings page column: centered, at most 880 px, 48 px sides (24 px when narrow).
+            readonly property int side: flick.width < 640 ? 24 : 48
+            x: Math.max(side, (flick.width - width) / 2)
+            y: flick.width < 640 ? 28 : 40
+            width: Math.min(880, flick.width - 2 * side)
             spacing: 0
-            Label { style: Theme.text.title; text: qsTr("Your link is ready"); Accessible.role: Accessible.Heading }
+            Label { style: Theme.text.title; font.pixelSize: 24; lineHeight: 32; text: qsTr("Your link is ready"); Accessible.role: Accessible.Heading }
             Stepper { Layout.topMargin: 16; Layout.bottomMargin: 28; labels: [qsTr("Your link"), qsTr("Calendars"), qsTr("Hours")]; current: 3 }
             BookingGrid {
                 id: grid

@@ -19,6 +19,8 @@ AppFrame {
     required property QtObject privacy
     required property QtObject notifications
     required property QtObject desktop
+    // { preparedPages } (QtCore Settings in Main.qml; the reader reads it).
+    required property QtObject advanced
     // UpdateFlow (Main.qml): Settings › General.
     required property QtObject updates
     // The theme engine's state (Main.qml); null in tests that drive Settings alone.
@@ -97,6 +99,7 @@ AppFrame {
         privacy: root.privacy
         notifications: root.notifications
         desktop: root.desktop
+        advanced: root.advanced
         updates: root.updates
         themeState: root.themeState
         onThemeEditRequested: (entry, copy) => root.themeEditRequested(entry, copy)

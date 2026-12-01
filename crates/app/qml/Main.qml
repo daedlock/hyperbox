@@ -128,6 +128,14 @@ Window {
     Binding { target: Theme; property: "windowActive"; value: window.active }
 
     Settings {
+        id: advancedSettings
+        location: AppInfo.settingsFile
+        category: "advanced"
+        // Collapsed messages whose page loads before a click (MessageStack.preparedPages).
+        property int preparedPages: 2
+    }
+
+    Settings {
         id: privacySettings
         location: AppInfo.settingsFile
         category: "privacy"
@@ -670,6 +678,7 @@ Window {
                 onPreviewsRequested: on => appearanceSettings.previews = on
                 dimReadThreads: appearanceSettings.dimReadThreads
                 matchHtmlMail: appearanceSettings.matchHtmlMail
+                preparedPages: advancedSettings.preparedPages
                 blockRemoteImages: privacySettings.blockRemoteImages
                 gravatar: privacySettings.gravatar
                 companyLogos: privacySettings.companyLogos
@@ -772,6 +781,7 @@ Window {
                 updates: updateFlow
                 notifications: notificationPrefs
                 desktop: window.desktop
+                advanced: advancedSettings
                 privacy: privacySettings
                 onClosed: window.closeSettings()
                 onAdded: (name, calendars) => {

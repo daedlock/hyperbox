@@ -28,6 +28,8 @@ AppFrame {
     signal previewsRequested(bool on)
     readonly property alias listOptions: listOptions
     property bool matchHtmlMail: true
+    // Settings › Advanced: collapsed messages whose page loads before a click.
+    property int preparedPages: 2
     property alias dimReadThreads: list.dimReadThreads
     // Remote images wait until the user allows them (Settings › Accounts).
     property bool blockRemoteImages: false
@@ -1780,6 +1782,7 @@ AppFrame {
         // The messages: plain and HTML mail, remote images, attachments.
         MessageStack {
             matchHtmlMail: root.matchHtmlMail
+            preparedPages: root.preparedPages
             activeThreadId: root.currentThread
             id: stack
             instantMotion: root.compact

@@ -7,9 +7,12 @@
 //! Your own addresses (every Account's) are never recipients. Subjects get one "Re: " or "Fwd: ".
 //! A reply quotes the original text under an attribution line and carries In-Reply-To and
 //! References; a forward has the original under a "Forwarded message" header and no threading.
-//! An HTML original is also quoted as HTML, with its layout and without active content.
+//! The HTML part carries the person's formatted text (`rich`), then the quote: an HTML original
+//! with its layout and without active content, else the original's text. Plain text mode sends
+//! the text part only.
 
 mod html_quote;
+pub(crate) mod rich;
 
 use std::collections::{HashMap, HashSet};
 
@@ -17,6 +20,8 @@ use hyperbox_core::contract::model::{
     Address, Draft, MessageBody, MessageMeta, ThreadRow, Timestamp,
 };
 use serde::{Deserialize, Serialize};
+
+use rich::{QUOTE_STYLE, Rich, escape};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -212,6 +217,13 @@ pub struct Request {
     pub subject: String,
     #[serde(default)]
     pub text: String,
+    /// The editor's formatted text as its HTML (`RichTextFormatter.html`). None or empty: `text`
+    /// is the body, as in drafts from before the formatted editor.
+    #[serde(default)]
+    pub html: Option<String>,
+    /// Plain text mode: the mail has a text/plain part only.
+    #[serde(default)]
+    pub plain: bool,
     /// The Message it answers or forwards, or -1.
     #[serde(default = "no_message")]
     pub message: i64,
@@ -267,18 +279,36 @@ impl Request {
         Ok(draft)
     }
 
-    /// The text part, and the HTML part when the original has one: the person's text, then the
-    /// original under an attribution line (reply) or a forward header. The send and the saved
-    /// draft both use it, so the server draft is the MIME that is sent.
+    /// The text part and, unless in plain text mode, the HTML part with the same content: the
+    /// person's text, then the original under an attribution line (reply) or a forward header.
+    /// The send and the saved draft both use it, so the server draft is the MIME that is sent.
     pub fn body(&self, original: Option<(&MessageMeta, &MessageBody)>, offset: i32) -> Body {
-        // Text from a rich text editor has paragraph and line separators.
-        let typed = self
-            .text
-            .replace(['\u{2029}', '\u{2028}'], "\n")
-            .trim_end()
-            .to_string();
+        let formatted = self
+            .html
+            .as_deref()
+            .filter(|html| !self.plain && !html.trim().is_empty())
+            .map(Rich::parse);
+        let typed = match &formatted {
+            Some(rich) => rich.text(),
+            // Text from a rich text editor has paragraph and line separators.
+            None => self.text.replace(['\u{2029}', '\u{2028}'], "\n"),
+        }
+        .trim_end()
+        .to_string();
+        // The HTML of the person's text, with an empty line before what follows it.
+        let typed_html = (!self.plain).then(|| {
+            let html = formatted
+                .unwrap_or_else(|| Rich::from_text(&typed))
+                .mail_html();
+            let gap = if html.is_empty() {
+                ""
+            } else {
+                "<div dir=\"auto\"><br></div>"
+            };
+            (html, gap)
+        });
         let mut text = typed.clone();
-        let mut html = None;
+        let mut html = typed_html.as_ref().map(|(typed, _)| typed.clone());
         fn rich(body: &MessageBody) -> Option<&str> {
             body.html
                 .as_deref()
@@ -288,39 +318,52 @@ impl Request {
             (Kind::Reply | Kind::ReplyAll, Some((meta, body))) => {
                 let date = format_date(meta.date, offset);
                 let from = mailbox(&meta.from);
-                if let Some(quote) = original_text(body).filter(|t| !t.trim().is_empty()) {
-                    text = format!("{text}\n\nOn {date}, {from} wrote:\n{}", quoted(&quote));
+                let quote = original_text(body).filter(|t| !t.trim().is_empty());
+                if let Some(quote) = &quote {
+                    text = format!("{text}\n\nOn {date}, {from} wrote:\n{}", quoted(quote));
                 }
-                html = rich(body).and_then(|original| {
-                    let lead = format!(
-                        "{}<div>On {}, {} wrote:</div>",
-                        html_quote::paragraphs(&typed),
-                        html_quote::escape(&date),
-                        html_quote::escape(&from)
-                    );
-                    html_quote::quoted(original, &lead, true)
-                });
+                // The quote comes after the person's text, never around it: the original's
+                // styles stay inside the quote.
+                let cited = rich(body)
+                    .and_then(html_quote::body_content)
+                    .or_else(|| quote.map(|q| Rich::from_text(&q).mail_html()));
+                if let (Some((typed, gap)), Some(cited)) = (&typed_html, cited) {
+                    html = Some(format!(
+                        "{typed}{gap}<div dir=\"auto\">On {}, {} wrote:</div>\
+                         <blockquote type=\"cite\" style=\"{QUOTE_STYLE}\">{cited}</blockquote>",
+                        escape(&date),
+                        escape(&from)
+                    ));
+                }
             }
             (Kind::Forward, Some((meta, body))) => {
                 text = format!("{text}\n\n{}", forwarded(meta, body, offset));
-                html = rich(body).and_then(|original| {
+                if let Some((typed, gap)) = &typed_html {
                     let header: Vec<String> = forward_header(meta, offset)
                         .iter()
-                        .map(|line| html_quote::escape(line))
+                        .map(|line| escape(line))
                         .collect();
-                    let lead = format!(
-                        "{}<div>{}</div><br>",
-                        html_quote::paragraphs(&typed),
+                    let original = rich(body)
+                        .and_then(html_quote::body_content)
+                        .unwrap_or_else(|| {
+                            Rich::from_text(&original_text(body).unwrap_or_default()).mail_html()
+                        });
+                    html = Some(format!(
+                        "{typed}{gap}<div dir=\"auto\">{}</div><br><div>{original}</div>",
                         header.join("<br>")
-                    );
-                    html_quote::quoted(original, &lead, false)
-                });
+                    ));
+                }
             }
             _ => {}
         }
         Body {
             text: format!("{}\n", text.trim_start_matches('\n')),
-            html,
+            html: html.map(|content| {
+                format!(
+                    "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body>{content}\
+                     </body></html>"
+                )
+            }),
         }
     }
 }
@@ -771,6 +814,8 @@ mod tests {
             text: "Sounds good.\u{2029}Hossam".into(),
             message: 7,
             at: None,
+            html: None,
+            plain: false,
         };
         // Two hours east of UTC.
         let draft = request.draft(Some((&m, &body)), 7200).unwrap();
@@ -798,6 +843,8 @@ mod tests {
             text: "Sounds good.".into(),
             message: 7,
             at: None,
+            html: None,
+            plain: false,
         };
         let mut draft = request
             .draft(Some((&m, &MessageBody::default())), 0)
@@ -824,6 +871,8 @@ mod tests {
             text: "FYI".into(),
             message: 7,
             at: None,
+            html: None,
+            plain: false,
         };
         let draft = request.draft(Some((&m, &body)), 0).unwrap();
         assert_eq!((draft.in_reply_to, draft.references.len()), (None, 0));
@@ -845,6 +894,8 @@ mod tests {
             text: text.into(),
             message: 7,
             at: None,
+            html: None,
+            plain: false,
         }
     }
 
@@ -880,14 +931,17 @@ mod tests {
         let html = sent.html.unwrap();
         for part in [
             "<!DOCTYPE html>",
-            "<style>td{color:navy}</style>",
-            "<body><div dir=\"auto\"><p>FYI &lt;see&gt; below</p></div>",
-            "---------- Forwarded message ----------<br>From: Lina Haddad \
+            "<body><div dir=\"auto\">FYI &lt;see&gt; below</div><div dir=\"auto\"><br></div>\
+             <div dir=\"auto\">---------- Forwarded message ----------<br>From: Lina Haddad \
              &lt;lina@example.com&gt;<br>Date: Tue, 10 Nov 2026 at 09:41",
             "<table width=\"600\"><tr><td>Your <b>receipt</b></td></tr></table>",
         ] {
             assert!(html.contains(part), "{part} in {html}");
         }
+        assert!(
+            !html.contains("navy"),
+            "the original's style sheet stays out: {html}"
+        );
         let text = sent.text.unwrap().replace("\r\n", "\n");
         assert!(
             text.starts_with("FYI <see> below\n\n---------- Forwarded message ----------\n")
@@ -977,20 +1031,120 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_text_original_stays_plain() {
+    fn a_plain_text_original_gets_an_html_part_too_unless_in_plain_text_mode() {
         let m = meta(lina(), vec![person(None, ME)], vec![]);
         for kind in [Kind::Forward, Kind::Reply] {
+            let original = body(Some("The flight moved.\n> earlier"), None);
             let draft = request(kind, "FYI")
-                .draft(Some((&m, &body(Some("The flight moved."), None))), 0)
+                .draft(Some((&m, &original)), 0)
                 .unwrap();
+            let (raw, out, _) = sent(draft);
+            assert!(raw.contains("multipart/alternative"), "{raw}");
+            let html = out.html.unwrap();
+            assert!(
+                html.contains(
+                    "<div dir=\"auto\">The flight moved.</div><div dir=\"auto\">&gt; earlier</div>"
+                ),
+                "{html}"
+            );
+            let text = out.text.unwrap().replace("\r\n", "\n");
+            assert!(text.contains("The flight moved."), "{text}");
+            if kind == Kind::Reply {
+                assert!(
+                    text.contains("wrote:\n> The flight moved.\n>> earlier"),
+                    "{text}"
+                );
+            }
+
+            let mut plain = request(kind, "FYI");
+            plain.plain = true;
+            plain.html = Some("<p><b>FYI</b></p>".into());
+            let draft = plain.draft(Some((&m, &original)), 0).unwrap();
             assert_eq!(draft.html, None);
             let (raw, sent, _) = sent(draft);
             assert!(
                 !raw.contains("text/html") && !raw.contains("multipart"),
                 "{raw}"
             );
-            assert!(sent.text.unwrap().contains("The flight moved."));
+            assert!(
+                sent.text.unwrap().starts_with("FYI\r\n"),
+                "the typed text, not the HTML"
+            );
         }
+    }
+
+    #[test]
+    fn formatting_goes_in_the_html_part_and_the_text_part_matches_it() {
+        let mut new = request(Kind::New, "ignored when the HTML is there");
+        new.html = Some(
+            "<p>Hi <b>Lina</b>, see <a href=\"https://example.com/plan\">the plan</a>:</p>\
+             <ol><li>Book</li><li><i>Pack</i></li></ol><blockquote><p>Quoted line</p></blockquote>\
+             <p><a href=\"javascript:x()\">bad</a><img src=\"https://t.example.com/p.gif\"></p>"
+                .into(),
+        );
+        let draft = new.draft(None, 0).unwrap();
+        assert_eq!(
+            draft.text,
+            "Hi Lina, see the plan <https://example.com/plan>:\n1. Book\n2. Pack\n> Quoted line\nbad\n"
+        );
+        let html = draft.html.unwrap();
+        assert!(
+            html.contains(
+                "<body><div dir=\"auto\">Hi <b>Lina</b>, see <a href=\"https://example.com/plan\">\
+                 the plan</a>:</div><ol style=\"margin:0;padding-left:24px;list-style-type:decimal\">\
+                 <li dir=\"auto\">Book</li><li dir=\"auto\"><i>Pack</i></li></ol>"
+            ) && html.contains("<div dir=\"auto\">bad</div></body>"),
+            "{html}"
+        );
+        assert!(
+            !html.contains("javascript") && !html.contains("t.example.com"),
+            "{html}"
+        );
+
+        // A reply to a plain text mail with formatting: the HTML has the formats and the quote.
+        let m = meta(lina(), vec![person(None, ME)], vec![]);
+        let mut reply = request(Kind::Reply, "");
+        reply.html = Some("<p><b>Yes</b></p>".into());
+        let draft = reply
+            .draft(Some((&m, &body(Some("Can you come?"), None))), 0)
+            .unwrap();
+        assert!(
+            draft.text.starts_with("Yes\n\nOn ")
+                && draft.text.ends_with("wrote:\n> Can you come?\n")
+        );
+        let html = draft.html.unwrap();
+        assert!(
+            html.contains("<body><div dir=\"auto\"><b>Yes</b></div>")
+                && html.contains("<blockquote type=\"cite\"")
+                && html.contains("<div dir=\"auto\">Can you come?</div></blockquote></body>"),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn the_reply_is_outside_the_original_page_and_its_styles() {
+        let m = meta(lina(), vec![person(None, ME)], vec![]);
+        let original = "<html><head><style>div{display:none!important}body{color:white}</style></head>\
+            <body style=\"background:white;color:white\"><div style=\"position:fixed;inset:0\">Hi</div>\
+            </body></html>";
+        let mut reply = request(Kind::Reply, "");
+        reply.html = Some("<p>My answer</p>".into());
+        let html = reply
+            .draft(Some((&m, &body(None, Some(original)))), 0)
+            .unwrap()
+            .html
+            .unwrap();
+        let answer = html.find("My answer").unwrap();
+        let quote = html.find("<blockquote").unwrap();
+        assert!(answer < quote, "{html}");
+        for gone in ["<style", "display:none", "color:white", "position:fixed"] {
+            assert!(!html.contains(gone), "{gone} in {html}");
+        }
+        assert_eq!(html.matches("<body").count(), 1, "{html}");
+        assert!(
+            html.contains("<div style=\"inset:0\">Hi</div></blockquote></body>"),
+            "{html}"
+        );
     }
 
     #[test]
@@ -1007,9 +1161,9 @@ mod tests {
             let html = sent.html.unwrap();
             assert!(
                 html.contains(
-                    "<body><div dir=\"auto\"><p>Thanks &amp; &lt;b&gt;bye&lt;/b&gt;</p></div>\
-                     <div>On Tue, 10 Nov 2026 at 09:41, Lina Haddad &lt;lina@example.com&gt; \
-                     wrote:</div><blockquote type=\"cite\""
+                    "<body><div dir=\"auto\">Thanks &amp; &lt;b&gt;bye&lt;/b&gt;</div>\
+                     <div dir=\"auto\"><br></div><div dir=\"auto\">On Tue, 10 Nov 2026 at 09:41, \
+                     Lina Haddad &lt;lina@example.com&gt; wrote:</div><blockquote type=\"cite\""
                 ) && html.contains("</td></tr></table></blockquote></body>"),
                 "{html}"
             );
@@ -1028,6 +1182,8 @@ mod tests {
             text: String::new(),
             message: -1,
             at: None,
+            html: None,
+            plain: false,
         };
         assert!(request.draft(None, 0).is_err());
         request.recipients = vec![Recipient::typed("karim@mansour")];
@@ -1178,13 +1334,22 @@ mod tests {
 
     #[test]
     fn requests_parse_from_qml_json() {
-        let json = r#"{"kind":"replyAll","account":2,"subject":"Re: x","text":"t","message":9,
+        let json = r#"{"kind":"replyAll","account":2,"subject":"Re: x","text":"t","message":9,"html":"<p>t</p>","plain":true,
             "recipients":[{"name":"Lina","email":"lina@example.com","field":"cc"}]}"#;
         let request: Request = serde_json::from_str(json).unwrap();
         assert_eq!(
             (request.kind, request.message, request.at),
             (Kind::ReplyAll, 9, None)
         );
+        assert_eq!(
+            (request.html.as_deref(), request.plain),
+            (Some("<p>t</p>"), true)
+        );
+        // A draft from before the formatted editor has neither.
+        let old: Request =
+            serde_json::from_str(r#"{"kind":"new","account":1,"recipients":[],"text":"t"}"#)
+                .unwrap();
+        assert_eq!((old.html, old.plain), (None, false));
         assert_eq!(request.recipients[0].field, Field::Cc);
         assert_eq!(Kind::parse("forward"), Some(Kind::Forward));
         assert_eq!(Kind::parse("nope"), None);

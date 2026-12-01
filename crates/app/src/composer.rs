@@ -121,6 +121,11 @@ pub mod qobject {
         #[cxx_name = "sendNowFailed"]
         fn send_now_failed(self: Pin<&mut Composer>);
 
+        /// The people for `suggest` and `searchPeople` are read again.
+        #[qsignal]
+        #[cxx_name = "peopleLoaded"]
+        fn people_loaded(self: Pin<&mut Composer>);
+
         /// Freeze or resume this message's undo window alongside its visible countdown.
         #[qinvokable]
         #[cxx_name = "setUndoHeld"]
@@ -143,6 +148,16 @@ pub mod qobject {
         /// JSON list): `[{ label, hint, name, email }]` as JSON.
         #[qinvokable]
         fn suggest(self: &Composer, text: &QString, exclude: &QString) -> QString;
+        /// Reads the people for `suggest` again without a composition: the search field's
+        /// From and To pickers.
+        #[qinvokable]
+        #[cxx_name = "loadPeople"]
+        fn load_people(self: &Composer);
+        /// People for the search field's From and To: those that match `text`, or the people
+        /// you write to most when it is empty. JSON as `suggest`.
+        #[qinvokable]
+        #[cxx_name = "searchPeople"]
+        fn search_people(self: &Composer, text: &QString) -> QString;
         /// Typed or pasted addresses (`Lina <lina@example.com>, b@example.com`) as recipient
         /// chips, JSON `[{ name, email, field, invalid }]`.
         #[qinvokable]
@@ -190,6 +205,8 @@ const CONTACT_ROWS: u32 = 2000;
 const CONTACT_THREADS: usize = 200;
 /// Suggestions shown under To.
 const SUGGESTIONS: usize = 6;
+/// People in the search field's From and To picker.
+const SEARCH_PEOPLE: usize = 5;
 
 pub struct ComposerRust {
     outbox_json: QString,
@@ -214,6 +231,47 @@ impl Default for ComposerRust {
 /// Every Account's address: never a recipient of a reply, never suggested.
 fn own_addresses(s: &Service) -> Vec<String> {
     s.accounts().into_iter().map(|a| a.address).collect()
+}
+
+/// Reads the people for `suggest` from the store and gives them to the Composer.
+async fn load_contacts(s: &Service, own: Vec<String>, qt: CxxQtThread<qobject::Composer>) {
+    let read = s
+        .engine
+        .read(move |store| {
+            let page = Page {
+                before: None,
+                limit: CONTACT_ROWS,
+            };
+            let rows = store.threads(&Query::default(), page)?;
+            let mut sent = Vec::new();
+            let mine = rows.iter().filter(|r| {
+                r.senders
+                    .iter()
+                    .any(|a| own.iter().any(|o| o.eq_ignore_ascii_case(&a.email)))
+            });
+            for row in mine.take(CONTACT_THREADS) {
+                sent.extend(
+                    store
+                        .thread(row.id)?
+                        .into_iter()
+                        .map(|(meta, _)| meta)
+                        .filter(|m| own.iter().any(|o| o.eq_ignore_ascii_case(&m.from.email))),
+                );
+            }
+            let own: Vec<&str> = own.iter().map(String::as_str).collect();
+            Ok(Contacts::new(&rows, &sent, &own))
+        })
+        .await;
+    match read {
+        Ok(contacts) => {
+            let contacts = Arc::new(contacts);
+            let _ = qt.queue(move |mut composer| {
+                composer.as_mut().rust_mut().contacts = contacts;
+                composer.people_loaded();
+            });
+        }
+        Err(e) => log::warn!("the people for suggestions did not load: {e}"),
+    }
 }
 
 /// GUI events arrive in order, including Undo immediately followed by a hover release
@@ -439,44 +497,7 @@ impl qobject::Composer {
                 }
             }
             // The people for `suggest`, read again for each composition.
-            let read = s
-                .engine
-                .read(move |store| {
-                    let page = Page {
-                        before: None,
-                        limit: CONTACT_ROWS,
-                    };
-                    let rows = store.threads(&Query::default(), page)?;
-                    let mut sent = Vec::new();
-                    let mine = rows.iter().filter(|r| {
-                        r.senders
-                            .iter()
-                            .any(|a| own.iter().any(|o| o.eq_ignore_ascii_case(&a.email)))
-                    });
-                    for row in mine.take(CONTACT_THREADS) {
-                        sent.extend(
-                            store
-                                .thread(row.id)?
-                                .into_iter()
-                                .map(|(meta, _)| meta)
-                                .filter(|m| {
-                                    own.iter().any(|o| o.eq_ignore_ascii_case(&m.from.email))
-                                }),
-                        );
-                    }
-                    let own: Vec<&str> = own.iter().map(String::as_str).collect();
-                    Ok(Contacts::new(&rows, &sent, &own))
-                })
-                .await;
-            match read {
-                Ok(contacts) => {
-                    let contacts = Arc::new(contacts);
-                    let _ = qt.queue(move |mut composer| {
-                        composer.as_mut().rust_mut().contacts = contacts
-                    });
-                }
-                Err(e) => log::warn!("the people for suggestions did not load: {e}"),
-            }
+            load_contacts(s, own, qt).await;
         });
     }
 
@@ -496,6 +517,22 @@ impl qobject::Composer {
 
     fn set_undo_held(&self, outbox: f64, held: bool) {
         self.queue_outbox(OutboxAction::Hold(OutboxId(outbox as i64), held));
+    }
+
+    fn load_people(&self) {
+        let qt = self.qt_thread();
+        let s = service();
+        s.spawn(async move { load_contacts(s, own_addresses(s), qt).await });
+    }
+
+    fn search_people(&self, text: &QString) -> QString {
+        let text = text.to_string();
+        let people = if text.trim().is_empty() {
+            self.contacts.top(SEARCH_PEOPLE)
+        } else {
+            self.contacts.suggest(&text, &[], SEARCH_PEOPLE)
+        };
+        QString::from(to_json(&people).as_str())
     }
 
     fn suggest(&self, text: &QString, exclude: &QString) -> QString {

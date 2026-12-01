@@ -64,9 +64,8 @@ Check these before you set `review`; reviewers found each of them once.
 
 ## Efficiency
 - **At most 3 builders at once** (owner, 2026-11-11). More makes every test, capture and bench run slow for everyone.
-- **Slices of about one hour.** A task is split into slices that each merge on their own and show something the owner can use. Report each slice when it is green; do not hold work for the whole task.
-- **Early review.** Before you build more than about half of a large slice, show the owner your plan and the first diff.
-- **No mid-slice changes.** New requests during a slice go to a follow-up slice or task, unless the owner asks otherwise.
+- **Do not stop part-way** (owner, 2026-12-01). A large task may merge in parts, but the session keeps working until the whole task is done, and reports at the end. Stop early only for a decision that is the owner's.
+- **No mid-task changes.** New requests during a task go to a follow-up task, unless the owner asks otherwise.
 - **Shared compile cache.** Builds use sccache (`.cargo/config.toml` sets `rustc-wrapper`), so a new worktree reuses compiled crates. If `sccache` is missing, run `cargo install sccache --locked`. `~/.config/sccache/config` sets a 30 GiB cache and strips the slot paths, so C++ from cxx-qt is shared between slots.
 - **Build slots** (2026-11-20). One slot per task, not one worktree per agent: a slot keeps its warm `target/` (a new slot's first build takes about 2.5 min, a fresh worktree over 10 min). Each task starts in a slot: `python3 tools/slot.py claim <task-branch>` prints the path of a free slot on a new branch from `origin/main`. The reviewer and every fix round of that task work in the same slot: `python3 tools/slot.py join <task-branch>`. The agent works only in that path. After each merge, run `python3 tools/slot.py warm` in the background, so free slots build `main` before the next agent comes. `tools/slot.py list` shows the slots. Make no other worktrees; use one only when no slot is free.
 - **Fast builds: use `tools/hb.py`** (2026-11-20). It runs cargo niced with 4 jobs and prints each step's time.

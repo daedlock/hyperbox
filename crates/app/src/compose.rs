@@ -9,13 +9,14 @@
 //! References; a forward has the original under a "Forwarded message" header and no threading.
 //! An HTML original is also quoted as HTML, with its layout and without active content.
 
+mod contacts;
 mod html_quote;
 
-use std::collections::{HashMap, HashSet};
+pub use contacts::{Contacts, Person};
 
-use hyperbox_core::contract::model::{
-    Address, Draft, MessageBody, MessageMeta, ThreadRow, Timestamp,
-};
+use std::collections::HashSet;
+
+use hyperbox_core::contract::model::{Address, Draft, MessageBody, MessageMeta, Timestamp};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -504,123 +505,10 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
-/// A person the To field suggests.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Person {
-    /// The name, else the address.
-    pub label: String,
-    /// The address when `label` is a name; empty otherwise.
-    pub hint: String,
-    pub name: String,
-    pub email: String,
-    /// Messages you sent them, the date of the last one, and Threads they wrote to you in.
-    #[serde(skip)]
-    sent: u32,
-    #[serde(skip)]
-    last_sent: Timestamp,
-    #[serde(skip)]
-    received: u32,
-}
-
-/// The people in the store: recipients of your own Messages (people you wrote to) and senders of
-/// the Threads that are not Automated (people who wrote to you). Ranked by how often and how
-/// recently you wrote to them, then by how often they wrote to you.
-#[derive(Debug, Default)]
-pub struct Contacts {
-    people: Vec<Person>,
-}
-
-impl Contacts {
-    /// From Thread rows and the Messages the user sent; `own` addresses are left out.
-    pub fn new(rows: &[ThreadRow], sent: &[MessageMeta], own: &[&str]) -> Self {
-        let mut found: HashMap<String, Person> = HashMap::new();
-        for meta in sent {
-            for a in meta.to.iter().chain(&meta.cc) {
-                let Some(p) = person(&mut found, a, own) else {
-                    continue;
-                };
-                p.sent += 1;
-                p.last_sent = p.last_sent.max(meta.date);
-            }
-        }
-        for row in rows.iter().filter(|r| !r.automated) {
-            for a in &row.senders {
-                if let Some(p) = person(&mut found, a, own) {
-                    p.received += 1;
-                }
-            }
-        }
-        let mut people: Vec<Person> = found.into_values().collect();
-        people.sort_by(|a, b| {
-            (b.sent, b.last_sent, b.received)
-                .cmp(&(a.sent, a.last_sent, a.received))
-                .then_with(|| a.label.cmp(&b.label))
-        });
-        Self { people }
-    }
-
-    /// The first `limit` people in rank order.
-    pub fn top(&self, limit: usize) -> Vec<&Person> {
-        self.people.iter().take(limit).collect()
-    }
-
-    /// At most `limit` people whose name (any word) or address starts with `text`, without the
-    /// addresses in `exclude` (the chips already there).
-    pub fn suggest(&self, text: &str, exclude: &[String], limit: usize) -> Vec<&Person> {
-        let text = text.trim().to_lowercase();
-        if text.is_empty() {
-            return vec![];
-        }
-        self.people
-            .iter()
-            .filter(|p| !exclude.iter().any(|e| e.eq_ignore_ascii_case(&p.email)))
-            .filter(|p| {
-                p.email.to_lowercase().starts_with(&text)
-                    || p.name.to_lowercase().starts_with(&text)
-                    || p.name
-                        .split_whitespace()
-                        .any(|w| w.to_lowercase().starts_with(&text))
-            })
-            .take(limit)
-            .collect()
-    }
-}
-
-/// The entry of `a` in `found`, made on first use; `None` for `own` and invalid addresses.
-fn person<'a>(
-    found: &'a mut HashMap<String, Person>,
-    a: &Address,
-    own: &[&str],
-) -> Option<&'a mut Person> {
-    let email = a.email.trim();
-    if own.iter().any(|o| o.eq_ignore_ascii_case(email)) || !valid_address(email) {
-        return None;
-    }
-    let person = found
-        .entry(email.to_ascii_lowercase())
-        .or_insert_with(|| Person {
-            label: email.to_string(),
-            hint: String::new(),
-            name: String::new(),
-            email: email.to_string(),
-            sent: 0,
-            last_sent: 0,
-            received: 0,
-        });
-    if let Some(name) = a.name.as_deref().map(str::trim).filter(|n| !n.is_empty())
-        && person.name.is_empty()
-    {
-        person.name = name.to_string();
-        person.label = name.to_string();
-        person.hint = person.email.clone();
-    }
-    Some(person)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hyperbox_core::contract::model::{AccountId, DraftAttachment, Flags, MessageId, ThreadId};
+    use hyperbox_core::contract::model::{AccountId, DraftAttachment, Flags, MessageId};
 
     const ME: &str = "me@example.com";
 
@@ -1107,73 +995,6 @@ mod tests {
             "Mon, 9 Nov 2026 at 23:41"
         );
         assert_eq!(format_date(951_782_400, 0), "Tue, 29 Feb 2000 at 00:00");
-    }
-
-    #[test]
-    fn contacts_are_people_who_wrote_to_me_or_i_wrote_to() {
-        let row = |senders: Vec<Address>, automated| ThreadRow {
-            id: ThreadId(1),
-            account: AccountId(1),
-            subject: String::new(),
-            senders,
-            snippet: String::new(),
-            date: 0,
-            count: 1,
-            unread: false,
-            starred: false,
-            automated,
-            has_attachments: false,
-        };
-        let rows = [
-            row(vec![lina(), person(None, ME)], false),
-            row(vec![person(None, "lina@example.com")], false),
-            row(
-                vec![person(Some("GitHub"), "noreply@github.example.com")],
-                true,
-            ),
-            row(vec![person(Some("Oscar"), "oscar@example.com")], false),
-        ];
-        let mut later = meta(
-            person(None, ME),
-            vec![person(None, "olga@example.net")],
-            vec![],
-        );
-        later.date += 60;
-        let sent = [
-            meta(
-                person(None, ME),
-                vec![omar()],
-                vec![person(None, "olga@example.net")],
-            ),
-            later,
-        ];
-        let contacts = Contacts::new(&rows, &sent, &[ME]);
-        let labels = |text, exclude: &[String]| -> Vec<String> {
-            contacts
-                .suggest(text, exclude, 5)
-                .iter()
-                .map(|p| p.label.clone())
-                .collect()
-        };
-        // People I wrote to first (Olga twice, Omar once), then people who wrote to me.
-        assert_eq!(
-            labels("o", &[]),
-            ["olga@example.net", "Omar Farouk", "Oscar"]
-        );
-        assert_eq!(labels("hadd", &[]), ["Lina Haddad"]);
-        assert_eq!(labels("LINA@", &[]), ["Lina Haddad"]);
-        assert!(
-            labels("noreply", &[]).is_empty(),
-            "automated senders are left out"
-        );
-        assert!(labels("me", &[]).is_empty(), "my own address is left out");
-        assert!(labels("", &[]).is_empty());
-        assert_eq!(
-            labels("o", &["OMAR@example.org".into()]),
-            ["olga@example.net", "Oscar"]
-        );
-        let lina = &contacts.suggest("lina", &[], 1)[0];
-        assert_eq!((lina.hint.as_str(), lina.received), ("lina@example.com", 2));
     }
 
     #[test]

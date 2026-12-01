@@ -1622,6 +1622,7 @@ dependencies = [
  "hyperbox-sync",
  "hyperbox-tokens",
  "hyperbox-ui",
+ "icu_normalizer",
  "jiff",
  "libc",
  "log",

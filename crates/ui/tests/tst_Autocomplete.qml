@@ -8,7 +8,8 @@ import "support"
 // the pointer: typing shows people, 44 px each, with the typed text marked in the name and the
 // address and the account's mark; the first is the keyboard's option (the tick); a pointer on
 // another only fills it and does not move the keyboard's option; a click picks it
-// (suggestionAccepted), and the focus stays in To.
+// (suggestionAccepted), and the focus stays in To. Two typed words are marked on their own,
+// without case and accents, and a person without a name shows the address once.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -28,6 +29,9 @@ Item {
         return all(test.T.Overlay.overlay, i => i.address !== undefined && i.query !== undefined && i.visible, [])
             .sort((a, b) => a.y - b.y)
     }
+    function key(k) {
+        events.keyClick(k, Qt.NoModifier, -1)
+    }
     TestEvent { id: events }
 
     property var log: []
@@ -35,10 +39,14 @@ Item {
     ComposeSheet {
         id: sheet
         onSuggestionAccepted: index => test.log.push(index)
-        onRecipientTextChanged: suggestions = recipientText === "" ? [] : [
-            { label: "Omar Farouk", address: "omar@farouk.co", account: 2 },
-            { label: "Omar Said", address: "omar.said@north.example", account: 1 },
-            { label: "Rania Omran", address: "rania@omran.studio", account: 3 }]
+        onRecipientTextChanged: suggestions = recipientText === "" ? []
+            : recipientText.startsWith("om") ? [
+                { label: "Omar Farouk", address: "omar@farouk.co", account: 2 },
+                { label: "Omar Said", address: "omar.said@north.example", account: 1 },
+                { label: "Rania Omran", address: "rania@omran.studio", account: 3 }]
+            // As the Composer gives them: a hint, or no name and no hint.
+            : [{ label: "José Smith", hint: "jose@smith.example", name: "José Smith", email: "jose@smith.example" },
+               { label: "olga@example.net", hint: "", name: "", email: "olga@example.net" }]
     }
 
     Component.onCompleted: sheet.open()
@@ -74,6 +82,20 @@ Item {
               then: () => {
                   check(test.log.join() === "2", "suggestionAccepted(2); got " + test.log)
                   check(sheet.toInput.activeFocus, "the focus stays in To")
+                  key(Qt.Key_Backspace)
+                  key(Qt.Key_Backspace)
+              } },
+            { what: "the list closes with no text", until: () => test.options().length === 0,
+              then: () => "jo sm".split("").forEach(c => events.keyClickChar(c, Qt.NoModifier, -1)) },
+            { what: "two words list the people", until: () => test.options().length === 2 && sheet.recipientText === "jo sm",
+              then: () => {
+                  const [jose, olga] = test.options()
+                  const marks = test.all(jose, i => i.modelData !== undefined && i.modelData.match === true, [])
+                  check(marks.map(m => m.modelData.text).join() === "Jo,Sm,jo,sm",
+                        "each word is marked on its own, without case and accents; got " + marks.map(m => m.modelData.text))
+                  check(olga.person && olga.height === 44, "a person without a name is a 44 px person")
+                  const lines = test.all(olga, i => i.parts !== undefined && i.visible, [])
+                  check(lines.length === 1 && lines[0].text === "olga@example.net", "its address shows once; got " + lines.length)
                   sheet.close()
               } },
             { what: "the sheet closes", until: () => !sheet.visible },

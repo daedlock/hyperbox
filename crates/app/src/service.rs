@@ -635,6 +635,16 @@ impl Service {
         }
     }
 
+    /// An app query that is not in the `Store` contract, on the read pool. `None` in the demo:
+    /// its store is in memory, inside the engine.
+    pub(crate) async fn store_read<R: Send + 'static>(
+        &self,
+        f: impl FnOnce(&SqliteStore) -> Result<R> + Send + 'static,
+    ) -> Option<Result<R>> {
+        let reads = self.reads.as_ref()?;
+        Some(Arc::clone(reads).call(move |store| f(store)).await)
+    }
+
     /// Calendar reads (range layout, the editor draft) on the read pool: never behind a write.
     pub(crate) async fn calendar_read<R: Send + 'static>(
         &self,

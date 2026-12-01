@@ -165,6 +165,14 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "searchPeople"]
         fn search_people(self: &Composer, text: &QString) -> QString;
+        /// HTML from the clipboard as the editor's own HTML, with only the formats a mail keeps.
+        #[qinvokable]
+        #[cxx_name = "cleanHtml"]
+        fn clean_html(self: &Composer, html: &QString) -> QString;
+        /// The editor's HTML as the text of plain text mode: lists, links and quotes as text.
+        #[qinvokable]
+        #[cxx_name = "plainText"]
+        fn plain_text(self: &Composer, html: &QString) -> QString;
         /// Typed or pasted addresses (`Lina <lina@example.com>, b@example.com`) as recipient
         /// chips, JSON `[{ name, email, field, invalid }]`.
         #[qinvokable]
@@ -200,6 +208,7 @@ use serde::Serialize;
 use serde_json::json;
 use tokio::sync::{Notify, broadcast::error::RecvError, mpsc};
 
+use crate::compose::rich::Rich;
 use crate::compose::{Contacts, Kind, Recipient, Request, Start};
 use crate::outbox::{OutboxBody, OutboxView};
 use crate::service::{Service, service};
@@ -522,6 +531,14 @@ impl qobject::Composer {
             .contacts
             .suggest(&text.to_string(), &exclude, SUGGESTIONS);
         QString::from(to_json(&people).as_str())
+    }
+
+    fn clean_html(&self, html: &QString) -> QString {
+        QString::from(Rich::parse(&html.to_string()).editor_html().as_str())
+    }
+
+    fn plain_text(&self, html: &QString) -> QString {
+        QString::from(Rich::parse(&html.to_string()).text().as_str())
     }
 
     fn recipients(&self, text: &QString) -> QString {

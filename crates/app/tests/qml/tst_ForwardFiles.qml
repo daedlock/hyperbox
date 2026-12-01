@@ -87,7 +87,7 @@ Item {
                   reply.editor.forceActiveFocus()
                   type("FYI")
               } },
-            { what: "the forward with its file is saved", until: () => reply.text === "FYI" && test.files.every(f => f.state === "ready") && JSON.parse(Composer.draftsJson).some(d => d.id === compose.replyState.draftId),
+            { what: "the forward with its file is saved", until: () => reply.editor.content().text === "FYI" && test.files.every(f => f.state === "ready") && JSON.parse(Composer.draftsJson).some(d => d.id === compose.replyState.draftId),
               then: () => {
                   reply.attachmentChipAt(0).forceActiveFocus()
                   events.keyClick(Qt.Key_Delete, Qt.NoModifier, -1)

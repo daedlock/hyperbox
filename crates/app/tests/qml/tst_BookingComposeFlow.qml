@@ -17,7 +17,7 @@ Item {
     readonly property var kit: app.kit
     function check(ok, what) { app.check(ok, what) }
     function reply() { return app.shell()?.compose.replyEditor ?? null }
-    function draft() { return String(reply()?.text ?? "") }
+    function draft() { return String(reply()?.editor.content().text ?? "") }
     function linkItem() { return app.find(i => i.subMenu !== undefined && i.subMenu !== null && i.text === qsTr("Insert booking link")) }
     function count(text, part) { return text.split(part).length - 1 }
     property string before: ""

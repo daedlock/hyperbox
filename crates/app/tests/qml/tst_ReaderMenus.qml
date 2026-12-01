@@ -42,7 +42,7 @@ Item {
         return find(view, c => c.model?.threadId !== undefined && c.subject !== undefined && c.account !== view.currentItem.account)
     }
     function card() { return find(shell.messageStack, c => c.messageId === newest) }
-    function page() { return find(card(), c => String(c).includes("WebEngineView")) }
+    function page() { return find(card(), c => c.contentsSize !== undefined) }
     function item(id) {
         if (!actions.menu.visible) return null
         for (let i = 0; i < actions.menu.count; i++) {

@@ -36,7 +36,7 @@ Item {
     // Read the native plain-text alternative only when preparing or loading the page fails.
     property string fallbackText
     property bool fallbackReady: false
-    readonly property bool usingText: renderFailed || (view.item?.failed ?? false)
+    readonly property bool usingText: renderFailed || (page?.failed ?? false)
     onUsingTextChanged: requestFallback()
     function requestFallback() {
         if (usingText && request) {
@@ -72,9 +72,15 @@ Item {
     property bool plain: false
     // One profile for every view: off the record, so nothing reaches the disk.
     property WebEngineProfile profile
+    // The page pool (MessageStack: `takePage`, `givePage`): a page made before the click for this
+    // exact document (prepared, or kept from the thread before) shows at once; this body's page
+    // goes back to it when the card goes, so the next open of this message is instant too.
+    property var pool: null
 
+    // The page in the card, null until it is made or taken from the pool.
+    property MailPage page: null
     // The page has loaded and has its height.
-    readonly property bool ready: usingText ? (!reader || fallbackReady) : (view.item !== null && view.item.measured)
+    readonly property bool ready: usingText ? (!reader || fallbackReady) : (page !== null && page.measured)
     // The height of the page as last measured here.
     property real pageHeight: 0
 
@@ -97,12 +103,6 @@ Item {
     property real shownHeight: 0
     onReadyChanged: if (ready) shownHeight = pageHeight
     onPageHeightChanged: if (ready) shownHeight = pageHeight
-    // Taller pages are cut here (`frame`): the view draws into one GPU texture, and 16384 px is the
-    // largest size every desktop GPU supports.
-    readonly property int maxHeight: 16384
-    // The smallest scale for a page wider than the view: Chromium's own limit. A wide page is never
-    // cut (owner): a 900 px newsletter in a 384 px card shows at 0.43.
-    readonly property real minZoom: 0.25
     // The card animates changes in the measured body height. Reserve the placeholder
     // geometry immediately so the first visible frame uses the final inset.
     Skeleton {
@@ -144,290 +144,101 @@ Item {
         anchors { fill: parent; rightMargin: -root.bleed }
         clip: true
 
-        Loader {
-            id: view
+        Item {
+            id: holder
             anchors { left: parent.left; right: parent.right; top: parent.top }
-            // Chromium gives the keys it does not use to the view's parent: this Loader.
+            height: root.page?.height ?? 0
+            // Chromium gives the keys it does not use to the view's parent.
             Keys.onPressed: event => root.readingKey(event)
-            // Without a profile Chromium would use its default one, which keeps data on disk.
-            active: root.near && root.width > 0 && root.html.length > 0 && root.profile !== null
-            // A web view is heavy to make: never in the same frame as the card.
-            asynchronous: true
-            // A body that goes while its view is still being made (a fast thread switch) stops
-            // making it; otherwise Qt warns "Object or context destroyed during incubation".
-            Component.onDestruction: active = false
             // Qt WebEngine frees the page's texture when the window's scene graph stops (the window
             // is hidden or covered), and a still page sends no new frame: the next draw of the card
-            // was black (owner, 2026-11-21). Hiding and showing the view makes Chromium draw it again.
+            // was black (owner, 2026-11-21). Hiding and showing the page makes Chromium draw it again.
             Connections {
-                target: view.item ? root.Window.window : null
-                function onSceneGraphAboutToStop() { view.redraw() }
-                function onSceneGraphInvalidated() { view.redraw() }
+                target: root.page ? root.Window.window : null
+                function onSceneGraphAboutToStop() { holder.redraw() }
+                function onSceneGraphInvalidated() { holder.redraw() }
             }
             function redraw() {
                 visible = false
                 visible = true
             }
-            sourceComponent: WebEngineView {
-                id: web
-
-                property bool failed: false
-                // The page has its final height and has painted at it (or `settleCap` passed): it
-                // shows.
-                property bool measured: false
-
-                // The last known height of this message until the page reports, else the window's:
-                // the first layout then paints all that can show, and the page shows on its first
-                // report (a 1 px view needed a second round of 33-66 ms).
-                height: Math.max(1, root.pageHeight > 0 ? root.pageHeight
-                    : root.knownHeight > 0 ? root.knownHeight : root.Window.height)
-                visible: !failed
-                // Never fully opaque. Qt Quick draws an item above 0.999 without blending, and the
-                // view's texels that Chromium has not painted yet (a new view, a page that grows or
-                // measures again) are transparent: drawn without blending, they cut a hole in the
-                // window, and the desktop showed through the reader (owner, 2026-12-01). Blended,
-                // they show `backing`. 0.998 is not visible against it.
-                opacity: measured ? 0.998 : 0
-                // The page fades in over the placeholder (reading.md R4).
-                Behavior on opacity {
-                    enabled: !root.instant
-                    OpacityAnimator {
-                        duration: Theme.fade(Theme.duration.base)
-                        easing.type: Easing.BezierSpline
-                        easing.bezierCurve: Theme.easing.standard
-                    }
-                }
-                profile: root.profile
-                settings.javascriptEnabled: false
-                settings.javascriptCanOpenWindows: false
-                settings.autoLoadImages: root.images
-                settings.localContentCanAccessRemoteUrls: false
-                settings.localContentCanAccessFileUrls: false
-                settings.pluginsEnabled: false
-                settings.pdfViewerEnabled: false
-                settings.webGLEnabled: false
-                settings.dnsPrefetchEnabled: false
-                settings.hyperlinkAuditingEnabled: false
-                settings.errorPageEnabled: false
-                settings.navigateOnDropEnabled: false
-                settings.focusOnNavigationEnabled: false
-                settings.showScrollBars: false
-
-                backgroundColor: root.plain ? "transparent" : root.themed ? Theme.surfaceCard : "white"
-                // Under the page and in its fade: what the texels Chromium has not painted show.
-                Rectangle {
-                    z: -1
-                    anchors.fill: parent
-                    visible: !root.plain
-                    color: web.backgroundColor
-                }
-
-                // The page measures itself. Qt WebEngine's `contentsSize` is not a measure: it came
-                // once, and a page that grew later (images that load after the first layout) was cut
-                // at that height. An app script (ApplicationWorld: it runs while the mail's own
-                // JavaScript is off) reports the height of the root, which is the content's height
-                // (`max-content`, html.rs) at any view height, so the view never shrinks to measure.
-                // It reports in the frame after a change (the page fades in over its backing, so a
-                // frame painted in that time never shows a hole), and it says when the fonts and
-                // images are done. It reports through the title. The token is new
-                // for each load: a mail's own <title>, or a late report of the page before (seen
-                // under load), cannot pass for a report of this one.
-                property string token
-                // Injected when the document is made: Qt skipped the injection at "document ready"
-                // for a page loaded while the last one was still finishing (under load). It runs once
-                // per document (Chromium can keep the window for the next page), also when
-                // `onLoadingChanged` runs it again.
-                readonly property string measure: `(() => {
-                    if (document.hyperboxMeasure) return
-                    document.hyperboxMeasure = true
-                    function start() {
-                        const root = document.documentElement
-                        // The root and the body are as tall as the content at any view height. In a
-                        // page with no doctype (quirks mode), a root or body of height auto stretches to
-                        // the view, so the page could never get shorter.
-                        for (const box of [root, document.body]) {
-                            box?.style.setProperty("height", "max-content", "important")
-                            box?.style.setProperty("min-height", "0", "important")
-                        }
-                        let settled = false, queued = false
-                        function send() {
-                            queued = false
-                            document.title = ["hb", "${token}", Math.ceil(root.getBoundingClientRect().height),
-                                root.scrollWidth, innerWidth, innerHeight, devicePixelRatio, settled ? 1 : 0].join(":")
-                        }
-                        function queue() {
-                            if (queued) return
-                            queued = true
-                            requestAnimationFrame(send)
-                        }
-                        new ResizeObserver(queue).observe(root)
-                        addEventListener("resize", queue)
-                        // Only an image with no box yet can move the layout when it loads; one with
-                        // both sizes keeps its place already.
-                        const images = Array.from(document.images)
-                            .filter(image => !image.complete && image.getBoundingClientRect().height === 0)
-                            .map(image => new Promise(done => { image.addEventListener("load", done); image.addEventListener("error", done) }))
-                        // The fonts in use that are still loading (document.fonts.ready also waits for
-                        // the page load, images included).
-                        const fonts = Array.from(document.fonts).filter(font => font.status === "loading")
-                            .map(font => font.loaded.catch(() => null))
-                        Promise.all([...fonts, ...images]).then(() => { settled = true; queue() })
-                    }
-                    if (document.readyState === "loading") addEventListener("DOMContentLoaded", start, { once: true })
-                    else start()
-                })()`
-                Component.onCompleted: if (width > 0 && loaded !== root.html) load()
-                // The document in the view; empty until the first load. The page loads only once
-                // the view has its width: a page laid out 0 px wide is very tall and narrow (Geary
-                // does the same).
-                property string loaded
-                // The last report: the view height it painted at (CSS px), and whether the fonts and
-                // images are done.
-                property bool reported: false
-                property real viewport: 0
-                property bool settled: false
-                // The width a page wider than the view needs (its overflow), in CSS px; 0 when it fits.
-                property real needed: 0
-                function load() {
-                    token = Math.random().toString(36).slice(2)
-                    const script = WebEngine.script()
-                    script.name = "hyperbox-measure"
-                    script.worldId = WebEngineScript.ApplicationWorld
-                    script.injectionPoint = WebEngineScript.DocumentCreation
-                    script.sourceCode = measure
-                    userScripts.clear()
-                    userScripts.insert(script)
-                    loaded = root.html
-                    measured = false
-                    reported = false
-                    settled = false
-                    failed = false
-                    viewport = 0
-                    needed = 0
-                    zoomFactor = 1
-                    settleCap.stop()
-                    silent.stop()
-                    refit.stop()
-                    loadHtml(root.html, "about:blank")
-                }
-                Connections {
-                    target: root
-                    // A new document (images allowed, a theme change) loads like the first one: the
-                    // loading box shows until the page has its height.
-                    function onHtmlChanged() {
-                        if (web.width > 0 && root.html !== "" && web.loaded !== root.html) web.load()
-                    }
-                }
-                onTitleChanged: {
-                    const part = title.split(":")
-                    if (part.length === 8 && part[0] === "hb" && part[1] === token)
-                        report(Number(part[2]), Number(part[3]), Number(part[4]), Number(part[5]), Number(part[6]), part[7] === "1")
-                }
-                // In CSS px at the page's scale (`ratio`: the screen's ratio times the zoom): the
-                // content's height and width, and the view's width and height this layout painted at.
-                function report(height, wide, innerWidth, inner, ratio, done) {
-                    silent.stop()
-                    const scale = ratio / Screen.devicePixelRatio
-                    const next = Math.max(1, Math.min(Math.ceil(height * scale), root.maxHeight))
-                    // A page as tall as its view (`100vh`) grows by what the view grew, without end
-                    // (16384 px in 5 s, once). Growth of its own (an image) comes with no view change.
-                    const followed = reported && inner !== viewport
-                        && Math.abs((next - root.pageHeight) - (inner - viewport) * scale) < 1
-                    if (!reported) settleCap.start()
-                    reported = true
-                    viewport = inner
-                    if (wide > innerWidth + 1) needed = wide
-                    settled = done
-                    // A page wider than the view is scaled down to fit: never cut, never scrolled
-                    // sideways. The scale is set before the page shows, and once the width settles;
-                    // while the width moves, the text keeps its size (owner, 2026-11-18).
-                    if (!measured && fit()) return
-                    if (!followed && next !== root.pageHeight) {
-                        root.pageHeight = next
-                        if (measured) root.measured(next)
-                    }
-                    // Shown once the fonts and images are done and the layout has painted all of the
-                    // page that can show (its height, at most the window's): the first frame of the
-                    // page is its final one.
-                    if (!measured && done && inner * scale >= Math.min(next, root.Window.height) - 1)
-                        show()
-                }
-                function show() {
-                    settleCap.stop()
-                    measured = true
-                    root.measured(root.pageHeight)
-                }
-                function fit() {
-                    const want = needed > 0 ? Math.max(root.minZoom, Math.min(1, width / needed)) : 1
-                    if (Math.abs(want - zoomFactor) < 0.005) return false
-                    zoomFactor = want
-                    return true
-                }
-                onLoadingChanged: info => {
-                    if (info.status === WebEngineView.LoadFailedStatus) {
-                        // loadHtml rejects documents whose encoded data URL exceeds Chromium's limit.
-                        settleCap.stop()
-                        failed = true
-                    } else if (info.status === WebEngineView.LoadSucceededStatus && !reported) {
-                        runJavaScript(measure, WebEngineScript.ApplicationWorld)
-                        silent.start()
-                    }
-                }
-                onWidthChanged: {
-                    if (loaded === "" && width > 0) load()
-                    else if (measured) refit.restart()
-                }
-                // A slow image server does not hold the page back: it shows at this time with the
-                // layout it has, and later growth follows.
-                Timer {
-                    id: settleCap
-                    interval: 300
-                    onTriggered: if (!web.measured) web.show()
-                }
-                // A page that loaded without a report gets its script once more (`onLoadingChanged`);
-                // one that still does not report shows with its size from Chromium (never below the
-                // view's).
-                Timer {
-                    id: silent
-                    interval: 500
-                    onTriggered: {
-                        root.pageHeight = Math.max(1, Math.min(Math.ceil(web.contentsSize.height), root.maxHeight))
-                        web.show()
-                    }
-                }
-                Timer {
-                    id: refit
-                    interval: 150
-                    onTriggered: web.fit()
-                }
-
-                // The mail never navigates: the first load is the document; a clicked link goes to
-                // the desktop's browser; everything else (redirects, forms, frames) is refused.
-                onNavigationRequested: request => {
-                    const url = request.url.toString()
-                    if (request.navigationType !== WebEngineNavigationRequest.LinkClickedNavigation
-                            && request.isMainFrame && (url.startsWith("data:") || url === "about:blank")) {
-                        request.accept()
-                        return
-                    }
-                    request.reject()
-                    if (request.navigationType === WebEngineNavigationRequest.LinkClickedNavigation)
-                        root.linkActivated(request.url)
-                }
-                onLinkHovered: url => root.hoveredLink = url
-                // Links with target="_blank".
-                onNewWindowRequested: request => root.linkActivated(request.requestedUrl)
-                // Chromium's page menu (back, reload, view source) does not belong to a mail.
-                onContextMenuRequested: request => {
-                    request.accepted = true
-                    root.contextRequested(web, request.position.x, request.position.y, {
-                        text: request.selectedText, link: request.linkUrl.toString(),
-                        selectAll: () => web.triggerWebAction(WebEngineView.SelectAll) })
-                }
-                // The page's console (blocked loads, for one) is not the app's log.
-                onJavaScriptConsoleMessage: (level, message, line, source) => {}
-            }
         }
+    }
+
+    // The page exists while the card is near the visible part of the reader and its document is in,
+    // once the window has drawn a frame with this body: the layout gives it its width only then
+    // (it is 200 px wide before), and a page taken from the pool or made before laid out at that
+    // width, then again at the real one (a jump of 228 px for a newsletter).
+    property bool placed: false
+    Connections {
+        target: root.placed ? null : root.Window.window
+        function onFrameSwapped() { root.placed = true }
+    }
+    readonly property bool wantsPage: placed && near && width > 0 && html.length > 0 && profile !== null
+    onWantsPageChanged: Qt.callLater(syncPage)
+    Component.onCompleted: syncPage()
+    Component {
+        id: pageComponent
+        MailPage {}
+    }
+    property var incubator: null
+    function syncPage() {
+        if (wantsPage && !page) acquire()
+        else if (!wantsPage && page) release()
+    }
+    function acquire() {
+        const kept = pool?.takePage(messageId, html) ?? null
+        if (kept) return adopt(kept)
+        if (incubator) return
+        // A web view is heavy to make: never in the same frame as the card. With a pool, the page
+        // is the pool's object (its context and its QObject parent) and only shows in this body,
+        // so it outlives the card and goes back to the shelf.
+        const component = pool?.pageComponent ?? pageComponent
+        const made = component.incubateObject(pool?.pageShelf ?? holder, { profile, html, knownHeight }, Qt.Asynchronous)
+        incubator = made
+        if (made.status === Component.Ready) adopt(made.object)
+        else made.onStatusChanged = status => { if (status === Component.Ready && incubator === made) adopt(made.object) }
+    }
+    function adopt(made) {
+        incubator = null
+        made.parent = holder
+        made.width = Qt.binding(() => holder.width)
+        made.html = Qt.binding(() => root.html)
+        made.images = Qt.binding(() => root.images)
+        made.themed = Qt.binding(() => root.themed)
+        made.plain = Qt.binding(() => root.plain)
+        made.instant = Qt.binding(() => root.instant)
+        made.knownHeight = Qt.binding(() => root.knownHeight)
+        page = made
+        pageHeight = made.pageHeight
+        if (made.measured) measured(made.pageHeight)
+        if (!wantsPage) Qt.callLater(syncPage)
+    }
+    // The page leaves the card: to the pool when it has shown, so it opens at once next time.
+    function release() {
+        const gone = page
+        page = null
+        if (!gone) return
+        if (pool && gone.measured && !gone.failed) pool.givePage(messageId, gone)
+        else gone.destroy()
+    }
+    Component.onDestruction: {
+        // A body that goes while its page is still being made stops making it.
+        if (incubator) {
+            const made = incubator
+            incubator = null
+            made.forceCompletion()
+            made.object?.destroy()
+        }
+        release()
+    }
+    Connections {
+        target: root.page
+        function onPageHeightChanged() { root.pageHeight = root.page.pageHeight }
+        function onPageMeasured(height) { root.measured(height) }
+        function onLinkClicked(link) { root.linkActivated(link) }
+        function onMenuRequested(x, y, menu) { root.contextRequested(root.page, x, y, menu) }
+        function onHoveredLinkChanged() { root.hoveredLink = root.page.hoveredLink }
     }
 
     // Where a link goes, before the click (reading.md R6). A popup at the pointer.

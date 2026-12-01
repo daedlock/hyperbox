@@ -67,11 +67,19 @@ impl Default for Documents {
 }
 
 impl Documents {
-    pub(super) fn retain_pending(&mut self, parts: &HashMap<i64, Arc<MessageBody>>) {
+    /// Keeps the pending pages whose body is still in one of `parts` (the shown thread's, and the
+    /// threads read ahead: a page prepared before its thread opens is not cancelled when another
+    /// thread shows).
+    pub(super) fn retain_pending<'a>(
+        &mut self,
+        parts: impl Iterator<Item = &'a HashMap<i64, Arc<MessageBody>>> + Clone,
+    ) {
         self.pending.retain(|(id, _), (key, _)| {
-            parts
-                .get(id)
-                .is_some_and(|body| key.source.ptr_eq(&Arc::downgrade(body)))
+            parts.clone().any(|parts| {
+                parts
+                    .get(id)
+                    .is_some_and(|body| key.source.ptr_eq(&Arc::downgrade(body)))
+            })
         });
     }
 
@@ -126,7 +134,13 @@ impl qobject::ThreadReader {
     }
 
     fn document(mut self: Pin<&mut Self>, message: i64, format: Format) -> QString {
-        let Some(body) = self.html.get(&message) else {
+        // The shown thread's message, or one of a thread read ahead: its page is prepared before
+        // the thread opens.
+        let Some(body) = self
+            .html
+            .get(&message)
+            .or_else(|| self.cache.iter().find_map(|read| read.html.get(&message)))
+        else {
             return QString::default();
         };
         let key = Key {

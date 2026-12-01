@@ -39,6 +39,9 @@ T.Control {
     // A plain click while rows are checked: the row opens in the reader, the checks stay.
     signal openRequested(int index)
     signal rowActivated(int index)
+    // The pointer rests on the row at `index` (80 ms): it may open next, so its thread can be
+    // prepared before the click.
+    signal rowRested(int index)
     // A plain click or Enter on a thread row: a compact window pushes the reader page.
     signal threadOpened(int index, int previousIndex)
     // A compact window's list page: a back button before the title, named by `back`
@@ -678,6 +681,12 @@ T.Control {
                 required property var model
                 required property int index
                 width: ListView.view.width
+                // A short rest, so a pointer that passes over the rows prepares none of them.
+                Timer {
+                    interval: 80
+                    running: threadRow.hovered
+                    onTriggered: root.rowRested(threadRow.index)
+                }
                 density: root._rowDensity
                 from: model.from
                 subject: model.subject

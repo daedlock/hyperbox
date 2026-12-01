@@ -81,6 +81,7 @@ fn main() {
                     "qml/OutboxReader.qml",
                     "qml/AddAccount.qml",
                     "qml/HtmlBody.qml",
+                    "qml/MailPage.qml",
                     "qml/MessageAttachments.qml",
                     "qml/MessageBodies.qml",
                     "qml/MessageStack.qml",

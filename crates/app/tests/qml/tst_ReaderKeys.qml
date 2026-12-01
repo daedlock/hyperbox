@@ -101,7 +101,7 @@ Item {
                   test.check(test.f.contentY === test.mark, "a click does not move the page")
               } },
             { what: "the focus goes into a mail page (as a click gives it)", then: () => {
-                  test.web = test.find(stack.newestCard, i => String(i).includes("WebEngineView") && i.visible)
+                  test.web = test.find(stack.newestCard, i => i.contentsSize !== undefined && i.visible)
                   test.check(!!test.web, "the newest card shows its page")
                   test.f.forceActiveFocus()
                   test.f.contentY = Math.min(test.end, test.web.mapToItem(test.f.contentItem, 0, 0).y)

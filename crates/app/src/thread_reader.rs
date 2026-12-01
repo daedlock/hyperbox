@@ -69,6 +69,17 @@ pub mod qobject {
         #[qinvokable]
         fn prefetch(self: Pin<&mut ThreadReader>, thread: f64);
 
+        /// The newest message with a body of a thread read ahead, as JSON `{ message, plain }`
+        /// (`plain`: its page is the text part, view::MessageView plain), empty when the thread is
+        /// not read yet: the page the reader shows first, prepared before a click.
+        #[qinvokable]
+        #[cxx_name = "newestPage"]
+        fn newest_page(self: &ThreadReader, thread: f64) -> QString;
+
+        /// A thread read ahead (`prefetch`) is in: its messages' pages can be made (`html`).
+        #[qsignal]
+        fn prefetched(self: Pin<&mut ThreadReader>, thread: f64);
+
         /// A readable local alternative if Chromium rejects the HTML document.
         #[qinvokable]
         #[cxx_name = "bodyAsText"]
@@ -176,6 +187,8 @@ struct Read {
     bytes: usize,
     json: QString,
     html: Arc<HashMap<i64, Arc<MessageBody>>>,
+    /// The newest message with a body, and whether its page is the text part.
+    newest: Option<(i64, bool)>,
 }
 
 impl Default for ThreadReaderRust {
@@ -395,6 +408,22 @@ impl qobject::ThreadReader {
         });
     }
 
+    fn newest_page(&self, thread: f64) -> QString {
+        let id = ThreadId(thread as i64);
+        self.cache
+            .iter()
+            .find(|read| read.id == id)
+            .and_then(|read| read.newest)
+            .map(|(message, plain)| {
+                QString::from(
+                    json!({ "message": message, "plain": plain })
+                        .to_string()
+                        .as_str(),
+                )
+            })
+            .unwrap_or_default()
+    }
+
     fn prefetch(self: Pin<&mut Self>, thread: f64) {
         let id = ThreadId(thread as i64);
         if thread >= 0.0 && self.thread != Some(id) && !self.cache.iter().any(|r| r.id == id) {
@@ -476,6 +505,11 @@ impl qobject::ThreadReader {
                     let json =
                         serde_json::to_string(&view::reader(&messages, &account, &folders, &own))
                             .map_err(|e| Error::Invalid(e.to_string()))?;
+                    let newest = messages
+                        .iter()
+                        .filter(|(_, body)| html::renders(body))
+                        .max_by_key(|(m, _)| m.date)
+                        .map(|(m, body)| (m.id.0, !html::shows_html(body)));
                     let parts: HashMap<_, _> = messages
                         .into_iter()
                         .filter(|(_, body)| html::renders(body))
@@ -496,7 +530,7 @@ impl qobject::ThreadReader {
                                 })
                         })
                         .unwrap_or_else(|| Arc::new(parts));
-                    Ok((account.id, json, html))
+                    Ok((account.id, json, html, newest))
                 })
                 .await;
             let _ = qt.queue(move |mut reader| {
@@ -507,7 +541,7 @@ impl qobject::ThreadReader {
                     .remove(&id)
                     .unwrap_or_default();
                 let selected = reader.thread == Some(id);
-                let (account, json, html) = match result {
+                let (account, json, html, newest) = match result {
                     Ok(snapshot) if s.has_account(snapshot.0) => snapshot,
                     failure => {
                         let gone = matches!(failure, Ok(_) | Err(Error::NotFound(_)));
@@ -551,6 +585,7 @@ impl qobject::ThreadReader {
                     bytes,
                     json,
                     html,
+                    newest,
                 };
                 {
                     let mut rust = reader.as_mut().rust_mut();
@@ -574,6 +609,8 @@ impl qobject::ThreadReader {
                     if dirty {
                         reader.read(id);
                     }
+                } else {
+                    reader.as_mut().prefetched(id.0 as f64);
                 }
             });
         });
@@ -592,7 +629,10 @@ impl qobject::ThreadReader {
             rust.shown = shown;
             rust.shown_account = read.map(|r| r.account);
             rust.json = json;
-            rust.documents.retain_pending(&html);
+            let state = &mut *rust;
+            state.documents.retain_pending(
+                std::iter::once(html.as_ref()).chain(state.cache.iter().map(|r| r.html.as_ref())),
+            );
             rust.html = html;
             if changed_html {
                 rust.html_revision = rust.html_revision.wrapping_add(1);

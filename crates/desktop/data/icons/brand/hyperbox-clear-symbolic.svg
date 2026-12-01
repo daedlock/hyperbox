@@ -1,4 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
  <style id="current-color-scheme" type="text/css">.ColorScheme-Text { color: #fcfcfc; }</style>
- <path class="ColorScheme-Text" style="fill:currentColor" fill-rule="evenodd" d="M6.61 1.60 Q8.00 0.80 9.39 1.60 L13.21 3.80 Q14.60 4.60 14.60 6.20 L14.60 9.80 Q14.60 11.40 13.21 12.20 L9.39 14.40 Q8.00 15.20 6.61 14.40 L2.79 12.20 Q1.40 11.40 1.40 9.80 L1.40 6.20 Q1.40 4.60 2.79 3.80 Z M7.13 3.09 Q8.00 2.60 8.87 3.09 L11.73 4.71 Q12.60 5.20 11.73 5.69 L8.52 7.50 Q8.00 7.80 7.48 7.50 L4.27 5.69 Q3.40 5.20 4.27 4.71 Z"/>
+ <clipPath id="symr"><rect x="8" y="0" width="8" height="16"/></clipPath>
+ <clipPath id="syml"><rect x="0" y="0" width="8" height="16"/></clipPath>
+ <path class="ColorScheme-Text" style="fill:currentColor" fill-rule="evenodd" clip-path="url(#syml)" d="M6.61 1.60 Q8.00 0.80 9.39 1.60 L13.21 3.80 Q14.60 4.60 14.60 6.20 L14.60 9.80 Q14.60 11.40 13.21 12.20 L9.39 14.40 Q8.00 15.20 6.61 14.40 L2.79 12.20 Q1.40 11.40 1.40 9.80 L1.40 6.20 Q1.40 4.60 2.79 3.80 Z M7.13 3.09 Q8.00 2.60 8.87 3.09 L11.73 4.71 Q12.60 5.20 11.73 5.69 L8.52 7.50 Q8.00 7.80 7.48 7.50 L4.27 5.69 Q3.40 5.20 4.27 4.71 Z"/>
+ <path class="ColorScheme-Text" style="fill:currentColor" fill-opacity=".6" fill-rule="evenodd" clip-path="url(#symr)" d="M6.61 1.60 Q8.00 0.80 9.39 1.60 L13.21 3.80 Q14.60 4.60 14.60 6.20 L14.60 9.80 Q14.60 11.40 13.21 12.20 L9.39 14.40 Q8.00 15.20 6.61 14.40 L2.79 12.20 Q1.40 11.40 1.40 9.80 L1.40 6.20 Q1.40 4.60 2.79 3.80 Z M7.13 3.09 Q8.00 2.60 8.87 3.09 L11.73 4.71 Q12.60 5.20 11.73 5.69 L8.52 7.50 Q8.00 7.80 7.48 7.50 L4.27 5.69 Q3.40 5.20 4.27 4.71 Z"/>
 </svg>

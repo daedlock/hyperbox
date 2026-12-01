@@ -22,7 +22,8 @@ Item {
     TestEvent { id: input }
     QtObject { id: fakeWindow; signal closing(var event); function close() {} }
     Component.onCompleted: shell.compose.window = fakeWindow
-    AppShell { id: shell; anchors.fill: parent }
+    AppShell { id: shell; anchors.fill: parent; commandCenter: commands }
+    CommandCenter { id: commands; sources: shell.commandSources; keysEnabled: shell.paletteKeys }
 
     function find(item, predicate) {
         if (!item || !item.visible) return null
@@ -141,6 +142,11 @@ Item {
             { what: "selection palette", until: () => !actions.menu.visible, then: () => key(Qt.Key_K, Qt.ControlModifier) },
             { what: "palette actions match the selection", until: () => actions.paletteItems.some(i => i.id === "clear"), then: () => {
                 check(actions.paletteItems.every(i => i.label && i.id !== "move" && i.id !== "reply"), "palette omits unavailable bulk actions")
+                const box = commands.commandPalette
+                check(box.prefix === "2 selected", "the palette acts on the selection, got " + box.prefix)
+                check(box.groups.map(g => g.title).join() === "Actions,Mail,Folders", "the selection's actions first, got " + box.groups.map(g => g.title))
+                check(box.items[box.activeIndex].id === box.groups[0].items[0].id, "the selection's first action is active")
+                check(find(box.contentItem, c => c.visible && c.text === "Search" && c.kbd === "/"), "Mail's Search shows its key")
                 for (const c of "clear selection") input.keyClickChar(c, Qt.NoModifier, -1)
                 key(Qt.Key_Return)
             } },

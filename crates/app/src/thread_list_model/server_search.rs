@@ -75,7 +75,7 @@ fn remote_filters(query: &Query, folders: &[hyperbox_core::contract::model::Fold
         Term::In(FolderRef::Name(name)) => {
             folders.iter().any(|f| f.name.eq_ignore_ascii_case(name))
         }
-        Term::Is(State::Unread | State::Starred) | Term::Account(_) => true,
+        Term::Is(State::Unread | State::Starred | State::Automated) | Term::Account(_) => true,
         _ => false,
     };
     Query {
@@ -523,10 +523,11 @@ mod tests {
             role: Some(FolderRole::Spam),
         };
         let query =
-            parse("in:archive in:hidden -in:spam is:unread has:attachment invoice").unwrap();
+            parse("in:archive in:hidden -in:spam is:unread -is:automated has:attachment invoice")
+                .unwrap();
         assert_eq!(
             remote_filters(&query, &[spam]),
-            parse("-in:spam is:unread").unwrap()
+            parse("-in:spam is:unread -is:automated").unwrap()
         );
     }
 }

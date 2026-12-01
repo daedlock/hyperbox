@@ -79,7 +79,7 @@ T.Control {
     }
     // The controls of an open card are made when it opens: a thread makes all its cards at once,
     // and a collapsed card that made them cost the reader 80 ms per thread on real mail.
-    readonly property bool opening: !collapsed || openness > 0
+    readonly property bool opening: !collapsed || openness > 0 || headerOpenness > 0
     // Draws a state without input, for the gallery and the state matrix: hover | active.
     property string forceState: ""
 
@@ -129,30 +129,119 @@ T.Control {
     readonly property int bodyBottom: html && attachments.length === 0 && !hasReply ? 0 : 18
     property bool ready: false
     property real openness: 0
+    // Drives the header handover (snippet -> recipients, actions, chevron). Starts immediately on
+    // click even when a cold HTML body is still measuring, so the click never feels dead.
+    property real headerOpenness: 0
+    // Decoupled body opacity while opening; uses delayCardBody + base fade so the body unfolds
+    // smoothly instead of snapping in while the card is barely open.
+    property real bodyOpacity: 0
+    // Optional scrolling viewport for tall cards: caps the animated travel to the visible span and
+    // attaches the off-screen remainder once the card edge clears the viewport bottom.
+    property Flickable viewport: null
     // The header's open parts (recipients, Reply, More) and its collapsed snippet share their
     // places: the one goes out by this point of the motion, the other comes in after it.
     readonly property real handOver: 0.35
     property real spaceBelowHeader: headerInset
-    readonly property real naturalSpace: collapsed ? headerInset : bodyGap + bodyLoader.implicitHeight + bodyBottom
+    readonly property real naturalSpace: collapsed ? headerInset : bodyGap + (bodyLoader.item ? bodyLoader.item.implicitHeight : 0) + bodyBottom
     // Opens and resizes without motion: in a compact window the page push is the only motion
     // (owner, 2026-11-12).
     property bool instantMotion: false
     readonly property int motionDuration: (collapsed ? Theme.duration.base : Theme.duration.slow) * Theme.motionScale
+    readonly property bool bodyMeasured: bodyState !== "" || bodyComponent === null
+        || (bodyLoader.item !== null && bodyLoader.item.bodyMeasured)
+    property bool waitingForBody: false
+    property bool bodyTimedOut: false
+    property bool heightCapped: false
+    readonly property real bodySlideOffset: Theme.motionScale === 0 || instantMotion ? 0
+        : (collapsed ? -4 : -8) * (1 - openness)
+    readonly property real bodyRevealOpacity: Theme.motionScale === 0 || instantMotion
+        ? Motion.incoming(openness, collapsed ? 0.6 : 0.22)
+        : (collapsed ? Math.min(bodyOpacity, Motion.incoming(openness, 0.6)) : bodyOpacity)
+
+    function targetSpace() {
+        return collapsed ? headerInset : bodyGap + (bodyLoader.item ? bodyLoader.item.implicitHeight : 0) + bodyBottom
+    }
+    function visibleSpaceCap() {
+        if (!viewport || viewport.height <= 0) return Number.POSITIVE_INFINITY
+        const topInViewport = mapToItem(viewport, 0, 0).y
+        const headerHeight = headerInset + header.implicitHeight
+        // Let the card's bottom edge travel 36 px past the viewport bottom before attaching any
+        // off-screen remainder so the full animation curve plays in view.
+        const remaining = viewport.height - (topInViewport + headerHeight) + 36
+        return Math.max(headerInset + 120, remaining)
+    }
+    function cappedTarget(space) {
+        if (collapsed || Theme.motionScale === 0 || root.instantMotion) {
+            heightCapped = false
+            return space
+        }
+        const cap = visibleSpaceCap()
+        if (space > cap && spaceBelowHeader < cap) {
+            heightCapped = true
+            return cap
+        }
+        heightCapped = false
+        return space
+    }
+    function isBodyMeasured() {
+        if (bodyState !== "" || bodyComponent === null) return true
+        if (!bodyLoader.item) return false
+        return bodyLoader.item.isBodyMeasured()
+    }
+    function needsBodyWait() {
+        return !collapsed && openness === 0 && !bodyTimedOut
+            && Theme.motionScale > 0 && !instantMotion && !isBodyMeasured()
+    }
 
     // Animate from the current frame on reversal or remeasurement. Standalone animations
     // can be stopped synchronously when the desktop switches to reduced motion.
-    function moveTo(animation, value) {
+    function moveTo(animation, value, customDuration) {
+        const targetDuration = customDuration !== undefined
+            ? customDuration
+            : (collapsed ? Theme.duration.base : Theme.duration.slow) * Theme.motionScale
+        if (Theme.motionScale === 0 || root.instantMotion) {
+            animation.stop()
+            root[animation.property] = value
+            return
+        }
+        if (animation.running && animation.to === value && animation.duration === targetDuration) return
         animation.stop()
         if (root[animation.property] === value) return
+        animation.duration = targetDuration
+        animation.to = value
+        animation.start()
+    }
+    function startBodyFadeIn() {
+        bodyFadeIn.stop()
         if (Theme.motionScale === 0 || root.instantMotion) {
-            root[animation.property] = value
-        } else {
-            animation.to = value
-            animation.start()
+            bodyOpacity = 1
+            return
         }
+        if (bodyOpacity >= 1) return
+        // Brief pause on a fresh open so the card starts unfolding before the body fades in;
+        // resume immediately with no pause on a mid-flight reversal.
+        const pauseMs = bodyOpacity <= 0.01 ? Math.round(Theme.duration.delayCardBody * 0.7 * Theme.motionScale) : 0
+        const fadeMs = Math.max(1, Theme.duration.slow * Theme.motionScale - pauseMs)
+        bodyFadePause.duration = pauseMs
+        bodyFadeAnim.duration = fadeMs
+        bodyFadeIn.start()
+    }
+    function beginOpen() {
+        const target = cappedTarget(targetSpace())
+        moveTo(heightMotion, target)
+        moveTo(disclosureMotion, 1)
+        moveTo(headerMotion, 1)
+        startBodyFadeIn()
+    }
+    function cancelBodyWait() {
+        waitingForBody = false
+        bodyWait.stop()
+        paintSettle.running = false
     }
     Component.onCompleted: {
         openness = collapsed ? 0 : 1
+        headerOpenness = openness
+        bodyOpacity = openness
         spaceBelowHeader = naturalSpace
         if (reply) {
             shownReply = reply
@@ -162,16 +251,142 @@ T.Control {
         }
         ready = true
     }
-    onCollapsedChanged: if (ready) moveTo(disclosureMotion, collapsed ? 0 : 1)
-    onNaturalSpaceChanged: if (ready) moveTo(heightMotion, naturalSpace)
+    onOpennessChanged: {
+        // Keep direct openness stepping (tests and reduced motion) synchronized.
+        if (!headerMotion.running && !waitingForBody)
+            headerOpenness = openness
+        if (collapsed && openness === 0)
+            bodyOpacity = 0
+    }
+    onBodyStateChanged: {
+        if (!ready || collapsed || openness === 0) return
+        // Hydrating an already-open card from "downloading" to an unmeasured HTML body: hold the
+        // current skeleton height until the page measures instead of shrinking to the 44 px stub.
+        if (bodyState === "" && Theme.motionScale > 0 && !instantMotion && !isBodyMeasured()) {
+            heightMotion.stop()
+            bodyFadeIn.stop()
+            bodyOpacity = 0
+            bodyTimedOut = false
+            waitingForBody = true
+            paintSettle.running = false
+            bodyWait.restart()
+        }
+    }
+    onCollapsedChanged: {
+        if (!ready) return
+        if (collapsed) {
+            bodyTimedOut = false
+            heightCapped = false
+            cancelBodyWait()
+            bodyFadeIn.stop()
+            if (Theme.motionScale > 0 && !instantMotion) {
+                const cap = visibleSpaceCap()
+                if (spaceBelowHeader > cap)
+                    spaceBelowHeader = cap
+            }
+            moveTo(headerMotion, 0)
+            moveTo(disclosureMotion, 0)
+            moveTo(heightMotion, headerInset)
+            return
+        }
+        if (needsBodyWait()) {
+            disclosureMotion.stop()
+            heightMotion.stop()
+            bodyFadeIn.stop()
+            bodyOpacity = 0
+            heightCapped = false
+            waitingForBody = true
+            paintSettle.running = false
+            bodyWait.restart()
+            // Start the header handover right away so the click feels immediate while the body measures.
+            moveTo(headerMotion, 1, Theme.duration.base * Theme.motionScale)
+            return
+        }
+        cancelBodyWait()
+        beginOpen()
+    }
+    onBodyMeasuredChanged: {
+        if (!waitingForBody || !bodyMeasured) return
+        bodyWait.stop()
+        if (bodyLoader.item?.asyncBody) {
+            paintSettle.running = true
+        } else {
+            waitingForBody = false
+            beginOpen()
+        }
+    }
+    onNaturalSpaceChanged: {
+        if (!ready || waitingForBody || needsBodyWait()) return
+        if (!collapsed && !bodyTimedOut && Theme.motionScale > 0 && !instantMotion && !isBodyMeasured()) {
+            // Body switched to an unmeasured async body (for example, downloading -> HtmlBody):
+            // hold the current height until it measures instead of shrinking to the 44 px stub.
+            heightMotion.stop()
+            bodyFadeIn.stop()
+            bodyOpacity = 0
+            waitingForBody = true
+            paintSettle.running = false
+            bodyWait.restart()
+            return
+        }
+        const target = cappedTarget(naturalSpace)
+        moveTo(heightMotion, target)
+    }
+    onInstantMotionChanged: {
+        if (!ready || !instantMotion) return
+        heightCapped = false
+        if (waitingForBody) {
+            cancelBodyWait()
+            beginOpen()
+        } else if (heightMotion.running || disclosureMotion.running || headerMotion.running || bodyFadeIn.running) {
+            bodyFadeIn.stop()
+            moveTo(headerMotion, collapsed ? 0 : 1)
+            moveTo(disclosureMotion, collapsed ? 0 : 1)
+            moveTo(heightMotion, naturalSpace)
+            bodyOpacity = collapsed ? 0 : 1
+        }
+    }
     Connections {
         target: Theme
         function onMotionScaleChanged() {
             if (root.ready && Theme.motionScale === 0) {
+                root.heightCapped = false
+                root.cancelBodyWait()
+                bodyFadeIn.stop()
+                root.moveTo(headerMotion, root.collapsed ? 0 : 1)
                 root.moveTo(disclosureMotion, root.collapsed ? 0 : 1)
                 root.moveTo(heightMotion, root.naturalSpace)
+                root.bodyOpacity = root.collapsed ? 0 : 1
             }
         }
+    }
+    // One frame lets the body ColumnLayout polish its new implicitHeight before the
+    // open motion starts, and aligns the start of the motion with the frame boundary.
+    FrameAnimation {
+        id: paintSettle
+        onTriggered: {
+            running = false
+            if (!root.waitingForBody) return
+            root.waitingForBody = false
+            root.beginOpen()
+        }
+    }
+    Timer {
+        id: bodyWait
+        interval: 350
+        onTriggered: {
+            if (!root.waitingForBody) return
+            root.bodyTimedOut = true
+            root.waitingForBody = false
+            root.beginOpen()
+        }
+    }
+    NumberAnimation {
+        id: headerMotion
+        target: root
+        property: "headerOpenness"
+        duration: root.motionDuration
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: Theme.easing.standard
     }
     NumberAnimation {
         id: disclosureMotion
@@ -188,6 +403,25 @@ T.Control {
         duration: root.motionDuration
         easing.type: Easing.BezierSpline
         easing.bezierCurve: Theme.easing.standard
+        onFinished: {
+            if (root.heightCapped && !root.collapsed) {
+                root.heightCapped = false
+                root.spaceBelowHeader = root.naturalSpace
+            }
+        }
+    }
+    SequentialAnimation {
+        id: bodyFadeIn
+        PauseAnimation { id: bodyFadePause; duration: 0 }
+        NumberAnimation {
+            id: bodyFadeAnim
+            target: root
+            property: "bodyOpacity"
+            to: 1
+            duration: Theme.duration.base * Theme.motionScale
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.easing.enter
+        }
     }
 
     readonly property bool showHover: collapsed && (compactHit.containsMouse || forceState === "hover")
@@ -303,6 +537,14 @@ T.Control {
             level: Theme.shadow.card
             radius: Theme.radiusLg
             color: root.showActive ? Theme.surfaceCardPressed : root.showHover ? Theme.surfaceCardHover : Theme.surfaceCard
+            Behavior on color {
+                enabled: root.ready && Theme.motionScale > 0 && !root.instantMotion
+                ColorAnimation {
+                    duration: Theme.duration.fast * Theme.motionScale
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.easing.standard
+                }
+            }
         }
     }
 
@@ -368,14 +610,14 @@ T.Control {
                         color: Theme.fgMuted
                         elide: Text.ElideRight
                         text: root.snippet || root.email
-                        opacity: Motion.outgoing(root.openness, root.handOver)
+                        opacity: Motion.outgoing(root.headerOpenness, root.handOver)
                         visible: opacity > 0
                         Accessible.ignored: true
                     }
                     Loader {
                         anchors { fill: parent; leftMargin: -4 }
                         active: root.opening
-                        opacity: Motion.incoming(root.openness, root.handOver)
+                        opacity: Motion.incoming(root.headerOpenness, root.handOver)
                         visible: opacity > 0
                         enabled: !root.collapsed
                         sourceComponent: RowLayout {
@@ -407,7 +649,7 @@ T.Control {
                 spacing: 0
                 Item {
                     id: actionSlot
-                    Layout.preferredWidth: root.openness * (actions.implicitWidth + header.spacing)
+                    Layout.preferredWidth: root.headerOpenness * (actions.implicitWidth + header.spacing)
                     Layout.minimumWidth: Layout.preferredWidth
                     Layout.maximumWidth: Layout.preferredWidth
                     implicitHeight: actions.implicitHeight
@@ -416,7 +658,7 @@ T.Control {
                         id: actions
                         anchors { right: parent.right; rightMargin: header.spacing; verticalCenter: parent.verticalCenter }
                         active: root.opening
-                        opacity: Motion.incoming(root.openness, root.handOver)
+                        opacity: Motion.incoming(root.headerOpenness, root.handOver)
                         visible: opacity > 0
                         enabled: !root.collapsed
                         sourceComponent: RowLayout {
@@ -491,7 +733,7 @@ T.Control {
                 implicitWidth: 28
                 implicitHeight: 28
                 icon.name: "chevron-right"
-                contentItem.rotation: 90 * root.openness
+                contentItem.rotation: 90 * root.headerOpenness
                 ownFocusRing: !root.collapsed
                 text: root.collapsed ? qsTr("Expand message from %1").arg(root.from)
                                      : qsTr("Collapse message from %1").arg(root.from)
@@ -515,9 +757,12 @@ T.Control {
             // selection and its loaded images. Closed, it is transparent and takes no input.
             active: !root.collapsed || root.openness > 0 || root.keepBody
             enabled: !root.collapsed
-            // Opening, it comes in from early on; closing, it is gone before the snippet comes
-            // back, so the snippet never shows over its own first line.
-            opacity: Motion.incoming(root.openness, root.collapsed ? 0.6 : 0.22)
+            transform: Translate {
+                y: root.bodySlideOffset
+            }
+            // Opening, fades in after a brief pause while unfolding; closing, gone before the
+            // snippet comes back so the snippet never shows over its own first line.
+            opacity: root.bodyRevealOpacity
             sourceComponent: bodyView
         }
 
@@ -541,6 +786,14 @@ T.Control {
 
         Item {
             implicitHeight: column.implicitHeight
+            readonly property bool asyncBody: bodyContent.item !== null && bodyContent.item.ready !== undefined
+            readonly property bool bodyMeasured: root.bodyState !== "" || root.bodyComponent === null
+                || (bodyContent.item !== null && (bodyContent.item.ready ?? true))
+            function isBodyMeasured() {
+                if (root.bodyState !== "" || root.bodyComponent === null) return true
+                if (!bodyContent.item) return false
+                return bodyContent.item.ready !== undefined ? bodyContent.item.ready : true
+            }
 
             ColumnLayout {
                 id: column
@@ -565,6 +818,7 @@ T.Control {
                 }
 
                 Loader {
+                    id: bodyContent
                     active: root.bodyComponent !== null && root.bodyState === ""
                     visible: active
                     Layout.fillWidth: true
@@ -759,6 +1013,7 @@ T.Control {
         id: htmlFrame
 
         ColumnLayout {
+            readonly property bool ready: page.item !== null && (page.item.ready ?? true)
             spacing: 0
             Separator {}
             Loader {

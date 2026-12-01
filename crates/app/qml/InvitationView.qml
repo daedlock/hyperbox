@@ -12,7 +12,7 @@ ColumnLayout {
 
     property real messageId: -1
     property real accountId: -1
-    readonly property var account: JSON.parse(MailService.accountsJson || "[]").find(a => a.id === accountId) ?? null
+    readonly property var account: shown ? (JSON.parse(MailService.accountsJson || "[]").find(a => a.id === accountId) ?? null) : null
     property int accountTone: account?.tone ?? 1
     property string accountName: account?.name ?? ""
     property bool offline: false
@@ -29,7 +29,7 @@ ColumnLayout {
     property string asked
     onInviteChanged: asked = ""
     property var day: null
-    readonly property alias card: card
+    readonly property var card: cardLoader.item
 
     signal linkActivated(string link)
     signal openCalendarRequested()
@@ -38,9 +38,13 @@ ColumnLayout {
     readonly property bool shown: invite !== null
     spacing: 0
 
-    onMessageIdChanged: reload()
-    onAccountIdChanged: reload()
-    Component.onCompleted: reload()
+    property bool completed: false
+    onMessageIdChanged: if (completed) reload()
+    onAccountIdChanged: if (completed) reload()
+    Component.onCompleted: {
+        completed = true
+        reload()
+    }
     function reload() {
         refusal = ""
         refused = false
@@ -74,17 +78,21 @@ ColumnLayout {
         }
     }
 
-    InvitationCard {
-        id: card
+    Loader {
+        id: cardLoader
         Layout.fillWidth: true
-        card: root.invite ? root.state(root.invite, root.day, MailService.nowMs > 0 ? MailService.nowMs : Date.now()) : ({})
-        onAnswered: value => {
-            root.refusal = ""
-            root.asked = value
-            root.model.answer(value)
+        active: root.shown
+        visible: active
+        sourceComponent: InvitationCard {
+            card: root.invite ? root.state(root.invite, root.day, MailService.nowMs > 0 ? MailService.nowMs : Date.now()) : ({})
+            onAnswered: value => {
+                root.refusal = ""
+                root.asked = value
+                root.model.answer(value)
+            }
+            onOpenCalendarClicked: root.openCalendarRequested()
+            onLinkActivated: link => root.linkActivated(link)
         }
-        onOpenCalendarClicked: root.openCalendarRequested()
-        onLinkActivated: link => root.linkActivated(link)
     }
 
     function name(person) { return person ? person.name || person.email : "" }

@@ -6,12 +6,11 @@ import QtQuick.Layouts
 import Hyperbox.Ui
 import Hyperbox
 
-// Settings › Appearance › Theme (artboard ThemePicker): one small tile per theme, in the version on
-// show. Hyperbox and the Desktop theme first, then the person's themes, then the stock themes. One
-// row shows until "Show all themes": it always holds the theme in use and a tile with a result or an
-// Undo. A click puts a theme in use; the … menu edits, duplicates, exports, copies or deletes it. A
-// result ("Copied to the clipboard", "Saved") shows under the tile for 4 s; a deleted theme stays
-// faded with Undo for 8 s. Add theme opens the editor or imports from a file or the clipboard.
+// Settings › Appearance › Theme (artboard ThemePicker): one row per theme, in a grid: Hyperbox and
+// the Desktop theme first, then the person's themes, then the stock themes. A click puts a theme in
+// use; the … menu edits, duplicates, exports, copies or deletes it. A result ("Copied to the
+// clipboard", "Saved") shows in the row for 4 s; a deleted theme stays with Undo for 8 s. Add theme
+// opens the editor or imports from a file or the clipboard.
 ColumnLayout {
     id: root
 
@@ -28,8 +27,6 @@ ColumnLayout {
     // { id, entry, theme, wasActive } of a deleted theme while Undo is open.
     property var deleted: null
     readonly property alias addButton: addButton
-    readonly property alias moreToggle: moreToggle
-    property bool expanded: false
     readonly property alias grid: grid
     readonly property alias addMenu: addMenu
     readonly property alias cardMenu: cardMenu
@@ -47,19 +44,8 @@ ColumnLayout {
             custom.push(deleted.entry)
         return out.concat(custom, stock)
     }
-    // As many tiles as fit in a row of at least 128 px tiles, 3 to 6.
-    readonly property int columns: Math.max(3, Math.min(6, Math.floor((width + 12) / (128 + 12))))
-    // The tiles on show: every card, or one row that keeps the theme in use and the tile with a
-    // result or an Undo, in the order of the full list.
-    readonly property var shown: {
-        if (expanded) return cards
-        const keep = new Set(["hyperbox", "desktop", themes.activeId, result?.id, deleted?.id].filter(id => !!id))
-        for (const e of cards) {
-            if (keep.size >= columns) break
-            keep.add(e.id)
-        }
-        return cards.filter(e => keep.has(e.id)).slice(0, Math.max(columns, keep.size))
-    }
+    // As many rows side by side as fit at 168 px or more, 2 to 4.
+    readonly property int columns: Math.max(2, Math.min(4, Math.floor((width + 8) / (168 + 8))))
 
     function use(id) {
         if (themes.scheme === "light" && appearance.themeLight !== "")
@@ -134,21 +120,18 @@ ColumnLayout {
     GridLayout {
         id: grid
         Layout.fillWidth: true
-        Layout.topMargin: 4
         columns: root.columns
-        columnSpacing: 12
-        rowSpacing: 16
+        columnSpacing: 8
+        rowSpacing: 8
         Repeater {
-            model: root.shown.length
+            model: root.cards.length
             delegate: ThemeCard {
                 id: card
                 required property int index
-                readonly property var entry: root.shown[index]
+                readonly property var entry: root.cards[index]
                 readonly property bool isDeleted: !!root.deleted && root.deleted.id === entry.id
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
-                Layout.alignment: Qt.AlignTop
-                swatchHeight: Math.round((grid.width - grid.columnSpacing * (root.columns - 1)) / root.columns * 0.5)
                 name: entry.name
                 origin: entry.origin ?? ""
                 colors: entry[root.themes.scheme].palette
@@ -163,23 +146,12 @@ ColumnLayout {
                 onMoreClicked: {
                     cardMenu.entry = entry
                     cardMenu.below = below
-                    cardMenu.popup(card.moreButton, card.moreButton.width - cardMenu.width, card.moreButton.height + 4)
+                    // Under the row, right edges aligned: a right click opens it with the … hidden.
+                    cardMenu.popup(card, card.width - cardMenu.width, card.height + 4)
                 }
                 onUndoClicked: root.undoDelete()
-                onFixClicked: root.editRequested(entry, false)
             }
         }
-    }
-
-    Button {
-        id: moreToggle
-        visible: root.cards.length > root.columns
-        variant: "ghost"
-        size: "sm"
-        Layout.leftMargin: -8
-        icon.name: root.expanded ? "" : "chevron-down"
-        text: root.expanded ? qsTr("Show fewer") : qsTr("Show all %1 themes").arg(root.cards.length)
-        onClicked: root.expanded = !root.expanded
     }
 
     SettingRow {

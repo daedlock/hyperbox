@@ -10,7 +10,7 @@ import "../../../ui/tests/support"
 // ThemeEditor and ThemeImport) on the real window (Main.qml) in the demo. The out file's name picks
 // the state, the mode and the window size:
 //   TMPDIR=$(mktemp -d) hyperbox-capture file://$PWD/crates/app/tests/capture/ThemesApp.qml <dir>/picker-dark-1440x900.png 1440 900
-// States: picker, picker-all (Show all), picker-stock (Nord in use), hover, add (the Add theme menu),
+// States: picker, picker-stock (Nord in use), hover, add (the Add theme menu),
 // menu (a card's menu), deleted, editor, editor-single,
 // import, import-error. Run each with its own TMPDIR: the themes it saves stay in its home.
 Item {
@@ -87,9 +87,7 @@ Item {
     }
     function act2() {
         const s = state
-        if (s === "picker-all" || s === "menu-all") {
-            section().expanded = true
-        } else if (s === "hover") {
+        if (s === "hover") {
             input.mouseMove(card("Nord"), 40, 20, -1, Qt.NoButton, Qt.NoModifier)
         } else if (s === "add") {
             section().addButton.clicked()

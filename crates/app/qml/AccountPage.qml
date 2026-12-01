@@ -2,15 +2,15 @@ import QtQuick
 import QtQuick.Layouts
 import Hyperbox.Ui
 
-// Settings › Accounts › one account (artboards AccountPage,
-// AccountProvider microsoft and signIn for the Sign-in row of a Microsoft account, and
-// FixOutlookImap, FixFastmailPlan and FixAdminConsent for an account that needs the person, with
-// its Services row; AccountProvider proton and FixBridgeCert for Proton Mail Bridge):
-// "Back", the header, Name, Color, the provider's rows and Remove account, last. The owner saves:
+// Settings › Accounts › one account (Hyperbox Screens, page Settings; the fix cards from artboards
+// FixOutlookImap, FixFastmailPlan, FixAdminConsent and FixBridgeCert): "‹ Accounts", the avatar,
+// name and address, then the groups Account (name, color), Sign-in (the provider's rows, a fix
+// card, the paused services), Notifications (a link to the account's choice) and Remove. The
+// owner saves:
 //     AccountPage { account: …; accounts: …; onRenamed: name => …; onColorChosen: tone => … }
 // Name: Enter or leaving the field saves; Enter on an empty field says "Enter a name." and keeps
 // the focus; leaving it empty, or Esc, puts the saved name back with no error.
-ColumnLayout {
+SettingsPage {
     id: root
 
     // { id, tone, name, address, provider: google | microsoft | fastmail | icloud | yahoo |
@@ -29,6 +29,8 @@ ColumnLayout {
     // The browser sign-in waits for Microsoft (its page is open at `signInUrl`).
     property bool signInWaiting: false
     property string signInUrl
+    // The account's notification choice, as the New mail row says it.
+    property string notifyText
     // The account's calendars, for the Services row.
     property int calendars: 0
 
@@ -61,6 +63,7 @@ ColumnLayout {
     readonly property bool google: account.signIn === "google"
     readonly property bool microsoft: account.signIn === "microsoft"
     readonly property bool proton: account.provider === "proton"
+    readonly property bool imap: !google && !microsoft && !proton
     readonly property string providerName: account.providerName || (({
         google: qsTr("Google"), microsoft: qsTr("Microsoft"), fastmail: qsTr("Fastmail"),
         icloud: qsTr("iCloud"), yahoo: qsTr("Yahoo"), proton: qsTr("Proton Mail Bridge")
@@ -86,11 +89,11 @@ ColumnLayout {
     readonly property alias approvalLink: approvalLink
     readonly property alias services: services
 
-    signal back()
     signal renamed(string name)
     signal colorChosen(int tone)
     signal signInAgain()
     signal removeClicked()
+    signal openNotifications()
     // The card's actions: a page of the provider; Cancel while the browser waits; a new app
     // password; "Try again" on the blocked services.
     signal openUrl(string url)
@@ -169,385 +172,376 @@ ColumnLayout {
         nameField.text = account.name
     }
 
-    Layout.fillWidth: true
-    spacing: 0
-
-    // margin: -4px 0 12px -8px.
-    Button {
-        Layout.leftMargin: -8
-        Layout.topMargin: -4
-        Layout.bottomMargin: 12
-        variant: "ghost"
-        size: "sm"
-        icon.name: "chevron-left"
-        text: qsTr("Accounts")
-        onClicked: root.back()
+    title: account.name
+    lede: account.address + " · " + providerName
+    back: qsTr("Accounts")
+    heading: AccountAvatar {
+        name: root.account.name
+        tone: root.account.tone
+        size: 40
+        ground: Theme.pageGround
     }
 
-    // The avatar (40 px) with the account mark on its corner, the name and the address.
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.maximumWidth: 880
-        Layout.bottomMargin: 24
-        spacing: 12
-
-        Avatar {
-            name: root.account.name
-            size: 40
-            Rectangle {
-                anchors { right: parent.right; bottom: parent.bottom; rightMargin: -3; bottomMargin: -3 }
-                width: 14
-                height: 14
-                radius: 7
-                color: Theme.pageGround
-                AccountMark {
-                    anchors.centerIn: parent
-                    tone: root.account.tone
-                    dotSize: 10
+    SettingGroup {
+        title: qsTr("Account")
+        SettingCard {
+            SettingRow {
+                title: qsTr("Name")
+                description: qsTr("Hyperbox shows it next to the color dot.")
+                TextField {
+                    id: nameField
+                    compact: true
+                    Layout.preferredWidth: 240
+                    label: qsTr("Account name")
+                    hideLabel: true
+                    text: root.account.name
+                    onTextChanged: if (text.trim() !== "") error = ""
+                    // Esc puts the saved name back here, and does not close Settings.
+                    Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape
+                        && (nameField.text !== root.account.name || nameField.error !== "")
+                    Keys.onEscapePressed: root.restoreName()
+                    Connections {
+                        target: nameField.input
+                        function onAccepted() { root.commitName(true) }
+                        function onActiveFocusChanged() { if (!nameField.input.activeFocus) root.commitName(false) }
+                    }
+                }
+            }
+            SettingRow {
+                title: qsTr("Color")
+                description: qsTr("Choosing a used color swaps it with that account.")
+                ColorSwatches {
+                    id: swatches
+                    // The four dots; the rings too when more accounts need them.
+                    marks: root.accounts.length > 4 || root.account.tone > 4 ? 8 : 4
+                    label: qsTr("Color for %1").arg(root.account.name)
+                    value: root.account.tone
+                    usedBy: root.usedBy
+                    onChosen: tone => root.colorChosen(tone)
                 }
             }
         }
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            spacing: 2
-            Label {
-                Layout.fillWidth: true
-                style: Theme.text.title
-                color: Theme.fg
-                elide: Text.ElideRight
-                text: root.account.name
-                Accessible.role: Accessible.Heading
-            }
-            Label {
-                Layout.fillWidth: true
-                style: Theme.text.caption
-                color: Theme.fgMuted
-                elide: Text.ElideRight
-                text: root.account.address + " · " + root.providerName
-            }
-        }
     }
 
-    SettingRow {
-        title: qsTr("Name")
-        description: qsTr("Shown next to the dot. Saved when you press Enter or leave the field.")
-        TextField {
-            id: nameField
-            Layout.fillWidth: true
-            Layout.maximumWidth: 320
-            label: qsTr("Account name")
-            hideLabel: true
-            text: root.account.name
-            onTextChanged: if (text.trim() !== "") error = ""
-            // Esc puts the saved name back here, and does not close Settings.
-            Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape
-                && (nameField.text !== root.account.name || nameField.error !== "")
-            Keys.onEscapePressed: root.restoreName()
-            Connections {
-                target: nameField.input
-                function onAccepted() { root.commitName(true) }
-                function onActiveFocusChanged() { if (!nameField.input.activeFocus) root.commitName(false) }
-            }
-        }
-    }
-
-    SettingRow {
-        title: qsTr("Color")
-        description: qsTr("The dot for this account. A color in use swaps with that account.")
-        ColorSwatches {
-            id: swatches
-            label: qsTr("Color for %1").arg(root.account.name)
-            value: root.account.tone
-            usedBy: root.usedBy
-            onChosen: tone => root.colorChosen(tone)
-        }
-    }
-
-    // IMAP. "Edit" (a new connection test) and "Change password" (triage.md H7) come with their
-    // flows; until then the rows say where the account connects and where its password is.
-    SettingRow {
-        visible: !root.google && !root.microsoft && !root.proton && root.fix === ""
-        title: qsTr("Server")
-        description: root.account.server
-    }
-    SettingRow {
-        visible: !root.google && !root.microsoft && !root.proton && root.fix === ""
-        title: qsTr("Password")
-        description: qsTr("Stored in your system keyring.")
-    }
-    // Proton Mail Bridge (AccountProvider proton). "Change Bridge password" comes with its flow.
-    SettingRow {
-        visible: root.proton && root.fix === ""
+    SettingGroup {
         title: qsTr("Sign-in")
-        description: qsTr("Proton Mail Bridge password, in your system keyring. Bridge must be running on this computer.")
-    }
-
-    // Gmail.
-    SettingRow {
-        visible: root.google
-        title: qsTr("Google account")
-        description: qsTr("Signed in with Google. Google asks again every 7 days while Hyperbox is in testing.")
-        Button {
-            id: signIn
-            size: "sm"
-            icon.name: "google"
-            text: qsTr("Sign in again")
-            loading: root.signingIn
-            loadingLabel: qsTr("Signing in…")
-            onClicked: root.signInAgain()
-        }
-    }
-
-    // Microsoft. One sign-in opens mail, sending and the calendar, so all of them pause; an
-    // account added before the Graph calendar has none.
-    SettingRow {
-        id: microsoftSignInRow
-        visible: root.microsoft && root.fix === ""
-        title: qsTr("Sign-in")
-        description: !root.signInExpired ? qsTr("%1, signed in with Microsoft in your browser. The sign-in is in your system keyring.").arg(root.providerName)
-            : root.account.calendar ? qsTr("Microsoft ended the sign-in. Mail, sending and calendar are paused until you sign in again.")
-            : qsTr("Microsoft ended the sign-in. Mail and sending are paused until you sign in again.")
-        Button {
-            id: microsoftSignIn
-            size: "sm"
-            variant: root.signInExpired ? "primary" : "secondary"
-            icon.name: "microsoft"
-            text: qsTr("Sign in again")
-            loading: root.signingIn
-            loadingLabel: qsTr("Signing in…")
-            onClicked: root.signInAgain()
-        }
-    }
-
-    // Bridge has a new certificate (FixBridgeCert). The new certificate is trusted only
-    // by a click; "Do not trust" keeps the block.
-    SettingRow {
-        visible: root.fix === "bridgeCert"
-        title: qsTr("Bridge certificate")
-        description: root.bridgeFailed ? qsTr("Hyperbox now trusts the new certificate, but Bridge is not running.")
-            : root.declined ? qsTr("You did not trust the new certificate, so %1 stays paused. Trust it here when you know that Bridge made it.").arg(root.account.name)
-            : qsTr("Bridge has a new certificate, so Hyperbox stopped. This is normal after you reinstall or reset Bridge. If you did neither, do not trust it.")
-
-        HelpCard {
-            id: bridgeCard
-            readonly property var was: root.bridgeFacts?.was ?? null
-            readonly property var now: root.bridgeFacts?.now ?? null
-            readonly property bool launcher: root.bridgeFacts?.launcher ?? false
-            function when(c) {
-                return c.validFrom ? qsTr("valid from %1").arg(Format.certificateDate(c.validFrom))
-                    : Format.fingerprint(c.fingerprint).split("\n")[0] + "…"
+        SettingCard {
+            // IMAP. "Edit" (a new connection test) and "Change password" come with their flows;
+            // until then the rows say where the account connects and where its password is.
+            SettingRow {
+                visible: root.imap && root.fix === ""
+                title: qsTr("Server")
+                description: root.account.mailHost && root.account.sendHost
+                    ? qsTr("Incoming %1 · Outgoing %2").arg(root.account.mailHost).arg(root.account.sendHost)
+                    : root.account.server ?? ""
             }
-            Layout.fillWidth: true
-            Layout.maximumWidth: 440
-            icon: root.bridgeFailed ? "alert" : ""
-            tone: root.bridgeFailed ? "danger" : ""
-            title: root.bridgeFailed ? qsTr("Bridge did not answer") : ""
-            subtitle: root.bridgeFailed ? qsTr("Hyperbox saved the new certificate.") : ""
-            text: root.bridgeFailed ? qsTr("Start Bridge on this computer, then click Try again.") : ""
-            facts: root.bridgeFailed ? [] : [
-                was ? { label: qsTr("Was"), value: when(was), old: true } : null,
-                now ? { label: qsTr("Now"), value: when(now) + " · " + root.account.mailHost } : null
-            ].filter(f => f !== null)
-            details: root.bridgeFailed ? [] : [
-                was ? { label: qsTr("Was"), value: Format.fingerprint(was.fingerprint), mono: true, old: true } : null,
-                now ? { label: qsTr("Now"), value: Format.fingerprint(now.fingerprint), mono: true } : null
-            ].filter(f => f !== null)
-            // "Open Bridge" only when Bridge has a desktop entry here.
-            actions: {
-                const open = launcher ? [{ label: qsTr("Open Bridge"), icon: "external" }] : []
-                if (root.bridgeFailed) return [{ label: qsTr("Try again"), icon: "", primary: true, loadingLabel: qsTr("Checking…") }].concat(open)
-                // Trust waits until the card shows the certificate it trusts.
-                const trust = { label: qsTr("Trust the new certificate"), icon: "", primary: !root.declined, loadingLabel: qsTr("Connecting to Bridge…"),
-                                disabled: now === null, tooltip: now === null ? qsTr("Hyperbox has not read the new certificate yet.") : "" }
-                return [trust].concat(open, root.declined ? [] : [{ label: qsTr("Do not trust"), icon: "", ghost: true }])
+            SettingRow {
+                visible: root.imap && root.fix === ""
+                title: qsTr("Password")
+                status: root.signInExpired ? "danger" : ""
+                description: root.signInExpired ? qsTr("The server did not accept the saved password.")
+                    : qsTr("Hyperbox keeps it in your system keyring.")
             }
-            busyAction: root.checking ? 0 : -1
-            onActionClicked: index => {
-                const label = actions[index].label
-                if (label === qsTr("Open Bridge")) return root.openBridge()
-                if (root.checking) return
-                if (label === qsTr("Do not trust")) {
-                    root.declineCertificate()
-                    // The focus stays in the card: on the trust that is still offered.
-                    Qt.callLater(() => bridgeCard.actionButton(0)?.forceActiveFocus(Qt.TabFocusReason))
-                    return
-                }
-                root.fixStep = "checking"
-                if (root.bridgeFailed) root.retryBlocked()
-                else root.trustCertificate(bridgeCard.now.fingerprint)
+            // Proton Mail Bridge. "Change Bridge password" comes with its flow.
+            SettingRow {
+                visible: root.proton && root.fix === ""
+                title: qsTr("Proton Mail Bridge")
+                description: qsTr("Hyperbox keeps the Bridge password in your system keyring. Bridge must run on this computer.")
             }
-        }
-    }
 
-    // The fix, in the Sign-in row.
-    SettingRow {
-        visible: root.fix !== "" && root.fix !== "bridgeCert"
-        title: qsTr("Sign-in")
-        description: root.fix === "outlookImap"
-            ? (root.signInWaiting ? qsTr("Microsoft’s sign-in page is open in your browser. Sign in there, then come back here.")
-                : qsTr("%1 signed you in but did not let Hyperbox read mail. The usual cause: IMAP is off in Outlook settings.").arg(root.providerName))
-            : root.fix === "fastmailPlan"
-            ? (root.account.calendar ? qsTr("Fastmail did not accept the app password. Mail, sending and calendar are paused.")
-                : qsTr("Fastmail did not accept the app password. Mail and sending are paused."))
-            : root.account.calendar && !root.blocked.calendar
-            ? qsTr("Hyperbox needs a new approval to read mail. The calendar still syncs.")
-            : qsTr("Hyperbox needs a new approval to read mail.")
-
-        HelpCard {
-            id: fixCard
-            readonly property bool refused: root.fixStep === "refused"
-            readonly property bool waiting: root.fix === "outlookImap" && root.signInWaiting
-            readonly property bool passwordOpen: root.fix === "fastmailPlan" && root.fixStep !== ""
-            Layout.fillWidth: true
-            Layout.maximumWidth: 440
-            icon: refused && root.fix !== "fastmailPlan" ? "alert" : ""
-            tone: refused && root.fix !== "fastmailPlan" ? "danger" : ""
-            title: root.fix === "outlookImap" ? (refused ? qsTr("IMAP is still off") : qsTr("Turn on IMAP in Outlook settings"))
-                : root.fix === "fastmailPlan" ? qsTr("Your plan may not allow mail apps")
-                : refused ? qsTr("Not approved yet") : qsTr("Approve Hyperbox again")
-            subtitle: !refused ? ""
-                : root.fix === "outlookImap" ? qsTr("Outlook can take a few minutes to turn it on. Wait, then sign in again.")
-                : root.fix === "adminConsent" ? qsTr("Checked at %1.").arg(root.checkedAt) : ""
-            headAction: root.fix === "outlookImap" && root.account.help?.settings ? qsTr("Open Outlook settings")
-                : root.fix === "fastmailPlan" && root.account.help?.plans ? qsTr("Open Fastmail plans") : ""
-            text: root.fix === "fastmailPlan"
-                ? qsTr("Fastmail Basic does not allow mail apps. If your plan is Basic, change to Standard or Professional. If not, make a new app password.")
-                : root.fix === "adminConsent"
-                ? (refused ? qsTr("Sign in again and approve Hyperbox, or ask your admin to open the link. Then click Try again.")
-                    : qsTr("Sign in again and approve Hyperbox. If your organization lets only an admin approve apps, send this link to your IT admin, then click Try again."))
-                : ""
-            steps: root.fix !== "outlookImap" ? [] : [
-                [qsTr("In Outlook on the web, open "), { path: qsTr("Settings › Mail › Forwarding and IMAP") }, "."],
-                [qsTr("Turn on "), { strong: qsTr("Let devices and apps use IMAP") }, qsTr(", then click Save.")],
-                qsTr("Come back here and click Sign in again.")
-            ]
-            // Depends only on the card's shape: a new list makes new buttons.
-            actions: root.fix === "outlookImap"
-                ? (waiting ? [{ label: qsTr("Open the browser again"), icon: "external" }, { label: qsTr("Cancel"), icon: "", ghost: true }]
-                    : [{ label: qsTr("Sign in again"), icon: "microsoft", primary: true, loadingLabel: qsTr("Signing in…") }])
-                : root.fix === "fastmailPlan"
-                ? (passwordOpen ? [{ label: qsTr("Sign in"), icon: "", primary: true, loadingLabel: qsTr("Signing in…") },
-                                   { label: qsTr("Cancel"), icon: "", ghost: true }]
-                    : [{ label: qsTr("Sign in again"), icon: "", primary: true }])
-                : [{ label: qsTr("Try again"), icon: "", primary: true, loadingLabel: qsTr("Checking…") },
-                   { label: qsTr("Sign in again"), icon: "microsoft", loadingLabel: qsTr("Signing in…") }]
-            busyAction: root.fix === "adminConsent" ? (root.checking ? 0 : root.signingIn ? 1 : -1)
-                : root.checking || (root.signingIn && !waiting) ? 0 : -1
-            onHeadActionClicked: root.openUrl(root.fix === "outlookImap" ? root.account.help.settings : root.account.help.plans)
-            onActionClicked: index => {
-                if (root.fix === "outlookImap") {
-                    if (!waiting) root.signInAgain()
-                    else if (index === 0) root.openUrl(root.signInUrl)
-                    else root.cancelSignIn()
-                } else if (root.fix === "fastmailPlan") {
-                    // Later: the new shape replaces the button that sends this signal.
-                    if (!passwordOpen) Qt.callLater(root.openPassword)
-                    else if (index === 0) root.submitPassword()
-                    else Qt.callLater(root.closePassword)
-                } else if (index === 0) {
-                    if (root.checking) return
-                    root.fixStep = "checking"
-                    root.retryBlocked()
-                } else {
-                    root.signInAgain()
+            // Gmail.
+            SettingRow {
+                visible: root.google
+                title: qsTr("Google account")
+                status: root.signInExpired ? "danger" : ""
+                description: root.signInExpired ? qsTr("Google ended the sign-in. Mail is paused until you sign in again.")
+                    : qsTr("Signed in with Google.")
+                Button {
+                    id: signIn
+                    // A message or the list end can ask for a new sign-in while the account still
+                    // syncs, so the button always shows.
+                    variant: root.signInExpired ? "primary" : "secondary"
+                    icon.name: "google"
+                    text: qsTr("Sign in again")
+                    loading: root.signingIn
+                    loadingLabel: qsTr("Signing in…")
+                    onClicked: root.signInAgain()
                 }
             }
 
-            // FixAdminConsent: the approval page for the admin.
-            CopyField {
-                id: approvalLink
-                visible: root.fix === "adminConsent" && value !== ""
-                Layout.fillWidth: true
-                label: qsTr("Approval link for your admin")
-                value: Object.values(root.blocked).map(b => b.help).find(h => h) ?? ""
-                hint: qsTr("Hyperbox asks to read and send your mail and to read and change your calendars. Nothing else.")
-            }
-            // FixFastmailPlan: a new app password, in the card (owner, 2026-11-19: no dialog).
-            TextField {
-                id: passwordField
-                visible: fixCard.passwordOpen
-                Layout.fillWidth: true
-                label: qsTr("App password")
-                echoMode: TextInput.Password
-                readOnly: root.checking
-                hint: qsTr("Paste a new app password from Fastmail, with access to Mail, Contacts & Calendars.")
-                error: root.fixStep === "refused" ? qsTr("Fastmail did not accept it. Check your plan, or make a new app password.")
-                    : root.fixStep === "offline" ? qsTr("Hyperbox could not reach Fastmail. Check your connection, then try again.")
-                    : root.fixStep === "failed" ? qsTr("Fastmail could not sync. Try again later.") : ""
-                onTextChanged: if (root.fixStep !== "checking" && root.fixStep !== "password" && fixCard.passwordOpen) root.fixStep = "password"
-                Connections {
-                    target: passwordField.input
-                    function onAccepted() { root.submitPassword() }
-                }
-                Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape && !root.checking
-                Keys.onEscapePressed: root.closePassword()
-            }
-            // FixOutlookImap waiting: the browser has Microsoft's page.
-            RowLayout {
-                visible: fixCard.waiting
-                spacing: 10
-                Spinner {
-                    size: 14
-                    decorative: true
-                }
-                Label {
-                    style: Theme.text.caption
-                    color: Theme.fgMuted
-                    text: qsTr("Waiting for Microsoft…")
+            // Microsoft. One sign-in opens mail, sending and the calendar, so all of them pause;
+            // an account added before the Graph calendar has none.
+            SettingRow {
+                id: microsoftSignInRow
+                visible: root.microsoft && root.fix === ""
+                title: qsTr("Microsoft account")
+                status: root.signInExpired ? "danger" : ""
+                description: !root.signInExpired ? qsTr("Signed in with Microsoft.")
+                    : root.account.calendar ? qsTr("Microsoft ended the sign-in. Mail, sending and calendar are paused until you sign in again.")
+                    : qsTr("Microsoft ended the sign-in. Mail and sending are paused until you sign in again.")
+                Button {
+                    id: microsoftSignIn
+                    // A message or the list end can ask for a new sign-in while the account still
+                    // syncs, so the button always shows.
+                    variant: root.signInExpired ? "primary" : "secondary"
+                    icon.name: "microsoft"
+                    text: qsTr("Sign in again")
+                    loading: root.signingIn
+                    loadingLabel: qsTr("Signing in…")
+                    onClicked: root.signInAgain()
                 }
             }
-        }
-    }
 
-    // ADR 0016 D4: only the paused services say so. Proton shows the row always: its calendar is
-    // not shared with mail apps (AccountProvider proton).
-    SettingRow {
-        visible: root.fix !== "" || root.proton || root.graphSend
-        title: qsTr("Services")
-        description: qsTr("What this account syncs.")
-        ServiceList {
-            id: services
-            services: {
-                const paused = root.fix === "fastmailPlan" ? qsTr("paused until you sign in")
-                    : root.fix === "outlookImap" ? qsTr("paused: IMAP is off in Outlook")
-                    : root.bridgeFailed ? qsTr("paused: Bridge is not running")
-                    : root.fix === "bridgeCert" && root.declined ? qsTr("paused: certificate not trusted")
-                    : root.fix === "bridgeCert" ? qsTr("paused: Bridge certificate changed")
-                    : qsTr("paused until Hyperbox is approved")
-                if (root.proton) {
-                    const bridge = (host, port) => qsTr("Bridge · %1:%2").arg(host).arg(port)
-                    const off = root.fix === "bridgeCert"
-                    return [
-                        off ? { name: qsTr("Mail"), state: "paused", detail: paused } : { name: qsTr("Mail"), detail: bridge(root.account.mailHost, root.account.mailPort) },
-                        off ? { name: qsTr("Sending"), state: "paused", detail: paused } : { name: qsTr("Sending"), detail: bridge(root.account.sendHost, root.account.sendPort) },
-                        { name: qsTr("Calendar"), state: "info", detail: qsTr("Proton does not share its calendar with mail apps") }
+            // Bridge has a new certificate (FixBridgeCert). The new certificate is trusted only
+            // by a click; "Do not trust" keeps the block.
+            SettingRow {
+                visible: root.fix === "bridgeCert"
+                title: qsTr("Bridge certificate")
+                status: "warning"
+                description: root.bridgeFailed ? qsTr("Hyperbox now trusts the new certificate, but Bridge is not running.")
+                    : root.declined ? qsTr("You did not trust the new certificate, so %1 stays paused. Trust it here when you know that Bridge made it.").arg(root.account.name)
+                    : qsTr("Bridge has a new certificate, so Hyperbox stopped. This is normal after you reinstall or reset Bridge. If you did neither, do not trust it.")
+
+                HelpCard {
+                    id: bridgeCard
+                    readonly property var was: root.bridgeFacts?.was ?? null
+                    readonly property var now: root.bridgeFacts?.now ?? null
+                    readonly property bool launcher: root.bridgeFacts?.launcher ?? false
+                    function when(c) {
+                        return c.validFrom ? qsTr("valid from %1").arg(Format.certificateDate(c.validFrom))
+                            : Format.fingerprint(c.fingerprint).split("\n")[0] + "…"
+                    }
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 440
+                    icon: root.bridgeFailed ? "alert" : ""
+                    tone: root.bridgeFailed ? "danger" : ""
+                    title: root.bridgeFailed ? qsTr("Bridge did not answer") : ""
+                    subtitle: root.bridgeFailed ? qsTr("Hyperbox saved the new certificate.") : ""
+                    text: root.bridgeFailed ? qsTr("Start Bridge on this computer, then click Try again.") : ""
+                    facts: root.bridgeFailed ? [] : [
+                        was ? { label: qsTr("Was"), value: when(was), old: true } : null,
+                        now ? { label: qsTr("Now"), value: when(now) + " · " + root.account.mailHost } : null
+                    ].filter(f => f !== null)
+                    details: root.bridgeFailed ? [] : [
+                        was ? { label: qsTr("Was"), value: Format.fingerprint(was.fingerprint), mono: true, old: true } : null,
+                        now ? { label: qsTr("Now"), value: Format.fingerprint(now.fingerprint), mono: true } : null
+                    ].filter(f => f !== null)
+                    // "Open Bridge" only when Bridge has a desktop entry here.
+                    actions: {
+                        const open = launcher ? [{ label: qsTr("Open Bridge"), icon: "external" }] : []
+                        if (root.bridgeFailed) return [{ label: qsTr("Try again"), icon: "", primary: true, loadingLabel: qsTr("Checking…") }].concat(open)
+                        // Trust waits until the card shows the certificate it trusts.
+                        const trust = { label: qsTr("Trust the new certificate"), icon: "", primary: !root.declined, loadingLabel: qsTr("Connecting to Bridge…"),
+                                        disabled: now === null, tooltip: now === null ? qsTr("Hyperbox has not read the new certificate yet.") : "" }
+                        return [trust].concat(open, root.declined ? [] : [{ label: qsTr("Do not trust"), icon: "", ghost: true }])
+                    }
+                    busyAction: root.checking ? 0 : -1
+                    onActionClicked: index => {
+                        const label = actions[index].label
+                        if (label === qsTr("Open Bridge")) return root.openBridge()
+                        if (root.checking) return
+                        if (label === qsTr("Do not trust")) {
+                            root.declineCertificate()
+                            // The focus stays in the card: on the trust that is still offered.
+                            Qt.callLater(() => bridgeCard.actionButton(0)?.forceActiveFocus(Qt.TabFocusReason))
+                            return
+                        }
+                        root.fixStep = "checking"
+                        if (root.bridgeFailed) root.retryBlocked()
+                        else root.trustCertificate(bridgeCard.now.fingerprint)
+                    }
+                }
+            }
+
+            // The fix, in a Sign-in row.
+            SettingRow {
+                visible: root.fix !== "" && root.fix !== "bridgeCert"
+                title: qsTr("Sign-in")
+                status: "danger"
+                description: root.fix === "outlookImap"
+                    ? (root.signInWaiting ? qsTr("Microsoft’s sign-in page is open in your browser. Sign in there, then come back here.")
+                        : qsTr("%1 signed you in but did not let Hyperbox read mail. The usual cause: IMAP is off in Outlook settings.").arg(root.providerName))
+                    : root.fix === "fastmailPlan"
+                    ? (root.account.calendar ? qsTr("Fastmail did not accept the app password. Mail, sending and calendar are paused.")
+                        : qsTr("Fastmail did not accept the app password. Mail and sending are paused."))
+                    : root.account.calendar && !root.blocked.calendar
+                    ? qsTr("Hyperbox needs a new approval to read mail. The calendar still syncs.")
+                    : qsTr("Hyperbox needs a new approval to read mail.")
+
+                HelpCard {
+                    id: fixCard
+                    readonly property bool refused: root.fixStep === "refused"
+                    readonly property bool waiting: root.fix === "outlookImap" && root.signInWaiting
+                    readonly property bool passwordOpen: root.fix === "fastmailPlan" && root.fixStep !== ""
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 440
+                    icon: refused && root.fix !== "fastmailPlan" ? "alert" : ""
+                    tone: refused && root.fix !== "fastmailPlan" ? "danger" : ""
+                    title: root.fix === "outlookImap" ? (refused ? qsTr("IMAP is still off") : qsTr("Turn on IMAP in Outlook settings"))
+                        : root.fix === "fastmailPlan" ? qsTr("Your plan may not allow mail apps")
+                        : refused ? qsTr("Not approved yet") : qsTr("Approve Hyperbox again")
+                    subtitle: !refused ? ""
+                        : root.fix === "outlookImap" ? qsTr("Outlook can take a few minutes to turn it on. Wait, then sign in again.")
+                        : root.fix === "adminConsent" ? qsTr("Checked at %1.").arg(root.checkedAt) : ""
+                    headAction: root.fix === "outlookImap" && root.account.help?.settings ? qsTr("Open Outlook settings")
+                        : root.fix === "fastmailPlan" && root.account.help?.plans ? qsTr("Open Fastmail plans") : ""
+                    text: root.fix === "fastmailPlan"
+                        ? qsTr("Fastmail Basic does not allow mail apps. If your plan is Basic, change to Standard or Professional. If not, make a new app password.")
+                        : root.fix === "adminConsent"
+                        ? (refused ? qsTr("Sign in again and approve Hyperbox, or ask your admin to open the link. Then click Try again.")
+                            : qsTr("Sign in again and approve Hyperbox. If your organization lets only an admin approve apps, send this link to your IT admin, then click Try again."))
+                        : ""
+                    steps: root.fix !== "outlookImap" ? [] : [
+                        [qsTr("In Outlook on the web, open "), { path: qsTr("Settings › Mail › Forwarding and IMAP") }, "."],
+                        [qsTr("Turn on "), { strong: qsTr("Let devices and apps use IMAP") }, qsTr(", then click Save.")],
+                        qsTr("Come back here and click Sign in again.")
                     ]
+                    // Depends only on the card's shape: a new list makes new buttons.
+                    actions: root.fix === "outlookImap"
+                        ? (waiting ? [{ label: qsTr("Open the browser again"), icon: "external" }, { label: qsTr("Cancel"), icon: "", ghost: true }]
+                            : [{ label: qsTr("Sign in again"), icon: "microsoft", primary: true, loadingLabel: qsTr("Signing in…") }])
+                        : root.fix === "fastmailPlan"
+                        ? (passwordOpen ? [{ label: qsTr("Sign in"), icon: "", primary: true, loadingLabel: qsTr("Signing in…") },
+                                           { label: qsTr("Cancel"), icon: "", ghost: true }]
+                            : [{ label: qsTr("Sign in again"), icon: "", primary: true }])
+                        : [{ label: qsTr("Try again"), icon: "", primary: true, loadingLabel: qsTr("Checking…") },
+                           { label: qsTr("Sign in again"), icon: "microsoft", loadingLabel: qsTr("Signing in…") }]
+                    busyAction: root.fix === "adminConsent" ? (root.checking ? 0 : root.signingIn ? 1 : -1)
+                        : root.checking || (root.signingIn && !waiting) ? 0 : -1
+                    onHeadActionClicked: root.openUrl(root.fix === "outlookImap" ? root.account.help.settings : root.account.help.plans)
+                    onActionClicked: index => {
+                        if (root.fix === "outlookImap") {
+                            if (!waiting) root.signInAgain()
+                            else if (index === 0) root.openUrl(root.signInUrl)
+                            else root.cancelSignIn()
+                        } else if (root.fix === "fastmailPlan") {
+                            // Later: the new shape replaces the button that sends this signal.
+                            if (!passwordOpen) Qt.callLater(root.openPassword)
+                            else if (index === 0) root.submitPassword()
+                            else Qt.callLater(root.closePassword)
+                        } else if (index === 0) {
+                            if (root.checking) return
+                            root.fixStep = "checking"
+                            root.retryBlocked()
+                        } else {
+                            root.signInAgain()
+                        }
+                    }
+
+                    // FixAdminConsent: the approval page for the admin.
+                    CopyField {
+                        id: approvalLink
+                        visible: root.fix === "adminConsent" && value !== ""
+                        Layout.fillWidth: true
+                        label: qsTr("Approval link for your admin")
+                        value: Object.values(root.blocked).map(b => b.help).find(h => h) ?? ""
+                        hint: qsTr("Hyperbox asks to read and send your mail and to read and change your calendars. Nothing else.")
+                    }
+                    // FixFastmailPlan: a new app password, in the card (owner, 2026-11-19: no dialog).
+                    TextField {
+                        id: passwordField
+                        visible: fixCard.passwordOpen
+                        Layout.fillWidth: true
+                        label: qsTr("App password")
+                        echoMode: TextInput.Password
+                        readOnly: root.checking
+                        hint: qsTr("Paste a new app password from Fastmail, with access to Mail, Contacts & Calendars.")
+                        error: root.fixStep === "refused" ? qsTr("Fastmail did not accept it. Check your plan, or make a new app password.")
+                            : root.fixStep === "offline" ? qsTr("Hyperbox could not reach Fastmail. Check your connection, then try again.")
+                            : root.fixStep === "failed" ? qsTr("Fastmail could not sync. Try again later.") : ""
+                        onTextChanged: if (root.fixStep !== "checking" && root.fixStep !== "password" && fixCard.passwordOpen) root.fixStep = "password"
+                        Connections {
+                            target: passwordField.input
+                            function onAccepted() { root.submitPassword() }
+                        }
+                        Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape && !root.checking
+                        Keys.onEscapePressed: root.closePassword()
+                    }
+                    // FixOutlookImap waiting: the browser has Microsoft's page.
+                    RowLayout {
+                        visible: fixCard.waiting
+                        spacing: 10
+                        Spinner {
+                            size: 14
+                            decorative: true
+                        }
+                        Label {
+                            style: Theme.text.caption
+                            color: Theme.fgMuted
+                            text: qsTr("Waiting for Microsoft…")
+                        }
+                    }
                 }
-                const off = { mail: root.fix !== "adminConsent" ? root.fix !== "" : root.blocked.mail !== undefined,
-                              submit: root.fix === "fastmailPlan" || root.blocked.submit !== undefined,
-                              calendar: root.fix === "fastmailPlan" || root.blocked.calendar !== undefined }
-                const row = (name, key, detail) => off[key] ? { name: name, state: "paused", detail: paused } : { name: name, detail: detail }
-                const sending = root.graphSend && !off.submit
-                    ? { name: qsTr("Sending"), state: "info", detail: qsTr("through Microsoft: your organization turned off SMTP") }
-                    : row(qsTr("Sending"), "submit", root.account.sendHost ?? "")
-                const list = [row(qsTr("Mail"), "mail", root.account.mailHost ?? ""), sending]
-                if (root.account.calendar)
-                    list.push(row(qsTr("Calendar"), "calendar", root.calendars === 1 ? qsTr("1 calendar") : qsTr("%1 calendars").arg(root.calendars)))
-                return list
+            }
+
+            // ADR 0016 D4: only the paused services say so. Proton shows the row always: its calendar is
+            // not shared with mail apps (AccountProvider proton).
+            SettingRow {
+                visible: root.fix !== "" || root.proton || root.graphSend
+                title: qsTr("Services")
+                description: qsTr("What this account syncs.")
+                ServiceList {
+                    id: services
+                    services: {
+                        const paused = root.fix === "fastmailPlan" ? qsTr("paused until you sign in")
+                            : root.fix === "outlookImap" ? qsTr("paused: IMAP is off in Outlook")
+                            : root.bridgeFailed ? qsTr("paused: Bridge is not running")
+                            : root.fix === "bridgeCert" && root.declined ? qsTr("paused: certificate not trusted")
+                            : root.fix === "bridgeCert" ? qsTr("paused: Bridge certificate changed")
+                            : qsTr("paused until Hyperbox is approved")
+                        if (root.proton) {
+                            const bridge = (host, port) => qsTr("Bridge · %1:%2").arg(host).arg(port)
+                            const off = root.fix === "bridgeCert"
+                            return [
+                                off ? { name: qsTr("Mail"), state: "paused", detail: paused } : { name: qsTr("Mail"), detail: bridge(root.account.mailHost, root.account.mailPort) },
+                                off ? { name: qsTr("Sending"), state: "paused", detail: paused } : { name: qsTr("Sending"), detail: bridge(root.account.sendHost, root.account.sendPort) },
+                                { name: qsTr("Calendar"), state: "info", detail: qsTr("Proton does not share its calendar with mail apps") }
+                            ]
+                        }
+                        const off = { mail: root.fix !== "adminConsent" ? root.fix !== "" : root.blocked.mail !== undefined,
+                                      submit: root.fix === "fastmailPlan" || root.blocked.submit !== undefined,
+                                      calendar: root.fix === "fastmailPlan" || root.blocked.calendar !== undefined }
+                        const row = (name, key, detail) => off[key] ? { name: name, state: "paused", detail: paused } : { name: name, detail: detail }
+                        const sending = root.graphSend && !off.submit
+                            ? { name: qsTr("Sending"), state: "info", detail: qsTr("through Microsoft: your organization turned off SMTP") }
+                            : row(qsTr("Sending"), "submit", root.account.sendHost ?? "")
+                        const list = [row(qsTr("Mail"), "mail", root.account.mailHost ?? ""), sending]
+                        if (root.account.calendar)
+                            list.push(row(qsTr("Calendar"), "calendar", root.calendars === 1 ? qsTr("1 calendar") : qsTr("%1 calendars").arg(root.calendars)))
+                        return list
+                    }
+                }
             }
         }
     }
 
-    SettingRow {
-        title: qsTr("Remove account")
-        description: qsTr("Deletes this account’s mail from this computer. Mail on the server stays.")
-        Button {
-            id: remove
-            size: "sm"
-            variant: "danger"
-            text: qsTr("Remove account")
-            onClicked: root.removeClicked()
+    // The account's own choice lives in Settings › Notifications.
+    SettingGroup {
+        title: qsTr("Notifications")
+        SettingCard {
+            SettingRow {
+                objectName: "accountNotifications"
+                title: qsTr("New mail")
+                description: root.notifyText
+                clickable: true
+                onClicked: root.openNotifications()
+            }
+        }
+    }
+
+    SettingGroup {
+        title: qsTr("Remove")
+        SettingCard {
+            SettingRow {
+                title: qsTr("Remove from this computer")
+                description: qsTr("The mail stays on the server.")
+                Button {
+                    id: remove
+                    variant: "danger"
+                    text: qsTr("Remove account")
+                    onClicked: root.removeClicked()
+                }
+            }
         }
     }
 }

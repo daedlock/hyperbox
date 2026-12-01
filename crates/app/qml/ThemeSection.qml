@@ -6,8 +6,9 @@ import QtQuick.Layouts
 import Hyperbox.Ui
 import Hyperbox
 
-// Settings › Appearance › Theme (artboard ThemePicker): one row per theme, in a grid: Hyperbox and
-// the Desktop theme first, then the person's themes, then the stock themes. A click puts a theme in
+// Settings › Appearance › Theme (artboard ThemePicker, in the cards of SettingsLayout; the group
+// above it gives the heading): one row per theme, in a grid in a card: Hyperbox and the Desktop
+// theme first, then the person's themes, then the stock themes. A click puts a theme in
 // use; the … menu edits, duplicates, exports, copies or deletes it. A result ("Copied to the
 // clipboard", "Saved") shows in the row for 4 s; a deleted theme stays with Undo for 8 s. Add theme
 // opens the editor or imports from a file or the clipboard.
@@ -44,8 +45,8 @@ ColumnLayout {
             custom.push(deleted.entry)
         return out.concat(custom, stock)
     }
-    // As many rows side by side as fit at 168 px or more, 2 to 4.
-    readonly property int columns: Math.max(2, Math.min(4, Math.floor((width + 8) / (168 + 8))))
+    // As many rows side by side as fit at 168 px or more, 2 to 4, inside the card's 16 px padding.
+    readonly property int columns: Math.max(2, Math.min(4, Math.floor((width - 32 + 8) / (168 + 8))))
 
     function use(id) {
         if (themes.scheme === "light" && appearance.themeLight !== "")
@@ -84,88 +85,69 @@ ColumnLayout {
 
     spacing: 12
     Layout.fillWidth: true
-    Layout.maximumWidth: 880
 
-    Separator { Layout.fillWidth: true }
-
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.topMargin: 4
-        spacing: 32
-        ColumnLayout {
+    // The themes, and the row that adds one.
+    SettingCard {
+        GridLayout {
+            id: grid
             Layout.fillWidth: true
-            Layout.maximumWidth: 300
-            spacing: 4
-            Label { Layout.fillWidth: true; style: Theme.text.heading; color: Theme.fg; text: qsTr("Theme") }
-            Label {
-                Layout.fillWidth: true
-                style: Theme.text.caption
-                color: Theme.fgMuted
-                wrapMode: Text.WordWrap
-                text: qsTr("Every theme has a dark and a light version. Mode picks which one shows.")
-            }
-        }
-        Item { Layout.fillWidth: true }
-        Button {
-            id: addButton
-            variant: "ghost"
-            size: "sm"
-            icon.name: "plus"
-            text: qsTr("Add theme")
-            forceState: addMenu.visible ? "active" : ""
-            onClicked: addMenu.popup(addButton, addButton.width - addMenu.width, addButton.height + 4)
-        }
-    }
-
-    GridLayout {
-        id: grid
-        Layout.fillWidth: true
-        columns: root.columns
-        columnSpacing: 8
-        rowSpacing: 8
-        Repeater {
-            model: root.cards.length
-            delegate: ThemeCard {
-                id: card
-                required property int index
-                readonly property var entry: root.cards[index]
-                readonly property bool isDeleted: !!root.deleted && root.deleted.id === entry.id
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                name: entry.name
-                origin: entry.origin ?? ""
-                colors: entry[root.themes.scheme].palette
-                unavailable: entry.kind === "desktop" && !root.themes.desktopFound
-                deleted: isDeleted
-                below: !isDeleted && entry.kind === "custom"
-                    && ((entry.dark.fails?.length ?? 0) > 0 || (entry.light.fails?.length ?? 0) > 0)
-                selected: !isDeleted && root.themes.activeId === entry.id
-                result: root.result && root.result.id === entry.id ? root.result.text : ""
-                menuOpen: cardMenu.visible && cardMenu.entry === entry
-                onClicked: if (!unavailable && !isDeleted) root.use(entry.id)
-                onMoreClicked: {
-                    cardMenu.entry = entry
-                    cardMenu.below = below
-                    // Under the row, right edges aligned: a right click opens it with the … hidden.
-                    cardMenu.popup(card, card.width - cardMenu.width, card.height + 4)
+            Layout.margins: 15
+            columns: root.columns
+            columnSpacing: 8
+            rowSpacing: 8
+            Repeater {
+                model: root.cards.length
+                delegate: ThemeCard {
+                    id: card
+                    required property int index
+                    readonly property var entry: root.cards[index]
+                    readonly property bool isDeleted: !!root.deleted && root.deleted.id === entry.id
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    name: entry.name
+                    origin: entry.origin ?? ""
+                    colors: entry[root.themes.scheme].palette
+                    unavailable: entry.kind === "desktop" && !root.themes.desktopFound
+                    deleted: isDeleted
+                    below: !isDeleted && entry.kind === "custom"
+                        && ((entry.dark.fails?.length ?? 0) > 0 || (entry.light.fails?.length ?? 0) > 0)
+                    selected: !isDeleted && root.themes.activeId === entry.id
+                    result: root.result && root.result.id === entry.id ? root.result.text : ""
+                    menuOpen: cardMenu.visible && cardMenu.entry === entry
+                    onClicked: if (!unavailable && !isDeleted) root.use(entry.id)
+                    onMoreClicked: {
+                        cardMenu.entry = entry
+                        cardMenu.below = below
+                        // Under the row, right edges aligned: a right click opens it with the … hidden.
+                        cardMenu.popup(card, card.width - cardMenu.width, card.height + 4)
+                    }
+                    onUndoClicked: root.undoDelete()
                 }
-                onUndoClicked: root.undoDelete()
             }
+        }
+        SettingAddRow {
+            id: addButton
+            text: qsTr("Add theme")
+            onClicked: addMenu.popup(addButton, 16, addButton.height + 4)
         }
     }
 
-    SettingRow {
-        title: qsTr("For light mode")
-        description: qsTr("Use another theme for the light version.")
-        Select {
-            id: lightSelect
-            label: qsTr("Theme for light mode")
-            hideLabel: true
-            options: [{ value: "", label: qsTr("Same theme") }, "-"].concat(
-                root.cards.filter(e => !(e.kind === "desktop" && !root.themes.desktopFound) && !(root.deleted && root.deleted.id === e.id))
-                    .map(e => ({ value: e.id, label: e.name })))
-            value: root.appearance.themeLight
-            onActivated: v => root.appearance.themeLight = v
+    SettingCard {
+        SettingRow {
+            title: qsTr("For light mode")
+            description: qsTr("Use another theme for the light version.")
+            Select {
+                id: lightSelect
+                compact: true
+                Layout.preferredWidth: 240
+                label: qsTr("Theme for light mode")
+                hideLabel: true
+                options: [{ value: "", label: qsTr("Same theme") }, "-"].concat(
+                    root.cards.filter(e => !(e.kind === "desktop" && !root.themes.desktopFound) && !(root.deleted && root.deleted.id === e.id))
+                        .map(e => ({ value: e.id, label: e.name })))
+                value: root.appearance.themeLight
+                onActivated: v => root.appearance.themeLight = v
+            }
         }
     }
 

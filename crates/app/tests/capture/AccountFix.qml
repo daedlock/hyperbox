@@ -141,7 +141,7 @@ Item {
     readonly property var accounts: [
         ...still("accounts", () => {
             test.unfocus()
-            test.page.back()
+            test.page.backClicked()
         }, () => test.pages.accountList.visible),
         // The row's Fix opens the page again.
         { what: "reopen", then: () => test.click(test.findBy(test.pages.accountList, c => c.text === "Fix" && c.clicked !== undefined)) },

@@ -4,20 +4,15 @@ import Hyperbox.Ui
 // The one navigation controller: a stack of pages with the motion of the design system
 // (README "Layout", push and pop). Every screen that moves between pages uses it.
 //     NavStack { id: nav; anchors.fill: parent }
-//     nav.show(appearancePage, forward)  // a menu choice: replaces the whole stack
+//     nav.show(appearancePage)           // a menu choice: replaces the whole stack
 //     nav.open(accountPage)              // drill in
 //     nav.back()                         // back
-// - Open (push): the new page comes in from push-offset on the right and fades in
-//   (duration-push, ease-enter); the old page moves push-offset to the left and fades
-//   (duration-exit, ease-exit).
-// - Back (pop): the top page moves out to the right and fades (duration-exit); the page under it
-//   comes back from -push-offset and fades in (duration-pop, ease-enter).
-// - Show: the menu is a vertical list, so the new page comes push-offset from below when its menu
-//   item is lower (`forward`), else from above, and fades in (duration-push, ease-enter); the old
-//   page fades out (duration-exit). This is calendar M2 on the vertical axis.
-// - Reduced motion (motion-scale 0): no movement, a crossfade over duration-exit.
-// Only opacity and position move, on the render thread (Animators); a page is laid out once, at
-// the stack's size. A page is opaque: during a push the old page is under the new one.
+//     nav.set([listPage, privacyPage])   // the same place in a new layout, at once
+// The motion is the Settings motion (see the ParallelAnimation below): pages never show together
+// and no frame is empty.
+// Only opacity and position move, on the render thread (Animators) except the old page's short
+// fade; a page is laid out once, at the stack's size. A page is opaque: during a show the old page fades out on top of the new one,
+// during a push the new page comes in on top of the old one.
 // Pages are items the caller declares (visible: false); the stack takes them as its children and
 // hides the ones it does not show; it never destroys them.
 // Not Qt's StackView: it ignores mouse input during a transition, and here input never waits
@@ -34,10 +29,6 @@ Item {
     readonly property int depth: pages.length
     readonly property Item currentItem: depth > 0 ? pages[depth - 1] : null
     readonly property bool busy: motion.running
-    // The motion's distance: none with reduced motion.
-    readonly property real offset: Theme.motionScale > 0 ? Theme.pushOffset : 0
-    // The direction of the last show(): true when the new page is lower in the menu.
-    property bool forward: true
 
     // The running motion: "open", "back" or "show", and its two pages.
     property string kind
@@ -47,18 +38,37 @@ Item {
     property var openers: []
 
     // A menu choice: `page` replaces the whole stack. The first page shows at once.
-    function show(page, forward) {
+    function show(page) {
         if (currentItem === page && depth === 1) return
         const inside = holds(root, Window.activeFocusItem)
         const reason = focusReason()
         const from = currentItem
         for (const p of pages)
             if (p !== from && p !== page) p.visible = false
-        root.forward = forward
         openers = []
         pages = [page]
         run("show", from, page)
         if (inside) focusFirst(page, reason)
+    }
+    // A new layout of the same place (a window that turns narrow): `list` replaces the stack at
+    // once, with no motion.
+    function set(list) {
+        if (motion.running) {
+            motion.stop()
+            settle()
+        }
+        for (const p of pages)
+            if (!list.includes(p)) p.visible = false
+        openers = []
+        pages = list
+        for (const p of list) {
+            if (p.parent !== root) {
+                p.parent = root
+                p.anchors.fill = root
+            }
+            p.visible = p === currentItem
+            p.z = 0
+        }
     }
     // Drill in: `page` goes on top.
     function open(page) {
@@ -110,13 +120,18 @@ Item {
         kind = next
         entering = to
         leaving = from === to ? null : from
-        // Back: the page that leaves stays on top while it fades.
-        to.z = next === "back" ? 0 : 1
+        // Back and show: the page that leaves stays on top while it fades.
+        const leavingOnTop = next !== "open"
+        to.z = leavingOnTop ? 0 : 1
         to.enabled = true
         to.visible = true
         if (leaving) {
-            leaving.z = next === "back" ? 1 : 0
+            leaving.z = leavingOnTop ? 1 : 0
             leaving.enabled = false
+            // The entering page waits at its start values until its part of the motion begins.
+            to.opacity = reduced ? 0 : pageEnters ? 1 : next === "show" ? 0.35 : 0
+            to.x = reduced ? 0 : next === "open" ? 24 : next === "back" ? -24 : 0
+            if (pageEnters) to.enter(exitTime)
             motion.start()
         } else {
             settle()
@@ -139,45 +154,64 @@ Item {
         entering = leaving = null
     }
 
+    // The Settings motion (Hyperbox Screens, page Settings). Show (a menu choice): the old page fades
+    // out over 64 ms (ease-exit); the new page comes in from 35% opacity and 4 px low over
+    // duration-pop (ease-enter) from 64 ms, so no frame is empty and no two pages overlap. A page
+    // with `enter(delay)` brings its own parts in, one after another (SettingsPage).
+    // Open: the old page moves 16 px left and fades out over 72 ms (ease-exit); the new page comes
+    // 24 px from the right over duration-push (ease-enter) from 72 ms. Back is the mirror, with
+    // duration-pop. Reduced motion: no movement; the two pages cross-fade over duration-exit.
+    readonly property int exitTime: kind === "show" ? 64 : 72
+    readonly property bool reduced: Theme.motionScale === 0
+    readonly property bool pageEnters: kind === "show" && !reduced && entering !== null && typeof entering.enter === "function"
+
     ParallelAnimation {
         id: motion
         onFinished: root.settle()
 
-        XAnimator {
-            target: root.entering
-            from: root.kind === "open" ? root.offset : root.kind === "back" ? -root.offset : 0
-            to: 0
-            duration: Theme.fade(root.kind === "back" ? Theme.duration.pop : Theme.duration.push)
-            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
-        }
-        YAnimator {
-            target: root.entering
-            from: root.kind !== "show" ? 0 : root.forward ? root.offset : -root.offset
-            to: 0
-            duration: Theme.fade(Theme.duration.push)
-            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
-        }
-        OpacityAnimator {
-            target: root.entering
-            // Every change fades in (owner, 2026-11-20); with reduced motion it is only the fade.
-            from: 0
-            to: 1
-            duration: Theme.fade(root.kind === "back" ? Theme.duration.pop : Theme.duration.push)
-            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
-        }
-        XAnimator {
-            target: root.leaving
-            from: 0
-            to: root.kind === "open" ? -root.offset : root.kind === "back" ? root.offset : 0
-            duration: Theme.fade(Theme.duration.exit)
-            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit
-        }
-        OpacityAnimator {
+        // On the GUI thread: with an OpacityAnimator the old page was gone in the first frames
+        // of a show (a grab of the window caught the page area empty), and this fade is short.
+        NumberAnimation {
+            property: "opacity"
             target: root.leaving
             from: 1
             to: 0
-            duration: Theme.fade(Theme.duration.exit)
+            duration: root.reduced ? Theme.duration.exit : root.exitTime * Theme.motionScale
             easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit
+        }
+        XAnimator {
+            target: root.leaving
+            from: 0
+            to: root.reduced ? 0 : root.kind === "open" ? -16 : root.kind === "back" ? 16 : 0
+            duration: root.reduced ? Theme.duration.exit : root.exitTime * Theme.motionScale
+            easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit
+        }
+        SequentialAnimation {
+            PauseAnimation { duration: root.reduced ? 0 : root.exitTime * Theme.motionScale }
+            ParallelAnimation {
+                OpacityAnimator {
+                    target: root.entering
+                    from: root.reduced ? 0 : root.pageEnters ? 1 : root.kind === "show" ? 0.35 : 0
+                    to: 1
+                    duration: root.reduced ? Theme.duration.exit
+                        : (root.kind === "show" ? Theme.duration.pop : root.kind === "back" ? Theme.duration.pop : Theme.duration.push) * Theme.motionScale
+                    easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
+                }
+                XAnimator {
+                    target: root.entering
+                    from: root.reduced ? 0 : root.kind === "open" ? 24 : root.kind === "back" ? -24 : 0
+                    to: 0
+                    duration: (root.kind === "back" ? Theme.duration.pop : Theme.duration.push) * Theme.motionScale
+                    easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
+                }
+                YAnimator {
+                    target: root.entering
+                    from: root.reduced || root.kind !== "show" || root.pageEnters ? 0 : 4
+                    to: 0
+                    duration: Theme.duration.pop * Theme.motionScale
+                    easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
+                }
+            }
         }
     }
 }

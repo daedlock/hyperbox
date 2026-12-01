@@ -3,21 +3,23 @@ import QtQuick.Layouts
 import Hyperbox
 import Hyperbox.Ui
 
-// Settings: the section list in the sidebar
-// column (sidebar.md S13) and the section's page (SettingsPages). Esc, Ctrl , or "Back to mail"
-// goes back to the mail.
+// Settings: the section list in the sidebar column and the section's page (SettingsPages). In a
+// narrow window there is one column: the section list is a page, and a section opens over it.
+// Esc, Ctrl , or "Back to mail" goes back to the mail; in a narrow window Esc on a section goes
+// back to the list first.
 AppFrame {
     id: root
 
     // Islands: the section list on the chrome, the pages as one island.
     islands: Theme.islands && width >= Theme.widthMedium
+    readonly property bool narrow: Window.width > 0 && Window.width < Theme.widthMedium
 
     // QtCore Settings in Main.qml: { theme, density, motion } and { blockRemoteImages }.
     required property QtObject appearance
     required property QtObject privacy
     required property QtObject notifications
     required property QtObject desktop
-    // UpdateFlow (Main.qml): Settings › About.
+    // UpdateFlow (Main.qml): Settings › General.
     required property QtObject updates
     // The theme engine's state (Main.qml); null in tests that drive Settings alone.
     property ThemeState themeState: null
@@ -31,7 +33,6 @@ AppFrame {
     readonly property alias layoutControl: pages.layoutControl
     readonly property alias densityControl: pages.densityControl
     readonly property alias accountList: pages.accountList
-    readonly property alias accountMenu: pages.accountMenu
     readonly property alias removeDialog: pages.removeDialog
 
     signal closed()
@@ -56,22 +57,27 @@ AppFrame {
 
     // The keyboard starts on the current section. The mail's one-key shortcuts (E, J, R…) stay in
     // the hidden mail: a Shortcut does not follow its item's visibility, so Settings takes them.
-    Component.onCompleted: nav.focusCurrent()
+    Component.onCompleted: if (!narrow) nav.focusCurrent()
     Keys.onShortcutOverride: event => event.accepted = event.text >= " " && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
 
     Shortcut {
         sequence: "Esc"
         enabled: root.visible && root.enabled && !pages.busy
-        onActivated: root.closed()
+        onActivated: {
+            if (root.narrow && !pages.listOpen) pages.showList()
+            else root.closed()
+        }
     }
 
     SettingsNav {
         id: nav
+        visible: !root.narrow
         sections: pages.sections
+        icons: pages.icons
         attention: BookingKit.paused ? { [qsTr("Booking")]: qsTr("Booking is paused") }
             : BookingKit.brokenConnection ? { [qsTr("Booking")]: qsTr("A calendar needs you to sign in again") } : ({})
         current: pages.section
-        // updates.md: no mark on "About"; the rail's More dot is the one mark.
+        // No mark for a new version: the rail's More dot is the one mark.
         onSectionActivated: name => pages.openSection(name)
         onBackClicked: root.closed()
     }
@@ -83,7 +89,10 @@ AppFrame {
         Layout.topMargin: root.islandGap
         Layout.bottomMargin: root.islandGap
         Layout.rightMargin: root.islandGap
+        Layout.leftMargin: root.narrow ? root.islandGap : 0
         island: root.islands
+        narrow: root.narrow
+        onClosed: root.closed()
         appearance: root.appearance
         privacy: root.privacy
         notifications: root.notifications

@@ -90,7 +90,7 @@ Item {
                 app.click(app.named("bookingDoneCopy"))
               } },
             { what: "Copy link says Copied", until: () => app.named("bookingDoneCopy").text === qsTr("Copied"), then: () => app.click(app.named("bookingDoneButton")) },
-            { what: "Done opens the booking settings", until: () => !!app.named("bookingHub") && app.named("bookingLinkState")?.text === qsTr("On") }
+            { what: "Done opens the booking settings", until: () => !!app.named("bookingHub") && app.named("bookingLinkState")?.text === qsTr("Link is on") }
         ]
     }
 }

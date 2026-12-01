@@ -21,6 +21,8 @@ T.Control {
 
     // field | inline
     property string variant: "field"
+    // A field in a settings row: 32 px, 13 px text, a line-strong edge on the card.
+    property bool compact: false
     property string label
     property bool constrainInlineWidth: false
     // The label is only the accessible name (the From in the composer, a Select in a SettingRow).
@@ -87,8 +89,8 @@ T.Control {
             // field: padding 0 10px 0 12px inside a 1 px border. inline: padding 0 8px with
             // margin-left −8px, so its text lines up with the text around it: the fill reaches left.
             leftInset: root.inline ? -8 : 0
-            leftPadding: root.inline ? 0 : 13
-            rightPadding: root.inline ? 8 : 11
+            leftPadding: root.inline ? 0 : root.compact ? 12 : 13
+            rightPadding: root.inline ? 8 : root.compact ? 10 : 11
             topPadding: 0
             bottomPadding: 0
             spacing: 8
@@ -127,7 +129,7 @@ T.Control {
                 RowLayout {
                     Layout.fillWidth: !root.inline || root.constrainInlineWidth
                     Layout.minimumWidth: 0
-                    spacing: 8
+                    spacing: root.compact ? 6 : 8
                     Label {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
@@ -146,7 +148,7 @@ T.Control {
                         style: root.inline ? Theme.text.control : root.fieldText
                         color: root.enabled ? Theme.fgSubtle : Theme.fgDisabled
                         elide: Text.ElideRight
-                        text: root.current?.hint ?? ""
+                        text: (root.compact ? "· " : "") + (root.current?.hint ?? "")
                     }
                 }
                 // .hb-select__chevron: turns up while the list is open.
@@ -166,16 +168,18 @@ T.Control {
             }
 
             background: Rectangle {
-                implicitHeight: root.inline ? 28 : 40
+                implicitHeight: root.inline ? 28 : root.compact ? Theme.controlMd : 40
                 radius: Theme.radiusMd
                 color: root.inline
                     ? (root.showActive || root.open ? Theme.surfaceRaisedSelected : root.showHover ? Theme.surfaceRaisedHover : "transparent")
+                    : root.compact ? (root.showActive ? Theme.surfaceCardPressed : root.showHover ? Theme.surfaceCardHover : "transparent")
                     : (!root.enabled ? Theme.surface : root.showActive ? Theme.surfaceHover : Theme.canvas)
                 border.width: root.inline ? 0 : 1
                 border.color: !root.enabled ? Theme.line
                     : root.error !== "" ? Theme.danger
                     : root.open ? Theme.accentSolid
                     : root.showHover ? Theme.controlHover
+                    : root.compact ? Theme.lineStrong
                     : Theme.controlOff
                 StateFade on color { instant: () => root.showHover || root.showActive || root.open }
                 StateFade on border.color { instant: () => root.showHover || root.open }
@@ -203,8 +207,9 @@ T.Control {
         }
     }
 
-    // .hb-select--field: 400 14px/20px; there is no token for it.
-    readonly property QtObject fieldText: Theme.TextStyle {
+    // .hb-select--field: 400 14px/20px; there is no token for it. Compact: the row text, 13/18.
+    readonly property QtObject fieldText: compact ? Theme.text.row : wideText
+    readonly property QtObject wideText: Theme.TextStyle {
         font: Qt.font({ family: Theme.fontSans, pixelSize: 14, weight: 400 })
         lineHeight: 20
     }

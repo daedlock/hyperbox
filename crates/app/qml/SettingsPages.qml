@@ -1,51 +1,62 @@
+import QtCore
 import QtQuick
 import QtQuick.Layouts
 import Hyperbox
 import Hyperbox.Ui
 
-// The page of one Settings section: the area
-// right of the section list. Artboards Settings (Appearance), Accounts, Notifications, AccountPage and
-// RemoveAccount. It fills its parent, so a sidebar that shows SettingsNav can place it next to
-// the nav. Changes apply at once and show no toast; an error shows an error toast.
+// The pages of Settings (Hyperbox Screens, page Settings: SettingsLayout): General, Appearance,
+// Accounts, Notifications, Privacy, Booking and About, an account's page over Accounts, and in a
+// narrow window the section list as a page of its own. Each page is a centered column of groups,
+// each group a card of rows. Changes apply at once and show no toast; an error shows an error toast.
 //
-// Not shown until the app can honor them (spec rule 3, no dead controls): Accent and Quiet mode
-// (Appearance), "Allowed senders" (no allow list yet), the account page's
-// "Edit" server (no engine call to change an IMAP server) and "Change password" (no artboard for
-// the triage.md H7 dialog).
+// Not shown until the app can honor them (no dead controls): Accent and Quiet mode, "Allowed
+// senders", the account page's "Edit" server and "Change password" (no flows yet), and the
+// "no notification service" warning (the app cannot see that state yet).
 Item {
     id: root
 
     // Islands: each page is an island (rounded corners).
     property bool island: false
+    // A narrow window: the section list is the first page, and a section opens over it.
+    property bool narrow: false
     // { mode: system | dark | light, theme, themeLight, density: compact | comfortable,
     //   motion: system | full | reduced } (QtCore Settings in Main.qml).
     required property QtObject appearance
-    // The theme engine's state (Main.qml); the Theme section shows when there is one.
+    // The theme engine's state (Main.qml); the Theme group shows when there is one.
     property ThemeState themeState: null
     // Sender lookups and remote content settings (QtCore Settings in Main.qml; the reader reads it).
     required property QtObject privacy
     required property QtObject notifications
     required property QtObject desktop
-    // UpdateFlow (Main.qml): Settings › About.
+    // UpdateFlow (Main.qml): Settings › General.
     required property QtObject updates
     // The section to show: one of `sections`.
     property string section: sections[0]
+    // Narrow: the section list shows, not `section`.
+    property bool listOpen: true
     // "Add account" runs in place of the section.
     property bool adding: false
-    // The account whose page shows (S2); -1 for the account list.
+    // The account whose page shows; -1 for none.
     property real accountId: -1
 
-    readonly property var sections: [qsTr("Appearance"), qsTr("Accounts"), qsTr("Notifications"), qsTr("Booking"), qsTr("About")]
+    readonly property var sections: [qsTr("General"), qsTr("Appearance"), qsTr("Accounts"), qsTr("Notifications"),
+        qsTr("Privacy"), qsTr("Booking"), qsTr("About")]
+    readonly property var icons: ({ [qsTr("General")]: "sliders", [qsTr("Appearance")]: "droplet", [qsTr("Accounts")]: "people",
+        [qsTr("Notifications")]: "bell", [qsTr("Privacy")]: "shield", [qsTr("Booking")]: "link", [qsTr("About")]: "info" })
+    readonly property var summaries: ({ [qsTr("General")]: qsTr("Startup and updates"),
+        [qsTr("Appearance")]: qsTr("Theme, layout, mail list and messages"), [qsTr("Accounts")]: qsTr("Your accounts and sync"),
+        [qsTr("Notifications")]: qsTr("New mail and bookings"), [qsTr("Privacy")]: qsTr("Remote images and sender photos"),
+        [qsTr("Booking")]: qsTr("Link, event types and hours"), [qsTr("About")]: qsTr("Version, what is new and source code") })
     readonly property var accounts: JSON.parse(MailService.accountsJson)
     readonly property var states: JSON.parse(MailService.accountStatesJson)
     readonly property var account: accounts.find(a => a.id === accountId) ?? null
     // Every account has the same sync window; the first one's shows.
     readonly property string syncWindow: accounts.length > 0 ? accounts[0].syncWindow : "14"
-    // The window changed in this run: the running syncs keep the old one until a restart.
-    property bool windowChanged: false
+    // The window chosen in this run: the running syncs keep the old one until a restart.
+    property string windowChosen: ""
     // The account in the remove dialog: { id, name, tone, address }.
     property var removing: null
-    // The account that signs in again with Google; -1 for none.
+    // The account that signs in again in the browser; -1 for none.
     property real signingIn: -1
     // That sign-in's page is open in the browser, at `signInUrl`.
     property bool signInWaiting: false
@@ -60,26 +71,33 @@ Item {
     // may change before the answer comes.
     property string fixing
     // Something here wants the keyboard: Esc and the mail's keys stay here.
-    readonly property bool busy: adding || removeDialog.visible || accountMenu.visible || section === qsTr("Booking") && bookingPage.busy
+    readonly property bool busy: adding || removeDialog.visible || stack.currentItem === bookingPage && bookingPage.busy
 
-    // For tst_Settings.qml.
+    // For the tests.
     readonly property alias themeControl: themeControl
     readonly property alias layoutControl: layoutControl
     readonly property alias densityControl: densityControl
     readonly property alias motionControl: motionControl
     readonly property alias windowControl: windowControl
-    readonly property alias blockImages: blockImages
+    readonly property alias remoteImages: remoteImages
+    readonly property alias loginSwitch: loginSwitch
     readonly property alias accountList: accountList
     readonly property alias accountPage: accountPage
-    readonly property alias accountMenu: accountMenu
     readonly property alias removeDialog: removeDialog
     readonly property alias toast: toast
     readonly property alias stack: stack
+    readonly property alias listPage: listPage
+    readonly property alias aboutPage: aboutPage
+    readonly property alias updateStatus: updateStatus
+    readonly property alias bookingPage: bookingPage
+    readonly property var sectionPages: [generalPage, appearancePage, accountsPage, notificationsPage, privacyPage, bookingPage, aboutPage]
 
     // An account was added from Settings, with the calendars it connected.
     signal added(string name, var calendars)
     // "Open Outbox" in the remove dialog.
     signal openOutbox()
+    // "Back to mail" on the narrow section list.
+    signal closed()
     // The bookings list in Calendar ("bookings").
     signal bookingRequested(string view)
     // Settings › Booking: back to the reply that started the setup; to the mail; a new message
@@ -97,27 +115,28 @@ Item {
     function openSection(name) {
         sectionPages[sections.indexOf(name)].scrollTop()
         section = name
+        listOpen = false
         adding = false
         accountId = -1
     }
+    function showList() {
+        accountId = -1
+        listOpen = true
+    }
     function openAccount(id) {
         if (accountId !== id) accountPage.fixStep = ""
-        accountView.scrollTop()
+        accountPage.scrollTop()
         accountId = id
         MailService.requestServices(id)
         requestBridge()
     }
-    // The stack follows `section` and `account`: a section replaces it, with the motion's
-    // direction from the menu order; an account's page opens on top of Accounts.
-    readonly property var sectionPages: [appearancePage, accountsPage, notificationsPage, bookingPage, aboutPage]
-    readonly property alias aboutPage: aboutPage
-    readonly property alias updateStatus: updateStatus
 
     // From the More menu, the palette and the toasts (updates.md, focus): "updateNow" starts the
     // download with the focus on the status; "check" starts a check; "restart" and "notes" put
     // the focus on "Restart to update" or "All release notes".
-    function focusAbout(focus) {
-        if (section !== qsTr("About")) openSection(qsTr("About"))
+    function focusUpdates(focus) {
+        const name = focus === "notes" ? qsTr("About") : qsTr("General")
+        if (section !== name || (narrow && listOpen)) openSection(name)
         if (focus === "updateNow") {
             updates.updateNow()
             updateStatus.statusItem.forceActiveFocus(Qt.TabFocusReason)
@@ -132,14 +151,28 @@ Item {
             allNotes.forceActiveFocus(Qt.TabFocusReason)
         }
     }
+
+    // The stack follows `narrow`, `listOpen`, `section` and `account`. Wide: the section's page,
+    // and an account's page over Accounts. Narrow: the list, the section over it, an account over
+    // that. A section from the menu replaces the stack (show); a page over another opens (open)
+    // and goes back (back); a change of window width sets the stack at once.
+    property bool wasNarrow: narrow
     function syncStack() {
         const page = sectionPages[sections.indexOf(section)]
-        const base = stack.pages[0] ?? null
-        if (base !== page) stack.show(page, sectionPages.indexOf(page) > sectionPages.indexOf(base))
-        const open = section === qsTr("Accounts") && account !== null
-        if (open && stack.depth === 1) stack.open(accountView)
-        else if (!open && stack.depth > 1) stack.back()
+        const want = narrow ? (listOpen ? [listPage] : [listPage, page]) : [page]
+        if (section === qsTr("Accounts") && account !== null && !(narrow && listOpen)) want.push(accountPage)
+        const have = stack.pages
+        const same = (a, b) => a.length === b.length && a.every((p, i) => p === b[i])
+        if (same(want, have)) return
+        if (narrow !== wasNarrow || have.length === 0) stack.set(want)
+        else if (want.length === have.length + 1 && same(want.slice(0, -1), have)) stack.open(want[want.length - 1])
+        else if (want.length === have.length - 1 && same(want, have.slice(0, -1))) stack.back()
+        else if (want.length === 1) stack.show(want[0])
+        else stack.set(want)
+        wasNarrow = narrow
     }
+    onNarrowChanged: syncStack()
+    onListOpenChanged: syncStack()
     onSectionChanged: syncStack()
     onAccountChanged: syncStack()
     Component.onCompleted: syncStack()
@@ -181,7 +214,7 @@ Item {
             if (state === "refused") return
         }
         showToast(text, state !== "done")
-        if (accountPage.visible) accountPage.signInButton.forceActiveFocus(Qt.OtherFocusReason)
+        if (accountPage.visible && accountPage.signInButton?.visible) accountPage.signInButton.forceActiveFocus(Qt.OtherFocusReason)
     }
 
     // An account's sync health in the words of triage.md: [status, detail].
@@ -200,6 +233,8 @@ Item {
         default: return ["syncing", qsTr("Syncing…")]
         }
     }
+    // The names of the notification choices.
+    readonly property var scopeNames: ({ all: qsTr("All new mail"), people: qsTr("Mail from people"), nothing: qsTr("Nothing") })
 
     function askRemove(account) {
         removing = account
@@ -279,107 +314,198 @@ Item {
         }
     }
 
-    // The section pages and an account's page (S2) in one NavStack: a section from the
-    // menu replaces the stack; an account opens on top of Accounts.
     NavStack {
         id: stack
         anchors.fill: parent
         visible: !root.adding
     }
 
-    // .hb-settings: padding 28px 56px; the content is at most 880 px wide. Opaque, for the stack.
-    component SettingsPage: Rectangle {
-        default property alias content: column.data
-        function scrollTop() { flick.contentY = 0 }
+    // A section's page: in a narrow window, "‹ Settings" goes back to the list.
+    component Section: SettingsPage {
         visible: false
-        color: Theme.pageGround
         radius: root.island ? Theme.radiusMd : 0
-        Flickable {
-            id: flick
-            anchors.fill: parent
-            contentWidth: width
-            contentHeight: column.implicitHeight + column.anchors.topMargin * 2
-            boundsBehavior: Flickable.StopAtBounds
-            clip: true
-
-            WheelScroller { flickable: flick }
-
-            ColumnLayout {
-                id: column
-                anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 56; rightMargin: 56; topMargin: 28 }
-                spacing: 0
-            }
-        }
-    }
-    // A section's page: its name, the lede, then its rows.
-    component SectionPage: SettingsPage {
-        id: sectionPage
-        required property string title
-        required property string lede
-        property bool canAdd: false
-        signal addClicked()
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.maximumWidth: 880
-            spacing: 12
-            // .hb-settings__h: margin-bottom 4px.
-            Label {
-                Layout.fillWidth: true
-                Layout.bottomMargin: 4
-                style: Theme.text.title
-                color: Theme.fg
-                text: sectionPage.title
-                Accessible.role: Accessible.Heading
-            }
-            Button {
-                visible: sectionPage.canAdd
-                icon.name: "plus"
-                text: qsTr("Add account")
-                onClicked: sectionPage.addClicked()
-            }
-        }
-        // .hb-settings__lede: 400 14px/22px, fg-muted, margin-bottom 16px, at most 52ch.
-        Label {
-            Layout.fillWidth: true
-            Layout.maximumWidth: 460
-            Layout.bottomMargin: 16
-            style: Theme.text.body
-            color: Theme.fgMuted
-            wrapMode: Text.WordWrap
-            text: sectionPage.lede
-        }
+        back: root.narrow ? qsTr("Settings") : ""
+        onBackClicked: root.showList()
     }
 
-    SectionPage {
-        id: appearancePage
-        title: qsTr("Appearance")
-        lede: qsTr("How Hyperbox looks on this computer. Changes apply right away.")
+    // Narrow: the section list, each section with its icon and what it holds.
+    SettingsPage {
+        id: listPage
+        visible: false
+        radius: root.island ? Theme.radiusMd : 0
+        title: qsTr("Settings")
+        back: qsTr("Back to mail")
+        onBackClicked: root.closed()
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 0
-
-            SettingRow {
-                title: qsTr("Mode")
-                description: qsTr("System follows your desktop’s light or dark setting.")
-                Segmented {
-                    id: themeControl
-                    label: qsTr("Mode")
-                    options: [
-                        { value: "system", label: qsTr("System") },
-                        { value: "dark", label: qsTr("Dark") },
-                        { value: "light", label: qsTr("Light") }
-                    ]
-                    value: root.appearance.mode
-                    onActivated: v => root.appearance.mode = v
+        SettingCard {
+            Repeater {
+                model: root.sections
+                delegate: SettingRow {
+                    id: sectionRow
+                    required property string modelData
+                    title: modelData
+                    description: root.summaries[modelData]
+                    clickable: true
+                    onClicked: root.openSection(modelData)
+                    leading: Rectangle {
+                        anchors.fill: parent
+                        radius: Theme.radiusMd
+                        color: Theme.islands ? (Theme.current.endsWith("light") ? Theme.chrome : Theme.island) : Theme.surfaceSelected
+                        Icon {
+                            anchors.centerIn: parent
+                            name: root.icons[sectionRow.modelData]
+                            size: 16
+                            color: Theme.fgMuted
+                        }
+                    }
                 }
             }
+        }
+    }
+
+    Section {
+        id: generalPage
+        title: qsTr("General")
+        lede: qsTr("How Hyperbox starts, and how it stays up to date on this computer.")
+
+        readonly property QtObject flow: root.updates
+        readonly property string kind: flow.kind
+        readonly property bool settling: flow.status === "checking" || flow.status === "restarting"
+
+        SettingGroup {
+            title: qsTr("Startup")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Start Hyperbox at login")
+                    description: qsTr("Hyperbox runs in the background after you log in.")
+                    Switch {
+                        id: loginSwitch
+                        text: qsTr("Start Hyperbox at login")
+                        hideLabel: true
+                        property bool requested: false
+                        enabled: !root.desktop.liveProfile || root.desktop.backgroundReady
+                        checked: enabled ? root.notifications.login : requested
+                        onToggled: {
+                            if (root.desktop.liveProfile) {
+                                requested = checked
+                                root.desktop.requestBackground(checked)
+                            } else {
+                                root.notifications.login = checked
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        SettingGroup {
+            title: qsTr("Updates")
+            SettingCard {
+                // The update status and its one control, in the row's place.
+                Item {
+                    Layout.fillWidth: true
+                    implicitHeight: Math.max(64, updateStatus.implicitHeight + 24)
+                    UpdateStatus {
+                        id: updateStatus
+                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 16; rightMargin: 16 }
+                        flow: generalPage.flow
+                        openUrl: root.openUrl
+                    }
+                }
+                SettingRow {
+                    visible: generalPage.kind !== "source"
+                    title: qsTr("Check for updates automatically")
+                    description: qsTr("Hyperbox asks GitHub for a new version every few hours.")
+                    Switch {
+                        objectName: "checkAutomaticallySwitch"
+                        text: qsTr("Check for updates automatically")
+                        hideLabel: true
+                        checked: generalPage.flow.prefs.checkAutomatically
+                        enabled: !generalPage.settling
+                        onToggled: generalPage.flow.prefs.checkAutomatically = checked
+                    }
+                }
+                SettingRow {
+                    visible: generalPage.kind === "appimage"
+                    title: qsTr("Install updates automatically")
+                    description: qsTr("Hyperbox installs a new version when you quit.")
+                    Switch {
+                        objectName: "installAutomaticallySwitch"
+                        text: qsTr("Install updates automatically")
+                        hideLabel: true
+                        checked: generalPage.flow.prefs.installAutomatically
+                        enabled: !generalPage.settling
+                        onToggled: generalPage.flow.prefs.installAutomatically = checked
+                    }
+                }
+            }
+        }
+    }
+
+    Section {
+        id: appearancePage
+        title: qsTr("Appearance")
+        lede: qsTr("How Hyperbox looks on this computer.")
+
+        SettingGroup {
+            title: qsTr("Interface")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Mode")
+                    description: qsTr("System follows your desktop.")
+                    Segmented {
+                        id: themeControl
+                        Layout.preferredWidth: 240
+                        label: qsTr("Mode")
+                        options: [
+                            { value: "system", label: qsTr("System") },
+                            { value: "dark", label: qsTr("Dark") },
+                            { value: "light", label: qsTr("Light") }
+                        ]
+                        value: root.appearance.mode
+                        onActivated: v => root.appearance.mode = v
+                    }
+                }
+                SettingRow {
+                    title: qsTr("Layout")
+                    description: qsTr("Islands sets the panes apart.")
+                    Segmented {
+                        id: layoutControl
+                        Layout.preferredWidth: 240
+                        label: qsTr("Layout")
+                        options: [
+                            { value: "classic", label: qsTr("Classic") },
+                            { value: "islands", label: qsTr("Islands") }
+                        ]
+                        value: root.appearance.layout
+                        onActivated: v => root.appearance.layout = v
+                    }
+                }
+                SettingRow {
+                    title: qsTr("Motion")
+                    description: qsTr("Reduced stops movement.")
+                    Segmented {
+                        id: motionControl
+                        Layout.preferredWidth: 240
+                        label: qsTr("Motion")
+                        options: [
+                            { value: "system", label: qsTr("System") },
+                            { value: "full", label: qsTr("Full") },
+                            { value: "reduced", label: qsTr("Reduced") }
+                        ]
+                        value: root.appearance.motion
+                        onActivated: v => root.appearance.motion = v
+                    }
+                }
+            }
+        }
+        // The theme picker (artboard ThemePicker): its own grid of theme rows.
+        SettingGroup {
+            visible: root.themeState !== null
+            title: qsTr("Theme")
+            subtitle: qsTr("Every theme has a dark and a light version. Mode picks which one shows.")
             Loader {
                 Layout.fillWidth: true
-                Layout.maximumWidth: 880
                 active: root.themeState !== null
-                visible: active
                 sourceComponent: ThemeSection {
                     themes: root.themeState
                     appearance: root.appearance
@@ -387,291 +513,164 @@ Item {
                     onImportRequested: source => root.themeImportRequested(source)
                 }
             }
-            SettingRow {
-                title: qsTr("Layout")
-                description: qsTr("Islands sets the mail list and the reader apart on a quiet frame. Classic keeps one flat window.")
-                Segmented {
-                    id: layoutControl
-                    label: qsTr("Layout")
-                    options: [
-                        { value: "classic", label: qsTr("Classic") },
-                        { value: "islands", label: qsTr("Islands") }
-                    ]
-                    value: root.appearance.layout
-                    onActivated: v => root.appearance.layout = v
+        }
+        SettingGroup {
+            title: qsTr("Mail list")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Density")
+                    description: qsTr("Comfortable adds a subject line.")
+                    Segmented {
+                        id: densityControl
+                        Layout.preferredWidth: 240
+                        label: qsTr("Density")
+                        options: [
+                            { value: "compact", label: qsTr("Compact") },
+                            { value: "comfortable", label: qsTr("Comfortable") }
+                        ]
+                        value: root.appearance.density
+                        onActivated: v => root.appearance.density = v
+                    }
+                }
+                SettingRow {
+                    title: qsTr("Relative timestamps")
+                    description: qsTr("Hover shows the exact time.")
+                    Switch {
+                        objectName: "relativeTimestampsSwitch"
+                        text: qsTr("Relative timestamps")
+                        hideLabel: true
+                        checked: root.appearance.relativeTimestamps
+                        onToggled: root.appearance.relativeTimestamps = checked
+                    }
+                }
+                SettingRow {
+                    title: qsTr("Dim read threads")
+                    description: qsTr("Read threads get lighter.")
+                    Switch {
+                        objectName: "dimReadThreadsSwitch"
+                        text: qsTr("Dim read threads")
+                        hideLabel: true
+                        checked: root.appearance.dimReadThreads
+                        onToggled: root.appearance.dimReadThreads = checked
+                    }
                 }
             }
-            SettingRow {
-                title: qsTr("Density")
-                description: qsTr("Compact fits more threads. Comfortable shows the subject on a second line.")
-                Segmented {
-                    id: densityControl
-                    label: qsTr("Density")
-                    options: [
-                        { value: "compact", label: qsTr("Compact") },
-                        { value: "comfortable", label: qsTr("Comfortable") }
-                    ]
-                    value: root.appearance.density
-                    onActivated: v => root.appearance.density = v
-                }
-            }
-            SettingRow {
-                title: qsTr("Relative timestamps")
-                description: qsTr("Show how long ago mail arrived. Hover over a time for the exact date and time.")
-                Switch {
-                    text: qsTr("Relative timestamps")
-                    hideLabel: true
-                    checked: root.appearance.relativeTimestamps
-                    onToggled: root.appearance.relativeTimestamps = checked
-                }
-            }
-            SettingRow {
-                title: qsTr("Dim read threads")
-                description: qsTr("Dim text, avatars and icons in threads you have read.")
-                Switch {
-                    text: qsTr("Dim read threads")
-                    hideLabel: true
-                    checked: root.appearance.dimReadThreads
-                    onToggled: root.appearance.dimReadThreads = checked
-                }
-            }
-            SettingRow {
-                title: qsTr("Match HTML mail to the theme")
-                description: qsTr("Use theme colors for formatted mail. Photos and logos keep their colors.")
-                Switch {
-                    objectName: "matchHtmlMailSwitch"
-                    text: qsTr("Match HTML mail to the theme")
-                    hideLabel: true
-                    checked: root.appearance.matchHtmlMail !== false
-                    onToggled: root.appearance.matchHtmlMail = checked
-                }
-            }
-            SettingRow {
-                title: qsTr("Motion")
-                description: qsTr("System follows your desktop’s animation setting. Reduced keeps fades and stops movement.")
-                Segmented {
-                    id: motionControl
-                    label: qsTr("Motion")
-                    options: [
-                        { value: "system", label: qsTr("System") },
-                        { value: "full", label: qsTr("Full") },
-                        { value: "reduced", label: qsTr("Reduced") }
-                    ]
-                    value: root.appearance.motion
-                    onActivated: v => root.appearance.motion = v
+        }
+        SettingGroup {
+            title: qsTr("Messages")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Match HTML mail to the theme")
+                    description: qsTr("Formatted mail uses theme colors.")
+                    Switch {
+                        objectName: "matchHtmlMailSwitch"
+                        text: qsTr("Match HTML mail to the theme")
+                        hideLabel: true
+                        checked: root.appearance.matchHtmlMail !== false
+                        onToggled: root.appearance.matchHtmlMail = checked
+                    }
                 }
             }
         }
     }
 
-    SectionPage {
+    Section {
         id: accountsPage
         title: qsTr("Accounts")
-        lede: qsTr("Mail for every account is stored on this computer. Sign-in details live in your system keyring.")
-        canAdd: true
-        onAddClicked: root.adding = true
+        lede: qsTr("Your mail stays on this computer, and passwords stay in the system keyring.")
 
-        // One card per account, 8 px apart, then the rows for every account.
-        ColumnLayout {
-            id: accountList
-            Layout.fillWidth: true
-            Layout.bottomMargin: 20
-            spacing: 8
-            Repeater {
-                model: root.accounts
-                delegate: AccountRow {
-                    id: row
-                    required property var modelData
-                    readonly property var health: root.health(modelData.id)
-                    tone: modelData.tone
-                    name: modelData.name
-                    address: modelData.address
-                    status: health[0]
-                    detail: health[1]
-                    readonly property string fix: root.states.find(a => a.id === modelData.id)?.fix ?? ""
-                    action: fix === "bridgeCert" ? qsTr("Review") : fix ? qsTr("Fix") : ""
-                    onClicked: root.openAccount(modelData.id)
-                    onActionClicked: {
-                        root.openAccount(modelData.id)
-                        root.focusFix()
-                    }
-                    onOptionsClicked: {
-                        accountMenu.account = modelData
-                        accountMenu.popup(row.optionsButton, 0, row.optionsButton.height + 4)
-                    }
-                }
-            }
-        }
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 0
-
-            SettingRow {
-                title: qsTr("Sync window")
-                description: qsTr("How far back Hyperbox downloads mail for every account. Older mail loads when you scroll to the end of a list.")
-                Select {
-                    id: windowControl
-                    Layout.fillWidth: true
-                    label: qsTr("Sync window")
-                    hideLabel: true
-                    options: [
-                        { value: "14", label: qsTr("14 days") },
-                        { value: "30", label: qsTr("30 days") },
-                        { value: "90", label: qsTr("90 days") },
-                        { value: "365", label: qsTr("1 year") },
-                        { value: "all", label: qsTr("All mail") }
-                    ]
-                    value: root.syncWindow
-                    // The engine keeps a running sync's window: say when the new one applies.
-                    hint: root.windowChanged ? qsTr("Applies the next time Hyperbox starts.") : ""
-                    onActivated: v => {
-                        if (v === root.syncWindow) return
-                        root.windowChanged = true
-                        MailService.setSyncWindow(v)
-                    }
-                }
-            }
-            SettingRow {
-                title: qsTr("Block remote images")
-                description: qsTr("Images from the web can tell senders when you read their mail. When this is on, each message offers “Show images”.")
-                Switch {
-                    id: blockImages
-                    text: qsTr("Block remote images")
-                    hideLabel: true
-                    checked: root.privacy.blockRemoteImages
-                    onToggled: root.privacy.blockRemoteImages = checked
-                }
-            }
-            SettingRow {
-                title: qsTr("Gravatar photos")
-                description: qsTr("Look up sender photos by sharing a hash of each email address with Gravatar.")
-                Switch {
-                    text: qsTr("Gravatar photos")
-                    hideLabel: true
-                    checked: root.privacy.gravatar
-                    onToggled: root.privacy.gravatar = checked
-                }
-            }
-            SettingRow {
-                title: qsTr("Company logos")
-                description: AppInfo.companyLogosAvailable
-                    ? qsTr("Look up company logos by sharing sender domains with Logo.dev.")
-                    : root.privacy.companyLogos
-                        ? qsTr("Showing saved company logos. New logo lookups are unavailable in this build.")
-                        : qsTr("Company logo lookups are unavailable in this build.")
-                Switch {
-                    text: qsTr("Company logos")
-                    hideLabel: true
-                    enabled: AppInfo.companyLogosAvailable || checked
-                    checked: root.privacy.companyLogos
-                    onToggled: root.privacy.companyLogos = checked
-                }
-            }
-        }
-    }
-
-    SectionPage {
-        id: notificationsPage
-        title: qsTr("Notifications")
-        lede: qsTr("Desktop notifications for new mail. Changes apply right away.")
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.maximumWidth: 880
-            spacing: 0
-
-            // Settings › Notifications artboard: one choice for all accounts, then
-            // one for each account when there is more than one.
-            SettingRow {
-                id: scopeRow
-                readonly property var names: ({
-                    all: qsTr("All new mail"),
-                    people: qsTr("Mail from people"),
-                    nothing: qsTr("Nothing")
-                })
-                title: qsTr("Notify me about")
-                description: ({
-                    all: qsTr("Every new message in your inboxes. One notification per account, kept current."),
-                    people: qsTr("Never for receipts, notifications or mailing lists."),
-                    nothing: qsTr("No notifications for new mail. Problems that stop your mail still notify you.")
-                })[root.notifications.scope]
-                Segmented {
-                    label: qsTr("Notify me about")
-                    options: ["all", "people", "nothing"].map(v => ({ value: v, label: scopeRow.names[v] }))
-                    value: root.notifications.scope
-                    onActivated: v => root.notifications.scope = v
-                }
-            }
-            // An in-page group: a line above, the label, a sub line.
-            ColumnLayout {
-                visible: root.accounts.length > 1
-                Layout.fillWidth: true
-                spacing: 0
-                Separator { Layout.fillWidth: true }
-                Label {
-                    Layout.topMargin: 28
-                    style: Theme.text.label
-                    color: Theme.fg
-                    text: qsTr("Accounts")
-                    Accessible.role: Accessible.Heading
-                }
-                Label {
-                    Layout.topMargin: 2
-                    Layout.bottomMargin: 12
-                    style: Theme.text.caption
-                    color: Theme.fgMuted
-                    text: qsTr("Change it for one account.")
-                }
+        SettingGroup {
+            title: qsTr("Your accounts")
+            SettingCard {
+                id: accountList
                 Repeater {
                     model: root.accounts
-                    delegate: ColumnLayout {
-                        id: accountScope
+                    delegate: SettingRow {
+                        id: accountRow
                         required property var modelData
-                        Layout.fillWidth: true
-                        spacing: 0
-                        Separator { Layout.fillWidth: true }
-                        // .hb-setting with padding 12px 0, its parts centered.
+                        readonly property var health: root.health(modelData.id)
+                        readonly property var state: root.states.find(a => a.id === modelData.id) ?? null
+                        readonly property string fix: state?.fix ?? ""
+                        // The one fix that works from the list: a fix card, or a browser sign-in again.
+                        readonly property string action: fix === "bridgeCert" ? qsTr("Review") : fix ? qsTr("Fix")
+                            : state?.state === "signIn" && ["google", "microsoft"].includes(modelData.signIn) ? qsTr("Sign in again") : ""
+                        objectName: "accountRow"
+                        title: modelData.name
+                        description: health[0] === "error" ? health[1] + " · " + modelData.address : modelData.address
+                        status: health[0] === "error" ? "danger" : ""
+                        clickable: true
+                        onClicked: root.openAccount(modelData.id)
+                        leading: AccountAvatar { name: accountRow.modelData.name; tone: accountRow.modelData.tone }
+
                         RowLayout {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 12
-                            Layout.bottomMargin: 12
-                            spacing: 32
-                            AccountName {
-                                Layout.preferredWidth: 300
-                                Layout.maximumWidth: 300
-                                tone: accountScope.modelData.tone
-                                name: accountScope.modelData.name
-                                address: accountScope.modelData.address
+                            visible: accountRow.health[0] !== "error"
+                            spacing: 6
+                            Icon {
+                                visible: accountRow.health[0] === "synced"
+                                name: "check"
+                                size: 14
+                                color: Theme.fgSubtle
                             }
-                            Select {
-                                Layout.fillWidth: true
-                                variant: "inline"
-                                label: qsTr("Notify me about, %1").arg(accountScope.modelData.name)
-                                listWidth: 300
-                                options: [{ value: "same", label: qsTr("Same as all accounts"), hint: scopeRow.names[root.notifications.scope] }]
-                                    .concat(["all", "people", "nothing"].map(v => ({ value: v, label: scopeRow.names[v] })))
-                                value: root.notifications.scopeFor(accountScope.modelData)
-                                onActivated: v => root.notifications.setScope(accountScope.modelData, v)
+                            Spinner {
+                                visible: accountRow.health[0] === "syncing"
+                                size: 12
+                                decorative: true
+                            }
+                            Label {
+                                style: Theme.text.row
+                                color: Theme.fgSubtle
+                                text: accountRow.health[1]
+                            }
+                        }
+                        Button {
+                            objectName: "accountAction"
+                            visible: accountRow.action !== ""
+                            text: accountRow.action
+                            Accessible.name: accountRow.action + " " + accountRow.modelData.name
+                            onClicked: {
+                                root.openAccount(accountRow.modelData.id)
+                                if (accountRow.fix) root.focusFix()
+                                else root.reconnect()
                             }
                         }
                     }
                 }
+                SettingAddRow {
+                    objectName: "addAccount"
+                    text: qsTr("Add account")
+                    onClicked: root.adding = true
+                }
             }
-            SettingRow {
-                title: qsTr("Start Hyperbox when I log in")
-                Switch {
-                    id: loginSwitch
-                    text: qsTr("Start Hyperbox when I log in")
-                    hideLabel: true
-                    property bool requested: false
-                    enabled: !root.desktop.liveProfile || root.desktop.backgroundReady
-                    checked: enabled ? root.notifications.login : requested
-                    onToggled: {
-                        if (root.desktop.liveProfile) {
-                            requested = checked
-                            root.desktop.requestBackground(checked)
-                        } else {
-                            root.notifications.login = checked
+        }
+        SettingGroup {
+            title: qsTr("Sync")
+            subtitle: qsTr("Older mail loads when you scroll to the end of a list.")
+            SettingCard {
+                SettingRow {
+                    readonly property var words: ({ "14": qsTr("14 days"), "30": qsTr("30 days"), "90": qsTr("90 days"),
+                                                    "365": qsTr("1 year"), "all": qsTr("all mail") })
+                    title: qsTr("Sync window")
+                    description: qsTr("Applies to all accounts.")
+                    // The engine keeps a running sync's window: say when the new one applies.
+                    note: root.windowChosen !== "" ? qsTr("Hyperbox uses %1 from its next start. You do not need to do anything.").arg(words[root.windowChosen]) : ""
+                    Select {
+                        id: windowControl
+                        compact: true
+                        Layout.preferredWidth: 240
+                        label: qsTr("Sync window")
+                        hideLabel: true
+                        options: [
+                            { value: "14", label: qsTr("14 days") },
+                            { value: "30", label: qsTr("30 days") },
+                            { value: "90", label: qsTr("90 days") },
+                            { value: "365", label: qsTr("1 year") },
+                            { value: "all", label: qsTr("All mail") }
+                        ]
+                        value: root.syncWindow
+                        onActivated: v => {
+                            if (v === root.syncWindow) return
+                            root.windowChosen = v
+                            MailService.setSyncWindow(v)
                         }
                     }
                 }
@@ -679,175 +678,242 @@ Item {
         }
     }
 
-    // S2: one account.
-    SettingsPage {
-        id: accountView
-        AccountPage {
-            id: accountPage
-            account: root.account ?? { id: -1, tone: 1, name: "", address: "", provider: "", signIn: "", server: "" }
-            accounts: root.accounts
-            signingIn: root.signingIn >= 0 && root.signingIn === root.accountId
-            onBack: root.accountId = -1
-            onRenamed: name => MailService.updateAccount(root.account.id, name, root.account.tone)
-            onColorChosen: tone => MailService.updateAccount(root.account.id, root.account.name, tone)
-            signInExpired: root.states.some(a => a.id === root.accountId && a.state === "signIn")
-            syncState: root.states.find(a => a.id === root.accountId) ?? null
-            signInWaiting: root.signInWaiting && root.signingIn === root.accountId
-            signInUrl: root.signInUrl
-            onSignInAgain: root.reconnect()
-            onOpenUrl: url => root.openUrl(url)
-            onCancelSignIn: root.cancelSignIn()
-            onChangePassword: password => {
-                root.fixing = fix
-                MailService.changePassword(root.account.id, password)
+    // One account, over Accounts.
+    AccountPage {
+        id: accountPage
+        visible: false
+        radius: root.island ? Theme.radiusMd : 0
+        account: root.account ?? { id: -1, tone: 1, name: "", address: "", provider: "", signIn: "", server: "" }
+        accounts: root.accounts
+        notifyText: {
+            const scope = root.account ? root.notifications.scopeFor(root.account) : "same"
+            return scope === "same" ? qsTr("Default · %1 · set in Notifications").arg(root.scopeNames[root.notifications.scope])
+                : qsTr("%1 · set in Notifications").arg(root.scopeNames[scope])
+        }
+        signingIn: root.signingIn >= 0 && root.signingIn === root.accountId
+        onBackClicked: root.accountId = -1
+        onRenamed: name => MailService.updateAccount(root.account.id, name, root.account.tone)
+        onColorChosen: tone => MailService.updateAccount(root.account.id, root.account.name, tone)
+        signInExpired: root.states.some(a => a.id === root.accountId && a.state === "signIn")
+        syncState: root.states.find(a => a.id === root.accountId) ?? null
+        signInWaiting: root.signInWaiting && root.signingIn === root.accountId
+        signInUrl: root.signInUrl
+        onSignInAgain: root.reconnect()
+        onOpenUrl: url => root.openUrl(url)
+        onCancelSignIn: root.cancelSignIn()
+        onChangePassword: password => {
+            root.fixing = fix
+            MailService.changePassword(root.account.id, password)
+        }
+        onRetryBlocked: {
+            root.fixing = fix
+            MailService.retryBlocked(root.account.id)
+        }
+        onTrustCertificate: fingerprint => {
+            root.fixing = fix
+            MailService.trustCertificate(root.account.id, fingerprint)
+        }
+        onDeclineCertificate: MailService.declineCertificate(root.account.id)
+        onOpenBridge: root.openBridge()
+        onFixChanged: if (fix === "bridgeCert" && root.accountId >= 0) MailService.bridgeCertificates(root.accountId)
+        onRemoveClicked: root.askRemove(root.account)
+        onOpenNotifications: root.openSection(qsTr("Notifications"))
+    }
+
+    Section {
+        id: notificationsPage
+        title: qsTr("Notifications")
+        lede: qsTr("Hyperbox tells you about new mail and bookings.")
+
+        SettingGroup {
+            title: qsTr("Mail")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Notify about")
+                    description: ({
+                        all: qsTr("Every new message in your inboxes."),
+                        people: qsTr("Mail from people skips receipts, alerts and mailing lists."),
+                        nothing: qsTr("Problems that stop your mail still notify you.")
+                    })[root.notifications.scope]
+                    Select {
+                        objectName: "notifyScope"
+                        compact: true
+                        Layout.preferredWidth: 240
+                        label: qsTr("Notify about")
+                        hideLabel: true
+                        options: ["all", "people", "nothing"].map(v => ({ value: v, label: root.scopeNames[v] }))
+                        value: root.notifications.scope
+                        onActivated: v => root.notifications.scope = v
+                    }
+                }
             }
-            onRetryBlocked: {
-                root.fixing = fix
-                MailService.retryBlocked(root.account.id)
+        }
+        SettingGroup {
+            visible: root.accounts.length > 1
+            title: qsTr("By account")
+            subtitle: qsTr("Set a different choice for one account.")
+            SettingCard {
+                Repeater {
+                    model: root.accounts
+                    delegate: SettingRow {
+                        id: scopeRow
+                        required property var modelData
+                        title: modelData.name
+                        description: modelData.address
+                        leading: AccountAvatar { name: scopeRow.modelData.name; tone: scopeRow.modelData.tone }
+                        Select {
+                            objectName: "accountScope"
+                            compact: true
+                            Layout.preferredWidth: 240
+                            label: qsTr("Notify about, %1").arg(scopeRow.modelData.name)
+                            hideLabel: true
+                            options: [{ value: "same", label: qsTr("Default"), hint: root.scopeNames[root.notifications.scope] }]
+                                .concat(["all", "people", "nothing"].map(v => ({ value: v, label: root.scopeNames[v] })))
+                            value: root.notifications.scopeFor(scopeRow.modelData)
+                            onActivated: v => root.notifications.setScope(scopeRow.modelData, v)
+                        }
+                    }
+                }
             }
-            onTrustCertificate: fingerprint => {
-                root.fixing = fix
-                MailService.trustCertificate(root.account.id, fingerprint)
+        }
+        SettingGroup {
+            title: qsTr("Booking")
+            SettingCard {
+                SettingRow {
+                    visible: !BookingKit.turnedOn
+                    title: qsTr("Booking is off")
+                    description: qsTr("Set up booking to get booking notifications.")
+                    Button {
+                        objectName: "notifySetUpBooking"
+                        text: qsTr("Set up booking")
+                        onClicked: root.openSection(qsTr("Booking"))
+                    }
+                }
+                SettingRow {
+                    visible: BookingKit.turnedOn
+                    title: qsTr("Desktop notifications")
+                    description: qsTr("Hyperbox tells you when someone books, cancels or moves a booking.")
+                    Switch {
+                        objectName: "bookingNotifyHere"
+                        text: qsTr("Desktop notifications")
+                        hideLabel: true
+                        checked: bookingPrefs.notify
+                        onToggled: {
+                            bookingPrefs.notify = checked
+                            Booking.setNotify(checked)
+                        }
+                    }
+                }
+                SettingRow {
+                    visible: BookingKit.turnedOn
+                    title: qsTr("Email notifications")
+                    description: qsTr("The booking service sends the same news to %1.").arg(BookingKit.host?.email ?? "")
+                    Switch {
+                        objectName: "bookingNotifyEmail"
+                        text: qsTr("Email notifications")
+                        hideLabel: true
+                        checked: BookingKit.host?.notifyEmail ?? true
+                        onToggled: Booking.edit(JSON.stringify({ op: "patchHost", patch: { notifyEmail: checked } }))
+                    }
+                }
             }
-            onDeclineCertificate: MailService.declineCertificate(root.account.id)
-            onOpenBridge: root.openBridge()
-            onFixChanged: if (fix === "bridgeCert" && root.accountId >= 0) MailService.bridgeCertificates(root.accountId)
-            onRemoveClicked: root.askRemove(root.account)
+        }
+    }
+    Settings {
+        id: bookingPrefs
+        location: AppInfo.settingsFile
+        category: "booking"
+        property bool notify: true
+    }
+
+    Section {
+        id: privacyPage
+        title: qsTr("Privacy")
+        lede: qsTr("What Hyperbox loads from the web when it shows your mail.")
+
+        SettingGroup {
+            title: qsTr("Remote content")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Load remote images")
+                    description: remoteImages.checked ? qsTr("Senders can see when Hyperbox loads their images.")
+                        : qsTr("Hyperbox blocks them. A message offers “Show images”.")
+                    Switch {
+                        id: remoteImages
+                        text: qsTr("Load remote images")
+                        hideLabel: true
+                        checked: !root.privacy.blockRemoteImages
+                        onToggled: root.privacy.blockRemoteImages = !checked
+                    }
+                }
+            }
+        }
+        SettingGroup {
+            title: qsTr("Sender photos")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Gravatar photos")
+                    description: qsTr("Hyperbox sends a hash of each sender address to Gravatar.")
+                    Switch {
+                        objectName: "gravatarSwitch"
+                        text: qsTr("Gravatar photos")
+                        hideLabel: true
+                        checked: root.privacy.gravatar
+                        onToggled: root.privacy.gravatar = checked
+                    }
+                }
+                SettingRow {
+                    // A build without a Logo.dev key: saved logos can still be turned off.
+                    readonly property bool available: AppInfo.companyLogosAvailable
+                    title: qsTr("Company logos")
+                    paused: !available && !root.privacy.companyLogos
+                    description: available ? qsTr("Hyperbox sends sender domains to Logo.dev to find logos.")
+                        : root.privacy.companyLogos ? qsTr("Hyperbox shows saved logos. It cannot find new ones in this version.")
+                        : qsTr("Hyperbox cannot show company logos in this version.")
+                    Switch {
+                        objectName: "companyLogosSwitch"
+                        visible: AppInfo.companyLogosAvailable || checked
+                        text: qsTr("Company logos")
+                        hideLabel: true
+                        checked: root.privacy.companyLogos
+                        onToggled: root.privacy.companyLogos = checked
+                    }
+                }
+            }
         }
     }
 
-    // Settings › About (artboard Updates): the update status with its
-    // control, the two switches (only where they can act), what is new in this version, the
-    // version and the source code.
-    SectionPage {
+    // Settings › About: the version, what is new in it, and the source code.
+    Section {
         id: aboutPage
         title: qsTr("About")
-        lede: qsTr("The version of Hyperbox on this computer, and how it stays up to date.")
+        lede: qsTr("The version of Hyperbox on this computer, and where its code lives.")
 
         readonly property QtObject flow: root.updates
         readonly property string kind: flow.kind
-        readonly property string tag: kind === "appimage" ? qsTr("stable")
+        readonly property string tag: kind === "appimage" ? "AppImage"
             : kind === "package" ? (flow.source.packageLabel !== "" ? flow.source.packageLabel : qsTr("distribution package"))
             : qsTr("source build")
         readonly property var notes: flow.installedNotes
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 0
-
-            SettingRow {
-                title: qsTr("Updates")
-                description: aboutPage.kind === "appimage" ? qsTr("Installed as an AppImage. Updates come from GitHub releases.")
-                    : aboutPage.kind === "package" ? (aboutPage.flow.source.packageSource !== ""
-                        ? qsTr("Installed from %1. Your package manager updates Hyperbox.").arg(aboutPage.flow.source.packageSource)
-                        : qsTr("Packaged by your distribution. Your package manager updates Hyperbox."))
-                    : qsTr("Hyperbox cannot update this copy itself.")
-                UpdateStatus {
-                    id: updateStatus
-                    flow: aboutPage.flow
-                    openUrl: root.openUrl
-                }
-            }
-            SettingRow {
-                visible: aboutPage.kind !== "source"
-                title: qsTr("Check for new versions")
-                description: qsTr("Asks GitHub every few hours. When this is off, Hyperbox checks only when you press “Check\u00a0for\u00a0updates”.")
-                Switch {
-                    objectName: "checkAutomaticallySwitch"
-                    text: qsTr("Check for new versions")
-                    hideLabel: true
-                    checked: aboutPage.flow.prefs.checkAutomatically
-                    enabled: aboutPage.flow.status !== "checking" && aboutPage.flow.status !== "restarting"
-                    onToggled: aboutPage.flow.prefs.checkAutomatically = checked
-                }
-            }
-            SettingRow {
-                visible: aboutPage.kind === "appimage"
-                title: qsTr("Install updates automatically")
-                description: qsTr("Downloads new versions in the background. They install when you quit. When this is off, Hyperbox shows the new version and waits for you.")
-                Switch {
-                    objectName: "installAutomaticallySwitch"
-                    text: qsTr("Install updates automatically")
-                    hideLabel: true
-                    checked: aboutPage.flow.prefs.installAutomatically
-                    enabled: aboutPage.flow.status !== "checking" && aboutPage.flow.status !== "restarting"
-                    onToggled: aboutPage.flow.prefs.installAutomatically = checked
-                }
-            }
-            SettingRow {
-                title: qsTr("What is new")
-                description: qsTr("Hyperbox %1").arg(aboutPage.flow.version)
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: 480
-                    spacing: 6
-                    Repeater {
-                        model: aboutPage.notes.length
-                        RowLayout {
-                            required property int index
-                            Layout.fillWidth: true
-                            spacing: 0
-                            Item {
-                                Layout.alignment: Qt.AlignTop
-                                implicitWidth: 26
-                                implicitHeight: 18
-                                Rectangle { x: 6; y: 7; width: 4; height: 4; radius: 2; color: Theme.fgSubtle }
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                style: Theme.text.row
-                                color: Theme.fgMuted
-                                wrapMode: Text.WordWrap
-                                text: aboutPage.notes[index]
-                            }
-                        }
-                    }
-                    RowLayout {
-                        Layout.topMargin: aboutPage.notes.length > 0 ? 6 : 0
-                        spacing: 4
-                        TextLink {
-                            id: allNotes
-                            text: qsTr("All release notes")
-                            onClicked: root.openUrl(updateStatus.releasesUrl)
-                        }
-                        Icon { name: "external"; size: 12; color: Theme.accent }
-                    }
-                }
-            }
-            SettingRow {
-                title: qsTr("Version")
-                description: qsTr("Give this number when you report a problem.")
-                RowLayout {
-                    spacing: 12
-                    RowLayout {
-                        spacing: 4
-                        Label {
-                            style: Theme.text.label
-                            color: Theme.fg
-                            font.features: { "tnum": 1 }
-                            text: aboutPage.flow.version
-                        }
-                        Label {
-                            style: Theme.text.control
-                            color: Theme.fgMuted
-                            text: "· " + aboutPage.tag
-                        }
-                    }
+        SettingGroup {
+            title: qsTr("This version")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Version %1").arg(aboutPage.flow.version)
+                    description: qsTr("Give this number when you report a problem.")
                     // The kit CopyField swap: "Copied" with a check for duration-copied, at the
                     // same width, the focus kept; no toast.
                     Button {
                         id: copyVersion
                         objectName: "copyVersion"
-                        variant: "ghost"
-                        size: "sm"
-                        Layout.minimumWidth: 118
+                        Layout.minimumWidth: 140
                         readonly property bool copied: copiedTimer.running
                         icon.name: copied ? "check" : "copy"
                         text: copied ? qsTr("Copied") : qsTr("Copy version")
                         Accessible.description: copied ? qsTr("Copied") : ""
                         onClicked: {
-                            versionClipboard.text = qsTr("Hyperbox %1 (%2)").arg(aboutPage.flow.version)
-                                .arg(aboutPage.kind === "appimage" ? "AppImage" : aboutPage.kind === "package" ? aboutPage.tag : qsTr("source build"))
+                            versionClipboard.text = qsTr("Hyperbox %1 (%2)").arg(aboutPage.flow.version).arg(aboutPage.tag)
                             versionClipboard.selectAll()
                             versionClipboard.copy()
                             versionClipboard.clear()
@@ -857,25 +923,70 @@ Item {
                         TextEdit { id: versionClipboard; visible: false }
                     }
                 }
-            }
-            SettingRow {
-                title: qsTr("Source code")
-                description: qsTr("Free software under the GNU General Public License, version 3 or later.")
-                RowLayout {
-                    spacing: 16
-                    RowLayout {
-                        spacing: 4
-                        TextLink { text: "github.com/daedlock/hyperbox"; onClicked: root.openUrl("https://github.com/daedlock/hyperbox") }
-                        Icon { name: "external"; size: 12; color: Theme.accent }
+                SettingRow {
+                    title: qsTr("What is new in %1").arg(aboutPage.flow.version)
+                    description: aboutPage.notes.length === 0 ? qsTr("The release notes are on GitHub.") : ""
+                    details: Repeater {
+                        model: aboutPage.notes.length
+                        RowLayout {
+                            required property int index
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Item {
+                                Layout.alignment: Qt.AlignTop
+                                implicitWidth: 12
+                                implicitHeight: 18
+                                Rectangle { x: 2; y: 8; width: 3; height: 3; radius: 1.5; color: Theme.fgSubtle }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                style: Theme.text.caption
+                                lineHeight: 18
+                                color: Theme.fgSubtle
+                                wrapMode: Text.WordWrap
+                                text: aboutPage.notes[index]
+                            }
+                        }
                     }
-                    RowLayout {
-                        spacing: 4
-                        TextLink { text: qsTr("Report a problem"); onClicked: root.openUrl("https://github.com/daedlock/hyperbox/issues/new") }
-                        Icon { name: "external"; size: 12; color: Theme.accent }
+                    ExternalLink {
+                        id: allNotes
+                        text: qsTr("All release notes")
+                        onClicked: root.openUrl(updateStatus.releasesUrl)
                     }
                 }
             }
         }
+        SettingGroup {
+            title: qsTr("Source code")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Free software")
+                    description: qsTr("Hyperbox is under the GNU General Public License, version 3 or later.")
+                    ExternalLink {
+                        text: "github.com/daedlock/hyperbox"
+                        onClicked: root.openUrl("https://github.com/daedlock/hyperbox")
+                    }
+                }
+                SettingRow {
+                    title: qsTr("Report a problem")
+                    description: qsTr("Hyperbox opens a GitHub page where you can report the problem.")
+                    ExternalLink {
+                        text: qsTr("New issue")
+                        onClicked: root.openUrl("https://github.com/daedlock/hyperbox/issues/new")
+                    }
+                }
+            }
+        }
+    }
+    // A link that opens the browser: the text and the external mark.
+    component ExternalLink: RowLayout {
+        id: link
+        property alias text: linkText.text
+        signal clicked()
+        function forceActiveFocus(reason) { linkText.forceActiveFocus(reason) }
+        spacing: 4
+        TextLink { id: linkText; onClicked: link.clicked() }
+        Icon { name: "external"; size: 12; color: Theme.accent }
     }
 
     // Settings › Booking (owner, 2026-11-28): off, the setup, the booking settings and their
@@ -912,33 +1023,24 @@ Item {
                 itemId: bookingPage.itemId
                 reply: bookingPage.reply
                 radius: bookingPage.radius
+                back: root.narrow ? qsTr("Settings") : ""
+                onBackClicked: root.showList()
                 onBackToReply: root.bookingBackToReply()
                 onClosed: root.bookingClosed()
                 onCompose: text => root.bookingCompose(text)
                 onOpenBookings: root.bookingRequested("bookings")
                 onShareTimes: root.bookingShareTimes()
+                onOpenNotifications: root.openSection(qsTr("Notifications"))
             }
         }
     }
-    readonly property alias bookingPage: bookingPage
 
     Toast {
         id: toast
     }
 
-    Menu {
-        id: accountMenu
-        property var account: null
-        MenuItem {
-            text: qsTr("Remove account")
-            icon.name: "trash"
-            danger: true
-            onTriggered: root.askRemove(accountMenu.account)
-        }
-    }
-
-    // S3 of the spec: says what is lost; Cancel has the focus, Ctrl Enter removes. "Open Outbox"
-    // closes the dialog with no change.
+    // Says what is lost; Cancel has the focus, Ctrl Enter removes. "Open Outbox" closes the dialog
+    // with no change.
     Dialog {
         id: removeDialog
         property int unsent: 0

@@ -123,8 +123,8 @@ Item {
               } },
             { what: "the account row says the cause and offers Fix", until: () => test.pages.accountList.visible,
               then: () => {
-                  const row = test.findBy(test.pages.accountList, c => c.optionsButton !== undefined && c.name === "Outlook")
-                  check(row && row.status === "error" && row.detail === "IMAP is off" && row.action === "Fix", "the row: " + (row && row.detail))
+                  const row = test.findBy(test.pages.accountList, c => c.objectName === "accountRow" && c.title === "Outlook")
+                  check(row && row.status === "danger" && row.description.startsWith("IMAP is off · ") && row.action === "Fix", "the row: " + (row && row.description))
                   test.click(test.find(row, "Fix Outlook"))
               } },
             { what: "the row's Fix opens the page with the focus on the card", until: () => test.page.visible && test.card.actionButton(0)?.activeFocus,

@@ -17,13 +17,20 @@ Rectangle {
     property string itemId: ""
     // The reply that started a setup: its recipient's name ("Back to your reply").
     property string reply: ""
+    // A narrow window: "‹ Settings" above the booking settings and off.
+    property string back
+    signal backClicked()
+    signal openNotifications()
     signal backToReply()
     signal closed()
     // "Send your link in a message": a new message with `text`.
     signal compose(string text)
     signal openBookings()
     signal shareTimes()
-    function scrollTop() { if (loader.item && loader.item.contentY !== undefined) loader.item.contentY = 0 }
+    function scrollTop() {
+        if (typeof loader.item?.scrollTop === "function") loader.item.scrollTop()
+        else if (loader.item && loader.item.contentY !== undefined) loader.item.contentY = 0
+    }
 
     Component.onCompleted: BookingKit.loadAccounts()
     readonly property string shown: !BookingKit.loaded ? "hub"
@@ -64,24 +71,15 @@ Rectangle {
 
     Component {
         id: offPage
-        Flickable {
-            contentWidth: width
-            contentHeight: off.implicitHeight + 28 + 56
-            boundsBehavior: Flickable.StopAtBounds
-            clip: true
-            WheelScroller { flickable: parent }
-            BookingOff {
-                id: off
-                anchors { left: parent.left; top: parent.top; leftMargin: 56; topMargin: 28 }
-                width: Math.min(880, parent.width - 112)
-                saved: BookingKit.setup
-                busy: startCall.busy
-                transform: rise.shift
-                EnterRise { id: rise; target: off; running: true }
-                onStartClicked: startCall.run("setup", {})
-                onResumeClicked: root.open("setup")
-                onStartOverClicked: restart.run("saveSetup", Object.assign({}, BookingKit.setup, { step: 1 }))
-            }
+        BookingOff {
+            saved: BookingKit.setup
+            busy: startCall.busy
+            radius: root.radius
+            back: root.back
+            onBackClicked: root.backClicked()
+            onStartClicked: startCall.run("setup", {})
+            onResumeClicked: root.open("setup")
+            onStartOverClicked: restart.run("saveSetup", Object.assign({}, BookingKit.setup, { step: 1 }))
         }
     }
     Component {
@@ -105,6 +103,10 @@ Rectangle {
     Component {
         id: hubPage
         BookingHub {
+            radius: root.radius
+            back: root.back
+            onBackClicked: root.backClicked()
+            onOpenNotifications: root.openNotifications()
             onEditEventType: id => root.open("editor", id)
             onNewEventType: root.open("editor", "")
             onEditHours: id => root.open("hours", id)

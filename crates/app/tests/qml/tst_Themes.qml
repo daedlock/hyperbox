@@ -62,6 +62,8 @@ Item {
                   check(test.list.every(e => (e.dark.fails?.length ?? 0) === 0 && (e.light.fails?.length ?? 0) === 0), "every stock theme meets the audit")
                   test.click(test.find(main.contentItem, "Settings"))
               } },
+            { what: "Settings opens", until: () => test.settings !== null && test.settings.parent.opacity === 1,
+              then: () => test.settings.pages.openSection("Appearance") },
             { what: "Settings shows the themes", until: () => test.section !== null && test.card("Kanagawa") !== null && test.settings.parent.opacity === 1,
               then: () => {
                   check(test.card("Hyperbox") && test.card("Desktop"), "Hyperbox and Desktop come first")

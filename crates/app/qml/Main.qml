@@ -302,7 +302,7 @@ Window {
             settingsView.item?.nav.focusCurrent()
         })
     }
-    // Updates: the two switches of Settings › About, the last good
+    // Updates: the two switches of Settings › General, the last good
     // check, and the versions that decide the toast at start (U8, U11).
     Settings {
         id: updatePrefs
@@ -352,8 +352,8 @@ Window {
     Connections {
         target: updateFlow
         function onAboutRequested(focus) {
-            window.openSettingsSection(qsTr("About"))
-            Qt.callLater(() => settingsView.item?.pages.focusAbout(focus))
+            window.openSettingsSection(focus === "notes" ? qsTr("About") : qsTr("General"))
+            Qt.callLater(() => settingsView.item?.pages.focusUpdates(focus))
         }
     }
     Connections {

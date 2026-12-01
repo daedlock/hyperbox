@@ -2,8 +2,9 @@ import QtQuick
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// The eight account marks to pick from (.hb-swatches, the account page's Color row): four dots and
-// four rings. With `colors`, each choice is a 28 px circle of that color, the chosen one ringed
+// The account marks to pick from (.hb-swatches, the account page's Color row): the four dots, or
+// with `marks: 8` the four dots and four rings. The chosen mark has a 2 px fg ring around it, 2 px
+// out. With `colors`, each choice is a 28 px circle of that color, the chosen one ringed
 // (.ed__swatch, an event type's color in the booking editor):
 //     ColorSwatches { label: qsTr("Color"); colors: [Theme.cal1Bar, Theme.cal2Bar]; value: 1 }
 //     ColorSwatches {
@@ -26,8 +27,10 @@ T.Control {
     // The circles' colors, in tone order; empty for the account marks.
     property list<color> colors
     readonly property bool circles: colors.length > 0
-    // How many choices: the eight marks, or one per color.
-    readonly property int count: circles ? colors.length : 8
+    // How many marks: 4 or 8.
+    property int marks: 8
+    // How many choices: the marks, or one per color.
+    readonly property int count: circles ? colors.length : marks
     // The swatch with the keyboard, 0 … 7.
     property int currentIndex: value - 1
     // Draws a state without input, for the gallery: { index, state: hover | focus }.
@@ -107,6 +110,16 @@ T.Control {
                         tone: swatch.tone
                         dotSize: 14
                     }
+                    Rectangle {
+                        visible: !root.circles && swatch.isChecked
+                        anchors.centerIn: parent
+                        width: 22
+                        height: 22
+                        radius: 11
+                        color: "transparent"
+                        border.width: 2
+                        border.color: Theme.fg
+                    }
                 }
 
                 // .ed__swatch: the color as a circle; chosen, a 2 px gap and a 2 px fg ring.
@@ -134,11 +147,8 @@ T.Control {
                 background: Rectangle {
                     visible: !root.circles
                     radius: Theme.radiusMd
-                    color: swatch.isChecked ? Theme.surfaceSelected : swatch.showHover ? Theme.surfaceHover : "transparent"
+                    color: swatch.showHover && !swatch.isChecked ? Theme.surfaceCardHover : "transparent"
                     StateFade on color { instant: () => swatch.showHover }
-                    // [aria-checked=true]: an inset 1.5 px fg-muted line.
-                    border.width: swatch.isChecked ? 1.5 : 0
-                    border.color: Theme.fgMuted
 
                     FocusRing {
                         visible: swatch.showFocus

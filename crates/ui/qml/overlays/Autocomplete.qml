@@ -6,7 +6,7 @@ import Hyperbox.Ui
 //     Autocomplete {
 //         parent: toField; x: 72; y: toField.height + Theme.space1; width: 320
 //         visible: suggestions.length > 0 && !dismissed
-//         items: suggestions          // [{ label, address (or hint), account }]
+//         items: suggestions          // [{ label, address (or hint, or email), account }]
 //         query: toInput.text
 //         currentIndex: active
 //         onPicked: index => accept(index)
@@ -49,7 +49,8 @@ T.Popup {
             required property int index
             width: ListView.view.width
             text: modelData.label
-            address: modelData.address ?? modelData.hint ?? ""
+            // A person without a name is labelled by the address: it shows once, still as a person.
+            address: modelData.address ?? (modelData.hint || modelData.email) ?? ""
             account: modelData.account ?? 0
             query: control.query
             current: index === control.currentIndex

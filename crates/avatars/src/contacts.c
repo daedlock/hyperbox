@@ -123,3 +123,52 @@ gssize hyperbox_contact_photo(const char *email, guchar **out)
     g_list_free_full(sources, g_object_unref);
     return !length && unavailable ? -1 : length;
 }
+
+typedef void (*hyperbox_person_fn)(void *context, const char *name, const char *email);
+
+/* Calls `found` with the name ("" when none) and each email address of every person (not
+ * list) in the same local address books that hyperbox_contact_photo reads. Returns the
+ * number of addresses, or -1 when no address book could be read. */
+gssize hyperbox_contact_people(hyperbox_person_fn found, void *context)
+{
+    g_autoptr(ESourceRegistry) registry = e_source_registry_new_sync(NULL, NULL);
+    if (!registry)
+        return -1;
+    g_autoptr(EBookQuery) query = e_book_query_field_exists(E_CONTACT_EMAIL);
+    g_autofree char *sexp = e_book_query_to_string(query);
+    GList *sources = e_source_registry_list_enabled(registry, E_SOURCE_EXTENSION_ADDRESS_BOOK);
+    gssize count = 0;
+    gboolean read = FALSE;
+    for (GList *item = sources; item; item = item->next) {
+        ESource *source = item->data;
+        ESourceBackend *book = e_source_get_extension(source, E_SOURCE_EXTENSION_ADDRESS_BOOK);
+        if (g_strcmp0(e_source_backend_get_backend_name(book), "local") != 0)
+            continue;
+        g_autoptr(ESource) collection =
+            e_source_registry_find_extension(registry, source, E_SOURCE_EXTENSION_COLLECTION);
+        if (collection)
+            continue;
+        g_autoptr(EClient) client = e_book_client_connect_sync(source, G_MAXUINT32, NULL, NULL);
+        GSList *contacts = NULL;
+        if (!client || !e_book_client_get_contacts_sync(E_BOOK_CLIENT(client), sexp, &contacts, NULL, NULL))
+            continue;
+        read = TRUE;
+        for (GSList *entry = contacts; entry; entry = entry->next) {
+            EContact *contact = entry->data;
+            if (e_contact_get(contact, E_CONTACT_IS_LIST))
+                continue;
+            const char *name = e_contact_get_const(contact, E_CONTACT_FULL_NAME);
+            GList *addresses = e_contact_get(contact, E_CONTACT_EMAIL);
+            for (GList *address = addresses; address; address = address->next) {
+                if (address->data && *(const char *)address->data) {
+                    found(context, name ? name : "", address->data);
+                    count++;
+                }
+            }
+            g_list_free_full(addresses, g_free);
+        }
+        g_slist_free_full(contacts, g_object_unref);
+    }
+    g_list_free_full(sources, g_object_unref);
+    return read ? count : -1;
+}

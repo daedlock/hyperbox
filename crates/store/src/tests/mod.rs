@@ -6,6 +6,7 @@ mod accounts_19;
 mod accounts_22;
 mod bodies;
 mod calendar;
+mod contacts;
 mod files;
 mod search;
 mod store;

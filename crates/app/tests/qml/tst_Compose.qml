@@ -78,6 +78,10 @@ Item {
               then: () => {
                   check(sheet.suggestions[0].label === "Lina Haddad", "Lina is suggested, got " + JSON.stringify(sheet.suggestions))
                   check(!sheet.suggestions.some(p => p.email.startsWith("noreply")), "no automated senders")
+                  const twoWords = JSON.parse(Composer.suggest("LÍNA had", "[]"))
+                  check(twoWords.length > 0 && twoWords[0].label === "Lina Haddad", "every word matches, without case and accents; got " + JSON.stringify(twoWords))
+                  const own = sheet.accounts.map(a => a.address.toLowerCase())
+                  check(!JSON.parse(Composer.suggest("hossam", "[]")).some(p => own.includes(p.email.toLowerCase())), "my own addresses are not suggested")
                   key(Qt.Key_Return)
               } },
             { what: "Enter makes the suggestion a chip", until: () => sheet.recipients.length === 1,

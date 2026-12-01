@@ -46,7 +46,7 @@ pub mod tray;
 pub mod updater;
 pub mod updates;
 pub mod view;
-mod webengine;
+pub mod webengine;
 pub mod wheel;
 
 /// Names the app for Qt. The settings do not depend on it: every QtCore `Settings` uses the

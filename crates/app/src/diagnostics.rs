@@ -1,9 +1,11 @@
-//! What a person attaches to a bug report: the log files and the crash reports, in the profile's
-//! logs folder (`hyperbox_core::profile::logs`), without personal data. docs/adr/0018,
-//! docs/bug-report.md.
+//! What a person attaches to a bug report: the log files, the crash reports and the hang
+//! reports, in the profile's logs folder (`hyperbox_core::profile::logs`), without personal data.
+//! docs/adr/0018, docs/bug-report.md.
 
 mod crash;
+mod hang;
 mod logger;
+mod qt;
 pub mod redact;
 
 use std::ffi::{CStr, c_char};
@@ -20,10 +22,17 @@ unsafe extern "C" {
 pub fn start() {
     let dir = profile::logs();
     logger::init(Some(&dir));
+    qt::install();
     let system = system();
     log::info!("{}", system.trim_end().replace('\n', "; "));
     crash::install_hook(dir.clone(), system);
     crash::note_earlier(&dir);
+}
+
+/// Writes a hang report when the window stops answering. Call after the QGuiApplication exists,
+/// from the GUI thread.
+pub fn watch_hangs() {
+    hang::start(profile::logs(), system());
 }
 
 /// The logger on stderr only, for the tool binaries (captures, benchmarks).
@@ -38,15 +47,12 @@ fn system() -> String {
     } else {
         profile::NAME
     };
-    let install = if crate::install::is_package() {
-        "package"
-    } else if crate::appimage::AppImage::from_env().is_some() {
-        "AppImage"
-    } else {
-        "source build"
+    let install = match install() {
+        Install::Package => "package",
+        Install::AppImage => "AppImage",
+        Install::Source => "source build",
     };
-    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_else(|_| "unknown".into());
-    let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_else(|_| "unknown".into());
+    let (desktop, session) = desktop();
     format!(
         "version: Hyperbox {} ({profile} profile, {install})\n\
          os: {}; {}\n\
@@ -57,6 +63,59 @@ fn system() -> String {
         kernel(),
         qt_version(),
     )
+}
+
+/// The bug report form on GitHub, with the version, the install type and the system filled in
+/// (`.github/ISSUE_TEMPLATE/bug_report.yml`: a field takes the query value of its id).
+pub fn report_url() -> String {
+    let install = match install() {
+        Install::Package => "AUR (hyperbox-bin)",
+        Install::AppImage => "AppImage (install script or download)",
+        Install::Source => "Source build",
+    };
+    let (desktop, session) = desktop();
+    let mut url =
+        url::Url::parse("https://github.com/daedlock/hyperbox/issues/new").expect("a valid URL");
+    url.query_pairs_mut()
+        .append_pair("template", "bug_report.yml")
+        .append_pair("version", hyperbox_core::version())
+        .append_pair("install", install)
+        .append_pair("system", &format!("{}, {desktop} on {session}", os_name()));
+    url.into()
+}
+
+/// The logs folder as a person types it (`~/.hyperbox/logs`).
+pub fn logs_folder() -> String {
+    let logs = profile::logs();
+    std::env::home_dir()
+        .and_then(|home| {
+            logs.strip_prefix(home)
+                .ok()
+                .map(|rest| format!("~/{}", rest.display()))
+        })
+        .unwrap_or_else(|| logs.display().to_string())
+}
+
+enum Install {
+    Package,
+    AppImage,
+    Source,
+}
+
+fn install() -> Install {
+    if crate::install::is_package() {
+        Install::Package
+    } else if crate::appimage::AppImage::from_env().is_some() {
+        Install::AppImage
+    } else {
+        Install::Source
+    }
+}
+
+/// The desktop's name and its session type (`wayland`, `x11`).
+fn desktop() -> (String, String) {
+    let var = |name| std::env::var(name).unwrap_or_else(|_| "unknown".into());
+    (var("XDG_CURRENT_DESKTOP"), var("XDG_SESSION_TYPE"))
 }
 
 /// `PRETTY_NAME` of os-release.

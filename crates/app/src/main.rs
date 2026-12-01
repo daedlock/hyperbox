@@ -44,6 +44,7 @@ fn main() {
     // SAFETY: no other thread exists yet.
     unsafe {
         hyperbox::configure_rendering();
+        hyperbox::webengine::configure_chromium();
         hyperbox::platform::configure_qt(hyperbox::platform::current());
     }
     // Real mail by default; `--demo` shows the demo Accounts (never touching real data).
@@ -86,6 +87,7 @@ fn main() {
     hyperbox::init();
     hyperbox::set_desktop_identity();
     let mut app = QGuiApplication::new();
+    hyperbox::diagnostics::watch_hangs();
     hyperbox_ui::register_fonts();
     hyperbox::install_wheel_debug();
     hyperbox::attachment_files::watch_input();

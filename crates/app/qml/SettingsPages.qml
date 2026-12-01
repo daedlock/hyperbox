@@ -998,10 +998,10 @@ Item {
                 }
                 SettingRow {
                     title: qsTr("Report a problem")
-                    description: qsTr("Hyperbox opens a GitHub page where you can report the problem.")
+                    description: qsTr("Hyperbox opens a GitHub page where you can report the problem. Attach the log files from %1.").arg(AppInfo.logsFolder)
                     ExternalLink {
                         text: qsTr("New issue")
-                        onClicked: root.openUrl("https://github.com/daedlock/hyperbox/issues/new")
+                        onClicked: root.openUrl(AppInfo.reportUrl.toString())
                     }
                 }
             }

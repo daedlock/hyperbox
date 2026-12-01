@@ -16,8 +16,13 @@ use super::redact::redact;
 pub const FILE: &str = "hyperbox.log";
 const CAP: u64 = 1024 * 1024;
 const KEPT: usize = 3;
-/// `RUST_LOG` replaces it. Velopack logs each step of its start at info.
-const DEFAULT_FILTER: &str = "info,velopack=warn";
+/// `RUST_LOG` replaces it. Velopack logs each step of its start at info. A debug build also
+/// shows Qt's debug lines (QML `console.log`), as Qt printed them before they came to the log.
+const DEFAULT_FILTER: &str = if hyperbox_core::profile::RELEASE {
+    "info,velopack=warn"
+} else {
+    "info,velopack=warn,qt=debug"
+};
 
 thread_local! {
     /// This thread is inside [`Logger::log`]: a panic there must not log again (the file's lock

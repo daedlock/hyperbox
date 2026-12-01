@@ -19,6 +19,7 @@ fn main() {
     // SAFETY: no other thread exists yet.
     unsafe {
         hyperbox::configure_rendering();
+        hyperbox::webengine::configure_chromium();
         std::env::set_var("QT_FORCE_STDERR_LOGGING", "1");
         std::env::set_var(
             "XDG_CONFIG_HOME",

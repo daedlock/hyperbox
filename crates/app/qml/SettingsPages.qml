@@ -117,6 +117,8 @@ Item {
         } else if (focus === "check") {
             updates.check()
             updateStatus.checkButton.forceActiveFocus(Qt.TabFocusReason)
+        } else if (focus === "command") {
+            updateStatus.commandField.button.forceActiveFocus(Qt.TabFocusReason)
         } else if (focus === "restart") {
             updateStatus.primaryButton.forceActiveFocus(Qt.TabFocusReason)
         } else if (focus === "notes") {

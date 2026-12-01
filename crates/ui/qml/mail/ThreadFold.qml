@@ -130,11 +130,12 @@ Item {
 
             contentItem: RowLayout {
                 spacing: 8
-                // .hb-fold__faces: up to 3 avatars, 20 px, 6 px overlap, the first on top; a 2 px
-                // ring in the ground color cuts each one out of the face under it.
+                // .hb-fold__faces: up to 3 avatars, 20 px, 4 px overlap, the first on top; a 2 px
+                // ring in the ground color cuts each one out of the face under it, and the letters
+                // stay whole.
                 Row {
                     visible: !root.touch && root.senders.length > 0
-                    spacing: -6
+                    spacing: -4
                     Repeater {
                         model: root.senders.slice(0, 3)
                         Item {

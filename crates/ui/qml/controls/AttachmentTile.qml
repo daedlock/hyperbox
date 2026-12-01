@@ -78,8 +78,9 @@ T.Control {
     // refused until it is here (the drag carries no file yet).
     signal dragStarted()
 
-    // .hb-tile: width 168px; .hb-tiles-stack: the card's width.
-    implicitWidth: 168
+    // .hb-tile: 168 to 320 px: a long name takes the room it needs before it is cut, so a file
+    // alone in a wide card shows its whole name. .hb-tiles-stack: the card's width.
+    implicitWidth: Math.max(168, Math.min(320, Math.ceil(foot.implicitWidth + 20)))
     implicitHeight: thumbArea.height + 36
     padding: 0
     hoverEnabled: !inert
@@ -342,6 +343,7 @@ T.Control {
         // .hb-tile__foot: 36px, padding 0 10px, gap 8px: the name (cut in the middle, so the
         // extension stays) and the size, the percent, "Try again" or "Not on the server".
         RowLayout {
+            id: foot
             Layout.fillWidth: true
             Layout.preferredHeight: 36
             Layout.leftMargin: 10

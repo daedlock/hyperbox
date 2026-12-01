@@ -36,6 +36,8 @@ pub const PROTON: Profile = Profile {
     }),
     login: Login::Address,
     smtp_saves_sent: true,
+    // 25 MB of attachments in a sent message: https://proton.me/support/attaching-multiple-documents-to-a-message
+    send_limit_mb: Some(25),
     credentials: &[CredentialRef::Password],
     semantics: FOLDERS,
     imap_limits: NO_LIMITS,

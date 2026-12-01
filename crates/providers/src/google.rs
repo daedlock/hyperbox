@@ -32,6 +32,8 @@ pub const GOOGLE: Profile = Profile {
     }),
     login: Login::Address,
     smtp_saves_sent: true,
+    // Gmail: 25 MB per message: https://support.google.com/mail/answer/6584
+    send_limit_mb: Some(25),
     // A Google sign-in; an app password still opens IMAP and SMTP.
     credentials: &[
         CredentialRef::OAuth {

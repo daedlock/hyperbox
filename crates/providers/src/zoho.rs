@@ -31,6 +31,7 @@ pub const ZOHO: Profile = Profile {
     }),
     login: Login::Address,
     smtp_saves_sent: true,
+    send_limit_mb: None,
     credentials: &[CredentialRef::Password],
     semantics: FOLDERS,
     imap_limits: NO_LIMITS,

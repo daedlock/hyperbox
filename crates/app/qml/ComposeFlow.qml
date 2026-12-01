@@ -692,8 +692,8 @@ Item {
         if (!sender || !files.length) return ""
         const server = sender.server ?? ""
         const gmail = sender.provider === "google" || server.includes("smtp.gmail.com")
-        const limit = gmail || server.includes("smtp.mail.yahoo.com") ? 25 : server.includes("smtp.mail.me.com") ? 20 : 0
-        if (limit && files.reduce((n,f) => n + 4 * Math.ceil(f.size / 3), 0) > limit * 1000000)
+        const limit = Composer.sendLimit(state.account)
+        if (files.reduce((n,f) => n + 4 * Math.ceil(f.size / 3), 0) > limit * 1000000)
             return qsTr("These files exceed the %1 MB sending limit. Remove a file to send.").arg(limit)
         // Provider file-type policy differs from the desktop launch guard (Gmail Help 6590).
         const blocked = /\.(ade|adp|apk|appx|appxbundle|bat|cab|chm|cmd|com|cpl|diagcab|diagcfg|diagpkg|dll|dmg|ex|ex_|exe|hta|img|ins|iso|isp|jar|jnlp|js|jse|lib|lnk|mde|mjs|msc|msi|msix|msixbundle|msp|mst|nsh|pif|ps1|scr|sct|shb|sys|vb|vbe|vbs|vhd|vxd|wsc|wsf|wsh|xll)$/i

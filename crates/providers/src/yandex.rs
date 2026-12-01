@@ -38,6 +38,7 @@ pub const YANDEX: Profile = Profile {
     // The help says the login is the name part; a Yandex 360 domain signs in with the address.
     login: Login::LocalPartThenAddress,
     smtp_saves_sent: true,
+    send_limit_mb: None,
     credentials: &[CredentialRef::Password],
     semantics: FOLDERS,
     imap_limits: NO_LIMITS,

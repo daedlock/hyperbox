@@ -51,6 +51,7 @@ pub const AOL: Profile = Profile {
     }),
     login: Login::Address,
     smtp_saves_sent: false,
+    send_limit_mb: None,
     credentials: &[CredentialRef::Password],
     semantics: FOLDERS,
     imap_limits: NO_LIMITS,

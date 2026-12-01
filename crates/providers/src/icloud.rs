@@ -33,6 +33,8 @@ pub const ICLOUD: Profile = Profile {
     // the calendar signs in with the mail login (checked 2026-11-21).
     login: Login::AddressThenLocalPart,
     smtp_saves_sent: false,
+    // 20 MB per message (larger files go by Mail Drop): https://support.apple.com/102198
+    send_limit_mb: Some(20),
     credentials: &[CredentialRef::Password],
     semantics: FOLDERS,
     // The CalDAV server sends each account on to its partition host (ADR 0016 D9).

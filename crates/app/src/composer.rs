@@ -66,6 +66,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "newDraftId"]
         fn new_draft_id(self: &Composer) -> QString;
+        /// The largest message (MB, as sent: files in base64) the account's provider sends.
+        #[qinvokable]
+        #[cxx_name = "sendLimit"]
+        fn send_limit(self: &Composer, account: i64) -> i32;
         #[qinvokable]
         #[cxx_name = "saveDraft"]
         fn save_draft(self: &Composer, id: &QString, json: &QString, revision: i32);
@@ -187,7 +191,7 @@ use std::sync::Arc;
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{QDateTime, QString, QTimeZone};
 use hyperbox_core::contract::Error;
-use hyperbox_core::contract::model::{AccountId, MessageId, Timestamp};
+use hyperbox_core::contract::model::{AccountId, MessageId, SubmitBackend, Timestamp};
 use hyperbox_core::contract::query::Query;
 use hyperbox_core::contract::store::Page;
 use hyperbox_sync::{AccountState, Event, OutboxId, OutboxState};
@@ -436,6 +440,20 @@ impl cxx_qt::Initialize for qobject::Composer {
 }
 
 impl qobject::Composer {
+    fn send_limit(&self, account: i64) -> i32 {
+        let limit = match service().account(AccountId(account)) {
+            Some(a) => {
+                let host = match &a.submit.backend {
+                    SubmitBackend::Smtp(smtp) => Some(smtp.endpoint.host.as_str()),
+                    _ => None,
+                };
+                hyperbox_providers::send_limit_mb(a.profile, host)
+            }
+            None => hyperbox_providers::DEFAULT_SEND_LIMIT_MB,
+        };
+        limit.try_into().unwrap_or(i32::MAX)
+    }
+
     fn set_outbox(mut self: Pin<&mut Self>, json: String) {
         let json = QString::from(json.as_str());
         if self.outbox_json != json {

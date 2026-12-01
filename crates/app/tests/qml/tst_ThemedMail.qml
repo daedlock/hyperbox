@@ -87,7 +87,7 @@ Item {
             { what: "the other thread opens", until: () => test.shell.currentThread !== test.shell.threads.threadId(test.receipt),
               then: () => test.shell.listPane.currentIndex = test.receipt },
             { what: "the receipt shows theme colors again", until: () => htmlBody() && htmlBody().rendered === test.themedPage,
-              then: () => main.settingsOpen = true },
+              then: () => main.openSettingsSection("Appearance") },
             { what: "Settings shows the HTML mail switch", until: () => find(main.contentItem, item => item.objectName === "matchHtmlMailSwitch"),
               then: () => {
                   click(find(main.contentItem, item => item.objectName === "matchHtmlMailSwitch"))

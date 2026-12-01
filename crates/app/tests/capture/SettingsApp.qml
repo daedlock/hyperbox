@@ -30,6 +30,7 @@ Item {
     Settings { id: look; location: AppInfo.settingsFile; category: "appearance" }
     Component.onCompleted: {
         look.setValue("mode", test.theme)
+        look.setValue("theme", "hyperbox")
         look.setValue("layout", test.layout)
         look.setValue("motion", "full")
         look.sync()

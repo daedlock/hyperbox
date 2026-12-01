@@ -201,7 +201,12 @@ T.Pane {
                                 size: 14
                                 color: Theme.warning
                                 HoverHandler { id: markHover }
-                                Tooltip { visible: markHover.hovered; text: root.attention[item.modelData] ?? "" }
+                                // A popup makes its parts when it is made: only for a mark that shows.
+                                Loader {
+                                    anchors.fill: parent
+                                    active: parent.visible
+                                    sourceComponent: Tooltip { visible: markHover.hovered; text: root.attention[item.modelData] ?? "" }
+                                }
                             }
                         }
 

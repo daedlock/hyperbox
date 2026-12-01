@@ -502,6 +502,7 @@ Item {
         SettingGroup {
             visible: root.themeState !== null
             title: qsTr("Theme")
+            subtitle: qsTr("Every theme has a dark and a light version. Mode picks which one shows.")
             Loader {
                 Layout.fillWidth: true
                 active: root.themeState !== null

@@ -756,6 +756,12 @@ impl Session {
         self.run(command, |_| false).await.map(drop)
     }
 
+    /// A plain EXPUNGE of the selected mailbox: it removes every message marked `\Deleted`
+    /// there, also another client's. Only for the Drafts folder of a server without UIDPLUS.
+    pub(crate) async fn expunge_marked(&mut self) -> Result<()> {
+        self.run(Command::new("EXPUNGE"), |_| false).await.map(drop)
+    }
+
     /// `APPEND <mailbox> (<flags>) {n}` with the message as the literal.
     pub(crate) async fn append(&mut self, path: &str, raw: &[u8], flags: Flags) -> Result<()> {
         self.append_uid(path, raw, flags).await.map(drop)

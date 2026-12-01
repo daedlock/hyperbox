@@ -2359,7 +2359,7 @@ async fn draft_reconciliation_recovers_after_append_and_mailbox_uid_reuse() {
 }
 
 #[tokio::test]
-async fn draft_cleanup_without_uidplus_only_marks_the_verified_uid() {
+async fn draft_cleanup_without_uidplus_marks_the_verified_uid_and_expunges_drafts() {
     use hyperbox_core::contract::source::DraftMirror;
     let world = World::new(&[]).await;
     let source = world.source();
@@ -2389,8 +2389,9 @@ async fn draft_cleanup_without_uidplus_only_marks_the_verified_uid() {
     );
     source.mirror_draft(&draft, None).await.unwrap();
     let mut server = world.imap.lock();
-    assert_eq!(server.uids("Drafts"), [1, 2]);
+    // The other client's copy stays; the old copy does not stay behind marked forever.
+    assert_eq!(server.uids("Drafts"), [1]);
     assert_eq!(server.flags_of("Drafts", 1), ["\\Draft"]);
-    assert!(server.flags_of("Drafts", 2).contains(&"\\Deleted".into()));
-    assert!(server.logged("EXPUNGE").is_empty() && server.logged("UID EXPUNGE").is_empty());
+    assert_eq!(server.logged("EXPUNGE").len(), 1);
+    assert!(server.logged("UID EXPUNGE").is_empty());
 }

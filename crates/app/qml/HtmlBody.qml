@@ -214,15 +214,18 @@ Item {
                 // JavaScript is off) reports the height of the root, which is the content's height
                 // (`max-content`, html.rs) at any view height, so the view never shrinks to measure.
                 // It reports after two frames, so the layout of each report has painted, and it says
-                // when the fonts and images are done. It reports through the title; the token keeps
-                // a mail's own <title> from passing for a report.
-                readonly property string token: Math.random().toString(36).slice(2)
-                Component.onCompleted: {
-                    const script = WebEngine.script()
-                    script.name = "hyperbox-measure"
-                    script.worldId = WebEngineScript.ApplicationWorld
-                    script.injectionPoint = WebEngineScript.DocumentReady
-                    script.sourceCode = `(() => {
+                // when the fonts and images are done. It reports through the title. The token is new
+                // for each load: a mail's own <title>, or a late report of the page before (seen
+                // under load), cannot pass for a report of this one.
+                property string token
+                // Injected when the document is made: Qt skipped the injection at "document ready"
+                // for a page loaded while the last one was still finishing (under load). It runs once
+                // per document (Chromium can keep the window for the next page), also when
+                // `onLoadingChanged` runs it again.
+                readonly property string measure: `(() => {
+                    if (document.hyperboxMeasure) return
+                    document.hyperboxMeasure = true
+                    function start() {
                         const root = document.documentElement
                         // The root and the body are as tall as the content at any view height. In a
                         // page with no doctype (quirks mode), a root or body of height auto stretches to
@@ -254,10 +257,11 @@ Item {
                         const fonts = Array.from(document.fonts).filter(font => font.status === "loading")
                             .map(font => font.loaded.catch(() => null))
                         Promise.all([...fonts, ...images]).then(() => { settled = true; queue() })
-                    })()`
-                    userScripts.insert(script)
-                    if (width > 0 && loaded !== root.html) load()
-                }
+                    }
+                    if (document.readyState === "loading") addEventListener("DOMContentLoaded", start, { once: true })
+                    else start()
+                })()`
+                Component.onCompleted: if (width > 0 && loaded !== root.html) load()
                 // The document in the view; empty until the first load. The page loads only once
                 // the view has its width: a page laid out 0 px wide is very tall and narrow (Geary
                 // does the same).
@@ -270,6 +274,14 @@ Item {
                 // The width a page wider than the view needs (its overflow), in CSS px; 0 when it fits.
                 property real needed: 0
                 function load() {
+                    token = Math.random().toString(36).slice(2)
+                    const script = WebEngine.script()
+                    script.name = "hyperbox-measure"
+                    script.worldId = WebEngineScript.ApplicationWorld
+                    script.injectionPoint = WebEngineScript.DocumentCreation
+                    script.sourceCode = measure
+                    userScripts.clear()
+                    userScripts.insert(script)
                     loaded = root.html
                     measured = false
                     reported = false
@@ -341,6 +353,7 @@ Item {
                         settleCap.stop()
                         failed = true
                     } else if (info.status === WebEngineView.LoadSucceededStatus && !reported) {
+                        runJavaScript(measure, WebEngineScript.ApplicationWorld)
                         silent.start()
                     }
                 }
@@ -355,8 +368,9 @@ Item {
                     interval: 300
                     onTriggered: if (!web.measured) web.show()
                 }
-                // A page that loaded but never reported (the script could not run): its size from
-                // Chromium.
+                // A page that loaded without a report gets its script once more (`onLoadingChanged`);
+                // one that still does not report shows with its size from Chromium (never below the
+                // view's).
                 Timer {
                     id: silent
                     interval: 500

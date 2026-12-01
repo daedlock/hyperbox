@@ -619,15 +619,17 @@ ColumnLayout {
             Component {
                 id: notices
                 ColumnLayout {
+                    id: noticeColumn
+                    readonly property Item messageCard: card
                     readonly property bool shown: invitation.shown || card.imagesBlocked
                     spacing: card.bodyGap
                     InvitationView {
                         id: invitation
                         Layout.fillWidth: true
                         // .inv: 18 px to the body under it.
-                        Layout.bottomMargin: 18 - card.bodyGap
+                        Layout.bottomMargin: 18 - noticeColumn.messageCard.bodyGap
                         visible: shown
-                        messageId: card.messageId ?? -1
+                        messageId: noticeColumn.messageCard.messageId ?? -1
                         accountId: root.accountId
                         offline: root.offline
                         onLinkActivated: link => root.link(link)

@@ -12,8 +12,9 @@ use hyperbox_tokens::system::Scheme;
 pub struct Settings {
     /// `[General] AccentColor`: set when the user picks an accent.
     pub accent_color: Option<[f64; 3]>,
-    /// `[General] ColorScheme`: a color scheme is in use, so its colors mean something.
-    pub has_color_scheme: bool,
+    /// `[General] ColorScheme`: a color scheme is in use, so its colors mean something. Its name
+    /// shows on the theme card ("From KDE: Nordic").
+    pub color_scheme: Option<String>,
     /// `[Colors:Selection] BackgroundNormal`: the scheme's accent.
     pub selection: Option<[f64; 3]>,
     /// `[Colors:Window] BackgroundNormal`.
@@ -25,12 +26,12 @@ pub struct Settings {
 impl Settings {
     pub fn accent(&self) -> Option<[f64; 3]> {
         self.accent_color
-            .or(self.selection.filter(|_| self.has_color_scheme))
+            .or(self.selection.filter(|_| self.color_scheme.is_some()))
     }
 
     /// The color scheme's window color, as the neutral surface.
     pub fn neutral(&self) -> Option<[f64; 3]> {
-        self.window.filter(|_| self.has_color_scheme)
+        self.window.filter(|_| self.color_scheme.is_some())
     }
 
     pub fn scheme(&self) -> Option<Scheme> {
@@ -67,7 +68,9 @@ pub fn parse(text: &str) -> Settings {
         let (key, value) = (key.trim(), value.trim());
         match (group, key) {
             ("General", "AccentColor") => s.accent_color = crate::parse_color(value),
-            ("General", "ColorScheme") => s.has_color_scheme = !value.is_empty(),
+            ("General", "ColorScheme") => {
+                s.color_scheme = (!value.is_empty()).then(|| value.to_string())
+            }
             ("Colors:Selection", "BackgroundNormal") => s.selection = crate::parse_color(value),
             ("Colors:Window", "BackgroundNormal") => s.window = crate::parse_color(value),
             ("KDE", "AnimationDurationFactor") => s.animation_factor = value.parse().ok(),
@@ -102,7 +105,7 @@ AnimationDurationFactor=0
     #[test]
     fn reads_the_scheme_colors() {
         let s = parse(KDEGLOBALS);
-        assert!(s.has_color_scheme);
+        assert!(s.color_scheme.is_some());
         assert_eq!(
             s.accent(),
             Some([61.0 / 255.0, 174.0 / 255.0, 233.0 / 255.0]),

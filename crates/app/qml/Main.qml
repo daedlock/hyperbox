@@ -101,8 +101,12 @@ Window {
         id: appearanceSettings
         location: AppInfo.settingsFile
         category: "appearance"
-        // system | dark | light
-        property string theme: "system"
+        // system (the desktop's choice) | dark | light: the version of the theme on show.
+        property string mode: "system"
+        // The theme (docs/adr/0019): hyperbox | desktop | stock:<id> | custom:<id>.
+        property string theme: "desktop"
+        // Another theme for the light version; empty: the same theme.
+        property string themeLight: ""
         // classic | islands
         property string layout: "classic"
         // compact | comfortable
@@ -114,8 +118,11 @@ Window {
         property bool matchHtmlMail: true
         // system (the desktop's setting) | full | reduced
         property string motion: "system"
+        onModeChanged: window.applyTheme()
         onThemeChanged: window.applyTheme()
+        onThemeLightChanged: window.applyTheme()
     }
+    ThemeState { id: appTheme; appearance: appearanceSettings }
     Binding { target: Format; property: "relativeTimestamps"; value: appearanceSettings.relativeTimestamps }
     Binding { target: Theme; property: "layout"; value: appearanceSettings.layout }
     Binding { target: Theme; property: "windowActive"; value: window.active }
@@ -639,7 +646,7 @@ Window {
 
         Loader {
             id: shell
-            anchors { fill: parent; leftMargin: stage.pageLeft }
+            anchors { fill: parent; leftMargin: stage.pageLeft; rightMargin: themeEditor.dockWidth }
             active: !window.shuttingDown && window.mailReady
             visible: (!window.settingsOpen || settingsFade.progress < 1) && (!window.displayingCalendar || workspaceFade.progress < 1)
             enabled: !window.settingsOpen && !window.displayingCalendar && !window.adding
@@ -649,7 +656,7 @@ Window {
                 updates: updateFlow
                 windowHandlesClose: true
                 appRail: windowRail
-                frameWidth: stage.width
+                frameWidth: stage.width - themeEditor.dockWidth
                 workspaceActive: !window.displayingCalendar && !window.settingsOpen && !window.adding
                 calendarPending: window.calendarPending
                 onCalendarRequested: reason => window.requestWorkspace(true, reason)
@@ -690,7 +697,7 @@ Window {
         Loader {
             id: calendar
             objectName: "calendarLoader"
-            anchors { fill: parent; leftMargin: stage.pageLeft }
+            anchors { fill: parent; leftMargin: stage.pageLeft; rightMargin: themeEditor.dockWidth }
             active: window.calendarVisited && !window.shuttingDown && window.mailReady
             asynchronous: true
             visible: active && (!window.settingsOpen || settingsFade.progress < 1) && (window.displayingCalendar || workspaceFade.progress > 0)
@@ -704,7 +711,7 @@ Window {
             Binding { target: calendar.item; property: "workspaceMenuOpen"; value: shell.item?.globalMenusOpen ?? false; when: !!calendar.item }
             Binding { target: calendar.item; property: "gravatar"; value: privacySettings.gravatar; when: !!calendar.item }
             Binding { target: calendar.item; property: "appRail"; value: windowRail; when: !!calendar.item }
-            Binding { target: calendar.item; property: "frameWidth"; value: stage.width; when: !!calendar.item }
+            Binding { target: calendar.item; property: "frameWidth"; value: stage.width - themeEditor.dockWidth; when: !!calendar.item }
             // One account choice for both apps: the calendar shows the account chosen in the rail.
             Binding { target: calendar.item; property: "accountScope"; value: shell.item?.scope ?? -1; when: !!calendar.item && !!shell.item }
             Connections {
@@ -777,7 +784,31 @@ Window {
                 onBookingBackToReply: window.onMail(() => shell.item?.compose.shareBookingTimes())
                 onBookingCompose: text => window.onMail(() => shell.item?.compose.newMessageWithText(text))
                 onBookingShareTimes: window.onMail(() => shell.item?.compose.shareBookingTimes())
+                themeState: appTheme
+                onThemeEditRequested: (entry, copy) => window.editTheme(entry, copy)
+                onThemeImportRequested: source => themeImport.start(source)
             }
+        }
+
+        // The theme editor (artboard ThemeEditor) docks at the right of the mail or the calendar, so
+        // its colors show on the real app while it is open. Settings closes while it is open and
+        // comes back to Appearance after it.
+        Loader {
+            id: themeEditor
+            readonly property real dockWidth: active ? width : 0
+            anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
+            width: item?.implicitWidth ?? 0
+            active: window.themeEditing && !window.shuttingDown
+            sourceComponent: ThemeEditor {
+                themes: appTheme
+                onClosed: (id, use) => window.themeEdited(id, use)
+            }
+        }
+        ThemeImport {
+            id: themeImport
+            themes: appTheme
+            onImported: (id, text) => appTheme.result(id, text)
+            onEditRequested: entry => window.editTheme(entry, false)
         }
 
         // Add account fades over the app (in when opened, out into the added account's inbox).
@@ -828,6 +859,23 @@ Window {
     // Return keyboard focus to the workspace that opened Settings.
     // Settings opened from the rail give the focus back to the rail's Settings button.
     property bool settingsFromRail: false
+
+    property bool themeEditing: false
+    function editTheme(entry, copy) {
+        themeEditing = true
+        closeSettings()
+        Qt.callLater(() => themeEditor.item?.start(entry, copy))
+    }
+    function themeEdited(id, use) {
+        themeEditing = false
+        if (use && id) {
+            if (appTheme.scheme === "light" && appearanceSettings.themeLight !== "") appearanceSettings.themeLight = id
+            else appearanceSettings.theme = id
+        }
+        applyTheme()
+        openSettingsSection(qsTr("Appearance"))
+        if (id) Qt.callLater(() => appTheme.result(id, qsTr("Saved")))
+    }
     function closeSettings() {
         settingsOpen = false
         const fromRail = settingsFromRail
@@ -878,10 +926,10 @@ Window {
         }
     }
 
-    // The System theme is the default Appearance: light or dark as the desktop prefers, colors
-    // from the desktop, and its reduced-motion setting. It follows desktop changes live, with the
-    // cross-fade; the first read, before the window shows, applies at once. Dark and Light are the
-    // Hyperbox palettes. Motion follows the desktop while the Motion setting is System.
+    // The default Appearance is Mode System with the Desktop theme: light or dark as the desktop
+    // prefers, colors from the desktop, and its reduced-motion setting. It follows desktop changes
+    // live, with the cross-fade; the first read, before the window shows, applies at once. Motion
+    // follows the desktop while the Motion setting is System.
     Connections {
         target: DesktopTheme
         function onPalettesJsonChanged() {
@@ -896,21 +944,23 @@ Window {
     }
 
     function applyTheme() {
-        stage.change(() => {
-            if (appearanceSettings.theme === "system") {
-                if (DesktopTheme.palettesJson.length > 0)
-                    Theme.systemPalettes = JSON.parse(DesktopTheme.palettesJson)
-                Theme.current = DesktopTheme.dark ? "system-dark" : "system-light"
-            } else {
-                Theme.current = appearanceSettings.theme === "light" ? "light" : "dark"
-            }
-        })
+        if (!appTheme.draft) stage.change(() => appTheme.applyNow())
+    }
+    // Stock and own themes are in the list, read on a worker: apply again once it is there.
+    Connections {
+        target: Themes
+        function onListJsonChanged() {
+            if (appearanceSettings.theme.includes(":") || appearanceSettings.themeLight.includes(":"))
+                window.applyTheme()
+        }
     }
 
-    // Dark and Light need nothing from the desktop: the first frame has them.
+    // A fixed mode with a theme that needs nothing from the desktop: the first frame has it.
     Component.onCompleted: {
         if (updateFlow.startToast === "") updateFlow.firstRun()
-        if (appearanceSettings.theme !== "system") applyTheme()
+        appTheme.migrate()
+        if (appearanceSettings.mode !== "system" && appearanceSettings.theme !== "desktop"
+                && appearanceSettings.themeLight !== "desktop") applyTheme()
         if (mailOpen) startMail()
     }
     onMailOpenChanged: if (mailOpen) startMail()

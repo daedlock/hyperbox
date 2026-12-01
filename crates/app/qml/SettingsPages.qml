@@ -17,9 +17,11 @@ Item {
 
     // Islands: each page is an island (rounded corners).
     property bool island: false
-    // { theme: system | dark | light, density: compact | comfortable,
+    // { mode: system | dark | light, theme, themeLight, density: compact | comfortable,
     //   motion: system | full | reduced } (QtCore Settings in Main.qml).
     required property QtObject appearance
+    // The theme engine's state (Main.qml); the Theme section shows when there is one.
+    property ThemeState themeState: null
     // Sender lookups and remote content settings (QtCore Settings in Main.qml; the reader reads it).
     required property QtObject privacy
     required property QtObject notifications
@@ -86,6 +88,11 @@ Item {
     signal bookingClosed()
     signal bookingCompose(string text)
     signal bookingShareTimes()
+    // Settings › Appearance › Theme: the editor opens for `entry` (null: a new theme); `copy` makes
+    // a new theme from it.
+    signal themeEditRequested(var entry, bool copy)
+    // Import from "file" or "clipboard".
+    signal themeImportRequested(string source)
 
     function openSection(name) {
         sectionPages[sections.indexOf(name)].scrollTop()
@@ -354,18 +361,30 @@ Item {
             spacing: 0
 
             SettingRow {
-                title: qsTr("Theme")
-                description: qsTr("System follows your desktop: light or dark, and its Material You colors.")
+                title: qsTr("Mode")
+                description: qsTr("System follows your desktop’s light or dark setting.")
                 Segmented {
                     id: themeControl
-                    label: qsTr("Theme")
+                    label: qsTr("Mode")
                     options: [
                         { value: "system", label: qsTr("System") },
                         { value: "dark", label: qsTr("Dark") },
                         { value: "light", label: qsTr("Light") }
                     ]
-                    value: root.appearance.theme
-                    onActivated: v => root.appearance.theme = v
+                    value: root.appearance.mode
+                    onActivated: v => root.appearance.mode = v
+                }
+            }
+            Loader {
+                Layout.fillWidth: true
+                Layout.maximumWidth: 880
+                active: root.themeState !== null
+                visible: active
+                sourceComponent: ThemeSection {
+                    themes: root.themeState
+                    appearance: root.appearance
+                    onEditRequested: (entry, copy) => root.themeEditRequested(entry, copy)
+                    onImportRequested: source => root.themeImportRequested(source)
                 }
             }
             SettingRow {

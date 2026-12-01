@@ -3,6 +3,7 @@ import QtTest
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
+import "../../../ui/tests/support/reveal.js" as Scroll
 
 // Use the populated mail window, the real menu and the Appearance switch.
 Item {
@@ -34,7 +35,7 @@ Item {
         }
         return null
     }
-    function click(button) { pointer.mouseClick(button, button.width/2, button.height/2, Qt.LeftButton, Qt.NoModifier, -1) }
+    function click(button) { Scroll.reveal(button); pointer.mouseClick(button, button.width/2, button.height/2, Qt.LeftButton, Qt.NoModifier, -1) }
     function htmlBody() { return find(shell.messageStack, item => item.rendered !== undefined && item.rendered.length > 0) }
     function more() {
         const newest = shell.messages[shell.messages.length - 1]?.id

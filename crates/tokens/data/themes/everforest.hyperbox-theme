@@ -1,0 +1,14 @@
+{
+  "format": "hyperbox-theme",
+  "version": 1,
+  "name": "Everforest",
+  "author": "sainnhe",
+  "dark": {
+    "accent": "oklch(0.7732 0.0906 125.8)",
+    "neutral": "oklch(0.3239 0.0153 240.4)"
+  },
+  "light": {
+    "accent": "oklch(0.6697 0.1560 118.2)",
+    "neutral": "oklch(0.9735 0.0261 90.1)"
+  }
+}

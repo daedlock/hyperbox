@@ -7,10 +7,13 @@ pub mod audit;
 pub mod calendar;
 pub mod color;
 pub mod icons;
+pub mod import;
 pub mod model;
 pub mod qml;
 pub mod shadow;
+pub mod stock;
 pub mod system;
+pub mod theme;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -45,7 +48,7 @@ pub fn load(path: &Path) -> Result<Tokens, Error> {
 pub struct Error(String);
 
 impl Error {
-    pub(crate) fn new(message: impl Into<String>) -> Self {
+    pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }
 }

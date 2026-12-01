@@ -1,15 +1,18 @@
-//! What the Linux desktop says about appearance, for the System theme: light or dark, the accent
-//! color, the neutral surface color of a Material You palette, and reduced motion.
+//! What the Linux desktop says about appearance, for the Desktop theme: light or dark, the accent
+//! color, the neutral surface color, and reduced motion (docs/adr/0019).
 //!
 //! Sources, first found wins for each value:
 //! 1. A Material palette file (`material.json`, written by matugen; see `matugen/`).
-//! 2. The XDG desktop portal (`org.freedesktop.appearance`, and GNOME's `enable-animations`).
-//! 3. KDE's `kdeglobals` (also written by matugen and other theme tools for Qt apps).
+//! 2. qt6ct, qt5ct or hyprqt6engine, when `QT_QPA_PLATFORMTHEME` names it.
+//! 3. The XDG desktop portal (`org.freedesktop.appearance`, and GNOME's `enable-animations`).
+//! 4. KDE's `kdeglobals` (also written by matugen and other theme tools for Qt apps).
+//! 5. GTK 4's `gtk.css` (`accent_bg_color`, `window_bg_color`).
 //!
 //! The light-or-dark preference comes from the portal first: it is the desktop's own setting.
 //! [`read`] does blocking I/O (D-Bus, files): call it off the GUI thread. No Qt.
 
 pub mod application;
+pub mod gtk;
 pub mod kde;
 pub mod material;
 pub mod network;
@@ -17,6 +20,7 @@ pub mod notifications;
 pub mod open;
 pub mod portal;
 pub mod power;
+pub mod qt6ct;
 pub mod tray;
 
 use std::path::PathBuf;
@@ -36,9 +40,21 @@ pub struct Appearance {
     pub motion_scale: Option<f64>,
     /// Where each value came from, as `value: source` lines, for the log.
     pub sources: Vec<String>,
+    /// Where the colors came from, for the theme card: "From KDE: Nordic", "From matugen".
+    pub origin: Option<String>,
 }
 
 impl Appearance {
+    /// The Desktop theme's seed, the same for both versions: the accent, and the neutral with its
+    /// lightness (the engine keeps it as the ground of the version it fits, as far as AAA allows).
+    pub fn seed(&self) -> hyperbox_tokens::theme::Seed {
+        hyperbox_tokens::theme::Seed {
+            accent: self.accent.map(Oklch::from_srgb),
+            neutral: self.neutral.map(Oklch::from_srgb),
+            tokens: Default::default(),
+        }
+    }
+
     /// The colors the System theme is made from.
     pub fn desktop_colors(&self) -> DesktopColors {
         DesktopColors {
@@ -55,17 +71,38 @@ impl Appearance {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Sources {
     pub material: Option<material::Palette>,
+    pub qt6ct: Option<qt6ct::Scheme>,
     pub portal: portal::Settings,
     pub kde: Option<kde::Settings>,
+    pub gtk: Option<gtk::Colors>,
 }
 
 /// Reads every source. Blocking: D-Bus and files.
 pub fn read() -> Appearance {
     merge(&Sources {
         material: material::path().and_then(|p| material::read(&p)),
+        qt6ct: qt6ct::config_path().and_then(|p| qt6ct::read(&p)),
         portal: portal::read().unwrap_or_default(),
         kde: kde::path().and_then(|p| kde::read(&p)),
+        gtk: gtk::path().and_then(|p| gtk::read(&p)),
     })
+}
+
+/// The files the sources read (and the qt6ct scheme it names), to watch for changes. The portal
+/// sends its own change signal.
+pub fn watched_files() -> Vec<PathBuf> {
+    let qt_config = qt6ct::config_path();
+    let qt_scheme = qt_config.as_deref().and_then(qt6ct::read).map(|s| s.file);
+    [
+        material::path(),
+        qt_config,
+        qt_scheme,
+        kde::path(),
+        gtk::path(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// Picks each value from the first source that has it.
@@ -78,29 +115,20 @@ pub fn merge(s: &Sources) -> Appearance {
         }
     };
 
-    let scheme = s
-        .portal
-        .scheme()
-        .map(|v| (v, "portal color-scheme"))
-        .or_else(|| {
-            s.material
-                .as_ref()
-                .map(|m| (m.scheme(), "material.json surface"))
-        })
-        .or_else(|| {
-            kde.and_then(kde::Settings::scheme)
-                .map(|v| (v, "kdeglobals window color"))
-        });
-    pick("scheme", scheme.map(|(_, src)| src));
-
+    let gtk = s.gtk.as_ref();
     let accent = s
         .material
         .as_ref()
         .map(|m| (m.primary, "material.json primary"))
+        .or_else(|| s.qt6ct.as_ref().map(|q| (q.accent, "qt6ct scheme")))
         .or_else(|| s.portal.accent.map(|v| (v, "portal accent-color")))
         .or_else(|| {
             kde.and_then(|k| k.accent())
                 .map(|v| (v, "kdeglobals accent"))
+        })
+        .or_else(|| {
+            gtk.and_then(|g| g.accent)
+                .map(|v| (v, "gtk.css accent_bg_color"))
         });
     pick("accent", accent.map(|(_, src)| src));
 
@@ -108,11 +136,45 @@ pub fn merge(s: &Sources) -> Appearance {
         .material
         .as_ref()
         .map(|m| (m.surface, "material.json surface"))
+        .or_else(|| s.qt6ct.as_ref().map(|q| (q.window, "qt6ct scheme")))
         .or_else(|| {
             kde.and_then(|k| k.neutral())
                 .map(|v| (v, "kdeglobals window color"))
+        })
+        .or_else(|| {
+            gtk.and_then(|g| g.window)
+                .map(|v| (v, "gtk.css window_bg_color"))
         });
     pick("neutral", neutral.map(|(_, src)| src));
+
+    let lightness = |rgb: [f64; 3]| {
+        if Oklch::from_srgb(rgb).l < 0.5 {
+            Scheme::Dark
+        } else {
+            Scheme::Light
+        }
+    };
+    let scheme = s
+        .portal
+        .scheme()
+        .map(|v| (v, "portal color-scheme"))
+        .or_else(|| neutral.map(|(v, src)| (lightness(v), src)));
+    pick("scheme", scheme.map(|(_, src)| src));
+
+    // The card names the source of the colors: the accent's source, else the neutral's.
+    out.origin = match accent.or(neutral).map(|(_, src)| src) {
+        Some("material.json primary" | "material.json surface") => Some("From matugen".into()),
+        Some("qt6ct scheme") => s.qt6ct.as_ref().map(|q| format!("From qt6ct: {}", q.name)),
+        Some("portal accent-color") => Some("From the desktop accent".into()),
+        Some("kdeglobals accent" | "kdeglobals window color") => {
+            Some(match kde.and_then(|k| k.color_scheme.as_deref()) {
+                Some(name) => format!("From KDE: {name}"),
+                None => "From KDE".into(),
+            })
+        }
+        Some(_) => Some("From GTK 4".into()),
+        None => None,
+    };
 
     let motion = s.portal.motion_scale().map(|v| (v, "portal")).or_else(|| {
         kde.and_then(|k| k.animation_factor)
@@ -190,6 +252,7 @@ mod tests {
                 ..Default::default()
             },
             kde: None,
+            ..Sources::default()
         };
         let a = merge(&sources);
         assert_eq!(
@@ -204,6 +267,38 @@ mod tests {
             a.sources
                 .contains(&"accent: material.json primary".to_string())
         );
+    }
+
+    #[test]
+    fn qt6ct_comes_before_the_portal_and_gtk_is_last() {
+        let qt = qt6ct::Scheme {
+            accent: [0.2, 0.5, 0.8],
+            window: [0.1, 0.1, 0.12],
+            name: "Darker".into(),
+            file: PathBuf::from("/x/darker.conf"),
+        };
+        let mut sources = Sources {
+            qt6ct: Some(qt),
+            portal: portal::Settings {
+                accent: Some([0.9, 0.1, 0.1]),
+                ..Default::default()
+            },
+            gtk: Some(gtk::Colors {
+                accent: Some([0.0, 1.0, 0.0]),
+                window: Some([1.0, 1.0, 1.0]),
+            }),
+            ..Sources::default()
+        };
+        let a = merge(&sources);
+        assert_eq!(a.accent, Some([0.2, 0.5, 0.8]));
+        assert_eq!(a.scheme, Some(Scheme::Dark), "from the qt6ct window color");
+        assert_eq!(a.origin.as_deref(), Some("From qt6ct: Darker"));
+        sources.qt6ct = None;
+        sources.portal = portal::Settings::default();
+        let a = merge(&sources);
+        assert_eq!(a.accent, Some([0.0, 1.0, 0.0]));
+        assert_eq!(a.scheme, Some(Scheme::Light));
+        assert_eq!(a.origin.as_deref(), Some("From GTK 4"));
     }
 
     #[test]

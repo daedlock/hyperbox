@@ -58,7 +58,7 @@ Item {
         function openBookingAt(view) { calls.push("booking " + view) }
         function openSettingsSection(name) { calls.push("section " + name) }
     }
-    QtObject { id: appearance; property string theme: "dark" }
+    QtObject { id: appearance; property string mode: "dark" }
     QtObject {
         id: updates
         property string status: "unsupported"
@@ -156,11 +156,11 @@ Item {
                 check(item("Settings").current && !item("Go to Mail").current, "the page on show is checked in Workspace")
                 check(!item("Keyboard shortcuts"), "Settings has no shortcuts sheet")
                 check(caps("Go to Mail") === "G M" && caps("Go to Calendar") === "G C" && caps("Compose") === "", "global shortcuts; C works only in Mail")
-                check(item("Theme: Dark").current && !item("Theme: Light").current, "the theme on show has the check")
+                check(item("Mode: Dark").current && !item("Mode: Light").current, "the mode on show has the check")
                 type("light")
             } },
-            { what: "Theme: Light", until: () => labels("Appearance").join() === "Theme: Light", then: () => key(Qt.Key_Return) },
-            { what: "the palette changes the theme", until: () => !box.visible && appearance.theme === "light", then: () => {
+            { what: "Mode: Light", until: () => labels("Appearance").join() === "Mode: Light", then: () => key(Qt.Key_Return) },
+            { what: "the palette changes the mode", until: () => !box.visible && appearance.mode === "light", then: () => {
                 host.settingsOpen = false
                 host.calendarOpen = true
                 globals.calendarPage = page

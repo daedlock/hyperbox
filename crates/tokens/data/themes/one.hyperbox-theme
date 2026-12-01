@@ -1,0 +1,14 @@
+{
+  "format": "hyperbox-theme",
+  "version": 1,
+  "name": "One",
+  "author": "Atom",
+  "dark": {
+    "accent": "oklch(0.7304 0.1213 245.3)",
+    "neutral": "oklch(0.2925 0.0157 264.3)"
+  },
+  "light": {
+    "accent": "oklch(0.6017 0.1930 263.2)",
+    "neutral": "oklch(0.9851 0.0000 0.0)"
+  }
+}

@@ -238,6 +238,9 @@ AppFrame {
         followThread()
     }
 
+    // A thread that shows after its loading state was on screen fades in; a fast one does not.
+    onThreadShownChanged: if (threadShown === currentThread && loadStatus.seen) pane.fadeIn()
+
     ReaderState {
         id: reading
         threadId: root.currentThread
@@ -1756,6 +1759,7 @@ AppFrame {
         // A thread that takes longer than delay-skeleton to load (LoadingEmptyKit,
         // "Loading thread").
         ReaderLoadStatus {
+            id: loadStatus
             thread: root.currentThread
             reader: reader
             active: root.currentThread >= 0 && root.thread === null

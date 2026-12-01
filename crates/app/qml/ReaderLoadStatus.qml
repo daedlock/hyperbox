@@ -11,6 +11,12 @@ Loader {
     required property real thread
     required property ThreadReader reader
     visible: active
+    // The skeleton or the banner was on screen for this thread: its content then fades in
+    // (ReaderPane.fadeIn); a thread that loads before delay-skeleton shows at once.
+    property bool seen: false
+    readonly property bool showing: active && !!item && item.visible
+    onShowingChanged: if (showing) seen = true
+    onThreadChanged: seen = showing
     sourceComponent: reader && thread >= 0 && reader.failedThread === thread ? unavailable : pending
     Component { id: pending; ReaderSkeleton {} }
     Component {

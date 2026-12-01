@@ -39,20 +39,28 @@ ColumnLayout {
         }
         Item { Layout.fillWidth: true }
     }
-    // .hb-threadhead__meta: gap 6px; the account name has 4 px more after it.
-    RowLayout {
-        Layout.fillWidth: false
+    // .hb-threadhead__meta: gap 6px; the account name has 4 px more after it. Folders that do
+    // not fit go on to a next line, never out of the reader.
+    Flow {
+        Layout.fillWidth: true
         Layout.bottomMargin: 14
         spacing: 6
-        AccountName {
-            Layout.rightMargin: 4
-            // The window font (.hb-window: 13px), which the meta line inherits.
-            style: Theme.text.control
-            tone: root.tone
-            name: root.account
-            address: root.address
+        // As tall as a folder badge, so the name and the badges share their middle line.
+        Item {
+            implicitWidth: account.implicitWidth + 4
+            implicitHeight: Math.max(account.implicitHeight, folders.count ? folders.itemAt(0).implicitHeight : 0)
+            AccountName {
+                id: account
+                anchors.verticalCenter: parent.verticalCenter
+                // The window font (.hb-window: 13px), which the meta line inherits.
+                style: Theme.text.control
+                tone: root.tone
+                name: root.account
+                address: root.address
+            }
         }
         Repeater {
+            id: folders
             model: root.folders
             delegate: Badge {
                 required property string modelData

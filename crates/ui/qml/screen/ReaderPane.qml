@@ -82,6 +82,18 @@ ColumnLayout {
         boundsFix = 0
     }
     function endBoundsFix() { boundsFix = 0 }
+    // Content that takes the place of a loading state the person saw comes in over duration-base
+    // (Skeleton: "the host crossfades real content in").
+    function fadeIn() { contentFade.restart() }
+    OpacityAnimator {
+        id: contentFade
+        target: frame
+        from: 0
+        to: 1
+        duration: Theme.fade(Theme.duration.base)
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: Theme.easing.standard
+    }
     // A Tab or Shift+Tab onto a part of the page out of view scrolls it in, with 24 px around
     // it; a part taller than the view shows its top. A click does not move the page.
     function reveal(item) {

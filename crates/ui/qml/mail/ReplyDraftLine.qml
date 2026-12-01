@@ -72,15 +72,21 @@ T.AbstractButton {
             size: 14
             color: Theme.fgSubtle
         }
+        // A long name gives way after the draft's words, so the trash button stays in the line.
         Label {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.maximumWidth: Math.ceil(implicitWidth)
             style: Theme.text.row
             font.weight: 500
             color: Theme.fgMuted
+            elide: Text.ElideRight
             text: root.who
         }
         Label {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
+            Layout.preferredWidth: 0
             style: Theme.text.row
             color: Theme.fgSubtle
             elide: Text.ElideRight

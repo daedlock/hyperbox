@@ -253,7 +253,7 @@ Item {
             SetupError: [() => click(named("bookingSetupNext")), () => !!kit.turning && kit.turning.error !== ""],
             HubMenu: [() => click(named("bookingLinkMore"))],
             HubLoading: [() => { Booking.useDemo("loading"); return true }],
-            TurnOff: [() => click(named("bookingTurnOff")), () => { const hub = named("bookingHub"); if (hub) hub.contentY = 0; return true }],
+            TurnOff: [() => click(named("bookingTurnOff")), () => { const hub = named("bookingHub"); if (hub) hub.scrollTop(); return true }],
             Hours: openFromHub(),
             HoursNew: openFromHub(),
             HoursLong: [...openFromHub(), () => fillHours()],

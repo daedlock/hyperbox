@@ -31,20 +31,20 @@ Item {
         steps: [
             { what: "the app is up", until: () => !!app.main && !!app.shell(), then: () => Booking.useDemo("on") },
             { what: "booking is on", until: () => kit.loaded && kit.turnedOn && kit.eventTypes.length === 3, then: () => app.main.openBookingAt("settings") },
-            { what: "the booking settings", until: () => app.named("bookingLinkState")?.text === qsTr("On"), then: () => {
+            { what: "the booking settings", until: () => app.named("bookingLinkState")?.text === qsTr("Link is on"), then: () => {
                 check(!banner(), "no banner while all is well")
-                check(app.named("bookingLinkMeta").text.startsWith(qsTr("3 upcoming bookings, 1 needs your OK")), "the bookings: " + app.named("bookingLinkMeta").text)
+                check(app.named("bookingLinkMeta").text === " · " + qsTr("3 upcoming") + " · " && app.named("bookingLinkPending").text === qsTr("1 needs approval"), "the bookings: " + app.named("bookingLinkMeta").text)
                 app.click(app.named("bookingCopyLink"))
               } },
             { what: "Copy link says Copied", until: () => app.named("bookingCopyLink").text === qsTr("Copied"), then: () => app.click(app.named("bookingLinkMore")) },
             { what: "the link's menu opens", until: () => !!app.named("bookingSingleUse"), then: () => app.click(app.named("bookingSingleUse")) },
             { what: "a single-use link is copied", until: () => toast(qsTr("Single-use link copied. It works for one booking.")), then: () => app.click(typeSwitch("Intro call")) },
             { what: "Intro call is off", until: () => type("Intro call").active === false, then: () => {
-                check(app.find(i => i.objectName === "bookingEditType" && i.text === "Intro call").meta.startsWith(qsTr("Off · ")), "the row says Off")
+                check(app.find(i => i.objectName === "bookingEditType" && i.title === "Intro call").description.startsWith(qsTr("Off · ")), "the row says Off")
                 app.click(typeSwitch("Intro call"))
               } },
             { what: "Intro call is on again", until: () => type("Intro call").active === true,
-              then: () => app.click(app.find(i => i.objectName === "bookingEditType" && i.text === "30 min meeting")) },
+              then: () => app.click(app.find(i => i.objectName === "bookingEditType" && i.title === "30 min meeting")) },
             { what: "the editor opens", until: () => !!editor() && !!app.named("bookingEditorName"), then: () => {
                 check(!app.named("bookingEditorBar"), "no bar before a change")
                 app.named("bookingEditorName").text = "Quick chat"
@@ -81,7 +81,7 @@ Item {
                 Booking.useDemo("paused")
               } },
             { what: "booking is paused", until: () => kit.paused && !!banner(), then: () => {
-                check(app.named("bookingLinkState").text === qsTr("Paused"), "the link says Paused")
+                check(app.named("bookingLinkState").text === qsTr("Link is paused"), "the link says Paused")
                 check(banner().action.startsWith(qsTr("Use ")), "the banner offers a calendar: " + banner().action)
                 app.click(app.find(i => i.clicked !== undefined && i.text === banner().action))
               } },

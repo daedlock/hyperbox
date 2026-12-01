@@ -27,20 +27,18 @@ Rectangle {
         spacing: 0
         SettingsNav {
             Layout.fillHeight: true
-            sections: [qsTr("Appearance"), qsTr("Accounts"), qsTr("Notifications")]
+            sections: [qsTr("General"), qsTr("Appearance"), qsTr("Accounts"), qsTr("Notifications")]
+            icons: ({ [qsTr("General")]: "sliders", [qsTr("Appearance")]: "droplet", [qsTr("Accounts")]: "people", [qsTr("Notifications")]: "bell" })
             current: qsTr("Accounts")
         }
-        Item {
+        AccountPage {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            AccountPage {
-                anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 56; rightMargin: 56; topMargin: 28 }
-                account: test.account
-                accounts: [test.account]
-                signInExpired: test.scenario === "account-signIn"
-                syncState: test.scenario === "account-smtpOff" ? { state: "idle", fix: "", blocked: {}, graphSend: true } : null
-                calendars: 4
-            }
+            account: test.account
+            accounts: [test.account]
+            signInExpired: test.scenario === "account-signIn"
+            syncState: test.scenario === "account-smtpOff" ? { state: "idle", fix: "", blocked: {}, graphSend: true } : null
+            calendars: 4
         }
     }
 

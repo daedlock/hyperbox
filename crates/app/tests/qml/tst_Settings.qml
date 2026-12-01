@@ -4,11 +4,13 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. The real window in the demo: a real click on the rail's
-// Settings button opens Settings, a click on "Light" changes the theme at once, a click on
-// "Comfortable" changes the list's rows at once, the account
-// options open the remove dialog, Cancel keeps the account, and Esc goes back to the mail. The
-// mail's one-key shortcuts stay off while Settings shows.
+// Run by crates/app/tests/qml.rs. The real window in the demo, with real clicks on every control of
+// every Settings page: the rail's Settings button opens General; Start at login, the theme, the
+// layout, the density, the list and message switches, the privacy switches, the notification
+// choices (all accounts, one account, booking), Copy version and the About links each do what they
+// say at once; an account row opens its page, its New mail row opens Notifications, and Remove
+// account opens the dialog, where Cancel keeps the account. Esc goes back to the mail; the mail's
+// one-key shortcuts stay off while Settings shows.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -16,18 +18,28 @@ Item {
     function check(ok, what) {
         if (!ok) console.error("FAIL: " + what)
     }
-    // The first visible control under `item` whose text (or accessible name) is `text`.
-    function find(item, text) {
+    // The first visible control under `item` for which `match` is true.
+    function findBy(item, match) {
         for (const c of item.children) {
-            if (c.visible && c.clicked !== undefined && (c.text === text || c.Accessible.name === text)) return c
-            const found = find(c, text)
+            if (c.visible && match(c)) return c
+            const found = findBy(c, match)
             if (found) return found
         }
         return null
     }
+    // The first visible button under `item` whose text (or accessible name) is `text`.
+    function find(item, text) {
+        return findBy(item, c => c.clicked !== undefined && c.title === undefined && (c.text === text || c.Accessible.name === text))
+    }
+    function named(name) {
+        return findBy(test.pages, c => c.objectName === name)
+    }
     function click(item) {
-        check(item !== null, "a control to click")
+        check(item !== null && item !== undefined, "a control to click")
         if (item) events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+    }
+    function nav(name) {
+        click(find(test.settings.nav, name))
     }
     TestEvent { id: events }
 
@@ -35,25 +47,36 @@ Item {
 
     readonly property var shell: main.contentItem.children[0].children.find(c => c.item && c.item.compose)?.item ?? null
     readonly property var settings: main.contentItem.children[0].children.find(c => c.item && c.item.removeDialog)?.item ?? null
+    readonly property var pages: settings?.pages ?? null
     property int accounts: 0
+    property var opened: []
 
     StepDriver {
         id: driver
         windows: [main]
         timeout: 3000
         steps: [
-            { what: "the inbox loads", until: () => test.shell !== null && main.visible && JSON.parse(MailService.accountsJson).length > 0,
+            { what: "the inbox loads", until: () => test.shell !== null && main.visible && JSON.parse(MailService.accountsJson).length > 1,
               then: () => {
                   test.accounts = JSON.parse(MailService.accountsJson).length
                   test.click(test.find(main.contentItem, "Settings"))
               } },
             // Settings fades in over the mail (render thread); the mail hides when the fade ends.
-            { what: "the rail's Settings button opens Settings", until: () => test.settings !== null && test.settings.visible && test.settings.parent.opacity === 1,
+            { what: "the rail's Settings button opens General", until: () => test.settings !== null && test.settings.visible && test.settings.parent.opacity === 1,
               then: () => {
                   check(!test.shell.visible, "the mail is hidden")
-                  check(test.settings.section === "Appearance", "Appearance opens first")
-                  check(test.settings.themeControl.value === "system", "System is the default theme")
-                  test.click(test.find(test.settings.themeControl, "Light"))
+                  check(test.settings.section === "General", "General opens first, got " + test.settings.section)
+                  check(!test.pages.loginSwitch.checked, "Start at login is off by default")
+                  test.click(test.pages.loginSwitch)
+              } },
+            { what: "Start at login turns on", until: () => test.settings.notifications.login === true,
+              then: () => test.click(test.pages.loginSwitch) },
+            { what: "Start at login turns off", until: () => test.settings.notifications.login === false,
+              then: () => test.nav("Appearance") },
+            { what: "Appearance shows", until: () => test.settings.section === "Appearance" && test.pages.themeControl.visible && !test.pages.stack.busy,
+              then: () => {
+                  check(test.pages.themeControl.value === "system", "System is the default theme")
+                  test.click(test.find(test.pages.themeControl, "Light"))
               } },
             { what: "Light applies at once", until: () => Theme.current === "light",
               then: () => {
@@ -63,34 +86,34 @@ Item {
                   main.requestActivate()
                   events.keyClick(Qt.Key_J, Qt.NoModifier, -1)
                   check(test.shell.listPane.currentIndex === row, "J does not move the hidden list")
-                  check(test.settings.layoutControl.value === "classic", "Classic is the default layout")
+                  check(test.pages.layoutControl.value === "classic", "Classic is the default layout")
                   check(!Theme.islands, "classic draws no islands")
-                  test.click(test.find(test.settings.layoutControl, "Islands"))
+                  test.click(test.find(test.pages.layoutControl, "Islands"))
               } },
             { what: "Islands applies at once", until: () => Theme.islands,
               then: () => {
                   check(test.settings.appearance.layout === "islands", "the layout is kept")
                   check(Theme.navGround === Theme.chrome, "the navigation sits on the chrome")
-                  check(test.settings.densityControl.value === "compact", "Compact is the default density")
-                  test.click(test.find(test.settings.densityControl, "Comfortable"))
+                  check(test.pages.densityControl.value === "compact", "Compact is the default density")
+                  test.click(test.find(test.pages.densityControl, "Comfortable"))
               } },
             { what: "Comfortable applies at once", until: () => test.shell.density === "comfortable",
               then: () => {
                   check(test.settings.appearance.density === "comfortable", "the density is kept")
                   const top = test.shell.listPane.listView.itemAtIndex(0)
                   check(top && top.height === Theme.rowComfortable, "the rows are comfortable, got " + (top && top.height))
-                  const dimSwitch = test.find(test.settings.pages, "Dim read threads")
+                  const dimSwitch = test.named("dimReadThreadsSwitch")
                   check(dimSwitch && dimSwitch.checked && top.dimReadThreads, "read dimming starts on")
                   test.click(dimSwitch)
               } },
             { what: "read dimming turns off in the list", until: () => !test.shell.listPane.listView.itemAtIndex(0).dimReadThreads,
               then: () => {
                   check(!test.settings.appearance.dimReadThreads, "the appearance preference is off")
-                  test.click(test.find(test.settings.pages, "Dim read threads"))
+                  test.click(test.named("dimReadThreadsSwitch"))
               } },
             { what: "read dimming turns back on", until: () => test.shell.listPane.listView.itemAtIndex(0).dimReadThreads,
               then: () => {
-                  const stamp = test.find(test.settings.pages, "Relative timestamps")
+                  const stamp = test.named("relativeTimestampsSwitch")
                   check(stamp && stamp.checked && Format.relativeTimestamps, "relative timestamps default on")
                   test.click(stamp)
               } },
@@ -98,22 +121,97 @@ Item {
               then: () => {
                   const row = test.shell.listPane.listView.itemAtIndex(0)
                   check(row.time === Format.mailTime(row.model.date), "list switched to absolute time")
-                  test.click(test.find(test.settings.pages, "Relative timestamps"))
+                  test.click(test.named("relativeTimestampsSwitch"))
               } },
             { what: "relative timestamps apply", until: () => Format.relativeTimestamps,
               then: () => {
                   const row = test.shell.listPane.listView.itemAtIndex(0)
                   check(row.time === Format.displayTime(row.model.date) && row.time !== Format.mailTime(row.model.date), "list switched back to relative time")
-                  test.click(test.find(test.settings.nav, "Accounts"))
+                  test.click(test.named("matchHtmlMailSwitch"))
               } },
-            { what: "Accounts lists the accounts", until: () => test.settings.section === "Accounts" && test.settings.accountList.visible,
+            { what: "Match HTML mail turns off", until: () => test.settings.appearance.matchHtmlMail === false,
+              then: () => test.click(test.named("matchHtmlMailSwitch")) },
+            { what: "Match HTML mail turns on", until: () => test.settings.appearance.matchHtmlMail === true,
+              then: () => test.nav("Privacy") },
+            { what: "Privacy shows", until: () => test.settings.section === "Privacy" && test.pages.remoteImages.visible && !test.pages.stack.busy,
               then: () => {
-                  const rows = test.settings.accountList.children.filter(c => c.optionsButton !== undefined)
-                  check(rows.length === test.accounts, "one row per account, got " + rows.length)
-                  test.click(rows[0].optionsButton)
+                  check(test.pages.remoteImages.checked && !test.settings.privacy.blockRemoteImages, "remote images load by default")
+                  test.click(test.pages.remoteImages)
               } },
-            { what: "the account options open", until: () => test.settings.accountMenu.opened,
-              then: () => test.click(test.find(test.settings.accountMenu.contentItem, "Remove account")) },
+            { what: "Load remote images turns off: Hyperbox blocks them", until: () => test.settings.privacy.blockRemoteImages && test.shell.blockRemoteImages,
+              then: () => {
+                  check(!!test.findBy(test.pages.privacyPage ?? test.pages, c => c.text === "Hyperbox blocks them. A message offers “Show images”."), "the row says what happens now")
+                  test.click(test.pages.remoteImages)
+              } },
+            { what: "remote images load again", until: () => !test.settings.privacy.blockRemoteImages,
+              then: () => test.click(test.named("gravatarSwitch")) },
+            { what: "Gravatar photos turn on", until: () => test.settings.privacy.gravatar,
+              then: () => test.click(test.named("gravatarSwitch")) },
+            { what: "Gravatar photos turn off", until: () => !test.settings.privacy.gravatar,
+              then: () => test.nav("Notifications") },
+            { what: "Notifications shows", until: () => test.settings.section === "Notifications" && !!test.named("notifyScope") && !test.pages.stack.busy,
+              then: () => test.click(test.named("notifyScope").trigger) },
+            { what: "the choice list opens", until: () => test.named("notifyScope").list?.opened,
+              then: () => test.click(test.find(test.named("notifyScope").list.contentItem, "All new mail")) },
+            { what: "All new mail applies to every account", until: () => test.settings.notifications.scope === "all" && !test.named("notifyScope").list.visible,
+              then: () => test.click(test.named("accountScope").trigger) },
+            { what: "one account's list opens", until: () => test.named("accountScope").list?.opened,
+              then: () => {
+                  check(test.named("accountScope").value === "same", "an account starts on Default")
+                  test.click(test.find(test.named("accountScope").list.contentItem, "Nothing"))
+              } },
+            { what: "Nothing applies to that account", until: () => test.settings.notifications.scopeFor(JSON.parse(MailService.accountsJson)[0]) === "nothing" && !test.named("accountScope").list.visible,
+              then: () => {
+                  // Back to the defaults, for the next test in the same settings folder.
+                  test.settings.notifications.setScope(JSON.parse(MailService.accountsJson)[0], "same")
+                  test.settings.notifications.scope = "people"
+                  check(test.named("bookingNotifyHere").checked, "booking notifications start on")
+                  test.click(test.named("bookingNotifyHere"))
+              } },
+            { what: "booking notifications turn off here", until: () => !test.named("bookingNotifyHere").checked,
+              then: () => test.click(test.named("bookingNotifyHere")) },
+            { what: "booking notifications turn on again", until: () => test.named("bookingNotifyHere").checked,
+              then: () => {
+                  check(test.named("bookingNotifyEmail").checked, "email notifications start on")
+                  test.click(test.named("bookingNotifyEmail"))
+              } },
+            { what: "email notifications turn off", until: () => BookingKit.host?.notifyEmail === false,
+              then: () => test.click(test.named("bookingNotifyEmail")) },
+            { what: "email notifications turn on again", until: () => BookingKit.host?.notifyEmail === true,
+              then: () => test.nav("About") },
+            { what: "About shows", until: () => test.settings.section === "About" && !!test.named("copyVersion") && !test.pages.stack.busy,
+              then: () => {
+                  test.pages.openUrl = url => test.opened = test.opened.concat([url])
+                  test.click(test.named("copyVersion"))
+              } },
+            { what: "Copy version says Copied", until: () => test.named("copyVersion").text === "Copied",
+              then: () => {
+                  test.click(test.find(test.pages.aboutPage, "All release notes"))
+                  test.click(test.find(test.pages.aboutPage, "github.com/daedlock/hyperbox"))
+                  test.click(test.find(test.pages.aboutPage, "New issue"))
+              } },
+            { what: "the links open their pages", until: () => test.opened.length === 3,
+              then: () => {
+                  check(test.opened[0].endsWith("/releases") && test.opened[2].endsWith("/issues/new"), "the release notes and a new issue: " + test.opened)
+                  test.nav("Accounts")
+              } },
+            { what: "Accounts lists the accounts", until: () => test.settings.section === "Accounts" && test.pages.accountList.visible && !test.pages.stack.busy,
+              then: () => {
+                  const rows = test.pages.accountList.children[0].children.filter(c => c.objectName === "accountRow")
+                  check(rows.length === test.accounts, "one row per account, got " + rows.length)
+                  test.click(rows[1])
+              } },
+            { what: "a row opens its account's page", until: () => test.pages.accountPage.visible && !test.pages.stack.busy,
+              then: () => {
+                  check(test.pages.accountPage.account.id === JSON.parse(MailService.accountsJson)[1].id, "the page of the row's account")
+                  test.click(test.named("accountNotifications"))
+              } },
+            { what: "New mail opens Notifications", until: () => test.settings.section === "Notifications" && !test.pages.accountPage.visible && !test.pages.stack.busy,
+              then: () => test.nav("Accounts") },
+            { what: "Accounts again", until: () => test.pages.accountList.visible && !test.pages.stack.busy,
+              then: () => test.click(test.pages.accountList.children[0].children.filter(c => c.objectName === "accountRow")[0]) },
+            { what: "the first account's page", until: () => test.pages.accountPage.visible && !test.pages.stack.busy,
+              then: () => test.click(test.pages.accountPage.removeButton) },
             { what: "Remove account opens the dialog", until: () => test.settings.removeDialog.opened,
               then: () => {
                   const name = JSON.parse(MailService.accountsJson)[0].name

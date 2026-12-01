@@ -118,13 +118,13 @@ Item {
         u.source = fake
         if (state === "offline" || state === "downloading-offline") u.offline = true
         if (state === "restarting") u.restarting = true
-        if (!mail) main.openSettingsSection(qsTr("About"))
+        if (!mail) main.openSettingsSection(qsTr("General"))
         // The states below show the mouse path: the nav keeps no keyboard ring.
         Qt.callLater(() => (named("checkAutomaticallySwitch") ?? named("copyVersion"))?.forceActiveFocus(Qt.MouseFocusReason))
     }
     function act() {
         const s = state
-        const pages = () => find(overlay(), i => i.updateStatus !== undefined && i.focusAbout !== undefined)
+        const pages = () => find(overlay(), i => i.updateStatus !== undefined && i.focusUpdates !== undefined)
         if (s === "ready-menu" || s === "available-menu") {
             moreButton().forceActiveFocus(Qt.TabFocusReason)
             input.keyClick(Qt.Key_Space, Qt.NoModifier, -1)

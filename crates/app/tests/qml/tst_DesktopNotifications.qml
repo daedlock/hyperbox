@@ -94,25 +94,32 @@ Item {
             { what: "the Notifications page shows", until: () => test.settings.section === "Notifications",
               then: () => {
                   test.check(portal.scope === "people" && portal.accounts.length === 0, "Mail from people for every account by default")
-                  test.click(test.control(test.settings, "All new mail"))
-                  test.check(portal.scope === "all", "the choice for all accounts applies right away")
-                  test.click(test.select(test.settings, "Notify me about, " + test.accountName).trigger)
+                  test.click(test.select(test.settings, "Notify about").trigger)
               } },
-            { what: "the account's choices open", until: () => test.select(test.settings, "Notify me about, " + test.accountName).list.opened,
+            { what: "the choices for all accounts open", until: () => test.select(test.settings, "Notify about").list?.opened,
               then: () => {
-                  const choice = test.select(test.settings, "Notify me about, " + test.accountName)
+                  test.click(test.control(test.select(test.settings, "Notify about").list.contentItem, "All new mail"))
+                  test.check(portal.scope === "all", "the choice for all accounts applies right away")
+              } },
+            { what: "the choices for all accounts close", until: () => !test.select(test.settings, "Notify about").list.visible,
+              then: () => test.click(test.select(test.settings, "Notify about, " + test.accountName).trigger) },
+            { what: "the account's choices open", until: () => test.select(test.settings, "Notify about, " + test.accountName).list.opened,
+              then: () => {
+                  const choice = test.select(test.settings, "Notify about, " + test.accountName)
                   test.click(test.control(choice.list.contentItem, "Nothing"))
                   test.check(JSON.stringify(portal.accounts) === JSON.stringify([[test.account, "nothing"]]), "one account's own choice reaches the bridge, got " + JSON.stringify(portal.accounts))
                   test.check(choice.value === "nothing", "the account shows its own choice")
               } },
-            { what: "the account's choices close", until: () => !test.select(test.settings, "Notify me about, " + test.accountName).list.visible,
+            { what: "the account's choices close", until: () => !test.select(test.settings, "Notify about, " + test.accountName).list.visible,
               then: () => {
-                  test.click(test.control(test.settings, "Mail from people"))
-                  test.click(test.control(test.settings, "Start Hyperbox when I log in"))
+                  test.settings.notifications.scope = "people"
+                  test.click(test.control(test.settings.nav, "General"))
               } },
+            { what: "General shows", until: () => test.settings.section === "General" && !test.settings.pages.stack.busy,
+              then: () => test.click(test.control(test.settings, "Start Hyperbox at login")) },
             { what: "the desktop declines the login request", until: () => portal.backgroundReady && portal.loginRequests === 1,
               then: () => {
-                  test.check(!test.control(test.settings, "Start Hyperbox when I log in").checked, "a denied login request restores the switch")
+                  test.check(!test.control(test.settings, "Start Hyperbox at login").checked, "a denied login request restores the switch")
                   main.close()
                   test.check(!main.visible && !portal.foreground && portal.firstClose === 1, "closing hides the window and explains once")
                   // On the real desktop the native bridge raises the window before issuing this action.

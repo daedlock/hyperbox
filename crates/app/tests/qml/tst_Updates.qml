@@ -7,7 +7,7 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Runs the Updates UI journey on Main.qml with a fake Updates bridge:
-// More › Update now opens Settings › About and downloads, switches persist and forward settings,
+// More › Update now opens Settings › General and downloads, switches persist and forward settings,
 // checking disables both switches, Check for updates calls checkNow, Copy version shows Copied,
 // source/unsupported hides the update controls, and More › Restart to update sets restartVersion.
 Item {
@@ -159,11 +159,11 @@ Item {
                   click(item, "moreUpdateItem (Update now)")
               } },
 
-            { what: "Update now opens Settings About and calls downloadNow once",
+            { what: "Update now opens Settings General and calls downloadNow once",
               until: () => {
                   const s = settings()
                   return !!s && s.visible && s.parent.opacity === 1 && !s.pages.stack.busy
-                      && s.section === qsTr("About") && !!named("checkAutomaticallySwitch")
+                      && s.section === qsTr("General") && !!named("checkAutomaticallySwitch")
                       && fake.downloadNowCalls === 1
               },
               then: () => {
@@ -229,11 +229,12 @@ Item {
                   test.checkButtonRef = named("checkForUpdates")
                   click(test.checkButtonRef, "checkForUpdates")
                   check(fake.checkNowCalls === 1, "expected 1 checkNow call, got " + fake.checkNowCalls)
-                  reveal(named("copyVersion"))
+                  // The version and its copy button are in Settings › About.
+                  settings().pages.openSection(qsTr("About"))
               } },
 
             { what: "copyVersion is clickable and swaps to Copied",
-              until: () => !!named("copyVersion") && named("copyVersion").visible,
+              until: () => !!named("copyVersion") && named("copyVersion").visible && !settings().pages.stack.busy,
               then: () => {
                   const btn = named("copyVersion")
                   check(btn.text === "Copy version", "expected 'Copy version', got: " + btn.text)
@@ -242,6 +243,7 @@ Item {
 
                   fake.kind = "source"
                   fake.state = "unsupported"
+                  settings().pages.openSection(qsTr("General"))
               } },
 
             { what: "source/unsupported hides both switches and Check for updates",

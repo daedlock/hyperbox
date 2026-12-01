@@ -111,8 +111,8 @@ Item {
               then: () => test.click(test.find(test.page, "Accounts")) },
             { what: "the account row stays, with Review", until: () => test.pages.accountList.visible,
               then: () => {
-                  const row = test.findBy(test.pages.accountList, c => c.optionsButton !== undefined && c.name === "Proton")
-                  check(row && row.status === "error" && row.detail === "Bridge certificate changed" && row.action === "Review", "the row: " + (row && row.detail))
+                  const row = test.findBy(test.pages.accountList, c => c.objectName === "accountRow" && c.title === "Proton")
+                  check(row && row.status === "danger" && row.description.startsWith("Bridge certificate changed · ") && row.action === "Review", "the row: " + (row && row.description))
                   test.click(test.find(row, "Review Proton"))
               } },
             { what: "the row's Review opens the page with the focus on the trust", until: () => test.page.visible && test.card.actionButton(0)?.activeFocus,

@@ -2,7 +2,7 @@ import QtQuick
 import Hyperbox
 
 // The update journey (artboard Updates) for every surface: the
-// More dot and menu item, the palette, Settings › About and the toasts at start. It reads the
+// More dot and menu item, the palette, Settings › General and the toasts at start. It reads the
 // `Updates` bridge (`source`; tests pass a fake) and keeps the two switches and the last check
 // between runs in `prefs` (QtCore Settings, category "updates").
 QtObject {
@@ -52,7 +52,7 @@ QtObject {
     readonly property string menuAction: status === "available" && appimage ? "update"
         : status === "ready" || status === "installed" || status === "installFailed" ? "restart" : ""
 
-    // Raised for Settings › About (the palette's "Update now", "Details", the "What's new" toast):
+    // Raised for Settings › General (the palette's "Update now", "Details", the "What's new" toast):
     // the page opens and puts the focus where the spec says.
     signal aboutRequested(string focus)
     // The app quits with the update; `Main` runs its quit path.

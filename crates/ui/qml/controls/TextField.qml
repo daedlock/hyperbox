@@ -15,6 +15,8 @@ T.Control {
     // The label is only the input's accessible name: a field whose row already names it (a
     // SettingRow, the account page's Name).
     property bool hideLabel: false
+    // A field in a settings row: 32 px, 13 px text, a line-strong edge on the card.
+    property bool compact: false
     property alias text: input.text
     property alias placeholderText: placeholder.text
     property alias echoMode: input.echoMode
@@ -40,6 +42,7 @@ T.Control {
         : error !== "" ? Theme.danger
         : showFocus ? Theme.accentSolid
         : showHover ? Theme.controlHover
+        : compact ? Theme.lineStrong
         : Theme.controlOff
     readonly property string message: error !== "" ? error : hint
 
@@ -76,9 +79,9 @@ T.Control {
             HoverHandler { id: boxHover }
 
             background: Rectangle {
-                implicitHeight: 40
+                implicitHeight: root.compact ? Theme.controlMd : 40
                 radius: Theme.radiusMd
-                color: root.enabled && !root.readOnly ? Theme.canvas : Theme.surface
+                color: !root.enabled || root.readOnly ? Theme.surface : root.compact ? "transparent" : Theme.canvas
                 border.width: 1
                 border.color: root.borderColor
                 StateFade on border.color { instant: () => root.showHover || root.showFocus }
@@ -125,7 +128,7 @@ T.Control {
                     verticalAlignment: TextInput.AlignVCenter
                     // .hb-field__box input: 400 14px; there is no token for it.
                     font.family: Theme.fontSans
-                    font.pixelSize: 14
+                    font.pixelSize: root.compact ? 13 : 14
                     font.weight: Font.Normal
                     color: !root.enabled ? Theme.fgDisabled : root.readOnly ? Theme.fgMuted : Theme.fg
                     selectionColor: Theme.accentSoft

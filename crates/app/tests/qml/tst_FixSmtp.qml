@@ -60,7 +60,7 @@ Item {
               then: () => test.click(test.find(test.settings.nav, "Accounts")) },
             { what: "Accounts lists Work", until: () => test.pages.accountList.visible,
               then: () => {
-                  const row = test.findBy(test.pages.accountList, c => c.optionsButton !== undefined && c.name === "Work")
+                  const row = test.findBy(test.pages.accountList, c => c.objectName === "accountRow" && c.title === "Work")
                   check(row !== null, "a row for Work")
                   events.mouseClick(row, 120, row.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
               } },

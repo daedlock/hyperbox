@@ -7,7 +7,8 @@ import "../../../ui/tests/support"
 // Run by crates/app/tests/qml.rs. The real window in the demo, with real clicks
 // and keys: Density and Motion apply at once; a click on an account opens its page; an empty name
 // is refused and Esc puts the name back; a new name and a color in use (a swap) are saved by the
-// engine; the sync window is saved for every account; "Block remote images" reaches the reader.
+// engine; the sync window is saved for every account, and a note says when it applies; "Load
+// remote images" reaches the reader.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -67,6 +68,8 @@ Item {
                   test.click(test.find(main.contentItem, "Settings"))
               } },
             { what: "Settings opens", until: () => test.settings !== null && test.settings.visible,
+              then: () => test.click(test.find(test.settings.nav, "Appearance")) },
+            { what: "Appearance shows", until: () => test.pages.densityControl.visible && !test.pages.stack.busy,
               then: () => {
                   check(test.pages.densityControl.value === "compact", "Compact is the default density")
                   check(test.pages.motionControl.value === "system", "System is the default motion")
@@ -80,8 +83,8 @@ Item {
               } },
             { what: "Accounts lists the accounts", until: () => test.pages.accountList.visible,
               then: () => {
-                  const row = test.findBy(test.pages.accountList, c => c.optionsButton !== undefined && c.name === test.first.name)
-                  // The card's name, away from its buttons.
+                  const row = test.findBy(test.pages.accountList, c => c.objectName === "accountRow" && c.title === test.first.name)
+                  // The row's name, away from its controls.
                   check(row !== null, "a row for " + test.first.name)
                   events.mouseClick(row, 120, row.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
               } },
@@ -119,7 +122,7 @@ Item {
               then: () => {
                   check(test.account(test.second.id).tone === test.first.tone, "the other account takes the old color")
                   check(test.page.swatches.value === test.second.tone, "the page shows the new color")
-                  test.click(test.find(test.page, "Accounts"))
+                  test.click(test.findBy(test.page, c => c.clicked !== undefined && c.title === undefined && c.text === "Accounts"))
               } },
             { what: "Back returns to the list", until: () => test.pages.accountList.visible && !test.page.visible,
               then: () => {
@@ -131,15 +134,18 @@ Item {
             { what: "the window is saved for every account", until: () => test.accounts().every(a => a.syncWindow === "90") && !test.pages.windowControl.list.visible,
               then: () => {
                   check(test.pages.windowControl.value === "90", "the Select shows 90 days")
-                  check(test.pages.windowControl.hint === "Applies the next time Hyperbox starts.", "the hint says when it applies")
+                  const note = test.findBy(test.pages.accountList.parent.parent.parent, c => c.note !== undefined && c.note !== "")
+                  check(note && note.note === "Hyperbox uses 90 days from its next start. You do not need to do anything.", "a note says when it applies: " + (note && note.note))
                   check(!test.shell.blockRemoteImages, "remote images show by default")
-                  test.click(test.pages.blockImages)
+                  test.pages.openSection("Privacy")
               } },
-            { what: "Block remote images reaches the reader", until: () => test.shell.blockRemoteImages,
+            { what: "Privacy shows", until: () => test.pages.remoteImages.visible && !test.pages.stack.busy,
+              then: () => test.click(test.pages.remoteImages) },
+            { what: "Load remote images off reaches the reader", until: () => test.shell.blockRemoteImages,
               then: () => {
-                  check(test.pages.blockImages.checked, "the switch is on")
+                  check(!test.pages.remoteImages.checked, "the switch is off")
                   // Back to the defaults, for the next test in the same settings folder.
-                  test.click(test.pages.blockImages)
+                  test.click(test.pages.remoteImages)
                   test.settings.appearance.density = "compact"
                   test.settings.appearance.motion = "system"
               } },

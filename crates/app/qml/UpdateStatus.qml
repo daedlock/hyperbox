@@ -3,13 +3,14 @@ import QtQuick.Layouts
 import Hyperbox
 import Hyperbox.Ui
 
-// Settings › About, the Updates row's control (artboard Updates): a
-// status (an icon and two lines) and one 32 px slot under it with the state's control, so a
+// Settings › General, the first row of the Updates card (Hyperbox Screens, page Settings): the
+// status (a title and a caption, an icon before the title only for a warning, an error or a
+// waiting update) on the left and one 32 px slot on the right with the state's control, so a
 // change never moves the rows below. A change of state fades out (duration-exit, ease-exit), then
 // in (duration-base, ease-standard); two texts never overlap (M2). When only the caption changes
 // (a check that found nothing, M2b), only the caption fades and the button stays. The download's
 // amount counts up in place, and the bar glides between the progress reports.
-ColumnLayout {
+RowLayout {
     id: root
 
     required property QtObject flow
@@ -29,9 +30,8 @@ ColumnLayout {
 
     readonly property string releasesUrl: "https://github.com/daedlock/hyperbox/releases"
 
-    spacing: 14
+    spacing: 32
     Layout.fillWidth: true
-    Layout.maximumWidth: 440
 
     function clock(ms) {
         return new Date(ms).toLocaleTimeString(Qt.locale(), Locale.ShortFormat)
@@ -49,7 +49,7 @@ ColumnLayout {
         const v = version
         switch (status) {
         case "unsupported":
-            return { icon: "info", title: qsTr("This copy was built from source"), caption: qsTr("Update it with"), code: true, slot: "" }
+            return { icon: "info", title: qsTr("This copy was built from source"), caption: qsTr("Hyperbox cannot update it. Use"), code: true, slot: "" }
         case "checking":
         case "idle":
             if (source.lastCheckFailed && status === "idle")
@@ -178,18 +178,20 @@ ColumnLayout {
 
         RowLayout {
             id: statusRow
-            width: Math.min(parent.width, implicitWidth)
-            spacing: 10
+            width: parent.width
+            spacing: 6
 
             Item {
+                // A plain status ("up to date") shows no icon; a tone or a waiting update does.
+                visible: !!root.shown.dot || (root.shown.tone ?? "") !== ""
                 Layout.alignment: Qt.AlignTop
-                implicitWidth: 16
-                implicitHeight: 18
+                implicitWidth: 14
+                implicitHeight: 20
                 Icon {
                     visible: !root.shown.dot
                     anchors.centerIn: parent
                     name: root.shown.icon ?? "check"
-                    size: 16
+                    size: 14
                     color: root.shown.tone === "warning" ? Theme.warning : root.shown.tone === "danger" ? Theme.danger : Theme.fgMuted
                 }
                 Rectangle {
@@ -206,11 +208,9 @@ ColumnLayout {
                 spacing: 2
                 Label {
                     Layout.fillWidth: true
-                    // .up__title: 500 13px/18px.
-                    style: Theme.TextStyle {
-                        font: Qt.font({ family: Theme.fontSans, pixelSize: 13, weight: 500 })
-                        lineHeight: 18
-                    }
+                    // The row title: 14/20 at 500.
+                    style: Theme.text.heading
+                    font.weight: 500
                     color: Theme.fg
                     font.features: { "tnum": 1 }
                     wrapMode: Text.WordWrap
@@ -222,8 +222,8 @@ ColumnLayout {
                     spacing: 4
                     Label {
                         Layout.fillWidth: !root.shown.code
-                        style: Theme.text.caption
-                        color: Theme.fgMuted
+                        style: Theme.text.row
+                        color: Theme.fgSubtle
                         font.features: { "tnum": 1 }
                         wrapMode: Text.WordWrap
                         text: root.shown.caption
@@ -249,9 +249,9 @@ ColumnLayout {
                     Label {
                         visible: !!root.shown.code
                         Layout.fillWidth: true
-                        style: Theme.text.caption
-                        color: Theme.fgMuted
-                        text: qsTr("and a new build.")
+                        style: Theme.text.row
+                        color: Theme.fgSubtle
+                        text: qsTr("and build it again.")
                     }
                 }
             }
@@ -269,12 +269,11 @@ ColumnLayout {
     // The ring shows for keyboard focus only (a mouse click moves the focus with no ring).
     property bool keyboardFocus: true
 
-    // The slot: one 32 px row, indented to the text.
+    // The slot: one 32 px row at the right edge.
     RowLayout {
         id: slot
         visible: root.shown.slot !== ""
-        Layout.leftMargin: 26
-        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
         Layout.preferredHeight: 32
         spacing: 16
         opacity: root.contentOpacity
@@ -286,7 +285,7 @@ ColumnLayout {
         ProgressLine {
             id: progress
             visible: root.shown.slot === "bar"
-            Layout.fillWidth: true
+            Layout.preferredWidth: 172
             implicitHeight: 4
             value: shownProgress
             // Reports come in 1 % steps; a linear glide over about one step hides the jumps. A new
@@ -303,6 +302,8 @@ ColumnLayout {
             id: checkButton
             objectName: "checkForUpdates"
             visible: root.shown.slot === "check"
+            // One width for every state of the row, so the slot never moves.
+            Layout.preferredWidth: 172
             icon.name: "refresh"
             text: root.status === "failed" ? qsTr("Check again") : qsTr("Check for updates")
             loading: root.status === "checking"
@@ -344,6 +345,5 @@ ColumnLayout {
             }
             Icon { name: "external"; size: 12; color: Theme.accent }
         }
-        Item { Layout.fillWidth: root.shown.slot !== "bar" }
     }
 }

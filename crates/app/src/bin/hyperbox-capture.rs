@@ -21,15 +21,17 @@ fn main() {
     // SAFETY: no other thread exists yet.
     unsafe {
         // `HYPERBOX_CAPTURE_PLATFORM=wayland` runs on a real compositor instead, such as a headless
-        // Weston: web views then composite as in the app, on the GPU (on the CPU with NVIDIA's
-        // driver, `configure_chromium`). The offscreen platform runs Chromium without GPU
-        // compositing, and its page sizes and frames differ.
+        // Weston: web views then composite on the GPU, as in the app (`configure_chromium`). The
+        // offscreen platform runs Chromium without GPU compositing, and its page sizes and
+        // frames differ.
         let platform =
             std::env::var("HYPERBOX_CAPTURE_PLATFORM").unwrap_or_else(|_| "offscreen".into());
+        if platform != "offscreen" {
+            hyperbox::webengine::configure_chromium();
+        }
         std::env::set_var("QT_QPA_PLATFORM", platform);
         std::env::set_var("QT_QUICK_BACKEND", "rhi");
         std::env::set_var("QSG_RHI_BACKEND", "opengl");
-        hyperbox::webengine::configure_chromium();
         std::env::set_var("QT_FORCE_STDERR_LOGGING", "1");
         std::env::set_var("QT_SCALE_FACTOR", "1");
         // Times the same on every machine (capture.qml also sets the date format's locale);

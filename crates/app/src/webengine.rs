@@ -12,32 +12,26 @@ pub mod ffi {
     }
 }
 
-const FLAGS: &str = "QTWEBENGINE_CHROMIUM_FLAGS";
-const DISABLE_GPU: &str = "--disable-gpu";
+const FORCE_GBM: &str = "QTWEBENGINE_FORCE_USE_GBM";
 
-/// Makes Chromium draw mail pages on the CPU when NVIDIA's driver draws the window
-/// (docs/adr/0020). Qt WebEngine turns GBM off for that driver, so Chromium draws with Vulkan,
-/// and that path deadlocks the window: the render thread waits for the GPU thread while it
-/// holds the compositor lock that the GPU thread needs when a web view starts or ends. The
-/// software path never waits for the GPU thread.
+/// Gives Chromium GBM buffers when NVIDIA's driver draws the window (docs/adr/0020). Qt
+/// WebEngine turns GBM off for that driver, so Chromium draws with Vulkan, and that path
+/// deadlocks the window: the render thread waits for the GPU thread while it holds the
+/// compositor lock that the GPU thread needs when a web view starts or ends. With GBM, Chromium
+/// hands each frame over as a dma-buf, and no thread waits for another. Pages stay on the GPU.
+/// A user who sets `QTWEBENGINE_FORCE_USE_GBM` keeps their choice.
 ///
 /// # Safety
 /// Sets an environment variable: call it before any other thread starts.
 pub unsafe fn configure_chromium() {
-    // A user who forces GBM on chose the path without the deadlock.
-    if std::env::var_os("QTWEBENGINE_FORCE_USE_GBM").is_some() {
+    if std::env::var_os(FORCE_GBM).is_some() {
         return;
     }
-    let renders = nvidia_renders(&render_node_drivers(), |name| std::env::var_os(name));
-    if !renders {
-        return;
-    }
-    let current = std::env::var_os(FLAGS).unwrap_or_default();
-    if let Some(flags) = with_disable_gpu(&current) {
+    if nvidia_renders(&render_node_drivers(), |name| std::env::var_os(name)) {
         // SAFETY: the caller promises that no other thread runs yet.
-        unsafe { std::env::set_var(FLAGS, flags) };
+        unsafe { std::env::set_var(FORCE_GBM, "1") };
         log::info!(
-            "mail pages draw on the CPU: Qt WebEngine's GPU path deadlocks with NVIDIA's driver"
+            "mail pages use GBM buffers: Qt WebEngine's Vulkan path deadlocks with NVIDIA's driver"
         );
     }
 }
@@ -72,20 +66,6 @@ fn nvidia_renders(drivers: &[String], env: impl Fn(&str) -> Option<OsString>) ->
     drivers.first().is_some_and(|d| d == "nvidia")
 }
 
-/// `flags` with `--disable-gpu`, or `None` when it has the switch already.
-fn with_disable_gpu(flags: &OsString) -> Option<OsString> {
-    let text = flags.to_string_lossy();
-    if text.split_whitespace().any(|f| f == DISABLE_GPU) {
-        return None;
-    }
-    let mut out = flags.clone();
-    if !text.trim().is_empty() {
-        out.push(" ");
-    }
-    out.push(DISABLE_GPU);
-    Some(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,18 +97,5 @@ mod tests {
         let offload = |name: &str| (name == "__NV_PRIME_RENDER_OFFLOAD").then(|| "1".into());
         assert!(nvidia_renders(&hybrid, offload));
         assert!(!nvidia_renders(&drivers(&["i915", "amdgpu"]), offload));
-    }
-
-    #[test]
-    fn the_switch_joins_the_user_flags_once() {
-        assert_eq!(
-            with_disable_gpu(&OsString::new()),
-            Some("--disable-gpu".into())
-        );
-        assert_eq!(
-            with_disable_gpu(&"--enable-logging".into()),
-            Some("--enable-logging --disable-gpu".into())
-        );
-        assert_eq!(with_disable_gpu(&"--a --disable-gpu".into()), None);
     }
 }

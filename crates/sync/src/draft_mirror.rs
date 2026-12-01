@@ -109,6 +109,10 @@ impl Worker {
             })
             .await
             .map_err(|e| Error::Storage(format!("The draft task stopped: {e}")))?;
+            let uploaded = match &raw {
+                Ok(Some(bytes)) => Some((bytes.len() as i64, now)),
+                _ => None,
+            };
             let outcome = match raw {
                 Ok(None) if !mirror.attempted => Ok(None),
                 Ok(raw) => self.source.mirror_draft(&mirror, raw.as_deref()).await,
@@ -118,7 +122,9 @@ impl Worker {
                 Ok(location) => {
                     let changed = self
                         .db
-                        .call(move |s| confirm(s, account, &key, revision, location.as_deref()))
+                        .call(move |s| {
+                            confirm(s, account, &key, revision, location.as_deref(), uploaded)
+                        })
                         .await?;
                     if changed {
                         self.emit(Event::DraftsChanged { account });
@@ -145,8 +151,16 @@ fn confirm(
     key: &str,
     revision: i64,
     location: Option<&str>,
+    uploaded: Option<(i64, i64)>,
 ) -> Result<bool> {
     let tx = state.queue.conn.transaction().db()?;
+    if let Some((bytes, at)) = uploaded {
+        tx.execute(
+            "UPDATE draft_mirrors SET uploaded_bytes=?3, uploaded_at=?4 WHERE account=?1 AND key=?2",
+            params![account.0, key, bytes, at],
+        )
+        .db()?;
+    }
     // A previous revision can supply the location for the next pending edit.
     // Only the matching revision may clear its pending flag.
     let changed = tx

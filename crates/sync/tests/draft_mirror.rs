@@ -374,3 +374,56 @@ async fn a_source_without_draft_copies_is_never_asked_for_one() {
     assert!(!failed, "a draft save showed an error");
     assert_eq!(pending(), 0);
 }
+
+/// A large draft is not sent again in full a few seconds after its last server copy.
+#[tokio::test]
+async fn a_large_draft_waits_before_its_next_server_copy() {
+    use hyperbox_core::contract::model::DraftAttachment;
+    let source = Fake::new(imap_folders());
+    let app = setup(imap_account(), source.clone()).await;
+    let edit = |revision| EditorDraft {
+        key: "33333333-1234-4123-8123-333333333333".into(),
+        account: app.account,
+        revision,
+        // Long ago: a small draft would be due at once.
+        updated: 100,
+        editor: revision.to_string(),
+        summary: String::new(),
+        content: Draft {
+            from: Some(Address {
+                name: None,
+                email: "author@example.com".into(),
+            }),
+            text: revision.to_string(),
+            ..Default::default()
+        },
+    };
+    let video = DraftAttachment {
+        name: "video.mp4".into(),
+        mime_type: "video/mp4".into(),
+        content_id: None,
+        data: vec![7; 1_500_000],
+    };
+    app.engine
+        .save_editor_files(edit(1), None, vec![0], vec![(0, video)])
+        .await
+        .unwrap();
+    app.start();
+    until(|| source.script().mirrored.len() == 1).await;
+    app.engine
+        .save_editor_files(edit(2), None, vec![0], vec![])
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(source.script().mirrored.len(), 1);
+    let queue = rusqlite::Connection::open(app.dir.path().join("queue.sqlite3")).unwrap();
+    let (pending, wait): (bool, i64) = queue
+        .query_row(
+            "SELECT pending, due - uploaded_at FROM draft_mirrors",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!(pending);
+    assert_eq!(wait, 60);
+}

@@ -1,0 +1,96 @@
+# 0019: The theme engine: desktop themes and custom themes
+
+Date: 2026-12-01. Status: proposed (draft for the owner). Replaces: docs/adr/0005 when accepted; its palette rules and audit stay.
+
+## Context
+ADR 0005 makes the System theme from the desktop's accent and neutral colors. It reads three sources (a Material file, the XDG portal, KDE `kdeglobals`), and only the portal updates the app live. People also want a theme of their own, and want to share it, as in Telegram and T3 Code:
+- Telegram Desktop: a theme is a list of about 300 named colors (`name: #rrggbbaa;`, a value can name another key). The in-app editor changes one key at a time. A theme can have colors that are not readable.
+- T3 Code: a theme is about 57 color roles, with a dark and a light version. The guided editor makes the whole palette from two seed colors with an OKLCH generator; an advanced panel edits single roles and applies the draft to the running app. Themes are JSON files (import a file, or paste the text), and VS Code themes import onto a contrast-solved palette.
+
+Hyperbox has 107 color tokens with designed lightness steps, and an audit that every theme must pass (AAA text, 3:1 controls, state steps, dot separation). A list of 107 free colors (the Telegram model) cannot keep those rules. The T3 Code model (seeds, then a generated palette) matches the engine that ADR 0005 already has.
+
+## Decision
+
+### The theme model
+- A **theme** has a name and, for each scheme (dark and light), a **seed**:
+  - `accent`: one OKLCH color. Accent tokens take its hue and scale their chroma by its chroma (ADR 0005).
+  - `neutral`: one OKLCH color. Grounds, lines and text take its hue and chroma; its lightness is not used. Without it, the neutrals are Hyperbox's own.
+  - `tokens`: optional overrides, token name to OKLCH color, for single colors that the person sets in the advanced editor.
+- **One engine** makes every palette: `hyperbox_tokens::theme::derive(tokens, scheme, seed)`. It is the ADR 0005 engine (`system_theme`) with the seed as its input: start from the System sample palette, move hue and chroma, keep lightness steps, move dots and status colors apart, repair contrast. Overrides apply last and are not repaired (see AAA below).
+- A theme with only one scheme gets the other scheme from the same seed: the engine has the lightness steps of both.
+- **Themes in the app:**
+  - **Hyperbox**: the designed Dark and Light themes (no seed). Built in.
+  - **Desktop**: the seed comes from the desktop (sources below). It follows the desktop live. With no desktop colors, it is exactly Hyperbox.
+  - **Custom themes**: made in the editor or imported. Files in `themes/` in the profile's home folder (`hyperbox_core::profile`).
+- **Mode is separate from the theme.** Settings keep `appearance/mode` (`system`, `dark`, `light`) and `appearance/theme` (`hyperbox`, `desktop`, or `custom:<id>`). Mode System follows the desktop's light or dark setting. Migration of the old `appearance/theme`: `system` becomes mode System with theme Desktop; `dark` and `light` become that mode with theme Hyperbox. Nothing changes on screen for an existing person.
+
+### Sources of the Desktop theme
+Each value comes from the first source that has it. All parsers take untrusted text and never panic.
+
+| Source | Where | Gives | Live |
+| --- | --- | --- | --- |
+| Material palette (matugen) | `$HYPERBOX_MATERIAL_PALETTE`, else `material.json` in the profile home (ADR 0005) | accent (`primary`), neutral (`surface`), scheme | file watch |
+| qt6ct, qt5ct, hyprqt6engine | the color scheme that `qt6ct.conf` (`[Appearance] custom_palette=true`, `color_scheme_path`) or `hyprqt6engine.conf` names. Used only when `QT_QPA_PLATFORMTHEME` names that tool. | `[ColorScheme] active_colors`: `Highlight` (index 12), `Accent` (index 21, when there are 22 values), `Window` (index 10) | file watch on the conf and the scheme |
+| XDG desktop portal | `org.freedesktop.appearance` | scheme (`color-scheme`), accent (`accent-color`), reduced motion | `SettingChanged` (today) |
+| KDE color scheme | `kdeglobals`: `[General] AccentColor`, `[Colors:Selection] BackgroundNormal`, `[Colors:Window] BackgroundNormal` | accent, neutral, scheme, motion | D-Bus `org.kde.kconfig.notify` `ConfigChanged`, and file watch |
+| GTK 4 and libadwaita | `$XDG_CONFIG_HOME/gtk-4.0/gtk.css`: `@define-color accent_bg_color`, `window_bg_color` (written by matugen templates, Gradience and similar tools) | accent, neutral | file watch |
+| macOS and Windows | Qt's platform palette: `QPalette::Accent`, `QStyleHints::colorScheme` | accent, scheme | `colorSchemeChanged`, palette change event |
+
+- Order on Linux: accent from Material, qt6ct, portal, KDE, GTK. Neutral from Material, qt6ct, KDE, GTK. Scheme from the portal, then the lightness of the neutral source. The explicit Material file wins because the person made it for Hyperbox; qt6ct comes before the portal because it is what other Qt apps on that desktop show.
+- The Desktop theme card names the source it used ("From KDE color scheme", "From matugen"), so a person can see why the colors are what they are.
+- **Live updates.** A watcher thread in `hyperbox-desktop` (the `notify` crate, a new dependency: inotify on Linux) watches each file that a source read, and the folder when the file is missing. Changes wait 200 ms (tools write files in several steps), then the reader runs again on its thread and the app cross-fades (`ThemeStage`). A file that is half written or does not parse keeps the last good colors.
+
+### The theme file
+- One JSON file, extension `.hyperbox-theme`, UTF-8, at most 64 KiB. The same text is what "Copy as text" puts on the clipboard, so a theme can be shared in a chat.
+
+```json
+{
+  "format": "hyperbox-theme",
+  "version": 1,
+  "name": "Moss",
+  "author": "Lina Haddad",
+  "dark": {
+    "accent": "oklch(0.78 0.13 152)",
+    "neutral": "oklch(0.25 0.014 152)"
+  },
+  "light": {
+    "accent": "oklch(0.52 0.12 152)",
+    "neutral": "oklch(0.97 0.012 152)",
+    "tokens": { "highlight": "oklch(0.60 0.12 152 / 0.30)" }
+  }
+}
+```
+
+- Rules: `format` and `version` are required; at least one of `dark` and `light`; `accent` is required in a scheme, `neutral` and `tokens` are optional. Colors are `oklch(L C H)` or `oklch(L C H / A)`; on import, `#rrggbb` is also read and written back as OKLCH. A token name that Hyperbox does not know is ignored, and the import says how many. `name` is at most 60 characters. A newer `version` imports what it can and says so.
+- **Import formats** (each becomes a seed; the engine makes the rest, so imported colors keep Hyperbox's lightness steps):
+  - Hyperbox theme (above), with its overrides.
+  - KDE color scheme (`.colors`, same keys as `kdeglobals`).
+  - qt6ct and qt5ct color scheme (`.conf`, `[ColorScheme]`).
+  - base16 and base24 schemes (YAML, tinted-theming): `base0D` is the accent, `base00` the neutral; the scheme is dark when `base00` is dark.
+  - pywal (`colors.json`): `special.background` is the neutral, `colors.color4` the accent.
+  - matugen JSON (`matugen … --json hex`): `colors.dark` and `colors.light`, `primary` and `surface`.
+  - GTK 4 CSS (`@define-color accent_bg_color`, `window_bg_color`).
+- **Export**: "Export to file" writes the `.hyperbox-theme` file through the system file dialog; "Copy as text" copies the same JSON.
+
+### How AAA stays true
+- **Every palette the engine makes passes the audit.** `derive` ends with the contrast repair of ADR 0005, then the full `audit`. The ADR 0005 sweep (accent hue every 5°, 6 chromas, 3 lightnesses, both schemes; 0 failures) extends to the neutral range the editor allows (chroma 0 to 0.04, every 15° of hue). A property test runs random seeds through `derive` and `audit`.
+- **The editor limits seeds to what the engine can repair**: accent chroma up to the sRGB gamut edge at the accent's lightness steps, neutral chroma 0 to 0.04.
+- **Overrides are the person's choice, and Hyperbox does not change them silently.** The audit runs after each edit (107 tokens, 18 rules; well under 1 ms). When a rule fails, the editor shows a warning with the count and the worst pair ("fg-subtle on surface-hover is 5.9:1"). "Fix colors" moves only the failing overrides, by the same lightness repair, the least that passes. A saved theme that fails shows "Below AAA" on its card. The app still uses it, because it is the person's own theme.
+- **Imports**: seeds pass through `derive`, so they pass. A Hyperbox file with overrides that fail imports with the same warning. The import dialog says how many colors Hyperbox moved to meet AAA when it made the palette.
+
+### The app
+- `ThemeEngine` (QML singleton, replaces `DesktopTheme`): the list of themes (Hyperbox, Desktop, custom), the active palettes, the audit result of the draft, and import, export, save and delete. File and D-Bus work runs on a worker thread (`cxx_qt::Threading`, ADR 0008).
+- `Theme` gets the two palettes of the active theme as today's `systemPalettes`; `Theme.current` is `<scheme>` of the active theme.
+- The editor applies its draft to the running window (as T3 Code does), so the person sees real mail in the new colors. Cancel goes back to the saved theme.
+
+## Why
+- One engine for the desktop, the editor and imports keeps one set of rules. A theme can never get a state step or a dot separation that the audit did not check.
+- Seeds are small: a theme is about 300 bytes, easy to paste, and a future token added to `tokens.json` gets a value in every old theme.
+- Separate mode and theme: a person can keep their own theme and still follow the desktop's light or dark switch (T3 Code does the same).
+- qt6ct, KDE and GTK files are what desktop theme tools (matugen, pywal templates, Gradience, Omarchy-style setups) write, so Hyperbox follows those desktops without one plugin per tool.
+
+## Limits
+- Only hue and chroma come from a desktop or an imported scheme. Hyperbox's lightness steps stay, so an imported theme looks like Hyperbox in that theme's colors, not a copy of the other app.
+- Telegram and VS Code themes do not import in this version: their palettes have hundreds of keys with no seed.
+- A theme has no images, fonts or radii; only colors.
+- High contrast (`org.freedesktop.appearance contrast`) is not part of this decision.

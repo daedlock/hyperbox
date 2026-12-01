@@ -11,7 +11,12 @@ function load() {
     s.src = SRC;
     s.async = true;
     s.onload = resolve;
-    s.onerror = reject;
+    // A failed load is not kept: the next try loads the script again.
+    s.onerror = () => {
+      s.remove();
+      script = null;
+      reject(new Error("Turnstile did not load"));
+    };
     document.head.append(s);
   });
   return script;
@@ -28,24 +33,27 @@ export function botCheck(box) {
     current = value;
     for (const resolve of waiting.splice(0)) resolve(value);
   };
-  load()
-    .then(() => {
-      id = window.turnstile.render(box, {
-        sitekey: siteKey,
-        action: "book",
-        appearance: "interaction-only",
-        callback: settle,
-        "expired-callback": () => { current = null; },
-        "error-callback": () => settle(""),
-      });
-    })
-    .catch(() => settle(""));
+  const start = () =>
+    load()
+      .then(() => {
+        id = window.turnstile.render(box, {
+          sitekey: siteKey,
+          action: "book",
+          appearance: "interaction-only",
+          callback: settle,
+          "expired-callback": () => { current = null; },
+          "error-callback": () => settle(""),
+        });
+      })
+      .catch(() => settle(""));
+  start();
   return {
     token: () => (current !== null ? Promise.resolve(current) : new Promise((resolve) => waiting.push(resolve))),
-    /** A token works once: after each try, the widget makes a new one. */
+    /** A token works once: after each try, the widget makes a new one, or starts again if it never came up. */
     reset() {
       current = null;
       if (id !== null) window.turnstile.reset(id);
+      else start();
     },
   };
 }

@@ -3,6 +3,7 @@ import QtTest
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
+import "../../../ui/tests/support/reveal.js" as Scroll
 
 // Run by crates/app/tests/qml.rs. The real window in the demo, with real clicks on every control of
 // every Settings page: the rail's Settings button opens General; Start at login, the theme, the
@@ -36,6 +37,7 @@ Item {
     }
     function click(item) {
         check(item !== null && item !== undefined, "a control to click")
+        if (item) Scroll.reveal(item)
         if (item) events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
     }
     function nav(name) {
@@ -75,12 +77,13 @@ Item {
               then: () => test.nav("Appearance") },
             { what: "Appearance shows", until: () => test.settings.section === "Appearance" && test.pages.themeControl.visible && !test.pages.stack.busy,
               then: () => {
-                  check(test.pages.themeControl.value === "system", "System is the default theme")
+                  check(test.pages.themeControl.value === "system", "System is the default mode")
                   test.click(test.find(test.pages.themeControl, "Light"))
               } },
-            { what: "Light applies at once", until: () => Theme.current === "light",
+            // The default theme is Desktop: its light version (made by the engine) shows.
+            { what: "Light applies at once", until: () => Theme.current === "system-light",
               then: () => {
-                  check(test.settings.appearance.theme === "light", "the choice is kept")
+                  check(test.settings.appearance.mode === "light", "the choice is kept")
                   // A mail shortcut does nothing in Settings.
                   const row = test.shell.listPane.currentIndex
                   main.requestActivate()
@@ -222,7 +225,7 @@ Item {
               then: () => {
                   check(JSON.parse(MailService.accountsJson).length === test.accounts, "the account stays")
                   // Back to the default, for the next test in the same settings folder.
-                  test.settings.appearance.theme = "system"
+                  test.settings.appearance.mode = "system"
                   test.settings.appearance.density = "compact"
                   test.settings.appearance.layout = "classic"
                   main.requestActivate()

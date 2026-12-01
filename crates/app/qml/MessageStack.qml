@@ -514,6 +514,7 @@ ColumnLayout {
             opacity: rows && rows.growing && index <= rows.shownTo ? rows.reveal(index, y, height) : 1
 
             Layout.fillWidth: true
+            viewport: root.flickable
             visible: message !== null
             collapsed: root.openMessages[messageId] !== true
             keepBody: root.keptBodies.includes(messageId)
@@ -619,15 +620,17 @@ ColumnLayout {
             Component {
                 id: notices
                 ColumnLayout {
+                    id: noticeColumn
+                    readonly property Item messageCard: card
                     readonly property bool shown: invitation.shown || card.imagesBlocked
                     spacing: card.bodyGap
                     InvitationView {
                         id: invitation
                         Layout.fillWidth: true
                         // .inv: 18 px to the body under it.
-                        Layout.bottomMargin: 18 - card.bodyGap
+                        Layout.bottomMargin: 18 - noticeColumn.messageCard.bodyGap
                         visible: shown
-                        messageId: card.messageId ?? -1
+                        messageId: noticeColumn.messageCard.messageId ?? -1
                         accountId: root.accountId
                         offline: root.offline
                         onLinkActivated: link => root.link(link)

@@ -21,6 +21,8 @@ AppFrame {
     required property QtObject desktop
     // UpdateFlow (Main.qml): Settings › General.
     required property QtObject updates
+    // The theme engine's state (Main.qml); null in tests that drive Settings alone.
+    property ThemeState themeState: null
 
     readonly property alias section: pages.section
     readonly property alias pages: pages
@@ -34,6 +36,8 @@ AppFrame {
     readonly property alias removeDialog: pages.removeDialog
 
     signal closed()
+    signal themeEditRequested(var entry, bool copy)
+    signal themeImportRequested(string source)
     // An account was added from Settings, with the calendars it connected.
     signal added(string name, var calendars)
     // "Open Outbox" in the remove dialog.
@@ -94,6 +98,9 @@ AppFrame {
         notifications: root.notifications
         desktop: root.desktop
         updates: root.updates
+        themeState: root.themeState
+        onThemeEditRequested: (entry, copy) => root.themeEditRequested(entry, copy)
+        onThemeImportRequested: source => root.themeImportRequested(source)
         onAdded: (name, calendars) => root.added(name, calendars)
         onOpenOutbox: root.openOutbox()
         onBookingRequested: view => root.bookingRequested(view)

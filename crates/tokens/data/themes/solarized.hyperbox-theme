@@ -1,0 +1,14 @@
+{
+  "format": "hyperbox-theme",
+  "version": 1,
+  "name": "Solarized",
+  "author": "Ethan Schoonover",
+  "dark": {
+    "accent": "oklch(0.6149 0.1394 244.9)",
+    "neutral": "oklch(0.2673 0.0486 219.8)"
+  },
+  "light": {
+    "accent": "oklch(0.6149 0.1394 244.9)",
+    "neutral": "oklch(0.9735 0.0261 90.1)"
+  }
+}

@@ -13,7 +13,7 @@ export function turnstileSiteKey(env: Env): string | null {
   return isDev(env) || !env.TURNSTILE_SITE_KEY ? null : env.TURNSTILE_SITE_KEY;
 }
 
-const refused = () => new HttpError(400, "bot_check", "Hyperbox could not check this browser. Try again.");
+const refused = () => new HttpError(400, "bot_check", "Hyperbox could not check this browser. Refresh the page and try again.");
 
 export async function checkTurnstile(env: Env, token: unknown, ip: string): Promise<void> {
   if (!turnstileSiteKey(env)) return;

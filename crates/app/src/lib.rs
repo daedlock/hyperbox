@@ -37,6 +37,7 @@ pub mod sandbox;
 pub mod sender_photo;
 pub mod service;
 pub mod startup;
+pub mod themes;
 pub mod thread_list_model;
 pub mod thread_reader;
 pub mod tray;

@@ -3,6 +3,7 @@ import QtTest
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
+import "../../../ui/tests/support/reveal.js" as Scroll
 
 // Run by crates/app/tests/qml.rs. Settings moves between pages in one NavStack, with real
 // clicks in the demo: a section in the menu replaces the page (the old page fades out, then the new
@@ -33,6 +34,7 @@ Item {
     }
     function click(item) {
         check(item !== null && item !== undefined, "a control to click")
+        if (item) Scroll.reveal(item)
         if (item) events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
     }
     function accountRows() {

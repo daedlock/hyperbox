@@ -108,8 +108,7 @@ export function mountBookingForm({
     }
 
     try {
-      const turnstileToken = await bot.token();
-      const { booking } = await api.createBooking({
+      const book = (turnstileToken) => api.createBooking({
         host: host.slug,
         eventType: eventType.slug,
         start: chosenStart,
@@ -124,6 +123,16 @@ export function mountBookingForm({
         website: formState.website,
         ...(turnstileToken !== undefined ? { turnstileToken } : {}),
       });
+      // A refused check (no token: the script did not load or the widget failed) gets one more try
+      // with a new widget before the person sees an error.
+      let booking;
+      try {
+        ({ booking } = await book(await bot.token()));
+      } catch (err) {
+        if (err.code !== "bot_check") throw err;
+        bot.reset();
+        ({ booking } = await book(await bot.token()));
+      }
       try {
         if (window.parent && window.parent !== window) {
           window.parent.postMessage({ type: "hyperbox:booked", token: booking.token }, "*");

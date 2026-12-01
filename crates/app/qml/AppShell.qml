@@ -392,9 +392,10 @@ AppFrame {
         function onNotice(text) { compose.notify(text) }
     }
     // Over the reader, 24 px above its bottom (.hb-toast; artboards Offline and ImapFirstSync).
+    // The update offer is about the whole app, not the open thread: it centres in the window.
     Toast {
         id: toast
-        parent: root.readerArea
+        parent: inverse ? T.Overlay.overlay : root.readerArea
     }
     // The pane in the reader's place now: the bar and the toast sit over it.
     // In a compact window the list page holds them too (artboard MultiSelectNarrow).
@@ -406,7 +407,7 @@ AppFrame {
     ActionBar {
         id: actionBar
         parent: root.readerArea
-        visible: root.selecting && !commands.opened && root.removal === null
+        visible: root.selecting && !root.paletteOpen && !commands.opened && root.removal === null
         count: inbox.checkedCount
         place: root.mailbox === "trash" && root.folder === "" ? "trash"
             : root.mailbox === "inbox" && root.folder === "" && !inbox.searching ? "inbox" : "folder"
@@ -1134,7 +1135,13 @@ AppFrame {
         }
     }
 
-    readonly property bool globalMenusOpen: moreMenu.visible || sidebar.folderMenuOpen || sidebarOver.folderMenuOpen || commands.opened
+    // The window's command palette (CommandCenter), which shows `commandSources` with the actions
+    // of the whole app.
+    property Item commandCenter: null
+    readonly property bool paletteOpen: commandCenter?.opened ?? false
+    readonly property var commandSources: commands.sources
+    readonly property bool paletteKeys: commands.paletteKeys
+    readonly property bool globalMenusOpen: moreMenu.visible || sidebar.folderMenuOpen || sidebarOver.folderMenuOpen || paletteOpen || commands.opened
     function openGlobalMore(button, workspacePage) {
         moreMenu.workspacePage = workspacePage
         moreMenu.opener = button
@@ -1142,10 +1149,10 @@ AppFrame {
         moreMenu.popup(button, button.width + Theme.space2, Math.min(0, button.Window.window.height - button.mapToItem(null, 0, 0).y - moreMenu.implicitHeight - Theme.space2))
         if (button.visualFocus) moreMenu.makeCurrent(0)
     }
-    function openCommandPalette() { commands.openPalette() }
+    function openCommandPalette() { commandCenter?.open() }
     function openShortcutSheet() { commands.openShortcuts() }
 
-    AppCommands {
+    MailCommands {
         id: commands
         parent: root
         shell: root
@@ -1157,7 +1164,7 @@ AppFrame {
         property Item opener
         property bool restoreOpener: true
         onClosed: if (restoreOpener && opener?.visible && opener.enabled) opener.forceActiveFocus()
-        MenuItem { text: qsTr("Command palette"); icon.name: "command"; kbd: "Ctrl K"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => moreMenu.workspacePage ? moreMenu.workspacePage.openPalette() : root.openCommandPalette()) } }
+        MenuItem { text: qsTr("Command palette"); icon.name: "command"; kbd: "Ctrl K"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(root.openCommandPalette) } }
         MenuItem { text: qsTr("Keyboard shortcuts"); icon.name: "keyboard"; kbd: "?"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => moreMenu.workspacePage ? moreMenu.workspacePage.openShortcuts() : root.openShortcutSheet()) } }
         MenuSeparator {}
         // updates.md: "Update now" (U15) or "Restart to update" (U5, U11, P4) above Quit.

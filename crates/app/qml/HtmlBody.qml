@@ -320,6 +320,7 @@ Item {
                     if (sizing && !verifying) lastGrowth = Infinity
                     if (sizing && !followed) echo = -1
                     verifying = false
+                    if (!followed) root.pageHeight = height
                     sizing = false
                     giveUp.stop()
                     still.release()
@@ -331,7 +332,6 @@ Item {
                         resize.restart()
                     }
                     if (followed) return
-                    root.pageHeight = height
                     root.measured(root.pageHeight)
                 }
                 // After a width change the page shows at its new width at once, and a taller page

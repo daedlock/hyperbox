@@ -58,6 +58,33 @@ QtObject {
     // The app quits with the update; `Main` runs its quit path.
     signal quitRequested()
 
+    // The new version's call to action, for the toast and the desktop notification: "update"
+    // (download it), "restart" (it is on disk), "details" (a package manager installs it), or "".
+    readonly property string offer: status === "available" ? (appimage ? "update" : "details")
+        : status === "ready" || status === "installed" ? "restart" : ""
+    readonly property string offerTitle: status === "available" ? qsTr("Hyperbox %1 is available").arg(newVersion)
+        : status === "ready" ? qsTr("Hyperbox %1 is ready").arg(newVersion)
+        : status === "installed" ? qsTr("Hyperbox %1 is installed").arg(newVersion) : ""
+    readonly property string offerBody: offer === "update" ? qsTr("Update now to download it.")
+        : offer === "restart" ? qsTr("Restart Hyperbox to use it.")
+        : offer === "details" ? qsTr("Update it with your package manager.") : ""
+    readonly property string offerAction: offer === "update" ? qsTr("Update now")
+        : offer === "restart" ? qsTr("Restart to update")
+        : offer === "details" ? qsTr("Details") : ""
+    // Dismiss on the toast hides it for a day (`prefs.offerDismissed`, ms since the epoch).
+    readonly property int snooze: 24 * 60 * 60 * 1000
+    function offerSnoozed(now) { return now - prefs.offerDismissed < snooze }
+    function dismissOffer() { prefs.offerDismissed = Date.now() }
+    function takeOffer() {
+        if (offer === "update") updateNow()
+        else if (offer === "restart") restart()
+        else if (offer === "details") {
+            // The command is in Settings › About; the toast has done its work for today.
+            dismissOffer()
+            aboutRequested("command")
+        }
+    }
+
     function upToDateWith(v) {
         const parse = t => t.split(".").map(n => parseInt(n, 10) || 0)
         const a = parse(version), b = parse(v)

@@ -29,7 +29,7 @@ Item {
 
     Settings { id: look; location: AppInfo.settingsFile; category: "appearance" }
     Component.onCompleted: {
-        look.setValue("theme", test.theme)
+        look.setValue("mode", test.theme)
         look.setValue("layout", test.layout)
         look.setValue("motion", "full")
         look.sync()

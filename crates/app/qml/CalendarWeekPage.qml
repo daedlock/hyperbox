@@ -191,12 +191,11 @@ FocusScope {
             eventEditor.item.restoreFields(draft.fields)
         }
     }
-    function openPalette() { if (!activePage) return; commands.active = true; commands.item?.openPalette() }
-    function openShortcuts() { if (!activePage) return; commands.active = true; commands.item?.openShortcuts() }
-    Loader {
-        id: commands; active: false
-        sourceComponent: CalendarWorkspaceCommands { calendarPage: root }
-    }
+    function openShortcuts() { if (activePage) commands.openShortcuts() }
+    // What Calendar gives the window's command palette, and when Ctrl K may open it.
+    readonly property var commandSources: commands.sources
+    readonly property bool paletteKeys: calendarKeys || activePage && bookingView !== "" && !workspaceMenuOpen
+    CalendarCommands { id: commands; page: root }
     onDockedChanged: if (navigationOpen) closeNavigation()
     onCompactChanged: {
         if (navigationOpen) closeNavigation()
@@ -702,7 +701,24 @@ FocusScope {
     function showMenu(anchor, occurrence, point = null) {
         if (creating || editing || actionPanel.item?.visible) return
         eventMenu.active = true
-        eventMenu.item.showFor(anchor, point, occurrence)
+        eventMenu.item.showFor(anchor, point, occurrence, eventActions(occurrence))
+    }
+    // An event's actions after "Open event", as its menu and the palette show them: { id (the
+    // invokeEventAction name), label, icon, response (Accept, Maybe, Decline), current, danger }.
+    function eventActions(o) {
+        const actions = [{id: "open", label: qsTr("Open event"), icon: "calendar"}]
+        if (!o.cancelled && /^https:\/\/[^\s]+$/i.test(o.joinUrl ?? ""))
+            actions.push({id: "join", label: o.meetingProvider ? qsTr("Join %1").arg(o.meetingProvider) : qsTr("Join meeting"), icon: "external"},
+                         {id: "copy", label: qsTr("Copy meeting link"), icon: "copy"})
+        if (o.editable)
+            actions.push({id: "edit", label: o.recurringInstance ? qsTr("Edit this occurrence") : qsTr("Edit event"), icon: "pencil"})
+        if (o.canRespond && !o.cancelled)
+            actions.push(...[["accepted", qsTr("Accept"), "yes", "check"], ["tentative", qsTr("Maybe"), "maybe", "clock"], ["declined", qsTr("Decline"), "no", "x"]]
+                .map(([id, label, response, icon]) => ({id, label, icon, response, current: o.response === response})))
+        if ((o.editable || o.canRemove) && !o.cancelled)
+            actions.push(o.editable ? {id: "delete", label: qsTr("Delete event"), icon: "trash", danger: true}
+                                    : {id: "remove", label: qsTr("Remove from my calendar"), icon: "trash", danger: true})
+        return actions
     }
     function invokeEventAction(action, anchor, point, occurrence) {
         if (!occurrence || creating || editing || actionPanel.item?.visible) return
@@ -844,7 +860,7 @@ FocusScope {
     }
     onVisibleEventsChanged: if (selectedKey) Qt.callLater(updateOpenCard)
     readonly property bool editing: eventEditor.item?.visible ?? false
-    readonly property bool calendarKeys: activePage && bookingView === "" && !workspaceMenuOpen && !navigationOpen && !commands.item?.opened && !toolbar.search.input.activeFocus && !creating && !editing
+    readonly property bool calendarKeys: activePage && bookingView === "" && !workspaceMenuOpen && !navigationOpen && !commands.opened && !toolbar.search.input.activeFocus && !creating && !editing
         && !details.item?.visible && !actionPanel.item?.visible && !eventMenu.item?.visible && !(monthStrip.front?.body.item?.overflowOpen ?? false) && !pickingSlot
 
     // A key that auto-repeats makes every motion instant (calendar.md, Motion). Shortcut gives no
@@ -863,7 +879,6 @@ FocusScope {
         enabled: root.activePage && conflictToast.visible && conflictToast.kbd === "Z"
         onActivated: { conflictToast.actionClicked(); conflictToast.close() }
     }
-    Shortcut { sequence: "Ctrl+K"; enabled: root.calendarKeys || root.activePage && root.bookingView !== "" && !root.workspaceMenuOpen && !commands.item?.opened; onActivated: root.openPalette() }
     Shortcut { sequence: "?"; enabled: root.calendarKeys; onActivated: root.openShortcuts() }
     Shortcut { sequence: "L"; enabled: root.activePage && !root.workspaceMenuOpen && (root.calendarKeys || root.navigationOpen); onActivated: root.toggleNavigation() }
     Shortcut { sequence: "Escape"; enabled: root.navigationOpen && root.activePage && !root.workspaceMenuOpen; onActivated: root.closeNavigation() }
@@ -884,7 +899,9 @@ FocusScope {
             onActivated: root.chooseScope(root.sidebarAccounts[index].key)
         }
     }
-    Shortcut { sequence: "/"; enabled: root.calendarKeys && toolbar.search.visible; onActivated: toolbar.search.input.forceActiveFocus() }
+    readonly property bool searchShown: toolbar.search.visible
+    function focusSearch() { toolbar.search.input.forceActiveFocus() }
+    Shortcut { sequence: "/"; enabled: root.calendarKeys && root.searchShown; onActivated: root.focusSearch() }
 
     component Block: CalendarEventBlock {
         id: entry

@@ -1,0 +1,14 @@
+{
+  "format": "hyperbox-theme",
+  "version": 1,
+  "name": "Dracula",
+  "author": "Dracula Theme",
+  "dark": {
+    "accent": "oklch(0.7420 0.1485 301.9)",
+    "neutral": "oklch(0.2882 0.0221 277.5)"
+  },
+  "light": {
+    "accent": "oklch(0.5091 0.1878 287.1)",
+    "neutral": "oklch(0.9869 0.0214 95.3)"
+  }
+}

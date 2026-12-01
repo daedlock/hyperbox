@@ -32,3 +32,8 @@ debug = "line-tables-only"
 # usable; our own crates stay unoptimized and fast to rebuild.
 [profile.dev.package."*"]
 opt-level = 2
+
+# The theme engine makes and audits palettes at start and on every edit in the editor: about ten
+# times slower unoptimized, which a dev build and its QML tests feel.
+[profile.dev.package.hyperbox-tokens]
+opt-level = 2

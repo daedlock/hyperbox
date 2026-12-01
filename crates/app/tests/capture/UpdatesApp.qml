@@ -12,7 +12,8 @@ import "../../../ui/tests/support"
 // name picks the state, the theme and the window size:
 //   hyperbox-capture file://$PWD/crates/app/tests/capture/UpdatesApp.qml <dir>/ready-dark-1440x900.png 1440 900 dark
 // States: the artboard's state names (about, checking, downloading, ready, ready-menu, available,
-// package-available, source, …).
+// package-available, source, …). offer-available, offer-ready and package-offer show the inverted
+// toast of a new version over the mail.
 Item {
     id: test
     readonly property bool busy: true
@@ -33,11 +34,13 @@ Item {
         look.sync()
         const s = test.state
         updatePrefs.setValue("checkAutomatically", !s.endsWith("check-off"))
-        updatePrefs.setValue("installAutomatically", !["available", "available-menu", "palette-available", "switch-focus"].includes(s))
+        updatePrefs.setValue("installAutomatically", !["available", "offer-available", "package-offer", "available-menu", "palette-available", "switch-focus"].includes(s))
         updatePrefs.setValue("lastChecked", Date.now() - 12 * 60000)
         updatePrefs.setValue("lastRunVersion", s === "updated" ? "0.0.9" : AppInfo.version)
         updatePrefs.setValue("restartVersion", s.startsWith("install-failed") ? "9.9.9" : "")
         updatePrefs.setValue("failToastFor", s === "install-failed-about" ? "9.9.9" : "")
+        // Only the offer states show the new version's toast.
+        updatePrefs.setValue("offerDismissed", s.includes("offer") ? 0 : Date.now())
         updatePrefs.setValue("notesJson", JSON.stringify({ [AppInfo.version]: [
             "The first release: one window for mail, calendar and booking links on every Linux desktop.",
             "An AppImage for every distribution, and the AUR package hyperbox-bin.",
@@ -66,7 +69,8 @@ Item {
             updated: "idle", failed: "failed", "failed-auto": "idle", "install-failed": "ready", "install-failed-about": "ready",
             offline: "idle", "version-copied": "idle", "package-current": "idle", "package-available": "available",
             "package-copied": "available", "package-explained": "available", "package-installed": "installed",
-            "package-check-off": "idle", source: "unsupported"
+            "package-check-off": "idle", source: "unsupported", "offer-available": "available", "offer-ready": "ready",
+            "package-offer": "available"
         })[test.state] ?? "idle"
         property string newVersion: ["idle", "checking", "failed", "unsupported"].includes(state) ? "" : "9.9.9"
         property real newSize: 12373196
@@ -111,7 +115,7 @@ Item {
         })
     }
 
-    readonly property bool mail: ["ready-rail", "ready-menu", "available-menu", "palette", "palette-check", "palette-available", "updated", "install-failed"].includes(state)
+    readonly property bool mail: state.includes("offer") || ["ready-rail", "ready-menu", "available-menu", "palette", "palette-check", "palette-available", "updated", "install-failed"].includes(state)
 
     function prepare() {
         const u = main.updates
@@ -166,7 +170,8 @@ Item {
             { what: "its size", until: () => test.main.width === test.windowWidth && test.main.height === test.windowHeight },
             { what: "the mail is there", until: () => !!test.shell().mailboxChosen, then: () => { test.prepare(); test.mark = Date.now() } },
             { what: "the page", until: () => test.since(700), then: () => { test.act(); test.mark = Date.now() } },
-            { what: "settled", until: () => test.since(900), then: () => test.shoot() }
+            { what: "settled", until: () => test.since(900) && (!test.state.includes("offer") || test.since(1800) && test.shell().compose.toast.opened),
+              then: () => test.shoot() }
         ]
     }
 }

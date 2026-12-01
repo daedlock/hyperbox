@@ -1,0 +1,69 @@
+import QtQuick
+import Hyperbox
+import Hyperbox.Ui
+
+// What Mail gives the command palette (CommandCenter): the actions of the open thread or the
+// selection, a reply's booking links, then Mail's own actions and its folders. Also the Shortcuts
+// artboard (?), which the sidebar More menu and the palette open.
+Item {
+    id: commands
+    required property Item shell
+    readonly property bool opened: shortcuts.visible
+    // Ctrl K may open the palette: not over a compose sheet, whose editor uses Ctrl K for links.
+    readonly property bool paletteKeys: shell.visible && shell.mailContentActive && !shell.compose.sheet.visible
+    readonly property var sources: [thread, reply, page]
+
+    function openShortcuts() { shortcuts.open() }
+
+    Shortcut { sequence: "?"; enabled: commands.paletteKeys; onActivated: commands.openShortcuts() }
+    Shortcut { sequence: "Ctrl+Q"; enabled: commands.shell.visible && commands.shell.mailContentActive; onActivated: if (commands.shell.compose.mayQuit()) commands.shell.compose.quit() }
+
+    // The open thread's actions, or the selection's (artboard MultiSelectPalette): only the ones
+    // that can run now.
+    CommandSource {
+        id: thread
+        active: commands.shell.mailContentActive
+        rank: 0
+        prefix: commands.shell.selecting ? qsTr("%1 selected").arg(commands.shell.threads.checkedCount) : ""
+        prepare: () => commands.shell.readerActions.preparePalette()
+        groups: () => {
+            const reader = commands.shell.readerActions
+            return [{title: qsTr("Actions"), items: reader.paletteItems.map(item => Object.assign({}, item, {run: () => reader.runCurrent(item.id)}))}]
+        }
+    }
+    // A reply gets booking links (booking.md "Entry points").
+    CommandSource {
+        id: reply
+        active: commands.shell.mailContentActive && commands.shell.compose.replying
+        rank: 0
+        groups: () => {
+            const compose = commands.shell.compose
+            if (!BookingKit.loaded || !BookingKit.turnedOn) return []
+            return [{title: qsTr("Reply"), items: BookingKit.eventTypes.filter(t => t.active)
+                .map(t => ({id: "insertBooking:" + t.id, label: qsTr("Insert booking link: %1").arg(t.title), icon: "link", run: () => compose.insertBookingLink(t)}))
+                .concat([{id: "shareTimes", label: qsTr("Share times…"), icon: "clock", run: () => compose.shareBookingTimes()}])}]
+        }
+    }
+    CommandSource {
+        id: page
+        active: commands.shell.mailContentActive
+        rank: 1
+        placeholder: qsTr("Type a command, folder, or person")
+        showShortcuts: () => commands.openShortcuts()
+        groups: () => {
+            const shell = commands.shell
+            const actions = [{id: "search", label: qsTr("Search"), icon: "search", kbd: "/", run: () => shell.listPane.search.input.forceActiveFocus()}]
+                .concat(shell.folderGroupItems())
+                .concat([{id: "shortcuts", label: qsTr("Keyboard shortcuts"), icon: "keyboard", kbd: "?", run: () => commands.openShortcuts()}])
+            const folders = [{id: "folder:-1:inbox:", label: qsTr("Unified Inbox"), icon: "inbox", run: () => shell.go(-1, "inbox", "")}]
+            for (const a of shell.nav.accounts) {
+                for (const row of a.rows) {
+                    folders.push({id: "folder:" + a.id + ":" + row.key + ":" + row.folder, label: row.folder || row.label, hint: a.name,
+                                  account: a.tone, icon: row.icon, run: () => shell.go(a.id, row.key, row.folder)})
+                }
+            }
+            return [{title: qsTr("Mail"), items: actions}, {title: qsTr("Folders"), items: folders}]
+        }
+    }
+    ShortcutSheet { id: shortcuts; objectName: "globalShortcutSheet" }
+}

@@ -101,8 +101,12 @@ Window {
         id: appearanceSettings
         location: AppInfo.settingsFile
         category: "appearance"
-        // system | dark | light
-        property string theme: "system"
+        // system (the desktop's choice) | dark | light: the version of the theme on show.
+        property string mode: "system"
+        // The theme (docs/adr/0019): hyperbox | desktop | stock:<id> | custom:<id>.
+        property string theme: "desktop"
+        // Another theme for the light version; empty: the same theme.
+        property string themeLight: ""
         // classic | islands
         property string layout: "classic"
         // compact | comfortable
@@ -114,8 +118,11 @@ Window {
         property bool matchHtmlMail: true
         // system (the desktop's setting) | full | reduced
         property string motion: "system"
+        onModeChanged: window.applyTheme()
         onThemeChanged: window.applyTheme()
+        onThemeLightChanged: window.applyTheme()
     }
+    ThemeState { id: appTheme; appearance: appearanceSettings }
     Binding { target: Format; property: "relativeTimestamps"; value: appearanceSettings.relativeTimestamps }
     Binding { target: Theme; property: "layout"; value: appearanceSettings.layout }
     Binding { target: Theme; property: "windowActive"; value: window.active }
@@ -249,6 +256,12 @@ Window {
     }
 
     function openNotification(kind, account, target, detail) {
+        // The update's button takes the step; a click on its text shows the toast again.
+        if (kind === "updateAction") return updateFlow.takeOffer()
+        if (kind === "update") {
+            updatePrefs.offerDismissed = 0
+            return
+        }
         if (!shell.item || kind === "open") return
         // A booking opens in the bookings list; a lost calendar opens Settings › Booking.
         if (kind === "booking") return openBookingAt("bookings", detail)
@@ -305,6 +318,10 @@ Window {
         property string failToastFor: ""
         // The release notes the feed gave, by version (UpdateFlow.installedNotes).
         property string notesJson: "{}"
+        // The new version's toast was dismissed at this time (ms); it hides for a day.
+        property real offerDismissed: 0
+        // The desktop notification showed for this version and step ("0.3.0:update").
+        property string notifiedOffer: ""
     }
     readonly property alias updates: updateFlow
     UpdateFlow {
@@ -362,6 +379,38 @@ Window {
             updateFlow.startToastShown()
         }
     }
+    // A new version: the inverted toast with the next step ("Update now", "Restart to update"),
+    // while the person looks at mail and no other toast shows. Dismiss hides it for a day.
+    Timer {
+        interval: 1200
+        repeat: true
+        running: updateFlow.offer !== "" && updateFlow.startToast === "" && !!shell.item && window.visible
+            && window.lookingAtMail && !window.settingsOpen
+        onTriggered: {
+            const compose = shell.item.compose
+            if (compose.sheet.visible || compose.toast.visible || updateFlow.offerSnoozed(Date.now())) return
+            compose.showToast({ message: updateFlow.offerTitle, icon: "download", action: updateFlow.offerAction,
+                                tone: "inverse", onDismiss: () => updateFlow.dismissOffer() },
+                              () => updateFlow.takeOffer())
+        }
+    }
+    // The desktop notification: once for each version and step.
+    readonly property string updateOfferKey: updateFlow.offer === "" ? "" : updateFlow.newVersion + ":" + updateFlow.offer
+    onUpdateOfferKeyChanged: notifyUpdate()
+    function notifyUpdate() {
+        if (!desktopStarted || updateOfferKey === "" || updatePrefs.notifiedOffer === updateOfferKey) return
+        updatePrefs.notifiedOffer = updateOfferKey
+        desktop.updateAvailable(updateFlow.offerTitle, updateFlow.offerBody,
+                                updateFlow.offer === "details" ? "" : updateFlow.offerAction)
+    }
+    Connections {
+        target: updateFlow
+        // The step changed (the download started or ended): the toast shows the new one.
+        function onOfferChanged() {
+            const toast = shell.item?.compose.toast
+            if (toast && toast.visible && toast.inverse) toast.close()
+        }
+    }
     // P4: a package manager may have installed a newer version while Hyperbox ran.
     onActiveChanged: if (active && updateFlow.packaged) updateFlow.source.refreshInstalled()
 
@@ -389,9 +438,10 @@ Window {
     // A reminder or a change opens its event card; a cancellation or a summary opens its day;
     // the missed-reminders summary opens today.
     property var calendarTarget: null
-    function openCalendarAt(key, date) {
+    // `create`: a new event today (the palette's "New event" from Mail or Settings).
+    function openCalendarAt(key, date, create = false) {
         settingsOpen = false
-        calendarTarget = { key: key, date: date }
+        calendarTarget = { key: key, date: date, create: create }
         requestWorkspace(true)
         showCalendarTarget()
     }
@@ -399,7 +449,9 @@ Window {
         if (!calendarTarget || !displayingCalendar) return
         const target = calendarTarget
         calendarTarget = null
-        if (target.key) calendar.item.openEvent(target.key, target.date)
+        // After the page takes the keys: it makes an event only while it is the active page.
+        if (target.create) Qt.callLater(() => calendar.item?.createOnDate(calendar.item.today))
+        else if (target.key) calendar.item.openEvent(target.key, target.date)
         else if (target.date) calendar.item.selectDate(calendar.item.parseDate(target.date))
         else calendar.item.goToday()
     }
@@ -594,7 +646,7 @@ Window {
 
         Loader {
             id: shell
-            anchors { fill: parent; leftMargin: stage.pageLeft }
+            anchors { fill: parent; leftMargin: stage.pageLeft; rightMargin: themeEditor.dockWidth }
             active: !window.shuttingDown && window.mailReady
             visible: (!window.settingsOpen || settingsFade.progress < 1) && (!window.displayingCalendar || workspaceFade.progress < 1)
             enabled: !window.settingsOpen && !window.displayingCalendar && !window.adding
@@ -604,7 +656,7 @@ Window {
                 updates: updateFlow
                 windowHandlesClose: true
                 appRail: windowRail
-                frameWidth: stage.width
+                frameWidth: stage.width - themeEditor.dockWidth
                 workspaceActive: !window.displayingCalendar && !window.settingsOpen && !window.adding
                 calendarPending: window.calendarPending
                 onCalendarRequested: reason => window.requestWorkspace(true, reason)
@@ -645,7 +697,7 @@ Window {
         Loader {
             id: calendar
             objectName: "calendarLoader"
-            anchors { fill: parent; leftMargin: stage.pageLeft }
+            anchors { fill: parent; leftMargin: stage.pageLeft; rightMargin: themeEditor.dockWidth }
             active: window.calendarVisited && !window.shuttingDown && window.mailReady
             asynchronous: true
             visible: active && (!window.settingsOpen || settingsFade.progress < 1) && (window.displayingCalendar || workspaceFade.progress > 0)
@@ -659,7 +711,7 @@ Window {
             Binding { target: calendar.item; property: "workspaceMenuOpen"; value: shell.item?.globalMenusOpen ?? false; when: !!calendar.item }
             Binding { target: calendar.item; property: "gravatar"; value: privacySettings.gravatar; when: !!calendar.item }
             Binding { target: calendar.item; property: "appRail"; value: windowRail; when: !!calendar.item }
-            Binding { target: calendar.item; property: "frameWidth"; value: stage.width; when: !!calendar.item }
+            Binding { target: calendar.item; property: "frameWidth"; value: stage.width - themeEditor.dockWidth; when: !!calendar.item }
             // One account choice for both apps: the calendar shows the account chosen in the rail.
             Binding { target: calendar.item; property: "accountScope"; value: shell.item?.scope ?? -1; when: !!calendar.item && !!shell.item }
             Connections {
@@ -732,7 +784,31 @@ Window {
                 onBookingBackToReply: window.onMail(() => shell.item?.compose.shareBookingTimes())
                 onBookingCompose: text => window.onMail(() => shell.item?.compose.newMessageWithText(text))
                 onBookingShareTimes: window.onMail(() => shell.item?.compose.shareBookingTimes())
+                themeState: appTheme
+                onThemeEditRequested: (entry, copy) => window.editTheme(entry, copy)
+                onThemeImportRequested: source => themeImport.start(source)
             }
+        }
+
+        // The theme editor (artboard ThemeEditor) docks at the right of the mail or the calendar, so
+        // its colors show on the real app while it is open. Settings closes while it is open and
+        // comes back to Appearance after it.
+        Loader {
+            id: themeEditor
+            readonly property real dockWidth: active ? width : 0
+            anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
+            width: item?.implicitWidth ?? 0
+            active: window.themeEditing && !window.shuttingDown
+            sourceComponent: ThemeEditor {
+                themes: appTheme
+                onClosed: (id, use) => window.themeEdited(id, use)
+            }
+        }
+        ThemeImport {
+            id: themeImport
+            themes: appTheme
+            onImported: (id, text) => appTheme.result(id, text)
+            onEditRequested: entry => window.editTheme(entry, false)
         }
 
         // Add account fades over the app (in when opened, out into the added account's inbox).
@@ -783,6 +859,23 @@ Window {
     // Return keyboard focus to the workspace that opened Settings.
     // Settings opened from the rail give the focus back to the rail's Settings button.
     property bool settingsFromRail: false
+
+    property bool themeEditing: false
+    function editTheme(entry, copy) {
+        themeEditing = true
+        closeSettings()
+        Qt.callLater(() => themeEditor.item?.start(entry, copy))
+    }
+    function themeEdited(id, use) {
+        themeEditing = false
+        if (use && id) {
+            if (appTheme.scheme === "light" && appearanceSettings.themeLight !== "") appearanceSettings.themeLight = id
+            else appearanceSettings.theme = id
+        }
+        applyTheme()
+        openSettingsSection(qsTr("Appearance"))
+        if (id) Qt.callLater(() => appTheme.result(id, qsTr("Saved")))
+    }
     function closeSettings() {
         settingsOpen = false
         const fromRail = settingsFromRail
@@ -793,6 +886,34 @@ Window {
             else (displayingCalendar ? calendar.item : shell.item)?.restoreAfterSettings(workspaceFocusReason)
         })
     }
+    // Mail or Calendar from anywhere, as the rail opens them.
+    function showWorkspace(wantCalendar) {
+        if (settingsOpen) closeSettings()
+        requestWorkspace(wantCalendar, Qt.TabFocusReason)
+    }
+
+    // The one command palette (Ctrl K): the focus and the selection of the page on show first,
+    // then the page, then the whole app.
+    CommandCenter {
+        id: commandCenter
+        keysEnabled: window.mailReady && !window.adding && !window.calendarPending
+            && (window.settingsOpen ? !(settingsView.item?.pages.busy ?? true)
+                : ((window.displayingCalendar ? calendar.item?.paletteKeys : shell.item?.paletteKeys) ?? false))
+        sources: !window.mailReady ? [] : globalCommands.sources
+            .concat(!window.settingsOpen && !window.displayingCalendar ? shell.item?.commandSources ?? [] : [])
+            .concat(!window.settingsOpen && window.displayingCalendar ? calendar.item?.commandSources ?? [] : [])
+    }
+    GlobalCommands {
+        id: globalCommands
+        host: window
+        appearance: appearanceSettings
+        updates: updateFlow
+        mailShell: shell.item
+        calendarPage: calendar.item
+        settings: settingsView.item
+    }
+    Binding { target: shell.item; property: "commandCenter"; value: commandCenter; when: !!shell.item }
+
     // The last account removed: first-run setup starts again from Welcome.
     Connections {
         target: window.mailOpen ? AccountSetup : null
@@ -805,10 +926,10 @@ Window {
         }
     }
 
-    // The System theme is the default Appearance: light or dark as the desktop prefers, colors
-    // from the desktop, and its reduced-motion setting. It follows desktop changes live, with the
-    // cross-fade; the first read, before the window shows, applies at once. Dark and Light are the
-    // Hyperbox palettes. Motion follows the desktop while the Motion setting is System.
+    // The default Appearance is Mode System with the Desktop theme: light or dark as the desktop
+    // prefers, colors from the desktop, and its reduced-motion setting. It follows desktop changes
+    // live, with the cross-fade; the first read, before the window shows, applies at once. Motion
+    // follows the desktop while the Motion setting is System.
     Connections {
         target: DesktopTheme
         function onPalettesJsonChanged() {
@@ -823,21 +944,23 @@ Window {
     }
 
     function applyTheme() {
-        stage.change(() => {
-            if (appearanceSettings.theme === "system") {
-                if (DesktopTheme.palettesJson.length > 0)
-                    Theme.systemPalettes = JSON.parse(DesktopTheme.palettesJson)
-                Theme.current = DesktopTheme.dark ? "system-dark" : "system-light"
-            } else {
-                Theme.current = appearanceSettings.theme === "light" ? "light" : "dark"
-            }
-        })
+        if (!appTheme.draft) stage.change(() => appTheme.applyNow())
+    }
+    // Stock and own themes are in the list, read on a worker: apply again once it is there.
+    Connections {
+        target: Themes
+        function onListJsonChanged() {
+            if (appearanceSettings.theme.includes(":") || appearanceSettings.themeLight.includes(":"))
+                window.applyTheme()
+        }
     }
 
-    // Dark and Light need nothing from the desktop: the first frame has them.
+    // A fixed mode with a theme that needs nothing from the desktop: the first frame has it.
     Component.onCompleted: {
         if (updateFlow.startToast === "") updateFlow.firstRun()
-        if (appearanceSettings.theme !== "system") applyTheme()
+        appTheme.migrate()
+        if (appearanceSettings.mode !== "system" && appearanceSettings.theme !== "desktop"
+                && appearanceSettings.themeLight !== "desktop") applyTheme()
         if (mailOpen) startMail()
     }
     onMailOpenChanged: if (mailOpen) startMail()
@@ -850,6 +973,7 @@ Window {
         desktop.setCalendarShown(lookingAtCalendar)
         configureNotifications()
         if (desktop.liveProfile) desktop.requestBackground(notificationPrefs.login)
+        notifyUpdate()
         showTrayIcon()
         Tray.start(qsTr("Hyperbox"), qsTr("Open Hyperbox"), qsTr("Compose"), qsTr("Quit Hyperbox"))
     }

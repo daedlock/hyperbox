@@ -35,6 +35,21 @@ enum Key {
     /// A booking change (booking.md H-6), by a hash of the booking id; 0 is "Booking cannot
     /// reach your calendar".
     Booking(u64),
+    /// A new version of Hyperbox: one at a time, updated in place as the update moves on.
+    AppUpdate,
+}
+
+/// What the app asks the worker for, besides the settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Request {
+    /// The window closed for the first time and Hyperbox runs on in the background.
+    StillRunning,
+    /// A new version: its text, and the label of the button that takes the next step.
+    AppUpdate {
+        title: String,
+        body: String,
+        button: Option<String>,
+    },
 }
 
 impl Key {
@@ -85,6 +100,8 @@ enum Notifies {
 }
 
 const JOIN: &str = "join";
+/// The app update's button: "Update now" or "Restart to update".
+const UPDATE: &str = "update";
 const ANSWERS: [(&str, &str); 3] = [
     ("accepted", "Yes"),
     ("tentative", "Maybe"),
@@ -185,6 +202,8 @@ struct Delivery<N> {
     synced: bool,
     /// The booking each booking notification opens.
     booking_ids: HashMap<u64, String>,
+    /// The label of the app update's button, if it has one.
+    update_button: Option<String>,
 }
 
 impl<N: Notifier> Delivery<N> {
@@ -197,6 +216,7 @@ impl<N: Notifier> Delivery<N> {
             answers: HashMap::new(),
             synced: false,
             booking_ids: HashMap::new(),
+            update_button: None,
         }
     }
 
@@ -249,12 +269,20 @@ impl<N: Notifier> Delivery<N> {
             _ if key.calendar() => Category::Calendar,
             _ => Category::Mail,
         };
+        let update_button;
         let buttons: &[(&str, &str)] = match &notice.event {
             Some(EventTarget {
                 kind: Notifies::Invitation { .. },
                 ..
             }) => &ANSWERS,
             Some(EventTarget { join: Some(_), .. }) => &[(JOIN, "Join")],
+            None if key == Key::AppUpdate => match &self.update_button {
+                Some(label) => {
+                    update_button = [(UPDATE, label.as_str())];
+                    &update_button
+                }
+                None => &[],
+            },
             _ => &[],
         };
         let text = desktop::Notice {
@@ -304,7 +332,11 @@ impl<N: Notifier> Delivery<N> {
         let keys = self.shown.keys().copied().collect::<Vec<_>>();
         for key in keys {
             // Reminders show also while the window is active (CR4).
-            if prefs.foreground && key != Key::Background && !key.calendar() {
+            // The app's own notices stay: the window shows no other sign of them.
+            if prefs.foreground
+                && !matches!(key, Key::Background | Key::AppUpdate)
+                && !key.calendar()
+            {
                 self.withdraw(key).await;
             } else if let Key::Mail(account) = key {
                 // A narrower scope drops the mail it no longer covers; Nothing withdraws.
@@ -923,6 +955,11 @@ impl<N: Notifier> Delivery<N> {
                     -1,
                     self.booking_ids.remove(&hash).unwrap_or_default(),
                 ),
+                // The button takes the update's next step; a click on the text opens the window.
+                Key::AppUpdate if action.as_deref() == Some(UPDATE) => {
+                    ("updateAction", -1, -1, String::new())
+                }
+                Key::AppUpdate => ("update", -1, -1, String::new()),
             };
             let _ = qt.queue(move |bridge| {
                 let token = QString::from(token.as_str());
@@ -945,7 +982,7 @@ impl<N: Notifier> Delivery<N> {
 pub(super) async fn run<N, F>(
     qt: CxxQtThread<DesktopNotifications>,
     mut prefs: watch::Receiver<Preferences>,
-    mut first_close: mpsc::Receiver<()>,
+    mut requests: mpsc::Receiver<Request>,
     mut engine: broadcast::Receiver<Event>,
     mut bookings: broadcast::Receiver<crate::service::booking::Notice>,
     mut connect: impl FnMut() -> F + Send,
@@ -999,11 +1036,17 @@ pub(super) async fn run<N, F>(
                     }
                 }
             }
-            request = first_close.recv() => {
-                if request.is_none() { break }
-                state.show(Key::Background, Notice { title: "Hyperbox is still running".into(),
-                    body: "It keeps getting mail and sending from the Outbox. Quit from the menu to stop it.".into(), thread: None, event: None }).await;
-            }
+            request = requests.recv() => match request {
+                None => break,
+                Some(Request::StillRunning) => {
+                    state.show(Key::Background, Notice { title: "Hyperbox is still running".into(),
+                        body: "It keeps getting mail and sending from the Outbox. Quit from the menu to stop it.".into(), thread: None, event: None }).await;
+                }
+                Some(Request::AppUpdate { title, body, button }) => {
+                    state.update_button = button;
+                    state.show(Key::AppUpdate, Notice { title, body, thread: None, event: None }).await;
+                }
+            },
             _ = &mut reminder, if state.desktop.is_some() => {
                 let current = prefs.borrow().clone();
                 let next = state.remind(&current).await;
@@ -1165,6 +1208,54 @@ mod tests {
                 .show(Key::Background, text("Hyperbox is still running"))
                 .await
         );
+    }
+
+    #[tokio::test]
+    async fn the_app_update_carries_its_next_step_and_stays_while_the_window_is_active() {
+        use hyperbox_desktop::notifications::fake;
+        let (notifier, driver) = fake::fake();
+        let mut delivery = Delivery::new(Some(notifier));
+        let notice = |title: &str| Notice {
+            title: title.into(),
+            body: String::new(),
+            thread: None,
+            event: None,
+        };
+        delivery.update_button = Some("Update now".into());
+        assert!(
+            delivery
+                .show(Key::AppUpdate, notice("Hyperbox 9.9.9 is available"))
+                .await
+        );
+        // A package install has no button: the package manager takes the step.
+        delivery.update_button = None;
+        assert!(
+            delivery
+                .show(Key::AppUpdate, notice("Hyperbox 9.9.9 is installed"))
+                .await
+        );
+        {
+            let log = driver.log();
+            let shown: Vec<_> = log
+                .shown
+                .iter()
+                .map(|s| (s.number, s.replaced, s.buttons.clone()))
+                .collect();
+            assert_eq!(
+                shown,
+                [(1, None, vec![UPDATE.to_string()]), (1, Some(1), vec![]),]
+            );
+        }
+        delivery
+            .preferences_changed(Preferences {
+                scope: Scope::All,
+                accounts: BTreeMap::new(),
+                foreground: true,
+                calendar_shown: false,
+                twelve_hour: false,
+            })
+            .await;
+        assert!(driver.log().closed.is_empty());
     }
 
     #[test]

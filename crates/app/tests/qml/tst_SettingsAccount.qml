@@ -3,6 +3,7 @@ import QtTest
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
+import "../../../ui/tests/support/reveal.js" as Scroll
 
 // Run by crates/app/tests/qml.rs. The real window in the demo, with real clicks
 // and keys: Density and Motion apply at once; a click on an account opens its page; an empty name
@@ -31,6 +32,7 @@ Item {
     }
     function click(item) {
         check(item !== null, "a control to click")
+        if (item) Scroll.reveal(item)
         if (item) events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
     }
     function key(k, modifiers) {

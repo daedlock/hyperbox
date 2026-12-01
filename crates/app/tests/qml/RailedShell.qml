@@ -33,5 +33,7 @@ Item {
         anchors { fill: parent; leftMargin: rail.visible ? Theme.railWidth : 0 }
         appRail: rail
         frameWidth: root.width
+        commandCenter: commands
     }
+    CommandCenter { id: commands; sources: shell.commandSources; keysEnabled: shell.paletteKeys }
 }

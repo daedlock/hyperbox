@@ -19,9 +19,11 @@ Item {
     property bool island: false
     // A narrow window: the section list is the first page, and a section opens over it.
     property bool narrow: false
-    // { theme: system | dark | light, density: compact | comfortable,
+    // { mode: system | dark | light, theme, themeLight, density: compact | comfortable,
     //   motion: system | full | reduced } (QtCore Settings in Main.qml).
     required property QtObject appearance
+    // The theme engine's state (Main.qml); the Theme group shows when there is one.
+    property ThemeState themeState: null
     // Sender lookups and remote content settings (QtCore Settings in Main.qml; the reader reads it).
     required property QtObject privacy
     required property QtObject notifications
@@ -104,6 +106,11 @@ Item {
     signal bookingClosed()
     signal bookingCompose(string text)
     signal bookingShareTimes()
+    // Settings › Appearance › Theme: the editor opens for `entry` (null: a new theme); `copy` makes
+    // a new theme from it.
+    signal themeEditRequested(var entry, bool copy)
+    // Import from "file" or "clipboard".
+    signal themeImportRequested(string source)
 
     function openSection(name) {
         sectionPages[sections.indexOf(name)].scrollTop()
@@ -136,6 +143,8 @@ Item {
         } else if (focus === "check") {
             updates.check()
             updateStatus.checkButton.forceActiveFocus(Qt.TabFocusReason)
+        } else if (focus === "command") {
+            updateStatus.commandField.button.forceActiveFocus(Qt.TabFocusReason)
         } else if (focus === "restart") {
             updateStatus.primaryButton.forceActiveFocus(Qt.TabFocusReason)
         } else if (focus === "notes") {
@@ -441,19 +450,19 @@ Item {
             title: qsTr("Interface")
             SettingCard {
                 SettingRow {
-                    title: qsTr("Theme")
+                    title: qsTr("Mode")
                     description: qsTr("System follows your desktop.")
                     Segmented {
                         id: themeControl
                         Layout.preferredWidth: 240
-                        label: qsTr("Theme")
+                        label: qsTr("Mode")
                         options: [
                             { value: "system", label: qsTr("System") },
                             { value: "dark", label: qsTr("Dark") },
                             { value: "light", label: qsTr("Light") }
                         ]
-                        value: root.appearance.theme
-                        onActivated: v => root.appearance.theme = v
+                        value: root.appearance.mode
+                        onActivated: v => root.appearance.mode = v
                     }
                 }
                 SettingRow {
@@ -486,6 +495,21 @@ Item {
                         value: root.appearance.motion
                         onActivated: v => root.appearance.motion = v
                     }
+                }
+            }
+        }
+        // The theme picker (artboard ThemePicker): its own grid of theme rows.
+        SettingGroup {
+            visible: root.themeState !== null
+            title: qsTr("Theme")
+            Loader {
+                Layout.fillWidth: true
+                active: root.themeState !== null
+                sourceComponent: ThemeSection {
+                    themes: root.themeState
+                    appearance: root.appearance
+                    onEditRequested: (entry, copy) => root.themeEditRequested(entry, copy)
+                    onImportRequested: source => root.themeImportRequested(source)
                 }
             }
         }

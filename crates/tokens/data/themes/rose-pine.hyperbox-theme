@@ -1,0 +1,14 @@
+{
+  "format": "hyperbox-theme",
+  "version": 1,
+  "name": "Rosé Pine",
+  "author": "Rosé Pine",
+  "dark": {
+    "accent": "oklch(0.7760 0.0945 305.0)",
+    "neutral": "oklch(0.2134 0.0255 291.1)"
+  },
+  "light": {
+    "accent": "oklch(0.6171 0.0738 305.7)",
+    "neutral": "oklch(0.9699 0.0113 71.9)"
+  }
+}

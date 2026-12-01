@@ -239,6 +239,14 @@ pub fn audit(colors: &ThemeColors) -> Result<Vec<String>, Error> {
             fails.push(format!("skeleton {s} on {g}: full {full:.2} low {low:.2}"));
         }
     }
+    // Text keeps its order: fg, then fg-muted, then fg-subtle, each further from the text color.
+    let dark = p.get("canvas")?.l < 0.5;
+    let l = |t: &str| p.get(t).map(|c| if dark { c.l } else { 1.0 - c.l });
+    for (a, b) in [("fg", "fg-muted"), ("fg-muted", "fg-subtle")] {
+        if l(a)? < l(b)? {
+            fails.push(format!("text order: {a} is not above {b}"));
+        }
+    }
     let dots: Vec<(&str, [f64; 3])> = DOTS
         .iter()
         .chain(&["accent-solid"])

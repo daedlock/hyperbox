@@ -1,0 +1,14 @@
+{
+  "format": "hyperbox-theme",
+  "version": 1,
+  "name": "Gruvbox",
+  "author": "Pavel Pertsev",
+  "dark": {
+    "accent": "oklch(0.7311 0.1820 51.7)",
+    "neutral": "oklch(0.2768 0.0000 0.0)"
+  },
+  "light": {
+    "accent": "oklch(0.5126 0.1616 39.3)",
+    "neutral": "oklch(0.9555 0.0555 96.2)"
+  }
+}

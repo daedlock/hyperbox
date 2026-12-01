@@ -16,13 +16,16 @@ import Hyperbox.Ui
 // for duration-toast-error-life and screen readers hear it at once.
 // F6 moves the focus to the action (or Dismiss) and pauses the time; Esc there closes the toast and
 // gives the focus back.
+// `tone: "inverse"` is a call to action (a new version of Hyperbox): the inverted card, the action
+// as the card's one filled button, and Dismiss. It stays until the person acts or dismisses it.
 T.Popup {
     id: control
 
     property string message
-    // "" | "error"
+    // "" | "error" | "inverse"
     property string tone: ""
     readonly property bool error: tone === "error"
+    readonly property bool inverse: tone === "inverse"
     // An icon name from Icons.qml; an error toast always shows "alert".
     property string icon: "check"
     // The undo, which repeats the verb: "Undo", "Undo send". On an error, the fix: "Try again".
@@ -125,7 +128,7 @@ T.Popup {
             implicitHeight: 40
             level: Theme.shadow.popover
             radius: Theme.radiusXl
-            color: Theme.surfaceRaised
+            color: control.inverse ? Theme.primary : Theme.surfaceRaised
 
             // .hb-toast__track: 2 px, 16 px from the sides and 4 px from the bottom.
             Rectangle {
@@ -154,7 +157,7 @@ T.Popup {
                 Layout.topMargin: control.error ? 3 : 0
                 name: control.error ? "alert" : control.icon
                 size: 16
-                color: control.error ? Theme.danger : Theme.fgMuted
+                color: control.error ? Theme.danger : control.inverse ? Theme.fgOnPrimary : Theme.fgMuted
             }
             Label {
                 id: messageLabel
@@ -171,6 +174,7 @@ T.Popup {
                 // changes the punctuation widths.
                 font.features: control.countdown ? { "tnum": 1 } : ({})
                 text: control.message
+                color: control.inverse ? Theme.fgOnPrimary : Theme.fg
                 // A countdown label changes every second; screen readers hear `announce` instead.
                 Accessible.ignored: control.countdown
 
@@ -184,7 +188,6 @@ T.Popup {
                 id: actionButton
                 Layout.alignment: control.error ? Qt.AlignTop : Qt.AlignVCenter
                 visible: control.action !== ""
-                variant: "ghost"
                 size: "sm"
                 // The raised hover and pressed fills (.hb-toast scope) equal the card ones in every
                 // theme; tst_Feedback checks it.
@@ -196,15 +199,18 @@ T.Popup {
                     control.actionClicked()
                     control.close()
                 }
+                onInverse: control.inverse
+                variant: control.inverse ? "primary" : "ghost"
             }
             // .hb-toast__close: margin-left −6px.
             IconButton {
                 id: dismissButton
-                visible: control.error
-                Layout.alignment: Qt.AlignTop
+                visible: control.error || control.inverse
+                Layout.alignment: control.error ? Qt.AlignTop : Qt.AlignVCenter
                 Layout.leftMargin: -6
                 size: "sm"
                 onCard: true
+                onInverse: control.inverse
                 forceState: control.forceState === "focus" && !actionButton.visible ? "focus" : ""
                 icon.name: "x"
                 text: qsTr("Dismiss")
@@ -223,8 +229,8 @@ T.Popup {
         duration: control.lifetime
         easing.type: Easing.BezierSpline
         easing.bezierCurve: Theme.easing.linear
-        // `running &&`: Qt warns when a stopped animation is paused.
-        paused: running && control.paused
+        // `running &&`: Qt warns when a stopped animation is paused. A call to action waits.
+        paused: running && (control.paused || control.inverse)
         onFinished: control.close()
     }
 

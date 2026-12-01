@@ -3,6 +3,7 @@ import QtTest
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
+import "../../../ui/tests/support/reveal.js" as Scroll
 
 // Run by crates/app/tests/qml.rs. The real window in the demo: a real click on the rail's
 // Settings button opens Settings, a click on "Light" changes the theme at once, a click on
@@ -27,6 +28,7 @@ Item {
     }
     function click(item) {
         check(item !== null, "a control to click")
+        if (item) Scroll.reveal(item)
         if (item) events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
     }
     TestEvent { id: events }
@@ -52,12 +54,13 @@ Item {
               then: () => {
                   check(!test.shell.visible, "the mail is hidden")
                   check(test.settings.section === "Appearance", "Appearance opens first")
-                  check(test.settings.themeControl.value === "system", "System is the default theme")
+                  check(test.settings.themeControl.value === "system", "System is the default mode")
                   test.click(test.find(test.settings.themeControl, "Light"))
               } },
-            { what: "Light applies at once", until: () => Theme.current === "light",
+            // The default theme is Desktop: its light version (made by the engine) shows.
+            { what: "Light applies at once", until: () => Theme.current === "system-light",
               then: () => {
-                  check(test.settings.appearance.theme === "light", "the choice is kept")
+                  check(test.settings.appearance.mode === "light", "the choice is kept")
                   // A mail shortcut does nothing in Settings.
                   const row = test.shell.listPane.currentIndex
                   main.requestActivate()

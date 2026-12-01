@@ -127,6 +127,33 @@ pub fn system_theme(
     scheme: Scheme,
     desktop: &DesktopColors,
 ) -> Result<SystemTheme, Error> {
+    build(tokens, scheme, desktop, 0.0)
+}
+
+/// Grounds and lines: the tokens that move together when a theme keeps its source's ground lightness.
+pub(crate) fn is_ground(token: &str) -> bool {
+    ["canvas", "surface", "chrome", "island"]
+        .iter()
+        .any(|p| token.starts_with(p))
+        || [
+            "control-thumb",
+            "line",
+            "line-strong",
+            "control-off",
+            "control-hover",
+            "cal-off-hours",
+        ]
+        .contains(&token)
+}
+
+/// The engine: the System palette moved to `desktop`'s hues, with every ground and line moved by
+/// `ground_shift` in lightness (0 keeps the designed steps), then the contrast repairs.
+pub(crate) fn build(
+    tokens: &Tokens,
+    scheme: Scheme,
+    desktop: &DesktopColors,
+    ground_shift: f64,
+) -> Result<SystemTheme, Error> {
     let sample = tokens.colors(scheme.theme_id())?;
     let base = tokens.colors(scheme.base_id())?;
     let dark = scheme == Scheme::Dark;
@@ -170,6 +197,17 @@ pub fn system_theme(
         };
         colors.insert(name.clone(), moved.into_gamut().to_string());
     }
+    if ground_shift != 0.0 {
+        for (_, value) in colors.iter_mut().filter(|(n, _)| is_ground(n)) {
+            let v = Oklch::parse(value)?;
+            *value = Oklch {
+                l: (v.l + ground_shift).clamp(0.0, 1.0),
+                ..v
+            }
+            .into_gamut()
+            .to_string();
+        }
+    }
 
     for token in ["accent", "accent-solid", "accent-on-soft"] {
         repair(&mut colors, token, dark)?;
@@ -180,6 +218,9 @@ pub fn system_theme(
         for rule in &RULES {
             repair(&mut colors, rule.token, dark)?;
         }
+    }
+    if ground_shift != 0.0 {
+        keep_disabled_readable(&mut colors, dark)?;
     }
     darken_today(&mut colors)?;
     tune_highlight(&mut colors)?;
@@ -209,8 +250,33 @@ pub fn palettes_json(tokens: &Tokens, desktop: &DesktopColors) -> Result<String,
     serde_json::to_string(&Value::Object(out)).map_err(|e| Error::new(e.to_string()))
 }
 
+/// Disabled text keeps 4.5:1 on the grounds a disabled control sits on (the audit's rule). Only a
+/// moved ground can break it: the designed steps already hold.
+fn keep_disabled_readable(colors: &mut ThemeColors, dark: bool) -> Result<(), Error> {
+    const GROUNDS: [&str; 4] = [
+        "surface",
+        "surface-card",
+        "surface-raised",
+        "surface-selected",
+    ];
+    let step = if dark { L_STEP } else { -L_STEP };
+    let mut v = Palette(colors).get("fg-disabled")?;
+    while Palette(colors).worst("fg-disabled", &GROUNDS)? < 4.5 && (0.0..=1.0).contains(&v.l) {
+        v = Oklch {
+            l: (v.l + step).clamp(0.0, 1.0),
+            ..v
+        }
+        .into_gamut();
+        colors.insert("fg-disabled".into(), v.to_string());
+        if v.l == 0.0 || v.l == 1.0 {
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// Moves the lightness of `token` away from its grounds until its contrast rule passes.
-fn repair(colors: &mut ThemeColors, token: &str, dark: bool) -> Result<(), Error> {
+pub(crate) fn repair(colors: &mut ThemeColors, token: &str, dark: bool) -> Result<(), Error> {
     let Some(rule) = RULES.iter().find(|r| r.token == token) else {
         return Ok(());
     };

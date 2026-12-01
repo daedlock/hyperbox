@@ -1719,6 +1719,8 @@ AppFrame {
         readerPad: root.tight ? 24 : 40
         // The open thread's newest message, once its cards show (not the last thread's).
         anchor: root.threadShown === root.currentThread ? stack.newestCard : null
+        subjectItem: threadHeader.title
+        toolbar.subject: threadHeader.subject
         topItem: y => stack.itemAt(y)
         // The compact reader page lays out again when it shows.
         onVisibleChanged: place()
@@ -1744,6 +1746,7 @@ AppFrame {
             function onStarClicked() { root.toggleStar() }
         }
         ThreadHeader {
+            id: threadHeader
             // A thread that could not load (old-mail.md R8) keeps the header from its row.
             readonly property var row: root.thread === null && reader.failedThread >= 0
                 && reader.failedThread === root.currentThread ? root.rowHeader(root.currentThread) : null

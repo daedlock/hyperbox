@@ -7,7 +7,8 @@ import "../../../ui/tests/support"
 // A thread whose newest message starts in the top half of the pane opens at the page's top: the
 // subject, the account and the folders show above the message, also when the message is many
 // screens tall (a designed HTML mail). In a wide reader the toolbar lines up with the thread
-// column: the first button's icon with the subject, More with the column's end.
+// column: the first button's icon with the subject, More with the column's end. Once the subject
+// line scrolls under the toolbar, the toolbar shows the subject.
 Item {
     id: test
     width: 1400
@@ -27,6 +28,8 @@ Item {
         id: pane
         anchors.fill: parent
         anchor: stack.newestCard
+        subjectItem: header.title
+        toolbar.subject: header.subject
         ThreadHeader {
             id: header
             Layout.fillWidth: true
@@ -74,7 +77,14 @@ Item {
                   const moreEnd = more.mapToItem(test, more.width, 0).x
                   test.check(moreEnd > columnEnd && moreEnd - columnEnd <= 24,
                              `More ends at the column's end: ${moreEnd} against ${columnEnd}`)
+                  test.check(!pane.toolbar.subjectShown, "the toolbar shows no subject while the header shows")
+                  f.contentY = f.originY + header.title.height + 20
               } },
+            { what: "the subject line scrolled under the toolbar", then: () => {
+                  test.check(pane.toolbar.subjectShown, "the toolbar shows the subject")
+                  pane.flickable.contentY = pane.flickable.originY
+              } },
+            { what: "back at the top", then: () => test.check(!pane.toolbar.subjectShown, "the subject goes from the toolbar when the header is back") },
         ]
     }
     function find(item, match) {

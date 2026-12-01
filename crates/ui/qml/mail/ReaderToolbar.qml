@@ -20,6 +20,10 @@ T.ToolBar {
     property bool starred: false
     // inbox | folder | trash
     property string place: "inbox"
+    // The thread's subject, shown after the actions while `subjectShown` (the thread header has
+    // scrolled under the toolbar; artboard ReadHtmlScrolled). It keeps its words while it fades out.
+    property string subject
+    property bool subjectShown: false
     readonly property bool outside: place === "folder" || place === "trash"
     // The thread column's side inset (--reader-pad, more in a wide reader). The toolbar starts
     // 8 px before it, so the first button's icon lines up with the subject; More keeps the kit's
@@ -93,7 +97,35 @@ T.ToolBar {
             kbd: "#"
             onClicked: root.deleteClicked()
         }
-        Item { Layout.fillWidth: true }
+        // .hb-readerbar__sep, .hb-readerbar__subject: a divider, then one line of 13/600. At rest it
+        // is the space that keeps More at the far end.
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.leftMargin: 8
+            spacing: 12
+            opacity: root.subjectShown && root.subject !== "" ? 1 : 0
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Theme.fade(Theme.duration.fast)
+                    easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.standard
+                }
+            }
+            Rectangle {
+                implicitWidth: 1
+                implicitHeight: 16
+                color: Theme.line
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                style: Theme.text.label
+                font.weight: 600
+                elide: Text.ElideRight
+                text: root.subject
+                Accessible.ignored: !root.subjectShown
+            }
+        }
         IconButton {
             size: "sm"
             id: moreButton

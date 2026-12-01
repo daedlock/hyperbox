@@ -35,8 +35,9 @@ Item {
     }
     Connections {
         target: test.webView(reply)
-        function onSizingChanged() {
-            if (!target.sizing && !target.measured && reply.width < reference.width)
+        // The page's first layout is in, and it does not show yet.
+        function onReportedChanged() {
+            if (target.reported && !target.measured && reply.width < reference.width)
                 reply.width = reference.width
         }
     }

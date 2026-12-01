@@ -186,6 +186,8 @@ ColumnLayout {
     // loaded images. Each page is a Chromium renderer process, so only the last three stay.
     property var keptBodies: []
     readonly property int keptBodyCount: 3
+    // How long a page that moved far from the visible part keeps its web view.
+    property int farLife: 10000
     function bodyClosed(id, closed) {
         const rest = keptBodies.filter(kept => kept !== id)
         keptBodies = closed ? rest.concat([id]).slice(-keptBodyCount) : rest
@@ -500,12 +502,25 @@ ColumnLayout {
             readonly property bool near: !root.flickable || (rows ? index >= rows.nearFrom && index < rows.nearTo
                 : stackTop < 2 * root.flickable.height && stackTop + height > -root.flickable.height)
             onInViewportChanged: messageBodies.viewportChanged()
-            // `near` can read false for one layout pass while the reader keeps its place (cards
-            // above get their new y before ReaderPane.keep() moves the page): the web view and
-            // the photo go only when the card stays far.
+            // The web view and the photo go only when the card stays far for `farLife`. `near` can
+            // read false for one layout pass while the reader keeps its place (cards above get
+            // their new y before ReaderPane.keep() moves the page), and a card that opens above
+            // pushes this one far until it closes: a view made again loads its page cold, and the
+            // reader showed the placeholder, then an empty frame, then the page.
             property bool kept: false
-            onNearChanged: if (near) kept = true; else Qt.callLater(card.dropFar)
-            function dropFar() { if (!near) kept = false }
+            onNearChanged: {
+                if (near) {
+                    farDrop.stop()
+                    kept = true
+                } else {
+                    farDrop.restart()
+                }
+            }
+            Timer {
+                id: farDrop
+                interval: root.farLife
+                onTriggered: if (!card.near) card.kept = false
+            }
             // The rows of the step that empties a fold show their words only after the fold's
             // went out, all together, so the second row never shows before the first.
             contentItem.opacity: rows ? rows.firstFade : 1
@@ -518,7 +533,9 @@ ColumnLayout {
             visible: message !== null
             collapsed: root.openMessages[messageId] !== true
             keepBody: root.keptBodies.includes(messageId)
-            onCollapsedChanged: root.bodyClosed(messageId, collapsed)
+            // Not while the card is made: its first `collapsed` is no close, and a page kept for it
+            // would load hidden for a message nobody opened.
+            onCollapsedChanged: if (ready) root.bodyClosed(messageId, collapsed)
             unread: root.planUnread.has(messageId)
             from: message ? message.from : ""
             photoSource: senderPhoto.source

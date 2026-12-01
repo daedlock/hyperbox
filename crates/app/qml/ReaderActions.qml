@@ -21,6 +21,8 @@ Item {
     property var pending: null
     property var targets: []
     property var messageTarget: null
+    // A right-click in a mail page: its selection, its link and selectAll() (HtmlBody).
+    property var pageTarget: null
     property real messageThread: -1
     property real menuThread: -1
 
@@ -66,6 +68,16 @@ Item {
         // Permanent deletion needs the provider operation and a confirmation first.
         if (rows.every(c => !c.inTrash && !c.inSpam)) entries.push(action("delete", qsTr("Delete"), "trash", "#", "", true))
         return entries
+    }
+    // The page's part of a right-click in a mail: Copy for a selection, Copy link address on a
+    // link, Select all; then the message's actions.
+    function pageItems(page) {
+        if (!page) return []
+        const entries = []
+        if (page.text) entries.push(action("copy", qsTr("Copy"), "copy", "Ctrl C"))
+        if (page.link) entries.push(action("copyLink", qsTr("Copy link address"), "link"))
+        entries.push(action("selectAll", qsTr("Select all"), "", "Ctrl A"))
+        return entries.concat([{separator:true}])
     }
     function messageItems(m) {
         const entries = replies(m.can_reply_all, stack.forwardBlocked(m.id))
@@ -146,13 +158,14 @@ Item {
             }
         }
     }
-    function showMessage(m, anchor, x, y, keyboard) {
+    function showMessage(m, anchor, x, y, keyboard, page) {
         pending = null
         fromBar = false
         messageTarget = m
+        pageTarget = page
         messageThread = shell.currentThread
         targets = []
-        show(messageItems(m), anchor.mapToItem(actions, x, y), keyboard)
+        show(pageItems(page).concat(messageItems(m)), anchor.mapToItem(actions, x, y), keyboard)
     }
     function show(items, point, keyboard, above = false) {
         while (menu.count) menu.removeItem(menu.itemAt(menu.count - 1))
@@ -188,6 +201,9 @@ Item {
         case "mailColors": stack.toggleMailColors(m.id); return
         case "details": stack.toggleDetails(m.id); return
         case "copyId": stack.copyMessageId(m.id); return
+        case "copy": stack.copyText(pageTarget.text); return
+        case "copyLink": stack.copyText(pageTarget.link); return
+        case "selectAll": pageTarget.selectAll(); return
         case "unreadFrom": shell.stopAutoRead(); MailService.markUnreadFrom(messageThread, m.id); return
         case "fromSender": shell.searchSender(m ? m.sender.email : c.fromAddress); return
         case "move": picker.rows = rows.slice(); picker.query = ""; picker.open(); picker.input.forceActiveFocus(); return

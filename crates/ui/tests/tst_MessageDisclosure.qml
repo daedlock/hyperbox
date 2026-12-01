@@ -4,6 +4,7 @@ import Hyperbox.Ui
 import "support"
 
 // Follow a single message through a reversal, sampling the actual height between its endpoints.
+// With keepBody, the body is made on the first open and kept when the card closes.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -83,9 +84,12 @@ Item {
             { what: "initial open size with reduced motion", until: () => !card.collapsed && card.height >= test.compactHeight + 160, then: () => {
                 test.openHeight = card.height
                 test.checkHeader()
+                card.keepBody = true // as MessageStack does for a card that closes after an open
                 test.toggle()
             }},
-            { what: "body released after closing", until: () => card.collapsed && card.height === test.compactHeight && test.bodiesCreated === test.bodiesDestroyed, then: () => {
+            // A closed card keeps its body, so its page, selection and images stay for the next open.
+            { what: "body kept after closing", until: () => card.collapsed && card.height === test.compactHeight, then: () => {
+                test.check(test.bodiesCreated === 1 && test.bodiesDestroyed === 0, "the closed card keeps its body")
                 Theme.motionScale = 2
                 test.toggle()
             }},
@@ -104,7 +108,7 @@ Item {
             }},
             { what: "reopening completes", until: () => !card.collapsed && card.height === test.openHeight, then: () => {
                 test.checkHeader()
-                test.check(test.bodiesCreated === 2 && test.bodiesDestroyed === 1, "reversing a close reuses the existing body")
+                test.check(test.bodiesCreated === 1 && test.bodiesDestroyed === 0, "opening again reuses the same body")
                 test.toggle()
             }},
             // Acts while the close animates: the animation polishes the layout on each frame.

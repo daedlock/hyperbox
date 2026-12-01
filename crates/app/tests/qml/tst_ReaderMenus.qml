@@ -41,6 +41,7 @@ Item {
         return find(view, c => c.model?.threadId !== undefined && c.subject !== undefined && c.account !== view.currentItem.account)
     }
     function card() { return find(shell.messageStack, c => c.messageId === newest) }
+    function page() { return find(card(), c => String(c).includes("WebEngineView")) }
     function item(id) {
         if (!actions.menu.visible) return null
         for (let i = 0; i < actions.menu.count; i++) {
@@ -99,6 +100,20 @@ Item {
               then: () => { button(card(), "More actions").forceActiveFocus(); key(Qt.Key_F10, Qt.ShiftModifier) } },
             { what: "message keyboard target", until: () => item("unreadFrom") && actions.menu.keyboardCurrent,
               then: () => { check(actions.messageTarget.id === newest, "message keyboard target"); key(Qt.Key_Escape) } },
+            // A right-click in the mail page: the page's items first (Copy only with a selection).
+            { what: "right click in the page", until: () => !actions.menu.visible && !!page(),
+              then: () => input.mouseClick(page(), 40, 10, Qt.RightButton, Qt.NoModifier, -1) },
+            { what: "the page's items", until: () => item("selectAll"), then: () => {
+                check(actions.menu.itemAt(0) === item("selectAll") && !item("copy"), "Select all first, no Copy without a selection")
+                check(!!item("reply") && actions.messageTarget.id === newest, "then the message's actions")
+                click(item("selectAll"))
+            } },
+            { what: "right click on the selection", until: () => !actions.menu.visible,
+              then: () => input.mouseClick(page(), 40, 10, Qt.RightButton, Qt.NoModifier, -1) },
+            { what: "Copy for the selection", until: () => item("copy"), then: () => {
+                check(actions.pageTarget.text.length > 0 && actions.menu.itemAt(0) === item("copy"), "Copy first, for the selected text")
+                key(Qt.Key_Escape)
+            } },
             { what: "row right click", until: () => !actions.menu.visible, then: () => click(row(otherThread), Qt.RightButton) },
             { what: "target row alone", until: () => item("select"), then: () => {
                 check(actions.outlinedThread === otherThread && shell.currentThread === initialThread, "context click preserves open thread")

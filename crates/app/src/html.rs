@@ -239,11 +239,16 @@ const PLAIN: &str = "html{color-scheme:var(--hb-scheme);background:transparent;c
     margin-inline-end:calc(-1 * var(--hb-bleed,0px));padding-inline-end:var(--hb-bleed,0px)}\
     a{color:var(--hb-link)}";
 
-// Zero specificity lets sender styles override the defaults.
+// Zero specificity lets sender styles override the defaults. An image that does not load (offline,
+// a dead link, blocked) shows neither Chromium's broken-image glyph nor its alt text: only a broken
+// image draws `::after`, and it covers the image in the card's color; the alt text stays for
+// screen readers.
 const THEMED: &str = ":where(html,body:not([bgcolor]):not([background])){background-color:var(--hb-surface)}\
     :where(html,body:not([text])){color:var(--hb-fg)}:where(html){\
     color-scheme:var(--hb-scheme)}:where(body:not([link]) a:link,body:not([vlink]) a:visited){color:var(--hb-link)}\
-    :where(table,td,th){border-color:var(--hb-quote)}";
+    :where(table,td,th){border-color:var(--hb-quote)}\
+    :where(img){position:relative;color:transparent}\
+    :where(img)::after{content:\"\";position:absolute;inset:0;background:var(--hb-surface)}";
 
 /// The head of every page: the content policy, the app's fonts (`fonts`, may be empty), the
 /// theme (`look`: CSS custom properties `--hb-fg`, `--hb-muted`, `--hb-subtle`, `--hb-link`,

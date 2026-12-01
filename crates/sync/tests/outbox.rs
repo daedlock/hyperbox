@@ -367,34 +367,6 @@ async fn imap_appends_the_sent_copy_and_a_failed_append_never_sends_again() {
     );
 }
 
-/// An account with no Sent folder in the store when the Message leaves: the Sent copy stays
-/// queued, and goes to the Sent folder once a sync finds one. It is never dropped.
-#[tokio::test(start_paused = true)]
-async fn without_a_sent_folder_the_sent_copy_waits_for_one() {
-    let folders: Vec<_> = imap_folders()
-        .into_iter()
-        .filter(|f| f.remote_id != "Sent")
-        .collect();
-    let fake = Fake::new(folders);
-    let t = setup(imap_account(), fake.clone()).await;
-    t.start();
-    run_for(1).await;
-    t.engine.send(t.account, draft(), None, None).await.unwrap();
-    run_for(30).await;
-    assert_eq!(fake.script().sent.len(), 1);
-    assert!(fake.script().appended.is_empty());
-    assert!(t.engine.outbox().await.unwrap().is_empty());
-
-    fake.script().folders = imap_folders();
-    t.engine.wake(t.account);
-    run_for(120).await;
-    let s = fake.script();
-    assert_eq!(s.sent.len(), 1, "the Message is sent once");
-    assert_eq!(s.appended.len(), 1);
-    assert_eq!(s.appended[0].0, "Sent");
-    assert_eq!(s.appended[0].1, s.sent[0].0);
-}
-
 /// Gmail over IMAP: Gmail's SMTP saves the Sent copy and does not name it. The submission
 /// says so ([`SentCopy::ServerKept`] without an id), so the engine appends none (contract v14a).
 #[tokio::test(start_paused = true)]

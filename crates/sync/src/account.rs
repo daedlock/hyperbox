@@ -479,17 +479,6 @@ impl Worker {
                     .append(folder, &queued.raw, *flags)
                     .await
                     .map(|()| Applied::Unchanged),
-                Job::AppendSent { flags } => match self.sent_folder().await? {
-                    Some(folder) => self
-                        .source
-                        .append(&folder, &queued.raw, *flags)
-                        .await
-                        .map(|()| Applied::Unchanged),
-                    None => Err(Error::Server {
-                        message: "The account has no Sent folder for the sent copy.".into(),
-                        retry_after: None,
-                    }),
-                },
                 Job::Moved { .. } => Ok(Applied::Unchanged),
             };
             let id = queued.id;

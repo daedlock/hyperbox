@@ -45,10 +45,6 @@ pub enum Job {
     Apply(Action),
     /// The Sent copy of a Message whose source keeps none (IMAP). The bytes are in the row.
     Append { folder: String, flags: Flags },
-    /// The Sent copy of a Message sent while the store knew no Sent Folder. The Folder is
-    /// looked up when the job goes; until one exists, each try is a server error, and after
-    /// [`MAX_ATTEMPTS`] the job is `failed` and reported, never dropped in silence.
-    AppendSent { flags: Flags },
     /// Never sent: the server moved the Message to `folder` and did not say its new
     /// `remote_id`. While this marker is there, the Message's jobs are held.
     Moved { folder: Option<String> },

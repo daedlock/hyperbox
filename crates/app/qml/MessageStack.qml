@@ -199,6 +199,8 @@ ColumnLayout {
     property int preparedPages: 2
     property var preparedBodies: []
     readonly property int preparedLife: 30000
+    // How long a page that moved far from the visible part keeps its web view.
+    property int farLife: 10000
     function prepareBody(id) {
         if (preparedPages <= 0 || openMessages[id] === true || keptBodies.includes(id) || flickable?.moving) return
         // Only a card near the visible part has a page (HtmlBody.near); a row from a fold
@@ -543,12 +545,25 @@ ColumnLayout {
             readonly property bool near: !root.flickable || (rows ? index >= rows.nearFrom && index < rows.nearTo
                 : stackTop < 2 * root.flickable.height && stackTop + height > -root.flickable.height)
             onInViewportChanged: messageBodies.viewportChanged()
-            // `near` can read false for one layout pass while the reader keeps its place (cards
-            // above get their new y before ReaderPane.keep() moves the page): the web view and
-            // the photo go only when the card stays far.
+            // The web view and the photo go only when the card stays far for `farLife`. `near` can
+            // read false for one layout pass while the reader keeps its place (cards above get
+            // their new y before ReaderPane.keep() moves the page), and a card that opens above
+            // pushes this one far until it closes: a view made again loads its page cold, and the
+            // reader showed the placeholder, then an empty frame, then the page.
             property bool kept: false
-            onNearChanged: if (near) kept = true; else Qt.callLater(card.dropFar)
-            function dropFar() { if (!near) kept = false }
+            onNearChanged: {
+                if (near) {
+                    farDrop.stop()
+                    kept = true
+                } else {
+                    farDrop.restart()
+                }
+            }
+            Timer {
+                id: farDrop
+                interval: root.farLife
+                onTriggered: if (!card.near) card.kept = false
+            }
             // The rows of the step that empties a fold show their words only after the fold's
             // went out, all together, so the second row never shows before the first.
             contentItem.opacity: rows ? rows.firstFade : 1
@@ -720,9 +735,10 @@ ColumnLayout {
             Component {
                 id: htmlBody
                 HtmlBody {
-                    // When the card is waiting to measure before unfolding, MessageCard owns the
-                    // reveal fade; snap web opacity to 1 while hidden so cold opens do not double-fade.
-                    instant: root.instantMotion || card.noMotion || card.waitingForBody
+                    // The page's own fade covers the frames before Chromium draws a new view: shown
+                    // at full opacity at once, its empty texture is a hole in the window. Only a
+                    // card that waits to measure hides the view itself, so it skips this fade.
+                    instant: root.instantMotion || card.waitingForBody
                     reader: root.reader
                     messageId: card.message?.html && !card.message.loading ? card.messageId : -1
                     look: root.look

@@ -2,10 +2,13 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use hyperbox_core::contract::model::{AccountId, Draft, DraftAttachment, MessageId};
+use hyperbox_core::contract::model::{AccountId, Draft, DraftAttachment, FolderRole, MessageId};
+use hyperbox_core::contract::source::Action;
 use hyperbox_core::contract::{Error, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::db::State;
+use crate::edits::Projection;
 use crate::queue::{Db, Queue, json, parse};
 use crate::{Engine, Event, OutboxId, OutboxState};
 
@@ -66,6 +69,15 @@ pub(crate) fn migrate_14(db: &Connection) -> Result<()> {
     }
     Ok(())
 }
+
+/// Version 15: the server drafts of other clients that a local editor came from (an import),
+/// once that editor was sent or discarded. Each goes to the Trash through a queued job
+/// ([`trash_retired`]); a row stays until that job is queued, so a stop on the way loses none.
+pub(crate) const SCHEMA_15: &str = "
+CREATE TABLE IF NOT EXISTS draft_retirements (
+    account INTEGER NOT NULL, remote TEXT NOT NULL, PRIMARY KEY(account, remote)
+) WITHOUT ROWID;
+";
 
 /// A server copy larger than this is a large draft (attachments, inline images).
 const LARGE_DRAFT: i64 = 1024 * 1024;
@@ -351,10 +363,79 @@ pub(crate) fn sent(db: &Connection, id: OutboxId) -> Result<()> {
         .db()?
     {
         stop_mirror(db, account, &key, revision + 1)?;
+        retire_import(db, &key)?;
         db.execute("DELETE FROM local_drafts WHERE key=?", [key])
             .db()?;
     }
     Ok(())
+}
+
+/// The editor `key` is sent or discarded: the other client's server draft it was opened from
+/// is done with too. Called in the transaction that removes the editor (and its import row).
+fn retire_import(db: &Connection, key: &str) -> Result<()> {
+    db.execute(
+        "INSERT OR IGNORE INTO draft_retirements SELECT account, remote FROM draft_imports
+         WHERE key=?",
+        [key],
+    )
+    .db()?;
+    Ok(())
+}
+
+/// Moves each retired server draft to the Trash, as the person's Trash action does: the store
+/// first, then a queued job that the account sends, retries and holds through a move. It is
+/// found by its exact server id; one that is gone, or already in the Trash, gets no job, so a
+/// second run (after a stop) trashes nothing twice. Returns the accounts whose mail changed.
+pub(crate) fn trash_retired(s: &mut State) -> Result<Vec<AccountId>> {
+    let State { store, queue } = s;
+    queue.recover_edit(store.as_mut())?;
+    let rows: Vec<(i64, String)> = queue
+        .conn
+        .prepare_cached("SELECT account, remote FROM draft_retirements")
+        .db()?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .db()?
+        .collect::<rusqlite::Result<_>>()
+        .db()?;
+    let mut changed = Vec::new();
+    for (account, remote) in rows {
+        let account = AccountId(account);
+        let ids = [remote.clone()];
+        let mut found = None;
+        for thread in store.threads_for_remote(account, &ids)? {
+            found = store
+                .thread(thread)?
+                .into_iter()
+                .map(|(meta, _)| meta)
+                .find(|meta| meta.remote_id == remote);
+            if found.is_some() {
+                break;
+            }
+        }
+        if let Some(meta) = found {
+            let trash = store
+                .folders(account)?
+                .into_iter()
+                .find(|f| f.role == Some(FolderRole::Trash))
+                .map(|f| f.id);
+            if !trash.is_some_and(|t| meta.folders.contains(&t)) {
+                let action = Action::Trash {
+                    remote_id: remote.clone(),
+                };
+                let folders = trash.into_iter().collect();
+                queue.edit(store.as_mut(), &meta, action, Projection::Folders(folders))?;
+                changed.push(account);
+            }
+        }
+        queue
+            .conn
+            .execute(
+                "DELETE FROM draft_retirements WHERE account=? AND remote=?",
+                params![account.0, remote],
+            )
+            .db()?;
+    }
+    Ok(changed)
 }
 
 impl Queue {
@@ -568,6 +649,11 @@ impl Engine {
                                 params![account.0, remote, key],
                             )
                             .db()?;
+                            tx.execute(
+                                "DELETE FROM draft_retirements WHERE account=? AND remote=?",
+                                params![account.0, remote],
+                            )
+                            .db()?;
                         }
                     }
                     if let Some(selection) = selection {
@@ -698,14 +784,23 @@ impl Engine {
                 } else {
                     stop_mirror(&tx, account, &key, revision)?;
                 }
+                retire_import(&tx, &key)?;
                 tx.execute("DELETE FROM local_drafts WHERE key=?", [key])
                     .db()?;
                 tx.commit().db()?;
-                Ok(Some((AccountId(account), original)))
+                // The discard is saved; the account's loop trashes what is left here.
+                let trashed = trash_retired(s).unwrap_or_else(|e| {
+                    log::warn!("the discarded draft's server copy: {e}");
+                    Vec::new()
+                });
+                Ok(Some((AccountId(account), original, trashed)))
             })
             .await?;
-        if let Some((account, original)) = result {
+        if let Some((account, original, trashed)) = result {
             self.emit(Event::DraftsChanged { account });
+            for changed in trashed {
+                self.emit(Event::ThreadsChanged { account: changed });
+            }
             self.kick(account);
             Ok(original)
         } else {

@@ -208,11 +208,20 @@ impl Worker {
                 });
                 s.queue.complete_send(id, account, append, raw, job)?;
                 // Sending is already complete. Recovery retries the answered flag alone.
-                Ok(s.queue.recover_edit(s.store.as_mut())?.is_some())
+                let answered = s.queue.recover_edit(s.store.as_mut())?.is_some();
+                let trashed = crate::drafts::trash_retired(s).unwrap_or_else(|e| {
+                    log::warn!("account {}: the sent draft's server copy: {e}", account.0);
+                    Vec::new()
+                });
+                Ok((answered, trashed))
             })
             .await?;
-        if answered {
+        let (answered, trashed) = answered;
+        if answered && !trashed.contains(&account) {
             self.emit(Event::ThreadsChanged { account });
+        }
+        for changed in trashed {
+            self.emit(Event::ThreadsChanged { account: changed });
         }
         Ok(())
     }

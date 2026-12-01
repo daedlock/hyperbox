@@ -77,6 +77,22 @@ async fn bcc_only_mail_has_an_envelope_recipient_and_no_visible_address() {
     );
 }
 
+/// RFC 5321 251: "user not local; will forward" accepts the recipient.
+#[tokio::test]
+async fn a_recipient_the_server_forwards_is_accepted() {
+    let (tls, smtp) = smtp(Mode::Tls).await;
+    smtp.lock().forward = Some("sam@example.com".into());
+    let source = sender(&tls, &smtp, Mode::Tls, password(PASSWORD));
+    source.send(RAW.as_bytes(), None).await.unwrap();
+
+    let server = smtp.lock();
+    assert_eq!(server.delivered.len(), 1);
+    assert_eq!(
+        server.delivered[0].to,
+        ["omar@example.com", "sam@example.com", "hidden@example.com"]
+    );
+}
+
 #[tokio::test]
 async fn send_over_implicit_tls_with_xoauth2() {
     let (tls, smtp) = smtp(Mode::Tls).await;

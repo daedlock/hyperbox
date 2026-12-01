@@ -137,9 +137,12 @@ async fn send(
     }
     client.command(&mail_from, 250).await?;
     for recipient in &recipients {
-        client
-            .command(&format!("RCPT TO:<{recipient}>"), 250)
-            .await?;
+        client.send(&format!("RCPT TO:<{recipient}>")).await?;
+        // 251 (RFC 5321 §3.4): the server takes the address and forwards it.
+        let reply = client.reply().await?;
+        if !matches!(reply.code, 250 | 251) {
+            return Err(failure("RCPT", &reply));
+        }
     }
     client.command("DATA", 354).await?;
     // Until the final dot the server cannot have accepted the message. Once submission of

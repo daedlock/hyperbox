@@ -281,10 +281,14 @@ ColumnLayout {
         if (Array.from(liveCards).some(card => card.messageId === request.message)) return
         if (!mailProfile) mailProfile = profileFactory.createObject(root)
         const width = pageWidth + (request.plain ? cardInset() : 0)
-        const page = pageComponent.createObject(shelf, { profile: mailProfile.instance(), html: document, width,
+        // A web view is heavy to make: over several frames, never in one with the reader's motion.
+        const made = pageComponent.incubateObject(shelf, { profile: mailProfile.instance(), html: document, width,
             images: request.images, themed: request.themed, plain: request.plain,
-            knownHeight: PageHeights.height(request.message + "/" + Math.round(pageWidth) + (request.images ? "/images" : "")) })
-        givePage(request.message, page, true)
+            knownHeight: PageHeights.height(request.message + "/" + Math.round(pageWidth) + (request.images ? "/images" : "")) },
+            Qt.Asynchronous)
+        const shelveMade = () => givePage(request.message, made.object, true)
+        if (made.status === Component.Ready) shelveMade()
+        else made.onStatusChanged = status => { if (status === Component.Ready) shelveMade() }
     }
     Connections {
         target: root.reader

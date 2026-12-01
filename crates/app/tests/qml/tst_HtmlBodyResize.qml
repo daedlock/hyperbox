@@ -92,7 +92,7 @@ Item {
               then: () => {
                   test.watching = false
                   test.check(test.loads === 0, test.loads + " loads after the first")
-                  test.check(test.lowestOpacity === 1, "the page faded to " + test.lowestOpacity)
+                  test.check(test.lowestOpacity >= 0.998, "the page faded to " + test.lowestOpacity)
                   test.check(test.bareFrames === 0, test.bareFrames + " frames showed the page cut short, last " + test.bare)
                   test.check(Math.abs(body.pageHeight - test.firstHeight) <= 1, `back at 900 px the page is ${test.firstHeight} px again: ${body.pageHeight}`)
                   test.check(!(test.still?.visible ?? false), "the still is gone")

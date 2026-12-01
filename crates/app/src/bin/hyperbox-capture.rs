@@ -20,7 +20,12 @@ fn main() {
     // renderer that the app uses on Linux. Qt logs go to stderr, not the journal.
     // SAFETY: no other thread exists yet.
     unsafe {
-        std::env::set_var("QT_QPA_PLATFORM", "offscreen");
+        // `HYPERBOX_CAPTURE_PLATFORM=wayland` runs on a real compositor instead, such as a headless
+        // Weston: web views then composite on the GPU, as in the app (the offscreen platform runs
+        // Chromium without GPU compositing, and its page sizes and frames differ).
+        let platform =
+            std::env::var("HYPERBOX_CAPTURE_PLATFORM").unwrap_or_else(|_| "offscreen".into());
+        std::env::set_var("QT_QPA_PLATFORM", platform);
         std::env::set_var("QT_QUICK_BACKEND", "rhi");
         std::env::set_var("QSG_RHI_BACKEND", "opengl");
         std::env::set_var("QT_FORCE_STDERR_LOGGING", "1");

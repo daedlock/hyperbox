@@ -57,7 +57,8 @@ T.Control {
     // card, it takes the card's bottom corners (.hb-msg__body--html). The app no longer uses it
     // (every body sits in the card padding); the designer updates the README.
     property bool html: false
-    // Your own unsent mail (the Outbox): no Reply, Reply all, More or details.
+    // Your own unsent mail (the Outbox): no Reply, Reply all, More or details; its files are shown
+    // only (not on this computer to open or save).
     property bool readOnly: false
     property bool canReplyAll: false
     // The reply box or the draft line of this message. The card takes it as its bottom part: it
@@ -608,6 +609,7 @@ T.Control {
                                 readonly property var modelData: root.attachments[index] ?? ({ name: "", size: "" })
                                 width: root.narrowFiles ? tileFlow.width : implicitWidth
                                 narrow: root.narrowFiles
+                                inert: root.readOnly
                                 name: modelData.name
                                 size: modelData.size
                                 kind: modelData.kind ?? "other"
@@ -634,7 +636,7 @@ T.Control {
                     }
                     TextLink {
                         objectName: "saveAll"
-                        visible: root.attachments.length > 1
+                        visible: root.attachments.length > 1 && !root.readOnly
                         Layout.alignment: root.narrowFiles ? Qt.AlignRight : Qt.AlignRight | Qt.AlignBottom
                         Layout.bottomMargin: root.narrowFiles ? 0 : 10
                         text: qsTr("Save all (%1)").arg(root.attachments.length)

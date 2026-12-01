@@ -50,6 +50,18 @@ Item {
         return find(reader)
     }
     TestEvent { id: events }
+    // The card's "Save all" link, shown or not.
+    function saveAll() {
+        const find = item => {
+            for (const c of item.children) {
+                if (c.objectName === "saveAll") return c
+                const found = find(c)
+                if (found) return found
+            }
+            return null
+        }
+        return find(card())
+    }
     function card() {
         const find = item => {
             for (const c of item.children) {
@@ -102,7 +114,13 @@ Item {
                   const files = test.card().attachments
                   check(files.map(f => f.name).join() === "Contract-v3-signed.pdf,scans.zip", "the files, got " + files.map(f => f.name))
                   check(files[0].size === Format.size(19293798) && files[0].kind === "pdf", "size and kind as the reader shows them")
-                  check(test.card().attachmentTile(0).name === "Contract-v3-signed.pdf", "a tile for each file")
+                  const tile = test.card().attachmentTile(0)
+                  check(tile.name === "Contract-v3-signed.pdf", "a tile for each file")
+                  // The files are not on this computer to open or save: the tiles show them only.
+                  check(tile.inert && tile.focusPolicy === Qt.NoFocus, "no actions, keys or focus on an Outbox file")
+                  events.mouseMove(tile, tile.width / 2, tile.height / 2, -1, Qt.NoButton, Qt.NoModifier)
+                  check(!tile.showHover, "no hover look on a file with no actions")
+                  check(test.saveAll() !== null && !test.saveAll().visible, "no Save all")
                   reader.message = Object.assign({}, reader.message, { id: 2, state: "queued", reason: "" })
                   reader.waiting = true
               } },

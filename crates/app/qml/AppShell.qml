@@ -234,10 +234,24 @@ AppFrame {
         readSoon()
         const i = list.currentIndex
         if (!draftsView) {
-            reader.prefetch(inbox.threadId(i + 1))
-            reader.prefetch(inbox.threadId(i - 1))
+            stack.pin(currentThread)
+            prepareThread(inbox.threadId(i + 1))
+            prepareThread(inbox.threadId(i - 1))
         }
         followThread()
+    }
+
+    // A thread likely next is read ahead, and the page of its newest message is made on the reader's
+    // shelf, so its open shows the page at once (a read already in makes the page now; one on its
+    // way makes it when it comes).
+    function prepareThread(thread) {
+        if (thread < 0) return
+        reader.prefetch(thread)
+        stack.prepareThread(thread)
+    }
+    Connections {
+        target: reader
+        function onPrefetched(thread) { stack.prepareThread(thread) }
     }
 
     // A thread that shows after its loading state was on screen fades in; a fast one does not.
@@ -1326,6 +1340,7 @@ AppFrame {
         model: root.draftsView ? draftRows : root.outboxView ? outboxRows : inbox
         plainRows: root.draftsView || root.outboxView
         replyDraftThreads: draftRows.replyThreads
+        onRowRested: index => root.prepareThread(inbox.threadId(index))
         onRowActivated: index => {
             if (root.outboxView && root.compact) root.showPage(2)
             if (!root.draftsView || index < 0 || index >= draftRows.count) return

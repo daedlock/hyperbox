@@ -200,6 +200,105 @@ ColumnLayout {
     // click. 0 turns it off (Settings › Advanced).
     property int preparedPages: 2
     property var preparedBodies: []
+
+    // The page pool: pages off their cards, on a hidden shelf at the reader's page width. A page
+    // made for the newest message of the thread likely next (`prepareThread`: a neighbor read
+    // ahead, the row under the pointer) and the page of the thread you left wait here; an HtmlBody
+    // with the same document takes one, so the open shows the page in the next frame. Each is a
+    // Chromium renderer (about 37 MB): at most `preparedPages` prepared pages and `keptPages` pages
+    // of the thread you left stay, the oldest of each kind goes first. The page you leave never
+    // pushes out the one prepared for where you go.
+    property real pageWidth: 0
+    readonly property int keptPages: 1
+    // [{ message, page, prepared }], oldest first.
+    property var shelfPages: []
+    // The newest message of the thread that opens now (`pin`): its prepared page stays while the
+    // new neighbors are prepared, until its card takes it.
+    property real pinnedMessage: -1
+    function pin(thread) {
+        const json = reader ? reader.newestPage(thread) : ""
+        pinnedMessage = json ? JSON.parse(json).message : -1
+    }
+    readonly property Item pageShelf: shelf
+    Item {
+        id: shelf
+        width: root.pageWidth
+        height: 1
+        clip: true
+        opacity: 0
+    }
+    // Every page of the stack is made here: a page keeps the context it was made in, and this one
+    // outlives the cards.
+    readonly property Component pageComponent: Component {
+        MailPage {}
+    }
+    function takePage(message, document) {
+        const entry = shelfPages.find(e => e.message === message && e.page.loaded === document && !e.page.failed)
+        if (!entry) return null
+        shelfPages = shelfPages.filter(e => e !== entry)
+        return entry.page
+    }
+    function givePage(message, page, prepared) {
+        if (preparedPages <= 0 || page.failed) return page.destroy()
+        // Off its card: its inputs no longer follow the body that showed it.
+        for (const name of ["html", "images", "themed", "plain", "instant", "knownHeight"]) page[name] = page[name]
+        page.parent = shelf
+        page.width = page.width
+        shelfPages = shelfPages.filter(e => {
+            if (e.message !== message) return true
+            e.page.destroy()
+            return false
+        }).concat([{ message, page, prepared: prepared === true }])
+        for (const [kind, most] of [[true, preparedPages], [false, keptPages]]) {
+            const ofKind = shelfPages.filter(e => e.prepared === kind && e.message !== pinnedMessage)
+            const extra = ofKind.slice(0, Math.max(0, ofKind.length - most))
+            for (const e of extra) e.page.destroy()
+            shelfPages = shelfPages.filter(e => !extra.includes(e))
+        }
+    }
+    // The pages a thread read ahead wants: its newest message, with the document its card will ask.
+    property var preparing: ({})
+    function prepareThread(thread) {
+        if (preparedPages <= 0 || pageWidth <= 0 || !reader) return
+        const json = reader.newestPage(thread)
+        if (!json) return
+        const newest = JSON.parse(json)
+        const message = newest.message
+        // As the card asks it (MessageStack htmlBody): a plain-text page runs into the card padding.
+        const inset = cardInset()
+        if (newest.plain && inset === 0) return
+        const look = newest.plain ? root.look + ";--hb-bleed:" + inset + "px" : root.look
+        const request = { message, plain: newest.plain, images: !root.blockRemoteImages, look, themed: root.themedFor(message) }
+        preparing = Object.assign({}, preparing, { [message]: request })
+        const document = reader.html(message, request.images, request.look, request.themed)
+        if (document) shelve(request, document)
+    }
+    function shelve(request, document) {
+        const next = Object.assign({}, preparing)
+        delete next[request.message]
+        preparing = next
+        if (shelfPages.some(e => e.message === request.message && e.page.html === document)) return
+        if (Array.from(liveCards).some(card => card.messageId === request.message)) return
+        if (!mailProfile) mailProfile = profileFactory.createObject(root)
+        const width = pageWidth + (request.plain ? cardInset() : 0)
+        const page = pageComponent.createObject(shelf, { profile: mailProfile.instance(), html: document, width,
+            images: request.images, themed: request.themed, plain: request.plain,
+            knownHeight: PageHeights.height(request.message + "/" + Math.round(pageWidth) + (request.images ? "/images" : "")) })
+        givePage(request.message, page, true)
+    }
+    Connections {
+        target: root.reader
+        function onHtmlReady(message, images, look, themed, document) {
+            const request = root.preparing[message]
+            if (request && request.images === images && request.look === look && request.themed === themed && document)
+                root.shelve(request, document)
+        }
+    }
+    // The card padding a plain-text page runs into (MessageCard.inset), from a card on screen.
+    function cardInset() {
+        for (const card of liveCards) return card.inset
+        return 0
+    }
     readonly property int preparedLife: 30000
     function prepareBody(id) {
         if (preparedPages <= 0 || openMessages[id] === true || keptBodies.includes(id) || flickable?.moving) return
@@ -744,6 +843,8 @@ ColumnLayout {
                     knownHeight: (PageHeights.revision, PageHeights.height(heightKey))
                     bytes: card.message ? card.message.size : 0
                     profile: root.mailProfile ? root.mailProfile.instance() : null
+                    pool: root
+                    onWidthChanged: if (width > 0 && !plain) root.pageWidth = width
                     onContextRequested: (anchor, x, y, page) => root.messageMenuRequested(card.message, anchor, x, y, false, page)
                     onMeasured: height => PageHeights.remember(heightKey, height)
                     onLinkActivated: url => root.link(url)

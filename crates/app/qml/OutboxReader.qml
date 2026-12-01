@@ -30,6 +30,7 @@ ReaderPane {
     }
     readonly property real messageId: message?.id ?? -1
     onMessageIdChanged: read()
+    AttachmentFiles { id: fileTypes }
     Connections {
         target: Composer
         function onOutboxRead(id, json) {
@@ -72,7 +73,9 @@ ReaderPane {
         Layout.fillWidth: true
         tone: "danger"
         icon: "alert"
-        text: qsTr("Could not send: %1. Edit the draft or try again.").arg((root.message?.reason ?? "").replace(/\.$/, ""))
+        readonly property string reason: (root.message?.reason ?? "").trim().replace(/\.$/, "")
+        text: reason !== "" ? qsTr("Could not send: %1. Edit the draft or try again.").arg(reason)
+            : qsTr("Hyperbox could not send this message. Edit the draft or try again.")
         secondaryAction: qsTr("Retry")
         action: qsTr("Edit draft")
         primary: true
@@ -97,6 +100,10 @@ ReaderPane {
         email: root.body?.to.length ? qsTr("to %1").arg(root.body.to.join(", ")) : ""
         time: root.message ? Format.mailTime(root.message.sendAt) : ""
         readOnly: true
+        // The message's files as the reader shows them (artboard SendFailed).
+        attachments: (root.body?.files ?? []).map(f => ({
+            name: f.name, size: Format.size(f.size), kind: fileTypes.kind(f.name, ""), runsCode: fileTypes.runsCode(f.name)
+        }))
         onCollapseClicked: collapsed = true
         onExpandClicked: collapsed = false
         bodyComponent: Component {

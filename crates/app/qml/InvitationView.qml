@@ -16,12 +16,15 @@ ColumnLayout {
     property int accountTone: account?.tone ?? 1
     property string accountName: account?.name ?? ""
     property bool offline: false
-    // The engine bridge: load(message, account), answer(value), json, answerFailed(text). A
-    // test can put its own here.
+    // The engine bridge: load(message, account), answer(value), json, answerFailed(text, retry).
+    // A test can put its own here.
     property var model: InvitationModel {}
     readonly property var invite: model.json ? JSON.parse(model.json) : null
     // Why the last answer did not go (answerFailed), until the next one.
     property string refusal
+    // The engine refused the answer for good (artboard InvitationStates "cannot"): the answer
+    // locks until another message shows. Any other failure can go again.
+    property bool refused: false
     // The answer picked last, shown until the engine's data says it.
     property string asked
     onInviteChanged: asked = ""
@@ -38,11 +41,20 @@ ColumnLayout {
     onMessageIdChanged: reload()
     onAccountIdChanged: reload()
     Component.onCompleted: reload()
-    function reload() { model.load(messageId, accountId) }
+    function reload() {
+        refusal = ""
+        refused = false
+        model.load(messageId, accountId)
+    }
 
     Connections {
         target: root.model
-        function onAnswerFailed(text) { root.refusal = text }
+        // The answer did not go: the card shows the answer it had before.
+        function onAnswerFailed(text, retry) {
+            root.refusal = text
+            root.refused = !retry
+            root.asked = ""
+        }
     }
 
     // The person's events on the invitation's day, for the day view and the conflict line.
@@ -201,7 +213,7 @@ ColumnLayout {
             notice: notice(c),
             status: cancelled ? null : status(c, ended),
             answer,
-            disabled: ended || refusal !== "" || c.id < 0,
+            disabled: ended || refused || c.id < 0,
             cancelled,
             reply,
             bar: !cancelled,

@@ -57,7 +57,7 @@ Rectangle {
                     accountId: 1
                     model: QtObject {
                         readonly property string json: JSON.stringify(modelData[1])
-                        signal answerFailed(string text)
+                        signal answerFailed(string text, bool retry)
                         function load(message, account) {}
                         function answer(value) {}
                     }

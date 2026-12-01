@@ -674,3 +674,43 @@ fn cached_search_keeps_the_32_newest_results_per_account() {
     }
     assert_eq!(f.store.cached_search(other, &q(0)).unwrap(), Some(page));
 }
+
+/// A probe looks one Thread's Messages up by `m.thread`. With an account clause, SQLite chose
+/// the account's index instead and read every Message of the account for each probed Thread:
+/// a folder of a real Gmail account took 2.3 s to open, a scoped Inbox 0.5 s.
+#[test]
+fn the_scan_probes_messages_by_thread_also_with_an_account_clause() {
+    let c = corpus();
+    let queries = [
+        Query::unified_inbox().and(Term::Account(c.other)),
+        Query::default()
+            .and(Term::In(FolderRef::Name("travel".into())))
+            .and(Term::Account(c.f.account)),
+    ];
+    for query in queries {
+        let plan = Plan::new(
+            &query,
+            Page {
+                before: None,
+                limit: 50,
+            },
+        );
+        let sql = format!("EXPLAIN QUERY PLAN {}", plan.scan_sql());
+        let mut stmt = c.f.store.conn.prepare(&sql).unwrap();
+        let steps: Vec<String> = stmt
+            .query_map(rusqlite::params_from_iter(&plan.params), |r| {
+                r.get::<_, String>(3)
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert!(
+            steps.iter().any(|s| s.contains("messages_thread")),
+            "{query:?}: {steps:?}"
+        );
+        assert!(
+            !steps.iter().any(|s| s.contains("account=?")),
+            "{query:?}: {steps:?}"
+        );
+    }
+}

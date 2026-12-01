@@ -26,4 +26,9 @@ QtObject {
         if (duration <= 0) return to
         return from + (to - from) * ease(curve, (Date.now() - startedAt) / duration)
     }
+    // A handover on a motion's progress t (0..1): what goes out is gone at `at`, what comes in
+    // starts there, so two parts in one place never show together.
+    //     snippet.opacity: Motion.outgoing(openness, 0.35); recipients.opacity: Motion.incoming(openness, 0.35)
+    function outgoing(t, at) { return Math.max(0, 1 - t / at) }
+    function incoming(t, at) { return Math.max(0, (t - at) / (1 - at)) }
 }

@@ -84,7 +84,7 @@ Item {
                   check(compose.replyState.subject.startsWith("Re: "), "Re: subject, got " + compose.replyState.subject)
                   check(reply.editor.activeFocus, "the focus is in the body")
                   check(card(test.middleId).replyFocus, "the accent ring goes round the card")
-                  check(!replyBar().visible, "the ReplyBar hides while the box is open")
+                  check(!replyBar().enabled && replyBar().opacity < 1, "the ReplyBar fades out while the box opens")
                   type("See you then")
               } },
             { what: "the text is typed", until: () => reply.text === "See you then",
@@ -125,7 +125,7 @@ Item {
               } },
             { what: "Esc leaves a draft line in the card", until: () => !compose.replying && compose.replyLine?.message === test.firstId,
               then: () => {
-                  check(!replyBar().visible, "the ReplyBar stays hidden while a draft exists")
+                  check(!replyBar().enabled, "the ReplyBar does not come back while a draft exists")
                   check(hostOf(reply) === null, "the box left the card for its line")
                   const line = find(card(test.firstId), i => i.discardClicked !== undefined && i.who !== undefined)
                   check(line?.visible && line.who === "Draft to " + test.messages[0].from, "the line names the recipient, got " + line?.who)

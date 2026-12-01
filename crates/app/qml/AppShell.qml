@@ -1814,7 +1814,19 @@ AppFrame {
         }
         // One reply box per thread: the bar hides while the thread has a box or a reply draft.
         ReplyBar {
-            visible: root.thread !== null && !compose.replying && compose.replyLine === null
+            readonly property bool wanted: root.thread !== null && !compose.replying && compose.replyLine === null
+            // It fades out while the reply box opens in the card above, and in when the box
+            // closes. A fade both ways: `wanted` can be true for a moment while the box moves to
+            // a draft line, and an instant fade-in would flash the bar.
+            opacity: wanted ? 1 : 0
+            visible: opacity > 0
+            enabled: wanted
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Theme.fade(Theme.duration.exit)
+                    easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.standard
+                }
+            }
             Layout.fillWidth: true
             Layout.topMargin: 6
             name: root.messages.length ? root.messages[root.messages.length - 1].from.split(" ")[0] : ""

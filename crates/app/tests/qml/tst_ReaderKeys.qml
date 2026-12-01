@@ -62,7 +62,10 @@ Item {
         id: stepDriver
         timeout: 10000
         steps: [
-            { what: "the thread is many views tall", until: () => stack.firstCard <= 0 && test.f.contentHeight > 4 * test.f.height,
+            // Every page near the screen has its height: a page that still grows after End moves
+            // the end the key went to.
+            { what: "the thread is many views tall", until: () => stack.firstCard <= 0 && test.f.contentHeight > 4 * test.f.height
+                  && test.all(stack, i => i instanceof HtmlBody).every(b => !b.near || b.ready),
               then: () => {
                   test.f.contentY = test.f.originY
                   test.f.forceActiveFocus(Qt.TabFocusReason)
@@ -127,6 +130,13 @@ Item {
         for (let p = item; p; p = p.parent)
             if (p === ancestor) return true
         return false
+    }
+    function all(item, match, acc) {
+        acc = acc || []
+        if (!item) return acc
+        if (match(item)) acc.push(item)
+        for (const child of item.children) all(child, match, acc)
+        return acc
     }
     function find(item, match) {
         if (!item) return null

@@ -76,7 +76,7 @@ Item {
     Component.onCompleted: {
         // Looks, from bundle.css: the field box, its border per state, and the inline fill.
         const box = select.trigger.background
-        check(box.implicitHeight === 40 && box.border.width === 1 && same(box.border.color, Theme.controlOff) && same(box.color, Theme.canvas), "field: 40 px, control-off border, canvas fill")
+        check(box.implicitHeight === Theme.controlMd && box.border.width === 1 && same(box.border.color, Theme.lineStrong) && box.color.a === 0, "field: 32 px, line-strong border, no fill")
         check(off.trigger.background.border.color !== undefined && same(off.trigger.background.color, Theme.surface) && same(off.trigger.background.border.color, Theme.line), "disabled: surface box, line border")
         check(inline.trigger.background.implicitHeight === 28 && inline.trigger.background.border.width === 0 && inline.trigger.leftInset === -8, "inline: 28 px, no border, its fill 8 px to the left")
         check(inline.trigger.Accessible.name === "From" && inline.trigger.Accessible.role === Accessible.ComboBox, "inline is named From")
@@ -86,7 +86,7 @@ Item {
         for (const s of [shortValue, placeholder, withHint, longValue]) {
             const chevron = s.trigger.contentItem.children[s.trigger.contentItem.children.length - 1]
             const right = chevron.mapToItem(s.trigger, chevron.width, 0).x
-            check(right === s.trigger.width - 11, `the chevron sits at the right padding for "${s.current ? s.current.label : s.placeholder}": ${right} of ${s.trigger.width}`)
+            check(right === s.trigger.width - 10, `the chevron sits at the right padding for "${s.current ? s.current.label : s.placeholder}": ${right} of ${s.trigger.width}`)
         }
         // The list is made on the first open (a popup makes its content when it is made).
         check(select.list === null && inline.list === null, "no list before the first open")

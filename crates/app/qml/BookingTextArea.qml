@@ -22,7 +22,7 @@ T.Control {
         : error !== "" ? Theme.danger
         : showFocus ? Theme.accentSolid
         : boxHover.hovered ? Theme.controlHover
-        : Theme.controlOff
+        : Theme.lineStrong
 
     implicitWidth: Math.round(implicitContentWidth)
     implicitHeight: Math.round(implicitContentHeight)
@@ -42,10 +42,11 @@ T.Control {
         Rectangle {
             id: box
             Layout.fillWidth: true
-            readonly property real line: 22
-            Layout.preferredHeight: Math.min(root.maxLines, Math.max(root.minLines, Math.ceil(input.contentHeight / line))) * line + 18
+            readonly property real line: 20
+            Layout.preferredHeight: Math.min(root.maxLines, Math.max(root.minLines, Math.ceil(input.contentHeight / line))) * line + 14
             radius: Theme.radiusMd
-            color: root.enabled ? Theme.canvas : Theme.surface
+            // The field look: transparent on its ground, a line-strong edge.
+            color: root.enabled ? "transparent" : Theme.surface
             border.width: 1
             border.color: root.borderColor
             HoverHandler { id: boxHover }
@@ -56,7 +57,7 @@ T.Control {
             }
             Flickable {
                 id: flick
-                anchors { fill: parent; leftMargin: 15; rightMargin: 15; topMargin: 9; bottomMargin: 9 }
+                anchors { fill: parent; leftMargin: 12; rightMargin: 12; topMargin: 7; bottomMargin: 7 }
                 contentWidth: width
                 contentHeight: input.implicitHeight
                 clip: true
@@ -70,7 +71,7 @@ T.Control {
                     padding: 0
                     wrapMode: TextEdit.Wrap
                     font.family: Theme.fontSans
-                    font.pixelSize: 14
+                    font.pixelSize: 13
                     font.weight: Font.Normal
                     color: root.enabled ? Theme.fg : Theme.fgDisabled
                     selectionColor: Theme.accentSoft

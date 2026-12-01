@@ -406,7 +406,6 @@ SettingsPage {
                 Select {
                     id: targetSelect
                     objectName: "bookingHubTarget"
-                    compact: true
                     Layout.preferredWidth: 240
                     label: qsTr("Add bookings to")
                     hideLabel: true

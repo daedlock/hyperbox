@@ -190,7 +190,6 @@ SettingsPage {
                 description: qsTr("Hyperbox shows it next to the color dot.")
                 TextField {
                     id: nameField
-                    compact: true
                     Layout.preferredWidth: 240
                     label: qsTr("Account name")
                     hideLabel: true

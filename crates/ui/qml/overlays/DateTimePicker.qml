@@ -332,11 +332,11 @@ Popover {
 
             background: Rectangle {
                 radius: Theme.radiusMd
-                color: Theme.canvas
+                color: "transparent"
                 border.width: 1
                 border.color: control.error !== "" ? Theme.danger
                     : timeField.activeFocus ? Theme.accentSolid
-                    : timeField.hovered ? Theme.controlHover : Theme.controlOff
+                    : timeField.hovered ? Theme.controlHover : Theme.lineStrong
                 StateFade on border.color { instant: () => timeField.hovered || timeField.activeFocus }
                 Rings {
                     visible: timeField.activeFocus

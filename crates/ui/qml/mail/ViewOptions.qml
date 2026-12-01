@@ -15,7 +15,7 @@ import Hyperbox.Ui
 Popover {
     id: root
 
-    // { density: compact | comfortable, previews, group: none | date | sender | account, only: [unread, starred, files] }
+    // { density: compact | comfortable, previews, group: none | date | sender | account, only: [unread, starred, files, people] }
     property var value: ({ density: "compact", previews: true, group: "none", only: [] })
     // The mailbox the second section belongs to ("Unified Inbox", "Inbox · Gmail").
     property string scopeName
@@ -185,11 +185,13 @@ Popover {
             Accessible.role: Accessible.Grouping
             Accessible.name: qsTr("Show only")
             OptionLabel { text: qsTr("Show only") }
-            RowLayout {
+            Flow {
+                Layout.fillWidth: true
                 spacing: 6
                 ToggleChip { objectName: "onlyUnread"; name: "unread"; iconName: "mark-unread"; text: qsTr("Unread") }
                 ToggleChip { objectName: "onlyStarred"; name: "starred"; iconName: "star"; text: qsTr("Starred") }
                 ToggleChip { objectName: "onlyFiles"; name: "files"; iconName: "paperclip"; text: qsTr("Files") }
+                ToggleChip { objectName: "onlyPeople"; name: "people"; iconName: "people"; text: qsTr("People") }
             }
         }
     }

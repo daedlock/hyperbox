@@ -43,14 +43,22 @@ Item {
     readonly property bool opened: popover.opened
     readonly property alias popover: popover
 
-    readonly property var labels: ({ unread: qsTr("Unread"), starred: qsTr("Starred"), files: qsTr("Files") })
-    readonly property var chips: ["unread", "starred", "files"].filter(n => only.includes(n)).map(n => ({ name: n, label: labels[n] }))
-    // "Only unread threads show.", "Only starred threads with files show."
+    readonly property var labels: ({
+        unread: qsTr("Unread"),
+        starred: qsTr("Starred"),
+        files: qsTr("Files"),
+        people: qsTr("People")
+    })
+    readonly property var chips: ["unread", "starred", "files", "people"]
+        .filter(n => only.includes(n))
+        .map(n => ({ name: n, label: labels[n] }))
+    // "Only unread threads show.", "Only threads from people show.", "Only starred threads from people with files show."
     readonly property string endLine: {
         if (!filtering) return ""
         const kinds = ["unread", "starred"].filter(n => only.includes(n))
             .map(n => n === "unread" ? qsTr("unread") : qsTr("starred"))
-        const threads = kinds.length ? qsTr("%1 threads").arg(kinds.join(qsTr(", "))) : qsTr("threads")
+        let threads = kinds.length ? qsTr("%1 threads").arg(kinds.join(qsTr(", "))) : qsTr("threads")
+        if (only.includes("people")) threads = qsTr("%1 from people").arg(threads)
         return only.includes("files") ? qsTr("Only %1 with files show.").arg(threads) : qsTr("Only %1 show.").arg(threads)
     }
 

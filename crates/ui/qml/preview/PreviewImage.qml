@@ -2,9 +2,9 @@ import QtQuick
 import Hyperbox.Ui
 
 // An image in the previewer (attachments.md P1): fit to the space (never above 100%), centered,
-// with shadow-card. Zoom: zoomIn(), zoomOut(), fit(), actualSize(); Ctrl wheel and pinch zoom
-// around the pointer, double-click toggles fit and 100%. Zoomed, a drag, the wheel, the touchpad
-// or Ctrl arrows pan. Decoded off the GUI thread; animated GIF and WebP play.
+// with shadow-card. Zoom: zoomIn(), zoomOut(), fit(), actualSize(), setZoom() around a point (the
+// previewer sends Ctrl wheel and pinch there); double-click toggles fit and 100%. Zoomed, a drag,
+// the wheel, the touchpad or Ctrl arrows pan. Decoded off the GUI thread; animated GIF and WebP play.
 //     PreviewImage { anchors.fill: parent; source: localCopy }
 FocusScope {
     id: root
@@ -120,15 +120,5 @@ FocusScope {
     WheelScroller {
         flickable: view
         enabled: root.zoomed
-    }
-    WheelHandler {
-        acceptedModifiers: Qt.ControlModifier
-        onWheel: event => root.setZoom(root.scale * Math.pow(1.0015, event.angleDelta.y), point.position.x, point.position.y)
-    }
-    PinchHandler {
-        target: null
-        property real base: 1
-        onActiveChanged: if (active) base = root.scale
-        onActiveScaleChanged: root.setZoom(base * activeScale, centroid.position.x, centroid.position.y)
     }
 }

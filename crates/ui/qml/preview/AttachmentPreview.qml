@@ -611,6 +611,36 @@ T.Popup {
                 }
             }
         }
+
+        // Zoom input, anywhere on the previewer: Ctrl with the wheel or a two-finger scroll, and a
+        // touchpad pinch. Above every part, so it goes to the file shown from the bar and the
+        // stage's padding too, and never to the window below (GestureSink): the reader's mail page
+        // zoomed in place of the file. A file with no zoom takes it and does nothing.
+        GestureSink {
+            id: zoomInput
+            anchors.fill: parent
+            readonly property Item target: footer.zoomable ? root.viewer : null
+            // The scale `next` around the point `at` of this item.
+            function zoomTo(next, at) {
+                if (!target) return
+                const p = target.mapFromItem(zoomInput, at)
+                target.setZoom(next, p.x, p.y)
+            }
+            WheelHandler {
+                acceptedModifiers: Qt.ControlModifier
+                // A touchpad too: WheelHandler takes only a mouse wheel by default.
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event => {
+                    if (zoomInput.target) zoomInput.zoomTo(zoomInput.target.scale * Math.pow(1.0015, event.angleDelta.y), point.position)
+                }
+            }
+            PinchHandler {
+                target: null
+                property real base: 1
+                onActiveChanged: if (active && zoomInput.target) base = zoomInput.target.scale
+                onActiveScaleChanged: if (active) zoomInput.zoomTo(base * activeScale, centroid.position)
+            }
+        }
     }
 
     // The "…" menu: Open in app, Open with, Copy, Save all, Show in folder (and Save when

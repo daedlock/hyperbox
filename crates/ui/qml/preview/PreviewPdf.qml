@@ -196,8 +196,4 @@ FocusScope {
     WheelScroller {
         flickable: pages
     }
-    WheelHandler {
-        acceptedModifiers: Qt.ControlModifier
-        onWheel: event => root.setZoom(root.scale * Math.pow(1.0015, event.angleDelta.y))
-    }
 }

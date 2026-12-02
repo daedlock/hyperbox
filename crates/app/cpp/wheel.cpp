@@ -77,7 +77,7 @@ void hyperbox_app_install_wheel_debug()
 }
 
 bool hyperbox_app_send_wheel(double x, double y, std::int32_t pixel_dy, std::int32_t angle_dy,
-                            std::int32_t phase, bool touchpad)
+                            std::int32_t phase, bool touchpad, std::int32_t modifiers)
 {
     QWindow *window = visibleWindow();
     if (!window)
@@ -89,11 +89,32 @@ bool hyperbox_app_send_wheel(double x, double y, std::int32_t pixel_dy, std::int
     QWindowSystemInterface::handleWheelEvent(
             window, ulong(clock.elapsed()),
             QPointingDevice::primaryPointingDevice(), local, window->mapToGlobal(local),
-            QPoint(0, pixel_dy), QPoint(0, angle_dy), Qt::NoModifier,
+            QPoint(0, pixel_dy), QPoint(0, angle_dy), Qt::KeyboardModifiers::fromInt(modifiers),
             static_cast<Qt::ScrollPhase>(phase),
             touchpad && phase != Qt::ScrollBegin ? Qt::MouseEventSynthesizedBySystem
                                                  : Qt::MouseEventNotSynthesized);
     // Delivered now, as the event loop would deliver the Wayland plugin's event.
+    return QWindowSystemInterface::flushWindowSystemEvents();
+}
+
+bool hyperbox_app_send_pinch(double x, double y, double scale)
+{
+    QWindow *window = visibleWindow();
+    if (!window)
+        return false;
+    static QElapsedTimer clock;
+    if (!clock.isValid())
+        clock.start();
+    const QPointF local(x, y);
+    const QPointF global = window->mapToGlobal(local);
+    const QPointingDevice *device = QPointingDevice::primaryPointingDevice();
+    const auto send = [&](Qt::NativeGestureType type, qreal value) {
+        QWindowSystemInterface::handleGestureEventWithRealValue(window, ulong(clock.elapsed()), device,
+                                                                type, value, local, global, 2);
+    };
+    send(Qt::BeginNativeGesture, 0);
+    send(Qt::ZoomNativeGesture, scale - 1);
+    send(Qt::EndNativeGesture, 0);
     return QWindowSystemInterface::flushWindowSystemEvents();
 }
 

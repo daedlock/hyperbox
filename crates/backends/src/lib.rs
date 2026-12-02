@@ -36,7 +36,7 @@ use hyperbox_core::contract::model::{
 use hyperbox_core::contract::session::Session;
 use hyperbox_core::contract::source::{MailSource, MailSubmission, PasswordSource, TokenSource};
 use hyperbox_core::contract::{BoxFuture, Error, Result};
-use hyperbox_gmail::{DEFAULT_BASE_URL, GmailSource};
+use hyperbox_gmail::{DEFAULT_BASE_URL, GmailSource, SendAs};
 use hyperbox_graph::{ConsentPage, Graph, GraphMail, MailboxLimit};
 use hyperbox_imap::setup::gmail_settings;
 use hyperbox_imap::{Credentials, ImapSettings, ImapSource, Sasl, SmtpSubmission};
@@ -194,7 +194,8 @@ impl Backends {
                     Some(sasl) => Credentials::OAuth(tokens(), sasl),
                 };
                 let pins = self.pins(account, &settings);
-                let mut smtp = SmtpSubmission::new(&settings, credentials.clone());
+                let mut smtp = SmtpSubmission::new(&settings, credentials.clone())
+                    .with_envelope_sender(&account.address);
                 if let Some(pins) = &pins {
                     smtp = smtp.with_pin(Arc::clone(pins.get(Pinned::Submit)));
                 }
@@ -416,6 +417,19 @@ impl Backends {
         lock(&self.smtp_off)
             .get(&id)
             .is_some_and(|off| off.load(Ordering::Relaxed))
+    }
+
+    /// The addresses Gmail sends the Google Account's mail from, with their names and
+    /// signatures, read with the Account's mail grant. `Invalid` for another Account.
+    pub async fn gmail_send_as(&self, account: &Account) -> Result<Vec<SendAs>> {
+        if !signs_in_with_google(account) {
+            return Err(Error::Invalid("This is not a Google account.".into()));
+        }
+        let tokens = self
+            .running_tokens(account)
+            .ok_or_else(|| Error::Invalid("The demo cannot sign in to accounts.".into()))?;
+        let api = self.google().map_or(DEFAULT_BASE_URL.to_owned(), |g| g.api);
+        GmailSource::new(tokens, &api)?.send_as().await
     }
 
     /// The Account's pins: the ones a build in this process made, else from its record. A

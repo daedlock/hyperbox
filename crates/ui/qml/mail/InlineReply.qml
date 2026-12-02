@@ -7,10 +7,18 @@ import Hyperbox.Ui
 // and a footer with attach, pop out, discard, the draft status, Send later and Send. `joined`: it is
 // the bottom part of the MessageCard it answers, so the card draws the surface and the ring.
 // InlineReply { to: ["Lina Haddad"]; status: qsTr("Draft saved") }; reply.editor.load(html, text)
+// With more than one address to send from (`senders`), a From line above To picks one, as the
+// ComposeSheet's From: a choice sends `fromChanged(address)`.
 // Keys in the body: Ctrl Enter sends, Ctrl Shift Enter pops out, Esc closes and keeps the draft.
 T.Control {
     id: root
 
+    // The addresses to send from, [{ name, address, tone }], and the one it is from.
+    property var senders: []
+    property string fromAddress
+    readonly property alias fromSelect: fromSelect
+    readonly property bool showFrom: senders.length > 1
+    signal fromChanged(string address)
     // The recipients' names, shown as chips.
     property var to: []
     property var recipients: to.map(name => ({ name: name, field: "to" }))
@@ -152,10 +160,32 @@ T.Control {
     contentItem: ColumnLayout {
         spacing: 0
 
+        // The From line: the same columns as To under it.
+        ComposeField {
+            visible: root.showFrom
+            Layout.fillWidth: true
+            label: qsTr("From")
+            labelFor: fromSelect.trigger
+            labelWidth: fields.labelWidth
+            leftPadding: 18
+            rightPadding: 12
+
+            Select {
+                id: fromSelect
+                variant: "inline"
+                label: qsTr("From")
+                // Room for a name and its address.
+                listWidth: 360
+                options: root.senders.map(a => ({ value: a.address, label: a.name || a.address, hint: a.name ? a.address : "", account: a.tone }))
+                value: root.fromAddress
+                onActivated: address => { if (address !== root.fromAddress) root.fromChanged(address) }
+            }
+        }
         RecipientFields {
             id: fields
             Layout.fillWidth: true
             inline: true
+            labelWidth: root.showFrom ? 40 : 28
             recipients: root.recipients
             trailing: ModeSwitch { visible: root.hasModes && !root.narrow }
             showBelowTo: root.hasModes && root.narrow

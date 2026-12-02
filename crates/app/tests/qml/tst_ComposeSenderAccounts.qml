@@ -45,9 +45,9 @@ Item {
                 check(sheet.fromAddress === first.address, "new compose displays its sending account")
                 MailService.updateAccount(first.id, "Updated sender label", first.tone)
             }},
-            {until: () => picker.options.some(a => a.label === "Updated sender label"), then: () => {
+            {until: () => flow.accounts.some(a => a.name === "Updated sender label"), then: () => {
                 check(sheet.fromAddress === first.address, "the open editor kept its sender on account refresh")
-                check(picker.enabled && picker.options.length === flow.accounts.length, "the From picker includes each configured account")
+                check(picker.enabled && flow.accounts.every(a => picker.options.some(o => o.value === a.address)), "the From picker includes each configured account")
                 clickPicker()
             }},
             {until: () => picker.list.opened, then: () => { key(Qt.Key_Home); key(Qt.Key_Down); key(Qt.Key_Return) }},

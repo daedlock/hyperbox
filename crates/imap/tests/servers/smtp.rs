@@ -60,6 +60,24 @@ async fn send_removes_bcc_before_data_and_keeps_every_recipient() {
     assert!(starttls < auth);
 }
 
+/// Mail from an alias: the From header stays, the envelope is the account's address.
+#[tokio::test]
+async fn the_envelope_sender_is_the_accounts_address_for_an_alias() {
+    let (tls, smtp) = smtp(Mode::Tls).await;
+    let source = sender(&tls, &smtp, Mode::Tls, password(PASSWORD))
+        .with_envelope_sender("account@example.com");
+    source.send(RAW.as_bytes(), None).await.unwrap();
+
+    let server = smtp.lock();
+    let delivery = &server.delivered[0];
+    assert_eq!(delivery.from, "account@example.com");
+    let data = String::from_utf8(delivery.data.clone()).unwrap();
+    assert!(
+        data.starts_with("From: Lina <lina@example.com>\r\n"),
+        "{data}"
+    );
+}
+
 #[tokio::test]
 async fn bcc_only_mail_has_an_envelope_recipient_and_no_visible_address() {
     let (tls, smtp) = smtp(Mode::Tls).await;

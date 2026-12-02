@@ -7,7 +7,7 @@ use hyperbox_conformance::mail::*;
 use hyperbox_conformance::store::*;
 use hyperbox_core::contract::Error;
 use hyperbox_core::contract::model::{
-    Account, Address, Draft, DraftAttachment, Flags, MailBackend,
+    Account, Address, Draft, DraftAttachment, Flags, Identity, MailBackend,
 };
 use hyperbox_core::contract::session::Session;
 use hyperbox_core::contract::source::{Action, SentCopy};
@@ -106,6 +106,48 @@ async fn a_message_leaves_after_the_undo_window() {
     // Gmail keeps its own Sent copy.
     run_for(120).await;
     assert!(t.fake.script().appended.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_from_an_identity_keeps_it_and_a_foreign_address_does_not() {
+    let mut account = gmail_account();
+    account.identities = vec![Identity {
+        address: Address {
+            name: Some("Support".into()),
+            email: "Help@Example.org".into(),
+        },
+    }];
+    let t = online(account).await;
+    let from = |email: &str| Draft {
+        from: Some(Address {
+            name: Some("Omar Nasser".into()),
+            email: email.into(),
+        }),
+        ..draft()
+    };
+    t.engine
+        .send(t.account, from("help@EXAMPLE.org"), None, None)
+        .await
+        .unwrap();
+    run_for(11).await;
+    t.engine
+        .send(t.account, from("help@example.org.evil.example"), None, None)
+        .await
+        .unwrap();
+    run_for(11).await;
+    let sent = t.fake.script().sent.clone();
+    let first = String::from_utf8_lossy(&sent[0].0);
+    // As the Account spells it, with the draft's name; the Message-ID stays in the Account's
+    // domain.
+    assert!(
+        first.starts_with("From: Omar Nasser <Help@Example.org>\r\n"),
+        "{first}"
+    );
+    let second = String::from_utf8_lossy(&sent[1].0);
+    assert!(
+        second.starts_with("From: Omar Nasser <omar@example.org>\r\n"),
+        "{second}"
+    );
 }
 
 #[tokio::test(start_paused = true)]

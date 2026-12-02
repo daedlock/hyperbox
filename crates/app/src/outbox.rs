@@ -46,6 +46,8 @@ impl OutboxView {
 /// its files (name and bytes).
 #[derive(Serialize)]
 pub(crate) struct OutboxBody {
+    /// `Name <address>`, or the address alone.
+    from: String,
     to: Vec<String>,
     text: String,
     files: Vec<OutboxFile>,
@@ -59,7 +61,15 @@ struct OutboxFile {
 
 impl OutboxBody {
     pub(crate) fn new(draft: &Draft) -> Self {
+        let from = draft
+            .from
+            .as_ref()
+            .map_or(String::new(), |f| match &f.name {
+                Some(name) => format!("{name} <{}>", f.email),
+                None => f.email.clone(),
+            });
         Self {
+            from,
             to: draft
                 .to
                 .iter()
@@ -85,6 +95,8 @@ impl OutboxBody {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DraftView {
     account: i64,
+    /// The address it is from.
+    from: Option<String>,
     recipients: Vec<Recipient>,
     subject: String,
     text: String,
@@ -100,6 +112,7 @@ impl DraftView {
         recipients.extend(field(&draft.bcc, Field::Bcc));
         Self {
             account: account.0,
+            from: draft.from.as_ref().map(|f| f.email.clone()),
             recipients,
             subject: draft.subject.clone(),
             text: draft.text.clone(),

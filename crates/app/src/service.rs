@@ -50,6 +50,7 @@ mod gmail;
 mod graph_move;
 mod microsoft;
 mod opening;
+mod senders;
 mod sign_in;
 mod staged;
 pub use gmail::{BROWSER_TEXT, WAITING_TEXT};

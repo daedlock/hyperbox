@@ -112,7 +112,12 @@ Item {
                   area.load("", "")
                   area.format.appendHtml("<p>Fwd</p>")
                   check(html() === "<p>Fwd</p>", "an empty text gets no empty line: " + html())
+                  area.load("", "")
+                  area.format.appendHtml("<p>On Tue, Lina wrote:</p><blockquote><p>Lunch?</p><p style=\"-qt-paragraph-type:empty;\"><br></p><p>At noon</p></blockquote>")
+                  check(html() === "<p>On Tue, Lina wrote:</p><blockquote><p>Lunch?</p><p style=\"-qt-paragraph-type:empty;\"><br></p><p>At noon</p></blockquote>",
+                        "every paragraph of a quote stays in it: " + html())
               } },
+            { what: "one bar for the whole quote", until: () => area.format.quoteBars.length === 1 && area.format.quoteBars[0].height > 50 }
         ]
     }
 }

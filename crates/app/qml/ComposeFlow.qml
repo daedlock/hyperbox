@@ -1224,7 +1224,10 @@ Item {
         const next = slot.waitingToast
         slot.waitingToast = null
         if (next) showToast(next.options, next.action, slot)
-        else if (slot !== flow && slot.sentOutbox >= 0 && !slot.undoing) finishSent(slot)
+        else if (slot !== flow && ((slot.sentOutbox >= 0 && !slot.undoing) || slot.leaving)) {
+            slot.leaving = false
+            finishSent(slot)
+        }
     }
 
     // Persist both editors before the window can go away.
@@ -1821,6 +1824,7 @@ Item {
         if (win) {
             win.sentOutbox = -1
             win.undoing = false
+            win.leaving = false
         } else {
             win = windowMaker.createObject(flow)
             windowPool = windowPool.concat([win])
@@ -1859,8 +1863,13 @@ Item {
     function finishSent(win) {
         win.sentOutbox = -1
         win.undoing = false
-        if (win.toast.visible) win.toast.close()
         win.state = null
+        // A hidden window runs no exit transition: the toast closes first.
+        if (win.toast.visible) {
+            win.leaving = true
+            win.toast.close()
+            return
+        }
         win.hide()
         windowClosed()
     }
@@ -1906,6 +1915,8 @@ Item {
             // asked for it back (`undoing`) and the window waits for it.
             property real sentOutbox: -1
             property bool undoing: false
+            // Its toast fades out before the window hides.
+            property bool leaving: false
             closing: flow.quitting
             onCloseRequested: flow.closeWindow(w)
             DraftWriter { id: writer; host: w }

@@ -857,7 +857,9 @@ void RichTextFormatter::normalize(QTextDocument *document) const
                              QTextFormat::BackgroundBrush, QTextFormat::LayoutDirection, QTextFormat::BlockMarker})
             format.clearProperty(property);
         format.setIndent(std::clamp(old.indent(), 0, int(MaxLevel)));
-        format = quoted(format, isQuote(old));
+        // Qt's HTML reader gives the quote level to a quote's first block only; the blocks after
+        // it have the quote's margin.
+        format = quoted(format, isQuote(old) || old.leftMargin() > 0);
         cursor.setPosition(block.position());
         cursor.setBlockFormat(format);
         cursor.setBlockCharFormat(allowed(block.charFormat()));
@@ -925,6 +927,7 @@ int RichTextFormatter::insertHtml(const QString &html, int from, int to)
     cursor.beginEditBlock();
     cursor.insertFragment(content);
     cursor.endEditBlock();
+    updateSize();
     scheduleBars();
     return cursor.position();
 }
@@ -950,6 +953,7 @@ int RichTextFormatter::appendHtml(const QString &html)
     cursor.insertFragment(content);
     cursor.endEditBlock();
     clearPending();
+    updateSize();
     scheduleBars();
     return start;
 }
@@ -1002,11 +1006,23 @@ void RichTextFormatter::imageDecoded(const QString &id, const QImage &image)
     if (!d)
         return;
     d->addResource(QTextDocument::ImageResource, imageUrl(id), image);
-    // Lays the text out again with the image's size; not an edit of the text.
+    // Lays the text out again with the image's size; not an edit of the text. The layout runs
+    // now: done later, inside a binding that reads the text's height, it would change that height
+    // during the binding.
     m_applying = true;
     d->markContentsDirty(0, d->characterCount());
     m_applying = false;
+    updateSize();
     scheduleBars();
+}
+
+void RichTextFormatter::updateSize()
+{
+    // The TextEdit takes the new height now. It does so in its own polish, and a layout that
+    // polishes first (the file tray beside the text) would read the old height and then see it
+    // change while it sets the text's height: a binding loop.
+    if (QObject *edit = m_document ? m_document->parent() : nullptr)
+        QMetaObject::invokeMethod(edit, "updateSize");
 }
 
 void RichTextFormatter::showImages(QTextDocument *document)
@@ -1045,6 +1061,7 @@ int RichTextFormatter::insertImage(const QString &id, int position)
     cursor.insertImage(format);
     cursor.endEditBlock();
     clearPending();
+    updateSize();
     return cursor.position();
 }
 
@@ -1096,6 +1113,7 @@ void RichTextFormatter::setImageSize(int position, const QString &size)
     cursor.beginEditBlock();
     cursor.setCharFormat(format);
     cursor.endEditBlock();
+    updateSize();
     scheduleBars();
 }
 

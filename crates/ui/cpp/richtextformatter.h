@@ -204,6 +204,7 @@ private:
     void expectImages(const QStringList &ids);
     void showImages(QTextDocument *document);
     void imageDecoded(const QString &id, const QImage &image);
+    void updateSize();
 
     QPointer<QQuickTextDocument> m_document;
     QMetaObject::Connection m_contents, m_layout;

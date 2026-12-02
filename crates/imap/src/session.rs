@@ -1173,6 +1173,15 @@ fn fetched(attributes: Vec<AttributeValue<'_>>) -> Option<Fetched> {
             _ => {}
         }
     }
+    // Gmail reports a draft's `\Draft` only as a label when the message is fetched through
+    // another mailbox (All Mail): a draft that Hyperbox had saved showed as a sent message.
+    if let (Some(flags), Some(labels)) = (f.flags.as_mut(), &f.gmail_labels)
+        && labels.iter().any(|label| {
+            label.eq_ignore_ascii_case("\\Draft") || label.eq_ignore_ascii_case("\\Drafts")
+        })
+    {
+        flags.draft = true;
+    }
     (f.uid != 0).then_some(f)
 }
 
@@ -1368,6 +1377,23 @@ mod tests {
             literal_len(b"* 1 FETCH (BODY[] {99999999999999999999999}\r\n"),
             None
         );
+    }
+
+    #[test]
+    fn a_gmail_draft_label_is_the_draft_flag() {
+        let parse = |line: &[u8]| match Response::parse(line) {
+            Ok((_, Response::Fetch(_, attributes))) => fetched(attributes).unwrap(),
+            other => panic!("{other:?}"),
+        };
+        let through_all_mail = parse(
+            b"* 1 FETCH (UID 7 FLAGS (\\Seen) X-GM-LABELS (\"\\\\Draft\" \"\\\\Important\"))\r\n",
+        );
+        assert!(through_all_mail.flags.unwrap().draft);
+        let not_a_draft =
+            parse(b"* 1 FETCH (UID 8 FLAGS (\\Seen) X-GM-LABELS (\"\\\\Inbox\"))\r\n");
+        assert!(!not_a_draft.flags.unwrap().draft);
+        let no_labels = parse(b"* 1 FETCH (UID 9 FLAGS (\\Seen \\Draft))\r\n");
+        assert!(no_labels.flags.unwrap().draft);
     }
 
     #[test]

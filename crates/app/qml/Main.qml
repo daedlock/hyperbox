@@ -524,7 +524,11 @@ Window {
     // A start at login (--background) loads the window and waits: the tray, a launch or a
     // notification opens it.
     function openAtStart() {
-        if (!AppInfo.startHidden) openWindow()
+        if (AppInfo.startHidden) return
+        placeWindow()
+        if (placement.maximized) showMaximized()
+        else show()
+        opened = true
     }
     // A new message from the tray or the desktop entry's Compose action.
     function composeFromLaunch() {
@@ -546,8 +550,16 @@ Window {
     }
 
     property bool opened: false
+    // A notification, the tray or a launch (instance.cpp) shows a hidden window in the normal
+    // state (owner, 2026-12-02). A hidden window keeps its maximized state, and a tiling desktop
+    // (Hyprland) fills the screen when a window asks to open maximized.
     function openWindow() {
-        if (opened) return
+        if (opened && visible) return
+        if (!opened) placeWindow()
+        showNormal()
+        opened = true
+    }
+    function placeWindow() {
         const saved = placement.normalBounds
         if (saved.width > 0 && saved.height > 0) {
             // A monitor can be disconnected between launches. Let the desktop choose the
@@ -563,9 +575,6 @@ Window {
                 y = saved.y
             }
         }
-        if (placement.maximized) showMaximized()
-        else show()
-        opened = true
     }
 
     function savePlacement() {

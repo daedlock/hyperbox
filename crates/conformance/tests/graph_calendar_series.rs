@@ -47,6 +47,8 @@ fn utc(at: Timestamp) -> String {
 
 /// A timed series in the Windows zone `windows`, from the first date on or after `from` that
 /// its pattern has, at `time` local, for `minutes`.
+// Each argument is one field of the Graph event a test reads; a struct would only rename them.
+#[allow(clippy::too_many_arguments)]
 fn timed(
     id: &str,
     subject: &str,

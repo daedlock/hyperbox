@@ -18,7 +18,7 @@ Item {
     InlineReply {
         id: reply
         width: 620
-        text: "Draft selection"
+        Component.onCompleted: editor.load("", "Draft selection")
         attachments: [{name: "one.txt", size: "48 KB", kind: "text"}]
         onAttachmentOpened: index => test.openedIndex = index
         onAttachmentOpenExternal: index => test.externalIndex = index

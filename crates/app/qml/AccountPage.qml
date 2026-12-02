@@ -5,8 +5,8 @@ import Hyperbox.Ui
 // Settings › Accounts › one account (Hyperbox Screens, page Settings; the fix cards from artboards
 // FixOutlookImap, FixFastmailPlan, FixAdminConsent and FixBridgeCert): "‹ Accounts", the avatar,
 // name and address, then the groups Account (name, color), Sign-in (the provider's rows, a fix
-// card, the paused services), Notifications (a link to the account's choice) and Remove. The
-// owner saves:
+// card, the paused services), the sending groups (AccountSending: your name, aliases,
+// signatures), Notifications (a link to the account's choice) and Remove. The owner saves:
 //     AccountPage { account: …; accounts: …; onRenamed: name => …; onColorChosen: tone => … }
 // Name: Enter or leaving the field saves; Enter on an empty field says "Enter a name." and keeps
 // the focus; leaving it empty, or Esc, puts the saved name back with no error.
@@ -88,9 +88,21 @@ SettingsPage {
     readonly property alias passwordField: passwordField
     readonly property alias approvalLink: approvalLink
     readonly property alias services: services
+    readonly property alias sending: sending
 
     signal renamed(string name)
     signal colorChosen(int tone)
+    // Sending (AccountSending): the name people see, an alias added, renamed or removed, a
+    // signature, Gmail's list.
+    signal senderNameSaved(string name)
+    signal identitySaved(string address, string name)
+    signal identityRemoved(string address)
+    signal signatureSaved(string address, var signature)
+    signal importClicked()
+    // Gmail's list is read.
+    property bool importing: false
+    // Clipboard HTML → the editor's HTML, for the signature editor.
+    property var cleanHtml: null
     signal signInAgain()
     signal removeClicked()
     signal openNotifications()
@@ -515,6 +527,19 @@ SettingsPage {
     }
 
     // The account's own choice lives in Settings › Notifications.
+    AccountSending {
+        id: sending
+        account: root.account
+        providerName: root.providerName
+        importing: root.importing
+        cleanHtml: root.cleanHtml
+        onSenderNameSaved: name => root.senderNameSaved(name)
+        onIdentitySaved: (address, name) => root.identitySaved(address, name)
+        onIdentityRemoved: address => root.identityRemoved(address)
+        onSignatureSaved: (address, signature) => root.signatureSaved(address, signature)
+        onImportClicked: root.importClicked()
+    }
+
     SettingGroup {
         title: qsTr("Notifications")
         SettingCard {

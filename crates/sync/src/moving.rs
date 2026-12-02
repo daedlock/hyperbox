@@ -681,6 +681,7 @@ fn unique<'a>(name: &str, names: impl Iterator<Item = &'a str>) -> bool {
 fn rekey_drafts(tx: &rusqlite::Connection, account: AccountId, old: &str, new: &str) -> Result<()> {
     for sql in [
         "UPDATE OR REPLACE draft_imports SET remote = ?3 WHERE account = ?1 AND remote = ?2",
+        "UPDATE OR REPLACE draft_retirements SET remote = ?3 WHERE account = ?1 AND remote = ?2",
         "UPDATE draft_mirrors SET location = ?3 WHERE account = ?1 AND location = ?2",
         "UPDATE OR REPLACE draft_locations SET location = ?3 WHERE account = ?1 AND location = ?2",
     ] {

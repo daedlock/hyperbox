@@ -353,8 +353,10 @@ fn a_v11_store_with_events_and_queued_deletes_upgrades_with_every_row() {
     };
 
     let mut store = SqliteStore::open(&path).unwrap();
-    assert_eq!(crate::schema::version(&store.conn).unwrap(), 11 + 12);
-    assert_eq!(crate::schema::VERSION, 11 + 12);
+    assert_eq!(
+        crate::schema::version(&store.conn).unwrap(),
+        crate::schema::VERSION
+    );
     // The events move to items (below) and the tokens go with their table; every other row
     // stays.
     for (table, columns, rows) in &before {

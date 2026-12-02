@@ -584,6 +584,8 @@ struct Candidate {
     date: i64,
 }
 
+// One scan step of one folder: grouping these into a struct would only rename them.
+#[allow(clippy::too_many_arguments)]
 async fn scan(
     session: &mut Session,
     state: &mut State,

@@ -2,10 +2,13 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use hyperbox_core::contract::model::{AccountId, Draft, DraftAttachment, MessageId};
+use hyperbox_core::contract::model::{AccountId, Draft, DraftAttachment, FolderRole, MessageId};
+use hyperbox_core::contract::source::Action;
 use hyperbox_core::contract::{Error, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::db::State;
+use crate::edits::Projection;
 use crate::queue::{Db, Queue, json, parse};
 use crate::{Engine, Event, OutboxId, OutboxState};
 
@@ -44,6 +47,43 @@ END;
 CREATE INDEX pending_draft_mirrors ON draft_mirrors(account, pending, due);
 ";
 
+/// Version 14: the size and time (Unix seconds) of each draft's last server copy, so a large
+/// draft is not sent again in full every few seconds while the person types.
+pub(crate) const SCHEMA_14: &str = "
+ALTER TABLE draft_mirrors ADD COLUMN uploaded_bytes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE draft_mirrors ADD COLUMN uploaded_at INTEGER NOT NULL DEFAULT 0;
+";
+
+/// Adds the columns of [`SCHEMA_14`] once: a file can say an older version than its tables.
+pub(crate) fn migrate_14(db: &Connection) -> Result<()> {
+    let done: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('draft_mirrors')
+             WHERE name='uploaded_bytes')",
+            [],
+            |r| r.get(0),
+        )
+        .db()?;
+    if !done {
+        db.execute_batch(SCHEMA_14).db()?;
+    }
+    Ok(())
+}
+
+/// Version 15: the server drafts of other clients that a local editor came from (an import),
+/// once that editor was sent or discarded. Each goes to the Trash through a queued job
+/// ([`trash_retired`]); a row stays until that job is queued, so a stop on the way loses none.
+pub(crate) const SCHEMA_15: &str = "
+CREATE TABLE IF NOT EXISTS draft_retirements (
+    account INTEGER NOT NULL, remote TEXT NOT NULL, PRIMARY KEY(account, remote)
+) WITHOUT ROWID;
+";
+
+/// A server copy larger than this is a large draft (attachments, inline images).
+const LARGE_DRAFT: i64 = 1024 * 1024;
+/// A large draft goes to the server again at most this often (seconds) while it changes.
+const LARGE_DRAFT_GAP: i64 = 60;
+
 /// The composer owns these JSON formats. The list can be read without loading bodies or files.
 pub struct EditorDraft {
     pub key: String,
@@ -69,8 +109,21 @@ pub(crate) struct MirrorDraft {
     pub draft: Option<Draft>,
 }
 
-/// Three quiet seconds coalesce normal typing. A continuous edit still reaches the
-/// server within twenty seconds of the first unmirrored snapshot. Deletes are due now.
+/// When the server copy of an edit made at `edited` is due. Three quiet seconds coalesce
+/// normal typing; a continuous edit still reaches the server within twenty seconds of the
+/// first unmirrored snapshot (`first_pending`). A large draft (`uploaded`: the size and time of
+/// its last copy) waits a minute after that copy, so it is not sent again in full every few
+/// seconds.
+fn mirror_due(edited: i64, first_pending: Option<i64>, uploaded: (i64, i64)) -> i64 {
+    let quiet = edited.saturating_add(3);
+    let due = first_pending.map_or(quiet, |first| quiet.min(first.saturating_add(20)));
+    match uploaded {
+        (bytes, at) if bytes > LARGE_DRAFT => due.max(at.saturating_add(LARGE_DRAFT_GAP)),
+        _ => due,
+    }
+}
+
+/// Marks the draft's server copy as due: for an edit made at `edited`, or now for a delete.
 fn mark(
     db: &Connection,
     account: i64,
@@ -78,12 +131,26 @@ fn mark(
     revision: i64,
     edited: Option<i64>,
 ) -> Result<()> {
-    let first = edited.unwrap_or(0);
-    let due = edited.map_or(0, |at| at.saturating_add(3));
+    let old: Option<(bool, i64, i64, i64)> = db
+        .prepare_cached(
+            "SELECT pending,first_pending,uploaded_bytes,uploaded_at FROM draft_mirrors
+             WHERE account=? AND key=?",
+        )
+        .db()?
+        .query_row(params![account, key], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })
+        .optional()
+        .db()?;
+    let first_pending = old.and_then(|(pending, first, ..)| pending.then_some(first));
+    let first = first_pending.or(edited).unwrap_or(0);
+    let due = edited.map_or(0, |at| {
+        let uploaded = old.map_or((0, 0), |(_, _, bytes, at)| (bytes, at));
+        mirror_due(at, first_pending, uploaded)
+    });
     db.execute("INSERT INTO draft_mirrors(account,key,revision,deleted,pending,first_pending,due) VALUES (?1,?2,?3,?4,1,?5,?6)
         ON CONFLICT(account,key) DO UPDATE SET revision=excluded.revision,deleted=excluded.deleted,pending=1,
-        first_pending=CASE WHEN draft_mirrors.pending THEN draft_mirrors.first_pending ELSE excluded.first_pending END,
-        due=CASE WHEN draft_mirrors.pending THEN min(excluded.due,draft_mirrors.first_pending+20) ELSE excluded.due END",
+        first_pending=excluded.first_pending,due=excluded.due",
         params![account,key,revision,edited.is_none(),first,due]).db()?;
     Ok(())
 }
@@ -296,10 +363,79 @@ pub(crate) fn sent(db: &Connection, id: OutboxId) -> Result<()> {
         .db()?
     {
         stop_mirror(db, account, &key, revision + 1)?;
+        retire_import(db, &key)?;
         db.execute("DELETE FROM local_drafts WHERE key=?", [key])
             .db()?;
     }
     Ok(())
+}
+
+/// The editor `key` is sent or discarded: the other client's server draft it was opened from
+/// is done with too. Called in the transaction that removes the editor (and its import row).
+fn retire_import(db: &Connection, key: &str) -> Result<()> {
+    db.execute(
+        "INSERT OR IGNORE INTO draft_retirements SELECT account, remote FROM draft_imports
+         WHERE key=?",
+        [key],
+    )
+    .db()?;
+    Ok(())
+}
+
+/// Moves each retired server draft to the Trash, as the person's Trash action does: the store
+/// first, then a queued job that the account sends, retries and holds through a move. It is
+/// found by its exact server id; one that is gone, or already in the Trash, gets no job, so a
+/// second run (after a stop) trashes nothing twice. Returns the accounts whose mail changed.
+pub(crate) fn trash_retired(s: &mut State) -> Result<Vec<AccountId>> {
+    let State { store, queue } = s;
+    queue.recover_edit(store.as_mut())?;
+    let rows: Vec<(i64, String)> = queue
+        .conn
+        .prepare_cached("SELECT account, remote FROM draft_retirements")
+        .db()?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .db()?
+        .collect::<rusqlite::Result<_>>()
+        .db()?;
+    let mut changed = Vec::new();
+    for (account, remote) in rows {
+        let account = AccountId(account);
+        let ids = [remote.clone()];
+        let mut found = None;
+        for thread in store.threads_for_remote(account, &ids)? {
+            found = store
+                .thread(thread)?
+                .into_iter()
+                .map(|(meta, _)| meta)
+                .find(|meta| meta.remote_id == remote);
+            if found.is_some() {
+                break;
+            }
+        }
+        if let Some(meta) = found {
+            let trash = store
+                .folders(account)?
+                .into_iter()
+                .find(|f| f.role == Some(FolderRole::Trash))
+                .map(|f| f.id);
+            if !trash.is_some_and(|t| meta.folders.contains(&t)) {
+                let action = Action::Trash {
+                    remote_id: remote.clone(),
+                };
+                let folders = trash.into_iter().collect();
+                queue.edit(store.as_mut(), &meta, action, Projection::Folders(folders))?;
+                changed.push(account);
+            }
+        }
+        queue
+            .conn
+            .execute(
+                "DELETE FROM draft_retirements WHERE account=? AND remote=?",
+                params![account.0, remote],
+            )
+            .db()?;
+    }
+    Ok(changed)
 }
 
 impl Queue {
@@ -513,6 +649,11 @@ impl Engine {
                                 params![account.0, remote, key],
                             )
                             .db()?;
+                            tx.execute(
+                                "DELETE FROM draft_retirements WHERE account=? AND remote=?",
+                                params![account.0, remote],
+                            )
+                            .db()?;
                         }
                     }
                     if let Some(selection) = selection {
@@ -643,14 +784,23 @@ impl Engine {
                 } else {
                     stop_mirror(&tx, account, &key, revision)?;
                 }
+                retire_import(&tx, &key)?;
                 tx.execute("DELETE FROM local_drafts WHERE key=?", [key])
                     .db()?;
                 tx.commit().db()?;
-                Ok(Some((AccountId(account), original)))
+                // The discard is saved; the account's loop trashes what is left here.
+                let trashed = trash_retired(s).unwrap_or_else(|e| {
+                    log::warn!("the discarded draft's server copy: {e}");
+                    Vec::new()
+                });
+                Ok(Some((AccountId(account), original, trashed)))
             })
             .await?;
-        if let Some((account, original)) = result {
+        if let Some((account, original, trashed)) = result {
             self.emit(Event::DraftsChanged { account });
+            for changed in trashed {
+                self.emit(Event::ThreadsChanged { account: changed });
+            }
             self.kick(account);
             Ok(original)
         } else {
@@ -874,6 +1024,35 @@ mod tests {
         let tombstone = q.pending_draft(account, 22).unwrap().unwrap();
         assert!(tombstone.draft.is_none());
         assert_eq!(tombstone.revision, 23);
+    }
+
+    #[test]
+    fn a_large_draft_waits_a_minute_after_its_last_server_copy() {
+        // Small: three quiet seconds, at most twenty after the first unmirrored edit.
+        assert_eq!(mirror_due(100, None, (0, 0)), 103);
+        assert_eq!(mirror_due(130, Some(100), (LARGE_DRAFT, 95)), 120);
+        // Large: a minute after the last copy, never sooner than a small one would be.
+        assert_eq!(mirror_due(100, None, (LARGE_DRAFT + 1, 95)), 155);
+        assert_eq!(mirror_due(130, Some(100), (5 * LARGE_DRAFT, 95)), 155);
+        assert_eq!(mirror_due(300, None, (5 * LARGE_DRAFT, 95)), 303);
+
+        let tmp = tempfile::tempdir().unwrap();
+        let mut q = Queue::open(&tmp.path().join("queue.sqlite3")).unwrap();
+        let account = AccountId(1);
+        persist(&mut q, editor(1, "with a video"), None);
+        q.draft_mirrored(account, "a", 1).unwrap();
+        q.conn
+            .execute(
+                "UPDATE draft_mirrors SET uploaded_bytes=?, uploaded_at=4",
+                [2 * LARGE_DRAFT],
+            )
+            .unwrap();
+        persist(&mut q, editor(5, "more"), None);
+        assert_eq!(q.next_draft_due(account).unwrap(), Some(64_000));
+        assert!(q.pending_draft(account, 63).unwrap().is_none());
+        // A delete is due at once, whatever the size.
+        mark(&q.conn, account.0, "a", 6, None).unwrap();
+        assert_eq!(q.next_draft_due(account).unwrap(), Some(0));
     }
 
     fn persist(queue: &mut Queue, d: EditorDraft, base: Option<Draft>) {

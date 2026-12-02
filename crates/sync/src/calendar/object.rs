@@ -932,11 +932,11 @@ mod tests {
         }
     }
 
-    /// The mails of an action, as (METHOD, recipients, RECURRENCE-IDs of the message).
-    fn sent(
-        object: &CalendarObject,
-        action: &Action,
-    ) -> (Vec<Write>, Vec<(String, Vec<String>, Vec<String>)>) {
+    /// A mail as (METHOD, recipients, RECURRENCE-IDs of the message).
+    type Mail = (String, Vec<String>, Vec<String>);
+
+    /// The writes and the mails of an action.
+    fn sent(object: &CalendarObject, action: &Action) -> (Vec<Write>, Vec<Mail>) {
         let (writes, targets) = planned(object, action).unwrap();
         let mails = super::super::imip::mails(&targets, ME, 0)
             .into_iter()

@@ -60,6 +60,24 @@ async fn send_removes_bcc_before_data_and_keeps_every_recipient() {
     assert!(starttls < auth);
 }
 
+/// Mail from an alias: the From header stays, the envelope is the account's address.
+#[tokio::test]
+async fn the_envelope_sender_is_the_accounts_address_for_an_alias() {
+    let (tls, smtp) = smtp(Mode::Tls).await;
+    let source = sender(&tls, &smtp, Mode::Tls, password(PASSWORD))
+        .with_envelope_sender("account@example.com");
+    source.send(RAW.as_bytes(), None).await.unwrap();
+
+    let server = smtp.lock();
+    let delivery = &server.delivered[0];
+    assert_eq!(delivery.from, "account@example.com");
+    let data = String::from_utf8(delivery.data.clone()).unwrap();
+    assert!(
+        data.starts_with("From: Lina <lina@example.com>\r\n"),
+        "{data}"
+    );
+}
+
 #[tokio::test]
 async fn bcc_only_mail_has_an_envelope_recipient_and_no_visible_address() {
     let (tls, smtp) = smtp(Mode::Tls).await;
@@ -74,6 +92,22 @@ async fn bcc_only_mail_has_an_envelope_recipient_and_no_visible_address() {
     assert_eq!(
         server.delivered[0].data,
         b"From: lina@example.com\r\nSubject: Plans\r\n\r\nHello.\r\n"
+    );
+}
+
+/// RFC 5321 251: "user not local; will forward" accepts the recipient.
+#[tokio::test]
+async fn a_recipient_the_server_forwards_is_accepted() {
+    let (tls, smtp) = smtp(Mode::Tls).await;
+    smtp.lock().forward = Some("sam@example.com".into());
+    let source = sender(&tls, &smtp, Mode::Tls, password(PASSWORD));
+    source.send(RAW.as_bytes(), None).await.unwrap();
+
+    let server = smtp.lock();
+    assert_eq!(server.delivered.len(), 1);
+    assert_eq!(
+        server.delivered[0].to,
+        ["omar@example.com", "sam@example.com", "hidden@example.com"]
     );
 }
 
@@ -200,10 +234,11 @@ async fn smtp_auth_off_is_blocked_before_any_message_and_never_signs_in_twice() 
     );
     assert_eq!(*tokens.asked.lock().unwrap(), 1);
     assert!(tokens.invalidated.lock().unwrap().is_empty());
-    let server = smtp.lock();
-    assert!(server.delivered.is_empty());
-    assert!(!server.log.iter().any(|l| l.starts_with("MAIL FROM")));
-    drop(server);
+    {
+        let server = smtp.lock();
+        assert!(server.delivered.is_empty());
+        assert!(!server.log.iter().any(|l| l.starts_with("MAIL FROM")));
+    }
 
     // Another 535, and a 5.7.139 for wrong credentials, is still a refused sign-in.
     for reply in [

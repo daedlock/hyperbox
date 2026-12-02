@@ -42,6 +42,8 @@ pub enum Write<T> {
 }
 
 /// What a create POST did.
+// It lives for one call only: a box would cost more than the size.
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum Made {
     Event(Event),
     /// Graph refused it: an event with its `transactionId` exists. The refusal's error.

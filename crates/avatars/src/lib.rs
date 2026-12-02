@@ -15,7 +15,7 @@
 //! ```
 mod cache;
 mod contacts;
-pub use contacts::DesktopContacts;
+pub use contacts::{BookAddress, DesktopContacts};
 mod providers;
 
 use cache::{Cache, now};

@@ -45,6 +45,8 @@ pub const YAHOO: Profile = Profile {
     }),
     login: Login::Address,
     smtp_saves_sent: false,
+    // 25 MB per message: https://help.yahoo.com/kb/SLN5673.html
+    send_limit_mb: Some(25),
     credentials: &[CredentialRef::Password],
     semantics: FOLDERS,
     imap_limits: NO_LIMITS,

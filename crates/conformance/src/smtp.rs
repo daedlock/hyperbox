@@ -33,6 +33,8 @@ pub struct Server {
     pub refuse_data: Option<String>,
     /// RCPT TO for this address gets 550.
     pub refuse: Option<String>,
+    /// RCPT TO for this address gets 251: not local, the server forwards it.
+    pub forward: Option<String>,
     /// Replaces the greeting, such as `421 busy`.
     pub greeting: Option<String>,
     /// AUTH mechanisms in EHLO.
@@ -213,6 +215,9 @@ where
             let to = between(&line, '<', '>');
             if server.lock().unwrap().refuse.as_deref() == Some(to.as_str()) {
                 write(&mut io, "550 5.1.1 no such user").await;
+            } else if server.lock().unwrap().forward.as_deref() == Some(to.as_str()) {
+                delivery.to.push(to);
+                write(&mut io, "251 2.1.5 user not local; will forward").await;
             } else {
                 delivery.to.push(to);
                 write(&mut io, "250 ok").await;

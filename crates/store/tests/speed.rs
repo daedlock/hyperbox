@@ -18,6 +18,8 @@ const VOCABULARY: usize = 5_000;
 /// Messages per `upsert_messages` call, as one sync page.
 const BATCH: usize = 500;
 const LIMIT: Duration = Duration::from_millis(20);
+/// The composer's people are read in the background after a sync.
+const CORRESPONDENTS_LIMIT: Duration = Duration::from_millis(500);
 
 /// A small fixed random source, so every run makes the same mail.
 struct Rng(u64);
@@ -309,5 +311,31 @@ fn first_page_and_search_with_100k_messages() {
     }
     if !cfg!(debug_assertions) {
         assert!(worst < LIMIT, "slowest run {worst:?} is over {LIMIT:?}");
+    }
+
+    // The composer's people: a tenth of the people are the user, so about 10,000 Messages are
+    // sent ones. It runs off the GUI thread, after a sync, so its limit is wider.
+    let own: Vec<String> = (0..40)
+        .map(|i| format!("{}@example{}.com", word(i * 10), (i * 10) % 7))
+        .collect();
+    let mut runs: Vec<(Duration, usize)> = (0..5)
+        .map(|_| {
+            let t = Instant::now();
+            let people = store.correspondents(&own, 1_800_000_000).unwrap();
+            (t.elapsed(), people.len())
+        })
+        .collect();
+    let (first, people) = runs.remove(0);
+    runs.sort();
+    let median = runs[runs.len() / 2].0;
+    println!(
+        "{:<38} first {first:>9.2?}  median {median:>9.2?}  rows {people}",
+        "correspondents"
+    );
+    if !cfg!(debug_assertions) {
+        assert!(
+            first.max(median) < CORRESPONDENTS_LIMIT,
+            "correspondents took {first:?} / {median:?}"
+        );
     }
 }

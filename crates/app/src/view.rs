@@ -225,8 +225,13 @@ fn text_blocks(body: &MessageBody) -> Vec<Block> {
         .unwrap_or_default()
 }
 
+/// The Account's own address or one of its aliases.
 fn is_own(address: &Address, account: &Account) -> bool {
-    address.email.eq_ignore_ascii_case(&account.address)
+    address.email.trim().eq_ignore_ascii_case(&account.address)
+        || account
+            .identities
+            .iter()
+            .any(|i| address.email.trim().eq_ignore_ascii_case(&i.address.email))
 }
 
 fn first_name(address: &Address) -> String {

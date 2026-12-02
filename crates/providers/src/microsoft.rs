@@ -82,6 +82,9 @@ pub const OUTLOOK: Profile = Profile {
     login: Login::Address,
     // Not documented for Outlook.com: Hyperbox saves one (a second copy is better than none).
     smtp_saves_sent: false,
+    // Graph takes 150 MB through an upload session, but Outlook and Exchange Online take 35 MB
+    // by default: https://learn.microsoft.com/office365/servicedescriptions/exchange-online-service-description/exchange-online-limits
+    send_limit_mb: Some(35),
     credentials: CREDENTIALS,
     semantics: SEMANTICS,
     imap_limits: LIMITS,
@@ -116,6 +119,9 @@ pub const MICROSOFT_365: Profile = Profile {
     }),
     login: Login::Address,
     smtp_saves_sent: true,
+    // Graph takes 150 MB through an upload session, but Outlook and Exchange Online take 35 MB
+    // by default: https://learn.microsoft.com/office365/servicedescriptions/exchange-online-service-description/exchange-online-limits
+    send_limit_mb: Some(35),
     credentials: CREDENTIALS,
     semantics: SEMANTICS,
     imap_limits: LIMITS,

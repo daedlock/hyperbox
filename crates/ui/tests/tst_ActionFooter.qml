@@ -4,7 +4,7 @@ import Hyperbox.Ui
 import "support"
 
 // Run by crates/app/tests/qml.rs. ActionFooter: the note and its mark on the left, the actions on
-// the right edge of the page's column; a dot for "warn" and "bad", an icon for another mark.
+// the right edge of the page's column (the centered Settings column); a dot for "warn" and "bad", an icon for another mark.
 Item {
     id: test
     width: 1200
@@ -41,7 +41,8 @@ Item {
                 check(footer.height === 60, "60 px high")
                 check(!!find(footer, i => i.name === "check"), "the check mark shows")
                 const right = next.mapToItem(footer, next.width, 0).x
-                check(Math.abs(right - (56 + 880)) <= 1, "the last action ends at the column's edge: " + right)
+                const edge = (footer.width + footer.columnWidth) / 2
+                check(Math.abs(right - edge) <= 1, "the last action ends at the column's edge: " + right + " (" + edge + ")")
                 check(back.mapToItem(footer, 0, 0).x < next.mapToItem(footer, 0, 0).x, "the actions keep their order")
                 footer.mark = "warn"
               } },

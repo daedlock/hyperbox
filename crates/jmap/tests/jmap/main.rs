@@ -267,7 +267,9 @@ async fn http_failures_map_to_the_contract_kinds() {
         retry_after,
         body: json!({}),
     };
-    let cases: Vec<(Fault, fn(&Error) -> bool)> = vec![
+    /// A fault, and a test of the error it must give.
+    type Case = (Fault, fn(&Error) -> bool);
+    let cases: Vec<Case> = vec![
         (fault(503, None), |e| {
             matches!(
                 e,

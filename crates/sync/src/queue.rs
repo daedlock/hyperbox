@@ -15,7 +15,7 @@ use crate::{OutboxId, OutboxItem, OutboxState};
 use hyperbox_core::contract::source::SyncCursor;
 
 /// The newest schema of the queue file that this build reads and writes.
-pub const VERSION: u32 = 13;
+pub const VERSION: u32 = 15;
 
 const SCHEMA: &str = "
 CREATE TABLE actions (
@@ -276,6 +276,12 @@ impl Queue {
             if version < 13 {
                 tx.execute_batch(SCHEMA_13).db()?;
             }
+            if version < 14 {
+                crate::drafts::migrate_14(&tx)?;
+            }
+            if version < 15 {
+                tx.execute_batch(crate::drafts::SCHEMA_15).db()?;
+            }
             if tx
                 .prepare("PRAGMA foreign_key_check")
                 .db()?
@@ -288,6 +294,9 @@ impl Queue {
             }
             tx.pragma_update(None, "user_version", VERSION).db()?;
         }
+        // A cache that any version may lack or ignore: no version, so an older Hyperbox still
+        // opens the file.
+        tx.execute_batch(crate::sent_bodies::SCHEMA).db()?;
         tx.execute(
             "UPDATE outbox SET state = 'failed', error = ?, submitting = 0 WHERE state = 'sending' AND submitting",
             [Error::SendUnconfirmed.to_string()],
@@ -792,6 +801,7 @@ impl Queue {
             "full_sync",
             "older",
             "draft_imports",
+            "draft_retirements",
             "draft_locations",
             "draft_mirrors",
             "local_drafts",
@@ -802,6 +812,7 @@ impl Queue {
             "moves",
             "move_keys",
             "move_plan",
+            "sent_bodies",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE account = ?"),
@@ -1159,7 +1170,8 @@ mod tests {
         .unwrap();
         drop(old);
         let queue = Queue::open(&path).unwrap();
-        let rows: Vec<(String, bool, i64, i64, Option<i64>, Option<String>)> = queue
+        type Row = (String, bool, i64, i64, Option<i64>, Option<String>);
+        let rows: Vec<Row> = queue
             .conn
             .prepare("SELECT key,pending,first_pending,due,location_revision,location FROM draft_mirrors ORDER BY rowid")
             .unwrap()

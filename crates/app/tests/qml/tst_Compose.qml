@@ -70,7 +70,7 @@ Item {
             { what: "C opens a new message from the open thread's account", until: () => sheet.opened,
               then: () => {
                   check(sheet.title === "New message", "the title is New message, got " + sheet.title)
-                  check(sheet.fromAddress === "hossam@example.com" && sheet.accounts.find(a => a.address === sheet.fromAddress).name === "Gmail", "From is the open thread's account")
+                  check(sheet.fromAddress === "hossam@example.com" && compose.account(compose.sheetState.account).name === "Gmail", "From is the open thread's account")
                   check(sheet.toInput.activeFocus, "the focus starts in To")
                   sheet.recipientText = "lin"
               } },
@@ -78,6 +78,10 @@ Item {
               then: () => {
                   check(sheet.suggestions[0].label === "Lina Haddad", "Lina is suggested, got " + JSON.stringify(sheet.suggestions))
                   check(!sheet.suggestions.some(p => p.email.startsWith("noreply")), "no automated senders")
+                  const twoWords = JSON.parse(Composer.suggest("LÍNA had", "[]"))
+                  check(twoWords.length > 0 && twoWords[0].label === "Lina Haddad", "every word matches, without case and accents; got " + JSON.stringify(twoWords))
+                  const own = sheet.accounts.map(a => a.address.toLowerCase())
+                  check(!JSON.parse(Composer.suggest("hossam", "[]")).some(p => own.includes(p.email.toLowerCase())), "my own addresses are not suggested")
                   key(Qt.Key_Return)
               } },
             { what: "Enter makes the suggestion a chip", until: () => sheet.recipients.length === 1,

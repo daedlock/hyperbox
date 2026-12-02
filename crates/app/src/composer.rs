@@ -5,6 +5,7 @@
 mod draft_files;
 mod drafts;
 mod original_files;
+mod people;
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -66,6 +67,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "newDraftId"]
         fn new_draft_id(self: &Composer) -> QString;
+        /// The largest message (MB, as sent: files in base64) the account's provider sends.
+        #[qinvokable]
+        #[cxx_name = "sendLimit"]
+        fn send_limit(self: &Composer, account: i64) -> i32;
         #[qinvokable]
         #[cxx_name = "saveDraft"]
         fn save_draft(self: &Composer, id: &QString, json: &QString, revision: i32);
@@ -78,9 +83,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openServerDraft"]
         fn open_server_draft(self: &Composer, message: f64);
+        /// Waits a short time for the draft writes queued before it: empty when every draft is
+        /// saved, else why not, for people.
         #[qinvokable]
         #[cxx_name = "flushDrafts"]
-        fn flush_drafts(self: &Composer) -> bool;
+        fn flush_drafts(self: &Composer) -> QString;
 
         /// What the composer opens with (`compose::Start` as JSON), after `start`.
         #[qsignal]
@@ -107,7 +114,7 @@ pub mod qobject {
         /// `outbox` left Hyperbox.
         #[qsignal]
         fn delivered(self: Pin<&mut Composer>, outbox: f64);
-        /// The answer to readOutbox: `json` is `{ to, text, files: [{ name, size }] }`, or
+        /// The answer to readOutbox: `json` is `{ from, to, text, files: [{ name, size }] }`, or
         /// empty when the Message is no longer in the Outbox.
         #[qsignal]
         #[cxx_name = "outboxRead"]
@@ -121,7 +128,8 @@ pub mod qobject {
         #[cxx_name = "sendNowFailed"]
         fn send_now_failed(self: Pin<&mut Composer>);
 
-        /// The people for `suggest` and `searchPeople` are read again.
+        /// The people for `suggest` and `searchPeople` changed: they are read at start and again
+        /// after the mail changes.
         #[qsignal]
         #[cxx_name = "peopleLoaded"]
         fn people_loaded(self: Pin<&mut Composer>);
@@ -132,8 +140,8 @@ pub mod qobject {
         fn set_undo_held(self: &Composer, outbox: f64, held: bool);
 
         /// Opens a composition: `kind` is new | reply | replyAll | forward, `message` the
-        /// Message it answers or forwards (-1 for new). Answers with `started`, and reads the
-        /// people for `suggest` again.
+        /// Message it answers or forwards (-1 for new). Answers with `started`, and reads a
+        /// change to the people for `suggest` that waits.
         #[qinvokable]
         fn start(self: &Composer, kind: &QString, message: f64);
         /// Puts a composition (`compose::Request` as JSON) in the Outbox. Answers with `sent` or
@@ -144,12 +152,13 @@ pub mod qobject {
         /// `undoFailed`.
         #[qinvokable]
         fn undo(self: &Composer, outbox: f64);
-        /// People for the To field that match `text`, without the addresses in `exclude` (a
-        /// JSON list): `[{ label, hint, name, email }]` as JSON.
+        /// People for the To field that match `text` (every word, without case and accents),
+        /// without the addresses in `exclude` (a JSON list): `[{ label, hint, name, email }]` as
+        /// JSON, best first.
         #[qinvokable]
         fn suggest(self: &Composer, text: &QString, exclude: &QString) -> QString;
-        /// Reads the people for `suggest` again without a composition: the search field's
-        /// From and To pickers.
+        /// Reads a change to the people for `suggest` that waits, without a composition: the
+        /// search field's From and To pickers.
         #[qinvokable]
         #[cxx_name = "loadPeople"]
         fn load_people(self: &Composer);
@@ -158,6 +167,14 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "searchPeople"]
         fn search_people(self: &Composer, text: &QString) -> QString;
+        /// HTML from the clipboard as the editor's own HTML, with only the formats a mail keeps.
+        #[qinvokable]
+        #[cxx_name = "cleanHtml"]
+        fn clean_html(self: &Composer, html: &QString) -> QString;
+        /// The editor's HTML as the text of plain text mode: lists, links and quotes as text.
+        #[qinvokable]
+        #[cxx_name = "plainText"]
+        fn plain_text(self: &Composer, html: &QString) -> QString;
         /// Typed or pasted addresses (`Lina <lina@example.com>, b@example.com`) as recipient
         /// chips, JSON `[{ name, email, field, invalid }]`.
         #[qinvokable]
@@ -187,22 +204,17 @@ use std::sync::Arc;
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{QDateTime, QString, QTimeZone};
 use hyperbox_core::contract::Error;
-use hyperbox_core::contract::model::{AccountId, MessageId, Timestamp};
-use hyperbox_core::contract::query::Query;
-use hyperbox_core::contract::store::Page;
+use hyperbox_core::contract::model::{AccountId, MessageId, SubmitBackend, Timestamp};
 use hyperbox_sync::{AccountState, Event, OutboxId, OutboxState};
 use serde::Serialize;
 use serde_json::json;
-use tokio::sync::{broadcast::error::RecvError, mpsc};
+use tokio::sync::{Notify, broadcast::error::RecvError, mpsc};
 
-use crate::compose::{Contacts, Kind, Recipient, Request, Start};
+use crate::compose::rich::Rich;
+use crate::compose::{Contacts, Kind, Recipient, Request, Start, sender};
 use crate::outbox::{OutboxBody, OutboxView};
 use crate::service::{Service, service};
 
-/// Thread rows read for the people suggestions, newest first.
-const CONTACT_ROWS: u32 = 2000;
-/// Threads with a Message from the user that are read for its recipients.
-const CONTACT_THREADS: usize = 200;
 /// Suggestions shown under To.
 const SUGGESTIONS: usize = 6;
 /// People in the search field's From and To picker.
@@ -213,6 +225,8 @@ pub struct ComposerRust {
     drafts_json: QString,
     owned_drafts_json: QString,
     contacts: Arc<Contacts>,
+    /// Asks the people task (`people::run`) to read a change that waits.
+    people_wake: Arc<Notify>,
     outbox_actions: Option<mpsc::UnboundedSender<OutboxAction>>,
 }
 
@@ -223,55 +237,15 @@ impl Default for ComposerRust {
             drafts_json: QString::from("[]"),
             owned_drafts_json: QString::from("[]"),
             contacts: Arc::default(),
+            people_wake: Arc::default(),
             outbox_actions: None,
         }
     }
 }
 
-/// Every Account's address: never a recipient of a reply, never suggested.
+/// Every Account's address and alias: never a recipient of a reply.
 fn own_addresses(s: &Service) -> Vec<String> {
-    s.accounts().into_iter().map(|a| a.address).collect()
-}
-
-/// Reads the people for `suggest` from the store and gives them to the Composer.
-async fn load_contacts(s: &Service, own: Vec<String>, qt: CxxQtThread<qobject::Composer>) {
-    let read = s
-        .engine
-        .read(move |store| {
-            let page = Page {
-                before: None,
-                limit: CONTACT_ROWS,
-            };
-            let rows = store.threads(&Query::default(), page)?;
-            let mut sent = Vec::new();
-            let mine = rows.iter().filter(|r| {
-                r.senders
-                    .iter()
-                    .any(|a| own.iter().any(|o| o.eq_ignore_ascii_case(&a.email)))
-            });
-            for row in mine.take(CONTACT_THREADS) {
-                sent.extend(
-                    store
-                        .thread(row.id)?
-                        .into_iter()
-                        .map(|(meta, _)| meta)
-                        .filter(|m| own.iter().any(|o| o.eq_ignore_ascii_case(&m.from.email))),
-                );
-            }
-            let own: Vec<&str> = own.iter().map(String::as_str).collect();
-            Ok(Contacts::new(&rows, &sent, &own))
-        })
-        .await;
-    match read {
-        Ok(contacts) => {
-            let contacts = Arc::new(contacts);
-            let _ = qt.queue(move |mut composer| {
-                composer.as_mut().rust_mut().contacts = contacts;
-                composer.people_loaded();
-            });
-        }
-        Err(e) => log::warn!("the people for suggestions did not load: {e}"),
-    }
+    sender::own_addresses(&s.accounts())
 }
 
 /// GUI events arrive in order, including Undo immediately followed by a hover release
@@ -388,6 +362,8 @@ impl cxx_qt::Initialize for qobject::Composer {
         let (tx, rx) = mpsc::unbounded_channel();
         self.as_mut().rust_mut().outbox_actions = Some(tx.clone());
         service().spawn(run_outbox_actions(service(), self.qt_thread(), rx));
+        let wake = Arc::clone(&self.people_wake);
+        service().spawn(people::run(service(), self.qt_thread(), wake));
         let qt = self.qt_thread();
         let s = service();
         let mut events = s.engine.events();
@@ -436,6 +412,20 @@ impl cxx_qt::Initialize for qobject::Composer {
 }
 
 impl qobject::Composer {
+    fn send_limit(&self, account: i64) -> i32 {
+        let limit = match service().account(AccountId(account)) {
+            Some(a) => {
+                let host = match &a.submit.backend {
+                    SubmitBackend::Smtp(smtp) => Some(smtp.endpoint.host.as_str()),
+                    _ => None,
+                };
+                hyperbox_providers::send_limit_mb(a.profile, host)
+            }
+            None => hyperbox_providers::DEFAULT_SEND_LIMIT_MB,
+        };
+        limit.try_into().unwrap_or(i32::MAX)
+    }
+
     fn set_outbox(mut self: Pin<&mut Self>, json: String) {
         let json = QString::from(json.as_str());
         if self.outbox_json != json {
@@ -445,6 +435,7 @@ impl qobject::Composer {
     }
 
     fn start(&self, kind: &QString, message: f64) {
+        self.people_wake.notify_waiters();
         let kind = Kind::parse(&kind.to_string());
         let qt = self.qt_thread();
         let s = service();
@@ -462,7 +453,11 @@ impl qobject::Composer {
             let start = original.as_ref().map(|original| match (kind, original) {
                 (Some(kind), Some((_, meta, _))) => {
                     let own: Vec<&str> = own.iter().map(String::as_str).collect();
-                    Start::of(kind, meta, &own)
+                    let from = s
+                        .account(meta.account)
+                        .map(|a| sender::reply_from(&a, meta))
+                        .unwrap_or_default();
+                    Start::of(kind, meta, &own, from)
                 }
                 _ => Start::new_message(),
             });
@@ -489,15 +484,11 @@ impl qobject::Composer {
                         format!("The original’s files did not load: {e}"),
                     ),
                 };
-                let queued = qt.queue(move |composer| {
+                // The composer may be gone; then nobody waits for these files.
+                let _ = qt.queue(move |composer| {
                     composer.original_files(message, QString::from(&json), QString::from(&error))
                 });
-                if queued.is_err() {
-                    return;
-                }
             }
-            // The people for `suggest`, read again for each composition.
-            load_contacts(s, own, qt).await;
         });
     }
 
@@ -520,9 +511,12 @@ impl qobject::Composer {
     }
 
     fn load_people(&self) {
-        let qt = self.qt_thread();
-        let s = service();
-        s.spawn(async move { load_contacts(s, own_addresses(s), qt).await });
+        self.people_wake.notify_waiters();
+    }
+
+    fn set_contacts(mut self: Pin<&mut Self>, contacts: Arc<Contacts>) {
+        self.as_mut().rust_mut().contacts = contacts;
+        self.people_loaded();
     }
 
     fn search_people(&self, text: &QString) -> QString {
@@ -541,6 +535,14 @@ impl qobject::Composer {
             .contacts
             .suggest(&text.to_string(), &exclude, SUGGESTIONS);
         QString::from(to_json(&people).as_str())
+    }
+
+    fn clean_html(&self, html: &QString) -> QString {
+        QString::from(Rich::parse(&html.to_string()).editor_html().as_str())
+    }
+
+    fn plain_text(&self, html: &QString) -> QString {
+        QString::from(Rich::parse(&html.to_string()).text().as_str())
     }
 
     fn recipients(&self, text: &QString) -> QString {
@@ -602,9 +604,9 @@ async fn send_composition(
     let request: Request = serde_json::from_value(state)
         .map_err(|_| Error::Invalid("Could not read the draft.".into()))?;
     let account = AccountId(request.account);
-    if s.account(account).is_none() {
+    let Some(record) = s.account(account) else {
         return Err(Error::Invalid("Choose an account to send from.".into()));
-    }
+    };
     let message = (request.message >= 0).then_some(MessageId(request.message));
     let original = match message {
         Some(id) => Some(s.engine.read(move |store| store.message(id)).await?),
@@ -613,9 +615,10 @@ async fn send_composition(
     let offset = original
         .as_ref()
         .map_or(0, |(_, meta, _)| local_offset(meta.date));
-    let draft = request
+    let mut draft = request
         .draft(original.as_ref().map(|(_, m, b)| (m, b)), offset)
         .map_err(Error::Invalid)?;
+    draft.from = Some(sender::from(&record, request.from.as_deref()));
     // A reply keeps its provider thread and marks the original answered; a reply
     // from another Account is a new Message to the same people.
     let reply = original

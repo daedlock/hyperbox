@@ -82,6 +82,8 @@ T.ItemDelegate {
                 query: control.query
             }
             MarkedLabel {
+                // A person without a name has the address as its label: once is enough.
+                visible: control.address !== control.text
                 Layout.fillWidth: true
                 style: Theme.text.caption
                 color: Theme.fgSubtle

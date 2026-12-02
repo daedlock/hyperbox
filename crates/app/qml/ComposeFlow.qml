@@ -65,6 +65,19 @@ Item {
     property bool offline: false
 
     readonly property var accounts: JSON.parse(MailService.accountsJson)
+    // Every address to send from: each account's own address, then its aliases, as
+    // { account, tone, address, name, own, signature } (`addresses` in accountsJson).
+    readonly property var senders: accounts.reduce((all, a) => all.concat((a.addresses ?? [{ address: a.address, name: "", own: true, signature: null }])
+        .map(s => Object.assign({}, s, { account: a.id, tone: a.tone }))), [])
+    function sameAddress(a, b) { return String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase() }
+    // The sender of `state`: its chosen address in its account, else that account's own address.
+    function senderOf(state) {
+        if (!state) return null
+        const mine = senders.filter(s => s.account === state.account)
+        return mine.find(s => state.from && sameAddress(s.address, state.from)) ?? mine.find(s => s.own) ?? null
+    }
+    // The sender with `address` (the From pickers, the last From of a new message).
+    function senderAt(address) { return senders.find(s => sameAddress(s.address, address)) ?? null }
     function withAvailableSender(state) {
         if (!state || state.account === -1 || account(state.account)) return state
         return Object.assign({}, state, {account: -1})
@@ -164,6 +177,7 @@ Item {
     Timer { id: replyLoadDeadline; interval: 1500; onTriggered: flow.finishOpeningReply() }
     function restored(state) {
         state.key = nextKey++
+        if (state.signature === undefined) state.signature = null
         if (!state.draftId) state.draftId = Composer.newDraftId()
         show(state)
     }
@@ -217,8 +231,9 @@ Item {
         }
         sheetWriter.flush()
         replyWriter.flush()
-        if (Composer.flushDrafts()) return true
-        if (reportError) notify(qsTr("Hyperbox could not save your draft. Free up space and try again."))
+        const problem = Composer.flushDrafts()
+        if (problem === "") return true
+        if (reportError) notify(problem)
         return false
     }
     // The composition that waits for `started`.
@@ -280,7 +295,13 @@ Item {
         location: AppInfo.settingsFile
         category: "compose"
         property string lastFrom
+        // The formatting bar under each composer, as it was left.
+        property bool sheetFormatBar: true
+        property bool replyFormatBar: false
+        // The spell check language (Spelling.choice): a code, "off", or "" for the system's.
+        property string spelling
     }
+    Binding { target: Spelling; property: "choice"; value: settings.spelling }
 
     function newMessage() { open("new", -1) }
     function newMessageTo(address) {
@@ -329,7 +350,7 @@ Item {
     function title(state) { return state.subject.trim() !== "" ? state.subject.trim() : qsTr("No subject") }
     // Nothing written: a reply's recipients and a reply's or a forward's subject come with it.
     function empty(state) {
-        if (Object.values(state.pendingInputs ?? {}).some(s => s.trim()) || (state.attachments ?? []).some(f => !f.forwarded) || state.text.trim() !== "")
+        if (Object.values(state.pendingInputs ?? {}).some(s => s.trim()) || (state.attachments ?? []).some(f => !f.forwarded) || typedText(state).trim() !== "")
             return false
         if (isReply(state.kind)) {
             // An edit can affect only Reply all, even if the person closes in Reply mode.
@@ -341,6 +362,76 @@ Item {
             })
         }
         return state.recipients.length === 0 && (state.kind === "forward" || state.subject.trim() === "")
+    }
+
+    // Signatures. A new composition gets its sender's signature when that sender uses one for its
+    // kind: at the end of the text (an empty line before it), or for a reply or a forward with
+    // "Place above the quoted text" off, after the quote (the send adds it; the editor does not
+    // show it). `state.signature` is { address, html, below, suffix }: `suffix` is the editor
+    // text from the end of the person's text to the end, as Hyperbox put it there. While the
+    // text still ends with it, a change of From swaps it for the new sender's; once the person
+    // changes it, it is their text (`signatureOff`) and From changes leave it.
+    function signatureFor(state) {
+        const sender = senderOf(state)
+        const sig = sender?.signature
+        if (!sig || !(state.kind === "new" ? sig.forNew : sig.forReplies)) return null
+        return { address: sender.address, html: sig.html, text: sig.text, below: state.kind !== "new" && !sig.aboveQuote }
+    }
+    // The text without a signature Hyperbox put there and the person left as it is.
+    function typedText(state) {
+        const suffix = state.signature?.suffix ?? ""
+        return suffix && state.text.endsWith(suffix) ? state.text.slice(0, state.text.length - suffix.length) : state.text
+    }
+    // Puts `sig` at the end of `editor` with an empty line before it; returns its suffix.
+    function insertSignature(editor, sig) {
+        const start = editor.length
+        const gap = editor.format.insertPlain("\n\n", start, start)
+        if (editor.plainText) editor.format.insertPlain(sig.text, gap, gap)
+        else editor.format.insertHtml(sig.html, gap, gap)
+        return editor.getText(start, editor.length).replace(/[\u2028\u2029]/g, "\n")
+    }
+    // The signature of a composition that has none decided yet (`signature` undefined); the
+    // caret goes before it.
+    function withSignature(editor, state) {
+        if (state.signature !== undefined) return state
+        const sig = signatureFor(state)
+        if (!sig) return Object.assign({}, state, { signature: null })
+        if (sig.below) return Object.assign({}, state, { signature: { address: sig.address, html: sig.html, below: true, suffix: "" } })
+        const caret = editor.length
+        const suffix = insertSignature(editor, sig)
+        const body = editor.content()
+        // As loaded, so Undo does not take the signature out of a new composition.
+        editor.load(body.html, body.text)
+        return Object.assign({}, state, { text: body.text, html: body.html, cursor: state.cursor ?? caret,
+            signature: { address: sig.address, html: sig.html, below: false, suffix } })
+    }
+    // From changed to `next` (a state with the new account and address): the signature follows.
+    function swapSignature(editor, next) {
+        const old = next.signature
+        const body = editor.content()
+        if (next.signatureOff || (old && !old.below && old.suffix && !body.text.endsWith(old.suffix)))
+            return Object.assign({}, next, { signature: null, signatureOff: true })
+        const sig = signatureFor(next)
+        if (old && !old.below && old.suffix)
+            editor.remove(editor.length - old.suffix.length, editor.length)
+        let signature = null
+        if (sig && sig.below) signature = { address: sig.address, html: sig.html, below: true, suffix: "" }
+        else if (sig) signature = { address: sig.address, html: sig.html, below: false, suffix: insertSignature(editor, sig) }
+        const now = editor.content()
+        return Object.assign({}, next, { signature, text: now.text, html: now.html })
+    }
+    // The person picked `address` in a From picker.
+    function chooseFrom(inline, address) {
+        const sender = senderAt(address)
+        const state = inline ? replyState : sheetState
+        if (!sender || !state) return
+        const fields = inline ? replyFields(false) : sheetFields(false)
+        const editor = inline ? replyEditor.editor : sheet.bodyEditor
+        const caret = editor.cursorPosition
+        const next = swapSignature(editor, Object.assign({}, fields, { account: sender.account, from: sender.address }))
+        editor.cursorPosition = Math.min(caret, editor.length)
+        if (inline) replyState = next
+        else sheetState = next
     }
 
     // `link`: a mailto: link's { cc, bcc, subject, body } for a new message.
@@ -397,8 +488,10 @@ Item {
             replyState = state
             replyEditor.mode = state.kind
             replyEditor.quoteOpen = false
+            replyEditor.spellCheck.ignored = []
             replyEditor.recipientEditor.reset(!!state.ccShown, !!state.bccShown)
-            replyEditor.text = state.text
+            loadBody(replyEditor.editor, state)
+            replyState = state = withSignature(replyEditor.editor, state)
             restoreInputs(replyEditor.recipientEditor, state)
             hydrating = false
             replyWriter.reset(revision(state) > 0)
@@ -413,12 +506,12 @@ Item {
         sheet.title = state.kind === "new" ? qsTr("New message") : state.kind === "forward" ? qsTr("Forward") : qsTr("Reply")
         sheet.subject = state.subject
         sheet.recipientEditor.reset(!!state.ccShown, !!state.bccShown)
-        // A comment that differs per composition: the body changes, so the editor takes it
-        // even when the text is the same as the last one.
-        sheet.body = html(state.text) + "<!--" + state.key + "-->"
+        loadBody(sheet.bodyEditor, state)
+        sheetState = state = withSignature(sheet.bodyEditor, state)
         restoreInputs(sheet.recipientEditor, state)
         if (workspaceActive) sheet.open()
         else sheetSuspended = true
+        if (state.cursor !== undefined) sheet.bodyEditor.cursorPosition = Math.min(state.cursor, sheet.bodyEditor.length)
         hydrating = false
         sheetWriter.reset(revision(state) > 0)
         if (!revision(state) && !empty(state)) sheetWriter.edit()
@@ -429,10 +522,31 @@ Item {
         return field(link.cc, "cc").concat(field(link.bcc, "bcc"))
     }
 
-    // Plain text as the sheet's rich text: one paragraph per line.
-    function html(text) {
-        return text.split("\n").map(line => "<p>" + line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</p>").join("")
+    // A composition's body into an editor: its formatted HTML, or its text (plain text mode, and
+    // drafts from before the formatted editor).
+    function loadBody(editor, state) {
+        editor.plainText = !!state.plain
+        editor.load(state.plain ? "" : state.html ?? "", state.text)
     }
+    // The More menu's "Plain text": rich to plain keeps the text with its lists, links and quotes
+    // written out and drops the formats; plain to rich keeps the text as it is.
+    function setPlainText(host, on) {
+        const inline = host !== sheet
+        const editor = inline ? replyEditor.editor : sheet.bodyEditor
+        if (editor.plainText === on) return
+        if (on) {
+            const text = Composer.plainText(editor.format.html())
+            editor.plainText = true
+            editor.load("", text)
+        } else {
+            editor.plainText = false
+        }
+        if (inline) replyState = replyFields(false)
+        else sheetState = sheetFields(false)
+    }
+    // Compose in plain text (Settings › Appearance › Compose): Settings writes it later, so it
+    // is read from the file when a composition starts.
+    function plainByDefault() { return String(settings.value("plainText", false)) === "true" }
 
     function inputs(fields) {
         return {to: fields.toInput.text, cc: fields.ccInput.text, bcc: fields.bccInput.text}
@@ -454,16 +568,19 @@ Item {
     }
     function sheetFields(commit = true) {
         if (commit) sheet.recipientEditor.commitPending()
+        const body = sheet.bodyEditor.content()
         return Object.assign({}, sheetState, {
             ccShown: sheet.recipientEditor.ccShown, bccShown: sheet.recipientEditor.bccShown,
             pendingInputs: inputs(sheet.recipientEditor), subject: sheet.subject,
-            text: sheet.bodyEditor.getText(0, sheet.bodyEditor.length).replace(/[\u2028\u2029]/g, "\n")
+            text: body.text, html: body.html, plain: sheet.bodyEditor.plainText
         })
     }
     function replyFields(commit = true) {
         if (commit) replyEditor.recipientEditor.commitPending()
+        const body = replyEditor.editor.content()
         return Object.assign({}, replyState, {
-            pendingInputs: inputs(replyEditor.recipientEditor), text: replyEditor.text, ccShown: replyEditor.recipientEditor.ccShown,
+            pendingInputs: inputs(replyEditor.recipientEditor), text: body.text, html: body.html,
+            plain: replyEditor.editor.plainText, ccShown: replyEditor.recipientEditor.ccShown,
             bccShown: replyEditor.recipientEditor.bccShown
         })
     }
@@ -533,7 +650,7 @@ Item {
     // Focus into the box: the body with the caret at `caret`, or To for a new forward.
     function focusReply(caret = -1) {
         if (!workspaceActive) return
-        if (replyState?.kind === "forward" && replyState.recipients.length === 0 && replyEditor.text === "") {
+        if (replyState?.kind === "forward" && replyState.recipients.length === 0 && replyEditor.editor.length === 0) {
             replyEditor.recipientEditor.toInput.forceActiveFocus()
         } else {
             replyEditor.editor.forceActiveFocus()
@@ -602,7 +719,9 @@ Item {
         pending[state.key] = state
         Composer.send(state.key, JSON.stringify({
             draftId: state.draftId, kind: state.kind, account: state.account, recipients: state.recipients,
-            subject: state.subject, text: state.text, message: state.message
+            subject: state.subject, text: state.text, html: state.html ?? "", plain: !!state.plain, message: state.message,
+            from: senderOf(state)?.address ?? "",
+            signature: state.signature && !state.signatureOff ? { html: state.signature.html, below: state.signature.below } : null
         }))
     }
 
@@ -692,8 +811,8 @@ Item {
         if (!sender || !files.length) return ""
         const server = sender.server ?? ""
         const gmail = sender.provider === "google" || server.includes("smtp.gmail.com")
-        const limit = gmail || server.includes("smtp.mail.yahoo.com") ? 25 : server.includes("smtp.mail.me.com") ? 20 : 0
-        if (limit && files.reduce((n,f) => n + 4 * Math.ceil(f.size / 3), 0) > limit * 1000000)
+        const limit = Composer.sendLimit(state.account)
+        if (files.reduce((n,f) => n + 4 * Math.ceil(f.size / 3), 0) > limit * 1000000)
             return qsTr("These files exceed the %1 MB sending limit. Remove a file to send.").arg(limit)
         // Provider file-type policy differs from the desktop launch guard (Gmail Help 6590).
         const blocked = /\.(ade|adp|apk|appx|appxbundle|bat|cab|chm|cmd|com|cpl|diagcab|diagcfg|diagpkg|dll|dmg|ex|ex_|exe|hta|img|ins|iso|isp|jar|jnlp|js|jse|lib|lnk|mde|mjs|msc|msi|msix|msixbundle|msp|mst|nsh|pif|ps1|scr|sct|shb|sys|vb|vbe|vbs|vhd|vxd|wsc|wsf|wsh|xll)$/i
@@ -943,17 +1062,22 @@ Item {
                 return
             }
             // A reply sends from the thread's Account (in `s`); a forward from the open thread's
-            // Account; a new message from the Account used last.
-            const from = s.kind === "new" ? flow.accountAt(settings.lastFrom) : flow.accountAt(flow.threadAccount)
+            // Account; a new message from the address used last. A reply or a forward is from the
+            // address the original was sent to (`s.from`) when it is of that Account.
+            const from = s.kind === "new" ? flow.senderAt(settings.lastFrom) ?? flow.accountAt(settings.lastFrom)
+                : flow.accountAt(flow.threadAccount)
+            const accountId = s.account >= 0 ? s.account : from ? (from.account ?? from.id) : -1
+            const original = flow.senders.find(x => x.account === accountId && flow.sameAddress(x.address, s.from))
             flow.show({
                 key: flow.nextKey++, draftId: Composer.newDraftId(), thread: s.kind === "new" ? -1 : flow.threadId, kind: s.kind, message: s.message, address: address,
-                account: s.account >= 0 ? s.account : (from ? from.id : -1),
+                account: accountId,
+                from: s.kind === "new" ? (from?.address ?? "") : (original?.address ?? ""),
                 replies: { reply: s.reply, replyAll: s.replyAll },
                 subjects: { reply: s.replySubject, forward: s.forwardSubject },
                 recipients: (address ? JSON.parse(Composer.recipients(address)) : s.kind === "replyAll" ? s.replyAll
                     : s.kind === "forward" ? [] : s.reply).concat(link ? flow.linkRecipients(link) : []),
                 ccShown: !!link?.cc, bccShown: !!link?.bcc,
-                subject: link?.subject || s.subject, text: link?.body ?? ""
+                subject: link?.subject || s.subject, text: link?.body ?? "", plain: flow.plainByDefault()
             })
         }
         function onSent(key, outbox, offline) {
@@ -963,7 +1087,7 @@ Item {
             if (!state)
                 return
             flow.queued[outbox] = state
-            const from = flow.account(state.account)
+            const from = flow.senderOf(state)
             if (from)
                 settings.lastFrom = from.address
             if (flow.sheetState && flow.sheetState.key === key) {
@@ -1060,9 +1184,20 @@ Item {
     }
 
     Binding { target: flow.replyEditor; property: "attachments"; value: flow.filesOf(flow.replyState) }
+    Binding { target: flow.replyEditor; property: "senders"; value: flow.senders }
+    Binding { target: flow.replyEditor; property: "fromAddress"; value: flow.senderOf(flow.replyState)?.address ?? "" }
     Binding { target: flow.replyEditor; property: "canAttach"; value: !!flow.replyState && flow.replyState.account >= 0 }
     Binding { target: flow.replyEditor; property: "canSend"; value: !flow.fileStatus(flow.replyState) && flow.hasRecipient(flow.replyState, flow.replyEditor?.recipientEditor) }
-    onReplyEditorChanged: if (replyEditor) replyEditor.pasteAttachment = () => flow.pasteFiles(flow.replyState)
+    onReplyEditorChanged: if (replyEditor) {
+        replyEditor.pasteAttachment = () => flow.pasteFiles(flow.replyState)
+        replyEditor.cleanHtml = html => Composer.cleanHtml(html)
+        replyEditor.spelling = Spelling
+    }
+    Binding { target: flow.replyEditor; property: "formatBarShown"; value: settings.replyFormatBar }
+    Connections {
+        target: flow.replyEditor
+        function onFormatBarShownChanged() { settings.replyFormatBar = flow.replyEditor.formatBarShown }
+    }
     Binding { target: flow.replyEditor; property: "status"; value: replyWriter.failed ? replyWriter.statusText : flow.fileStatus(flow.replyState) || replyWriter.statusText }
     Binding { target: flow.replyEditor; property: "statusError"; value: replyWriter.failed }
     Binding { target: flow.replyEditor; property: "recipients"; value: flow.replyState?.recipients ?? [] }
@@ -1081,7 +1216,8 @@ Item {
     // them.
     Binding { target: flow.replyEditor; property: "canMore"; value: true }
     // The draft the menu and Share times work on.
-    property Item bookingEditor: null
+    // The sheet is a popup, not an Item.
+    property QtObject bookingEditor: null
     // "Set up booking…" from a draft: Settings › Booking, then back to it (`reply`: its first
     // recipient's first name).
     signal bookingSetupRequested(string reply)
@@ -1090,6 +1226,9 @@ Item {
         active: false
         sourceComponent: BookingComposeMenu {
             canSendLater: flow.bookingEditor?.canSendLater ?? false
+            plainText: flow.bookingEditor?.plainText ?? false
+            onSpellingChosen: choice => settings.spelling = choice
+            onPlainTextToggled: if (flow.bookingEditor) flow.setPlainText(flow.bookingEditor, !flow.bookingEditor.plainText)
             onShareTimesRequested: flow.openShareTimes(flow.bookingEditor)
             onSendLaterRequested: flow.bookingEditor?.sendLaterClicked()
             onMessage: text => flow.notify(text)
@@ -1103,7 +1242,7 @@ Item {
         id: shareTimesLoader
         active: false
         sourceComponent: BookingShareTimes {
-            anchor: flow.bookingEditor ?? flow
+            anchor: flow.bookingEditor === sheet ? sheet.bodyEditor : flow.bookingEditor ?? flow
             editor: flow.bookingEditor
         }
     }
@@ -1143,6 +1282,7 @@ Item {
     Connections {
         target: flow.replyEditor
         function onMoreClicked(anchor) { flow.openBookingMenu(anchor, flow.replyEditor) }
+        function onFromChanged(address) { flow.chooseFrom(true, address) }
         function onAttachClicked() { flow.chooseFiles(flow.replyState) }
         function onFilesDropped(urls) { if (flow.replyState) flow.addFiles(flow.replyState.draftId, urls) }
         function onAttachmentOpened(i) { flow.previewFile(flow.replyState, flow.replyEditor, i) }
@@ -1183,6 +1323,10 @@ Item {
         attachments: flow.filesOf(flow.sheetState)
         canAttach: !!sender
         pasteAttachment: () => flow.pasteFiles(flow.sheetState)
+        cleanHtml: html => Composer.cleanHtml(html)
+        spelling: Spelling
+        formatBarShown: settings.sheetFormatBar
+        onFormatBarShownChanged: settings.sheetFormatBar = formatBarShown
         onAttachClicked: flow.chooseFiles(flow.sheetState)
         canMore: true
         onMoreClicked: anchor => flow.openBookingMenu(anchor, sheet)
@@ -1193,8 +1337,8 @@ Item {
         canSend: !!sender && !flow.fileStatus(flow.sheetState) && flow.hasRecipient(flow.sheetState, recipientEditor)
         canSendLater: false
         canPopOut: false
-        accounts: flow.accounts
-        fromAddress: sender ? sender.address : ""
+        accounts: flow.senders
+        fromAddress: flow.senderOf(flow.sheetState)?.address ?? ""
         recipients: flow.sheetState ? flow.sheetState.recipients : []
         sending: flow.sheetState !== null && flow.sendingKey === flow.sheetState.key
         enabled: !sending
@@ -1203,11 +1347,7 @@ Item {
         onSuggestionAccepted: (index, field) => flow.acceptPerson(false, suggestions[index], field)
         onRecipientEntered: (text, field) => flow.editRecipients(false, JSON.parse(Composer.recipients(text)), field)
         onRecipientRemoved: index => flow.editRecipients(false, [], "", index)
-        onFromChanged: address => {
-            const chosen = flow.accounts.find(a => a.address === address)
-            if (chosen && flow.sheetState)
-                flow.sheetState = Object.assign({}, flow.sheetState, { account: chosen.id })
-        }
+        onFromChanged: address => flow.chooseFrom(false, address)
         onSendClicked: if (flow.workspaceActive && !flow.sheetSuspended) flow.send(flow.sheetFields())
         onDiscardClicked: {
             const state = flow.sheetFields()
@@ -1222,7 +1362,7 @@ Item {
             const state = flow.sheetFields(false)
             sheetWriter.flush()
             flow.sheetState = null
-            if (!flow.empty(state) && flow.account(state.account) && Composer.flushDrafts())
+            if (!flow.empty(state) && flow.account(state.account) && Composer.flushDrafts() === "")
                 flow.showToast({message: qsTr("Draft saved"), action: qsTr("Open")}, () => flow.resumeDraft(state.draftId))
             else if (!flow.empty(state)) {
                 flow.notify(flow.account(state.account) ? qsTr("Hyperbox could not save your draft.") : qsTr("Choose a From account to save this draft."))

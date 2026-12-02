@@ -83,12 +83,20 @@ impl qobject::MailService {
         };
         s.spawn(async move {
             match sign_in.await {
-                Ok(account) => report(
-                    "done",
-                    done_text(&account, again.is_some()),
-                    String::new(),
-                    String::new(),
-                ),
+                Ok(account) => {
+                    report(
+                        "done",
+                        done_text(&account, again.is_some()),
+                        String::new(),
+                        String::new(),
+                    );
+                    // The name, aliases and signatures Gmail has; the person can set them too.
+                    if again.is_none()
+                        && let Err(e) = s.import_gmail_identities(account.id).await
+                    {
+                        log::warn!("Gmail's send-as addresses did not load: {e}");
+                    }
+                }
                 Err(SignInError::Replaced) => {}
                 Err(e) => report(e.state(), e.text(), String::new(), e.details()),
             }

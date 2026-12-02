@@ -1547,7 +1547,10 @@ AppFrame {
                     drafts: { title: qsTr("No drafts"), body: qsTr("Drafts you start are saved here."), actions: [root.composeAction] },
                     archive: { title: qsTr("Archive is empty"), body: qsTr("Archived threads are kept here.") },
                     trash: { title: qsTr("Trash is empty"), body: qsTr("Deleted threads stay here until the server removes them.") },
-                    spam: { title: qsTr("No spam"), body: qsTr("Mail marked as spam shows up here.") }
+                    spam: { title: qsTr("No spam"), body: qsTr("Mail marked as spam shows up here.") },
+                    // The Outbox shows no empty state (it closes when it empties), but this page
+                    // reads its words for a moment while the list changes to the Outbox.
+                    outbox: { title: qsTr("Outbox is empty"), body: qsTr("Mail waits here until it is sent.") }
                 })[root.mailbox]
             scene: "mail"
             title: words.title

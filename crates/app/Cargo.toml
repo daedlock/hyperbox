@@ -13,6 +13,8 @@ jiff = { version = "0.2", default-features = false, features = ["std", "tz-syste
 base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
 url = "2"
+# Accent folding for the recipient suggestions (already in the tree through `url`).
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 hyperbox-avatars = { path = "../avatars" }
 # The log facade that the engine crates, rustls, reqwest and Velopack write to; RUST_LOG syntax.
 log = "0.4"
@@ -30,6 +32,7 @@ hyperbox-providers.workspace = true
 hyperbox-mime = { path = "../mime" }
 hyperbox-demo = { path = "../demo" }
 hyperbox-store = { path = "../store" }
+hyperbox-spell = { path = "../spell" }
 hyperbox-sync = { path = "../sync" }
 hyperbox-desktop.workspace = true
 hyperbox-tokens.workspace = true
@@ -56,7 +59,7 @@ hyperbox-conformance = { path = "../conformance" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 wiremock = "0.6"
 tempfile = "3"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util", "time"] }
 x11rb = "0.13.2"
 
 [build-dependencies]

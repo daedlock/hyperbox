@@ -50,6 +50,7 @@ mod gmail;
 mod graph_move;
 mod microsoft;
 mod opening;
+mod senders;
 mod sign_in;
 mod staged;
 pub use gmail::{BROWSER_TEXT, WAITING_TEXT};
@@ -450,6 +451,7 @@ impl Service {
     /// password in the keyring and starts syncing it, with the CalDAV calendar that setup found.
     /// Its color is the first one no Account has (else the least used). When the keyring
     /// refuses a password, the Account is removed again, so none is left without one.
+    #[allow(clippy::too_many_arguments)]
     pub async fn add_imap_account(
         &self,
         address: &str,
@@ -633,6 +635,16 @@ impl Service {
             Some(reads) => Arc::clone(reads).list(move |store| f(store)).await,
             None => self.engine.read(f).await,
         }
+    }
+
+    /// An app query that is not in the `Store` contract, on the read pool. `None` in the demo:
+    /// its store is in memory, inside the engine.
+    pub(crate) async fn store_read<R: Send + 'static>(
+        &self,
+        f: impl FnOnce(&SqliteStore) -> Result<R> + Send + 'static,
+    ) -> Option<Result<R>> {
+        let reads = self.reads.as_ref()?;
+        Some(Arc::clone(reads).call(move |store| f(store)).await)
     }
 
     /// Calendar reads (range layout, the editor draft) on the read pool: never behind a write.

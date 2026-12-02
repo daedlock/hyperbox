@@ -27,8 +27,9 @@ T.Popup {
     // "Draft saved", "Saving…".
     property bool statusError: false
     property string status: qsTr("Draft saved")
-    // The accounts to send from, [{ name, address, tone }], and the address the message is from.
-    // From is an inline Select; a choice sends `fromChanged(address)`.
+    // The addresses to send from, [{ name, address, tone }] (each account's address and aliases,
+    // `name` the one people see), and the address the message is from. From is an inline Select;
+    // a choice sends `fromChanged(address)`.
     property var accounts: []
     readonly property alias fromSelect: fromSelect
     property string fromAddress
@@ -39,8 +40,18 @@ T.Popup {
     property alias suggestions: fields.suggestions
     property alias activeSuggestion: fields.activeSuggestion
     property alias subject: subjectInput.text
-    // The message as HTML: paragraphs <p>, lists <ul>.
+    // The HTML the body opens with (the editor's HTML). The app loads drafts with bodyEditor.load.
     property string body
+    onBodyChanged: bodyEdit.load(body, "")
+    // Plain text mode: no formats and no formatting bar.
+    property alias plainText: bodyEdit.plainText
+    // The formatting bar under the body; the Formatting button shows and hides it.
+    property bool formatBarShown: true
+    // Clipboard HTML → the editor's HTML (RichTextArea.cleanHtml).
+    property alias cleanHtml: bodyEdit.cleanHtml
+    // The app's spell checker (SpellCheck.engine); null: no spell check.
+    property QtObject spelling: null
+    readonly property alias spellCheck: spellCheck
     // [{ name, size, image, phase, progress }], as Attachment.
     property var attachments: []
     property bool sending: false
@@ -71,19 +82,10 @@ T.Popup {
     property bool canMore: false
     signal moreClicked(Item anchor)
     // Puts plain `text` at the body's caret; links stay links.
-    function insertText(text) {
-        const escape = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-        const html = escape(text).replace(/https:\/\/\S+/g, url => `<a href="${url}">${url}</a>`).replace(/\n/g, "<br>")
-        bodyEdit.forceActiveFocus(Qt.OtherFocusReason)
-        bodyEdit.insert(bodyEdit.cursorPosition, html)
-    }
+    function insertText(text) { bodyEdit.insertText(text) }
     // Replaces the text from `start` to `end` with plain `text`: a block that changes as it is
     // made (Share times). The body's caret position, for where that block starts.
-    function replaceText(start, end, text) {
-        bodyEdit.remove(start, end)
-        // The body is rich text: the plain text's lines stay lines.
-        bodyEdit.insert(start, text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>"))
-    }
+    function replaceText(start, end, text) { bodyEdit.replaceText(start, end, text) }
     function caret() { return bodyEdit.cursorPosition }
     signal attachClicked()
     signal popOutClicked()
@@ -103,6 +105,7 @@ T.Popup {
     }
     // A new message starts in To; a draft with recipients starts at the end of its text.
     onAboutToShow: {
+        spellCheck.ignored = []
         if (recipients.length === 0) {
             fields.toInput.focus = true
         } else {
@@ -218,6 +221,8 @@ T.Popup {
                     placeholder: qsTr("Choose an account")
                     variant: "inline"
                     label: qsTr("From")
+                    // Room for a name and its address.
+                    listWidth: 360
                     options: control.accounts.map(a => ({ value: a.address, label: a.name || a.address, hint: a.name ? a.address : "", account: a.tone }))
                     value: control.fromAddress
                     onActivated: address => { if (address !== control.fromAddress) control.fromChanged(address) }
@@ -264,7 +269,8 @@ T.Popup {
             Flickable {
                 id: draftScroll
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(120, Math.min(360, (control.parent ? control.parent.height : 800) - 448))
+                Layout.preferredHeight: Math.max(120, Math.min(360, (control.parent ? control.parent.height : 800) - 448
+                    - (formatBar.visible ? formatBar.implicitHeight + 8 : 0)))
                 contentWidth: width
                 contentHeight: writingArea.height + fileTray.height
                 clip: true
@@ -285,19 +291,15 @@ T.Popup {
                         onTapped: bodyEdit.forceActiveFocus(Qt.MouseFocusReason)
                     }
                     StyleMetrics { id: bodyMetrics; style: Theme.text.body }
-                    T.TextArea {
+                    RichTextArea {
                         id: bodyEdit
                         x: 16; y: 16
                         width: Math.min(parent.width - 32, 52 * bodyMetrics.ch)
                         height: parent.height - 32
                         implicitHeight: contentHeight
                         onCursorRectangleChanged: draftScroll.showCaret()
-                        Keys.onPressed: event => {
-                            if (event.matches(StandardKey.Paste) && control.canAttach && control.pasteAttachment)
-                                event.accepted = !!control.pasteAttachment()
-                        }
+                        pasteAttachment: control.canAttach ? control.pasteAttachment : null
                         padding: 0
-                        textFormat: TextEdit.RichText
                         wrapMode: TextEdit.Wrap
                         font.family: Theme.text.body.font.family
                         font.pixelSize: Theme.text.body.font.pixelSize
@@ -306,18 +308,19 @@ T.Popup {
                         selectionColor: Theme.accentSoft
                         selectedTextColor: Theme.accentOnSoft
                         renderType: Text.NativeRendering
-                        // The body's CSS (.hb-sheet__body): 22 px lines, 10 px between blocks, lists
-                        // indented 20 px, links in the accent color.
-                        text: `<style>p, ul, ol { margin-top: 0; margin-bottom: 10px; } ul, ol { -qt-list-indent: 0; margin-left: 20px; } p, li { line-height: 22px; } a { color: ${Theme.accent}; }</style>` + control.body
                         cursorDelegate: ComposeCaret {
                             input: bodyEdit
                             height: 18
                         }
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Message")
-                        // Tab leaves the body, as in a browser.
-                        Keys.onTabPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
-                        Keys.onBacktabPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
+                        Component.onCompleted: if (control.body) load(control.body, "")
+
+                        SpellCheck {
+                            id: spellCheck
+                            editor: bodyEdit
+                            engine: control.spelling
+                        }
                     }
 
                     ComposeDropArea {
@@ -339,6 +342,15 @@ T.Popup {
                 }
             }
 
+            FormatBar {
+                id: formatBar
+                objectName: "formatBar"
+                visible: control.formatBarShown && !control.plainText
+                editor: bodyEdit
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                Layout.bottomMargin: 8
+            }
             Separator {}
             // .hb-sheet__foot: 56 px with its top border, padding 0 12px, gap 4px.
             RowLayout {
@@ -357,6 +369,16 @@ T.Popup {
                     text: qsTr("Attach files")
                     kbd: "Ctrl Shift A"
                     onClicked: control.attachClicked()
+                }
+                IconButton {
+                    objectName: "formatToggle"
+                    visible: !control.plainText
+                    size: "sm"
+                    onCard: true
+                    icon.name: "type"
+                    text: control.formatBarShown ? qsTr("Hide formatting") : qsTr("Formatting")
+                    active: control.formatBarShown
+                    onClicked: control.formatBarShown = !control.formatBarShown
                 }
                 IconButton {
                     size: "sm"

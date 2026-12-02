@@ -99,7 +99,7 @@ async fn google(server: &MockServer) -> GoogleOAuth {
 
 fn oauth_for_base(base: Url) -> GoogleOAuth {
     GoogleOAuth::new(
-        GoogleClient::new("calendar-test.apps.example.com", Some("test-secret".into())).unwrap(),
+        GoogleClient::new(TEST_CLIENT, Some("test-secret".into())).unwrap(),
         Endpoints {
             authorize: base.join("/authorize").unwrap(),
             token: base.join("/token").unwrap(),
@@ -849,7 +849,8 @@ fn app_starts_offline_after_upgrade_with_its_events() {
         id
     };
     // Back to schema 13: its events table and range tokens, as that build filled them, no
-    // typed account columns (schema 16), and `provider` with the old settings (schema 18).
+    // typed account columns (schema 16), `provider` with the old settings (schema 18), and
+    // none of what a later schema adds (a migration that runs again fails on it).
     let thursday = 1_794_474_000_000;
     let occurrence = serde_json::to_string(&Details {
         occurrence: hyperbox_core::contract::calendar::Occurrence::Instance,
@@ -895,6 +896,10 @@ fn app_starts_offline_after_upgrade_with_its_events() {
          ALTER TABLE accounts DROP COLUMN semantics;
          ALTER TABLE accounts ADD COLUMN provider TEXT NOT NULL DEFAULT 'gmail';
          UPDATE accounts SET settings = '{\"google_calendar\":true}';
+         ALTER TABLE messages DROP COLUMN bcc_list;
+         DROP TABLE calendar_reminders_fired;
+         DROP TABLE calendar_seen;
+         DROP TABLE calendar_seen_horizons;
          PRAGMA user_version = 13;",
     )
     .unwrap();
@@ -942,7 +947,7 @@ fn app_starts_offline_after_upgrade_with_its_events() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!((version, tokens), (21, 0));
+    assert_eq!((version, tokens), (hyperbox_store::SCHEMA_VERSION, 0));
     let account = &service.accounts()[0];
     assert_eq!(account.calendar, Some(ServiceConfig::google_calendar()));
     assert_eq!(account.settings, json!({}));
@@ -1141,15 +1146,24 @@ async fn a_write_session_that_does_not_open_is_a_local_failure() {
     ));
 }
 
-/// A keyring that holds the read grant of every account.
+const TEST_CLIENT: &str = "calendar-test.apps.example.com";
+
+/// A keyring that holds the read grant of every account, issued by the test client. Only the
+/// read grant and its client record: a record of another client makes the grant count as
+/// missing (`hyperbox_auth::grants`).
 struct ReadGrant;
 
 impl Secrets for ReadGrant {
     fn store<'a>(&'a self, _: AccountId, _: SecretKind, _: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
-    fn load(&self, _: AccountId, _: SecretKind) -> BoxFuture<'_, Result<Option<String>>> {
-        Box::pin(async { Ok(Some("read-grant".into())) })
+    fn load(&self, _: AccountId, kind: SecretKind) -> BoxFuture<'_, Result<Option<String>>> {
+        let value = match kind {
+            SecretKind::CalendarRefreshToken => Some("read-grant"),
+            SecretKind::CalendarRefreshTokenClient => Some(TEST_CLIENT),
+            _ => None,
+        };
+        Box::pin(async move { Ok(value.map(str::to_owned)) })
     }
     fn delete(&self, _: AccountId, _: SecretKind) -> BoxFuture<'_, Result<()>> {
         Box::pin(async { Ok(()) })

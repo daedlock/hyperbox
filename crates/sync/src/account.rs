@@ -364,8 +364,18 @@ impl Worker {
         self.signals.take_kick();
         let _guard = self.signals.page_gate.lock().await;
         self.send_due().await?;
+        self.retire_drafts().await?;
         self.flush_queue().await?;
         self.flush_drafts().await
+    }
+
+    /// The server drafts of other clients whose local editor was sent or discarded, when a stop
+    /// came before their Trash job was queued (`drafts::trash_retired`).
+    async fn retire_drafts(&self) -> Result<()> {
+        for account in self.db.call(crate::drafts::trash_retired).await? {
+            self.emit(Event::ThreadsChanged { account });
+        }
+        Ok(())
     }
 
     /// The next sync, or the next Outbox send time when it is sooner.
@@ -387,6 +397,7 @@ impl Worker {
         let account = self.account;
         let outbox = !self.is_blocked(Service::Submit);
         let mail = !self.is_blocked(Service::Mail);
+        let drafts = mail && self.mirrors_drafts() == Some(true);
         self.db
             .call(move |s| {
                 let outbox = if outbox {
@@ -394,13 +405,15 @@ impl Worker {
                 } else {
                     None
                 };
-                let (drafts, jobs) = if mail {
-                    (
-                        s.queue.next_draft_due(account)?,
-                        s.queue.next_job_due(account)?,
-                    )
+                let jobs = if mail {
+                    s.queue.next_job_due(account)?
                 } else {
-                    (None, None)
+                    None
+                };
+                let drafts = if drafts {
+                    s.queue.next_draft_due(account)?
+                } else {
+                    None
                 };
                 Ok(outbox.into_iter().chain(drafts).chain(jobs).min())
             })

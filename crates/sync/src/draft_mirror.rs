@@ -43,9 +43,38 @@ impl Queue {
     }
 }
 
+impl Queue {
+    /// A source that keeps no server copies (Graph, JMAP): no copy is due, and none will be.
+    fn drop_draft_mirrors(&self, account: AccountId) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE draft_mirrors SET pending=0 WHERE account=? AND pending",
+                [account.0],
+            )
+            .db()?;
+        Ok(())
+    }
+}
+
 impl Worker {
+    /// Whether the source keeps server copies of drafts; `None` until the first connect.
+    pub(crate) fn mirrors_drafts(&self) -> Option<bool> {
+        self.capabilities.borrow().as_ref().map(|c| c.draft_mirror)
+    }
+
     pub(crate) async fn flush_drafts(&self) -> Result<()> {
         let account = self.account;
+        match self.mirrors_drafts() {
+            // The first connect says; the round after it uploads.
+            None => return Ok(()),
+            Some(false) => {
+                return self
+                    .db
+                    .call(move |s| s.queue.drop_draft_mirrors(account))
+                    .await;
+            }
+            Some(true) => {}
+        }
         for _ in 0..4 {
             let now = self.clock.now_ms() / 1000;
             let Some(pending) = self
@@ -80,6 +109,10 @@ impl Worker {
             })
             .await
             .map_err(|e| Error::Storage(format!("The draft task stopped: {e}")))?;
+            let uploaded = match &raw {
+                Ok(Some(bytes)) => Some((bytes.len() as i64, now)),
+                _ => None,
+            };
             let outcome = match raw {
                 Ok(None) if !mirror.attempted => Ok(None),
                 Ok(raw) => self.source.mirror_draft(&mirror, raw.as_deref()).await,
@@ -89,7 +122,9 @@ impl Worker {
                 Ok(location) => {
                     let changed = self
                         .db
-                        .call(move |s| confirm(s, account, &key, revision, location.as_deref()))
+                        .call(move |s| {
+                            confirm(s, account, &key, revision, location.as_deref(), uploaded)
+                        })
                         .await?;
                     if changed {
                         self.emit(Event::DraftsChanged { account });
@@ -116,8 +151,16 @@ fn confirm(
     key: &str,
     revision: i64,
     location: Option<&str>,
+    uploaded: Option<(i64, i64)>,
 ) -> Result<bool> {
     let tx = state.queue.conn.transaction().db()?;
+    if let Some((bytes, at)) = uploaded {
+        tx.execute(
+            "UPDATE draft_mirrors SET uploaded_bytes=?3, uploaded_at=?4 WHERE account=?1 AND key=?2",
+            params![account.0, key, bytes, at],
+        )
+        .db()?;
+    }
     // A previous revision can supply the location for the next pending edit.
     // Only the matching revision may clear its pending flag.
     let changed = tx

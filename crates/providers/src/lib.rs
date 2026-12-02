@@ -78,6 +78,9 @@ pub struct Profile {
     pub login: Login,
     /// The SMTP server saves its own copy in Sent, so Hyperbox must not save a second one.
     pub smtp_saves_sent: bool,
+    /// The largest message the provider sends, in MB (10^6 bytes) as sent: files in base64.
+    /// `None` when it does not document one: [`DEFAULT_SEND_LIMIT_MB`].
+    pub send_limit_mb: Option<u32>,
     /// The secrets that open mail, the one to offer first at the start.
     pub credentials: &'static [CredentialRef],
     pub semantics: MailSemantics,
@@ -180,6 +183,28 @@ pub fn by_id(id: ProfileId) -> &'static Profile {
         .unwrap_or(&GENERIC)
 }
 
+/// The message size that most providers take, for a provider that documents none.
+pub const DEFAULT_SEND_LIMIT_MB: u32 = 25;
+
+/// The largest message, in MB as sent, that an Account can send: its provider's limit. An
+/// Account on the generic profile whose SMTP server is a known provider's (Google Workspace
+/// set up by hand) gets that provider's limit.
+pub fn send_limit_mb(profile: ProfileId, smtp_host: Option<&str>) -> u32 {
+    let known = if profile == ProfileId::Generic {
+        smtp_host.and_then(|host| {
+            PROFILES.iter().copied().find(|p| {
+                p.submit
+                    .is_some_and(|server| server.host.eq_ignore_ascii_case(host.trim()))
+            })
+        })
+    } else {
+        Some(by_id(profile))
+    };
+    known
+        .and_then(|p| p.send_limit_mb)
+        .unwrap_or(DEFAULT_SEND_LIMIT_MB)
+}
+
 /// The profile of the address's domain, else [`GENERIC`].
 pub fn by_address(address: &str) -> &'static Profile {
     match (local_part(address), domain_of(address)) {
@@ -216,6 +241,27 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
+
+    #[test]
+    fn each_provider_has_its_sending_limit() {
+        let limit = |id| send_limit_mb(id, None);
+        assert_eq!(limit(ProfileId::Google), 25);
+        assert_eq!(limit(ProfileId::Yahoo), 25);
+        assert_eq!(limit(ProfileId::Icloud), 20);
+        assert_eq!(limit(ProfileId::Fastmail), 70);
+        assert_eq!(limit(ProfileId::Proton), 25);
+        // Graph could take 150 MB, but Outlook and Exchange recipients take 35 MB.
+        assert_eq!(limit(ProfileId::Microsoft), 35);
+        assert_eq!(MICROSOFT_365.send_limit_mb, OUTLOOK.send_limit_mb);
+        assert_eq!(limit(ProfileId::Generic), DEFAULT_SEND_LIMIT_MB);
+        // A generic account on a known provider's SMTP server: that provider's limit.
+        let generic = |host| send_limit_mb(ProfileId::Generic, Some(host));
+        assert_eq!(generic("smtp.mail.me.com"), 20);
+        assert_eq!(generic("SMTP.fastmail.com "), 70);
+        assert_eq!(generic("smtp.gmail.com"), 25);
+        assert_eq!(generic("smtp.aol.com"), DEFAULT_SEND_LIMIT_MB);
+        assert_eq!(generic("mail.example.com"), DEFAULT_SEND_LIMIT_MB);
+    }
 
     #[test]
     fn unknown_domains_and_bad_addresses_are_generic() {

@@ -1,7 +1,7 @@
 //! SMTP submission (RFC 6409): implicit TLS (465) or STARTTLS (587), AUTH PLAIN, LOGIN or
 //! XOAUTH2, then one message. The envelope comes from the message's own header: the sender
-//! from `Sender` or `From`, the recipients from `To`, `Cc` and `Bcc`. The `Bcc` fields are
-//! removed before DATA.
+//! from `Sender` or `From` (or the account's address, [`SmtpSubmission::with_envelope_sender`]),
+//! the recipients from `To`, `Cc` and `Bcc`. The `Bcc` fields are removed before DATA.
 //!
 //! Errors: no connection is [`Error::Offline`]; a 4xx reply is [`Error::Server`]; a refused
 //! sign-in (530, 534, 535) is [`Error::Auth`], except Microsoft's `535 5.7.139` that says
@@ -31,6 +31,8 @@ pub struct SmtpSubmission {
     tls: Arc<ClientConfig>,
     /// The server keeps its own Sent copy (`ImapSettings::sent_copy` is false).
     saves_sent: bool,
+    /// The envelope sender, whatever the From header says.
+    envelope: Option<String>,
 }
 
 impl SmtpSubmission {
@@ -51,7 +53,16 @@ impl SmtpSubmission {
             credentials,
             tls,
             saves_sent: !settings.sent_copy,
+            envelope: None,
         }
+    }
+
+    /// Sends every message with `address` as the envelope sender (MAIL FROM): the account's own
+    /// address, also for mail from one of its aliases. Providers accept an alias in From when
+    /// the envelope is the signed-in address, and bounces come back to the account.
+    pub fn with_envelope_sender(mut self, address: &str) -> Self {
+        self.envelope = Some(address.trim().to_owned());
+        self
     }
 
     /// Trusts only `pin`'s certificate when the SMTP server is a loopback IP literal, as
@@ -66,7 +77,17 @@ impl SmtpSubmission {
     async fn submit(&self, raw: &[u8]) -> Result<SentCopy> {
         // A refused sign-in happens before MAIL FROM, so a second attempt cannot send twice.
         self.credentials
-            .sign_in(|secret| send(&self.server, &self.user, secret, self.tls.clone(), raw))
+            .sign_in(|secret| {
+                let envelope = self.envelope.as_deref();
+                send(
+                    &self.server,
+                    &self.user,
+                    secret,
+                    self.tls.clone(),
+                    raw,
+                    envelope,
+                )
+            })
             .await?;
         Ok(if self.saves_sent {
             SentCopy::ServerKept(None)
@@ -93,9 +114,13 @@ async fn send(
     secret: Secret,
     tls: Arc<ClientConfig>,
     raw: &[u8],
+    envelope: Option<&str>,
 ) -> Result<()> {
-    let sender = headers::addresses(raw, "Sender")
+    let sender = envelope
+        .filter(|a| !a.is_empty())
+        .map(str::to_owned)
         .into_iter()
+        .chain(headers::addresses(raw, "Sender"))
         .chain(headers::addresses(raw, "From"))
         .next()
         .ok_or_else(|| Error::Rejected("the message has no From address".into()))?;
@@ -137,9 +162,12 @@ async fn send(
     }
     client.command(&mail_from, 250).await?;
     for recipient in &recipients {
-        client
-            .command(&format!("RCPT TO:<{recipient}>"), 250)
-            .await?;
+        client.send(&format!("RCPT TO:<{recipient}>")).await?;
+        // 251 (RFC 5321 §3.4): the server takes the address and forwards it.
+        let reply = client.reply().await?;
+        if !matches!(reply.code, 250 | 251) {
+            return Err(failure("RCPT", &reply));
+        }
     }
     client.command("DATA", 354).await?;
     // Until the final dot the server cannot have accepted the message. Once submission of

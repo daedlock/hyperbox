@@ -37,6 +37,7 @@ pub mod qml_dev;
 pub mod sandbox;
 pub mod sender_photo;
 pub mod service;
+mod spelling;
 pub mod startup;
 pub mod themes;
 pub mod thread_list_model;

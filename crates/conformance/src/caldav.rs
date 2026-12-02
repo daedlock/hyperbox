@@ -245,6 +245,8 @@ SUMMARY:{summary}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
 
     /// Records one REPORT. `Err`: the fault to answer with instead; `Ok(Some)`: answer an hour
     /// later and fire the notify.
+    // A test fake: the large error is the response it answers with.
+    #[allow(clippy::result_large_err)]
     fn read(&mut self, kind: &str) -> Result<Option<Arc<Notify>>, ResponseTemplate> {
         let read = match kind {
             "sync-collection-empty" => Some(Read::Snapshot),

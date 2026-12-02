@@ -1,12 +1,13 @@
-//! The HTML part of a reply or forward of an HTML Message: the person's text as
-//! paragraphs, the attribution or forward header, then the original HTML with its layout and
-//! without active content. The reader can show active content safely (no JavaScript, a content
-//! policy); a recipient's mail program may not, so a reply or forward never sends it on.
-
-use std::cell::Cell;
+//! The quoted original of a reply or forward of an HTML Message: its body's content with its
+//! layout, without active content, and without anything that reaches past the quote. The reader
+//! can show active content safely (no JavaScript, a content policy); a recipient's mail program
+//! may not, so a reply or forward never sends it on. The original's style sheets, its `<head>` and
+//! the attributes of its `<html>` and `<body>` are left out, and so are fixed and absolute
+//! positions: the person's text comes first, outside the quote, and the original must not
+//! restyle, hide or cover it.
 
 use lol_html::html_content::{ContentType, Element, TextType};
-use lol_html::{RewriteStrSettings, doc_text, element, rewrite_str};
+use lol_html::{RewriteStrSettings, doc_comments, doc_text, doctype, element, rewrite_str};
 
 /// Elements removed with their content: they run code, load another page or document, or (as
 /// `noscript`) are parsed as HTML by readers that do not run scripts.
@@ -33,8 +34,12 @@ const REMOVED: &[&str] = &[
     "animatetransform",
 ];
 
-/// Elements removed with their content kept: a form's layout stays, it cannot submit.
-const UNWRAPPED: &[&str] = &["form", "button"];
+/// Elements removed with their content: they style or describe the whole page, not the quote.
+const PAGE: &[&str] = &["head", "style", "link", "meta", "title"];
+
+/// Elements removed with their content kept: a form's layout stays, it cannot submit; the page's
+/// own frame goes with its attributes.
+const UNWRAPPED: &[&str] = &["form", "button", "html", "body"];
 
 /// Attributes that hold a URL.
 const URLS: &[&str] = &[
@@ -56,62 +61,64 @@ const URLS: &[&str] = &[
 /// URL schemes a quoted original may keep. Images may also be `data:image/…`.
 const SCHEMES: &[&str] = &["http", "https", "mailto", "tel", "cid"];
 
-/// `original` under `lead` (HTML): at the start of its `<body>`, or of the document when it has
-/// none. `cite` puts the original in a quote block (a reply). `None` when the original cannot be
-/// read without doubt; the caller then quotes its text.
-pub(super) fn quoted(original: &str, lead: &str, cite: bool) -> Option<String> {
-    const OPEN: &str = "<blockquote type=\"cite\" style=\"margin:0 0 0 .8ex;\
-                        border-left:1px solid #ccc;padding-left:1ex\">";
-    let head = if cite {
-        format!("{lead}{OPEN}")
-    } else {
-        lead.to_string()
-    };
-    let body_seen = Cell::new(false);
+/// The content of `original`'s body (HTML), to go inside the quote. `None` when the original
+/// cannot be read without doubt; the caller then quotes its text.
+pub(super) fn body_content(original: &str) -> Option<String> {
     let out = rewrite_str(
         original,
         RewriteStrSettings {
             element_content_handlers: vec![element!("*", |el| {
                 inert_element(el);
-                if !el.removed() && el.tag_name() == "body" && !body_seen.replace(true) {
-                    el.prepend(&head, ContentType::Html);
-                    if cite {
-                        let _ = el.on_end_tag(Box::new(|end| {
-                            end.before("</blockquote>", ContentType::Html);
-                            Ok(())
-                        }));
+                if !el.removed()
+                    && let Some(css) = el.get_attribute("style")
+                {
+                    let kept = without_positions(&css);
+                    if kept != css {
+                        let _ = el.set_attribute("style", &kept);
                     }
                 }
                 Ok(())
             })],
-            document_content_handlers: vec![doc_text!(|text| {
-                // A `<` in text could join with a tag beside a removed element into a new tag.
-                if text.text_type() == TextType::Data && text.as_str().contains('<') {
-                    let escaped = text.as_str().replace('<', "&lt;");
-                    text.replace(&escaped, ContentType::Html);
-                }
-                Ok(())
-            })],
+            document_content_handlers: vec![
+                doctype!(|doctype| {
+                    doctype.remove();
+                    Ok(())
+                }),
+                doc_comments!(|comment| {
+                    comment.remove();
+                    Ok(())
+                }),
+                doc_text!(|text| {
+                    // A `<` in text could join with a tag beside a removed element into a new tag.
+                    if text.text_type() == TextType::Data && text.as_str().contains('<') {
+                        let escaped = text.as_str().replace('<', "&lt;");
+                        text.replace(&escaped, ContentType::Html);
+                    }
+                    Ok(())
+                }),
+            ],
             ..RewriteStrSettings::new()
         },
     )
     .ok()?;
-    if looks_active(&out) {
-        return None;
-    }
-    if body_seen.get() {
-        return Some(out);
-    }
-    // No `<body>`: the head goes first, after a doctype so the page keeps its standards mode.
-    let start = out.trim_start_matches(['\u{feff}', ' ', '\t', '\r', '\n']);
-    let at = match start.get(..9) {
-        Some(s) if s.eq_ignore_ascii_case("<!doctype") => {
-            out.len() - start.len() + start.find('>').map_or(start.len(), |end| end + 1)
-        }
-        _ => 0,
-    };
-    let close = if cite { "</blockquote>" } else { "" };
-    Some(format!("{}{head}{}{close}", &out[..at], &out[at..]))
+    (!looks_active(&out)).then_some(out)
+}
+
+/// `css` (a style attribute) without fixed, absolute or sticky positions: a quoted element with
+/// one could cover the text above the quote.
+fn without_positions(css: &str) -> String {
+    css.split(';')
+        .filter(|declaration| {
+            let Some((property, value)) = declaration.split_once(':') else {
+                return true;
+            };
+            let value = value.trim().to_ascii_lowercase();
+            let value = value.trim_end_matches("!important").trim();
+            !(property.trim().eq_ignore_ascii_case("position")
+                && matches!(value, "fixed" | "absolute" | "sticky" | "-webkit-sticky"))
+        })
+        .collect::<Vec<_>>()
+        .join(";")
 }
 
 /// A second lock, in plain text: a removed tag, an event handler or a script URL still in the
@@ -125,14 +132,18 @@ fn looks_active(html: &str) -> bool {
             .map_or(lower.len(), |e| start + 4 + e + 3);
         lower.replace_range(start..end, "");
     }
-    let tag = REMOVED.iter().chain(UNWRAPPED).any(|name| {
-        lower.match_indices(&format!("<{name}")).any(|(at, _)| {
-            lower[at + 1 + name.len()..]
-                .chars()
-                .next()
-                .is_none_or(|c| c.is_ascii_whitespace() || c == '/' || c == '>')
-        })
-    });
+    let tag = REMOVED
+        .iter()
+        .chain(PAGE)
+        .chain(["form", "button"].iter())
+        .any(|name| {
+            lower.match_indices(&format!("<{name}")).any(|(at, _)| {
+                lower[at + 1 + name.len()..]
+                    .chars()
+                    .next()
+                    .is_none_or(|c| c.is_ascii_whitespace() || c == '/' || c == '>')
+            })
+        });
     let handler = lower.match_indices("on").any(|(at, _)| {
         let before = lower[..at].chars().next_back();
         let rest = &lower[at + 2..];
@@ -151,9 +162,7 @@ fn looks_active(html: &str) -> bool {
 /// scheme that is not on the list.
 fn inert_element(el: &mut Element<'_, '_>) {
     let name = el.tag_name();
-    if REMOVED.contains(&name.as_str())
-        || (name == "meta" && (el.has_attribute("http-equiv") || el.has_attribute("charset")))
-    {
+    if REMOVED.contains(&name.as_str()) || PAGE.contains(&name.as_str()) {
         el.remove();
         return;
     }
@@ -202,43 +211,6 @@ fn safe_url(value: &str, image: bool) -> bool {
         // A reference left undecoded (`&colon;`, `&#58` without `;`) could still be a scheme.
         _ => !url.contains('&'),
     }
-}
-
-/// The person's plain text as HTML paragraphs: a blank line starts a paragraph, a line break
-/// stays a line break.
-pub(super) fn paragraphs(text: &str) -> String {
-    let text = text.replace("\r\n", "\n");
-    let mut out = String::new();
-    for para in text.split("\n\n").map(|p| p.trim_matches('\n')) {
-        if para.trim().is_empty() {
-            continue;
-        }
-        let lines: Vec<String> = para.lines().map(escape).collect();
-        out.push_str("<p>");
-        out.push_str(&lines.join("<br>"));
-        out.push_str("</p>");
-    }
-    if out.is_empty() {
-        out
-    } else {
-        format!("<div dir=\"auto\">{out}</div>")
-    }
-}
-
-/// Text as HTML text and attribute values.
-pub(super) fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            c => out.push(c),
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -300,40 +272,48 @@ mod tests {
             </td></tr></table><form action=\"https://evil.example.com/\"><input name=\"pw\">\
             <button formaction=\"javascript:x()\">Send</button></form>\
             <iframe src=\"https://evil.example.com/\"></iframe></body></html>";
-        let out = quoted(original, "<div>LEAD</div>", false).unwrap();
+        let out = body_content(original).unwrap();
         assert!(active(&out).is_empty(), "{:?}\n{out}", active(&out));
         for kept in [
-            "<!DOCTYPE html>",
-            "<style>td{color:navy}</style>",
             "<table width=\"600\">",
             "src=\"cid:logo@example.com\"",
             "href=\"https://shop.example.com/\"",
-            ">Send<",
+            "</table>Send",
         ] {
             assert!(out.contains(kept), "{kept} stays: {out}");
         }
-        for gone in ["<base", "refresh", "steal", "<form", "<input", "<iframe"] {
+        for gone in [
+            "<base",
+            "refresh",
+            "steal",
+            "<form",
+            "<input",
+            "<iframe",
+            "<style",
+            "navy",
+            "<body",
+            "<html",
+            "<head",
+            "DOCTYPE",
+            "background:#fff",
+        ] {
             assert!(!out.contains(gone), "{gone} goes: {out}");
         }
-        assert!(
-            !out.contains("onload")
-                && out.contains("<body style=\"background:#fff\"><div>LEAD</div><table"),
-            "the lead opens the body: {out}"
-        );
     }
 
     #[test]
-    fn a_reply_quotes_inside_the_body_and_a_fragment_gets_the_lead_first() {
-        let out = quoted("<html><body><p>Hi</p></body></html>", "<p>On</p>", true).unwrap();
+    fn nothing_in_the_quote_reaches_past_it() {
+        let out = body_content(
+            "<!--[if mso]><style>p{display:none}</style><![endif]--><p style=\"position:fixed;top:0;\
+             color:navy\">a</p><div style=\"POSITION: Absolute !important\">b</div>\
+             <link rel=\"stylesheet\" href=\"https://example.com/a.css\"><div style=\"position:relative\">c</div>",
+        )
+        .unwrap();
         assert_eq!(
-            out.replace(
-                "<blockquote type=\"cite\" style=\"margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex\">",
-                "<q>"
-            ),
-            "<html><body><p>On</p><q><p>Hi</p></blockquote></body></html>"
+            out,
+            "<p style=\"top:0;color:navy\">a</p><div style=\"\">b</div>\
+             <div style=\"position:relative\">c</div>"
         );
-        let out = quoted("<!doctype html><p>Hi</p>", "<p>L</p>", false).unwrap();
-        assert_eq!(out, "<!doctype html><p>L</p><p>Hi</p>");
     }
 
     #[test]
@@ -349,18 +329,15 @@ mod tests {
             "data:text/html,<script>x()</script>",
         ] {
             let html = format!("<a href=\"{href}\">a</a><img src=\"{href}\">");
-            let out = quoted(&html, "", false).unwrap();
+            let out = body_content(&html).unwrap();
             assert!(
                 !out.contains("href=") && !out.contains("src="),
                 "{href}: {out}"
             );
         }
-        let out = quoted(
-            "<img src=\"data:image/png;base64,AAAA\"><a href=\"/rel?a=1\">r</a>",
-            "",
-            false,
-        )
-        .unwrap();
+        let out =
+            body_content("<img src=\"data:image/png;base64,AAAA\"><a href=\"/rel?a=1\">r</a>")
+                .unwrap();
         assert!(
             out.contains("data:image/png") && out.contains("href=\"/rel?a=1\""),
             "{out}"
@@ -416,22 +393,10 @@ mod tests {
             for _ in 0..(next() % 12) {
                 html.push_str(PIECES[(next() % PIECES.len() as u64) as usize]);
             }
-            for cite in [false, true] {
-                if let Some(out) = quoted(&html, "<div>lead</div>", cite) {
-                    let left = active(&out);
-                    assert!(left.is_empty(), "{left:?} in {out:?} from {html:?}");
-                }
+            if let Some(out) = body_content(&html) {
+                let left = active(&out);
+                assert!(left.is_empty(), "{left:?} in {out:?} from {html:?}");
             }
         }
-    }
-
-    #[test]
-    fn typed_text_becomes_escaped_paragraphs() {
-        assert_eq!(
-            paragraphs("Hi <b>Lina</b> & co,\nsee below.\n\n\nThanks"),
-            "<div dir=\"auto\"><p>Hi &lt;b&gt;Lina&lt;/b&gt; &amp; co,<br>see below.</p>\
-             <p>Thanks</p></div>"
-        );
-        assert_eq!(paragraphs(" \n\n"), "");
     }
 }

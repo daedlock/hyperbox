@@ -43,7 +43,8 @@ Item {
         onAdded: name => test.addedName = name
     }
 
-    // A Microsoft account's page, shown after the setup steps.
+    // A Microsoft account's page, shown after the setup steps. It is a scrolling Settings page:
+    // it fills its place, as in Settings, or a click outside its height reaches nothing.
     Rectangle {
         id: settings
         anchors.fill: parent
@@ -51,7 +52,7 @@ Item {
         color: Theme.canvas
         AccountPage {
             id: accountPage
-            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 28 }
+            anchors.fill: parent
             account: ({ id: 7, tone: 3, name: "Work", address: test.address, provider: "microsoft",
                         providerName: "Microsoft 365", signIn: "microsoft", server: "", calendar: true })
             accounts: [account]

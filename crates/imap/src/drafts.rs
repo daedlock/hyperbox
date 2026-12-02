@@ -108,10 +108,13 @@ pub(crate) async fn mirror(
         if session.has("UIDPLUS") {
             session.delete(&uids).await?;
         } else {
-            // Only the selected messages are marked. A global EXPUNGE would remove other mail.
+            // Without UID EXPUNGE, a plain EXPUNGE of the Drafts folder removes the marked
+            // copies, as other clients do there. It also removes any other message already
+            // marked \Deleted in Drafts; it never reaches another folder.
             session
                 .uid_store(&uids, "+FLAGS.SILENT", &["\\Deleted"])
                 .await?;
+            session.expunge_marked().await?;
         }
     }
     Ok(accepted)

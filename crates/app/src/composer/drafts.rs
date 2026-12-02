@@ -5,7 +5,7 @@ use std::sync::mpsc::SyncSender;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::*;
-use crate::compose::{Field, valid_address};
+use crate::compose::{Field, references, sender, usable_id, valid_address};
 use crate::outbox::DraftView;
 use hyperbox_core::contract::Result;
 use hyperbox_core::contract::model::{Address, Draft, FolderRole, MessageBody, MessageMeta};
@@ -71,6 +71,15 @@ fn snapshot(
     let summary = json!({"id":key,"account":request.account,"revision":revision,"updated":updated,"subject":request.subject,"kind":request.kind,"message":request.message,"thread":state["thread"].as_i64().unwrap_or(-1),"snippet":snippet,"to":to});
     let offset = original.map_or(0, |(meta, _)| local_offset(meta.date));
     let body = request.body(original, offset);
+    // The ids that `Request::draft` threads a sent reply with: a malformed one in the original
+    // would make the MIME builder refuse the server copy.
+    let (in_reply_to, references) = match (request.kind, original) {
+        (Kind::Reply | Kind::ReplyAll, Some((meta, _))) => (
+            meta.message_id.clone().filter(|id| usable_id(id)),
+            references(meta),
+        ),
+        _ => (None, Vec::new()),
+    };
     let content = Draft {
         from: Some(from),
         to: list(Field::To),
@@ -79,6 +88,8 @@ fn snapshot(
         subject: request.subject.trim().to_string(),
         text: body.text,
         html: body.html,
+        in_reply_to,
+        references,
         ..Default::default()
     };
     Ok(EditorDraft {
@@ -199,7 +210,6 @@ impl Worker {
                     let account = s
                         .account(AccountId(state["account"].as_i64().unwrap_or(-1)))
                         .ok_or_else(|| Error::Invalid("Choose an account for the draft.".into()))?;
-                    let reply = matches!(state["kind"].as_str(), Some("reply" | "replyAll"));
                     let answered = match state["message"].as_i64() {
                         Some(message) if message >= 0 && state["kind"] != "new" => s
                             .engine
@@ -216,25 +226,14 @@ impl Worker {
                         .map(|(_, d)| d.clone());
                     let files =
                         draft_files::selection(s, &key, &mut state, original.as_ref()).await?;
-                    let mut draft = snapshot(
+                    let from = sender::from(&account, state["from"].as_str());
+                    let draft = snapshot(
                         key.clone(),
                         revision,
                         state,
-                        Address {
-                            name: None,
-                            email: account.address,
-                        },
+                        from,
                         answered.as_ref().map(|(meta, body)| (meta, body)),
                     )?;
-                    if reply && let Some((meta, _)) = answered {
-                        draft.content.in_reply_to.clone_from(&meta.message_id);
-                        draft.content.references = meta.references;
-                        if let Some(id) = meta.message_id
-                            && draft.content.references.last() != Some(&id)
-                        {
-                            draft.content.references.push(id);
-                        }
-                    }
                     if let Some(files) = files {
                         s.engine
                             .save_editor_files(draft, original, files.positions, files.additions)
@@ -285,6 +284,35 @@ impl Worker {
     }
 }
 
+/// How long the GUI thread waits for the writes queued before a flush (quit, close).
+const FLUSH_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Why a flush did not save every draft.
+#[derive(Debug, PartialEq, Eq)]
+enum Unsaved {
+    /// A write is still running after the wait (a large file from a slow disk).
+    Saving,
+    /// A write failed, or the writer stopped.
+    Failed,
+}
+
+/// Queues a barrier with `queue` and waits for it, at most `wait`: `Ok` when every write before
+/// it is saved. A write that takes longer gives `Saving`, so the window refuses to close and
+/// keeps the editor, instead of freezing; the write goes on.
+fn barrier(
+    queue: impl FnOnce(SyncSender<bool>),
+    wait: std::time::Duration,
+) -> std::result::Result<(), Unsaved> {
+    use std::sync::mpsc::RecvTimeoutError;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    queue(tx);
+    match rx.recv_timeout(wait) {
+        Ok(true) => Ok(()),
+        Ok(false) | Err(RecvTimeoutError::Disconnected) => Err(Unsaved::Failed),
+        Err(RecvTimeoutError::Timeout) => Err(Unsaved::Saving),
+    }
+}
+
 fn opened(qt: &CxxQtThread<qobject::Composer>, result: Result<String>) {
     let _ = qt.queue(move |c| match result {
         Ok(json) => c.draft_opened(QString::from(json.as_str())),
@@ -314,10 +342,20 @@ impl qobject::Composer {
     pub(super) fn open_draft(&self, id: &QString) {
         self.queue_outbox(OutboxAction::Editor(Action::Open(id.to_string())));
     }
-    pub(super) fn flush_drafts(&self) -> bool {
-        let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        self.queue_outbox(OutboxAction::Editor(Action::Barrier(tx)));
-        rx.recv().unwrap_or(false)
+    pub(super) fn flush_drafts(&self) -> QString {
+        let problem = match barrier(
+            |reply| self.queue_outbox(OutboxAction::Editor(Action::Barrier(reply))),
+            FLUSH_WAIT,
+        ) {
+            Ok(()) => "",
+            Err(Unsaved::Saving) => {
+                "Hyperbox is still saving your draft. Wait a moment, then try again."
+            }
+            Err(Unsaved::Failed) => {
+                "Hyperbox could not save a draft. Open it to see why, then try again."
+            }
+        };
+        QString::from(problem)
     }
 
     pub(super) fn open_server_draft(&self, message: f64) {
@@ -367,10 +405,11 @@ impl qobject::Composer {
                 let account = s
                     .account(meta.account)
                     .ok_or_else(|| Error::Invalid("Connect this account and try again.".into()))?;
-                draft.from = Some(Address {
-                    name: None,
-                    email: account.address,
-                });
+                // The server copy's From when it is one of the account's addresses.
+                draft.from = Some(sender::from(
+                    &account,
+                    draft.from.as_ref().map(|f| f.email.as_str()),
+                ));
                 let editor = from_mime(meta.account, &draft)?;
                 actions
                     .as_ref()
@@ -388,5 +427,97 @@ impl qobject::Composer {
                 Err(e) => opened(&qt, Err(e)),
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hyperbox_core::contract::model::Flags;
+
+    fn answered(message_id: &str, references: &[&str]) -> MessageMeta {
+        MessageMeta {
+            id: MessageId(7),
+            account: AccountId(1),
+            remote_id: "r".into(),
+            message_id: Some(message_id.into()),
+            in_reply_to: None,
+            references: references.iter().map(|r| r.to_string()).collect(),
+            provider_thread: None,
+            subject: "Plans".into(),
+            from: Address {
+                name: None,
+                email: "lina@example.com".into(),
+            },
+            reply_to: vec![],
+            to: vec![],
+            cc: vec![],
+            bcc: vec![],
+            date: 1_794_303_660,
+            snippet: String::new(),
+            flags: Flags::default(),
+            folders: vec![],
+            attachments: vec![],
+            automated: false,
+            size: 0,
+        }
+    }
+
+    fn reply_snapshot(meta: &MessageMeta) -> EditorDraft {
+        let state = json!({"kind":"reply","account":1,"subject":"Re: Plans","text":"Yes.",
+            "message":7,"recipients":[{"name":"Lina","email":"lina@example.com","field":"to"}]});
+        snapshot(
+            Uuid::new_v4().to_string(),
+            1,
+            state,
+            Address {
+                name: None,
+                email: "me@example.com".into(),
+            },
+            Some((meta, &MessageBody::default())),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_flush_waits_for_the_writes_before_it_and_no_longer() {
+        use std::time::{Duration, Instant};
+        let wait = Duration::from_millis(200);
+        assert_eq!(barrier(|reply| reply.send(true).unwrap(), wait), Ok(()));
+        assert_eq!(
+            barrier(|reply| reply.send(false).unwrap(), wait),
+            Err(Unsaved::Failed)
+        );
+        // A writer still busy with an earlier write (a large file): the GUI thread gets free,
+        // and the person reads that the draft is still saving, not that it failed.
+        let (stuck, held) = std::sync::mpsc::channel();
+        let start = Instant::now();
+        assert_eq!(
+            barrier(|reply| stuck.send(reply).unwrap(), wait),
+            Err(Unsaved::Saving)
+        );
+        assert!(start.elapsed() < Duration::from_secs(2));
+        drop(held);
+        // A writer that stopped answers no.
+        assert_eq!(barrier(drop, wait), Err(Unsaved::Failed));
+    }
+
+    #[test]
+    fn a_saved_reply_threads_with_the_original() {
+        let meta = answered("m2@example.com", &["m1@example.com"]);
+        let draft = reply_snapshot(&meta).content;
+        assert_eq!(draft.in_reply_to.as_deref(), Some("m2@example.com"));
+        assert_eq!(draft.references, ["m1@example.com", "m2@example.com"]);
+    }
+
+    /// The server copy of a draft is built from this snapshot: a malformed id in the original
+    /// must not make the build fail.
+    #[test]
+    fn a_saved_reply_leaves_out_malformed_ids_and_its_server_copy_builds() {
+        let meta = answered("<not an id>", &["m1@example.com", "bad<id"]);
+        let draft = reply_snapshot(&meta).content;
+        assert_eq!(draft.in_reply_to, None);
+        assert_eq!(draft.references, ["m1@example.com"]);
+        hyperbox_mime::build(&draft, 0, "draft@example.com").expect("the server copy builds");
     }
 }

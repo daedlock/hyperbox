@@ -49,6 +49,8 @@ pub const FASTMAIL: Profile = Profile {
     }),
     login: Login::Address,
     smtp_saves_sent: false,
+    // 70 MB per message: https://www.fastmail.help/hc/en-us/articles/360060591253
+    send_limit_mb: Some(70),
     credentials: &[CredentialRef::Password],
     semantics: MailSemantics {
         max_connections: 8,

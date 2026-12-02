@@ -282,7 +282,12 @@ mod tests {
     #[test]
     fn a_moved_event_reminds_again() {
         let event = timed(7, 100 * MINUTE);
-        let (first, _) = due(&[event.clone()], &HashSet::new(), 90 * MINUTE, &tz());
+        let (first, _) = due(
+            std::slice::from_ref(&event),
+            &HashSet::new(),
+            90 * MINUTE,
+            &tz(),
+        );
         let fired: HashSet<_> = first[0].marks.iter().cloned().collect();
         let moved = timed(7, 120 * MINUTE);
         let (again, _) = due(&[moved], &fired, 110 * MINUTE, &tz());
@@ -310,10 +315,15 @@ mod tests {
             .unwrap()
             .timestamp()
             .as_millisecond();
-        let (early, next) = due(&[day.clone()], &HashSet::new(), nine - MINUTE, &tz);
+        let (early, next) = due(
+            std::slice::from_ref(&day),
+            &HashSet::new(),
+            nine - MINUTE,
+            &tz,
+        );
         assert!(early.is_empty());
         assert_eq!(next, Some(nine));
-        let (at, _) = due(&[day.clone()], &HashSet::new(), nine, &tz);
+        let (at, _) = due(std::slice::from_ref(&day), &HashSet::new(), nine, &tz);
         assert_eq!(at.len(), 1);
         assert_eq!(words(&day, None, nine), "Today");
     }

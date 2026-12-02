@@ -72,7 +72,7 @@ fn remote(id: &str, name: &str, role: Option<FolderRole>) -> RemoteFolder {
 
 fn open(dir: &Path) -> State {
     State {
-        store: Box::new(SqliteStore::open(&dir.join("mail.sqlite")).unwrap()),
+        store: Box::new(SqliteStore::open(dir.join("mail.sqlite")).unwrap()),
         queue: Queue::open(&dir.join("queue.sqlite")).unwrap(),
     }
 }
@@ -236,7 +236,7 @@ async fn an_engine_opened_after_a_cut_switch_ends_it() {
     CUT.set(None);
     drop(s);
     let engine = crate::Engine::open(
-        Box::new(SqliteStore::open(&dir.path().join("mail.sqlite")).unwrap()),
+        Box::new(SqliteStore::open(dir.path().join("mail.sqlite")).unwrap()),
         dir.path().join("queue.sqlite"),
         crate::DEFAULT_UNDO_WINDOW,
     )

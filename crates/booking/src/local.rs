@@ -19,6 +19,8 @@ use crate::model::*;
 /// One edit that waits for the service.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
+// A few edits wait at a time: their size does not matter, and a box would change every match.
+#[allow(clippy::large_enum_variant)]
 pub enum Edit {
     PutEventType {
         #[serde(rename = "eventType")]

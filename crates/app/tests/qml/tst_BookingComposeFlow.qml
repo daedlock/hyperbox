@@ -8,7 +8,8 @@ import "../../../ui/tests/support"
 // BookAppComposeShare, BookAppComposeInserted, BookAppComposeMenuOff): More › Insert booking link
 // opens its submenu, and an event type puts its link at the caret; the single-use link; Share
 // times writes the picked times into the draft while they are picked, and Insert keeps them;
-// while booking is off, More › Set up booking… opens Settings › Booking.
+// while booking is off, More › Set up booking… opens Settings › Booking. A click on More while the
+// menus still fade out opens it again; a click on More while it is open closes it.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -18,6 +19,7 @@ Item {
     function check(ok, what) { app.check(ok, what) }
     function reply() { return app.shell()?.compose.replyEditor ?? null }
     function draft() { return String(reply()?.editor.content().text ?? "") }
+    function moreMenu() { return app.named("bookingComposeMenu")?.onMenu ?? null }
     function linkItem() { return app.find(i => i.subMenu !== undefined && i.subMenu !== null && i.text === qsTr("Insert booking link")) }
     function count(text, part) { return text.split(part).length - 1 }
     property string before: ""
@@ -34,14 +36,16 @@ Item {
             { what: "More shows booking", until: () => !!linkItem() && !!app.named("bookingShareTimesItem"), then: () => app.hover(linkItem()) },
             { what: "the submenu opens", until: () => app.all(i => i.objectName === "bookingInsertLink").length === 3, then: () => {
                 app.click(app.all(i => i.objectName === "bookingInsertLink").find(i => i.text === "30 min meeting"))
-              } },
-            { what: "the link is in the draft", until: () => draft().includes(kit.eventTypes.find(t => t.title === "30 min meeting").url), then: () => {
-                check(!linkItem(), "the menus closed")
+                // The menus are in their exit transition now.
+                check(moreMenu().visible && !moreMenu().opened, "the menus close")
                 app.click(app.named("replyMore"))
               } },
-            { what: "More opens again", until: () => !!linkItem(), then: () => app.hover(linkItem()) },
+            { what: "the link is in the draft and More opens again", until: () => draft().includes(kit.eventTypes.find(t => t.title === "30 min meeting").url)
+                && moreMenu().opened, then: () => app.click(app.named("replyMore")) },
+            { what: "a click on More closes it", until: () => !moreMenu().visible, then: () => app.click(app.named("replyMore")) },
+            { what: "More opens", until: () => !!linkItem() && moreMenu().opened, then: () => app.hover(linkItem()) },
             { what: "the single-use link", until: () => !!app.named("bookingInsertSingleUse"), then: () => app.click(app.named("bookingInsertSingleUse")) },
-            { what: "a second link is in the draft", until: () => count(draft(), qsTr("Book a time with me: ")) === 2, then: () => {
+            { what: "a second link is in the draft", until: () => count(draft(), qsTr("Book a time with me: ")) === 2 && !moreMenu().visible, then: () => {
                 test.before = draft()
                 app.click(app.named("replyMore"))
               } },

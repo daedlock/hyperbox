@@ -148,6 +148,8 @@ mod tests {
     fn check(kind: Kind, subject: &str, text: &str) -> Check {
         Check {
             request: Request {
+                quote_in_text: false,
+                inline_files: vec![],
                 kind,
                 account: 1,
                 recipients: vec![Recipient::typed("lina@example.com")],

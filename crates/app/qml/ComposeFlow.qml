@@ -13,6 +13,11 @@ import Hyperbox.Ui
 // the reason and "Edit draft". Closing the window while mail waits in the Outbox asks first.
 // Pop out (Ctrl Shift Enter) moves the sheet's or the reply's composition into a ComposeWindow of
 // its own; any number of them stay open beside the sheet and the reply, each with its own draft.
+// A window shows its composition's toasts itself: after a send it stays, disabled, with "Sending…
+// Undo" until the message leaves or Undo brings it back there. The sheet and the reply use the
+// app's toast.
+// A reply's quote and a forward's message wait folded under the text ("•••"); unfolded, they are
+// the person's text. Image files pasted or dropped on the text go in it, as parts of the mail.
 Item {
     id: flow
 
@@ -47,10 +52,9 @@ Item {
     property var threadMessages: []
     // The Message that R, Shift R and F answer: the focused one, else the newest.
     property var keyTarget: () => flow.message
-    // A Message's sender's first name ("Reply moved to Lina’s message"), its text for the quote,
-    // and its sender and date for the forwarded block.
+    // A Message's sender's first name ("Reply moved to Lina’s message"), and its sender and date
+    // for the forwarded block.
     property var senderName: id => ""
-    property var quoteOf: id => ""
     // Why message `id` cannot be forwarded now ("" when it can), such as its body not here offline.
     property var forwardBlocked: id => ""
     property var forwardedOf: id => ""
@@ -278,7 +282,7 @@ Item {
         for (const host of [sheet].concat(windows)) {
             const state = stateOf(host)
             if (state && !account(state.account) && !empty(fieldsOf(host, false))) {
-                if (reportError) notify(qsTr("Choose a From account to save this draft."))
+                if (reportError) notify(qsTr("Choose a From account to save this draft."), slotOf(host))
                 if (host !== sheet) raiseWindow(host)
                 return false
             }
@@ -296,6 +300,8 @@ Item {
     property var queued: ({})
     property int sendingKey: -1
     property int nextKey: 1
+    // A toast's "slot": the flow for the app's toast, or a compose window for its own. Each has
+    // these properties.
     // The toast's action button, and what Z undoes while the toast shows (the last action only).
     property var toastAction: null
     property var undoAction: null
@@ -303,8 +309,16 @@ Item {
     property var toastDismiss: null
     // The Outbox Message that the toast is about, or -1.
     property real toastOutbox: -1
+    // A confirmation that came while an error showed: it shows when the error closes (Toast README).
+    property var waitingToast: null
     property real heldOutbox: -1
-    readonly property real pauseOutbox: visible && toast && toast.visible && toast.countdown && toast.paused ? toastOutbox : -1
+    // The Outbox Message whose undo time a hovered or focused countdown toast holds, or -1.
+    readonly property real pauseOutbox: {
+        const paused = slot => slot.toast && slot.toast.visible && slot.toast.countdown && slot.toast.paused
+        if (visible && paused(flow)) return toastOutbox
+        const win = windowPool.find(paused)
+        return win ? win.toastOutbox : -1
+    }
     onPauseOutboxChanged: holdToast(pauseOutbox)
     Component.onDestruction: holdToast(-1)
 
@@ -317,8 +331,6 @@ Item {
         if (id >= 0)
             Composer.setUndoHeld(id, true)
     }
-    // A confirmation that came while an error showed: it shows when the error closes (Toast README).
-    property var waitingToast: null
     property bool noticesReady: false
     property var previousFailures: []
     property var pendingFailures: []
@@ -576,12 +588,12 @@ Item {
             hydrating = true
             replyState = state
             replyEditor.mode = state.kind
-            replyEditor.quoteOpen = false
             replyEditor.spellCheck.ignored = []
             replyEditor.recipientEditor.reset(!!state.ccShown, !!state.bccShown)
             loadBody(replyEditor.editor, state)
             replyState = state = withSignature(replyEditor.editor, state)
             restoreInputs(replyEditor.recipientEditor, state)
+            loadQuote(state)
             hydrating = false
             replyWriter.reset(revision(state) > 0)
             if (!revision(state) && !empty(state)) replyWriter.edit()
@@ -614,6 +626,7 @@ Item {
         loadBody(form.bodyEditor, state)
         state = withSignature(form.bodyEditor, state)
         restoreInputs(form.recipientEditor, state)
+        loadQuote(state)
         return state
     }
 
@@ -626,13 +639,119 @@ Item {
     // drafts from before the formatted editor).
     function loadBody(editor, state) {
         editor.plainText = !!state.plain
+        showInline(editor, state)
         editor.load(state.plain ? "" : state.html ?? "", state.text)
+    }
+
+    // Images. A pasted or dropped image file goes in the text as `cid:<id>` and is a part of the
+    // mail (`inlineFiles`, which also holds the images a quoted HTML original shows: `original`).
+    // The parts follow the text at each save: an image deleted from it is not sent, and one that
+    // an undo brings back is added again from its file (`pastedImages`: id → { sourceUrl, name },
+    // for this run of the app).
+    property var pastedImages: ({})
+    // The draft files that show an image: [draftId, fileId] → its id.
+    property var imageRequests: ({})
+    function withInline(editor, state) {
+        const shown = editor.plainText ? [] : editor.format.imageIds()
+        const files = (state.inlineFiles ?? []).filter(f =>
+            f.original ? !state.quoteInText || shown.includes(f.contentId) : shown.includes(f.contentId))
+        let pos = nextFilePosition(state)
+        for (const id of shown) {
+            const image = pastedImages[id]
+            if (image && !files.some(f => f.contentId === id))
+                files.push({ fileId: "stored:" + pos++, contentId: id, name: image.name, sourceUrl: image.sourceUrl, size: 0, state: "adding" })
+        }
+        return Object.assign({}, state, { inlineFiles: files, nextFilePos: pos })
+    }
+    // The first free stored file position after the chips and the pasted images.
+    function nextFilePosition(state) {
+        const ids = (state.attachments ?? []).map((f, i) => f.fileId ?? "stored:" + i)
+            .concat((state.inlineFiles ?? []).filter(f => !f.original).map(f => f.fileId))
+        return ids.reduce((n, id) => Math.max(n, Number(String(id).slice(7)) + 1), state.nextFilePos ?? 0)
+    }
+    // The images of `state` into `editor`: from their file, else from the draft's store.
+    function showInline(editor, state) {
+        for (const f of state.inlineFiles ?? []) {
+            if (!f.contentId || (f.sourceUrl && editor.format.addImage(f.contentId, f.sourceUrl))) continue
+            if (f.fileId && f.state !== "adding") {
+                imageRequests[JSON.stringify([state.draftId, f.fileId])] = f.contentId
+                Composer.prepareDraftFile(state.draftId, f.fileId, f.name)
+            }
+        }
+    }
+    function fileName(url) {
+        const tail = String(url).split("/").filter(Boolean).pop() ?? ""
+        try { return decodeURIComponent(tail) } catch (e) { return tail }
+    }
+    // Image files into the text of composer `x` at `position` (the caret when left out).
+    function addImages(x, urls, position) {
+        const host = hostOf(x)
+        if (!stateOf(host) || !urls.length) return
+        const editor = editorOf(host)
+        editor.forceActiveFocus()
+        let at = position ?? editor.cursorPosition
+        for (const url of urls) {
+            const id = Composer.newDraftId() + "@hyperbox.email"
+            pastedImages[id] = { sourceUrl: String(url), name: fileName(url) }
+            editor.insertImage(id, url, at)
+            at = editor.cursorPosition
+        }
+        setState(host, fieldsOf(host, false))
+        const writer = writerOf(host)
+        writer.edit()
+        writer.flush()
+    }
+
+    // Quotes. A reply's quote and a forward's message wait folded under the text, and a send
+    // quotes the original with its layout (compose::Request::body). "•••" puts them in the text
+    // (`quoteInText`) as the editor's HTML that Composer.loadQuote reads; the person can then trim
+    // or delete them, and the send takes what is left. `quotes`: "reply:<id>" or "forward:<id>" →
+    // { html, text }, read when a composition opens.
+    property var quotes: ({})
+    // The draft whose "•••" waits for its quote.
+    property string quoteWaiting: ""
+    function quoteKind(state) { return isReply(state.kind) ? "reply" : "forward" }
+    function canUnfold(state) { return !!state && state.kind !== "new" && state.message >= 0 && !state.quoteInText }
+    function loadQuote(state) {
+        if (canUnfold(state) && !quotes[quoteKind(state) + ":" + state.message])
+            Composer.loadQuote(quoteKind(state), state.message)
+    }
+    function openQuote(x) {
+        const host = hostOf(x)
+        const state = stateOf(host)
+        if (!canUnfold(state)) return
+        const quote = quotes[quoteKind(state) + ":" + state.message]
+        if (quote) {
+            insertQuote(host, quote)
+            return
+        }
+        quoteWaiting = state.draftId
+        Composer.loadQuote(quoteKind(state), state.message)
+    }
+    // The quote after the text, as its last lines; the caret stays where it was.
+    function insertQuote(host, quote) {
+        const editor = editorOf(host)
+        const caret = editor.cursorPosition
+        showInline(editor, stateOf(host))
+        if (editor.plainText) {
+            const end = editor.length
+            editor.format.insertPlain((end > 0 ? "\n\n" : "") + quote.text, end, end)
+        } else {
+            editor.format.appendHtml(quote.html)
+        }
+        editor.forceActiveFocus()
+        editor.cursorPosition = caret
+        setState(host, Object.assign(fieldsOf(host, false), { quoteInText: true }))
     }
     // The More menu's "Plain text": rich to plain keeps the text with its lists, links and quotes
     // written out and drops the formats; plain to rich keeps the text as it is.
+    // Images in the text become attached files: plain text has no images.
     function setPlainText(host, on) {
         const editor = editorOf(host)
         if (editor.plainText === on) return
+        const state = stateOf(host)
+        const shown = editor.format.imageIds()
+        const images = on ? (state.inlineFiles ?? []).filter(f => !f.original && shown.includes(f.contentId)) : []
         if (on) {
             const text = Composer.plainText(editor.format.html())
             editor.plainText = true
@@ -640,7 +759,15 @@ Item {
         } else {
             editor.plainText = false
         }
-        setState(host, fieldsOf(host, false))
+        const next = fieldsOf(host, false)
+        setState(host, next)
+        if (!images.length) return
+        let pos = nextFilePosition(next)
+        const files = (next.attachments ?? []).concat(images.map(f => ({
+            fileId: "stored:" + pos++, name: f.name, mimeType: f.mimeType, size: f.size,
+            sourceUrl: f.sourceUrl ?? pastedImages[f.contentId]?.sourceUrl, state: "adding"
+        })).filter(f => f.sourceUrl))
+        changeFiles(next, files, pos)
     }
     // Compose in plain text (Settings › Appearance › Compose): Settings writes it later, so it
     // is read from the file when a composition starts.
@@ -669,20 +796,20 @@ Item {
     function formFields(form, state, commit = true) {
         if (commit) form.recipientEditor.commitPending()
         const body = form.bodyEditor.content()
-        return Object.assign({}, state, {
+        return withInline(form.bodyEditor, Object.assign({}, state, {
             ccShown: form.recipientEditor.ccShown, bccShown: form.recipientEditor.bccShown,
             pendingInputs: inputs(form.recipientEditor), subject: form.subject,
             text: body.text, html: body.html, plain: form.bodyEditor.plainText
-        })
+        }))
     }
     function replyFields(commit = true) {
         if (commit) replyEditor.recipientEditor.commitPending()
         const body = replyEditor.editor.content()
-        return Object.assign({}, replyState, {
+        return withInline(replyEditor.editor, Object.assign({}, replyState, {
             pendingInputs: inputs(replyEditor.recipientEditor), text: body.text, html: body.html,
             plain: replyEditor.editor.plainText, ccShown: replyEditor.recipientEditor.ccShown,
             bccShown: replyEditor.recipientEditor.bccShown
-        })
+        }))
     }
 
     // Switching mode changes the suggested recipients and the subject. Keep all explicit edits,
@@ -826,9 +953,12 @@ Item {
             subject: state.subject, text: state.text, html: state.html ?? "", plain: !!state.plain, message: state.message,
             from: senderOf(state)?.address ?? "",
             signature: state.signature && !state.signatureOff ? { html: state.signature.html, below: state.signature.below } : null,
+            quoteInText: !!state.quoteInText, inlineFiles: inlineIds(state),
             at: options.at ? Math.floor(options.at.getTime() / 1000) : null
         }))
     }
+    // The images a send shows by `cid:` (compose::InlineFile).
+    function inlineIds(state) { return (state.inlineFiles ?? []).map(f => ({ contentId: f.contentId })) }
     // Send later, Send and archive: { at, archive } by send key; the archived thread by Outbox id,
     // which Undo brings back to the Inbox.
     property var sendOptions: ({})
@@ -853,7 +983,10 @@ Item {
             kind: state.kind, account: state.account, recipients: state.recipients, subject: state.subject,
             text: state.text, html: state.html ?? "", plain: !!state.plain,
             signature: state.signature && !state.signatureOff ? { html: state.signature.html, below: state.signature.below } : null,
-            files: (state.attachments ?? []).length, inBcc: !!state.inBcc
+            quoteInText: !!state.quoteInText, inlineFiles: inlineIds(state),
+            // A pasted image is a file the text can mention.
+            files: (state.attachments ?? []).length + (state.inlineFiles ?? []).filter(f => !f.original).length,
+            inBcc: !!state.inBcc
         })))
         if (!problems.length) return false
         const sendCheck = popupsOf(hostWhere(s => s.key === state.key)).sendCheck
@@ -873,6 +1006,8 @@ Item {
     // own set; the sheet and the reply use `popups`.
     component ComposerPopups: Item {
         id: set
+        // Where its notices show (see showToast).
+        property var slot: flow
         readonly property alias sendCheck: sendCheck
         readonly property alias fileViewer: fileViewer
         readonly property alias filePicker: filePicker
@@ -898,7 +1033,7 @@ Item {
         }
         DraftAttachmentPreview {
             id: fileViewer
-            onNotification: (message, error) => error ? flow.notify(message) : flow.showToast({message})
+            onNotification: (message, error) => error ? flow.notify(message, set.slot) : flow.showToast({message}, null, set.slot)
         }
         Desktop.FileDialog {
             id: filePicker
@@ -947,11 +1082,21 @@ Item {
         picker.draftId = state.draftId
         picker.open()
     }
+    // Clipboard files: images the text takes go in it at the caret, the others are attached.
     function pasteFiles(state) {
         if (!state) return false
         const clipboard = Composer.clipboardAttachments()
         if (!clipboard) return false
-        addFiles(state.draftId, JSON.parse(clipboard))
+        const urls = JSON.parse(clipboard)
+        const host = hostWhere(s => s.draftId === state.draftId)
+        const editor = host ? editorOf(host) : null
+        const images = editor ? urls.filter(url => editor.takesImage(url)) : []
+        if (images.length) {
+            if (editor.selectionStart !== editor.selectionEnd) editor.remove(editor.selectionStart, editor.selectionEnd)
+            addImages(host, images)
+        }
+        const files = urls.filter(url => !images.includes(url))
+        if (files.length) addFiles(state.draftId, files)
         return true
     }
     function filesOf(state) {
@@ -982,7 +1127,7 @@ Item {
             const prior = files.findIndex(f => f.sourceUrl === sourceUrl)
             if (prior >= 0) {
                 formOf(host).attachmentChipAt(prior)?.forceActiveFocus()
-                showToast({message: qsTr("%1 is already attached.").arg(files[prior].name)})
+                showToast({message: qsTr("%1 is already attached.").arg(files[prior].name)}, null, slotOf(host))
                 continue
             }
             const tail = sourceUrl.split("/").filter(Boolean).pop() ?? ""
@@ -1008,14 +1153,16 @@ Item {
     }
     function fileStatus(state) {
         const files = state?.attachments ?? []
+        // The images in the text are parts of the mail too.
+        const parts = files.concat(state?.inlineFiles ?? [])
         if (files.some(f => f.state === "unreadable")) return qsTr("Remove or replace the unreadable file to send.")
-        if (files.some(f => f.state === "adding")) return qsTr("Adding files…")
+        if (parts.some(f => f.state === "adding")) return qsTr("Adding files…")
         const sender = state ? account(state.account) : null
-        if (!sender || !files.length) return ""
+        if (!sender || !parts.length) return ""
         const server = sender.server ?? ""
         const gmail = sender.provider === "google" || server.includes("smtp.gmail.com")
         const limit = Composer.sendLimit(state.account)
-        if (files.reduce((n,f) => n + 4 * Math.ceil(f.size / 3), 0) > limit * 1000000)
+        if (parts.reduce((n,f) => n + 4 * Math.ceil(f.size / 3), 0) > limit * 1000000)
             return qsTr("These files exceed the %1 MB sending limit. Remove a file to send.").arg(limit)
         // Provider file-type policy differs from the desktop launch guard (Gmail Help 6590).
         const blocked = /\.(ade|adp|apk|appx|appxbundle|bat|cab|chm|cmd|com|cpl|diagcab|diagcfg|diagpkg|dll|dmg|ex|ex_|exe|hta|img|ins|iso|isp|jar|jnlp|js|jse|lib|lnk|mde|mjs|msc|msi|msix|msixbundle|msp|mst|nsh|pif|ps1|scr|sct|shb|sys|vb|vbe|vbs|vhd|vxd|wsc|wsf|wsh|xll)$/i
@@ -1024,9 +1171,11 @@ Item {
         return ""
     }
 
-    function undo(outbox) {
+    // Undo of a send, from the toast of `slot` (the app's, or a window's).
+    function undo(outbox, slot = flow) {
         Composer.undo(outbox)
-        toast.close()
+        if (slot !== flow && slot.sentOutbox === outbox) slot.undoing = true
+        slot.toast.close()
     }
     // "Delete draft" in the Outbox (C12, C15): the Message comes back as its draft, which is
     // discarded at once with the usual "Draft discarded" and Undo.
@@ -1036,28 +1185,47 @@ Item {
         Composer.undo(outbox)
     }
 
-    // One toast at a time: a new one takes the place of the last, except that a confirmation waits
-    // while an error shows. `undo`: Z runs `action`. `tone: "error"`: an action that did not happen.
-    function showToast(options, action) {
+    // One toast at a time in each slot: a new one takes the place of the last, except that a
+    // confirmation waits while an error shows. `undo`: Z runs `action`. `tone: "error"`: an action
+    // that did not happen. `slot`: the app's toast (the flow) or a compose window's (slotOf).
+    function showToast(options, action, slot = flow) {
+        const toast = slot.toast
         if (options.tone !== "error" && toast.visible && toast.error) {
-            waitingToast = { options: options, action: action }
+            slot.waitingToast = { options: options, action: action }
             return
         }
-        toastOutbox = -1
+        slot.toastOutbox = -1
         toast.tone = options.tone ?? ""
         toast.message = options.message ?? ""
         toast.icon = options.icon ?? "check"
         toast.action = options.action ?? ""
         toast.kbd = options.kbd ?? ""
         toast.countdown = options.countdown ?? false
-        toastAction = toast.action !== "" ? action : null
-        toastDismiss = options.onDismiss ?? null
-        undoAction = options.undo ? action : null
-        toastOutbox = options.outbox ?? -1
+        if (options.countdownTime) toast.countdownTime = options.countdownTime
+        slot.toastAction = toast.action !== "" ? action : null
+        slot.toastDismiss = options.onDismiss ?? null
+        slot.undoAction = options.undo ? action : null
+        slot.toastOutbox = options.outbox ?? -1
         toast.show()
     }
     // A refused action, from the engine: the error toast.
-    function notify(text) { showToast({ message: text, tone: "error" }) }
+    function notify(text, slot = flow) { showToast({ message: text, tone: "error" }, null, slot) }
+    // Where a toast about composer `x` shows: a compose window's own toast, else the app's.
+    function slotOf(x) {
+        const host = hostOf(x)
+        return windowPool.includes(host) ? host : flow
+    }
+    function toastActed(slot) { if (slot.toastAction) slot.toastAction() }
+    function toastDismissedIn(slot) { if (slot.toastDismiss) slot.toastDismiss() }
+    function toastClosedIn(slot) {
+        slot.undoAction = null
+        slot.toastOutbox = -1
+        if (slot === flow && showNextFailure()) return
+        const next = slot.waitingToast
+        slot.waitingToast = null
+        if (next) showToast(next.options, next.action, slot)
+        else if (slot !== flow && slot.sentOutbox >= 0 && !slot.undoing) finishSent(slot)
+    }
 
     // Persist both editors before the window can go away.
     function mayQuit() {
@@ -1195,17 +1363,42 @@ Item {
             flow.openSaved(state)
         }
         function onDraftOpenFailed(text) { flow.notify(text) }
+        // A stored image of a composition, as a file the editor shows (showInline).
+        function onDraftFilePrepared(draftId, fileId, path, error) {
+            const key = JSON.stringify([draftId, fileId])
+            const id = flow.imageRequests[key]
+            if (id === undefined) return
+            delete flow.imageRequests[key]
+            const host = flow.hostWhere(s => s.draftId === draftId)
+            if (error || !host) return
+            const url = "file://" + path
+            flow.editorOf(host).format.addImage(id, url)
+            const file = (flow.stateOf(host).inlineFiles ?? []).find(f => f.contentId === id)
+            if (file && !file.original) flow.pastedImages[id] = { sourceUrl: url, name: file.name }
+        }
+        function onQuoteLoaded(kind, message, html, text) {
+            const key = kind + ":" + message
+            if (html || text) flow.quotes[key] = { html, text }
+            if (!flow.quoteWaiting) return
+            const host = flow.hostWhere(s => s.draftId === flow.quoteWaiting)
+            const state = flow.stateOf(host)
+            if (!state || flow.quoteKind(state) + ":" + state.message !== key) return
+            flow.quoteWaiting = ""
+            if (flow.quotes[key]) flow.insertQuote(host, flow.quotes[key])
+            else flow.notify(qsTr("Hyperbox could not show the quoted text. Try again"), flow.slotOf(host))
+        }
         function onDraftFilesSaved(id, version, json, notice) {
             if (version !== flow.versions[id]) return
-            const files = JSON.parse(json)
+            const saved = JSON.parse(json)
+            const files = { attachments: saved.attachments, inlineFiles: saved.inlineFiles }
             flow.hydrating = true
             const host = flow.hostWhere(s => s.draftId === id)
             if (host)
-                flow.setState(host, Object.assign({}, flow.stateOf(host), {attachments: files}))
+                flow.setState(host, Object.assign({}, flow.stateOf(host), files))
             if (flow.closedReply?.draftId === id)
-                flow.closedReply = Object.assign({}, flow.closedReply, {attachments: files})
+                flow.closedReply = Object.assign({}, flow.closedReply, files)
             flow.hydrating = false
-            if (notice) flow.showToast({message: notice})
+            if (notice) flow.showToast({message: notice}, null, flow.slotOf(host))
         }
         function onDraftSaved(id, version) {
             if (version !== flow.versions[id]) return
@@ -1235,18 +1428,22 @@ Item {
         // The original's files arrive after `started`. The images its HTML shows go
         // with the quoted HTML and have no chip; a forward gets the others as chips.
         function onOriginalFiles(message, json, error) {
-            if (error) flow.notify(error)
             const files = JSON.parse(json)
-            if (!files.length) return
             const inlineFiles = files.filter(f => f.contentId).map((f, i) =>
-                Object.assign({}, f, {fileId: "stored:" + (1000000 + i)}))
+                Object.assign({}, f, {fileId: "stored:" + (1000000 + i), original: true}))
             for (const host of flow.hosts()) {
                 const state = flow.stateOf(host)
                 if (!state || state.kind === "new" || state.message !== message || state.originalFiles) continue
-                const next = flow.withForwardedFiles(Object.assign({}, state, {originalFiles: files, inlineFiles}))
+                if (error) flow.notify(error, flow.slotOf(host))
+                if (!files.length) continue
+                // The pasted images stay; the original's own come with its files.
+                const pasted = (state.inlineFiles ?? []).filter(f => !f.original)
+                const next = flow.withForwardedFiles(Object.assign({}, state, {originalFiles: files, inlineFiles: pasted.concat(inlineFiles)}))
                 flow.hydrating = true
                 flow.setState(host, next)
                 flow.hydrating = false
+                // An unfolded quote shows the images now.
+                flow.showInline(flow.editorOf(host), next)
                 flow.changeFiles(next, next.attachments ?? [], next.nextFilePos ?? 0)
             }
         }
@@ -1316,8 +1513,10 @@ Item {
                 flow.replyState = null
                 flow.replyLeft(state.message)
             }
+            // A window stays with its toast until the message leaves.
             const win = flow.windows.find(w => w.state.key === key)
-            if (win) flow.releaseWindow(win)
+            if (win) flow.keepSentWindow(win, outbox)
+            const slot = win ?? flow
             const options = flow.sendOptions[key] ?? {}
             delete flow.sendOptions[key]
             if (options.archive) {
@@ -1327,26 +1526,29 @@ Item {
             // Undo works until it leaves, also offline.
             if (options.at)
                 flow.showToast({ message: qsTr("Hyperbox sends it %1 when it is open").arg(Format.sendTime(options.at.getTime() / 1000, false)),
-                                 icon: "clock", action: qsTr("Undo"), kbd: "Z", undo: true }, () => flow.undo(outbox))
+                                 icon: "clock", action: qsTr("Undo"), kbd: "Z", undo: true },
+                               () => flow.undo(outbox, slot), slot)
             else if (offline)
                 flow.showToast({ message: qsTr("Queued “%1”. It sends when you are back online.").arg(flow.title(state)),
-                                 icon: "clock", undo: true, outbox: outbox }, () => flow.undo(outbox))
+                                 icon: "clock", undo: true, outbox: outbox }, () => flow.undo(outbox, slot), slot)
             else if (flow.undoSeconds() === 0)
-                flow.showToast({ message: qsTr("Sending “%1”").arg(flow.title(state)), icon: "send" })
-            else {
-                flow.toast.countdownTime = flow.undoSeconds() * 1000
-                flow.showToast({ message: qsTr("Sending “%1”").arg(flow.title(state)), icon: "send",
+                flow.showToast({ message: qsTr("Sending “%1”").arg(flow.title(state)), icon: "send" }, null, slot)
+            else
+                flow.showToast({ message: qsTr("Sending “%1”").arg(flow.title(state)), icon: "send", countdownTime: flow.undoSeconds() * 1000,
                                  action: qsTr("Undo"), kbd: "Z", countdown: true, undo: true, outbox: outbox },
-                               () => flow.undo(outbox))
-            }
+                               () => flow.undo(outbox, slot), slot)
         }
         function onRefused(key, text) {
             delete flow.pending[key]
             delete flow.sendOptions[key]
             flow.sendingKey = -1
-            flow.notify(text)
+            flow.notify(text, flow.slotOf(flow.hostWhere(s => s.key === key)))
         }
         function onUndone(outbox, json) {
+            // Undo from elsewhere (the Outbox, another toast): a toast about it goes too.
+            for (const slot of [flow].concat(flow.windowPool)) {
+                if (slot.toastOutbox === outbox && slot.toast.visible) slot.toast.close()
+            }
             const archived = flow.archivedBy[outbox]
             delete flow.archivedBy[outbox]
             if (archived !== undefined) flow.archiveUndone(archived)
@@ -1376,7 +1578,10 @@ Item {
         }
         function onUndoFailed(outbox, text) {
             delete flow.deleting[outbox]
-            flow.notify(text)
+            // A window that sent it says so, and goes when its toast closes.
+            const win = flow.windowPool.find(w => w.sentOutbox === outbox)
+            if (win) win.undoing = false
+            flow.notify(text, win ?? flow)
         }
         function onSentNow() {
             if (!flow.sendingNow)
@@ -1395,28 +1600,22 @@ Item {
         function onDelivered(outbox) {
             delete flow.queued[outbox]
             delete flow.archivedBy[outbox]
-            if (flow.waitingToast && flow.waitingToast.options.outbox === outbox)
-                flow.waitingToast = null
-            // It left: the toast about it has nothing to undo any more.
-            if (flow.toastOutbox === outbox && flow.toast.visible)
-                flow.toast.close()
+            for (const slot of [flow].concat(flow.windowPool)) {
+                if (slot.waitingToast && slot.waitingToast.options.outbox === outbox)
+                    slot.waitingToast = null
+                // It left: the toast about it has nothing to undo any more.
+                if (slot.toastOutbox === outbox && slot.toast.visible)
+                    slot.toast.close()
+            }
         }
     }
 
     Connections {
         target: flow.toast
-        function onActionClicked() { if (flow.toastAction) flow.toastAction() }
-        function onDismissed() { if (flow.toastDismiss) flow.toastDismiss() }
+        function onActionClicked() { flow.toastActed(flow) }
+        function onDismissed() { flow.toastDismissedIn(flow) }
         function onAboutToHide() { flow.toastOutbox = -1 }
-        function onClosed() {
-            flow.undoAction = null
-            flow.toastOutbox = -1
-            if (flow.showNextFailure()) return
-            const next = flow.waitingToast
-            flow.waitingToast = null
-            if (next)
-                flow.showToast(next.options, next.action)
-        }
+        function onClosed() { flow.toastClosedIn(flow) }
     }
 
     Connections {
@@ -1446,7 +1645,7 @@ Item {
     Binding { target: flow.replyEditor; property: "statusError"; value: replyWriter.failed }
     Binding { target: flow.replyEditor; property: "recipients"; value: flow.replyState?.recipients ?? [] }
     Binding { target: flow.replyEditor; property: "to"; value: (flow.replyState?.recipients ?? []).filter(r => r.field !== "bcc").map(r => r.name) }
-    Binding { target: flow.replyEditor; property: "quote"; value: flow.replyState ? flow.quoteOf(flow.replyState.message) : "" }
+    Binding { target: flow.replyEditor; property: "quoteFolded"; value: flow.canUnfold(flow.replyState) }
     Binding { target: flow.replyEditor; property: "forwarded"; value: flow.replyState ? flow.forwardedOf(flow.replyState.message) : "" }
     Binding {
         target: flow.replyEditor
@@ -1515,10 +1714,13 @@ Item {
             flow.replyLeft(state.message)
         }
         function onPopOutClicked() { flow.popOut(flow.replyEditor) }
+        function onQuoteOpened() { flow.openQuote(true) }
+        function onImagesDropped(urls, position) { flow.addImages(true, urls, position) }
         function onModeChanged() {
             if (!flow.replyState || flow.replyState.kind === flow.replyEditor.mode)
                 return
             flow.replyState = flow.withReplyMode(flow.replyFields(), flow.replyEditor.mode)
+            flow.loadQuote(flow.replyState)
         }
     }
 
@@ -1541,6 +1743,10 @@ Item {
         canMore: true
         onMoreClicked: anchor => flow.openBookingMenu(anchor, sheet)
         onFilesDropped: urls => { if (flow.sheetState) flow.addFiles(flow.sheetState.draftId, urls) }
+        onImagesDropped: (urls, position) => flow.addImages(false, urls, position)
+        quoteFolded: flow.canUnfold(flow.sheetState)
+        quoteLabel: flow.sheetState?.kind === "forward" ? qsTr("Show forwarded message") : qsTr("Show quoted text")
+        onQuoteOpened: flow.openQuote(false)
         onAttachmentOpened: i => flow.previewFile(flow.sheetState, sheet, i)
         onAttachmentOpenExternal: i => popups.fileViewer.openFile(flow.filesOf(flow.sheetState)[i])
         onAttachmentRemoved: i => flow.removeFile(flow.sheetState, i)
@@ -1610,8 +1816,12 @@ Item {
     signal windowClosed()
     function openWindow(state) {
         state = Object.assign(withAvailableSender(state), { inWindow: true })
-        let win = windowPool.find(w => !w.state)
-        if (!win) {
+        // Undo of a send from a window opens it there again.
+        let win = windowPool.find(w => w.sentOutbox >= 0 && w.state?.draftId === state.draftId) ?? windowPool.find(w => !w.state)
+        if (win) {
+            win.sentOutbox = -1
+            win.undoing = false
+        } else {
             win = windowMaker.createObject(flow)
             windowPool = windowPool.concat([win])
         }
@@ -1639,9 +1849,28 @@ Item {
         win.hide()
         windowClosed()
     }
+    // Sent from window `win`: it holds no composition any more, but stays, disabled, with the
+    // sent message and its toast (Undo), until the toast closes or the person closes it.
+    function keepSentWindow(win, outbox) {
+        win.writer.reset(false)
+        windows = windows.filter(w => w !== win)
+        win.sentOutbox = outbox
+    }
+    function finishSent(win) {
+        win.sentOutbox = -1
+        win.undoing = false
+        if (win.toast.visible) win.toast.close()
+        win.state = null
+        win.hide()
+        windowClosed()
+    }
     // Esc, the close button or the window's close: the draft stays, as for the sheet. A draft
     // that cannot be saved keeps its window open and says why.
     function closeWindow(win) {
+        if (win.sentOutbox >= 0) {
+            finishSent(win)
+            return
+        }
         if (!win.state) return
         commitCompleteInputs(win.form.recipientEditor)
         const state = fieldsOf(win, false)
@@ -1667,10 +1896,33 @@ Item {
             readonly property alias writer: writer
             readonly property alias popups: windowPopups
             readonly property var sender: w.state ? flow.account(w.state.account) : null
+            // Its toast's slot (see showToast).
+            property var toastAction: null
+            property var undoAction: null
+            property var toastDismiss: null
+            property real toastOutbox: -1
+            property var waitingToast: null
+            // After a send from it: the Outbox Message its toast is about, while it stays; Undo
+            // asked for it back (`undoing`) and the window waits for it.
+            property real sentOutbox: -1
+            property bool undoing: false
             closing: flow.quitting
             onCloseRequested: flow.closeWindow(w)
             DraftWriter { id: writer; host: w }
-            ComposerPopups { id: windowPopups }
+            ComposerPopups { id: windowPopups; slot: w }
+            Connections {
+                target: w.toast
+                function onActionClicked() { flow.toastActed(w) }
+                function onDismissed() { flow.toastDismissedIn(w) }
+                function onAboutToHide() { w.toastOutbox = -1 }
+                function onClosed() { flow.toastClosedIn(w) }
+            }
+            // Z undoes the send while the window shows its toast: the form has no focus then.
+            Shortcut {
+                sequence: "Z"
+                enabled: w.sentOutbox >= 0 && w.undoAction !== null && w.toast.visible
+                onActivated: w.undoAction()
+            }
 
             form.status: w.state && !sender ? qsTr("Choose a From account to save and send.") : writer.failed ? writer.statusText : flow.fileStatus(w.state) || writer.statusText
             form.statusError: writer.failed
@@ -1686,6 +1938,10 @@ Item {
             form.canMore: true
             form.onMoreClicked: anchor => flow.openBookingMenu(anchor, w.form)
             form.onFilesDropped: urls => { if (w.state) flow.addFiles(w.state.draftId, urls) }
+            form.onImagesDropped: (urls, position) => flow.addImages(w, urls, position)
+            form.quoteFolded: flow.canUnfold(w.state)
+            form.quoteLabel: w.state?.kind === "forward" ? qsTr("Show forwarded message") : qsTr("Show quoted text")
+            form.onQuoteOpened: flow.openQuote(w)
             form.onAttachmentOpened: i => flow.previewFile(w.state, w.form, i)
             form.onAttachmentOpenExternal: i => windowPopups.fileViewer.openFile(flow.filesOf(w.state)[i])
             form.onAttachmentRemoved: i => flow.removeFile(w.state, i)
@@ -1695,7 +1951,7 @@ Item {
             form.fromAddress: flow.senderOf(w.state)?.address ?? ""
             form.recipients: w.state ? w.state.recipients : []
             form.sending: w.state !== null && flow.sendingKey === w.state.key
-            form.enabled: !w.form.sending
+            form.enabled: !w.form.sending && w.sentOutbox < 0
             form.suggestions: flow.suggest(w.form.recipientEditor.activeText, w.state)
             form.onSuggestionAccepted: (index, field) => flow.acceptPerson(w, w.form.suggestions[index], field)
             form.onRecipientEntered: (text, field) => flow.editRecipients(w, JSON.parse(Composer.recipients(text)), field)

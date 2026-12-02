@@ -105,11 +105,7 @@ ColumnLayout {
         return null
     }
     function focusReplyButton(id) { cardOf(id)?.focusReplyButton() }
-    // The answered message's text (StyledText), for the folded quote.
-    function quoteOf(id) {
-        const m = byId[id]
-        return m ? m.body.filter(b => b.kind !== "fold").map(b => b.text).join("<br><br>") : ""
-    }
+    // The forwarded message's sender and date, for its card in the reply box.
     function forwardedOf(id) {
         const m = byId[id]
         return m ? [m.from, Format.mailTime(m.date)].filter(Boolean).join(" · ") : ""

@@ -243,7 +243,10 @@ impl Worker {
                             c.draft_files_saved(
                                 QString::from(id),
                                 revision,
-                                QString::from(json!(files.metadata).to_string()),
+                                QString::from(
+                                    json!({"attachments": files.metadata, "inlineFiles": files.inline})
+                                        .to_string(),
+                                ),
                                 QString::from(files.notices.join(" ")),
                             )
                         });

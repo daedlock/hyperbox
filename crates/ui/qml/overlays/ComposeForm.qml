@@ -54,6 +54,8 @@ T.Control {
     readonly property bool attachmentDropActive: dropTarget.active
     function attachmentChipAt(index) { return fileTray.chipAt(index) }
     signal filesDropped(var urls)
+    // Image files dropped on the text, at the body's text `position`.
+    signal imagesDropped(var urls, int position)
     signal attachmentOpened(int index)
     signal attachmentOpenExternal(int index)
 
@@ -62,6 +64,13 @@ T.Control {
     property bool canSendAndArchive: false
     property bool canPopOut: true
     property alias canAddCc: fields.canAddCc
+    // A reply's quote or a forward's message waits folded under the text ("•••"): `quoteOpened`
+    // asks to put it in the text. `quoteLabel` is the button's name.
+    property bool quoteFolded: false
+    property string quoteLabel: qsTr("Show quoted text")
+    signal quoteOpened()
+    // Where the window's toasts show: over the text, above the formatting bar and the footer.
+    readonly property alias toastArea: draftScroll
 
     readonly property alias toInput: fields.toInput
     readonly property alias bodyEditor: bodyEdit
@@ -290,7 +299,8 @@ T.Control {
             Item {
                 id: writingArea
                 width: draftScroll.width
-                height: Math.max(100, draftScroll.height - fileTray.height, bodyEdit.implicitHeight + 32)
+                height: Math.max(100, draftScroll.height - fileTray.height,
+                                 bodyEdit.implicitHeight + 32 + (quoteFold.visible ? quoteFold.height + Theme.space2 : 0))
                 TapHandler {
                     enabled: !bodyEdit.activeFocus
                     onTapped: bodyEdit.forceActiveFocus(Qt.MouseFocusReason)
@@ -328,11 +338,24 @@ T.Control {
                     }
                 }
 
+                // Under the text: the body's lines end at its content height.
+                QuoteFold {
+                    id: quoteFold
+                    objectName: "quoteFold"
+                    visible: control.quoteFolded
+                    x: bodyEdit.x
+                    y: bodyEdit.y + bodyEdit.contentHeight + Theme.space2
+                    text: control.quoteLabel
+                    onClicked: control.quoteOpened()
+                }
+
                 ComposeDropArea {
                     id: dropTarget
                     anchors.fill: parent
                     enabled: control.canAttach
+                    editor: bodyEdit
                     onFilesDropped: urls => control.filesDropped(urls)
+                    onImagesDropped: (urls, position) => control.imagesDropped(urls, position)
                 }
             }
             ComposeFileTray {

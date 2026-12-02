@@ -1,8 +1,11 @@
 #pragma once
 
+#include <QtCore/QHash>
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
+#include <QtCore/QUrl>
 #include <QtCore/QVariantList>
+#include <QtGui/QImage>
 #include <QtGui/QColor>
 #include <QtGui/QTextCharFormat>
 #include <QtGui/QTextCursor>
@@ -13,11 +16,13 @@
 
 class QTextBlock;
 class QTextDocument;
+class QTextDocumentFragment;
+class QTextImageFormat;
 class QTextList;
 
 // The formats of a rich text TextEdit's document: the marks and blocks a mail keeps (bold,
 // italic, underline, strikethrough, code, links, bulleted and numbered lists, indents, a quote
-// block) and nothing else. The TextEdit binds its document, caret and selection here; every
+// block, the composition's own images) and nothing else. The TextEdit binds its document, caret and selection here; every
 // change runs on the document's undo stack. `html()` writes the document as simple HTML, which
 // `load()` reads back the same, and the app turns into the mail's parts.
 //     RichTextFormatter {
@@ -27,6 +32,9 @@ class QTextList;
 //         selectionEnd: area.selectionEnd
 //     }
 // With no selection a mark applies to the next typed text at the caret, as in a word processor.
+// An image is `<img src="cid:<id>">`, a part of the mail; the host gives each id its file
+// (addImage), which decodes off the GUI thread. Each image is Small, Best fit (the default) or
+// Original size; the editor never shows one wider than its text. Any other image is left out.
 class RichTextFormatter : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -62,6 +70,10 @@ public:
     static constexpr int IndentWidth = 24;
     static constexpr int QuoteMargin = 14;
     static constexpr int MaxLevel = 8;
+    // The width of a Small image, at most (the app's compose::rich writes the same).
+    static constexpr int SmallImage = 240;
+    // The widest image the editor keeps decoded: wider ones are scaled down for the screen only.
+    static constexpr int ShownImage = 2048;
 
     QQuickTextDocument *document() const { return m_document; }
     void setDocument(QQuickTextDocument *document);
@@ -122,8 +134,24 @@ public:
     Q_INVOKABLE bool tabInList(bool back);
 
     // HTML in place of `from`..`to`, with only the editor's formats (the app cleans clipboard
-    // HTML first). Images are left out: image files go as attachments. Returns the end position.
+    // HTML first). Images other than `cid:` ones are left out. Returns the end position.
     Q_INVOKABLE int insertHtml(const QString &html, int from, int to);
+    // HTML after the text, in lines of its own with an empty line before it, as one undo step:
+    // an unfolded quote. Returns where it starts.
+    Q_INVOKABLE int appendHtml(const QString &html);
+
+    // The file that image `id` shows (a local file URL). False when there is no such file; the
+    // image shows once it is decoded.
+    Q_INVOKABLE bool addImage(const QString &id, const QUrl &file);
+    // A new image `id` at `position`, Best fit. Returns the position after it.
+    Q_INVOKABLE int insertImage(const QString &id, int position);
+    // The image at `position`: { position, id, size: "small" | "fit" | "original", x, y, width,
+    // height } with its box in document pixels, or an empty map.
+    Q_INVOKABLE QVariantMap imageAt(int position) const;
+    Q_INVOKABLE void setImageSize(int position, const QString &size);
+    Q_INVOKABLE void removeImage(int position);
+    // The ids of the images in the text, in order, once each.
+    Q_INVOKABLE QStringList imageIds() const;
     // Plain text in place of `from`..`to`, in the caret's marks without a link.
     Q_INVOKABLE int insertPlain(const QString &text, int from, int to);
     // The clipboard's HTML, or "" when it has none.
@@ -169,6 +197,13 @@ private:
     void clearPending();
     void scheduleBars();
     void updateBars();
+    void setImageLook(QTextImageFormat &format, const QString &size) const;
+    QTextDocumentFragment fragment(const QString &html);
+    // Images that the text will show: each gets a resource before the first layout, as Qt Quick
+    // would try to load a missing one from its URL.
+    void expectImages(const QStringList &ids);
+    void showImages(QTextDocument *document);
+    void imageDecoded(const QString &id, const QImage &image);
 
     QPointer<QQuickTextDocument> m_document;
     QMetaObject::Connection m_contents, m_layout;
@@ -181,4 +216,6 @@ private:
     bool m_applying = false;
     bool m_barsQueued = false;
     QVariantList m_quoteBars;
+    // The decoded images by id; a null image waits for its decode.
+    QHash<QString, QImage> m_images;
 };

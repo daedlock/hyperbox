@@ -14,6 +14,7 @@
 pub mod application;
 pub mod gtk;
 pub mod kde;
+pub mod mailto;
 pub mod material;
 pub mod network;
 pub mod notifications;

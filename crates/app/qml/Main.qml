@@ -513,6 +513,13 @@ Window {
     function composeFromLaunch() {
         onMail(() => shell.item?.compose.newMessage())
     }
+    // A new message from a mailto: link that the desktop opened with Hyperbox. The app read the
+    // link (hyperbox_desktop::mailto): `fields` is JSON { to, cc, bcc, subject, body }.
+    function composeFromMailto(fields: string) {
+        let link
+        try { link = JSON.parse(fields) } catch (e) { return }
+        onMail(() => shell.item?.compose.open("new", -1, link.to, link))
+    }
     // Shows the window in front, from the tray.
     function bringToFront() {
         openWindow()

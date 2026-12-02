@@ -48,8 +48,16 @@ fn main() {
     }
     // Real mail by default; `--demo` shows the demo Accounts (never touching real data).
     let demo = std::env::args().any(|a| a == "--demo");
-    // The desktop entry's Compose action without D-Bus activation.
-    let compose = std::env::args().any(|a| a == "--compose");
+    // The desktop entry's Compose action, or a `mailto:` link it opens (`%u`), without D-Bus
+    // activation.
+    let launch = {
+        use hyperbox_desktop::application::Launch;
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        match Launch::of_links(args.iter().map(String::as_str)) {
+            Launch::Open if args.iter().any(|a| a == "--compose") => Launch::Compose,
+            launch => launch,
+        }
+    };
     let data_home = hyperbox::service::data_home();
     // An AppImage installs its launcher files, and so does a dev profile, with its dev icon.
     if let Some(appimage) = hyperbox::appimage::AppImage::from_env() {
@@ -64,7 +72,7 @@ fn main() {
     };
     let instance = match &mode {
         hyperbox::service::Mode::Real { data, .. } => {
-            match hyperbox::instance::Instance::acquire(data, compose) {
+            match hyperbox::instance::Instance::acquire(data, &launch) {
                 Ok(Some(primary)) => Some(primary),
                 Ok(None) => return,
                 Err(error) => {
@@ -101,8 +109,8 @@ fn main() {
         if let Some(primary) = &instance {
             primary.watch(engine);
             hyperbox::instance::serve_bus();
-            if compose {
-                hyperbox::instance::launch("", true);
+            if launch != hyperbox_desktop::application::Launch::Open {
+                hyperbox::instance::launch("", &launch);
             }
         }
     }

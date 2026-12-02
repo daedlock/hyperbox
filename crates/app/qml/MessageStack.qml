@@ -142,6 +142,20 @@ ColumnLayout {
             revealMotion.start()
         }
     }
+    // A box that opens with its thread (Undo of Send and archive brings both back) opens while
+    // the cards above it still take their heights: for a moment, each growth of the content
+    // reveals it again.
+    function followReply() {
+        revealReply()
+        revealFollow.restart()
+    }
+    Timer { id: revealFollow; interval: 800 }
+    Connections {
+        target: root.flickable
+        enabled: revealFollow.running
+        function onContentHeightChanged() { Qt.callLater(root.revealReply) }
+        function onMovementStarted() { revealFollow.stop() }
+    }
     NumberAnimation {
         id: revealMotion
         target: root.flickable
@@ -726,7 +740,7 @@ ColumnLayout {
             replyFocus: replying && root.replyFocus
             reply: collapsed ? null : replying ? root.replyEditor
                 : root.replyLine?.message === messageId ? root.draftLine : null
-            onReplyChanged: if (reply === root.replyEditor) Qt.callLater(root.revealReply)
+            onReplyChanged: if (reply === root.replyEditor) Qt.callLater(root.followReply)
             onExpandClicked: {
                 messageBodies.priorityMessage = messageId
                 root.expandClicked(messageId)

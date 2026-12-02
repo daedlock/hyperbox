@@ -377,6 +377,27 @@ async fn a_scheduled_message_whose_time_passed_while_closed_leaves_at_start() {
     assert!(engine.outbox().await.unwrap().is_empty());
 }
 
+/// Offline at the time (no network, so no send): the lists hear that the Message is due, and
+/// move it from Scheduled to the Outbox then, not at the next Outbox change.
+#[tokio::test(start_paused = true)]
+async fn a_scheduled_message_offline_at_its_time_moves_to_the_outbox_then() {
+    let mut t = online(gmail_account()).await;
+    t.fake.script().down = Some(Error::Offline("network down".into()));
+    let id = t
+        .engine
+        .send(t.account, draft(), None, Some(unix_now() + 600))
+        .await
+        .unwrap();
+    run_for(590).await;
+    t.events();
+    assert!(t.engine.outbox().await.unwrap()[0].scheduled);
+    run_for(15).await;
+    assert_eq!(outbox_states(&t.events(), id), [OutboxState::Queued]);
+    let waiting = t.engine.outbox().await.unwrap();
+    assert!(!waiting[0].scheduled && waiting[0].state == OutboxState::Queued);
+    assert!(t.fake.script().sent.is_empty());
+}
+
 #[tokio::test(start_paused = true)]
 async fn only_a_message_with_a_send_time_to_come_is_scheduled() {
     let t = online(gmail_account()).await;

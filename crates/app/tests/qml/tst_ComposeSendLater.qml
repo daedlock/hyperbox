@@ -7,7 +7,8 @@ import "../../../ui/tests/support"
 import "../../../ui/tests/support/reveal.js" as Scroll
 
 // Run by crates/app/tests/qml.rs. The Send menu on the mail engine (demo), with real keys and
-// clicks: Ctrl Alt Enter sends a reply and archives its thread, and Z (Undo send) brings both back;
+// clicks: Ctrl Alt Enter sends a reply and archives its thread, and Z (Undo send) brings both back,
+// the box scrolled into view with its footer and caret;
 // "Send later…" in the More menu opens the send menu; Ctrl Shift L and "Tomorrow morning"
 // schedule the reply, which waits in Scheduled (not in the
 // Outbox, and the quit warning leaves it out); Scheduled lists it with its time, its reader says
@@ -56,6 +57,18 @@ Item {
         check(item !== null && item !== undefined, "a control to click")
         if (item) Scroll.reveal(item)
         if (item) events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+    }
+    // `rect` of `item` (all of it by default) is inside the reader's visible area.
+    function shown(item, rect) {
+        const r = rect ?? Qt.rect(0, 0, item.width, item.height)
+        const f = shell.readerPane.flickable
+        const y = item.mapToItem(f.contentItem, r.x, r.y).y
+        return y >= f.contentY - 1 && y + r.height <= f.contentY + f.height + 1
+    }
+    // The restored reply shows its footer and its caret.
+    function replyShown() {
+        return compose.replying && reply.editor.activeFocus && shown(reply.sendButton)
+            && shown(reply.editor, reply.editor.cursorRectangle)
     }
     function menuItem(name) {
         const m = reply.sendButton.menu
@@ -109,10 +122,9 @@ Item {
               } },
             { what: "Z takes the reply back and the thread returns to the inbox",
               until: () => compose.replying && test.outbox.length === 0 && shell.threads.threadCount === 16,
-              then: () => {
-                  check(reply.editor.getText(0, reply.editor.length) === "See you then.", "the text is back")
-                  test.click(test.named(reply, "replyMore"))
-              } },
+              then: () => check(reply.editor.getText(0, reply.editor.length) === "See you then.", "the text is back") },
+            { what: "the restored reply scrolls into view with its footer and caret", until: () => test.replyShown(),
+              then: () => test.click(test.named(reply, "replyMore")) },
             { what: "the More menu opens", until: () => compose.bookingMenu().visibleMenu,
               then: () => {
                   const menu = compose.bookingMenu()

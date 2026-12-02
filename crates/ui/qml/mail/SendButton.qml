@@ -6,7 +6,8 @@ import Hyperbox.Ui
 // opens the send menu above it (Ctrl Shift L: `openMenu(true)`).
 //     SendButton { canSend: true; onSendClicked: … ; onSendLaterChosen: when => … }
 // The menu: "Send and archive" (in a reply, `canArchive`), then Send later's times: "Later
-// today" (in 3 hours, on the hour, while that is before 18:00), "This evening" (18:00, until
+// today" (3 hours from now, rounded up to the next full hour, while that is before 18:00: 02:29
+// gives 06:00), "This evening" (18:00, until
 // 17:30), "Tomorrow morning" (08:00), "Monday morning" (08:00, on Friday and Saturday: on Sunday
 // it is tomorrow morning), "Pick a date and time…" (DateTimePicker), and a note that Hyperbox must
 // be open at that time. `sendLaterChosen(date)` gives the time; the composer checks the
@@ -40,8 +41,9 @@ RowLayout {
     function presets(from) {
         const at = (days, hour) => new Date(from.getFullYear(), from.getMonth(), from.getDate() + days, hour, 0)
         const list = []
+        // Never earlier than 3 hours from now. The seconds do not count: 09:00:20 gives 12:00.
         const later = new Date(from.getTime() + 3 * 3600000)
-        later.setMinutes(later.getMinutes() >= 30 ? 60 : 0, 0, 0)
+        later.setMinutes(later.getMinutes() > 0 ? 60 : 0, 0, 0)
         if (later.getDate() === from.getDate() && later.getHours() < 18)
             list.push({ key: "laterToday", label: qsTr("Later today"), when: later })
         if (from.getHours() * 60 + from.getMinutes() < 17 * 60 + 30)

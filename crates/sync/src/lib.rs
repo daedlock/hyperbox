@@ -50,6 +50,7 @@ mod local;
 mod moving;
 pub use moving::{KeyListing, KeyPage, MessageKey, Switched};
 mod queue;
+mod scheduled;
 pub use queue::VERSION as QUEUE_SCHEMA_VERSION;
 mod search;
 pub use search::CachedMatches;
@@ -413,23 +414,23 @@ impl Engine {
         let db = Db::new(store, queue);
         // A move to Graph that a stop cut ends before any loop starts.
         db.call(moving::resume).await?;
-        Ok(Self {
-            inner: Arc::new(Inner {
-                metered: Default::default(),
-                power_saver: Default::default(),
-                events: db.events.clone(),
-                db,
-                clock: Clock::new(),
-                runtime: Handle::current(),
-                undo_window: AtomicU64::new(undo_window.as_millis() as u64),
-                loops: Mutex::default(),
-                states: States::default(),
-                in_flight: InFlight::default(),
-                reader_slots: Arc::new(tokio::sync::Semaphore::new(bodies::AT_ONCE)),
-                preload_slot: tokio::sync::Semaphore::new(1),
-                files: std::sync::OnceLock::new(),
-            }),
-        })
+        let inner = Arc::new(Inner {
+            metered: Default::default(),
+            power_saver: Default::default(),
+            events: db.events.clone(),
+            db,
+            clock: Clock::new(),
+            runtime: Handle::current(),
+            undo_window: AtomicU64::new(undo_window.as_millis() as u64),
+            loops: Mutex::default(),
+            states: States::default(),
+            in_flight: InFlight::default(),
+            reader_slots: Arc::new(tokio::sync::Semaphore::new(bodies::AT_ONCE)),
+            preload_slot: tokio::sync::Semaphore::new(1),
+            files: std::sync::OnceLock::new(),
+        });
+        tokio::spawn(scheduled::announce_due(Arc::downgrade(&inner)));
+        Ok(Self { inner })
     }
 
     /// The events from now on. A receiver that falls more than 1024 events behind gets

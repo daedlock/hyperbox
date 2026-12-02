@@ -290,7 +290,7 @@ async fn a_save_cut_before_the_old_copy_went_is_finished_by_the_next_run() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(items(&fake, DRAFTS), [made.clone()]);
+    assert_eq!(items(&fake, DRAFTS), std::slice::from_ref(&made));
     assert_eq!(new, made.0, "no third copy");
 }
 

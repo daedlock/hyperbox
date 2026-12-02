@@ -954,6 +954,8 @@ Item {
         const host = hostOf(x)
         const state = stateOf(host)
         if (!state || state.kind === kind || state.kind === "new") return
+        // Addresses still being typed become chips first, so they count as added by hand.
+        formOf(host).recipientEditor.commitPending()
         const next = withModeQuote(host, withReplyMode(fieldsOf(host, false), kind))
         setState(host, next)
         if (host !== replyEditor) {

@@ -182,11 +182,14 @@ WebEngineView {
         if (part.length === 8 && part[0] === "hb" && part[1] === token)
             report(Number(part[2]), Number(part[3]), Number(part[4]), Number(part[5]), Number(part[6]), part[7] === "1")
     }
-    // In CSS px at the page's scale (`ratio`: the screen's ratio times the zoom): the content's
+    // In CSS px at the page's scale (`ratio`: the window's ratio times the zoom): the content's
     // height and width, and the view's width and height this layout painted at.
     function report(contentHeight, wide, innerWidth, inner, ratio, done) {
         silent.stop()
-        const scale = ratio / Screen.devicePixelRatio
+        // The window's ratio, not the screen's: with a fractional desktop scale, Qt rounds the
+        // screen's (1.6 gives 2) while the window and Chromium paint at 1.6, and every page was cut
+        // to 80% of its height.
+        const scale = ratio / (Window.window?.devicePixelRatio ?? Screen.devicePixelRatio)
         const next = Math.max(1, Math.min(Math.ceil(contentHeight * scale), maxHeight))
         // A page as tall as its view (`100vh`) grows by what the view grew, without end (16384 px
         // in 5 s, once). Growth of its own (an image) comes with no view change.

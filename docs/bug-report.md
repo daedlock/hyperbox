@@ -2,7 +2,7 @@
 
 Thank you for your report. This page tells you what to put in it, where Hyperbox keeps its log and crash files, and what to remove from them before you attach them.
 
-Open the report on [GitHub](https://github.com/daedlock/hyperbox/issues/new?template=bug_report.yml). Issues are public: everybody can read what you attach.
+Open the report on [GitHub](https://github.com/daedlock/hyperbox/issues/new?template=bug_report.yml), or use **Settings → About → Report a problem**: then the form already has your version, install type and system. Issues are public: everybody can read what you attach.
 
 ## What to tell us
 
@@ -26,6 +26,9 @@ The folder holds these files:
 
 - `hyperbox.log`: the log of the current and the last starts. At 1 MiB it becomes `hyperbox.log.1`, and Hyperbox keeps 3 old files (`hyperbox.log.1` to `hyperbox.log.3`).
 - `crash-<date>-<time>.txt`: one crash report for each panic, with the message, the place in the code, a backtrace, the version and your system. Hyperbox keeps the 5 newest reports. When Hyperbox stopped suddenly, attach the newest report.
+- `hang-<date>-<time>.txt`: one hang report each time the window did not answer for 5 seconds, with the version, your system and the state of each thread. When the window answers again, the report says after how long. Hyperbox keeps the 5 newest reports. When Hyperbox froze, attach the newest report.
+
+The log also has the messages of Qt, of the QML user interface and of the mail reader's web engine (their lines show `qt:`).
 
 Hyperbox also writes each log line to stderr. When your desktop starts Hyperbox, these lines go to the journal: `journalctl --user -b | grep -i hyperbox`.
 
@@ -44,7 +47,7 @@ The `RUST_LOG` environment variable sets how much Hyperbox logs. The default is 
 3. Do the steps that cause the problem again.
 4. Quit Hyperbox and attach `hyperbox.log`.
 
-To get more detail from one part only, give its crate, for example `RUST_LOG=info,hyperbox_sync=debug`. `HYPERBOX_DEBUG_NOTIFY=1` logs each decision about desktop notifications.
+To get more detail from one part only, give its crate, for example `RUST_LOG=info,hyperbox_sync=debug`. `RUST_LOG=info,qt=debug` adds Qt's debug lines. `HYPERBOX_DEBUG_NOTIFY=1` logs each decision about desktop notifications.
 
 ## Remove personal data first
 

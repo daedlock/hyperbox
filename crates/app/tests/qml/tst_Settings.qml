@@ -195,7 +195,7 @@ Item {
               } },
             { what: "the links open their pages", until: () => test.opened.length === 3,
               then: () => {
-                  check(test.opened[0].endsWith("/releases") && test.opened[2].endsWith("/issues/new"), "the release notes and a new issue: " + test.opened)
+                  check(test.opened[0].endsWith("/releases") && test.opened[2].includes("/issues/new?template=bug_report.yml&version="), "the release notes and a filled bug report form: " + test.opened)
                   test.nav("Accounts")
               } },
             { what: "Accounts lists the accounts", until: () => test.settings.section === "Accounts" && test.pages.accountList.visible && !test.pages.stack.busy,

@@ -165,6 +165,9 @@ pub struct OutboxItem {
     /// Queued with a send time ([`Engine::send`] with `at`, [`Engine::reschedule`]) that has
     /// not come yet.
     pub scheduled: bool,
+    /// A scheduled reply that goes back to the Drafts when someone else writes first
+    /// ([`Watch::cancel_on_reply`]).
+    pub cancel_on_reply: bool,
 }
 
 /// How a queued calendar change ended (contract v12b).

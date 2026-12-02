@@ -10,9 +10,11 @@
 //! - More than [`MANY_PEOPLE`] people in To and Cc.
 //! - With Settings › Compose › "Mark addresses outside my domains" on: the people whose
 //!   address is outside those domains ([`internal_domains`]).
+//! - A snippet's variable that had no value is still in the person's own text (`{first_name}`).
 
 use serde::Deserialize;
 
+use super::snippets::placeholders;
 use super::{Field, Kind, Request};
 
 /// More people than this in To and Cc asks first.
@@ -165,7 +167,8 @@ fn outside(internal: &[String]) -> String {
 pub fn problems(check: &Check) -> Vec<String> {
     let request = &check.request;
     let mut out = Vec::new();
-    if check.files == 0 && mentions_attachment(&request.written()) {
+    let written = request.written();
+    if check.files == 0 && mentions_attachment(&written) {
         out.push("Your text mentions a file, but nothing is attached.".to_string());
     }
     if request.kind == Kind::New && request.subject.trim().is_empty() {
@@ -195,6 +198,14 @@ pub fn problems(check: &Check) -> Vec<String> {
             outside(&check.internal)
         )),
     }
+    match placeholders(&own_text(&written)).as_slice() {
+        [] => {}
+        [one] => out.push(format!("A placeholder is still in the text: {one}")),
+        many => out.push(format!(
+            "Placeholders are still in the text: {}",
+            many.join(", ")
+        )),
+    }
     out
 }
 
@@ -202,6 +213,14 @@ pub fn problems(check: &Check) -> Vec<String> {
 /// everything after a signature line ("-- ") or a forwarded or original message header, are
 /// someone else's words.
 pub fn mentions_attachment(text: &str) -> bool {
+    own_text(text)
+        .split(['.', '!', '?', ';', '\n'])
+        .any(|sentence| sentence_mentions(&words(sentence)))
+}
+
+/// The lines of `text` that are the person's own words: not quoted, and before a signature line
+/// or a forwarded or original message header.
+fn own_text(text: &str) -> String {
     let mut own = Vec::new();
     for line in text.lines() {
         let trimmed = line.trim();
@@ -217,8 +236,6 @@ pub fn mentions_attachment(text: &str) -> bool {
         }
     }
     own.join("\n")
-        .split(['.', '!', '?', ';', '\n'])
-        .any(|sentence| sentence_mentions(&words(sentence)))
 }
 
 /// The lowercase words of `text`: letters and digits, with ' and - inside a word.
@@ -489,5 +506,39 @@ mod tests {
         ] {
             mentions_attachment(text);
         }
+    }
+
+    /// A snippet variable that had no value is still in the text: ask before it goes. One in a
+    /// quote, or after the signature line, is someone else's text.
+    #[test]
+    fn a_placeholder_left_in_the_text_asks_first() {
+        let left = check(
+            Kind::Reply,
+            "Re: Dinner",
+            "Hi {first_name},\n\nSee you {date}.\n\n-- \n{my_name}",
+        );
+        assert!(
+            problems(&left)
+                .contains(&"Placeholders are still in the text: {first_name}, {date}".to_string()),
+            "{:?}",
+            problems(&left)
+        );
+        let one = check(Kind::Reply, "Re: Dinner", "Hi {first_name}, see you.");
+        assert_eq!(
+            problems(&one),
+            vec!["A placeholder is still in the text: {first_name}".to_string()]
+        );
+        let quoted = check(
+            Kind::Reply,
+            "Re: Dinner",
+            "Hi Lina.\n\nOn Tue, Lina wrote:\n> Use {name} here",
+        );
+        assert!(problems(&quoted).is_empty(), "{:?}", problems(&quoted));
+        let filled = check(
+            Kind::Reply,
+            "Re: Dinner",
+            "Hi Lina, {not a variable} and {Name}.",
+        );
+        assert!(problems(&filled).is_empty(), "{:?}", problems(&filled));
     }
 }

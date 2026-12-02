@@ -936,7 +936,9 @@ impl Queue {
         let mut stmt = self
             .conn
             .prepare_cached(
-                "SELECT id, account, draft, send_at, state, error, undo_window
+                "SELECT id, account, draft, send_at, state, error, undo_window,
+                     EXISTS (SELECT 1 FROM reply_watch w WHERE w.outbox = outbox.id
+                             AND w.kind = 'cancel')
                  FROM outbox ORDER BY send_at, id",
             )
             .db()?;
@@ -950,28 +952,32 @@ impl Queue {
                     r.get::<_, String>(4)?,
                     r.get::<_, Option<String>>(5)?,
                     r.get::<_, bool>(6)?,
+                    r.get::<_, bool>(7)?,
                 ))
             })
             .db()?
             .collect::<rusqlite::Result<Vec<_>>>()
             .db()?;
         rows.into_iter()
-            .map(|(id, account, draft, send_at, state, error, undo_window)| {
-                let draft: Draft = parse(&draft)?;
-                Ok(OutboxItem {
-                    scheduled: state == "queued" && !undo_window && send_at > now,
-                    id: OutboxId(id),
-                    account: AccountId(account),
-                    subject: draft.subject,
-                    to: draft.to,
-                    send_at: send_at.div_euclid(1000),
-                    state: match state.as_str() {
-                        "queued" => OutboxState::Queued,
-                        "sending" => OutboxState::Sending,
-                        _ => OutboxState::Failed(error.unwrap_or_default()),
-                    },
-                })
-            })
+            .map(
+                |(id, account, draft, send_at, state, error, undo_window, cancel)| {
+                    let draft: Draft = parse(&draft)?;
+                    Ok(OutboxItem {
+                        scheduled: state == "queued" && !undo_window && send_at > now,
+                        cancel_on_reply: cancel,
+                        id: OutboxId(id),
+                        account: AccountId(account),
+                        subject: draft.subject,
+                        to: draft.to,
+                        send_at: send_at.div_euclid(1000),
+                        state: match state.as_str() {
+                            "queued" => OutboxState::Queued,
+                            "sending" => OutboxState::Sending,
+                            _ => OutboxState::Failed(error.unwrap_or_default()),
+                        },
+                    })
+                },
+            )
             .collect()
     }
 }

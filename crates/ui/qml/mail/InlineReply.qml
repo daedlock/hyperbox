@@ -11,7 +11,8 @@ import Hyperbox.Ui
 // With more than one address to send from (`senders`), a From line above To picks one, as the
 // ComposeSheet's From: a choice sends `fromChanged(address)`.
 // Keys in the body: Ctrl Enter sends, Ctrl Alt Enter sends and archives, Ctrl Shift Enter pops out,
-// Ctrl Shift L opens Send later, Esc closes and keeps the draft.
+// Ctrl Shift L opens Send later, Esc closes and keeps the draft. ";" at the start of a word or
+// Ctrl ; opens the person's `snippets` (SnippetPicker): a choice sends `snippetChosen`.
 T.Control {
     id: root
 
@@ -77,6 +78,12 @@ T.Control {
     property var attachments: []
     signal attachmentRemoved(int index)
 
+    // The person's snippets, [{ name, hint }], and a choice: put snippet `index` in place of the
+    // body's text from `from` to `to`.
+    property var snippets: []
+    readonly property alias snippetPicker: snippetPicker
+    signal snippetChosen(int index, int from, int to)
+
     property bool canSendLater: true
     property bool canSendAndArchive: false
     // Draws the focused look without input, for the gallery: focus.
@@ -87,6 +94,8 @@ T.Control {
     // The body, to focus it when the reply opens.
     readonly property alias editor: body
     readonly property alias sendButton: sendButton
+    // The folded quote's "•••": the reader keeps it in view when the box opens.
+    readonly property alias quoteFold: quoteFold
 
     signal recipientEntered(string text, string field)
     signal recipientRemoved(int index)
@@ -261,10 +270,17 @@ T.Control {
                 Accessible.name: qsTr("Message")
                 Component.onCompleted: cursorPosition = length
 
+                keyHandler: snippetPicker
                 SpellCheck {
                     id: spellCheck
                     editor: body
                     engine: root.spelling
+                }
+                SnippetPicker {
+                    id: snippetPicker
+                    editor: body
+                    snippets: root.snippets
+                    onChosen: (index, from, to) => root.snippetChosen(index, from, to)
                 }
                 // .hb-reply__caret: 1 px × 18 px in fg. It blinks only with motion on.
                 cursorDelegate: Rectangle {
@@ -335,6 +351,7 @@ T.Control {
         }
         // The folded quote, under the text (margin -4px 18px 8px).
         QuoteFold {
+            id: quoteFold
             objectName: "quoteFold"
             visible: root.quoteFolded && !(root.quoteMissing && root.mode !== "forward")
             Layout.leftMargin: 18

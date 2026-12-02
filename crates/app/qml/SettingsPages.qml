@@ -98,6 +98,7 @@ Item {
     readonly property alias aboutPage: aboutPage
     readonly property alias updateStatus: updateStatus
     readonly property alias bookingPage: bookingPage
+    readonly property alias snippetSettings: snippetSettings
     readonly property var sectionPages: [generalPage, appearancePage, accountsPage, notificationsPage, privacyPage, bookingPage, advancedPage, aboutPage]
 
     // An account was added from Settings, with the calendars it connected.
@@ -670,6 +671,9 @@ Item {
                     }
                 }
             }
+        }
+        SnippetSettings {
+            id: snippetSettings
         }
     }
 

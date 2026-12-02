@@ -453,6 +453,33 @@ async fn scheduled_reply(t: &Setup) -> (i64, hyperbox_sync::OutboxId) {
     (start, id)
 }
 
+/// The Outbox says which scheduled mail cancels if someone replies: the Scheduled reader says so.
+#[tokio::test(start_paused = true)]
+async fn the_outbox_marks_a_scheduled_reply_that_cancels() {
+    let t = online(gmail_account()).await;
+    let (start, id) = scheduled_reply(&t).await;
+    let plain = t
+        .engine
+        .send_watched(
+            t.account,
+            draft("Re: Gate"),
+            Some(t.message_id(1).await),
+            Some(start + 600),
+            Watch::default(),
+        )
+        .await
+        .unwrap();
+    let outbox = t.engine.outbox().await.unwrap();
+    let cancels = |wanted| {
+        outbox
+            .iter()
+            .find(|m| m.id == wanted)
+            .map(|m| m.cancel_on_reply)
+    };
+    assert_eq!(cancels(id), Some(true));
+    assert_eq!(cancels(plain), Some(false));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_scheduled_reply_stays_when_someone_replies_first() {
     let mut t = online(gmail_account()).await;

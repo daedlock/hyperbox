@@ -105,6 +105,12 @@ ColumnLayout {
         return null
     }
     function focusReplyButton(id) { cardOf(id)?.focusReplyButton() }
+    // The text selected in message `id`'s page, to `done` ("" for none): a reply quotes it alone.
+    function selectionIn(id, done) {
+        const body = cardOf(id)?.bodyItem
+        if (body && body.selection) body.selection(done)
+        else done("")
+    }
     // The forwarded message's sender and date, for its card in the reply box.
     function forwardedOf(id) {
         const m = byId[id]
@@ -112,7 +118,8 @@ ColumnLayout {
     }
     // The box opened: the reader scrolls in the same motion, only as far as needed to show the
     // whole box, with at least 64 px of the message above it; a box taller than the reader puts
-    // its top 64 px under the reader top. A box already in view does not scroll.
+    // its top 64 px under the reader top, or higher to show the folded quote's "•••" (a draft with
+    // a long text). A box already in view does not scroll.
     signal replyRevealed()
     // Reply on a collapsed message expands it; the box opens in the same motion.
     onReplyMessageChanged: {
@@ -128,7 +135,12 @@ ColumnLayout {
         const boxTop = bottom - card.replyTarget
         const viewTop = f.contentY
         if (boxTop >= viewTop && bottom <= viewTop + f.height) return
-        const target = Math.max(f.originY, Math.min(bottom - f.height, boxTop - 64))
+        let target = Math.max(f.originY, Math.min(bottom - f.height, boxTop - 64))
+        const fold = replyEditor.quoteFold
+        if (fold.visible) {
+            const foldBottom = bottom - replyEditor.height + fold.mapToItem(replyEditor, 0, fold.height).y + 12
+            if (foldBottom > target + f.height) target = Math.min(bottom - f.height, foldBottom - f.height)
+        }
         replyRevealed()
         revealMotion.stop()
         if (instantMotion || Theme.motionScale === 0) {

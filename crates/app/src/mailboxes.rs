@@ -289,6 +289,7 @@ mod tests {
             send_at: 0,
             state,
             scheduled,
+            cancel_on_reply: false,
         };
         let counts = outbox_counts(&[
             item(1, OutboxState::Queued, true),

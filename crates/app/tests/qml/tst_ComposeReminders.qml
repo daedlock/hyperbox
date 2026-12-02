@@ -140,6 +140,22 @@ Item {
               then: () => {
                   check(compose.watchOf(reply.sendButton, new Date(Date.now() + 3600000)).cancelOnReply, "a send later carries it")
                   check(!compose.watchOf(reply.sendButton, null).cancelOnReply, "a send now does not")
+                  reply.editor.insert(0, "Any news?")
+                  reply.editor.forceActiveFocus()
+                  key(Qt.Key_L, Qt.ControlModifier | Qt.ShiftModifier)
+              } },
+            { what: "the send menu opens again", until: () => reply.sendButton.menuOpen && reply.sendButton.menu.opened,
+              then: () => test.click(test.menuItem("sendLater:tomorrow")) },
+            { what: "the scheduled reply waits with its watch", until: () => !compose.replying && test.outbox.some(m => m.scheduled),
+              then: () => {
+                  const row = test.outbox.find(m => m.scheduled)
+                  check(row.cancelOnReply === true, "the Outbox row says it cancels, got " + JSON.stringify(row))
+                  compose.toast.close()
+                  Composer.undo(row.id)
+              } },
+            { what: "Undo brings the reply back with its choice", until: () => compose.replying && test.outbox.length === 0,
+              then: () => {
+                  check(reply.sendButton.cancelOnReply, "Cancel if someone replies is still on")
                   reply.discardClicked()
               } },
             { what: "the reply is discarded", until: () => !compose.replying,

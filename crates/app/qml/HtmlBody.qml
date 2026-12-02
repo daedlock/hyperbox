@@ -88,6 +88,26 @@ Item {
     property url hoveredLink
 
     signal measured(real height)
+    // The text selected in the page, to `done` ("" when nothing is, or the page is not shown).
+    // The page answers later; a page that does not answer in time counts as no selection.
+    function selection(done) {
+        if (!page || usingText || !page.measured) {
+            done("")
+            return
+        }
+        selectionWaits.push(done)
+        selectionDeadline.restart()
+        page.runJavaScript("String(window.getSelection())", WebEngineScript.ApplicationWorld,
+            text => root.answerSelection(String(text ?? "")))
+    }
+    property var selectionWaits: []
+    function answerSelection(text) {
+        const waits = selectionWaits
+        selectionWaits = []
+        selectionDeadline.stop()
+        for (const done of waits) done(text)
+    }
+    Timer { id: selectionDeadline; interval: 250; onTriggered: root.answerSelection("") }
     // `page`: the page's part of the menu, { text: the selection, link: the link under the pointer,
     // selectAll() }.
     signal contextRequested(Item anchor, real x, real y, var page)

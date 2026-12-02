@@ -21,8 +21,8 @@ pub mod qobject {
         #[qobject]
         #[qml_element]
         #[qml_singleton]
-        // The Outbox, by send time: `[{ id, account, subject, to, sendAt, state, reason }]` with
-        // state queued | sending | failed.
+        // The Outbox, by send time: `[{ id, account, subject, to, sendAt, state, reason,
+        // scheduled, cancelOnReply }]` with state queued | sending | failed.
         #[qproperty(QString, outbox_json, READ, NOTIFY, cxx_name = "outboxJson")]
         #[qproperty(QString, drafts_json, READ, NOTIFY, cxx_name = "draftsJson")]
         #[qproperty(QString, owned_drafts_json, READ, NOTIFY, cxx_name = "ownedDraftsJson")]
@@ -170,6 +170,17 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "loadQuote"]
         fn load_quote(self: &Composer, kind: &QString, message: f64);
+        /// The quote of a reply to `message` that holds only `selected`, the text the person
+        /// selected in the reader. Answers with `quoteLoaded`, kind "selection" (both parts empty
+        /// when the Message is gone or nothing but white space is selected).
+        #[qinvokable]
+        #[cxx_name = "loadSelectionQuote"]
+        fn load_selection_quote(self: &Composer, message: f64, selected: &QString);
+        /// A snippet's `text` with its variables filled from `values` (a JSON object of
+        /// strings: compose::snippets::fill). `html`: the text is the editor's HTML.
+        #[qinvokable]
+        #[cxx_name = "fillSnippet"]
+        fn fill_snippet(self: &Composer, text: &QString, values: &QString, html: bool) -> QString;
         /// Forward as attachment: downloads `message` and makes it a `.eml` file for a new
         /// message. Answers with `messageAttached`.
         #[qinvokable]
@@ -252,6 +263,7 @@ pub mod qobject {
     impl cxx_qt::Threading for Composer {}
 }
 
+use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -610,15 +622,18 @@ impl qobject::Composer {
         let s = service();
         s.spawn(async move {
             let quote = match Kind::parse(&name) {
-                Some(kind @ (Kind::Reply | Kind::ReplyAll | Kind::ReplyList | Kind::Forward)) if message >= 0.0 => s
-                    .engine
-                    .read(move |store| store.message(MessageId(message as i64)))
-                    .await
-                    .map_err(|e| log::warn!("the quote did not load: {e}"))
-                    .ok()
-                    .and_then(|(_, meta, body)| {
-                        crate::compose::quote(kind, &meta, &body, local_offset(meta.date))
-                    }),
+                Some(kind @ (Kind::Reply | Kind::ReplyAll | Kind::ReplyList | Kind::Forward))
+                    if message >= 0.0 =>
+                {
+                    s.engine
+                        .read(move |store| store.message(MessageId(message as i64)))
+                        .await
+                        .map_err(|e| log::warn!("the quote did not load: {e}"))
+                        .ok()
+                        .and_then(|(_, meta, body)| {
+                            crate::compose::quote(kind, &meta, &body, local_offset(meta.date))
+                        })
+                }
                 _ => None,
             };
             let (html, text) =
@@ -632,6 +647,42 @@ impl qobject::Composer {
                 )
             });
         });
+    }
+
+    fn load_selection_quote(&self, message: f64, selected: &QString) {
+        let selected = selected.to_string();
+        let qt = self.qt_thread();
+        let s = service();
+        s.spawn(async move {
+            let quote = match message >= 0.0 {
+                true => s
+                    .engine
+                    .read(move |store| store.message(MessageId(message as i64)))
+                    .await
+                    .map_err(|e| log::warn!("the selection quote did not load: {e}"))
+                    .ok()
+                    .and_then(|(_, meta, _)| {
+                        crate::compose::selection_quote(&meta, &selected, local_offset(meta.date))
+                    }),
+                false => None,
+            };
+            let (html, text) =
+                quote.map_or_else(Default::default, |rich| (rich.editor_html(), rich.text()));
+            let _ = qt.queue(move |composer| {
+                composer.quote_loaded(
+                    QString::from("selection"),
+                    message,
+                    QString::from(&html),
+                    QString::from(&text),
+                )
+            });
+        });
+    }
+
+    fn fill_snippet(&self, text: &QString, values: &QString, html: bool) -> QString {
+        let values: HashMap<String, String> =
+            serde_json::from_str(&values.to_string()).unwrap_or_default();
+        QString::from(crate::compose::snippets::fill(&text.to_string(), &values, html).as_str())
     }
 
     fn attach_message(&self, message: f64) {

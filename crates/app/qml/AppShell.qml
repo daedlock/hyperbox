@@ -489,6 +489,7 @@ AppFrame {
         message: root.messages.length ? root.messages[root.messages.length - 1].id : -1
         threadMessages: root.messages.map(m => m.id)
         keyTarget: () => stack.keyTarget()
+        selectionOf: (id, done) => stack.selectionIn(id, done)
         senderName: id => (stack.byId[id]?.from ?? "").split(" ")[0]
         forwardedOf: id => stack.forwardedOf(id)
         forwardBlocked: id => stack.forwardBlocked(id)
@@ -1877,7 +1878,7 @@ AppFrame {
             instantMotion: root.compact
             menusOpen: !root.mailContentActive || actions.menusOpen || root.globalMenusOpen || compose.sheet.visible
             onMessageMenuRequested: (message, anchor, x, y, keyboard, page) => actions.showMessage(message, anchor, x, y, keyboard, page)
-            onComposeRequested: (kind, message) => compose.open(kind, message)
+            onComposeRequested: (kind, message) => compose.isReply(kind) ? compose.answer(kind, message) : compose.open(kind, message)
             replyMessage: compose.replyMessage
             replyLine: compose.replyLine
             onReplyLineOpened: compose.openLine()

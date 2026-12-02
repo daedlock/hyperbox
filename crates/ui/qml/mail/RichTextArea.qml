@@ -25,6 +25,9 @@ T.TextArea {
     property var cleanHtml: null
     // Returns true only when clipboard file URLs or an image were consumed.
     property var pasteAttachment: null
+    // A list over the text that takes some keys first (SnippetPicker): takes(event) says whether
+    // it wants the key, press(event) runs it.
+    property QtObject keyHandler: null
     readonly property alias format: formatter
     readonly property alias linkEditor: linkLoader
 
@@ -168,8 +171,13 @@ T.TextArea {
     }
     // These keys are the editor's while it has the focus: Ctrl K opens the link editor here, not
     // the command palette.
-    Keys.onShortcutOverride: event => event.accepted = action(event) !== null
+    Keys.onShortcutOverride: event => event.accepted = action(event) !== null || (keyHandler?.takes(event) ?? false)
     Keys.onPressed: event => {
+        if (keyHandler?.takes(event)) {
+            keyHandler.press(event)
+            event.accepted = true
+            return
+        }
         const run = action(event)
         if (run) {
             run()

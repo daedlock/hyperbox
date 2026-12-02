@@ -5,8 +5,8 @@ import "support"
 
 // Spell check in the composer's editor with a fake checker: the lines under misspelled words and
 // where they sit, the word being typed, lines that follow an edit before the next check, the right
-// click menu (a correction, Ignore, Add to dictionary), Shift F10 at the caret, quote blocks, and
-// spell check off.
+// click menu (a correction, Ignore, Add to dictionary), Shift F10 at the caret, quote blocks and
+// the attribution line over one, and spell check off.
 Item {
     id: test
     width: 640
@@ -71,6 +71,8 @@ Item {
             const ignored = JSON.parse(ignoredJson)
             const out = []
             const word = /[A-Za-z]+/g
+            // As the app's: "> " lines of plain text are quotes.
+            text = text.split("\n").map(line => line.startsWith(">") ? " ".repeat(line.length) : line).join("\n")
             let m
             while ((m = word.exec(text)) !== null) {
                 if (!known.includes(m[0].toLowerCase()) && !ignored.includes(m[0]))
@@ -178,6 +180,20 @@ Item {
                   area.cursorPosition = 0
               } },
             { what: "only the word outside the quote has a line", until: () => misses().join() === "Zzq", then: () => {
+                  // An unfolded quote: the attribution line's names are not checked; a line that
+                  // ends with a colon over no quote is.
+                  area.load("<p>Zzq note</p><p>On Tue, Lina Haddad wrote:</p><blockquote><p>quoted Qqz</p></blockquote>"
+                      + "<p>Note Kxk:</p><p>it</p>", "")
+                  area.cursorPosition = 0
+              } },
+            { what: "the attribution line over a quote is not checked", until: () => misses().join() === "Zzq,Kxk", then: () => {
+                  check(!misses().includes("Lina") && !misses().includes("Haddad"), "the names in the attribution: " + misses())
+                  area.plainText = true
+                  area.load("", "Zzq note\nOn Tue, Lina Haddad wrote:\n> quoted Qqz\nNote Kxk:\nit")
+                  area.cursorPosition = 0
+              } },
+            { what: "nor in plain text over \"> \" lines", until: () => misses().join() === "Zzq,Kxk", then: () => {
+                  area.plainText = false
                   engine.language = ""
               } },
             { what: "spell check off draws nothing", until: () => spell.misses.count === 0, then: () => {

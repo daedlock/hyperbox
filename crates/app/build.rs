@@ -92,6 +92,7 @@ fn main() {
                     "qml/ReaderLoadStatus.qml",
                     "qml/SettingsView.qml",
                     "qml/SettingsPages.qml",
+                    "qml/SnippetSettings.qml",
                     "qml/AccountPage.qml",
                     "qml/AccountSending.qml",
                     "qml/ListViewOptions.qml",

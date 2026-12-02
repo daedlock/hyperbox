@@ -1391,6 +1391,37 @@ async fn address_is_the_profile_address() {
 }
 
 #[tokio::test]
+async fn send_as_lists_the_primary_address_first_and_leaves_out_pending_aliases() {
+    let (server, gmail) = fake_gmail().await;
+    get("settings/sendAs")
+        .respond_with(ok(json!({ "sendAs": [
+            { "sendAsEmail": "help@example.com", "displayName": "Support",
+              "verificationStatus": "accepted", "signature": "<b>Support</b>" },
+            { "sendAsEmail": "new@example.com", "displayName": "New",
+              "verificationStatus": "pending" },
+            { "sendAsEmail": " someone@example.com ", "displayName": " Someone Else ",
+              "isPrimary": true, "signature": "" },
+        ]})))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let list = gmail.send_as().await.unwrap();
+    let addresses: Vec<_> = list
+        .iter()
+        .map(|s| (s.address.as_str(), s.name.as_str(), s.primary))
+        .collect();
+    assert_eq!(
+        addresses,
+        [
+            ("someone@example.com", "Someone Else", true),
+            ("help@example.com", "Support", false)
+        ]
+    );
+    assert_eq!(list[1].signature, "<b>Support</b>");
+}
+
+#[tokio::test]
 async fn a_profile_without_an_address_is_a_server_error() {
     let (server, gmail) = fake_gmail().await;
     get("profile")

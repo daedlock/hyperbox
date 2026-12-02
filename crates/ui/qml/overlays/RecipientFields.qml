@@ -13,6 +13,8 @@ ColumnLayout {
     property var suggestions: []
     property bool canAddCc: true
     property bool inline: false
+    // The labels' column: wider when the owner puts a From line with the same column above.
+    property int labelWidth: inline ? 28 : 64
     property bool ccShown: false
     property bool bccShown: false
     property int selectedRecipient: -1
@@ -90,7 +92,7 @@ ColumnLayout {
         readonly property var invalid: fields.recipients.find(r => (r.field || "to") === field && r.invalid)
         Layout.fillWidth: true
         labelFor: input
-        labelWidth: fields.inline ? 28 : 64
+        labelWidth: fields.labelWidth
         leftPadding: fields.inline ? 18 : 16
         rightPadding: fields.inline ? 12 : 16
         error: invalid ? qsTr("“%1” is not a valid address. Edit it or remove it to send.").arg(invalid.name) : ""

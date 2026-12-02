@@ -77,7 +77,8 @@ pub fn context(store: &dyn Store, id: ThreadId, accounts: &[Account]) -> Result<
             })
         })
         .collect();
-    let own: Vec<_> = accounts.iter().map(|a| a.address.as_str()).collect();
+    let own = compose::sender::own_addresses(accounts);
+    let own: Vec<_> = own.iter().map(String::as_str).collect();
     let sender = messages
         .iter()
         .rev()

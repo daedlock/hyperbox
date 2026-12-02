@@ -501,7 +501,8 @@ impl qobject::ThreadReader {
                         .ok_or_else(|| Error::NotFound("Thread account".into()))?;
                     let folders = store.folders(account.id)?;
                     let accounts = s.accounts();
-                    let own: Vec<_> = accounts.iter().map(|a| a.address.as_str()).collect();
+                    let own = crate::compose::sender::own_addresses(&accounts);
+                    let own: Vec<_> = own.iter().map(String::as_str).collect();
                     let json =
                         serde_json::to_string(&view::reader(&messages, &account, &folders, &own))
                             .map_err(|e| Error::Invalid(e.to_string()))?;

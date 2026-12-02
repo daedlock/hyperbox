@@ -65,6 +65,19 @@ Item {
     property bool offline: false
 
     readonly property var accounts: JSON.parse(MailService.accountsJson)
+    // Every address to send from: each account's own address, then its aliases, as
+    // { account, tone, address, name, own, signature } (`addresses` in accountsJson).
+    readonly property var senders: accounts.reduce((all, a) => all.concat((a.addresses ?? [{ address: a.address, name: "", own: true, signature: null }])
+        .map(s => Object.assign({}, s, { account: a.id, tone: a.tone }))), [])
+    function sameAddress(a, b) { return String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase() }
+    // The sender of `state`: its chosen address in its account, else that account's own address.
+    function senderOf(state) {
+        if (!state) return null
+        const mine = senders.filter(s => s.account === state.account)
+        return mine.find(s => state.from && sameAddress(s.address, state.from)) ?? mine.find(s => s.own) ?? null
+    }
+    // The sender with `address` (the From pickers, the last From of a new message).
+    function senderAt(address) { return senders.find(s => sameAddress(s.address, address)) ?? null }
     function withAvailableSender(state) {
         if (!state || state.account === -1 || account(state.account)) return state
         return Object.assign({}, state, {account: -1})
@@ -164,6 +177,7 @@ Item {
     Timer { id: replyLoadDeadline; interval: 1500; onTriggered: flow.finishOpeningReply() }
     function restored(state) {
         state.key = nextKey++
+        if (state.signature === undefined) state.signature = null
         if (!state.draftId) state.draftId = Composer.newDraftId()
         show(state)
     }
@@ -217,8 +231,9 @@ Item {
         }
         sheetWriter.flush()
         replyWriter.flush()
-        if (Composer.flushDrafts()) return true
-        if (reportError) notify(qsTr("Hyperbox could not save your draft. Free up space and try again."))
+        const problem = Composer.flushDrafts()
+        if (problem === "") return true
+        if (reportError) notify(problem)
         return false
     }
     // The composition that waits for `started`.
@@ -332,7 +347,7 @@ Item {
     function title(state) { return state.subject.trim() !== "" ? state.subject.trim() : qsTr("No subject") }
     // Nothing written: a reply's recipients and a reply's or a forward's subject come with it.
     function empty(state) {
-        if (Object.values(state.pendingInputs ?? {}).some(s => s.trim()) || (state.attachments ?? []).some(f => !f.forwarded) || state.text.trim() !== "")
+        if (Object.values(state.pendingInputs ?? {}).some(s => s.trim()) || (state.attachments ?? []).some(f => !f.forwarded) || typedText(state).trim() !== "")
             return false
         if (isReply(state.kind)) {
             // An edit can affect only Reply all, even if the person closes in Reply mode.
@@ -344,6 +359,76 @@ Item {
             })
         }
         return state.recipients.length === 0 && (state.kind === "forward" || state.subject.trim() === "")
+    }
+
+    // Signatures. A new composition gets its sender's signature when that sender uses one for its
+    // kind: at the end of the text (an empty line before it), or for a reply or a forward with
+    // "Place above the quoted text" off, after the quote (the send adds it; the editor does not
+    // show it). `state.signature` is { address, html, below, suffix }: `suffix` is the editor
+    // text from the end of the person's text to the end, as Hyperbox put it there. While the
+    // text still ends with it, a change of From swaps it for the new sender's; once the person
+    // changes it, it is their text (`signatureOff`) and From changes leave it.
+    function signatureFor(state) {
+        const sender = senderOf(state)
+        const sig = sender?.signature
+        if (!sig || !(state.kind === "new" ? sig.forNew : sig.forReplies)) return null
+        return { address: sender.address, html: sig.html, text: sig.text, below: state.kind !== "new" && !sig.aboveQuote }
+    }
+    // The text without a signature Hyperbox put there and the person left as it is.
+    function typedText(state) {
+        const suffix = state.signature?.suffix ?? ""
+        return suffix && state.text.endsWith(suffix) ? state.text.slice(0, state.text.length - suffix.length) : state.text
+    }
+    // Puts `sig` at the end of `editor` with an empty line before it; returns its suffix.
+    function insertSignature(editor, sig) {
+        const start = editor.length
+        const gap = editor.format.insertPlain("\n\n", start, start)
+        if (editor.plainText) editor.format.insertPlain(sig.text, gap, gap)
+        else editor.format.insertHtml(sig.html, gap, gap)
+        return editor.getText(start, editor.length).replace(/[\u2028\u2029]/g, "\n")
+    }
+    // The signature of a composition that has none decided yet (`signature` undefined); the
+    // caret goes before it.
+    function withSignature(editor, state) {
+        if (state.signature !== undefined) return state
+        const sig = signatureFor(state)
+        if (!sig) return Object.assign({}, state, { signature: null })
+        if (sig.below) return Object.assign({}, state, { signature: { address: sig.address, html: sig.html, below: true, suffix: "" } })
+        const caret = editor.length
+        const suffix = insertSignature(editor, sig)
+        const body = editor.content()
+        // As loaded, so Undo does not take the signature out of a new composition.
+        editor.load(body.html, body.text)
+        return Object.assign({}, state, { text: body.text, html: body.html, cursor: state.cursor ?? caret,
+            signature: { address: sig.address, html: sig.html, below: false, suffix } })
+    }
+    // From changed to `next` (a state with the new account and address): the signature follows.
+    function swapSignature(editor, next) {
+        const old = next.signature
+        const body = editor.content()
+        if (next.signatureOff || (old && !old.below && old.suffix && !body.text.endsWith(old.suffix)))
+            return Object.assign({}, next, { signature: null, signatureOff: true })
+        const sig = signatureFor(next)
+        if (old && !old.below && old.suffix)
+            editor.remove(editor.length - old.suffix.length, editor.length)
+        let signature = null
+        if (sig && sig.below) signature = { address: sig.address, html: sig.html, below: true, suffix: "" }
+        else if (sig) signature = { address: sig.address, html: sig.html, below: false, suffix: insertSignature(editor, sig) }
+        const now = editor.content()
+        return Object.assign({}, next, { signature, text: now.text, html: now.html })
+    }
+    // The person picked `address` in a From picker.
+    function chooseFrom(inline, address) {
+        const sender = senderAt(address)
+        const state = inline ? replyState : sheetState
+        if (!sender || !state) return
+        const fields = inline ? replyFields(false) : sheetFields(false)
+        const editor = inline ? replyEditor.editor : sheet.bodyEditor
+        const caret = editor.cursorPosition
+        const next = swapSignature(editor, Object.assign({}, fields, { account: sender.account, from: sender.address }))
+        editor.cursorPosition = Math.min(caret, editor.length)
+        if (inline) replyState = next
+        else sheetState = next
     }
 
     // `link`: a mailto: link's { cc, bcc, subject, body } for a new message.
@@ -402,6 +487,7 @@ Item {
             replyEditor.quoteOpen = false
             replyEditor.recipientEditor.reset(!!state.ccShown, !!state.bccShown)
             loadBody(replyEditor.editor, state)
+            replyState = state = withSignature(replyEditor.editor, state)
             restoreInputs(replyEditor.recipientEditor, state)
             hydrating = false
             replyWriter.reset(revision(state) > 0)
@@ -417,9 +503,11 @@ Item {
         sheet.subject = state.subject
         sheet.recipientEditor.reset(!!state.ccShown, !!state.bccShown)
         loadBody(sheet.bodyEditor, state)
+        sheetState = state = withSignature(sheet.bodyEditor, state)
         restoreInputs(sheet.recipientEditor, state)
         if (workspaceActive) sheet.open()
         else sheetSuspended = true
+        if (state.cursor !== undefined) sheet.bodyEditor.cursorPosition = Math.min(state.cursor, sheet.bodyEditor.length)
         hydrating = false
         sheetWriter.reset(revision(state) > 0)
         if (!revision(state) && !empty(state)) sheetWriter.edit()
@@ -627,7 +715,9 @@ Item {
         pending[state.key] = state
         Composer.send(state.key, JSON.stringify({
             draftId: state.draftId, kind: state.kind, account: state.account, recipients: state.recipients,
-            subject: state.subject, text: state.text, html: state.html ?? "", plain: !!state.plain, message: state.message
+            subject: state.subject, text: state.text, html: state.html ?? "", plain: !!state.plain, message: state.message,
+            from: senderOf(state)?.address ?? "",
+            signature: state.signature && !state.signatureOff ? { html: state.signature.html, below: state.signature.below } : null
         }))
     }
 
@@ -968,11 +1058,16 @@ Item {
                 return
             }
             // A reply sends from the thread's Account (in `s`); a forward from the open thread's
-            // Account; a new message from the Account used last.
-            const from = s.kind === "new" ? flow.accountAt(settings.lastFrom) : flow.accountAt(flow.threadAccount)
+            // Account; a new message from the address used last. A reply or a forward is from the
+            // address the original was sent to (`s.from`) when it is of that Account.
+            const from = s.kind === "new" ? flow.senderAt(settings.lastFrom) ?? flow.accountAt(settings.lastFrom)
+                : flow.accountAt(flow.threadAccount)
+            const accountId = s.account >= 0 ? s.account : from ? (from.account ?? from.id) : -1
+            const original = flow.senders.find(x => x.account === accountId && flow.sameAddress(x.address, s.from))
             flow.show({
                 key: flow.nextKey++, draftId: Composer.newDraftId(), thread: s.kind === "new" ? -1 : flow.threadId, kind: s.kind, message: s.message, address: address,
-                account: s.account >= 0 ? s.account : (from ? from.id : -1),
+                account: accountId,
+                from: s.kind === "new" ? (from?.address ?? "") : (original?.address ?? ""),
                 replies: { reply: s.reply, replyAll: s.replyAll },
                 subjects: { reply: s.replySubject, forward: s.forwardSubject },
                 recipients: (address ? JSON.parse(Composer.recipients(address)) : s.kind === "replyAll" ? s.replyAll
@@ -988,7 +1083,7 @@ Item {
             if (!state)
                 return
             flow.queued[outbox] = state
-            const from = flow.account(state.account)
+            const from = flow.senderOf(state)
             if (from)
                 settings.lastFrom = from.address
             if (flow.sheetState && flow.sheetState.key === key) {
@@ -1085,6 +1180,8 @@ Item {
     }
 
     Binding { target: flow.replyEditor; property: "attachments"; value: flow.filesOf(flow.replyState) }
+    Binding { target: flow.replyEditor; property: "senders"; value: flow.senders }
+    Binding { target: flow.replyEditor; property: "fromAddress"; value: flow.senderOf(flow.replyState)?.address ?? "" }
     Binding { target: flow.replyEditor; property: "canAttach"; value: !!flow.replyState && flow.replyState.account >= 0 }
     Binding { target: flow.replyEditor; property: "canSend"; value: !flow.fileStatus(flow.replyState) && flow.hasRecipient(flow.replyState, flow.replyEditor?.recipientEditor) }
     onReplyEditorChanged: if (replyEditor) {
@@ -1179,6 +1276,7 @@ Item {
     Connections {
         target: flow.replyEditor
         function onMoreClicked(anchor) { flow.openBookingMenu(anchor, flow.replyEditor) }
+        function onFromChanged(address) { flow.chooseFrom(true, address) }
         function onAttachClicked() { flow.chooseFiles(flow.replyState) }
         function onFilesDropped(urls) { if (flow.replyState) flow.addFiles(flow.replyState.draftId, urls) }
         function onAttachmentOpened(i) { flow.previewFile(flow.replyState, flow.replyEditor, i) }
@@ -1232,8 +1330,8 @@ Item {
         canSend: !!sender && !flow.fileStatus(flow.sheetState) && flow.hasRecipient(flow.sheetState, recipientEditor)
         canSendLater: false
         canPopOut: false
-        accounts: flow.accounts
-        fromAddress: sender ? sender.address : ""
+        accounts: flow.senders
+        fromAddress: flow.senderOf(flow.sheetState)?.address ?? ""
         recipients: flow.sheetState ? flow.sheetState.recipients : []
         sending: flow.sheetState !== null && flow.sendingKey === flow.sheetState.key
         enabled: !sending
@@ -1242,11 +1340,7 @@ Item {
         onSuggestionAccepted: (index, field) => flow.acceptPerson(false, suggestions[index], field)
         onRecipientEntered: (text, field) => flow.editRecipients(false, JSON.parse(Composer.recipients(text)), field)
         onRecipientRemoved: index => flow.editRecipients(false, [], "", index)
-        onFromChanged: address => {
-            const chosen = flow.accounts.find(a => a.address === address)
-            if (chosen && flow.sheetState)
-                flow.sheetState = Object.assign({}, flow.sheetState, { account: chosen.id })
-        }
+        onFromChanged: address => flow.chooseFrom(false, address)
         onSendClicked: if (flow.workspaceActive && !flow.sheetSuspended) flow.send(flow.sheetFields())
         onDiscardClicked: {
             const state = flow.sheetFields()
@@ -1261,7 +1355,7 @@ Item {
             const state = flow.sheetFields(false)
             sheetWriter.flush()
             flow.sheetState = null
-            if (!flow.empty(state) && flow.account(state.account) && Composer.flushDrafts())
+            if (!flow.empty(state) && flow.account(state.account) && Composer.flushDrafts() === "")
                 flow.showToast({message: qsTr("Draft saved"), action: qsTr("Open")}, () => flow.resumeDraft(state.draftId))
             else if (!flow.empty(state)) {
                 flow.notify(flow.account(state.account) ? qsTr("Hyperbox could not save your draft.") : qsTr("Choose a From account to save this draft."))

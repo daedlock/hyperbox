@@ -10,6 +10,7 @@ use hyperbox_imap::ImapSettings;
 use hyperbox_sync::{AccountState, Service as EngineService, SyncPhase};
 use serde_json::{Value, json};
 
+use crate::compose::sender;
 use crate::service::{Service, SyncWindow};
 
 /// The Accounts for the account dots and Settings, as JSON (see `accountsJson`).
@@ -26,7 +27,8 @@ pub(super) fn accounts_text(s: &Service) -> String {
 /// SMTP hosts, Graph's host for an Account on Graph (empty for the Gmail API), `mailPort` and
 /// `sendPort` their ports (0 for none);
 /// `calendar`: it has a calendar. `help`: the profile's
-/// pages (`settings`, `plans`), each a URL or null.
+/// pages (`settings`, `plans`), each a URL or null. `addresses`: the addresses it sends from,
+/// its own first, with their names and signatures (`compose::sender::view`).
 fn account_info(a: &Account) -> Value {
     let sign_in = match (&a.mail.credential, a.profile.issuer()) {
         (CredentialRef::OAuth { .. }, Some(issuer)) => json!(issuer),
@@ -69,6 +71,7 @@ fn account_info(a: &Account) -> Value {
         "calendar": a.calendar.is_some(),
         "help": { "settings": help.settings, "plans": help.plans },
         "syncWindow": SyncWindow::of(a).text(),
+        "addresses": sender::view(a),
     })
 }
 

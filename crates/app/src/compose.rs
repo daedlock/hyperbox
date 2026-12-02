@@ -4,16 +4,19 @@
 //!
 //! Reply rules: a reply goes to the Reply-To addresses, else to the sender; a reply to your own
 //! Message goes to its recipients again. Reply all adds the other To and Cc recipients as Cc.
-//! Your own addresses (every Account's) are never recipients. Subjects get one "Re: " or "Fwd: ".
+//! Your own addresses (every Account's address and aliases) are never recipients. Subjects get one
+//! "Re: " or "Fwd: ".
 //! A reply quotes the original text under an attribution line and carries In-Reply-To and
 //! References; a forward has the original under a "Forwarded message" header and no threading.
 //! The HTML part carries the person's formatted text (`rich`), then the quote: an HTML original
 //! with its layout and without active content, else the original's text. Plain text mode sends
-//! the text part only.
+//! the text part only. A signature in the person's text gets the "-- " line in the text part only;
+//! one placed after the quote is added here to both parts.
 
 mod contacts;
 mod html_quote;
 pub(crate) mod rich;
+pub mod sender;
 
 pub use contacts::{Contacts, Person};
 
@@ -167,6 +170,9 @@ pub struct Start {
     pub forward_subject: String,
     /// The Message it answers or forwards, or -1.
     pub message: i64,
+    /// The address it is from: the one of the original's Account that the original was sent
+    /// to; empty for a new message (the app picks).
+    pub from: String,
 }
 
 impl Start {
@@ -180,11 +186,13 @@ impl Start {
             reply_subject: String::new(),
             forward_subject: String::new(),
             message: -1,
+            from: String::new(),
         }
     }
 
-    /// A reply, a reply all or a forward of `original`. `own` holds the user's addresses.
-    pub fn of(kind: Kind, original: &MessageMeta, own: &[&str]) -> Self {
+    /// A reply, a reply all or a forward of `original`. `own` holds the user's addresses;
+    /// `from` is the address of the original's Account it is sent from (`sender::reply_from`).
+    pub fn of(kind: Kind, original: &MessageMeta, own: &[&str], from: String) -> Self {
         let chips = |all| -> Vec<Recipient> {
             let (to, cc) = reply_recipients(original, own, all);
             let to = to.iter().map(|a| Recipient::new(a, Field::To));
@@ -203,6 +211,7 @@ impl Start {
             reply_subject: reply,
             forward_subject: fwd,
             message: original.id.0,
+            from,
         }
     }
 }
@@ -231,6 +240,23 @@ pub struct Request {
     /// A scheduled send (Unix seconds); none sends after the undo window.
     #[serde(default)]
     pub at: Option<Timestamp>,
+    /// The address it is from, one of the Account's (`sender::from`); none: the Account's own.
+    #[serde(default)]
+    pub from: Option<String>,
+    /// The signature the composer added, if any.
+    #[serde(default)]
+    pub signature: Option<SignatureUse>,
+}
+
+/// A signature in a composition: its editor HTML, and where it is.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignatureUse {
+    pub html: String,
+    /// After the quote of a reply or a forward: not in the editor, so the body adds it. Else it
+    /// is the end of the person's text, as the composer put it there.
+    #[serde(default)]
+    pub below: bool,
 }
 
 fn no_message() -> i64 {
@@ -296,6 +322,17 @@ impl Request {
         }
         .trim_end()
         .to_string();
+        let signature = self
+            .signature
+            .as_ref()
+            .map(|s| (Rich::parse(&s.html), s.below))
+            .filter(|(rich, _)| !rich.text().trim().is_empty());
+        // A signature at the end of the person's text, as the composer put it: the text part
+        // gets the "-- " line before it (RFC 3676 4.3). One the person changed is their text.
+        let typed = match &signature {
+            Some((rich, false)) => with_separator(&typed, rich.text().trim_end()),
+            _ => typed,
+        };
         // The HTML of the person's text, with an empty line before what follows it.
         let typed_html = (!self.plain).then(|| {
             let html = formatted
@@ -357,6 +394,13 @@ impl Request {
             }
             _ => {}
         }
+        if let Some((rich, true)) = &signature {
+            text = format!("{}\n\n-- \n{}", text.trim_end(), rich.text().trim_end());
+            if let Some(content) = &mut html {
+                content.push_str("<div dir=\"auto\"><br></div>");
+                content.push_str(&rich.mail_html());
+            }
+        }
         Body {
             text: format!("{}\n", text.trim_start_matches('\n')),
             html: html.map(|content| {
@@ -366,6 +410,21 @@ impl Request {
                 )
             }),
         }
+    }
+}
+
+/// `typed` with the "-- " line before `signature` when it ends with it.
+fn with_separator(typed: &str, signature: &str) -> String {
+    match typed.strip_suffix(signature) {
+        Some(head) if !signature.is_empty() => {
+            let head = head.trim_end();
+            if head.is_empty() {
+                format!("-- \n{signature}")
+            } else {
+                format!("{head}\n\n-- \n{signature}")
+            }
+        }
+        _ => typed.to_string(),
     }
 }
 
@@ -702,6 +761,8 @@ mod tests {
             text: "Sounds good.\u{2029}Hossam".into(),
             message: 7,
             at: None,
+            from: None,
+            signature: None,
             html: None,
             plain: false,
         };
@@ -731,6 +792,8 @@ mod tests {
             text: "Sounds good.".into(),
             message: 7,
             at: None,
+            from: None,
+            signature: None,
             html: None,
             plain: false,
         };
@@ -759,6 +822,8 @@ mod tests {
             text: "FYI".into(),
             message: 7,
             at: None,
+            from: None,
+            signature: None,
             html: None,
             plain: false,
         };
@@ -782,6 +847,8 @@ mod tests {
             text: text.into(),
             message: 7,
             at: None,
+            from: None,
+            signature: None,
             html: None,
             plain: false,
         }
@@ -1060,6 +1127,88 @@ mod tests {
         }
     }
 
+    const SIGNATURE: &str = "<p><b>Hossam Ahmed</b></p><p>Hyperbox</p>";
+
+    fn signed(kind: Kind, html: &str, below: bool) -> Request {
+        Request {
+            html: Some(html.into()),
+            signature: Some(SignatureUse {
+                html: SIGNATURE.into(),
+                below,
+            }),
+            ..request(kind, "")
+        }
+    }
+
+    #[test]
+    fn a_signature_in_the_text_gets_the_dash_line_in_the_text_part_only() {
+        let typed = format!("<p>See you at 8.</p><p><br></p>{SIGNATURE}");
+        let body = signed(Kind::New, &typed, false).body(None, 0);
+        assert_eq!(body.text, "See you at 8.\n\n-- \nHossam Ahmed\nHyperbox\n");
+        let html = body.html.unwrap();
+        assert!(html.contains("<b>Hossam Ahmed</b>"), "{html}");
+        assert!(!html.contains("-- "), "{html}");
+        // Nothing typed yet: the signature alone.
+        let body = signed(
+            Kind::New,
+            &format!("<p><br></p><p><br></p>{SIGNATURE}"),
+            false,
+        )
+        .body(None, 0);
+        assert_eq!(body.text, "-- \nHossam Ahmed\nHyperbox\n");
+    }
+
+    #[test]
+    fn a_changed_signature_is_the_persons_text() {
+        let typed = "<p>See you.</p><p><br></p><p><b>Hossam</b></p><p>Hyperbox team</p>";
+        let body = signed(Kind::New, typed, false).body(None, 0);
+        assert_eq!(body.text, "See you.\n\nHossam\nHyperbox team\n");
+    }
+
+    #[test]
+    fn a_signature_below_the_quote_follows_it_in_both_parts() {
+        let m = meta(lina(), vec![person(None, ME)], vec![]);
+        let original = body(Some("Is 8 fine?"), None);
+        let body = signed(Kind::Reply, "<p>Yes.</p>", true).body(Some((&m, &original)), 0);
+        assert!(
+            body.text
+                .ends_with("wrote:\n> Is 8 fine?\n\n-- \nHossam Ahmed\nHyperbox\n"),
+            "{}",
+            body.text
+        );
+        let html = body.html.unwrap();
+        let quote = html.find("</blockquote>").unwrap();
+        let signature = html.find("<b>Hossam Ahmed</b>").unwrap();
+        assert!(quote < signature, "{html}");
+        assert!(!html.contains("-- "), "{html}");
+    }
+
+    #[test]
+    fn a_plain_text_signature_gets_the_dash_line() {
+        let request = Request {
+            plain: true,
+            text: "Yes.\n\nHossam Ahmed\nHyperbox".into(),
+            ..signed(Kind::New, "", false)
+        };
+        let body = request.body(None, 0);
+        assert_eq!(body.text, "Yes.\n\n-- \nHossam Ahmed\nHyperbox\n");
+        assert_eq!(body.html, None);
+    }
+
+    #[test]
+    fn a_name_that_is_not_ascii_is_an_encoded_word_in_from() {
+        let mut draft = request(Kind::New, "Hi").draft(None, 0).unwrap();
+        draft.from = Some(person(Some("Hossam Aḥmad"), "me@example.com"));
+        let raw = hyperbox_mime::build(&draft, 1_794_303_660, "s@example.com").unwrap();
+        let raw = String::from_utf8_lossy(&raw);
+        assert!(
+            raw.starts_with("From: =?utf-8?B?SG9zc2FtIEHhuKVtYWQ=?= <me@example.com>\r\n"),
+            "{raw}"
+        );
+        let parsed = hyperbox_mime::parse_draft(raw.as_bytes()).unwrap();
+        assert_eq!(parsed.from.unwrap().name.as_deref(), Some("Hossam Aḥmad"));
+    }
+
     #[test]
     fn drafts_need_valid_recipients_and_the_original() {
         let mut request = Request {
@@ -1070,6 +1219,8 @@ mod tests {
             text: String::new(),
             message: -1,
             at: None,
+            from: None,
+            signature: None,
             html: None,
             plain: false,
         };

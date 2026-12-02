@@ -5,7 +5,7 @@ use std::sync::mpsc::SyncSender;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::*;
-use crate::compose::{Field, references, usable_id, valid_address};
+use crate::compose::{Field, references, sender, usable_id, valid_address};
 use crate::outbox::DraftView;
 use hyperbox_core::contract::Result;
 use hyperbox_core::contract::model::{Address, Draft, FolderRole, MessageBody, MessageMeta};
@@ -226,14 +226,12 @@ impl Worker {
                         .map(|(_, d)| d.clone());
                     let files =
                         draft_files::selection(s, &key, &mut state, original.as_ref()).await?;
+                    let from = sender::from(&account, state["from"].as_str());
                     let draft = snapshot(
                         key.clone(),
                         revision,
                         state,
-                        Address {
-                            name: None,
-                            email: account.address,
-                        },
+                        from,
                         answered.as_ref().map(|(meta, body)| (meta, body)),
                     )?;
                     if let Some(files) = files {
@@ -289,13 +287,30 @@ impl Worker {
 /// How long the GUI thread waits for the writes queued before a flush (quit, close).
 const FLUSH_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Queues a barrier with `queue` and waits for it, at most `wait`: true when every write before
-/// it is saved. A write that takes longer (a large file from a slow disk) gives false, so the
-/// window refuses to close and keeps the editor, instead of freezing; the write goes on.
-fn barrier(queue: impl FnOnce(SyncSender<bool>), wait: std::time::Duration) -> bool {
+/// Why a flush did not save every draft.
+#[derive(Debug, PartialEq, Eq)]
+enum Unsaved {
+    /// A write is still running after the wait (a large file from a slow disk).
+    Saving,
+    /// A write failed, or the writer stopped.
+    Failed,
+}
+
+/// Queues a barrier with `queue` and waits for it, at most `wait`: `Ok` when every write before
+/// it is saved. A write that takes longer gives `Saving`, so the window refuses to close and
+/// keeps the editor, instead of freezing; the write goes on.
+fn barrier(
+    queue: impl FnOnce(SyncSender<bool>),
+    wait: std::time::Duration,
+) -> std::result::Result<(), Unsaved> {
+    use std::sync::mpsc::RecvTimeoutError;
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     queue(tx);
-    rx.recv_timeout(wait).unwrap_or(false)
+    match rx.recv_timeout(wait) {
+        Ok(true) => Ok(()),
+        Ok(false) | Err(RecvTimeoutError::Disconnected) => Err(Unsaved::Failed),
+        Err(RecvTimeoutError::Timeout) => Err(Unsaved::Saving),
+    }
 }
 
 fn opened(qt: &CxxQtThread<qobject::Composer>, result: Result<String>) {
@@ -327,11 +342,20 @@ impl qobject::Composer {
     pub(super) fn open_draft(&self, id: &QString) {
         self.queue_outbox(OutboxAction::Editor(Action::Open(id.to_string())));
     }
-    pub(super) fn flush_drafts(&self) -> bool {
-        barrier(
+    pub(super) fn flush_drafts(&self) -> QString {
+        let problem = match barrier(
             |reply| self.queue_outbox(OutboxAction::Editor(Action::Barrier(reply))),
             FLUSH_WAIT,
-        )
+        ) {
+            Ok(()) => "",
+            Err(Unsaved::Saving) => {
+                "Hyperbox is still saving your draft. Wait a moment, then try again."
+            }
+            Err(Unsaved::Failed) => {
+                "Hyperbox could not save a draft. Open it to see why, then try again."
+            }
+        };
+        QString::from(problem)
     }
 
     pub(super) fn open_server_draft(&self, message: f64) {
@@ -381,10 +405,11 @@ impl qobject::Composer {
                 let account = s
                     .account(meta.account)
                     .ok_or_else(|| Error::Invalid("Connect this account and try again.".into()))?;
-                draft.from = Some(Address {
-                    name: None,
-                    email: account.address,
-                });
+                // The server copy's From when it is one of the account's addresses.
+                draft.from = Some(sender::from(
+                    &account,
+                    draft.from.as_ref().map(|f| f.email.as_str()),
+                ));
                 let editor = from_mime(meta.account, &draft)?;
                 actions
                     .as_ref()
@@ -458,16 +483,23 @@ mod tests {
     fn a_flush_waits_for_the_writes_before_it_and_no_longer() {
         use std::time::{Duration, Instant};
         let wait = Duration::from_millis(200);
-        assert!(barrier(|reply| reply.send(true).unwrap(), wait));
-        assert!(!barrier(|reply| reply.send(false).unwrap(), wait));
-        // A writer still busy with an earlier write (a large file): the GUI thread gets free.
+        assert_eq!(barrier(|reply| reply.send(true).unwrap(), wait), Ok(()));
+        assert_eq!(
+            barrier(|reply| reply.send(false).unwrap(), wait),
+            Err(Unsaved::Failed)
+        );
+        // A writer still busy with an earlier write (a large file): the GUI thread gets free,
+        // and the person reads that the draft is still saving, not that it failed.
         let (stuck, held) = std::sync::mpsc::channel();
         let start = Instant::now();
-        assert!(!barrier(|reply| stuck.send(reply).unwrap(), wait));
+        assert_eq!(
+            barrier(|reply| stuck.send(reply).unwrap(), wait),
+            Err(Unsaved::Saving)
+        );
         assert!(start.elapsed() < Duration::from_secs(2));
         drop(held);
         // A writer that stopped answers no.
-        assert!(!barrier(drop, wait));
+        assert_eq!(barrier(drop, wait), Err(Unsaved::Failed));
     }
 
     #[test]

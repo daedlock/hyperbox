@@ -52,6 +52,14 @@ _Avoid_: Compose, unsent message
 The local queue of Messages waiting to leave Hyperbox; holds them while offline, during the undo window, or until a scheduled send time.
 _Avoid_: Queue, pending, send queue
 
+**Identity**:
+An address an Account sends from: its own address, or an alias the provider lets it use; each has the name people see and its own Signature. A reply is from the Identity the original was sent to.
+_Avoid_: Persona, send-as (Gmail's word)
+
+**Signature**:
+The text Hyperbox adds at the end of a Draft for its Identity; it follows a change of From until the person edits it.
+_Avoid_: Footer, sign-off
+
 **Archive** (verb):
 Taking a Thread out of the Inbox without deleting it; a later reply brings it back.
 _Avoid_: Done, file away

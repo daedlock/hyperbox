@@ -92,6 +92,7 @@ fn main() {
                     "qml/SettingsView.qml",
                     "qml/SettingsPages.qml",
                     "qml/AccountPage.qml",
+                    "qml/AccountSending.qml",
                     "qml/ListViewOptions.qml",
                     "qml/BookingCall.qml",
                     "qml/BookingTextArea.qml",

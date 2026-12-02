@@ -44,7 +44,7 @@ pub struct Remote {
 #[derive(Default)]
 pub struct Script {
     pub mirror_hold: Option<Arc<tokio::sync::Notify>>,
-    /// `connect` says the server keeps no draft copies (Graph, JMAP), and `mirror_draft`
+    /// `connect` says the server keeps no draft copies (JMAP), and `mirror_draft`
     /// refuses as the contract's default does.
     pub no_draft_mirror: bool,
     pub mirrored: Vec<(i64, Option<Vec<u8>>)>,

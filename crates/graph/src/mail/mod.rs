@@ -7,11 +7,12 @@
 //! `Prefer: IdType="ImmutableId"`, so a message keeps its id when it moves.
 //!
 //! No `append`: the engine appends only the Sent copy of a submission that says
-//! `SentCopy::AppendNeeded`, and Graph's `sendMail` keeps its own (`ServerKept`); drafts go
-//! through `mirror_draft`, which `draft_mirror: false` keeps off. It refuses with `Rejected`.
+//! `SentCopy::AppendNeeded`, and Graph's `sendMail` keeps its own (`ServerKept`). It refuses
+//! with `Rejected`. Server copies of drafts go through `mirror_draft` (`drafts.rs`).
 
 mod apply;
 mod body;
+mod drafts;
 mod folders;
 mod keys;
 mod message;
@@ -22,8 +23,8 @@ use std::sync::{Arc, Mutex};
 
 use hyperbox_core::contract::model::Flags;
 use hyperbox_core::contract::source::{
-    Action, Applied, Change, Changes, DeltaKind, MailCapabilities, MailSource, Priority, Progress,
-    PushKind, RemoteFolder, SyncCursor, TokenSource,
+    Action, Applied, Change, Changes, DeltaKind, DraftMirror, MailCapabilities, MailSource,
+    Priority, Progress, PushKind, RemoteFolder, SyncCursor, TokenSource,
 };
 use hyperbox_core::contract::{self, BoxFuture};
 use hyperbox_net::Lane;
@@ -117,7 +118,7 @@ impl MailSource for GraphMail {
             // Graph's change notifications need a public HTTPS endpoint: new mail comes by poll.
             push: PushKind::None,
             server_search: false,
-            draft_mirror: false,
+            draft_mirror: true,
             body_on_demand: true,
         })))
     }
@@ -232,6 +233,14 @@ impl MailSource for GraphMail {
                 .await
                 .map_err(|e| self.contract(e))
         })
+    }
+
+    fn mirror_draft<'a>(
+        &'a self,
+        draft: &'a DraftMirror,
+        raw: Option<&'a [u8]>,
+    ) -> BoxFuture<'a, contract::Result<Option<String>>> {
+        Box::pin(async move { self.mirror(draft, raw).await.map_err(|e| self.contract(e)) })
     }
 
     fn append<'a>(

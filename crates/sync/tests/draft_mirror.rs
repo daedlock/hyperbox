@@ -327,7 +327,7 @@ async fn imported_file_positions_survive_edits_and_discard_undo() {
     );
 }
 
-/// Graph and JMAP keep no server copies of drafts (`draft_mirror: false`): a save never tries
+/// JMAP keeps no server copies of drafts (`draft_mirror: false`): a save never tries
 /// one, so no error reaches the person, and no copy stays due.
 #[tokio::test]
 async fn a_source_without_draft_copies_is_never_asked_for_one() {

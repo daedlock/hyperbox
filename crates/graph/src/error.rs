@@ -211,6 +211,16 @@ pub(crate) fn body_too_large_to_send() -> Error {
     )
 }
 
+/// A draft whose text and inline parts are over Graph's request limit even without its
+/// attachments: Microsoft's server cannot keep a copy of it. The draft stays on this device.
+pub(crate) fn draft_too_large() -> Error {
+    Error::Invalid(
+        "The text of this draft is too large to keep a copy on Microsoft's server (about 3 MB \
+         without attachments). The draft is still on this device."
+            .into(),
+    )
+}
+
 /// A large message needs its Message-ID: a retry finds the draft of an earlier try by it.
 pub(crate) fn no_message_id() -> Error {
     Error::Invalid("This message has no Message-ID. It was not sent.".into())

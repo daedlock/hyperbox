@@ -4,6 +4,30 @@
 
 use serde::{Deserialize, Serialize};
 
+/// `users.settings.sendAs.list`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendAsList {
+    #[serde(default)]
+    pub send_as: Vec<SendAsEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendAsEntry {
+    pub send_as_email: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub is_primary: bool,
+    /// HTML.
+    #[serde(default)]
+    pub signature: String,
+    /// `accepted` or `pending`; Gmail leaves it out for the primary address.
+    #[serde(default)]
+    pub verification_status: Option<String>,
+}
+
 /// `users.getProfile`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

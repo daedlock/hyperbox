@@ -59,13 +59,27 @@ use hyperbox_net::Lane;
 
 use crate::cursor::Cursor;
 use crate::http::Api;
-use crate::wire::{Attachment, InsertBody, LabelList, Message, Modify, Profile, SendBody};
+use crate::wire::{
+    Attachment, InsertBody, LabelList, Message, Modify, Profile, SendAsList, SendBody,
+};
 
 /// The Gmail API root in production.
 pub const DEFAULT_BASE_URL: &str = "https://gmail.googleapis.com";
 
 /// Read-only folder-page target for Gmail's computed Archive mailbox.
 pub use hyperbox_core::contract::source::GMAIL_ARCHIVE_VIEW as ARCHIVE_VIEW;
+
+/// An address Gmail sends from, as [`GmailSource::send_as`] gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendAs {
+    pub address: String,
+    /// Empty when Gmail has none.
+    pub name: String,
+    /// The account's own address.
+    pub primary: bool,
+    /// Gmail's HTML; empty for none.
+    pub signature: String,
+}
 
 /// A Gmail Account as a [`MailSource`].
 pub struct GmailSource {
@@ -106,6 +120,26 @@ impl GmailSource {
             });
         }
         Ok(address.to_owned())
+    }
+
+    /// The addresses Gmail sends this account's mail from (`users.settings.sendAs.list`):
+    /// the primary one first, then the verified aliases. Allowed by the full mail scope.
+    pub async fn send_as(&self) -> Result<Vec<SendAs>> {
+        let list: SendAsList = self.api.get(&["settings", "sendAs"], &[]).await?;
+        let mut out: Vec<SendAs> = list
+            .send_as
+            .into_iter()
+            .filter(|e| e.is_primary || e.verification_status.as_deref() != Some("pending"))
+            .filter(|e| !e.send_as_email.trim().is_empty())
+            .map(|e| SendAs {
+                address: e.send_as_email.trim().to_owned(),
+                name: e.display_name.trim().to_owned(),
+                primary: e.is_primary,
+                signature: e.signature,
+            })
+            .collect();
+        out.sort_by_key(|s| !s.primary);
+        Ok(out)
     }
 
     // The async bodies of the `MailSource` methods; the trait impl boxes them.

@@ -221,6 +221,30 @@ pub mod qobject {
         #[cxx_name = "accountUpdated"]
         fn account_updated(self: Pin<&mut MailService>, account: f64, error: QString);
 
+        /// Saves the name people see with the Account's own address (empty: none). Answers
+        /// with `accountUpdated`, as the sending changes below.
+        #[qinvokable]
+        #[cxx_name = "setSenderName"]
+        fn set_sender_name(self: &MailService, account: f64, name: &QString);
+        /// Adds the alias `address` with `name`, or renames it.
+        #[qinvokable]
+        #[cxx_name = "saveIdentity"]
+        fn save_identity(self: &MailService, account: f64, address: &QString, name: &QString);
+        /// Removes the alias `address` and its signature.
+        #[qinvokable]
+        #[cxx_name = "removeIdentity"]
+        fn remove_identity(self: &MailService, account: f64, address: &QString);
+        /// Saves the signature of the Account's `address`: `json` is `{ html, forNew,
+        /// forReplies, aboveQuote }`; an empty `html` removes it.
+        #[qinvokable]
+        #[cxx_name = "saveSignature"]
+        fn save_signature(self: &MailService, account: f64, address: &QString, json: &QString);
+        /// Reads a Google Account's send-as addresses from Gmail and fills in the name, the
+        /// aliases and the signatures that are not set.
+        #[qinvokable]
+        #[cxx_name = "importGmailIdentities"]
+        fn import_gmail_identities(self: &MailService, account: f64);
+
         /// Saves the sync window of every Account: days as text, or `all`. A running sync keeps
         /// its window until Hyperbox starts again. Answers with `syncWindowSaved`.
         #[qinvokable]
@@ -248,6 +272,7 @@ use hyperbox_sync::{AccountState, Event, OutboxState};
 use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 
+use crate::compose::sender::Signature;
 use crate::menu_actions;
 use crate::service::{Service, SyncWindow, service};
 use account_state::{Since, accounts_text, state_texts};
@@ -586,6 +611,61 @@ impl qobject::MailService {
             let _ = qt.queue(move |service| {
                 service.account_updated(account, QString::from(error.as_str()));
             });
+        });
+    }
+
+    /// Runs a change of the Account's sending on the mail runtime and answers with
+    /// `accountUpdated`.
+    fn change_sending<F>(&self, account: f64, change: impl FnOnce(&'static Service) -> F)
+    where
+        F: Future<Output = Result<(), Error>> + Send + 'static,
+    {
+        let qt = self.qt_thread();
+        let work = change(service());
+        service().spawn(async move {
+            let error = work.await.err().map(|e| e.to_string()).unwrap_or_default();
+            let _ = qt.queue(move |service| {
+                service.account_updated(account, QString::from(error.as_str()));
+            });
+        });
+    }
+
+    fn set_sender_name(&self, account: f64, name: &QString) {
+        let name = name.to_string();
+        self.change_sending(account, move |s| async move {
+            s.set_sender_name(AccountId(account as i64), &name).await
+        });
+    }
+
+    fn save_identity(&self, account: f64, address: &QString, name: &QString) {
+        let (address, name) = (address.to_string(), name.to_string());
+        self.change_sending(account, move |s| async move {
+            s.save_identity(AccountId(account as i64), &address, &name)
+                .await
+        });
+    }
+
+    fn remove_identity(&self, account: f64, address: &QString) {
+        let address = address.to_string();
+        self.change_sending(account, move |s| async move {
+            s.remove_identity(AccountId(account as i64), &address).await
+        });
+    }
+
+    fn save_signature(&self, account: f64, address: &QString, json: &QString) {
+        let address = address.to_string();
+        let signature = serde_json::from_str::<Signature>(&json.to_string());
+        self.change_sending(account, move |s| async move {
+            let signature =
+                signature.map_err(|_| Error::Invalid("Could not read the signature.".into()))?;
+            s.save_signature(AccountId(account as i64), &address, signature)
+                .await
+        });
+    }
+
+    fn import_gmail_identities(&self, account: f64) {
+        self.change_sending(account, move |s| async move {
+            s.import_gmail_identities(AccountId(account as i64)).await
         });
     }
 

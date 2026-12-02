@@ -83,9 +83,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openServerDraft"]
         fn open_server_draft(self: &Composer, message: f64);
+        /// Waits a short time for the draft writes queued before it: empty when every draft is
+        /// saved, else why not, for people.
         #[qinvokable]
         #[cxx_name = "flushDrafts"]
-        fn flush_drafts(self: &Composer) -> bool;
+        fn flush_drafts(self: &Composer) -> QString;
 
         /// What the composer opens with (`compose::Start` as JSON), after `start`.
         #[qsignal]
@@ -112,7 +114,7 @@ pub mod qobject {
         /// `outbox` left Hyperbox.
         #[qsignal]
         fn delivered(self: Pin<&mut Composer>, outbox: f64);
-        /// The answer to readOutbox: `json` is `{ to, text, files: [{ name, size }] }`, or
+        /// The answer to readOutbox: `json` is `{ from, to, text, files: [{ name, size }] }`, or
         /// empty when the Message is no longer in the Outbox.
         #[qsignal]
         #[cxx_name = "outboxRead"]
@@ -209,7 +211,7 @@ use serde_json::json;
 use tokio::sync::{Notify, broadcast::error::RecvError, mpsc};
 
 use crate::compose::rich::Rich;
-use crate::compose::{Contacts, Kind, Recipient, Request, Start};
+use crate::compose::{Contacts, Kind, Recipient, Request, Start, sender};
 use crate::outbox::{OutboxBody, OutboxView};
 use crate::service::{Service, service};
 
@@ -241,9 +243,9 @@ impl Default for ComposerRust {
     }
 }
 
-/// Every Account's address: never a recipient of a reply.
+/// Every Account's address and alias: never a recipient of a reply.
 fn own_addresses(s: &Service) -> Vec<String> {
-    s.accounts().into_iter().map(|a| a.address).collect()
+    sender::own_addresses(&s.accounts())
 }
 
 /// GUI events arrive in order, including Undo immediately followed by a hover release
@@ -451,7 +453,11 @@ impl qobject::Composer {
             let start = original.as_ref().map(|original| match (kind, original) {
                 (Some(kind), Some((_, meta, _))) => {
                     let own: Vec<&str> = own.iter().map(String::as_str).collect();
-                    Start::of(kind, meta, &own)
+                    let from = s
+                        .account(meta.account)
+                        .map(|a| sender::reply_from(&a, meta))
+                        .unwrap_or_default();
+                    Start::of(kind, meta, &own, from)
                 }
                 _ => Start::new_message(),
             });
@@ -478,12 +484,10 @@ impl qobject::Composer {
                         format!("The original’s files did not load: {e}"),
                     ),
                 };
-                let queued = qt.queue(move |composer| {
+                // The composer may be gone; then nobody waits for these files.
+                let _ = qt.queue(move |composer| {
                     composer.original_files(message, QString::from(&json), QString::from(&error))
                 });
-                if queued.is_err() {
-                    return;
-                }
             }
         });
     }
@@ -600,9 +604,9 @@ async fn send_composition(
     let request: Request = serde_json::from_value(state)
         .map_err(|_| Error::Invalid("Could not read the draft.".into()))?;
     let account = AccountId(request.account);
-    if s.account(account).is_none() {
+    let Some(record) = s.account(account) else {
         return Err(Error::Invalid("Choose an account to send from.".into()));
-    }
+    };
     let message = (request.message >= 0).then_some(MessageId(request.message));
     let original = match message {
         Some(id) => Some(s.engine.read(move |store| store.message(id)).await?),
@@ -611,9 +615,10 @@ async fn send_composition(
     let offset = original
         .as_ref()
         .map_or(0, |(_, meta, _)| local_offset(meta.date));
-    let draft = request
+    let mut draft = request
         .draft(original.as_ref().map(|(_, m, b)| (m, b)), offset)
         .map_err(Error::Invalid)?;
+    draft.from = Some(sender::from(&record, request.from.as_deref()));
     // A reply keeps its provider thread and marks the original answered; a reply
     // from another Account is a new Message to the same people.
     let reply = original

@@ -293,11 +293,12 @@ async fn an_occurrence_edit_is_sent_whether_the_instance_has_its_own_etag_or_not
             },
             "instance etags of their own: {own}"
         );
-        let state = f.state();
-        assert_eq!(state.edits, [E1]);
-        let exception = &state.events[&(HOME.to_owned(), third.clone())].json;
-        assert_eq!(exception["summary"], "Planning");
-        drop(state);
+        {
+            let state = f.state();
+            assert_eq!(state.edits, [E1]);
+            let exception = &state.events[&(HOME.to_owned(), third.clone())].json;
+            assert_eq!(exception["summary"], "Planning");
+        }
         run.stop().await;
     }
 }

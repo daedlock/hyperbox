@@ -139,7 +139,7 @@ impl SqliteStore {
 
     /// The calendar as the last notification pass saw it: each event's state, and each
     /// calendar's horizon. Both opaque to the store.
-    pub fn seen_calendar(&self) -> Result<(Vec<(i64, String)>, Vec<(i64, i64)>)> {
+    pub fn seen_calendar(&self) -> Result<SeenCalendar> {
         let mut events = self
             .conn
             .prepare_cached("SELECT event, state FROM calendar_seen")
@@ -737,3 +737,6 @@ fn upsert_calendar(
     )
     .db()
 }
+
+/// Each event's state by id, and each calendar's horizon (`seen_calendar`).
+pub type SeenCalendar = (Vec<(i64, String)>, Vec<(i64, i64)>);

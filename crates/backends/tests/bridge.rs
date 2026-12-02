@@ -120,7 +120,7 @@ struct App {
 /// The engine and the backends as the app starts them, with the Account added and running.
 async fn app(account: Account) -> App {
     let dir = tempfile::tempdir().unwrap();
-    let store = SqliteStore::open(&dir.path().join("mail.sqlite")).unwrap();
+    let store = SqliteStore::open(dir.path().join("mail.sqlite")).unwrap();
     let engine = Engine::open(
         Box::new(store),
         dir.path().join("queue.sqlite"),

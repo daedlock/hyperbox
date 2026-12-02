@@ -40,6 +40,8 @@ Item {
     property bool adding: false
     // The account whose page shows; -1 for none.
     property real accountId: -1
+    // The account whose Gmail addresses are read; -1 for none.
+    property real importingFor: -1
 
     readonly property var sections: [qsTr("General"), qsTr("Appearance"), qsTr("Accounts"), qsTr("Notifications"),
         qsTr("Privacy"), qsTr("Booking"), qsTr("Advanced"), qsTr("About")]
@@ -270,6 +272,13 @@ Item {
             if (error === "") AccountSetup.refresh()
         }
         function onAccountUpdated(account, error) {
+            if (account === root.importingFor) {
+                root.importingFor = -1
+                if (error === "") {
+                    root.showToast(qsTr("Hyperbox read your addresses from Gmail"), false)
+                    return
+                }
+            }
             if (error !== "") root.showToast(error, true)
         }
         function onSyncWindowSaved(error) {
@@ -717,6 +726,16 @@ Item {
         onBackClicked: root.accountId = -1
         onRenamed: name => MailService.updateAccount(root.account.id, name, root.account.tone)
         onColorChosen: tone => MailService.updateAccount(root.account.id, root.account.name, tone)
+        onSenderNameSaved: name => MailService.setSenderName(root.account.id, name)
+        onIdentitySaved: (address, name) => MailService.saveIdentity(root.account.id, address, name)
+        onIdentityRemoved: address => MailService.removeIdentity(root.account.id, address)
+        onSignatureSaved: (address, signature) => MailService.saveSignature(root.account.id, address, JSON.stringify(signature))
+        onImportClicked: {
+            root.importingFor = root.account.id
+            MailService.importGmailIdentities(root.account.id)
+        }
+        importing: root.importingFor >= 0 && root.importingFor === root.accountId
+        cleanHtml: html => Composer.cleanHtml(html)
         signInExpired: root.states.some(a => a.id === root.accountId && a.state === "signIn")
         syncState: root.states.find(a => a.id === root.accountId) ?? null
         signInWaiting: root.signInWaiting && root.signingIn === root.accountId
@@ -1025,10 +1044,10 @@ Item {
                 }
                 SettingRow {
                     title: qsTr("Report a problem")
-                    description: qsTr("Hyperbox opens a GitHub page where you can report the problem.")
+                    description: qsTr("Hyperbox opens a GitHub page where you can report the problem. Attach the log files from %1.").arg(AppInfo.logsFolder)
                     ExternalLink {
                         text: qsTr("New issue")
-                        onClicked: root.openUrl("https://github.com/daedlock/hyperbox/issues/new")
+                        onClicked: root.openUrl(AppInfo.reportUrl.toString())
                     }
                 }
             }

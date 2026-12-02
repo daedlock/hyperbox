@@ -28,7 +28,10 @@ const KEEP: Duration = Duration::from_secs(60);
 
 /// The MIME of the last message read, by its id.
 #[derive(Default)]
-pub(crate) struct LastMime(Mutex<Option<(String, Instant, Arc<Vec<u8>>)>>);
+pub(crate) struct LastMime(Mutex<Option<Kept>>);
+
+/// The message id, when it was read, and its bytes.
+type Kept = (String, Instant, Arc<Vec<u8>>);
 
 impl LastMime {
     fn get(&self, remote_id: &str) -> Option<Arc<Vec<u8>>> {
@@ -78,7 +81,7 @@ impl GraphMail {
             return Ok(answer.body);
         }
         if error::is_item_not_found(answer.status, &answer.body) {
-            return Err(contract::Error::NotFound("the message is gone".into()).into());
+            return Err(contract::Error::NotFound("the message is gone".into()));
         }
         // Another 404 (a mailbox off REST, a passing fault) does not say the message is gone.
         if answer.status == reqwest::StatusCode::NOT_FOUND {
@@ -98,8 +101,7 @@ impl GraphMail {
                 raw
             }
         };
-        hyperbox_mime::part(&raw, part).ok_or_else(|| {
-            contract::Error::NotFound(format!("the message has no part {part}")).into()
-        })
+        hyperbox_mime::part(&raw, part)
+            .ok_or_else(|| contract::Error::NotFound(format!("the message has no part {part}")))
     }
 }

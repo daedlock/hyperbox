@@ -27,8 +27,9 @@ T.Popup {
     // "Draft saved", "Saving…".
     property bool statusError: false
     property string status: qsTr("Draft saved")
-    // The accounts to send from, [{ name, address, tone }], and the address the message is from.
-    // From is an inline Select; a choice sends `fromChanged(address)`.
+    // The addresses to send from, [{ name, address, tone }] (each account's address and aliases,
+    // `name` the one people see), and the address the message is from. From is an inline Select;
+    // a choice sends `fromChanged(address)`.
     property var accounts: []
     readonly property alias fromSelect: fromSelect
     property string fromAddress
@@ -220,6 +221,8 @@ T.Popup {
                     placeholder: qsTr("Choose an account")
                     variant: "inline"
                     label: qsTr("From")
+                    // Room for a name and its address.
+                    listWidth: 360
                     options: control.accounts.map(a => ({ value: a.address, label: a.name || a.address, hint: a.name ? a.address : "", account: a.tone }))
                     value: control.fromAddress
                     onActivated: address => { if (address !== control.fromAddress) control.fromChanged(address) }

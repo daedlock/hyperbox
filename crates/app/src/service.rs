@@ -50,6 +50,7 @@ mod gmail;
 mod graph_move;
 mod microsoft;
 mod opening;
+mod senders;
 mod sign_in;
 mod staged;
 pub use gmail::{BROWSER_TEXT, WAITING_TEXT};
@@ -450,6 +451,7 @@ impl Service {
     /// password in the keyring and starts syncing it, with the CalDAV calendar that setup found.
     /// Its color is the first one no Account has (else the least used). When the keyring
     /// refuses a password, the Account is removed again, so none is left without one.
+    #[allow(clippy::too_many_arguments)]
     pub async fn add_imap_account(
         &self,
         address: &str,

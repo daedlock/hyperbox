@@ -76,7 +76,7 @@ async fn a_reply_all_reaches_the_server_with_its_headers_and_an_undone_one_does_
         .clone();
     let (meta, body) = newest(&engine, "Flight change for Friday").await;
 
-    let start = Start::of(Kind::ReplyAll, &meta, &[own.as_str()]);
+    let start = Start::of(Kind::ReplyAll, &meta, &[own.as_str()], own.clone());
     let request = Request {
         kind: Kind::ReplyAll,
         account: account.0,
@@ -85,6 +85,8 @@ async fn a_reply_all_reaches_the_server_with_its_headers_and_an_undone_one_does_
         text: "Push it to 10:30, please.".into(),
         message: meta.id.0,
         at: None,
+        from: None,
+        signature: None,
         html: None,
         plain: false,
     };
@@ -167,11 +169,13 @@ async fn sending_now_preserves_the_original_reply_after_a_server_delete() {
     let request = Request {
         kind: Kind::Reply,
         account: account.0,
-        recipients: Start::of(Kind::Reply, &meta, &[]).reply,
+        recipients: Start::of(Kind::Reply, &meta, &[], String::new()).reply,
         subject: "Re: Flight change for Friday".into(),
         text: "Sounds good.".into(),
         message: meta.id.0,
         at: None,
+        from: None,
+        signature: None,
         html: None,
         plain: false,
     };
@@ -250,6 +254,8 @@ async fn an_html_forward_draft_survives_a_restart_and_sends_its_server_draft_mim
         text: "FYI".into(),
         message: meta.id.0,
         at: None,
+        from: None,
+        signature: None,
         html: None,
         plain: false,
     };

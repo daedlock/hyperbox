@@ -92,6 +92,7 @@ fn main() {
                     "qml/SettingsView.qml",
                     "qml/SettingsPages.qml",
                     "qml/AccountPage.qml",
+                    "qml/AccountSending.qml",
                     "qml/ListViewOptions.qml",
                     "qml/BookingCall.qml",
                     "qml/BookingTextArea.qml",
@@ -159,6 +160,7 @@ fn main() {
                 "src/qml_dev.rs",
             ])
             .cpp_file("cpp/instance.cpp")
+            .cpp_file("cpp/diagnostics.cpp")
             .cpp_file("cpp/webengine.cpp")
             .cpp_file("cpp/wheel.cpp")
             .cpp_file("cpp/qml_dev.cpp")

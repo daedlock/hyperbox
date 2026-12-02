@@ -17,6 +17,9 @@ const SENT: &str = "a1b2%40example.com.ics";
 /// The name the server keeps and lists: it decodes the request path.
 const NAME: &str = "a1b2@example.com.ics";
 
+/// A change to the fake server that hides its principal, by the case it shows.
+type Breaks = fn(&mut hyperbox_conformance::caldav::DavState);
+
 struct Account {
     fake: Arc<FakeCalDav>,
     caldav: CalDav,
@@ -665,7 +668,7 @@ async fn scheduling_is_the_server_s_on_fastmail_and_icloud() {
 #[tokio::test]
 async fn auto_schedule_with_a_principal_that_cannot_be_read_is_the_server_s() {
     const PRINCIPAL: &str = "/dav/principals/user/lina@fastmail.com/";
-    let cases: [(&str, fn(&mut hyperbox_conformance::caldav::DavState)); 4] = [
+    let cases: [(&str, Breaks); 4] = [
         ("a redirect to another host", |s| {
             s.redirects
                 .insert(PRINCIPAL.into(), "https://evil.example.net/p/".into());

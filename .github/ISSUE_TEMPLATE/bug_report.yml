@@ -76,7 +76,7 @@ body:
     attributes:
       label: Log and crash report
       description: |
-        Attach or paste `hyperbox.log` and the newest `crash-*.txt`, if there is one. They are in `~/.hyperbox/logs/` (`~/.hyperbox-devel/logs/` for a debug build). Read them and remove personal data first.
+        Attach or paste `hyperbox.log`, and the newest `crash-*.txt` or `hang-*.txt` if there is one. They are in `~/.hyperbox/logs/` (`~/.hyperbox-devel/logs/` for a debug build). Read them and remove personal data first.
       render: text
   - type: checkboxes
     id: privacy

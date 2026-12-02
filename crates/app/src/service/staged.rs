@@ -329,6 +329,21 @@ impl Staged {
             }),
         }
     }
+
+    /// Spends one refusal: true while any are left.
+    fn refuse_once(&self) -> bool {
+        let mut left = self.refusals.load(Ordering::SeqCst);
+        while left > 0 {
+            match self
+                .refusals
+                .compare_exchange(left, left - 1, Ordering::SeqCst, Ordering::SeqCst)
+            {
+                Ok(_) => return true,
+                Err(now) => left = now,
+            }
+        }
+        false
+    }
 }
 
 impl MailSource for Staged {
@@ -347,10 +362,7 @@ impl MailSource for Staged {
     ) -> BoxFuture<'a, Result<Changes>> {
         Box::pin(async move {
             if let Stage::Fix(fix) = self.stage
-                && self
-                    .refusals
-                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-                    .is_ok()
+                && self.refuse_once()
             {
                 return Err(fix.error());
             }

@@ -587,7 +587,7 @@ fn remove(
 ) -> ResponseTemplate {
     let key = (calendar.to_owned(), id.to_owned());
     let current = match state.events.get(&key) {
-        Some(event) => Some(event.json.clone()).filter(|_| !event.cancelled),
+        Some(event) => (!event.cancelled).then(|| event.json.clone()),
         None => virtual_instance(state, calendar, id),
     };
     let Some(current) = current else {

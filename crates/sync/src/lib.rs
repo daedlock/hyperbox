@@ -921,7 +921,9 @@ impl Engine {
 
     /// Puts a Message in the Outbox. It leaves after the undo window, or at `at` (Unix
     /// seconds) for a scheduled send, when the Account is online. The From address is the
-    /// Account's (a name in `draft.from` is kept); the engine makes a new Message-ID. `reply` is
+    /// draft's when it is the Account's address or one of its identities, else the Account's
+    /// (a name in `draft.from` is kept); the engine makes a new Message-ID in the Account's
+    /// domain. `reply` is
     /// the Message it answers: the send keeps the provider thread, and that Message is marked
     /// answered after the send.
     ///
@@ -944,11 +946,11 @@ impl Engine {
         at: Option<Timestamp>,
         editor: Option<(String, i64)>,
     ) -> Result<OutboxId> {
-        let (address, provider_thread) = self
+        let (record, provider_thread) = self
             .inner
             .db
             .call(move |s| {
-                let address = local::account(s.store.as_ref(), account)?.address;
+                let record = local::account(s.store.as_ref(), account)?;
                 let thread = match reply {
                     Some(r) => {
                         let m = local::message(s.store.as_ref(), r)?;
@@ -961,14 +963,11 @@ impl Engine {
                     }
                     None => None,
                 };
-                Ok((address, thread))
+                Ok((record, thread))
             })
             .await?;
-        draft.from = Some(Address {
-            name: draft.from.and_then(|f| f.name),
-            email: address.clone(),
-        });
-        let message_id = new_message_id(&address);
+        draft.from = Some(sender(&record, draft.from.take()));
+        let message_id = new_message_id(&record.address);
         let now = self.inner.clock.now_ms();
         let send_at = match at {
             Some(secs) => secs.saturating_mul(1000),
@@ -1290,6 +1289,21 @@ async fn stop(task: JoinHandle<()>) {
     task.abort();
     // The loop never ends by itself, so the result is always "cancelled".
     let _ = task.await;
+}
+
+/// The From of a Message the Account sends: `from` when it is the Account's address or one of
+/// its identities (as the Account spells it), else the Account's address. The name stays.
+fn sender(account: &Account, from: Option<Address>) -> Address {
+    let name = from.as_ref().and_then(|f| f.name.clone());
+    let wanted = from.as_ref().map_or("", |f| f.email.trim());
+    let email = account
+        .identities
+        .iter()
+        .map(|i| i.address.email.as_str())
+        .find(|e| e.eq_ignore_ascii_case(wanted))
+        .unwrap_or(&account.address)
+        .to_owned();
+    Address { name, email }
 }
 
 /// A new Message-ID (without angle brackets) in the domain of the sender's address.

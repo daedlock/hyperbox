@@ -131,7 +131,7 @@ async fn a_calendar_that_keeps_failing_does_not_hold_back_the_others() {
 /// One delta page set: page 1 cancels an event, page 2 has it live again. The later page wins.
 #[tokio::test]
 async fn in_one_page_set_a_later_page_wins() {
-    let source = Scripted::default();
+    let source = Scripted;
     let mut run = Run::start(&source).await;
     run.refreshed().await;
     assert_eq!(run.titles()["e"], "E");
@@ -142,7 +142,6 @@ async fn in_one_page_set_a_later_page_wins() {
 
 /// A source with one calendar and one event "e": a snapshot, then a delta of two pages that
 /// cancels "e" on page 1 and brings it back on page 2.
-#[derive(Default)]
 struct Scripted;
 
 impl CalendarFixture for Scripted {

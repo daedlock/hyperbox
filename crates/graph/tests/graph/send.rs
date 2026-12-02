@@ -264,7 +264,7 @@ async fn as_the_accounts_submission_graph_keeps_the_sent_copy() {
     let raw = message(b"x");
     let sent = MailSubmission::send(&client(&fake), &raw, Some("thread-1")).await;
     assert_eq!(sent, Ok(SentCopy::ServerKept(None)));
-    assert_eq!(fake.state().sent, [raw.clone()]);
+    assert_eq!(fake.state().sent, std::slice::from_ref(&raw));
 
     let graph = client_with(&fake, FakeToken::new(CALENDAR_ONLY_TOKEN));
     assert_eq!(

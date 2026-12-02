@@ -23,6 +23,9 @@ const DAY_MS: i64 = 86_400_000;
 const HOUR_MS: i64 = 3_600_000;
 const WEEK_MS: i64 = 7 * DAY_MS;
 
+/// A change to the fake server that hides its principal, by the case it shows.
+type Breaks = fn(&mut hyperbox_conformance::caldav::DavState);
+
 fn tomorrow() -> i64 {
     (jiff::Timestamp::now().as_millisecond() + DAY_MS) / HOUR_MS * HOUR_MS
 }
@@ -517,7 +520,7 @@ async fn an_organizers_changes_go_by_mail_only_without_server_scheduling() {
 /// invitations, so the engine sends no mail.
 #[tokio::test]
 async fn no_mail_goes_when_a_server_that_schedules_hides_its_principal() {
-    let cases: [(&str, fn(&mut hyperbox_conformance::caldav::DavState)); 3] = [
+    let cases: [(&str, Breaks); 3] = [
         ("a redirect", |s| {
             let principal = s.principal.clone().unwrap();
             s.redirects

@@ -312,8 +312,10 @@ mod tests {
         let new = |store: &SqliteStore| store.count(&new_since(account.id, 150)).unwrap().threads;
         assert_eq!(new(&store), 1, "only the unread people mail after the mark");
         // C3: mail you read before you look is not new.
-        let mut flags = hyperbox_core::contract::model::Flags::default();
-        flags.seen = true;
+        let flags = hyperbox_core::contract::model::Flags {
+            seen: true,
+            ..Default::default()
+        };
         store.set_flags(account.id, "after", flags).unwrap();
         assert_eq!(new(&store), 0);
     }

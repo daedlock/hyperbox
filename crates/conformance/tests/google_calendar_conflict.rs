@@ -123,15 +123,16 @@ async fn keep_mine_cut_after_the_server_stored_it_is_recognised_on_replay() {
 
     run.open().await;
     assert_eq!(outcomes(&mut run, 1).await, [sent(KEEP)]);
-    let state = f.state();
-    let patches: Vec<_> = (state.writes.iter())
-        .filter(|w| w.method == "PATCH")
-        .collect();
-    // The refused edit, then Keep mine once: the replay found its own edit and sent nothing.
-    assert_eq!(patches.len(), 2, "{:?}", state.writes);
-    assert_eq!(state.edits, [KEEP]);
-    assert_eq!(patches[1].body["summary"], "Mine");
-    drop(state);
+    {
+        let state = f.state();
+        let patches: Vec<_> = (state.writes.iter())
+            .filter(|w| w.method == "PATCH")
+            .collect();
+        // The refused edit, then Keep mine once: the replay found its own edit and sent nothing.
+        assert_eq!(patches.len(), 2, "{:?}", state.writes);
+        assert_eq!(state.edits, [KEEP]);
+        assert_eq!(patches[1].body["summary"], "Mine");
+    }
     assert!(run.store().calendar_conflict(cal, ID).unwrap().is_none());
     assert_eq!(states(&run, ID), ["synced"]);
     assert_eq!(title(&run, ID).as_deref(), Some("Mine"));
@@ -335,18 +336,19 @@ async fn an_answer_goes_through_respond_in_both_etag_models() {
         answer(&f, &run, &third, Scope::Following, Rsvp::No, KEEP);
         run.open().await;
         assert_eq!(outcomes(&mut run, 1).await, [sent(KEEP)]);
-        let state = f.state();
-        let writes: Vec<_> = state.writes[before..].iter().collect();
-        let ids: Vec<_> = writes.iter().map(|w| w.id.clone()).collect();
-        assert_eq!(
-            ids,
-            [third.clone(), format!("inv_{}", basic(starts[3]))],
-            "no split"
-        );
-        assert_eq!(writes[0].send_updates.as_deref(), Some("all"));
-        assert_eq!(writes[1].send_updates.as_deref(), Some("none"));
-        assert!(state.writes.iter().all(|w| w.method == "PATCH"));
-        drop(state);
+        {
+            let state = f.state();
+            let writes: Vec<_> = state.writes[before..].iter().collect();
+            let ids: Vec<_> = writes.iter().map(|w| w.id.clone()).collect();
+            assert_eq!(
+                ids,
+                [third.clone(), format!("inv_{}", basic(starts[3]))],
+                "no split"
+            );
+            assert_eq!(writes[0].send_updates.as_deref(), Some("all"));
+            assert_eq!(writes[1].send_updates.as_deref(), Some("none"));
+            assert!(state.writes.iter().all(|w| w.method == "PATCH"));
+        }
         run.stop().await;
     }
 }

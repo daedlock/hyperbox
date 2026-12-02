@@ -44,7 +44,7 @@ impl Queue {
 }
 
 impl Queue {
-    /// A source that keeps no server copies (Graph, JMAP): no copy is due, and none will be.
+    /// A source that keeps no server copies (JMAP): no copy is due, and none will be.
     fn drop_draft_mirrors(&self, account: AccountId) -> Result<()> {
         self.conn
             .execute(

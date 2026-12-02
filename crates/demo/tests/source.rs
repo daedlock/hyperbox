@@ -16,7 +16,7 @@ use hyperbox_core::contract::source::{
 };
 use hyperbox_core::demo::demo;
 use hyperbox_core::mail::ThreadSummary;
-use hyperbox_demo::{DEMO_NOW, DemoSource, LONG_THREAD, demo_accounts};
+use hyperbox_demo::{DEMO_NOW, DemoSource, LONG_THREAD, LONG_THREAD_LIST, demo_accounts};
 
 #[test]
 fn demo_now_is_a_tuesday_at_ten_utc() {
@@ -304,6 +304,28 @@ fn people_are_not_automated_and_machines_are() {
             assert_eq!(meta.automated, thread.summary.automated, "{raw}");
         }
     }
+}
+
+/// The long thread is a team's list: each post that came through it names the list (Reply to
+/// list), stays mail from a person, and only the owner's own copies have no list header.
+#[test]
+fn the_long_thread_came_through_a_list() {
+    let source = DemoSource::new(1);
+    let mut posts = 0;
+    for message in sync_all(&source, 1000).concat() {
+        let (meta, _) = hyperbox_mime::parse(&message.raw, AccountId(1), &message.remote_id, None)
+            .expect("demo mail parses");
+        if !meta.subject.ends_with(LONG_THREAD) {
+            assert_eq!(meta.list_post, None, "{}", meta.subject);
+            continue;
+        }
+        assert!(!meta.automated);
+        let received = !message.folders.iter().any(|f| f == "SENT");
+        let list = received.then(|| LONG_THREAD_LIST.to_owned());
+        assert_eq!(meta.list_post, list, "{:?}", message.folders);
+        posts += usize::from(received);
+    }
+    assert_eq!(posts, 23);
 }
 
 #[test]

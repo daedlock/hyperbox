@@ -98,6 +98,22 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "originalFiles"]
         fn original_files(self: Pin<&mut Composer>, message: f64, json: QString, error: QString);
+        /// The answer to loadQuote: the quote of a reply or the forwarded message as the editor's
+        /// HTML and as plain text, or both empty when the original could not be read.
+        #[qsignal]
+        #[cxx_name = "quoteLoaded"]
+        fn quote_loaded(
+            self: Pin<&mut Composer>,
+            kind: QString,
+            message: f64,
+            html: QString,
+            text: QString,
+        );
+        /// After attachMessage: `json` is `{ account, from, subject, file: { name, mimeType,
+        /// size, sourceUrl } }`, or empty with `error` for people.
+        #[qsignal]
+        #[cxx_name = "messageAttached"]
+        fn message_attached(self: Pin<&mut Composer>, message: f64, json: QString, error: QString);
         /// The send with `key` is in the Outbox as `outbox`; `offline`: its Account is offline,
         /// so it waits for the network.
         #[qsignal]
@@ -144,6 +160,21 @@ pub mod qobject {
         /// change to the people for `suggest` that waits.
         #[qinvokable]
         fn start(self: &Composer, kind: &QString, message: f64);
+        /// The quote that a reply (`kind` reply or replyAll) or a forward of `message` puts in its
+        /// text when the person unfolds it. Answers with `quoteLoaded`.
+        #[qinvokable]
+        #[cxx_name = "loadQuote"]
+        fn load_quote(self: &Composer, kind: &QString, message: f64);
+        /// Forward as attachment: downloads `message` and makes it a `.eml` file for a new
+        /// message. Answers with `messageAttached`.
+        #[qinvokable]
+        #[cxx_name = "attachMessage"]
+        fn attach_message(self: &Composer, message: f64);
+        /// What may be wrong with a composition before it is sent (`compose::checks::Check` as
+        /// JSON): a JSON list of sentences for people, empty when nothing is.
+        #[qinvokable]
+        #[cxx_name = "sendProblems"]
+        fn send_problems(self: &Composer, json: &QString) -> QString;
         /// Puts a composition (`compose::Request` as JSON) in the Outbox. Answers with `sent` or
         /// `refused` and the same `key`.
         #[qinvokable]
@@ -187,6 +218,14 @@ pub mod qobject {
         /// Makes this Outbox row due now. An unsuccessful retry emits undoFailed.
         #[qinvokable]
         fn retry(self: &Composer, outbox: f64);
+        /// Gives this queued Outbox row a new send time (Unix seconds). A refusal emits
+        /// undoFailed.
+        #[qinvokable]
+        fn reschedule(self: &Composer, outbox: f64, at: f64);
+        /// The undo send time from now on, in seconds; 0 sends at once.
+        #[qinvokable]
+        #[cxx_name = "setUndoWindow"]
+        fn set_undo_window(self: &Composer, seconds: i32);
         /// Sends every queued Outbox Message at once, without the rest of its undo window: the
         /// quit warning's "Send now and quit". Answers with sentNow or sendNowFailed.
         #[qinvokable]
@@ -254,6 +293,7 @@ enum OutboxAction {
     Hold(OutboxId, bool),
     Undo(OutboxId),
     Retry(OutboxId),
+    Reschedule(OutboxId, Timestamp),
     SendWaiting,
     Editor(drafts::Action),
     RefreshDrafts,
@@ -315,6 +355,14 @@ async fn run_outbox_actions(
             }
             OutboxAction::Retry(id) => {
                 let Err(e) = s.engine.send_now(id).await else {
+                    continue;
+                };
+                qt.queue(move |composer| {
+                    composer.undo_failed(id.0 as f64, QString::from(too_late(e).as_str()))
+                })
+            }
+            OutboxAction::Reschedule(id, at) => {
+                let Err(e) = s.engine.reschedule(id, at).await else {
                     continue;
                 };
                 qt.queue(move |composer| {
@@ -492,6 +540,91 @@ impl qobject::Composer {
         });
     }
 
+    fn load_quote(&self, kind: &QString, message: f64) {
+        let name = kind.to_string();
+        let qt = self.qt_thread();
+        let s = service();
+        s.spawn(async move {
+            let quote = match Kind::parse(&name) {
+                Some(kind @ (Kind::Reply | Kind::ReplyAll | Kind::ReplyList | Kind::Forward))
+                    if message >= 0.0 =>
+                {
+                    s.engine
+                        .read(move |store| store.message(MessageId(message as i64)))
+                        .await
+                        .map_err(|e| log::warn!("the quote did not load: {e}"))
+                        .ok()
+                        .and_then(|(_, meta, body)| {
+                            crate::compose::quote(kind, &meta, &body, local_offset(meta.date))
+                        })
+                }
+                _ => None,
+            };
+            let (html, text) =
+                quote.map_or_else(Default::default, |rich| (rich.editor_html(), rich.text()));
+            let _ = qt.queue(move |composer| {
+                composer.quote_loaded(
+                    QString::from(&name),
+                    message,
+                    QString::from(&html),
+                    QString::from(&text),
+                )
+            });
+        });
+    }
+
+    fn attach_message(&self, message: f64) {
+        let qt = self.qt_thread();
+        let s = service();
+        s.spawn(async move {
+            let result = async {
+                let (_, meta, _) = s
+                    .engine
+                    .read(move |store| store.message(MessageId(message as i64)))
+                    .await?;
+                let file = original_files::message_file(s, &meta).await?;
+                let from = s
+                    .account(meta.account)
+                    .map(|a| sender::reply_from(&a, &meta))
+                    .unwrap_or_default();
+                Ok::<_, Error>(json!({
+                    "account": meta.account.0,
+                    "from": from,
+                    "subject": crate::compose::forward_subject(&meta.subject),
+                    "file": file,
+                }))
+            }
+            .await;
+            let (json, error) = match result {
+                Ok(value) => (value.to_string(), String::new()),
+                Err(e) => {
+                    log::warn!("forward as attachment: {e}");
+                    let text = match e {
+                        Error::Offline(_) => {
+                            "Connect to the internet to forward this message as an attachment."
+                        }
+                        Error::NotFound(_) => "This message is no longer on the server.",
+                        _ => "Hyperbox could not download the message. Try again.",
+                    };
+                    (String::new(), text.to_string())
+                }
+            };
+            let _ = qt.queue(move |composer| {
+                composer.message_attached(message, QString::from(&json), QString::from(&error))
+            });
+        });
+    }
+
+    fn send_problems(&self, json: &QString) -> QString {
+        let problems = serde_json::from_str(&json.to_string())
+            .map(|check| crate::compose::checks::problems(&check))
+            .unwrap_or_else(|e| {
+                log::warn!("the pre-send checks could not read the composition: {e}");
+                Vec::new()
+            });
+        QString::from(to_json(&problems).as_str())
+    }
+
     fn send(&self, key: i32, json: &QString) {
         self.queue_outbox(OutboxAction::Send(key, json.to_string()));
     }
@@ -551,6 +684,20 @@ impl qobject::Composer {
 
     fn retry(&self, outbox: f64) {
         self.queue_outbox(OutboxAction::Retry(OutboxId(outbox as i64)));
+    }
+
+    fn reschedule(&self, outbox: f64, at: f64) {
+        self.queue_outbox(OutboxAction::Reschedule(
+            OutboxId(outbox as i64),
+            at as Timestamp,
+        ));
+    }
+
+    fn set_undo_window(&self, seconds: i32) {
+        let seconds = u64::try_from(seconds).unwrap_or(0);
+        service()
+            .engine
+            .set_undo_window(std::time::Duration::from_secs(seconds));
     }
 
     fn read_outbox(&self, outbox: f64) {
@@ -622,9 +769,7 @@ async fn send_composition(
     // A reply keeps its provider thread and marks the original answered; a reply
     // from another Account is a new Message to the same people.
     let reply = original
-        .filter(|(_, meta, _)| {
-            matches!(request.kind, Kind::Reply | Kind::ReplyAll) && meta.account == account
-        })
+        .filter(|(_, meta, _)| request.kind.is_reply() && meta.account == account)
         .map(|(_, meta, _)| meta.id);
     let id = if let Some(key) = key {
         s.engine

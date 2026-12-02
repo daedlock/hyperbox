@@ -135,6 +135,7 @@ The icons are the app icon at 16 to 512 px and as an SVG (`scalable`), and the t
 ### Why each file
 
 - **The desktop entry** is `DBusActivatable`. A launcher or dock reaches a running Hyperbox over D-Bus and opens its window at once. When Hyperbox does not run, the bus starts it ([ADR 0009](adr/0009-background-process-and-launcher.md)).
+- **Mail links.** The desktop entry says Hyperbox opens `mailto:` links (`MimeType=x-scheme-handler/mailto`): a mail link in a browser or another app then starts a new message in Hyperbox. To make Hyperbox the default for mail links, run `xdg-mime default email.hyperbox.Hyperbox.desktop x-scheme-handler/mailto` (or choose it in your desktop's default apps).
 - **The `hyperbox:` link.** The desktop entry handles `x-scheme-handler/hyperbox`. After a Google or Microsoft sign-in, the browser page's "Open Hyperbox" button opens `hyperbox://return`, which brings the running Hyperbox to the front. `update-desktop-database` (from `desktop-file-utils`) lets `xdg-open` find the handler.
 - **The portal** uses the desktop entry to identify Hyperbox for notifications, the background permission and start at login.
 - **The tray icon** is the one-color glyph: a box with paper inside while new mail waits, an empty box when the inbox is clear. The desktop gives the installed symbolic icon its panel's text color. Without the installed icons, the glyph is white on a dark desktop and black on a light one.

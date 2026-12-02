@@ -3,13 +3,15 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// The reply box (R, Shift R, F): the recipients with a Reply / Reply all / Forward switch, the body,
-// and a footer with attach, pop out, discard, the draft status, Send later and Send. `joined`: it is
+// The reply box (R, Shift R, F): the recipients with a Reply / Reply all / Reply to list / Forward switch, the body,
+// and a footer with attach, pop out, discard, the draft status and Send (SendButton: Send later,
+// and Send and archive with `canSendAndArchive`). `joined`: it is
 // the bottom part of the MessageCard it answers, so the card draws the surface and the ring.
 // InlineReply { to: ["Lina Haddad"]; status: qsTr("Draft saved") }; reply.editor.load(html, text)
 // With more than one address to send from (`senders`), a From line above To picks one, as the
 // ComposeSheet's From: a choice sends `fromChanged(address)`.
-// Keys in the body: Ctrl Enter sends, Ctrl Shift Enter pops out, Esc closes and keeps the draft.
+// Keys in the body: Ctrl Enter sends, Ctrl Alt Enter sends and archives, Ctrl Shift Enter pops out,
+// Ctrl Shift L opens Send later, Esc closes and keeps the draft.
 T.Control {
     id: root
 
@@ -25,17 +27,21 @@ T.Control {
     property alias suggestions: fields.suggestions
     readonly property alias recipientEditor: fields
     readonly property bool narrow: width < 420
-    // reply | replyAll | forward
+    // reply | replyAll | replyList | forward
     property string mode: "reply"
     property bool canReplyAll: true
+    // The answered message came through a mailing list: Reply to list.
+    property bool canReplyList: false
     property bool canForward: false
     // Inside a MessageCard (`MessageCard.reply`): no surface or ring of its own.
     property bool joined: false
     // Forward: the forwarded message's sender and date, as in "Lina Haddad · Tue 09:41".
     property string forwarded
-    // The answered message's text (StyledText): folded behind "Show quoted text" (it is sent either way).
-    property string quote
-    property bool quoteOpen: false
+    // The quote (a forward: the forwarded message) waits folded under the text ("•••", or the
+    // forwarded message's card and "•••"): `quoteOpened` asks to put it in the text, where the
+    // person can trim or delete it. Left folded, it is sent as it is.
+    property bool quoteFolded: false
+    signal quoteOpened()
     // The answered message's body is not downloaded and the account is offline (old-mail.md
     // Part 2): a note says the reply is sent without the quote.
     property bool quoteMissing: false
@@ -64,30 +70,40 @@ T.Control {
     readonly property bool attachmentDropActive: dropTarget.active
     function attachmentChipAt(index) { return fileTray.chipAt(index) }
     signal filesDropped(var urls)
+    // Image files dropped on the text, at the body's text `position`.
+    signal imagesDropped(var urls, int position)
     signal attachmentOpened(int index)
     signal attachmentOpenExternal(int index)
     property var attachments: []
     signal attachmentRemoved(int index)
 
     property bool canSendLater: true
+    property bool canSendAndArchive: false
     // Draws the focused look without input, for the gallery: focus.
     property string forceState: ""
 
-    readonly property bool hasModes: canReplyAll || canForward
+    readonly property bool hasModes: canReplyAll || canReplyList || canForward
     readonly property bool showFocus: body.activeFocus || fields.activeRow.input.activeFocus || forceState === "focus"
     // The body, to focus it when the reply opens.
     readonly property alias editor: body
+    readonly property alias sendButton: sendButton
 
     signal recipientEntered(string text, string field)
     signal recipientRemoved(int index)
     signal suggestionAccepted(int index, string field)
-    function send() {
+    // Send, Send later (`at`: the time) and Send and archive check the recipients first.
+    function send(at, archive) {
         if (!canSend) return
         fields.commitPending()
-        if (!fields.selectInvalid()) sendClicked()
+        if (fields.selectInvalid()) return
+        if (at) sendLaterChosen(at)
+        else if (archive) sendAndArchiveClicked()
+        else sendClicked()
     }
+    function openSendMenu() { sendButton.openMenu(true) }
     signal sendClicked()
-    signal sendLaterClicked()
+    signal sendLaterChosen(date when)
+    signal sendAndArchiveClicked()
     signal attachClicked()
     signal popOutClicked()
     signal discardClicked()
@@ -130,6 +146,7 @@ T.Control {
         label: qsTr("Reply mode")
         options: [{ value: "reply", label: qsTr("Reply") }].concat(
             root.canReplyAll ? [{ value: "replyAll", label: qsTr("Reply all") }] : [],
+            root.canReplyList ? [{ value: "replyList", label: qsTr("Reply to list") }] : [],
             root.canForward ? [{ value: "forward", label: qsTr("Forward"), disabled: root.forwardOffline && root.mode !== "forward",
                                  reason: qsTr("Connect to the internet to forward this message.") }] : [])
         value: root.mode
@@ -147,8 +164,14 @@ T.Control {
             event.accepted = true
             return
         }
+        if (event.key === Qt.Key_L && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && root.canSendLater) {
+            root.openSendMenu()
+            event.accepted = true
+            return
+        }
         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
             if (event.modifiers & Qt.ShiftModifier) root.popOutClicked()
+            else if (event.modifiers & Qt.AltModifier) { if (root.canSendAndArchive) root.send(null, true) }
             else root.send()
             event.accepted = true
         } else if (event.key === Qt.Key_Escape) {
@@ -274,13 +297,16 @@ T.Control {
                 anchors.fill: parent
                 reply: true
                 enabled: root.canAttach
+                editor: body
                 onFilesDropped: urls => root.filesDropped(urls)
+                onImagesDropped: (urls, position) => root.imagesDropped(urls, position)
             }
         }
 
-        // .hb-reply__fwd: the forwarded message, margin 0 18px 12px, padding 10px 12px.
+        // .hb-reply__fwd: the forwarded message, margin 0 18px 12px, padding 10px 12px. Folded only:
+        // unfolded, the message is in the text.
         Rectangle {
-            visible: root.mode === "forward" && root.forwarded !== ""
+            visible: root.mode === "forward" && root.forwarded !== "" && root.quoteFolded
             Layout.fillWidth: true
             Layout.leftMargin: 18
             Layout.rightMargin: 18
@@ -307,38 +333,15 @@ T.Control {
                 }
             }
         }
-        // .hb-reply__quote: the answered message, folded (margin -4px 18px 4px).
-        ColumnLayout {
-            visible: root.mode !== "forward" && root.quote !== ""
-            Layout.fillWidth: true
+        // The folded quote, under the text (margin -4px 18px 8px).
+        QuoteFold {
+            objectName: "quoteFold"
+            visible: root.quoteFolded && !(root.quoteMissing && root.mode !== "forward")
             Layout.leftMargin: 18
-            Layout.rightMargin: 18
             Layout.topMargin: -4
-            Layout.bottomMargin: 4
-            spacing: 0
-            Button {
-                variant: "ghost"
-                size: "sm"
-                onCard: true
-                Layout.leftMargin: -8
-                text: root.quoteOpen ? qsTr("Hide quoted text") : qsTr("… Show quoted text")
-                Accessible.description: root.quoteOpen ? qsTr("Expanded") : qsTr("Collapsed")
-                onClicked: root.quoteOpen = !root.quoteOpen
-            }
-            Disclosure {
-                objectName: "replyQuoteDisclosure"
-                Layout.fillWidth: true
-                Layout.maximumWidth: Math.round(52 * bodyMetrics.ch)
-                expanded: root.quoteOpen && root.mode !== "forward" && root.quote !== ""
-                topInset: 8
-                sourceComponent: Label {
-                    style: Theme.text.body
-                    color: Theme.fgMuted
-                    wrapMode: Text.WordWrap
-                    textFormat: Text.StyledText
-                    text: root.quote
-                }
-            }
+            Layout.bottomMargin: 8
+            text: root.mode === "forward" ? qsTr("Show forwarded message") : qsTr("Show quoted text")
+            onClicked: root.quoteOpened()
         }
         // .hb-reply__note: 12/16 fg-subtle, margin -4px 18px 4px.
         Label {
@@ -442,23 +445,16 @@ T.Control {
                 Accessible.name: text
             }
             Item { Layout.fillWidth: true }
-            Button {
-                visible: root.canSendLater
-                onCard: true
-                icon.name: "clock"
-                text: qsTr("Send later")
-                onClicked: root.sendLaterClicked()
-            }
-            Button {
+            SendButton {
+                id: sendButton
                 Layout.leftMargin: 8
-                variant: "primary"
-                icon.name: "send"
-                text: qsTr("Send")
-                kbd: "Ctrl Enter"
-                enabled: root.canSend
-                loading: root.sending
-                loadingLabel: qsTr("Sending…")
-                onClicked: root.send()
+                canSend: root.canSend
+                sending: root.sending
+                canSendLater: root.canSendLater
+                canArchive: root.canSendAndArchive
+                onSendClicked: root.send()
+                onSendLaterChosen: when => root.send(when)
+                onSendAndArchiveClicked: root.send(null, true)
             }
         }
     }

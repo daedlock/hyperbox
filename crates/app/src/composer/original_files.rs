@@ -9,6 +9,7 @@ use serde_json::Value;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
+use std::path::PathBuf;
 use uuid::Uuid;
 
 pub(super) async fn read(
@@ -33,15 +34,50 @@ pub(super) async fn read(
     .map_err(|e| Error::Storage(e.to_string()))
 }
 
-fn entry(file: DraftAttachment, html: &str) -> std::io::Result<Value> {
+/// `meta` as a file to attach (Forward as attachment): its bytes from the server, in a private
+/// `.eml` file named after its subject. The file entry is as `read` gives them.
+pub(super) async fn message_file(s: &Service, meta: &MessageMeta) -> Result<Value> {
+    let raw = s.engine.raw_message(meta.account, &meta.remote_id).await?;
+    let name = eml_name(&meta.subject);
+    tokio::task::spawn_blocking(move || {
+        let path = private_file(&name, &raw)?;
+        Ok::<_, std::io::Error>(json!({
+            "name": name,
+            "mimeType": "message/rfc822",
+            "size": raw.len(),
+            "sourceUrl": file_url(&path.to_string_lossy()),
+        }))
+    })
+    .await
+    .map_err(|_| Error::Storage("Could not read the message.".into()))?
+    .map_err(|e| Error::Storage(e.to_string()))
+}
+
+/// The file name of an attached message: its subject, else "message", with `.eml`.
+fn eml_name(subject: &str) -> String {
+    let subject = subject.replace(['/', '\\'], "-");
+    let name = match subject.trim() {
+        "" => "message".to_string(),
+        text => hyperbox_sync::safe_name(text),
+    };
+    format!("{name}.eml")
+}
+
+/// Writes `data` to a new file only this user can read, in a new private folder.
+fn private_file(name: &str, data: &[u8]) -> std::io::Result<PathBuf> {
     let dir = crate::attachment_files::open_dir(&Uuid::new_v4().to_string())?;
-    let path = dir.join(hyperbox_sync::safe_name(&file.name));
+    let path = dir.join(hyperbox_sync::safe_name(name));
     OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(&path)?
-        .write_all(&file.data)?;
+        .write_all(data)?;
+    Ok(path)
+}
+
+fn entry(file: DraftAttachment, html: &str) -> std::io::Result<Value> {
+    let path = private_file(&file.name, &file.data)?;
     let mut entry = json!({
         "name": file.name,
         "mimeType": file.mime_type,
@@ -87,5 +123,14 @@ mod tests {
         assert!(!shown_inline("other@example.com", html));
         assert!(!shown_inline("bad id", "cid:bad id"));
         assert_eq!(file_url("/run/a b/é.png"), "file:///run/a%20b/%C3%A9.png");
+    }
+
+    #[test]
+    fn an_attached_message_is_named_after_its_subject() {
+        assert_eq!(eml_name("Flight change"), "Flight change.eml");
+        assert_eq!(eml_name("Q3/Q4 plan"), "Q3-Q4 plan.eml");
+        assert_eq!(eml_name("  "), "message.eml");
+        assert_eq!(eml_name("..\\x\u{0}"), "-x.eml");
+        assert!(eml_name(&"a".repeat(500)).len() <= 204);
     }
 }

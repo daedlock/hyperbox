@@ -52,6 +52,10 @@ _Avoid_: Compose, unsent message
 The local queue of Messages waiting to leave Hyperbox; holds them while offline, during the undo window, or until a scheduled send time.
 _Avoid_: Queue, pending, send queue
 
+**Scheduled**:
+The Outbox Messages that wait for a send time to come (Send later); the sidebar lists them apart from the Outbox. Hyperbox sends one at its time while it runs, or when it opens after that time.
+_Avoid_: Snoozed, delayed, later
+
 **Identity**:
 An address an Account sends from: its own address, or an alias the provider lets it use; each has the name people see and its own Signature. A reply is from the Identity the original was sent to.
 _Avoid_: Persona, send-as (Gmail's word)

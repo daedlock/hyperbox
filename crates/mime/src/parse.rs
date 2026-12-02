@@ -10,7 +10,7 @@ use mail_parser::{
     Addr, DateTime, HeaderValue, Message, MessageParser, MessagePart, MimeHeaders, PartType,
 };
 
-use crate::automated::automated;
+use crate::automated::{automated, list_post};
 use crate::snippet::snippet;
 
 /// Read a server draft for editing, including private recipients and decoded attachment bytes.
@@ -101,6 +101,7 @@ pub fn parse(
         folders: Vec::new(),
         attachments: attachments(&message),
         automated: automated(&headers),
+        list_post: list_post(&headers),
         size: raw.len() as u64,
     };
     Ok((meta, body))

@@ -42,24 +42,8 @@ impl GraphMail {
     /// Sends `split`, the person's message cut into a skeleton and attachments, through a
     /// draft. `message_id` is without angle brackets.
     pub(crate) async fn send_large(&self, split: &Split, message_id: &str) -> Result<ServerKept> {
-        let folder = self.outgoing_folder().await?;
-        let made = async {
-            self.remove_drafts(&folder, message_id).await?;
-            self.create_draft(&folder, &split.skeleton).await
-        };
-        // The folder may be gone: the next try looks for it again.
-        let draft = made.await.inspect_err(|_| self.forget_folder())?;
-        let mut sent = Ok(());
-        for part in &split.parts {
-            sent = self.attach(&draft, part).await;
-            if sent.is_err() {
-                break;
-            }
-        }
-        let sent = match sent {
-            Ok(()) => self.send_draft(&draft).await,
-            Err(err) => Err(err),
-        };
+        let draft = self.build_hidden(split, message_id).await?;
+        let sent = self.send_draft(&draft).await;
         // Graph may be sending it: only a clear "not sent" removes the draft. A later try
         // removes it too, if this request cannot.
         if sent.as_ref().is_err_and(|e| *e != Error::SendUnconfirmed) {
@@ -68,9 +52,29 @@ impl GraphMail {
         sent
     }
 
+    /// A whole draft of `split` in the hidden folder, with every attachment; its id. What an
+    /// earlier try with this Message-ID left there goes first. A try that fails removes its own
+    /// draft, when it can.
+    pub(super) async fn build_hidden(&self, split: &Split, message_id: &str) -> Result<String> {
+        let folder = self.outgoing_folder().await?;
+        let made = async {
+            self.remove_drafts(&folder, message_id).await?;
+            self.create_draft(&folder, &split.skeleton).await
+        };
+        // The folder may be gone: the next try looks for it again.
+        let draft = made.await.inspect_err(|_| self.forget_folder())?;
+        for part in &split.parts {
+            if let Err(err) = self.attach(&draft, part).await {
+                let _ = self.remove(&draft).await;
+                return Err(err);
+            }
+        }
+        Ok(draft)
+    }
+
     /// The id of the hidden folder, made when the mailbox has none. A make whose answer was
     /// lost made it: Graph then says 409 and a look finds it.
-    async fn outgoing_folder(&self) -> Result<String> {
+    pub(super) async fn outgoing_folder(&self) -> Result<String> {
         if let Some(id) = self.outgoing.lock().unwrap().clone() {
             return Ok(id);
         }
@@ -99,13 +103,13 @@ impl GraphMail {
         Ok(id)
     }
 
-    fn forget_folder(&self) {
+    pub(super) fn forget_folder(&self) {
         *self.outgoing.lock().unwrap() = None;
     }
 
     /// The hidden folder named [`FOLDER`] at the top of the mailbox. A folder of that name that
     /// is not hidden is the person's: it is never used.
-    async fn find_folder(&self) -> Result<Option<String>> {
+    pub(super) async fn find_folder(&self) -> Result<Option<String>> {
         let mut url = self.api.url(&["me", "mailFolders"]);
         url.query_pairs_mut()
             .append_pair("includeHiddenFolders", "true")
@@ -139,7 +143,7 @@ impl GraphMail {
     /// Removes every draft in `folder` with this Message-ID: what an earlier try left. An item
     /// that is not a draft (`isDraft` false or not given) may be a message that `send` took and
     /// Exchange did not move yet: it stays.
-    async fn remove_drafts(&self, folder: &str, message_id: &str) -> Result<()> {
+    pub(super) async fn remove_drafts(&self, folder: &str, message_id: &str) -> Result<()> {
         let mut url = self.api.url(&["me", "mailFolders", folder, "messages"]);
         let filter = format!(
             "internetMessageId eq {}",
@@ -166,7 +170,7 @@ impl GraphMail {
     }
 
     /// `permanentDelete`: the draft goes to the purges folder, which no client shows.
-    async fn remove(&self, draft: &str) -> Result<()> {
+    pub(super) async fn remove(&self, draft: &str) -> Result<()> {
         let url = self.api.url(&["me", "messages", draft, "permanentDelete"]);
         let request = Request {
             body: Some(Body::Empty),
@@ -180,7 +184,7 @@ impl GraphMail {
     }
 
     /// A draft from the skeleton's MIME in `folder`; its id.
-    async fn create_draft(&self, folder: &str, skeleton: &[u8]) -> Result<String> {
+    pub(super) async fn create_draft(&self, folder: &str, skeleton: &[u8]) -> Result<String> {
         let url = self.api.url(&["me", "mailFolders", folder, "messages"]);
         let request = Request {
             body: Some(Body::Mime(STANDARD.encode(skeleton))),
@@ -194,7 +198,7 @@ impl GraphMail {
     }
 
     /// One attachment: one request when it fits, else an upload session.
-    async fn attach(&self, draft: &str, part: &Part) -> Result<()> {
+    pub(super) async fn attach(&self, draft: &str, part: &Part) -> Result<()> {
         let mut file = json!({
             "@odata.type": "#microsoft.graph.fileAttachment",
             "name": part.name,
@@ -300,7 +304,7 @@ fn next_expected(body: &[u8]) -> Option<usize> {
 }
 
 /// A step before `send` whose folder or draft is gone: a new try makes them again.
-fn step(err: Error) -> Error {
+pub(super) fn step(err: Error) -> Error {
     match err {
         Error::NotFound(_) => error::outgoing_draft_missing(),
         other => other,
@@ -308,7 +312,7 @@ fn step(err: Error) -> Error {
 }
 
 /// The `id` of a created item.
-fn id_of(body: &[u8]) -> Result<String> {
+pub(super) fn id_of(body: &[u8]) -> Result<String> {
     let body: Value = serde_json::from_slice(body).map_err(|_| error::unreadable())?;
     let id = body
         .get("id")
@@ -318,7 +322,7 @@ fn id_of(body: &[u8]) -> Result<String> {
 }
 
 /// An OData string literal: in single quotes, a quote doubled.
-fn odata_text(text: &str) -> String {
+pub(super) fn odata_text(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
 

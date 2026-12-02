@@ -1,0 +1,334 @@
+//! The checks before a send: what the person may have missed. The composer shows them in one
+//! dialog with "Send anyway" and "Go back"; none of them stops a send.
+//!
+//! - A forgotten file: the person's own text (not a quote, not the signature) says a file is
+//!   attached, and none is. English, with the common phrases in German, French and Spanish. A
+//!   word right after a negation ("no attachment needed", "without attachments") or after
+//!   someone else's ("your attachment") does not count.
+//! - No subject on a new message (a reply or a forward has one from the original).
+//! - Reply all to a message you got in Bcc: you are not in its To or Cc.
+//! - More than [`MANY_PEOPLE`] people in To and Cc.
+
+use serde::Deserialize;
+
+use super::{Field, Kind, Request};
+
+/// More people than this in To and Cc asks first.
+pub const MANY_PEOPLE: usize = 25;
+
+/// Words and phrases that say a file is attached, lowercase, as whole words.
+const ATTACHED: &[&str] = &[
+    // English
+    "attached",
+    "attachment",
+    "attachments",
+    "attaching",
+    "i attach",
+    "enclosed",
+    "pfa",
+    // German
+    "anbei",
+    "angehängt",
+    "im anhang",
+    "siehe anhang",
+    // French
+    "ci-joint",
+    "ci-jointe",
+    "ci-joints",
+    "ci-jointes",
+    "pièce jointe",
+    "pièces jointes",
+    // Spanish
+    "adjunto",
+    "adjunta",
+    "adjuntos",
+    "adjuntas",
+    "adjuntado",
+];
+
+/// A word before the phrase that turns it around: a negation, or someone else's file.
+const NOT_MINE: &[&str] = &[
+    "no", "not", "without", "nothing", "never", "your", "their", "his", "her", "kein", "keine",
+    "keinen", "ohne", "nicht", "ihr", "ihre", "ihren", "dein", "deine", "deinen", "sans", "pas",
+    "aucun", "aucune", "votre", "vos", "ta", "tes", "sin", "ningún", "ninguna", "ningun", "su",
+    "sus", "tu", "tus",
+];
+
+/// How many words before a phrase a negation reaches ("I have not attached").
+const REACH: usize = 3;
+
+/// What the check needs: the send's fields, the number of files, and whether the person was
+/// in Bcc of the original (`compose::Start::in_bcc`).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Check {
+    #[serde(flatten)]
+    pub request: Request,
+    #[serde(default)]
+    pub files: usize,
+    #[serde(default)]
+    pub in_bcc: bool,
+}
+
+/// What may be wrong, as sentences for people, in the dialog's order.
+pub fn problems(check: &Check) -> Vec<String> {
+    let request = &check.request;
+    let mut out = Vec::new();
+    if check.files == 0 && mentions_attachment(&request.written()) {
+        out.push("Your text mentions a file, but nothing is attached.".to_string());
+    }
+    if request.kind == Kind::New && request.subject.trim().is_empty() {
+        out.push("This message has no subject.".to_string());
+    }
+    if request.kind == Kind::ReplyAll && check.in_bcc {
+        out.push("You were in Bcc. Replying to all tells everyone you got it.".to_string());
+    }
+    let people = request
+        .recipients
+        .iter()
+        .filter(|r| r.field != Field::Bcc)
+        .count();
+    if people > MANY_PEOPLE {
+        out.push(format!("This goes to {people} people."));
+    }
+    out
+}
+
+/// Whether `text` (the person's own text) says a file is attached. Quoted lines ("> "), and
+/// everything after a signature line ("-- ") or a forwarded or original message header, are
+/// someone else's words.
+pub fn mentions_attachment(text: &str) -> bool {
+    let mut own = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed == "--"
+            || line.trim_end() == "-- "
+            || trimmed.starts_with("---------- Forwarded message")
+            || trimmed.starts_with("-----Original Message-----")
+        {
+            break;
+        }
+        if !trimmed.starts_with('>') {
+            own.push(line);
+        }
+    }
+    own.join("\n")
+        .split(['.', '!', '?', ';', '\n'])
+        .any(|sentence| sentence_mentions(&words(sentence)))
+}
+
+/// The lowercase words of `text`: letters and digits, with ' and - inside a word.
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .replace('’', "'")
+        .split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '-'))
+        .map(|w| w.trim_matches(['\'', '-']))
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn sentence_mentions(words: &[String]) -> bool {
+    ATTACHED.iter().any(|phrase| {
+        let phrase: Vec<&str> = phrase.split(' ').collect();
+        words.windows(phrase.len()).enumerate().any(|(at, window)| {
+            window.iter().zip(&phrase).all(|(w, p)| w == p)
+                && !words[at.saturating_sub(REACH)..at]
+                    .iter()
+                    .any(|w| NOT_MINE.contains(&w.as_str()) || w.ends_with("n't"))
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compose::{Recipient, SignatureUse};
+
+    fn check(kind: Kind, subject: &str, text: &str) -> Check {
+        Check {
+            request: Request {
+                quote_in_text: false,
+                inline_files: vec![],
+                kind,
+                account: 1,
+                recipients: vec![Recipient::typed("lina@example.com")],
+                subject: subject.into(),
+                text: text.into(),
+                html: None,
+                plain: true,
+                message: if kind == Kind::New { -1 } else { 7 },
+                at: None,
+                from: None,
+                signature: None,
+            },
+            files: 0,
+            in_bcc: false,
+        }
+    }
+
+    #[test]
+    fn phrases_that_say_a_file_is_attached_are_caught() {
+        for text in [
+            "I've attached the report.",
+            "Please see attached",
+            "See the attached file for details",
+            "Please find attached the invoice",
+            "The attachment has the numbers",
+            "Two attachments: the plan and the budget",
+            "I'm attaching the slides now",
+            "I attach my CV",
+            "Enclosed is the signed form",
+            "PFA",
+            "Anbei die Rechnung",
+            "Die Folien sind im Anhang",
+            "Veuillez trouver ci-joint le contrat",
+            "Voici la pièce jointe",
+            "Te envío el archivo adjunto",
+            "Hi Lina,\n\nI’ve ATTACHED it.\n\nThanks",
+        ] {
+            assert!(mentions_attachment(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn other_words_negations_and_someone_elses_files_are_not() {
+        for text in [
+            "",
+            "See you at lunch.",
+            "The unattached garage is for sale",
+            "No attachment needed, the link works",
+            "I have not attached it yet",
+            "I haven't attached the file, it is too big",
+            "Sent without attachments on purpose",
+            "Thanks for your attachment!",
+            "Their attachments did not open",
+            "Ohne Anhang, bitte",
+            "Merci, sans pièce jointe",
+            "Sin adjunto por ahora",
+            "Detached house, enclosure, attach-free",
+        ] {
+            assert!(!mentions_attachment(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn quotes_signatures_and_forwarded_text_are_not_the_persons_words() {
+        assert!(!mentions_attachment(
+            "Sounds good.\n\n> I attached the plan."
+        ));
+        assert!(!mentions_attachment(
+            "Thanks!\n\n-- \nLina\nAttachments are scanned for viruses."
+        ));
+        assert!(!mentions_attachment(
+            "FYI\n\n---------- Forwarded message ---------\nFrom: Omar\nSee attached."
+        ));
+        assert!(!mentions_attachment(
+            "OK\n-----Original Message-----\nThe attachment is here"
+        ));
+        // The person's own line above a quote still counts.
+        assert!(mentions_attachment("See attached.\n\n> Can you send it?"));
+    }
+
+    #[test]
+    fn a_mention_without_files_asks_and_with_files_does_not() {
+        let mut c = check(Kind::Reply, "Re: Plan", "I attached the plan.");
+        assert_eq!(
+            problems(&c),
+            vec!["Your text mentions a file, but nothing is attached."]
+        );
+        c.files = 1;
+        assert!(problems(&c).is_empty());
+    }
+
+    #[test]
+    fn a_signature_the_composer_added_is_not_the_persons_text() {
+        let mut c = check(
+            Kind::New,
+            "Plan",
+            "Here it is.\n\nLina\nAttachments are scanned.",
+        );
+        c.request.signature = Some(SignatureUse {
+            html: "<p>Lina</p><p>Attachments are scanned.</p>".into(),
+            below: false,
+        });
+        assert!(problems(&c).is_empty(), "{:?}", problems(&c));
+        // The same words typed by the person count.
+        c.request.signature = None;
+        assert_eq!(problems(&c).len(), 1);
+    }
+
+    #[test]
+    fn the_formatted_text_is_read_with_its_quotes() {
+        let mut c = check(Kind::New, "Plan", "");
+        c.request.plain = false;
+        c.request.html = Some("<p>Thanks</p><blockquote><p>I attached it</p></blockquote>".into());
+        assert!(problems(&c).is_empty(), "{:?}", problems(&c));
+        c.request.html = Some("<p>Find <b>attached</b> the plan</p>".into());
+        assert_eq!(problems(&c).len(), 1);
+    }
+
+    #[test]
+    fn only_a_new_message_needs_a_subject() {
+        assert_eq!(
+            problems(&check(Kind::New, "  ", "Hi")),
+            vec!["This message has no subject."]
+        );
+        assert!(problems(&check(Kind::New, "Lunch", "Hi")).is_empty());
+        for kind in [Kind::Reply, Kind::ReplyAll, Kind::Forward] {
+            assert!(problems(&check(kind, "", "Hi")).is_empty(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn reply_all_after_bcc_asks_and_a_reply_does_not() {
+        let mut c = check(Kind::ReplyAll, "Re: x", "Hi");
+        c.in_bcc = true;
+        assert_eq!(
+            problems(&c),
+            vec!["You were in Bcc. Replying to all tells everyone you got it."]
+        );
+        c.request.kind = Kind::Reply;
+        assert!(problems(&c).is_empty());
+        c.request.kind = Kind::ReplyList;
+        assert!(problems(&c).is_empty());
+        c.request.kind = Kind::ReplyAll;
+        c.in_bcc = false;
+        assert!(problems(&c).is_empty());
+    }
+
+    #[test]
+    fn more_than_25_people_in_to_and_cc_asks_and_bcc_does_not_count() {
+        let mut c = check(Kind::New, "All hands", "Hi");
+        c.request.recipients = (0..MANY_PEOPLE)
+            .map(|i| Recipient::typed(&format!("p{i}@example.com")))
+            .collect();
+        assert!(problems(&c).is_empty());
+        let mut bcc = Recipient::typed("hidden@example.com");
+        bcc.field = Field::Bcc;
+        c.request.recipients.push(bcc);
+        assert!(problems(&c).is_empty(), "Bcc is not counted");
+        let mut cc = Recipient::typed("cc@example.com");
+        cc.field = Field::Cc;
+        c.request.recipients.push(cc);
+        assert_eq!(problems(&c), vec!["This goes to 26 people."]);
+    }
+
+    #[test]
+    fn checks_parse_from_qml_json_and_bad_input_never_panics() {
+        let json = r#"{"kind":"replyAll","account":2,"subject":"","text":"see attached","message":9,
+            "recipients":[],"files":0,"inBcc":true}"#;
+        let c: Check = serde_json::from_str(json).unwrap();
+        assert_eq!(problems(&c).len(), 2);
+        assert!(serde_json::from_str::<Check>(r#"{"kind":"new","files":-1}"#).is_err());
+        for text in [
+            "\u{0}>\u{2029}--",
+            "'''---",
+            "- - -",
+            "ñ’’attached’",
+            "\r\n> \r\n",
+        ] {
+            mentions_attachment(text);
+        }
+    }
+}

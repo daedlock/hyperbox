@@ -23,7 +23,7 @@ mod imip;
 mod parse;
 mod snippet;
 
-pub use automated::{automated, automated_header};
+pub use automated::{automated, automated_header, list_post};
 pub use build::{build, is_address};
 pub use imip::{Authentication, Invitation, authentication, invitation};
 pub use parse::{parse, parse_draft, part};

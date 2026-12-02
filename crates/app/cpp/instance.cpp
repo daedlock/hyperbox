@@ -49,26 +49,40 @@ void hyperbox_app_watch_launcher(QQmlApplicationEngine &engine, int socket)
     mailWindow = window;
     auto *notifier = new QSocketNotifier(socket, QSocketNotifier::Read, window);
     QObject::connect(notifier, &QSocketNotifier::activated, window, [socket] {
-        // "compose\n" (the desktop entry's Compose action), then the activation token.
-        char buffer[4096 + 16];
-        const auto size = recv(socket, buffer, sizeof(buffer), MSG_DONTWAIT);
+        // "compose\n" (the desktop entry's Compose action) or "mailto\n" and a JSON line (a
+        // mailto: link, instance.rs), then the activation token.
+        QByteArray payload(64 * 1024, Qt::Uninitialized);
+        const auto size = recv(socket, payload.data(), payload.size(), MSG_DONTWAIT);
         if (size < 0)
             return;
-        auto payload = QByteArray(buffer, size);
+        payload.truncate(size);
         const auto compose = payload.startsWith("compose\n");
-        if (compose)
+        QString mailto;
+        if (compose) {
             payload.remove(0, 8);
-        hyperbox_app_launch(QString::fromUtf8(payload), compose);
+        } else if (payload.startsWith("mailto\n")) {
+            const auto end = payload.indexOf('\n', 7);
+            if (end < 0)
+                return;
+            mailto = QString::fromUtf8(payload.mid(7, end - 7));
+            payload.remove(0, end + 1);
+        }
+        hyperbox_app_launch(QString::fromUtf8(payload), compose, mailto);
     });
 }
 
 // From any thread (D-Bus activation, docs/adr/0009): shows the window on the GUI thread and,
-// for the Compose action, starts a new message (Main.qml).
-void hyperbox_app_launch(const QString &token, bool compose)
+// for the Compose action, starts a new message; for a mailto: link (`mailto`: its fields as
+// JSON), a new message from it (Main.qml).
+void hyperbox_app_launch(const QString &token, bool compose, const QString &mailto)
 {
-    QMetaObject::invokeMethod(qApp, [token, compose] {
+    QMetaObject::invokeMethod(qApp, [token, compose, mailto] {
         hyperbox_app_activate_window(token);
-        if (compose && mailWindow)
+        if (!mailWindow)
+            return;
+        if (!mailto.isEmpty())
+            QMetaObject::invokeMethod(mailWindow.data(), "composeFromMailto", Q_ARG(QString, mailto));
+        else if (compose)
             QMetaObject::invokeMethod(mailWindow.data(), "composeFromLaunch");
     }, Qt::QueuedConnection);
 }

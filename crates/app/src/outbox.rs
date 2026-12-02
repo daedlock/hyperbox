@@ -17,6 +17,8 @@ pub(crate) struct OutboxView {
     send_at: Timestamp,
     state: &'static str,
     reason: String,
+    /// It waits for the time it was scheduled for (the Scheduled list), not for the undo window.
+    scheduled: bool,
 }
 
 impl OutboxView {
@@ -38,6 +40,7 @@ impl OutboxView {
             send_at: item.send_at,
             state,
             reason,
+            scheduled: item.scheduled,
         }
     }
 }

@@ -8,11 +8,15 @@
 //! "Re: " or "Fwd: ".
 //! A reply quotes the original text under an attribution line and carries In-Reply-To and
 //! References; a forward has the original under a "Forwarded message" header and no threading.
-//! The HTML part carries the person's formatted text (`rich`), then the quote: an HTML original
-//! with its layout and without active content, else the original's text. Plain text mode sends
-//! the text part only. A signature in the person's text gets the "-- " line in the text part only;
+//! The quote waits folded under the person's text; folded, the HTML part carries the person's
+//! formatted text (`rich`), then the quote: an HTML original with its layout and without active
+//! content, else the original's text. Unfolded (`quote_in_text`), the quote is in the editor as
+//! the person's text (`quote`), which they can trim or delete, and the body adds none. Images the
+//! composition sends as parts of their own (`inline_files`: pasted ones, the original's) are the
+//! only ones its HTML shows. Plain text mode sends the text part only. A signature in the person's text gets the "-- " line in the text part only;
 //! one placed after the quote is added here to both parts.
 
+pub mod checks;
 mod contacts;
 mod html_quote;
 pub(crate) mod rich;
@@ -33,12 +37,19 @@ pub enum Kind {
     New,
     Reply,
     ReplyAll,
+    /// A reply to the mailing list the original came through (`MessageMeta::list_post`).
+    ReplyList,
     Forward,
 }
 
 impl Kind {
     pub fn parse(text: &str) -> Option<Kind> {
         serde_json::from_value(serde_json::Value::String(text.into())).ok()
+    }
+
+    /// A reply of any kind: it threads with the original and quotes it.
+    pub fn is_reply(self) -> bool {
+        matches!(self, Kind::Reply | Kind::ReplyAll | Kind::ReplyList)
     }
 }
 
@@ -164,6 +175,8 @@ pub struct Start {
     /// switches between Reply, Reply all and Forward.
     pub reply: Vec<Recipient>,
     pub reply_all: Vec<Recipient>,
+    /// The list for Reply to list; empty when the original came through no list.
+    pub reply_list: Vec<Recipient>,
     pub subject: String,
     /// The subject of each mode, for the same switch.
     pub reply_subject: String,
@@ -173,6 +186,8 @@ pub struct Start {
     /// The address it is from: the one of the original's Account that the original was sent
     /// to; empty for a new message (the app picks).
     pub from: String,
+    /// The person got the original in Bcc (`in_bcc`): Reply all asks first.
+    pub in_bcc: bool,
 }
 
 impl Start {
@@ -182,11 +197,13 @@ impl Start {
             account: -1,
             reply: vec![],
             reply_all: vec![],
+            reply_list: vec![],
             subject: String::new(),
             reply_subject: String::new(),
             forward_subject: String::new(),
             message: -1,
             from: String::new(),
+            in_bcc: false,
         }
     }
 
@@ -207,11 +224,16 @@ impl Start {
             account: if forward { -1 } else { original.account.0 },
             reply: chips(false),
             reply_all: chips(true),
+            reply_list: list_address(original, own)
+                .iter()
+                .map(|a| Recipient::new(a, Field::To))
+                .collect(),
             subject: if forward { fwd.clone() } else { reply.clone() },
             reply_subject: reply,
             forward_subject: fwd,
             message: original.id.0,
             from,
+            in_bcc: in_bcc(original, own),
         }
     }
 }
@@ -246,6 +268,20 @@ pub struct Request {
     /// The signature the composer added, if any.
     #[serde(default)]
     pub signature: Option<SignatureUse>,
+    /// The quote of a reply or the forwarded message is in the editor's text (the person opened
+    /// it), so the body adds none.
+    #[serde(default)]
+    pub quote_in_text: bool,
+    /// The images that go as parts of the mail, which its HTML shows by `cid:`.
+    #[serde(default)]
+    pub inline_files: Vec<InlineFile>,
+}
+
+/// An image of a composition that its HTML shows: a part with this Content-ID.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InlineFile {
+    pub content_id: String,
 }
 
 /// A signature in a composition: its editor HTML, and where it is.
@@ -293,12 +329,12 @@ impl Request {
             ..Draft::default()
         };
         match (self.kind, original) {
-            (Kind::Reply | Kind::ReplyAll, Some((meta, _))) => {
+            (kind, Some((meta, _))) if kind.is_reply() => {
                 draft.in_reply_to = meta.message_id.clone().filter(|id| usable_id(id));
                 draft.references = references(meta);
             }
             (Kind::Forward, Some(_)) | (Kind::New, _) => {}
-            (_, None) => return Err("The original message is gone.".into()),
+            _ => return Err("The original message is gone.".into()),
         }
         let body = self.body(original, offset);
         draft.text = body.text;
@@ -310,23 +346,8 @@ impl Request {
     /// person's text, then the original under an attribution line (reply) or a forward header.
     /// The send and the saved draft both use it, so the server draft is the MIME that is sent.
     pub fn body(&self, original: Option<(&MessageMeta, &MessageBody)>, offset: i32) -> Body {
-        let formatted = self
-            .html
-            .as_deref()
-            .filter(|html| !self.plain && !html.trim().is_empty())
-            .map(Rich::parse);
-        let typed = match &formatted {
-            Some(rich) => rich.text(),
-            // Text from a rich text editor has paragraph and line separators.
-            None => self.text.replace(['\u{2029}', '\u{2028}'], "\n"),
-        }
-        .trim_end()
-        .to_string();
-        let signature = self
-            .signature
-            .as_ref()
-            .map(|s| (Rich::parse(&s.html), s.below))
-            .filter(|(rich, _)| !rich.text().trim().is_empty());
+        let (formatted, typed) = self.typed();
+        let signature = self.signature();
         // A signature at the end of the person's text, as the composer put it: the text part
         // gets the "-- " line before it (RFC 3676 4.3). One the person changed is their text.
         let typed = match &signature {
@@ -353,7 +374,8 @@ impl Request {
                 .filter(|_| crate::html::shows_html(body))
         }
         match (self.kind, original) {
-            (Kind::Reply | Kind::ReplyAll, Some((meta, body))) => {
+            _ if self.quote_in_text => {}
+            (kind, Some((meta, body))) if kind.is_reply() => {
                 let date = format_date(meta.date, offset);
                 let from = mailbox(&meta.from);
                 let quote = original_text(body).filter(|t| !t.trim().is_empty());
@@ -413,6 +435,51 @@ impl Request {
     }
 }
 
+impl Request {
+    /// The editor's formatted text, if any, and its text as the text part writes it.
+    fn typed(&self) -> (Option<Rich>, String) {
+        let images: Vec<String> = self
+            .inline_files
+            .iter()
+            .map(|f| f.content_id.clone())
+            .collect();
+        let formatted = self
+            .html
+            .as_deref()
+            .filter(|html| !self.plain && !html.trim().is_empty())
+            .map(|html| Rich::parse_with_images(html, &images));
+        let typed = match &formatted {
+            Some(rich) => rich.text(),
+            // Text from a rich text editor has paragraph and line separators.
+            None => self.text.replace(['\u{2029}', '\u{2028}'], "\n"),
+        }
+        .trim_end()
+        .to_string();
+        (formatted, typed)
+    }
+
+    /// The signature with text in it, and whether it goes after the quote.
+    fn signature(&self) -> Option<(Rich, bool)> {
+        self.signature
+            .as_ref()
+            .map(|s| (Rich::parse(&s.html), s.below))
+            .filter(|(rich, _)| !rich.text().trim().is_empty())
+    }
+
+    /// What the person wrote: the editor's text without the signature the composer put at its
+    /// end (the pre-send checks read it).
+    pub(crate) fn written(&self) -> String {
+        let (_, typed) = self.typed();
+        match self.signature() {
+            Some((rich, false)) => typed
+                .strip_suffix(rich.text().trim_end())
+                .unwrap_or(&typed)
+                .to_string(),
+            _ => typed,
+        }
+    }
+}
+
 /// `typed` with the "-- " line before `signature` when it ends with it.
 fn with_separator(typed: &str, signature: &str) -> String {
     match typed.strip_suffix(signature) {
@@ -426,6 +493,42 @@ fn with_separator(typed: &str, signature: &str) -> String {
         }
         _ => typed.to_string(),
     }
+}
+
+/// The quote of a reply (`cite`: an attribution line over the original in a quote block) or the
+/// forwarded message (its header over the original) as the composer puts it in its text when the
+/// person unfolds it. An HTML original keeps its text, lists, links and the images it shows by
+/// `cid:`; its layout stays only in the folded quote. `None` while the body is not downloaded.
+pub(crate) fn quote(
+    kind: Kind,
+    meta: &MessageMeta,
+    body: &MessageBody,
+    offset: i32,
+) -> Option<Rich> {
+    if body.missing {
+        return None;
+    }
+    let original = body
+        .html
+        .as_deref()
+        .filter(|_| crate::html::shows_html(body))
+        .and_then(html_quote::body_content)
+        .map(|html| {
+            // The original's own images: a reply or forward carries them as its parts.
+            Rich::parse_with_images(&html, &rich::cid_sources(&html))
+        })
+        .unwrap_or_else(|| Rich::from_text(&original_text(body).unwrap_or_default()));
+    Some(match kind {
+        Kind::Forward => Rich::quoted(&forward_header(meta, offset), original, false),
+        _ => {
+            let head = format!(
+                "On {}, {} wrote:",
+                format_date(meta.date, offset),
+                mailbox(&meta.from)
+            );
+            Rich::quoted(&[head], original, true)
+        }
+    })
 }
 
 /// A composition's body parts (`Request::body`).
@@ -445,6 +548,8 @@ fn original_text(body: &MessageBody) -> Option<String> {
 }
 
 /// The To and Cc of a reply (`all`: reply all) to `meta`, without `own` addresses or repeats.
+/// Reply all to list mail has the list in To, after the sender: the list is where the
+/// conversation is.
 pub fn reply_recipients(
     meta: &MessageMeta,
     own: &[&str],
@@ -459,6 +564,9 @@ pub fn reply_recipients(
     } else {
         vec![meta.from.clone()]
     };
+    if all {
+        to.extend(list_address(meta, own));
+    }
     let mut cc = match (all, mine) {
         (false, _) => vec![],
         (true, true) => meta.cc.clone(),
@@ -473,10 +581,33 @@ pub fn reply_recipients(
     (to, cc)
 }
 
-/// Reply all uses the same To as Reply. Its Cc contains only people absent from To
-/// after removing every account identity and duplicate address.
+/// The person got `meta` in Bcc: someone else sent it, and none of `own` is in its To or Cc.
+/// Machine mail (newsletters, announcement lists) and list mail are left out: they are sent
+/// to a list.
+pub fn in_bcc(meta: &MessageMeta, own: &[&str]) -> bool {
+    let is_own = |a: &Address| own.iter().any(|o| o.eq_ignore_ascii_case(a.email.trim()));
+    !meta.automated
+        && meta.list_post.is_none()
+        && !is_own(&meta.from)
+        && !meta.to.iter().chain(&meta.cc).any(is_own)
+}
+
+/// Reply all starts with the same To as Reply. It is offered only when it adds someone after
+/// removing every account identity and duplicate address.
 pub fn can_reply_all(message: &MessageMeta, own: &[&str]) -> bool {
-    !reply_recipients(message, own, true).1.is_empty()
+    let (to, cc) = reply_recipients(message, own, true);
+    to.len() + cc.len() > reply_recipients(message, own, false).0.len()
+}
+
+/// The list that Reply to list goes to: `meta`'s `List-Post` address, unless it is one of
+/// `own` (a list that the person runs from their own address).
+pub fn list_address(meta: &MessageMeta, own: &[&str]) -> Option<Address> {
+    let list = meta.list_post.as_deref()?.trim();
+    let own = own.iter().any(|o| o.eq_ignore_ascii_case(list));
+    (!own && !list.is_empty()).then(|| Address {
+        name: None,
+        email: list.to_owned(),
+    })
 }
 
 pub fn reply_subject(subject: &str) -> String {
@@ -643,6 +774,7 @@ mod tests {
             folders: vec![],
             attachments: vec![],
             automated: false,
+            list_post: None,
             size: 0,
         }
     }
@@ -707,6 +839,123 @@ mod tests {
     }
 
     #[test]
+    fn bcc_means_someone_else_sent_it_and_i_am_not_in_to_or_cc() {
+        let own = [ME, "work@example.net"];
+        let mut m = meta(lina(), vec![omar()], vec![]);
+        assert!(in_bcc(&m, &own));
+        assert!(Start::of(Kind::ReplyAll, &m, &own, String::new()).in_bcc);
+        // In To or Cc, with any of my addresses and any case: not Bcc.
+        m.cc = vec![person(None, "WORK@example.net")];
+        assert!(!in_bcc(&m, &own));
+        m.cc = vec![];
+        m.to.push(person(None, " me@example.com "));
+        assert!(!in_bcc(&m, &own));
+        // My own message, and machine mail, never ask.
+        let mine = meta(person(None, ME), vec![omar()], vec![]);
+        assert!(!in_bcc(&mine, &own));
+        let mut newsletter = meta(lina(), vec![omar()], vec![]);
+        newsletter.automated = true;
+        assert!(!in_bcc(&newsletter, &own));
+        assert!(!Start::new_message().in_bcc);
+    }
+
+    /// Lina's post to a discussion list: To is the list, I am a member, not named.
+    fn list_post() -> MessageMeta {
+        let mut m = meta(
+            lina(),
+            vec![person(Some("Team"), "team@lists.example.org")],
+            vec![],
+        );
+        m.list_post = Some("team@lists.example.org".into());
+        m
+    }
+
+    #[test]
+    fn reply_to_list_goes_to_the_list_only_and_threads_as_a_reply() {
+        let own = [ME];
+        let m = list_post();
+        let start = Start::of(Kind::ReplyList, &m, &own, String::new());
+        let chips = |list: &[Recipient]| -> Vec<(String, Field)> {
+            list.iter().map(|r| (r.email.clone(), r.field)).collect()
+        };
+        assert_eq!(
+            chips(&start.reply_list),
+            [("team@lists.example.org".to_string(), Field::To)]
+        );
+        assert_eq!(start.subject, "Re: Flight change");
+        assert_eq!(start.account, 1);
+        let request = Request {
+            recipients: start.reply_list.clone(),
+            subject: start.subject.clone(),
+            ..request(Kind::ReplyList, "Count me in.")
+        };
+        let original = body(Some("Who comes on Friday?"), None);
+        let draft = request.draft(Some((&m, &original)), 0).unwrap();
+        assert_eq!(emails(&draft.to), ["team@lists.example.org"]);
+        assert!(draft.cc.is_empty() && draft.bcc.is_empty());
+        assert_eq!(draft.in_reply_to.as_deref(), Some("m2@example.com"));
+        assert_eq!(draft.references, ["m1@example.com", "m2@example.com"]);
+        assert!(
+            draft.text.contains("> Who comes on Friday?"),
+            "{}",
+            draft.text
+        );
+        // Mail that came through no list, an announce list (`NO`), or a list I send as.
+        let plain = meta(lina(), vec![person(None, ME)], vec![]);
+        assert!(
+            Start::of(Kind::Reply, &plain, &own, String::new())
+                .reply_list
+                .is_empty()
+        );
+        assert!(list_address(&plain, &own).is_none());
+        let mut mine = list_post();
+        mine.list_post = Some("ME@example.com".into());
+        assert!(list_address(&mine, &own).is_none());
+    }
+
+    #[test]
+    fn reply_all_to_list_mail_keeps_the_list_in_to() {
+        let own = [ME];
+        let mut m = list_post();
+        m.cc = vec![omar(), person(None, "TEAM@lists.example.org")];
+        let (to, cc) = reply_recipients(&m, &own, true);
+        assert_eq!(
+            (emails(&to), emails(&cc)),
+            (
+                vec!["lina@example.com", "team@lists.example.org"],
+                vec!["omar@example.org"]
+            )
+        );
+        // Reply stays with the sender, and Reply all is offered: it adds the list.
+        assert_eq!(
+            emails(&reply_recipients(&m, &own, false).0),
+            ["lina@example.com"]
+        );
+        m.cc.clear();
+        assert!(can_reply_all(&m, &own));
+        // A list that sets Reply-To to itself (Mailman): the list once, in To.
+        m.reply_to = vec![person(None, "team@lists.example.org")];
+        let (to, cc) = reply_recipients(&m, &own, true);
+        assert_eq!(
+            (emails(&to), emails(&cc)),
+            (vec!["team@lists.example.org"], vec![])
+        );
+        assert!(!can_reply_all(&m, &own));
+    }
+
+    #[test]
+    fn list_mail_never_asks_about_bcc() {
+        let own = [ME];
+        let m = list_post();
+        assert!(!in_bcc(&m, &own));
+        assert!(!Start::of(Kind::ReplyAll, &m, &own, String::new()).in_bcc);
+        // The same mail without its List-Post: I was not in To or Cc, so Bcc.
+        let mut direct = m.clone();
+        direct.list_post = None;
+        assert!(in_bcc(&direct, &own));
+    }
+
+    #[test]
     fn reply_to_wins_over_the_sender() {
         let mut m = meta(lina(), vec![person(None, ME)], vec![]);
         m.reply_to = vec![person(Some("List"), "list@example.net")];
@@ -754,6 +1003,8 @@ mod tests {
             missing: false,
         };
         let request = Request {
+            quote_in_text: false,
+            inline_files: vec![],
             kind: Kind::Reply,
             account: 1,
             recipients: vec![Recipient::new(&lina(), Field::To)],
@@ -785,6 +1036,8 @@ mod tests {
         m.message_id = Some("<not an id>".into());
         m.references = vec!["m1@example.com".into(), "bad<id".into()];
         let request = Request {
+            quote_in_text: false,
+            inline_files: vec![],
             kind: Kind::Reply,
             account: 1,
             recipients: vec![Recipient::new(&lina(), Field::To)],
@@ -815,6 +1068,8 @@ mod tests {
             missing: false,
         };
         let request = Request {
+            quote_in_text: false,
+            inline_files: vec![],
             kind: Kind::Forward,
             account: 1,
             recipients: vec![Recipient::typed("sara@example.com")],
@@ -840,6 +1095,8 @@ mod tests {
     /// A request of `kind` for the fixture message, with `text` typed.
     fn request(kind: Kind, text: &str) -> Request {
         Request {
+            quote_in_text: false,
+            inline_files: vec![],
             kind,
             account: 1,
             recipients: vec![Recipient::typed("sara@example.com")],
@@ -870,6 +1127,47 @@ mod tests {
         let (_, body) = hyperbox_mime::parse(&raw, AccountId(1), "s", None).unwrap();
         let parsed = hyperbox_mime::parse_draft(&raw).unwrap();
         (String::from_utf8_lossy(&raw).into_owned(), body, parsed)
+    }
+
+    /// Forward as attachment: a new message whose file is the original's own bytes. The
+    /// original goes as an attached mail (message/rfc822, never base64) and its text is not
+    /// quoted; the subject has one "Fwd: ".
+    #[test]
+    fn a_forward_as_attachment_carries_the_original_as_an_attached_mail() {
+        let original = "From: Lina Haddad <lina@example.com>\r\nTo: me@example.com\r\n\
+             Subject: Flight change\r\nMessage-ID: <m2@example.com>\r\n\r\nThe flight moved.\r\n";
+        let mut request = request(Kind::New, "See below.");
+        request.subject = forward_subject("Fwd: Flight change");
+        request.message = -1;
+        let mut draft = request.draft(None, 0).unwrap();
+        draft.attachments.push(DraftAttachment {
+            name: "Flight change.eml".into(),
+            mime_type: "message/rfc822".into(),
+            content_id: None,
+            data: original.as_bytes().to_vec(),
+        });
+        let (raw, body, parsed) = sent(draft);
+        assert!(raw.contains("Subject: Fwd: Flight change\r\n"), "{raw}");
+        assert!(!raw.contains("In-Reply-To"), "{raw}");
+        let part = &raw[raw
+            .find("Content-Type: message/rfc822")
+            .expect("the mail part")..];
+        assert!(
+            !part[..part.find("\r\n\r\n").unwrap()].contains("base64"),
+            "{part}"
+        );
+        assert!(
+            part.contains(original),
+            "the original's bytes as they are: {part}"
+        );
+        assert_eq!(body.text.as_deref().map(str::trim_end), Some("See below."));
+        assert_eq!(
+            (
+                parsed.attachments[0].name.as_str(),
+                parsed.attachments[0].mime_type.as_str()
+            ),
+            ("Flight change.eml", "message/rfc822")
+        );
     }
 
     const NEWSLETTER: &str = "<!DOCTYPE html><html><head><style>td{color:navy}</style></head>\
@@ -1127,10 +1425,140 @@ mod tests {
         }
     }
 
+    /// The quote the editor gets when the person unfolds it: the attribution line over a quote
+    /// block, the original's text and its own images, and nothing active.
+    #[test]
+    fn an_unfolded_quote_is_the_originals_text_in_a_quote_block() {
+        let m = meta(lina(), vec![person(None, ME)], vec![]);
+        let original = body(
+            None,
+            Some(
+                "<p>Lunch at <b>noon</b>? <img src=\"cid:map@example.com\" alt=\"Map\"></p>\
+                 <script>steal()</script><img src=\"https://tracker.example.com/p.gif\">\
+                 <a href=\"javascript:x()\">pay</a>",
+            ),
+        );
+        let reply = quote(Kind::Reply, &m, &original, 0).unwrap();
+        assert_eq!(
+            reply.editor_html(),
+            "<p>On Tue, 10 Nov 2026 at 09:41, Lina Haddad &lt;lina@example.com&gt; wrote:</p>\
+             <blockquote><p>Lunch at <b>noon</b>? <img src=\"cid:map@example.com\" alt=\"Map\"></p><p>pay</p>\
+             </blockquote>"
+        );
+        let forward = quote(Kind::Forward, &m, &body(Some("The flight moved."), None), 0).unwrap();
+        assert_eq!(
+            forward.text(),
+            "---------- Forwarded message ----------\nFrom: Lina Haddad <lina@example.com>\n\
+             Date: Tue, 10 Nov 2026 at 09:41\nSubject: Flight change\nTo: me@example.com\n\n\
+             The flight moved."
+        );
+        let missing = MessageBody {
+            missing: true,
+            ..body(None, None)
+        };
+        assert!(quote(Kind::Reply, &m, &missing, 0).is_none());
+    }
+
+    /// Unfolded, the quote is what the editor holds: the person's trimmed quote goes, and no
+    /// second quote is added; all of it deleted means no quote at all.
+    #[test]
+    fn an_unfolded_quote_sends_what_the_person_left_of_it() {
+        let m = meta(lina(), vec![person(None, ME)], vec![]);
+        let original = body(Some("Line one.\nLine two."), None);
+        let mut reply = request(Kind::Reply, "");
+        reply.quote_in_text = true;
+        reply.html = Some(
+            "<p>Sure</p><p style=\"-qt-paragraph-type:empty;\"><br></p>\
+             <p>On Tue, 10 Nov 2026 at 09:41, Lina Haddad &lt;lina@example.com&gt; wrote:</p>\
+             <blockquote><p>Line two.</p></blockquote>"
+                .into(),
+        );
+        let draft = reply.draft(Some((&m, &original)), 0).unwrap();
+        assert_eq!(
+            draft.text,
+            "Sure\n\nOn Tue, 10 Nov 2026 at 09:41, Lina Haddad <lina@example.com> wrote:\n\
+             > Line two.\n"
+        );
+        let html = draft.html.unwrap();
+        assert!(
+            !html.contains("Line one") && html.matches("<blockquote").count() == 1,
+            "{html}"
+        );
+        assert_eq!(
+            draft.in_reply_to.as_deref(),
+            Some("m2@example.com"),
+            "it still threads"
+        );
+
+        reply.html = Some("<p>Sure</p>".into());
+        let draft = reply.draft(Some((&m, &original)), 0).unwrap();
+        assert_eq!(draft.text, "Sure\n");
+        assert!(!draft.html.unwrap().contains("blockquote"));
+
+        // Folded, the original is quoted as before.
+        reply.quote_in_text = false;
+        let draft = reply.draft(Some((&m, &original)), 0).unwrap();
+        assert!(
+            draft.text.ends_with("wrote:\n> Line one.\n> Line two.\n"),
+            "{}",
+            draft.text
+        );
+    }
+
+    /// A pasted image is a related part its HTML shows; an image the composition has no part for
+    /// is left out of the HTML, so no mail shows a broken image or loads one from the network.
+    #[test]
+    fn pasted_images_show_by_their_part_and_only_those() {
+        let mut new = request(Kind::New, "");
+        new.message = -1;
+        new.html = Some(
+            "<p>See <img src=\"cid:shot@hyperbox.email\" style=\"max-width:240px\">\
+             <img src=\"cid:gone@hyperbox.email\"><img src=\"https://tracker.example.com/p.gif\"></p>"
+                .into(),
+        );
+        new.inline_files = vec![InlineFile {
+            content_id: "shot@hyperbox.email".into(),
+        }];
+        let mut draft = new.draft(None, 0).unwrap();
+        draft.attachments = vec![DraftAttachment {
+            name: "image.png".into(),
+            mime_type: "image/png".into(),
+            data: vec![0x89, b'P', b'N', b'G'],
+            content_id: Some("shot@hyperbox.email".into()),
+        }];
+        let (raw, mail, parsed) = sent(draft);
+        assert!(
+            raw.contains("multipart/related") && !raw.contains("multipart/mixed"),
+            "{raw}"
+        );
+        let html = mail.html.unwrap();
+        assert!(
+            html.contains(
+                "<img src=\"cid:shot@hyperbox.email\" alt=\"\" style=\"max-width:240px;height:auto\">"
+            ) && !html.contains("gone@") && !html.contains("tracker"),
+            "{html}"
+        );
+        assert_eq!(
+            parsed.attachments[0].content_id.as_deref(),
+            Some("shot@hyperbox.email")
+        );
+        // In plain text mode the image is an attached file.
+        new.plain = true;
+        let mut draft = new.draft(None, 0).unwrap();
+        draft.attachments = parsed.attachments;
+        let (raw, sent, _) = sent(draft);
+        assert!(
+            sent.html.is_none() && raw.contains("multipart/mixed"),
+            "{raw}"
+        );
+    }
+
     const SIGNATURE: &str = "<p><b>Hossam Ahmed</b></p><p>Hyperbox</p>";
 
     fn signed(kind: Kind, html: &str, below: bool) -> Request {
         Request {
+            quote_in_text: false,
+            inline_files: vec![],
             html: Some(html.into()),
             signature: Some(SignatureUse {
                 html: SIGNATURE.into(),
@@ -1186,6 +1614,8 @@ mod tests {
     #[test]
     fn a_plain_text_signature_gets_the_dash_line() {
         let request = Request {
+            quote_in_text: false,
+            inline_files: vec![],
             plain: true,
             text: "Yes.\n\nHossam Ahmed\nHyperbox".into(),
             ..signed(Kind::New, "", false)
@@ -1212,6 +1642,8 @@ mod tests {
     #[test]
     fn drafts_need_valid_recipients_and_the_original() {
         let mut request = Request {
+            quote_in_text: false,
+            inline_files: vec![],
             kind: Kind::New,
             account: 1,
             recipients: vec![],

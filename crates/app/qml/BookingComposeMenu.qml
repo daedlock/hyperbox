@@ -59,6 +59,9 @@ Item {
             return
         }
         menu.popup(button, 0, -menu.implicitHeight - 4)
+        // On its first open the menu is still short (its rows get their heights as it shows) and
+        // grows down over the button: its bottom stays 4 px above the button.
+        menu.y = Qt.binding(() => -menu.height - 4)
     }
     function insertLink(eventType) {
         root.insert(qsTr("Book a time with me: %1").arg(eventType.url))

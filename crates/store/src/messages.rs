@@ -14,8 +14,9 @@ use crate::{Db, text, threading};
 /// The columns `upsert` writes, in parameter order.
 const COLUMNS: &str = "account, thread, remote_id, message_id, in_reply_to, refs, \
     provider_thread, subject, sender, reply_to, to_list, cc_list, date, snippet, seen, starred, \
-    answered, draft, attachments, has_attachments, automated, size, body_missing, bcc_list";
-const COLUMN_COUNT: usize = 24;
+    answered, draft, attachments, has_attachments, automated, size, body_missing, bcc_list, \
+    list_post";
+const COLUMN_COUNT: usize = 25;
 
 fn placeholders() -> String {
     (1..=COLUMN_COUNT)
@@ -134,6 +135,7 @@ pub fn upsert(
         &size,
         &body.missing,
         &bcc,
+        &meta.list_post,
     ];
     let id = match own.map(|o| o.id) {
         Some(id) => {
@@ -346,7 +348,7 @@ macro_rules! message_columns {
          m.automated, m.size, b.text, b.html, m.reply_to,
          (SELECT json_group_array(folder) FROM (
              SELECT folder FROM message_folders WHERE message = m.id ORDER BY folder)),
-         m.body_missing, m.bcc_list"
+         m.body_missing, m.bcc_list, m.list_post"
     };
 }
 
@@ -379,7 +381,7 @@ pub fn by_id(
         .db()?;
     stmt.query_row([id.0], |r| {
         let (meta, body) = read(r)?;
-        Ok((ThreadId(r.get(26)?), meta, body))
+        Ok((ThreadId(r.get(27)?), meta, body))
     })
     .optional()
     .db()
@@ -411,6 +413,7 @@ fn read(r: &Row<'_>) -> rusqlite::Result<(MessageMeta, MessageBody)> {
         folders: r.get::<_, Json<_>>(23)?.0,
         attachments: r.get::<_, Json<_>>(17)?.0,
         automated: r.get(18)?,
+        list_post: r.get(26)?,
         size: r.get::<_, i64>(19)?.try_into().unwrap_or(0),
     };
     let body = MessageBody {

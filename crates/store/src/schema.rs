@@ -439,6 +439,11 @@ const MIGRATIONS: &[Migration] = &[
         horizon_ms INTEGER NOT NULL
     );
     "#),
+    // 26: Contract v18. The `List-Post` address of a mailing list's Message, for Reply to
+    // list. Rows saved before this have none until the Message is read again from the server.
+    Sql(r#"
+    ALTER TABLE messages ADD COLUMN list_post TEXT;
+    "#),
 ];
 
 /// The schema version this build writes.

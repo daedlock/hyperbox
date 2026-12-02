@@ -606,18 +606,48 @@ impl Queue {
         }
     }
 
-    /// Bulk send may only expedite rows that are still queued when this statement runs.
+    /// Bulk send may only expedite rows that are still queued when this statement runs. A
+    /// scheduled Message keeps its time.
     pub fn send_all_queued_now(&self, now: i64) -> Result<HashSet<AccountId>> {
         self.conn
             .prepare_cached(
-                "UPDATE outbox SET send_at = ?, undo_window = 0, held_ms = NULL
-             WHERE state = 'queued' RETURNING account",
+                "UPDATE outbox SET send_at = ?1, undo_window = 0, held_ms = NULL
+             WHERE state = 'queued' AND (undo_window OR send_at <= ?1) RETURNING account",
             )
             .db()?
             .query_map([now], |r| Ok(AccountId(r.get(0)?)))
             .db()?
             .collect::<rusqlite::Result<_>>()
             .db()
+    }
+
+    /// A queued Message leaves at `at` (ms) instead: a scheduled send. `Error::Invalid` while it
+    /// sends or after it failed; `Error::NotFound` after it left.
+    pub fn reschedule(&mut self, id: OutboxId, at: i64) -> Result<AccountId> {
+        let account = self
+            .conn
+            .query_row(
+                "UPDATE outbox SET send_at = ?, undo_window = 0, held_ms = NULL
+                 WHERE id = ? AND state = 'queued' RETURNING account",
+                params![at, id.0],
+                |r| r.get(0),
+            )
+            .optional()
+            .db()?;
+        if let Some(account) = account {
+            return Ok(AccountId(account));
+        }
+        if self
+            .conn
+            .prepare_cached("SELECT 1 FROM outbox WHERE id = ?")
+            .db()?
+            .exists([id.0])
+            .db()?
+        {
+            Err(Error::Invalid("The message is already being sent.".into()))
+        } else {
+            Err(Error::NotFound(format!("outbox message {}", id.0)))
+        }
     }
 
     pub fn set_undo_held(&self, id: OutboxId, now: i64, held: bool) -> Result<Option<AccountId>> {
@@ -838,12 +868,14 @@ impl Queue {
         Ok((jobs, outbox))
     }
 
-    /// Every Outbox Message, by send time.
-    pub fn outbox(&self) -> Result<Vec<OutboxItem>> {
+    /// Every Outbox Message, by send time. `now` (ms) tells a scheduled Message that still waits
+    /// for its time from one that waits for the undo window or the network.
+    pub fn outbox(&self, now: i64) -> Result<Vec<OutboxItem>> {
         let mut stmt = self
             .conn
             .prepare_cached(
-                "SELECT id, account, draft, send_at, state, error FROM outbox ORDER BY send_at, id",
+                "SELECT id, account, draft, send_at, state, error, undo_window
+                 FROM outbox ORDER BY send_at, id",
             )
             .db()?;
         let rows = stmt
@@ -855,15 +887,17 @@ impl Queue {
                     r.get::<_, i64>(3)?,
                     r.get::<_, String>(4)?,
                     r.get::<_, Option<String>>(5)?,
+                    r.get::<_, bool>(6)?,
                 ))
             })
             .db()?
             .collect::<rusqlite::Result<Vec<_>>>()
             .db()?;
         rows.into_iter()
-            .map(|(id, account, draft, send_at, state, error)| {
+            .map(|(id, account, draft, send_at, state, error, undo_window)| {
                 let draft: Draft = parse(&draft)?;
                 Ok(OutboxItem {
+                    scheduled: state == "queued" && !undo_window && send_at > now,
                     id: OutboxId(id),
                     account: AccountId(account),
                     subject: draft.subject,
@@ -1004,7 +1038,7 @@ mod tests {
         let claimed = q.claim_due(AccountId(1), 1_000).unwrap().unwrap();
         assert_eq!(claimed.id, id);
         assert_eq!(claimed.draft.attachments, new(1, 0).draft.attachments);
-        assert_eq!(q.outbox().unwrap()[0].state, OutboxState::Sending);
+        assert_eq!(q.outbox(0).unwrap()[0].state, OutboxState::Sending);
         assert!(q.take_outbox(id).is_err(), "no undo while sending");
         assert!(matches!(q.send_now(id, 2000), Err(Error::Invalid(_))));
         assert!(q.set_undo_held(id, 2000, true).unwrap().is_none());
@@ -1018,7 +1052,7 @@ mod tests {
 
         let mut q = Queue::open(&path).unwrap();
         assert_eq!(
-            q.outbox().unwrap()[0].state,
+            q.outbox(0).unwrap()[0].state,
             OutboxState::Failed(Error::SendUnconfirmed.to_string())
         );
         assert!(q.claim_due(AccountId(1), i64::MAX).unwrap().is_none());
@@ -1026,7 +1060,7 @@ mod tests {
         assert_eq!(q.next_due(AccountId(1)).unwrap(), Some(2_000));
         let (account, draft) = q.take_outbox(id).unwrap();
         assert_eq!((account, draft.subject.as_str()), (AccountId(1), "Hello"));
-        assert!(q.outbox().unwrap().is_empty());
+        assert!(q.outbox(0).unwrap().is_empty());
     }
 
     #[test]
@@ -1037,7 +1071,7 @@ mod tests {
         let draft = q.outbox_draft(id).unwrap();
         assert_eq!(draft.subject, "Hello");
         assert_eq!(draft.attachments, new(1, 0).draft.attachments);
-        assert_eq!(q.outbox().unwrap().len(), 1, "reading takes nothing out");
+        assert_eq!(q.outbox(0).unwrap().len(), 1, "reading takes nothing out");
         q.take_outbox(id).unwrap();
         assert!(matches!(q.outbox_draft(id), Err(Error::NotFound(_))));
     }
@@ -1056,7 +1090,7 @@ mod tests {
         q.complete_send(id, AccountId(1), None, vec![], None)
             .unwrap();
         lock.join().unwrap();
-        assert!(q.outbox().unwrap().is_empty());
+        assert!(q.outbox(0).unwrap().is_empty());
     }
 
     /// Holds the write lock of the file at `path` on its own connection for 300 ms. Returns
@@ -1295,7 +1329,7 @@ mod tests {
         let claimed = queue.claim_due(AccountId(1), 5000).unwrap().unwrap();
         assert_eq!(claimed.id, queued);
         assert_eq!(claimed.draft.attachments, new(1, 0).draft.attachments);
-        assert_eq!(queue.outbox().unwrap().len(), 2);
+        assert_eq!(queue.outbox(0).unwrap().len(), 2);
     }
 
     /// The own-answer marks of a calendar conflict survive a restart; a conflict that

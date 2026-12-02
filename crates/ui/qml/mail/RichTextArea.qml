@@ -14,6 +14,8 @@ import Hyperbox.Ui
 // Ctrl [ (indent, outdent; Tab and Shift Tab in a list). At the start of a line, "- " or "* "
 // starts a bulleted list, "1. " a numbered list and "> " a quote. Ctrl V pastes with the formats
 // the editor has; Ctrl Shift V pastes plain text. Tab elsewhere leaves the body, as in a browser.
+// Images are the composition's own (`insertImage`): a click on one, or the Menu key or Shift F10
+// beside it, opens its menu: Small, Best fit, Original size and Delete.
 // In plain text mode (`plainText`) there are no formats and every paste is text.
 T.TextArea {
     id: area
@@ -62,6 +64,58 @@ T.TextArea {
         const text = formatter.clipboardText()
         if (text) cursorPosition = formatter.insertPlain(text, from, to)
     }
+    // Whether an image file goes in the text: the types every mail program shows inline. In
+    // plain text mode, and for other files, it is attached.
+    function takesImage(url) { return !plainText && /\.(png|jpe?g|gif|webp)$/i.test(String(url)) }
+    // Image `id` from `file` (a local file URL) at `position` (the caret when left out).
+    function insertImage(id, file, position) {
+        formatter.addImage(id, file)
+        cursorPosition = formatter.insertImage(id, position ?? cursorPosition)
+    }
+    // The image whose box holds `x`, `y` (editor pixels), as formatter.imageAt gives it, or null.
+    function imageAtPoint(x, y) {
+        const at = positionAt(x, y)
+        for (const position of [at, at - 1]) {
+            const image = formatter.imageAt(position)
+            if (image.id === undefined) continue
+            const left = leftPadding + image.x, top = topPadding + image.y
+            if (x >= left && x <= left + image.width && y >= top && y <= top + image.height) return image
+        }
+        return null
+    }
+    // The image beside the caret, or null.
+    function imageAtCaret() {
+        for (const position of [cursorPosition, cursorPosition - 1]) {
+            const image = formatter.imageAt(position)
+            if (image.id !== undefined) return image
+        }
+        return null
+    }
+    // The image the menu is for, while it is open.
+    property var imageTarget: null
+    readonly property alias imageMenu: imageMenuLoader
+    function openImageMenu(image, fromKeyboard) {
+        imageTarget = image
+        imageMenuLoader.active = true
+        const menu = imageMenuLoader.item
+        if (fromKeyboard) menu.popupFromKeyboard(imageMark)
+        else menu.popup(imageMark, 0, imageMark.height + Theme.space1)
+    }
+    // The menu's image is still where it was: the text can change while the menu is open.
+    function targetHolds() {
+        return !!imageTarget && formatter.imageAt(imageTarget.position).id === imageTarget.id
+    }
+    function sizeImage(size) {
+        if (!targetHolds()) return
+        formatter.setImageSize(imageTarget.position, size)
+        imageTarget = formatter.imageAt(imageTarget.position)
+    }
+    function deleteImage() {
+        if (!targetHolds()) return
+        formatter.removeImage(imageTarget.position)
+        cursorPosition = Math.min(imageTarget.position, length)
+    }
+
     // Ctrl K: the link popover at the caret, for the selection or the link under the caret.
     function editLink() {
         if (plainText) return
@@ -150,6 +204,85 @@ T.TextArea {
             height: modelData.height
             radius: 1
             color: Theme.lineStrong
+        }
+    }
+
+    TapHandler {
+        enabled: !area.plainText
+        onTapped: point => {
+            const image = area.imageAtPoint(point.position.x, point.position.y)
+            if (image) area.openImageMenu(image, false)
+        }
+    }
+    Shortcut {
+        sequences: ["Menu", "Shift+F10"]
+        enabled: !area.plainText && area.activeFocus && area.imageAtCaret() !== null
+        onActivated: area.openImageMenu(area.imageAtCaret(), true)
+    }
+    // The image of the open menu: a 2 px accent ring around it, and where the menu opens.
+    Rectangle {
+        id: imageMark
+        visible: !!area.imageTarget && !!imageMenuLoader.item && imageMenuLoader.item.visible
+        x: area.leftPadding + (area.imageTarget?.x ?? 0) - 2
+        y: area.topPadding + (area.imageTarget?.y ?? 0) - 2
+        width: (area.imageTarget?.width ?? 0) + 4
+        height: (area.imageTarget?.height ?? 0) + 4
+        radius: Theme.radiusXs
+        color: "transparent"
+        border.width: 2
+        border.color: Theme.accent
+    }
+    // Made on first use: most drafts have no image menu open.
+    Loader {
+        id: imageMenuLoader
+        active: false
+        sourceComponent: Menu {
+            id: imageMenu
+            objectName: "imageMenu"
+            implicitWidth: 200
+            readonly property string size: area.imageTarget?.size ?? ""
+            onClosed: area.forceActiveFocus(Qt.PopupFocusReason)
+            MenuItem {
+                objectName: "imageSmall"
+                text: qsTr("Small")
+                checkable: true
+                checked: imageMenu.size === "small"
+                // A click toggles the check: it follows the image again.
+                onTriggered: {
+                    checked = Qt.binding(() => imageMenu.size === "small")
+                    area.sizeImage("small")
+                }
+            }
+            MenuItem {
+                objectName: "imageFit"
+                text: qsTr("Best fit")
+                checkable: true
+                checked: imageMenu.size === "fit"
+                // A click toggles the check: it follows the image again.
+                onTriggered: {
+                    checked = Qt.binding(() => imageMenu.size === "fit")
+                    area.sizeImage("fit")
+                }
+            }
+            MenuItem {
+                objectName: "imageOriginal"
+                text: qsTr("Original size")
+                checkable: true
+                checked: imageMenu.size === "original"
+                // A click toggles the check: it follows the image again.
+                onTriggered: {
+                    checked = Qt.binding(() => imageMenu.size === "original")
+                    area.sizeImage("original")
+                }
+            }
+            MenuSeparator {}
+            MenuItem {
+                objectName: "imageDelete"
+                text: qsTr("Delete")
+                icon.name: "trash"
+                danger: true
+                onTriggered: area.deleteImage()
+            }
         }
     }
 

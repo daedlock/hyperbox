@@ -71,7 +71,19 @@ Item {
               then: () => test.closeWindow() },
             { what: "a new window opens", then: () => test.window = appWindow.createObject(test) },
             { what: "the window restores maximized", until: () => test.ready(),
-              then: () => check(test.window.visibility === Window.Maximized, "restore a maximized window") },
+              then: () => {
+                  check(test.window.visibility === Window.Maximized, "restore a maximized window")
+                  test.window.hide()
+              } },
+            // A notification click on a window in the tray, as instance.cpp does it.
+            { what: "a hidden window comes back", until: () => !test.window.visible,
+              then: () => {
+                  test.window.openWindow()
+                  test.window.visible = true
+              } },
+            { what: "the window opens in the normal state", until: () => test.window.visible,
+              then: () => check(test.window.visibility === Window.Windowed,
+                                "open a hidden maximized window in the normal state, got " + test.window.visibility) },
         ]
     }
 }

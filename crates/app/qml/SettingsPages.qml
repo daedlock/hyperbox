@@ -30,6 +30,8 @@ Item {
     required property QtObject desktop
     // { preparedPages } (QtCore Settings in Main.qml; the reader reads it).
     required property QtObject advanced
+    // { defaultReply: reply | replyAll } (QtCore Settings in Main.qml; the mail reads it).
+    required property QtObject compose
     // UpdateFlow (Main.qml): Settings › General.
     required property QtObject updates
     // The section to show: one of `sections`.
@@ -603,6 +605,39 @@ Item {
                         }
                     }
                 }
+                SettingRow {
+                    title: qsTr("Undo send")
+                    description: qsTr("How long sent mail waits, so you can take it back.")
+                    Select {
+                        objectName: "undoSendSelect"
+                        Layout.preferredWidth: 240
+                        label: qsTr("Undo send")
+                        hideLabel: true
+                        options: [{ value: "0", label: qsTr("Off") }].concat([5, 10, 20, 30].map(n => ({ value: String(n), label: qsTr("%n seconds", "", n) })))
+                        value: String(composePrefs.undoSend)
+                        // The composer reads the file at each send: write it now, and tell the engine.
+                        onActivated: v => {
+                            composePrefs.undoSend = Number(v)
+                            composePrefs.setValue("undoSend", Number(v))
+                            Composer.setUndoWindow(Number(v))
+                        }
+                    }
+                }
+                SettingRow {
+                    title: qsTr("Default reply")
+                    description: qsTr("What R and the reply button do. Shift R does the other.")
+                    Segmented {
+                        objectName: "defaultReplyControl"
+                        Layout.preferredWidth: 240
+                        label: qsTr("Default reply")
+                        options: [
+                            { value: "reply", label: qsTr("Reply") },
+                            { value: "replyAll", label: qsTr("Reply all") }
+                        ]
+                        value: root.compose.defaultReply
+                        onActivated: v => root.compose.defaultReply = v
+                    }
+                }
             }
         }
     }
@@ -864,6 +899,7 @@ Item {
         location: AppInfo.settingsFile
         category: "compose"
         property bool plainText: false
+        property int undoSend: 10
     }
 
     Settings {

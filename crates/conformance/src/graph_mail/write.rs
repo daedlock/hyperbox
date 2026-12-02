@@ -19,6 +19,13 @@
 //!   under 3 MB); the upload `PUT`s ([`upload`]); `POST /me/messages/{id}/send` (202: the draft
 //!   moves to Sent Items with its id, its MIME goes to [`MailState::sent`]);
 //!   `POST /me/messages/{id}/permanentDelete` (204: gone, in no folder).
+//! - Drafts from MIME also go to a well-known folder by name (`mailFolders/drafts/messages`).
+//!   A draft has `createdDateTime` and `lastModifiedDateTime` (the same time, from the fake's
+//!   clock: one second per change) and the `X-` headers of its MIME in
+//!   `internetMessageHeaders`, or with [`MailState::headers_as_properties`] only as named
+//!   properties of the internet headers (`singleValueExtendedProperties`).
+//!   `POST /me/messages/{id}/copy` with `destinationId` makes a new item there (201 with it),
+//!   with the attachments and MIME of the first and new times.
 //! - [`MailState::lost_writes`]: the next writes are made, then answered 504, as when Graph
 //!   stored a change and the answer did not come back; [`MailState::writes_before_loss`] writes
 //!   are answered normally first. An upload `PUT` counts as a write.
@@ -59,6 +66,7 @@ pub(super) fn answer(state: &mut MailState, request: &Request, segments: &[&str]
         ) => create_upload(state, id, &body),
         ("POST", ["v1.0", "me", "messages", id, "send"]) => send_draft(state, id),
         ("POST", ["v1.0", "me", "messages", id, "permanentDelete"]) => remove(state, id),
+        ("POST", ["v1.0", "me", "messages", id, "copy"]) => copy_message(state, id, &body),
         _ => return None,
     };
     Some(lose(state, reply))
@@ -111,22 +119,94 @@ fn create_draft(state: &mut MailState, folder: &str, request: &Request) -> Reply
     if request.body.len() > MAX_SEND_REQUEST {
         return error(413, "RequestEntityTooLarge");
     }
-    if !state.folders.iter().any(|f| f.id == folder) {
-        return error(404, "ErrorItemNotFound");
+    if state.refused_creates > 0 {
+        state.refused_creates -= 1;
+        return error(400, "ErrorInvalidRequest");
     }
+    let Some(folder) = super::resolve(state, folder) else {
+        return error(404, "ErrorItemNotFound");
+    };
     let Ok(raw) = decode_mime(&request.body) else {
         return error(400, "ErrorMimeContentInvalidBase64String");
     };
     state.version += 1;
     let version = state.version;
     let id = format!("draft-{}", state.messages.len() + 1);
-    let mut json = summary(&id, folder, &raw);
+    let mut json = summary(&id, &folder, &raw);
     json["isDraft"] = true.into();
+    json["createdDateTime"] = super::clock(version).into();
+    json["lastModifiedDateTime"] = super::clock(version).into();
+    let custom = custom_headers(&raw);
+    if state.headers_as_properties {
+        json["singleValueExtendedProperties"] = custom
+            .iter()
+            .map(|(name, value)| {
+                json!({ "id": format!("String {} Name {}", super::INTERNET_HEADERS, name.to_ascii_lowercase()), "value": value })
+            })
+            .collect();
+    } else {
+        json["internetMessageHeaders"] = custom
+            .iter()
+            .map(|(name, value)| json!({ "name": name, "value": value }))
+            .collect();
+    }
     state.mime.insert(id.clone(), raw);
     state.messages.insert(
         id.clone(),
         FakeMessage {
-            folder: folder.into(),
+            folder,
+            json: json.clone(),
+            version,
+            deleted: false,
+            left: Vec::new(),
+        },
+    );
+    (201, Vec::new(), json)
+}
+
+/// The `X-` headers of `raw`'s header section, unfolded.
+fn custom_headers(raw: &[u8]) -> Vec<(String, String)> {
+    let text = String::from_utf8_lossy(raw);
+    let head = text.split("\r\n\r\n").next().unwrap_or_default();
+    head.lines()
+        .filter_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            (name.len() > 2 && name[..2].eq_ignore_ascii_case("x-"))
+                .then(|| (name.to_owned(), value.trim().to_owned()))
+        })
+        .collect()
+}
+
+/// `copy`: a new item in the destination with the same fields, MIME and attachments.
+fn copy_message(state: &mut MailState, id: &str, body: &Value) -> Reply {
+    let destination = body
+        .get("destinationId")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let Some(folder) = super::resolve(state, destination) else {
+        return error(400, "ErrorInvalidIdMalformed");
+    };
+    let Some(source) = state.messages.get(id).filter(|m| !m.deleted).cloned() else {
+        return error(404, "ErrorItemNotFound");
+    };
+    state.version += 1;
+    let version = state.version;
+    let new = format!("copy-{}", state.messages.len() + 1);
+    let mut json = source.json;
+    json["id"] = new.clone().into();
+    json["parentFolderId"] = folder.clone().into();
+    json["createdDateTime"] = super::clock(version).into();
+    json["lastModifiedDateTime"] = super::clock(version).into();
+    if let Some(raw) = state.mime.get(id).cloned() {
+        state.mime.insert(new.clone(), raw);
+    }
+    if let Some(files) = state.attachments.get(id).cloned() {
+        state.attachments.insert(new.clone(), files);
+    }
+    state.messages.insert(
+        new,
+        FakeMessage {
+            folder,
             json: json.clone(),
             version,
             deleted: false,
@@ -328,6 +408,10 @@ fn send_draft(state: &mut MailState, id: &str) -> Reply {
 
 /// `permanentDelete`: the message is in no folder any more.
 fn remove(state: &mut MailState, id: &str) -> Reply {
+    if state.refused_deletes > 0 {
+        state.refused_deletes -= 1;
+        return error(503, "ServiceUnavailable");
+    }
     state.version += 1;
     let version = state.version;
     let Some(message) = state.messages.get_mut(id).filter(|m| !m.deleted) else {

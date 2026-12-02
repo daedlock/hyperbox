@@ -36,9 +36,11 @@ T.Popup {
     // Draws a state without input, for the gallery and tests: hover | focus (both pause the time).
     property string forceState: ""
 
+    // How long a countdown runs, in ms: the undo send time, which Settings can change.
+    property int countdownTime: Theme.timing.durationUndoSend
     // How long the toast stays, in ms.
     property int lifetime: error ? Theme.timing.durationToastErrorLife
-        : countdown ? Theme.timing.durationUndoSend : Theme.timing.durationToastLife
+        : countdown ? countdownTime : Theme.timing.durationToastLife
     // The share of the lifetime left, 1 → 0.
     property real remaining: 1
     readonly property int secondsLeft: Math.ceil(remaining * lifetime / 1000)

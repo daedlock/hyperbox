@@ -1,14 +1,20 @@
 #include "richtextformatter.h"
 
+#include <QtCore/QCoreApplication>
+#include <QtCore/QFileInfo>
 #include <QtCore/QMimeData>
+#include <QtCore/QRegularExpression>
+#include <QtCore/QThreadPool>
 #include <QtGui/QAbstractTextDocumentLayout>
 #include <QtGui/QClipboard>
 #include <QtGui/QFontDatabase>
 #include <QtGui/QFontInfo>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QImageReader>
 #include <QtGui/QTextBlock>
 #include <QtGui/QTextDocument>
 #include <QtGui/QTextDocumentFragment>
+#include <QtGui/QTextLayout>
 #include <QtGui/QTextList>
 
 #include <algorithm>
@@ -81,6 +87,52 @@ QTextBlockFormat quoted(QTextBlockFormat format, bool on)
     return format;
 }
 
+// An image's size choice: "small", "fit" or "original".
+constexpr int ImageSizeProperty = QTextFormat::UserProperty + 1;
+
+// The id of a `cid:` image, or "".
+QString imageId(const QTextImageFormat &format)
+{
+    const QString name = format.name();
+    return name.startsWith(QLatin1String("cid:"), Qt::CaseInsensitive) ? name.mid(4) : QString();
+}
+
+QUrl imageUrl(const QString &id)
+{
+    return QUrl(QLatin1String("cid:") + id);
+}
+
+// The size choice of an image: kept on the format, else read from the HTML's max-width.
+QString imageSize(const QTextImageFormat &format)
+{
+    const QString kept = format.property(ImageSizeProperty).toString();
+    if (!kept.isEmpty())
+        return kept;
+    const QTextLength max = format.maximumWidth();
+    if (max.type() == QTextLength::FixedLength && qRound(max.rawValue()) == RichTextFormatter::SmallImage)
+        return QStringLiteral("small");
+    if (max.type() == QTextLength::PercentageLength && qRound(max.rawValue()) == 100)
+        return QStringLiteral("fit");
+    return QStringLiteral("original");
+}
+
+// The ids of the `cid:` images in the editor's own HTML.
+QStringList htmlImageIds(const QString &html)
+{
+    static const QRegularExpression source(QStringLiteral("<img[^>]*\\ssrc=\"cid:([^\"]+)\""),
+                                           QRegularExpression::CaseInsensitiveOption);
+    QStringList ids;
+    for (auto it = source.globalMatch(html); it.hasNext();) {
+        const QString id = it.next().captured(1).replace(QLatin1String("&quot;"), QLatin1String("\""))
+                               .replace(QLatin1String("&lt;"), QLatin1String("<"))
+                               .replace(QLatin1String("&gt;"), QLatin1String(">"))
+                               .replace(QLatin1String("&amp;"), QLatin1String("&"));
+        if (!ids.contains(id))
+            ids.append(id);
+    }
+    return ids;
+}
+
 QString escaped(const QString &text)
 {
     QString out = text;
@@ -117,6 +169,7 @@ void RichTextFormatter::setDocument(QQuickTextDocument *document)
         m_contents = connect(d, &QTextDocument::contentsChange, this, &RichTextFormatter::onContentsChange);
         if (QAbstractTextDocumentLayout *layout = d->documentLayout())
             m_layout = connect(layout, &QAbstractTextDocumentLayout::documentSizeChanged, this, &RichTextFormatter::scheduleBars);
+        showImages(d);
     }
     emit documentChanged();
     emit formatChanged();
@@ -804,7 +857,9 @@ void RichTextFormatter::normalize(QTextDocument *document) const
                              QTextFormat::BackgroundBrush, QTextFormat::LayoutDirection, QTextFormat::BlockMarker})
             format.clearProperty(property);
         format.setIndent(std::clamp(old.indent(), 0, int(MaxLevel)));
-        format = quoted(format, isQuote(old));
+        // Qt's HTML reader gives the quote level to a quote's first block only; the blocks after
+        // it have the quote's margin.
+        format = quoted(format, isQuote(old) || old.leftMargin() > 0);
         cursor.setPosition(block.position());
         cursor.setBlockFormat(format);
         cursor.setBlockCharFormat(allowed(block.charFormat()));
@@ -814,10 +869,21 @@ void RichTextFormatter::normalize(QTextDocument *document) const
         QList<Part> parts;
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             const QTextFragment fragment = it.fragment();
-            if (fragment.charFormat().isImageFormat())
+            const int end = fragment.position() + fragment.length();
+            if (!fragment.charFormat().isImageFormat()) {
+                parts.append({fragment.position(), end, allowed(fragment.charFormat())});
+                continue;
+            }
+            const QTextImageFormat old = fragment.charFormat().toImageFormat();
+            const QString id = imageId(old);
+            if (id.isEmpty()) {
                 images.append({fragment.position(), fragment.length()});
-            else
-                parts.append({fragment.position(), fragment.position() + fragment.length(), allowed(fragment.charFormat())});
+                continue;
+            }
+            QTextImageFormat image;
+            image.setName(QLatin1String("cid:") + id);
+            setImageLook(image, imageSize(old));
+            parts.append({fragment.position(), end, image});
         }
         for (const Part &part : parts) {
             cursor.setPosition(part.from);
@@ -837,25 +903,244 @@ void RichTextFormatter::normalize(QTextDocument *document) const
     }
 }
 
-int RichTextFormatter::insertHtml(const QString &html, int from, int to)
+QTextDocumentFragment RichTextFormatter::fragment(const QString &html)
 {
-    if (!doc())
-        return to;
     QTextDocument source;
     source.setDefaultFont(doc()->defaultFont());
     source.setDefaultStyleSheet(doc()->defaultStyleSheet());
     source.setIndentWidth(IndentWidth);
     source.setHtml(html);
     normalize(&source);
+    expectImages(htmlImageIds(html));
+    return QTextDocumentFragment(&source);
+}
+
+int RichTextFormatter::insertHtml(const QString &html, int from, int to)
+{
+    if (!doc())
+        return to;
+    const QTextDocumentFragment content = fragment(html);
     QTextCursor cursor(doc());
     const int last = doc()->characterCount() - 1;
     cursor.setPosition(std::clamp(std::min(from, to), 0, last));
     cursor.setPosition(std::clamp(std::max(from, to), 0, last), QTextCursor::KeepAnchor);
     cursor.beginEditBlock();
-    cursor.insertFragment(QTextDocumentFragment(&source));
+    cursor.insertFragment(content);
     cursor.endEditBlock();
+    updateSize();
     scheduleBars();
     return cursor.position();
+}
+
+int RichTextFormatter::appendHtml(const QString &html)
+{
+    QTextDocument *d = doc();
+    if (!d)
+        return 0;
+    const QTextDocumentFragment content = fragment(html);
+    QTextCursor cursor(d);
+    cursor.movePosition(QTextCursor::End);
+    cursor.beginEditBlock();
+    // Lines of their own: not in the list or the quote that the text ends with, and with an
+    // empty line between the text and them.
+    if (d->characterCount() > 1) {
+        const QTextBlock last = cursor.block();
+        if (last.length() > 1 || last.textList() || isQuote(last.blockFormat()))
+            cursor.insertBlock(QTextBlockFormat(), QTextCharFormat());
+        cursor.insertBlock(QTextBlockFormat(), QTextCharFormat());
+    }
+    const int start = cursor.position();
+    cursor.insertFragment(content);
+    cursor.endEditBlock();
+    clearPending();
+    updateSize();
+    scheduleBars();
+    return start;
+}
+
+void RichTextFormatter::expectImages(const QStringList &ids)
+{
+    for (const QString &id : ids) {
+        if (!m_images.contains(id))
+            m_images.insert(id, QImage());
+    }
+    if (doc())
+        showImages(doc());
+}
+
+bool RichTextFormatter::addImage(const QString &id, const QUrl &file)
+{
+    const QString path = file.isLocalFile() ? file.toLocalFile() : QString();
+    if (id.isEmpty() || path.isEmpty() || !QFileInfo(path).isFile())
+        return false;
+    if (!m_images.value(id).isNull())
+        return true;
+    expectImages({id});
+    // Decoded on a worker: a photo takes tens of milliseconds. The result comes back on the GUI
+    // thread through the application object, which outlives every formatter.
+    QPointer<RichTextFormatter> self(this);
+    QThreadPool::globalInstance()->start([self, id, path] {
+        QImageReader reader(path);
+        reader.setAutoTransform(true);
+        const QSize size = reader.size();
+        // The previewer's limit: no image over 100 megapixels is decoded.
+        if (!size.isValid() || qint64(size.width()) * size.height() > 100'000'000)
+            return;
+        if (size.width() > ShownImage)
+            reader.setScaledSize(size.scaled(ShownImage, size.height(), Qt::KeepAspectRatio));
+        const QImage image = reader.read();
+        if (image.isNull())
+            return;
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, id, image] {
+            if (self)
+                self->imageDecoded(id, image);
+        }, Qt::QueuedConnection);
+    });
+    return true;
+}
+
+void RichTextFormatter::imageDecoded(const QString &id, const QImage &image)
+{
+    m_images.insert(id, image);
+    QTextDocument *d = doc();
+    if (!d)
+        return;
+    d->addResource(QTextDocument::ImageResource, imageUrl(id), image);
+    // Lays the text out again with the image's size; not an edit of the text. The layout runs
+    // now: done later, inside a binding that reads the text's height, it would change that height
+    // during the binding.
+    m_applying = true;
+    d->markContentsDirty(0, d->characterCount());
+    m_applying = false;
+    updateSize();
+    scheduleBars();
+}
+
+void RichTextFormatter::updateSize()
+{
+    // The TextEdit takes the new height now. It does so in its own polish, and a layout that
+    // polishes first (the file tray beside the text) would read the old height and then see it
+    // change while it sets the text's height: a binding loop.
+    if (QObject *edit = m_document ? m_document->parent() : nullptr)
+        QMetaObject::invokeMethod(edit, "updateSize");
+}
+
+void RichTextFormatter::showImages(QTextDocument *document)
+{
+    // An image without its file yet takes no room: an empty pixel until it is decoded.
+    static const QImage waiting = [] {
+        QImage pixel(1, 1, QImage::Format_ARGB32_Premultiplied);
+        pixel.fill(Qt::transparent);
+        return pixel;
+    }();
+    for (auto it = m_images.cbegin(); it != m_images.cend(); ++it)
+        document->addResource(QTextDocument::ImageResource, imageUrl(it.key()), it.value().isNull() ? waiting : it.value());
+}
+
+void RichTextFormatter::setImageLook(QTextImageFormat &format, const QString &size) const
+{
+    format.setProperty(ImageSizeProperty, size);
+    format.clearProperty(QTextFormat::ImageWidth);
+    format.clearProperty(QTextFormat::ImageHeight);
+    // Original size shows at most as wide as the text too; the mail keeps its own size.
+    format.setMaximumWidth(size == QLatin1String("small") ? QTextLength(QTextLength::FixedLength, SmallImage)
+                                                          : QTextLength(QTextLength::PercentageLength, 100));
+}
+
+int RichTextFormatter::insertImage(const QString &id, int position)
+{
+    if (!doc() || id.isEmpty())
+        return position;
+    expectImages({id});
+    QTextImageFormat format;
+    format.setName(QLatin1String("cid:") + id);
+    setImageLook(format, QStringLiteral("fit"));
+    QTextCursor cursor(doc());
+    cursor.setPosition(std::clamp(position, 0, doc()->characterCount() - 1));
+    cursor.beginEditBlock();
+    cursor.insertImage(format);
+    cursor.endEditBlock();
+    clearPending();
+    updateSize();
+    return cursor.position();
+}
+
+QVariantMap RichTextFormatter::imageAt(int position) const
+{
+    const QTextDocument *d = doc();
+    if (!d || position < 0 || position >= d->characterCount() - 1)
+        return {};
+    const QTextBlock block = d->findBlock(position);
+    for (auto it = block.begin(); !it.atEnd(); ++it) {
+        const QTextFragment fragment = it.fragment();
+        if (position < fragment.position() || position >= fragment.position() + fragment.length())
+            continue;
+        if (!fragment.charFormat().isImageFormat())
+            return {};
+        const QTextImageFormat format = fragment.charFormat().toImageFormat();
+        const QString id = imageId(format);
+        if (id.isEmpty())
+            return {};
+        QVariantMap out{{QStringLiteral("position"), position}, {QStringLiteral("id"), id},
+                        {QStringLiteral("size"), imageSize(format)}};
+        const QTextLayout *layout = block.layout();
+        const int at = position - block.position();
+        const QTextLine line = layout ? layout->lineForTextPosition(at) : QTextLine();
+        if (line.isValid()) {
+            const qreal left = line.cursorToX(at), right = line.cursorToX(at + 1);
+            const QRectF box = d->documentLayout()->blockBoundingRect(block);
+            out.insert(QStringLiteral("x"), box.x() + std::min(left, right));
+            out.insert(QStringLiteral("y"), box.y() + line.y());
+            out.insert(QStringLiteral("width"), std::abs(right - left));
+            out.insert(QStringLiteral("height"), line.height());
+        }
+        return out;
+    }
+    return {};
+}
+
+void RichTextFormatter::setImageSize(int position, const QString &size)
+{
+    static const QStringList sizes{QStringLiteral("small"), QStringLiteral("fit"), QStringLiteral("original")};
+    if (!sizes.contains(size) || imageAt(position).isEmpty())
+        return;
+    QTextCursor cursor(doc());
+    cursor.setPosition(position);
+    cursor.setPosition(position + 1, QTextCursor::KeepAnchor);
+    // A selection's format is the one of its last character: the image.
+    QTextImageFormat format = cursor.charFormat().toImageFormat();
+    setImageLook(format, size);
+    cursor.beginEditBlock();
+    cursor.setCharFormat(format);
+    cursor.endEditBlock();
+    updateSize();
+    scheduleBars();
+}
+
+void RichTextFormatter::removeImage(int position)
+{
+    if (imageAt(position).isEmpty())
+        return;
+    QTextCursor cursor(doc());
+    cursor.setPosition(position);
+    cursor.setPosition(position + 1, QTextCursor::KeepAnchor);
+    cursor.removeSelectedText();
+}
+
+QStringList RichTextFormatter::imageIds() const
+{
+    QStringList ids;
+    if (!doc())
+        return ids;
+    for (QTextBlock block = doc()->begin(); block.isValid(); block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const QTextCharFormat format = it.fragment().charFormat();
+            const QString id = format.isImageFormat() ? imageId(format.toImageFormat()) : QString();
+            if (!id.isEmpty() && !ids.contains(id))
+                ids.append(id);
+        }
+    }
+    return ids;
 }
 
 int RichTextFormatter::insertPlain(const QString &text, int from, int to)
@@ -901,8 +1186,17 @@ void RichTextFormatter::inlines(const QTextBlock &block, QString &out) const
     for (auto it = block.begin(); !it.atEnd(); ++it) {
         const QTextFragment fragment = it.fragment();
         const QTextCharFormat format = fragment.charFormat();
-        if (format.isImageFormat())
+        if (format.isImageFormat()) {
+            const QTextImageFormat image = format.toImageFormat();
+            const QString id = imageId(image);
+            const QString size = imageSize(image);
+            const QString style = size == QLatin1String("small") ? QStringLiteral(" style=\"max-width:%1px\"").arg(SmallImage)
+                : size == QLatin1String("fit") ? QStringLiteral(" style=\"max-width:100%\"") : QString();
+            for (int i = 0; !id.isEmpty() && i < fragment.length(); ++i)
+                out += QLatin1String("<img src=\"cid:") + escaped(id) + QLatin1Char('"') + style + QLatin1Char('>');
+            afterSpace = false;
             continue;
+        }
         const QString href = format.isAnchor() ? format.anchorHref() : QString();
         if (href != open) {
             if (!open.isEmpty())
@@ -1032,8 +1326,12 @@ void RichTextFormatter::load(const QString &html)
     if (!d)
         return;
     clearPending();
-    d->setHtml(html);
-    normalize(d);
+    // Read in a document of its own: Qt Quick's document would load an image's URL from the
+    // network before normalize() takes the image out.
+    const QTextDocumentFragment content = fragment(html);
+    d->clear();
+    showImages(d);
+    QTextCursor(d).insertFragment(content);
     d->clearUndoRedoStacks();
     emit formatChanged();
     scheduleBars();

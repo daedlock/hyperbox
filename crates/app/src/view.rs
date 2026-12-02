@@ -41,6 +41,8 @@ pub struct MessageView {
     pub bcc: Vec<Address>,
     pub reply_to: Vec<Address>,
     pub can_reply_all: bool,
+    /// Came through a mailing list that people can post to: Reply to list.
+    pub can_reply_list: bool,
     pub message_id: Option<String>,
     pub account_name: String,
     pub folders: Vec<String>,
@@ -135,6 +137,7 @@ pub fn reader(
                     bcc: meta.bcc.clone(),
                     reply_to: meta.reply_to.clone(),
                     can_reply_all: crate::compose::can_reply_all(meta, own),
+                    can_reply_list: crate::compose::list_address(meta, own).is_some(),
                     message_id: meta.message_id.clone(),
                     account_name: account.name.clone(),
                     folders: folders
@@ -283,6 +286,7 @@ mod tests {
             folders,
             attachments: vec![],
             automated: false,
+            list_post: None,
             size: 0,
         }
     }

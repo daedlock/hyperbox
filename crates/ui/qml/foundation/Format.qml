@@ -98,6 +98,24 @@ QtObject {
         return lines.join("\n")
     }
 
+    // A send time to come (Send later), `seconds` after the epoch. `short`, for a list row and a
+    // menu: "15:00" today, "Thu 08:00" in the next six days, else "Dec 12". Else words for a
+    // sentence: "today at 15:00", "tomorrow at 08:00", "on Monday at 08:00", "on Dec 12 at 08:00".
+    // `now` (ms) defaults to the clock, not to `Format.now`: the engine sends at wall time.
+    function sendTime(seconds, short, now) {
+        const date = new Date(seconds * 1000)
+        const today = new Date(now ?? Date.now())
+        const days = Math.round((startOfDay(date) - startOfDay(today)) / 86400000)
+        const time = date.toLocaleTimeString(locale, Locale.ShortFormat)
+        if (short)
+            return days <= 0 ? time : days <= 6 ? locale.dayName(date.getDay(), Locale.ShortFormat) + " " + time
+                : monthDay(date, date.getFullYear() !== today.getFullYear())
+        return days <= 0 ? qsTr("today at %1").arg(time)
+            : days === 1 ? qsTr("tomorrow at %1").arg(time)
+            : days <= 6 ? qsTr("on %1 at %2").arg(locale.dayName(date.getDay(), Locale.LongFormat)).arg(time)
+            : qsTr("on %1 at %2").arg(monthDay(date, date.getFullYear() !== today.getFullYear())).arg(time)
+    }
+
     function startOfDay(date) {
         return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
     }

@@ -30,6 +30,21 @@ Item {
             const got = Format.mailTime(seconds, now)
             check(got === want, what + ": want " + want + ", got " + got)
         }
+        // Send later's times: short for rows and menus, words for a sentence.
+        const sends = [
+            [at(2026, 11, 10, 15, 0), true, "15:00", "today: the time"],
+            [at(2026, 11, 11, 8, 0), true, "Wed 08:00", "tomorrow: the weekday and time"],
+            [at(2026, 11, 16, 8, 0), true, "Mon 08:00", "in six days: the weekday and time"],
+            [at(2026, 11, 20, 8, 0), true, "Nov 20", "later: month and day"],
+            [at(2026, 11, 10, 15, 0), false, "today at 15:00", "today in words"],
+            [at(2026, 11, 11, 8, 0), false, "tomorrow at 08:00", "tomorrow in words"],
+            [at(2026, 11, 16, 8, 0), false, "on Monday at 08:00", "a weekday in words"],
+            [at(2026, 11, 20, 8, 0), false, "on Nov 20 at 08:00", "a date in words"],
+        ]
+        for (const [seconds, short, want, what] of sends) {
+            const got = Format.sendTime(seconds, short, now)
+            check(got === want, "send time, " + what + ": want " + want + ", got " + got)
+        }
         // Other languages keep their own order and month names.
         const english = Format.locale
         Format.locale = Qt.locale("de_DE")

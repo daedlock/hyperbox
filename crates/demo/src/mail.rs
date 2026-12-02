@@ -260,6 +260,8 @@ pub fn mail(demo: &Demo, tone: u8, owner: &str) -> Vec<DemoMessage> {
 /// first Account's Travel folder (not in the Inbox, so the approved Inbox keeps its 16 rows). It
 /// opens folded.
 pub const LONG_THREAD: &str = "Q4 offsite: venue and agenda";
+/// The long thread is a team's mailing list: people post to it, and Reply to list answers it.
+pub const LONG_THREAD_LIST: &str = "offsite@lists.example.com";
 const LONG_THREAD_ROW: usize = 100;
 const LONG_THREAD_TEXT: [(&str, &str); 26] = [
     (
@@ -368,11 +370,7 @@ fn long_thread(owner: &str) -> Vec<DemoMessage> {
             Letter {
                 mine,
                 from,
-                to: vec![if mine {
-                    address(Some("Lina Haddad"), sender("Lina Haddad").email)
-                } else {
-                    me.clone()
-                }],
+                to: vec![address(Some("Offsite team"), LONG_THREAD_LIST)],
                 date: newest - Timestamp::try_from(last - n).unwrap_or(0) * 18 * HOUR,
                 text: (*text).into(),
                 html: None,
@@ -392,10 +390,15 @@ fn long_thread(owner: &str) -> Vec<DemoMessage> {
         attachment: false,
     };
     let mut out = build_thread(LONG_THREAD_ROW, &summary, letters);
-    // The received Messages are in Travel, not in the Inbox.
+    // The received Messages are in Travel, not in the Inbox, and came through the list.
+    let list = format!(
+        "List-Id: Offsite team <offsite.lists.example.com>\r\n\
+         List-Post: <mailto:{LONG_THREAD_LIST}>\r\n"
+    );
     for m in &mut out {
         if m.folders.first().is_some_and(|f| f == INBOX) {
             m.folders = vec![TRAVEL.into()];
+            m.raw.splice(0..0, list.bytes());
         }
     }
     out

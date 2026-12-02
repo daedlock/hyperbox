@@ -39,6 +39,9 @@ T.Button {
     property bool onInverse: false
     // A button wider than its content starts it at the left (.hb-sidebar__compose), not centered.
     property bool leading: false
+    // Joined to a button beside it (SendButton's two parts): "start" has square corners on the
+    // right, "end" on the left.
+    property string join: ""
     readonly property color hoverFill: onInverse ? Theme.primaryActive : onCard ? Theme.surfaceCardHover : onNav ? Theme.navHover : Theme.surfaceHover
     readonly property color pressedFill: onInverse ? Theme.primaryActive : onCard ? Theme.surfaceCardPressed : onNav ? Theme.navPressed : Theme.surfacePressed
 
@@ -125,6 +128,10 @@ T.Button {
     background: Rectangle {
         implicitHeight: control.size === "sm" ? Theme.controlSm : control.size === "lg" ? 40 : Theme.controlMd
         radius: Theme.radiusMd
+        topRightRadius: control.join === "start" ? 0 : radius
+        bottomRightRadius: control.join === "start" ? 0 : radius
+        topLeftRadius: control.join === "end" ? 0 : radius
+        bottomLeftRadius: control.join === "end" ? 0 : radius
         // .hb-btn--loading keeps its fill: callers disable a loading button, and the disabled fill
         // would hide the on-primary spinner.
         color: control.filled

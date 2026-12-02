@@ -68,6 +68,10 @@ _Avoid_: Persona, send-as (Gmail's word)
 The text Hyperbox adds at the end of a Draft for its Identity; it follows a change of From until the person edits it.
 _Avoid_: Footer, sign-off
 
+**Snippet**:
+Text the person saves under a name (Settings › Compose › Snippets) and puts in a Draft with ";" or Ctrl ;. Variables in braces (`{first_name}`) take the Draft's values; one with no value stays visible, and the checks before a send ask about it.
+_Avoid_: Template, canned response
+
 **Archive** (verb):
 Taking a Thread out of the Inbox without deleting it; a later reply brings it back.
 _Avoid_: Done, file away

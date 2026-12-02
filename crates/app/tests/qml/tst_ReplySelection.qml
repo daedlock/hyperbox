@@ -63,7 +63,7 @@ Item {
     function quotesSelection() {
         const t = text(editor)
         const at = t.indexOf(" wrote:\n")
-        check(t.startsWith("On ") && at > 0, "the attribution line first, got " + JSON.stringify(t.slice(0, 80)))
+        check(t.startsWith("\n\nOn ") && at > 0, "an empty line, then the attribution line, got " + JSON.stringify(t.slice(0, 80)))
         check(t.slice(at + 8).replace(/\s+/g, " ") === test.selected.trim().replace(/\s+/g, " "),
               "only the selection is quoted: " + JSON.stringify(t.slice(at + 8)) + " against " + JSON.stringify(test.selected))
         check(editor.format.quoteBars.length === 1 && !reply.quoteFolded, "in a quote block, with nothing folded")

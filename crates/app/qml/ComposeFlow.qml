@@ -794,10 +794,14 @@ Item {
         const caret = editor.cursorPosition
         showInline(editor, state)
         const start = editor.length
-        if (editor.plainText)
-            editor.format.insertPlain((start > 0 ? "\n\n" : "") + quote.text, start, start)
-        else
+        // Over a reply's quote in an empty text, an empty line for the person's words.
+        const gap = start > 0 || kind !== "forward" ? "\n\n" : ""
+        if (editor.plainText) {
+            editor.format.insertPlain(gap + quote.text, start, start)
+        } else {
+            if (start === 0 && gap) editor.format.insertPlain("\n", 0, 0)
             editor.format.appendHtml(quote.html)
+        }
         editor.cursorPosition = caret
         const placed = editor.getText(start, editor.length).replace(/[\u2028\u2029]/g, "\n")
         const body = editor.content()

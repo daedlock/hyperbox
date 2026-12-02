@@ -6,8 +6,8 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. Settings › Compose › Snippets with real clicks and keys: Add a
-// snippet opens its editor; Save with no name says why and stays; a name, a formatted text and a
+// Run by crates/app/tests/qml.rs. Settings › Compose › Snippets with real clicks and keys: the
+// list shows the snippets of the settings file; Add a snippet opens its editor; Save with no name says why and stays; a name, a formatted text and a
 // subject save it to the settings file, where the composer reads it; the pencil edits it and the
 // trash deletes it.
 Item {
@@ -45,7 +45,7 @@ Item {
     function save() { return find(editor.contentItem ?? editor, c => c.visible && c.text === "Save" && c.clicked !== undefined) }
 
     Settings { id: composeFile; location: AppInfo.settingsFile; category: "compose" }
-    Rectangle { anchors.fill: parent; color: Theme.bg }
+    Rectangle { anchors.fill: parent; color: Theme.surface }
     Loader {
         id: loader
         active: false
@@ -54,7 +54,7 @@ Item {
         sourceComponent: SnippetSettings {}
     }
     Component.onCompleted: {
-        composeFile.setValue("snippets", "[]")
+        composeFile.setValue("snippets", JSON.stringify([{ name: "Old", subject: "", html: "<p>Old text</p>", text: "Old text" }]))
         loader.active = true
     }
 
@@ -62,11 +62,13 @@ Item {
         id: driver
         timeout: 4000
         steps: [
-            { what: "the empty list shows Add a snippet", until: () => group !== null && test.named("addSnippet") !== null,
+            { what: "the stored snippet shows", until: () => group !== null && test.rows().length === 1,
               then: () => {
-                  check(test.rows().length === 0, "no snippet yet")
-                  test.click(test.named("addSnippet"))
+                  check(test.rows()[0].title === "Old" && test.rows()[0].description === "Old text", "its name and text")
+                  test.click(test.find(test.rows()[0], c => c.objectName === "removeSnippet"))
               } },
+            { what: "the trash deletes it; the list shows Add a snippet", until: () => test.rows().length === 0 && test.stored().length === 0,
+              then: () => test.click(test.named("addSnippet")) },
             { what: "the editor opens on Name", until: () => editor.opened && editor.nameField.input.activeFocus,
               then: () => test.click(test.save()) },
             { what: "Save with no name says why", until: () => editor.nameField.error !== "",

@@ -393,6 +393,8 @@ async fn a_sent_message_reads_as_the_bytes_that_left_before_any_download() {
         signature: None,
         html: (!plain).then(|| editor.into()),
         plain,
+        quote_in_text: false,
+        inline_files: vec![],
     };
     let cases = [
         ("plain text", request(Kind::New, true), None),

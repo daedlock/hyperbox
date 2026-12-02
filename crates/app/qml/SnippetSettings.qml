@@ -13,7 +13,12 @@ import Hyperbox.Ui
 SettingGroup {
     id: root
 
-    property var snippets: JSON.parse(String(prefs.value("snippets", "[]")))
+    property var snippets: []
+    // Read once the settings file is set up: before that, Settings reads the default file.
+    Component.onCompleted: {
+        try { snippets = JSON.parse(String(prefs.value("snippets", "[]"))) }
+        catch (e) { snippets = [] }
+    }
     readonly property alias editor: editor
     readonly property alias list: rows
 

@@ -527,7 +527,8 @@ Window {
     // A start at login (--background) loads the window and waits: the tray, a launch or a
     // notification opens it.
     function openAtStart() {
-        if (AppInfo.startHidden) return
+        // A desktop theme change calls this again: it must not move or resize an open window.
+        if (AppInfo.startHidden || opened) return
         placeWindow()
         if (placement.maximized) showMaximized()
         else show()

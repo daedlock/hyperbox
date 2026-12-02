@@ -490,7 +490,6 @@ AppFrame {
         threadMessages: root.messages.map(m => m.id)
         keyTarget: () => stack.keyTarget()
         senderName: id => (stack.byId[id]?.from ?? "").split(" ")[0]
-        quoteOf: id => stack.quoteOf(id)
         forwardedOf: id => stack.forwardedOf(id)
         forwardBlocked: id => stack.forwardBlocked(id)
         onReplyLeft: id => stack.focusReplyButton(id)

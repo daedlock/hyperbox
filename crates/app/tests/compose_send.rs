@@ -78,6 +78,8 @@ async fn a_reply_all_reaches_the_server_with_its_headers_and_an_undone_one_does_
 
     let start = Start::of(Kind::ReplyAll, &meta, &[own.as_str()], own.clone());
     let request = Request {
+        quote_in_text: false,
+        inline_files: vec![],
         kind: Kind::ReplyAll,
         account: account.0,
         recipients: start.reply_all.clone(),
@@ -167,6 +169,8 @@ async fn sending_now_preserves_the_original_reply_after_a_server_delete() {
     let (meta, body) = newest(&engine, "Flight change for Friday").await;
 
     let request = Request {
+        quote_in_text: false,
+        inline_files: vec![],
         kind: Kind::Reply,
         account: account.0,
         recipients: Start::of(Kind::Reply, &meta, &[], String::new()).reply,
@@ -247,6 +251,8 @@ async fn an_html_forward_draft_survives_a_restart_and_sends_its_server_draft_mim
         missing: false,
     };
     let request = Request {
+        quote_in_text: false,
+        inline_files: vec![],
         kind: Kind::Forward,
         account: account.0,
         recipients: vec![Recipient::typed("sara@example.com")],

@@ -9,7 +9,7 @@ Item {
     readonly property bool busy: driver.busy
     property var first
     property var second
-    property var quote
+    property int quoteOpens: 0
     property real secondTop: 0
     property real lifted: 0
     readonly property date day: new Date(2026, 10, 12, 12)
@@ -28,7 +28,8 @@ Item {
     InlineReply {
         id: reply
         x: 330; width: 510; height: implicitHeight
-        quote: "Friday at noon<br>Earlier in the thread<br>See you then."
+        quoteFolded: true
+        onQuoteOpened: test.quoteOpens++
     }
     function find(item, predicate) {
         if (predicate(item)) return item
@@ -49,7 +50,7 @@ Item {
     function clickHead(group, modifiers = Qt.NoModifier) {
         input.mouseClick(group.head, 20, group.head.height / 2, Qt.LeftButton, modifiers, -1)
     }
-    function quoteButton() { return find(reply, i => i.text?.includes("quoted text") && i.clicked !== undefined) }
+    function quoteButton() { return find(reply, i => i.objectName === "quoteFold") }
     StepDriver {
         id: driver
         interval: 16
@@ -61,8 +62,7 @@ Item {
               until: () => {
                   test.first = test.group("Account A")
                   test.second = test.group("Account B")
-                  test.quote = find(reply, i => i.objectName === "replyQuoteDisclosure")
-                  return !!test.first && !!test.second && !!test.quote && !!test.quoteButton()
+                  return !!test.first && !!test.second && !!test.quoteButton()
               },
               then: () => {
                   check(!test.first.open && !test.second.open && !test.first.item && !test.second.item
@@ -113,22 +113,17 @@ Item {
               } },
             { what: "Alt+click closes every group", until: () => !test.first.item && !test.second.item,
               then: () => activate(test.quoteButton()) },
-            { what: "the quoted text opens", until: () => !!test.quote.item,
-              then: () => {
+            { what: "the folded quote asks to open", then: () => {
                   const btn = test.quoteButton()
-                  check(test.quote.clip && test.quote.item.text === reply.quote && btn.activeFocus, "quoted reply opens with focus and intact text")
-                  activate(btn)
-              } },
-            { what: "the quoted text closes", until: () => !(test.quote.moving || test.quote.progress || test.quote.item),
-              then: () => {
-                  const btn = test.quoteButton()
-                  check(!reply.quoteOpen && reply.quote.includes("noon"), "unloading quote preserves the reply")
+                  check(test.quoteOpens === 1 && btn.visible && btn.text === qsTr("Show quoted text"), "Space on \"•••\" asks for the quote once")
+                  reply.mode = "forward"
+                  check(btn.visible && btn.text === qsTr("Show forwarded message"), "a forward folds its message the same way")
+                  reply.quoteFolded = false
+                  check(!btn.visible, "an unfolded quote has no button")
                   // Reduced motion: nothing moves, the rows still fade in over duration-exit.
                   Theme.motionScale = 0
                   test.clickHead(test.first)
                   check(test.first.progress === 1 && test.second.lift === 0 && !!test.first.item, "reduced motion opens the group at once")
-                  activate(btn)
-                  check(test.quote.progress === 1 && test.quote.item && !test.quote.moving, "reduced motion reveals the reply immediately")
               } },
             { what: "the reduced fade ends", until: () => !test.first.moving,
               then: () => { Theme.motionScale = 1 } },

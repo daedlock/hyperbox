@@ -37,9 +37,11 @@ T.Control {
     property bool joined: false
     // Forward: the forwarded message's sender and date, as in "Lina Haddad · Tue 09:41".
     property string forwarded
-    // The answered message's text (StyledText): folded behind "Show quoted text" (it is sent either way).
-    property string quote
-    property bool quoteOpen: false
+    // The quote (a forward: the forwarded message) waits folded under the text ("•••", or the
+    // forwarded message's card and "•••"): `quoteOpened` asks to put it in the text, where the
+    // person can trim or delete it. Left folded, it is sent as it is.
+    property bool quoteFolded: false
+    signal quoteOpened()
     // The answered message's body is not downloaded and the account is offline (old-mail.md
     // Part 2): a note says the reply is sent without the quote.
     property bool quoteMissing: false
@@ -68,6 +70,8 @@ T.Control {
     readonly property bool attachmentDropActive: dropTarget.active
     function attachmentChipAt(index) { return fileTray.chipAt(index) }
     signal filesDropped(var urls)
+    // Image files dropped on the text, at the body's text `position`.
+    signal imagesDropped(var urls, int position)
     signal attachmentOpened(int index)
     signal attachmentOpenExternal(int index)
     property var attachments: []
@@ -293,13 +297,16 @@ T.Control {
                 anchors.fill: parent
                 reply: true
                 enabled: root.canAttach
+                editor: body
                 onFilesDropped: urls => root.filesDropped(urls)
+                onImagesDropped: (urls, position) => root.imagesDropped(urls, position)
             }
         }
 
-        // .hb-reply__fwd: the forwarded message, margin 0 18px 12px, padding 10px 12px.
+        // .hb-reply__fwd: the forwarded message, margin 0 18px 12px, padding 10px 12px. Folded only:
+        // unfolded, the message is in the text.
         Rectangle {
-            visible: root.mode === "forward" && root.forwarded !== ""
+            visible: root.mode === "forward" && root.forwarded !== "" && root.quoteFolded
             Layout.fillWidth: true
             Layout.leftMargin: 18
             Layout.rightMargin: 18
@@ -326,38 +333,15 @@ T.Control {
                 }
             }
         }
-        // .hb-reply__quote: the answered message, folded (margin -4px 18px 4px).
-        ColumnLayout {
-            visible: root.mode !== "forward" && root.quote !== ""
-            Layout.fillWidth: true
+        // The folded quote, under the text (margin -4px 18px 8px).
+        QuoteFold {
+            objectName: "quoteFold"
+            visible: root.quoteFolded && !(root.quoteMissing && root.mode !== "forward")
             Layout.leftMargin: 18
-            Layout.rightMargin: 18
             Layout.topMargin: -4
-            Layout.bottomMargin: 4
-            spacing: 0
-            Button {
-                variant: "ghost"
-                size: "sm"
-                onCard: true
-                Layout.leftMargin: -8
-                text: root.quoteOpen ? qsTr("Hide quoted text") : qsTr("… Show quoted text")
-                Accessible.description: root.quoteOpen ? qsTr("Expanded") : qsTr("Collapsed")
-                onClicked: root.quoteOpen = !root.quoteOpen
-            }
-            Disclosure {
-                objectName: "replyQuoteDisclosure"
-                Layout.fillWidth: true
-                Layout.maximumWidth: Math.round(52 * bodyMetrics.ch)
-                expanded: root.quoteOpen && root.mode !== "forward" && root.quote !== ""
-                topInset: 8
-                sourceComponent: Label {
-                    style: Theme.text.body
-                    color: Theme.fgMuted
-                    wrapMode: Text.WordWrap
-                    textFormat: Text.StyledText
-                    text: root.quote
-                }
-            }
+            Layout.bottomMargin: 8
+            text: root.mode === "forward" ? qsTr("Show forwarded message") : qsTr("Show quoted text")
+            onClicked: root.quoteOpened()
         }
         // .hb-reply__note: 12/16 fg-subtle, margin -4px 18px 4px.
         Label {

@@ -10,7 +10,8 @@ import "../../../ui/tests/support"
 // a window shows that window and never opens twice; the reply pops out the same way. Several
 // windows, the sheet and the reply are open at once, each with its own draft. Text typed a moment
 // before a workspace switch or a quit is saved in every window (the interrupted case). Esc closes
-// a window and keeps its draft; Ctrl Enter sends from it, and Undo opens it in a window again.
+// a window and keeps its draft; Ctrl Enter sends from it, the window stays with its own "Sending"
+// toast, and that toast's Undo opens the reply in the same window again.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -24,6 +25,8 @@ Item {
     property string secondId
     property string replyId
     property var first: null
+    // The window that sent: it holds no composition, so it is not in `windows`.
+    readonly property var sent: compose.windowPool.find(w => w.sentOutbox >= 0) ?? null
 
     Item {
         width: 1280
@@ -162,8 +165,16 @@ Item {
                 windows[1].requestActivate()
             } },
             { what: "the reply window is active", until: () => windows[1].active && windows[1].state.draftId === test.replyId, then: () => key(Qt.Key_Return, Qt.ControlModifier) },
-            { what: "Ctrl Enter sends from the window and closes it", until: () => test.outbox.length === 1 && windows.length === 1, then: () => compose.undo(test.outbox[0].id) },
-            { what: "Undo opens the reply in a window again", until: () => windows.length === 2 && windows[1].visible && test.outbox.length === 0, then: () => {
+            { what: "Ctrl Enter sends from the window, which shows its toast", until: () => test.outbox.length === 1 && windows.length === 1 && !!test.sent?.toast.opened, then: () => {
+                const win = test.sent
+                check(win.visible && !win.form.enabled && win.sentOutbox === test.outbox[0].id, "the window stays, disabled, with the sent message")
+                check(win.toast.message.startsWith("Sending") && win.toast.action === "Undo", "it says Sending with Undo: " + win.toast.message)
+                check(!compose.toast.visible || compose.toast.action !== "Undo", "the main window shows no Sending toast")
+                const undo = find(win.toast.contentItem, i => i.text === "Undo" && i.clicked !== undefined)
+                events.mouseClick(undo, undo.width / 2, undo.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+            } },
+            { what: "Undo in the window's toast opens the reply there again", until: () => windows.length === 2 && windows[1].visible && test.outbox.length === 0, then: () => {
+                check(!windows[1].toast.visible && windows[1].form.enabled && compose.windowPool.every(w => w.sentOutbox < 0), "the toast went and the form is back")
                 check(windows[1].state.draftId === test.replyId && text(windows[1].form.bodyEditor).startsWith("reply text-quit"), "the same draft with its text: " + JSON.stringify(text(windows[1].form.bodyEditor)))
                 for (const win of windows.slice()) win.closeRequested()
             } },

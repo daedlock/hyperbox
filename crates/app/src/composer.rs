@@ -98,6 +98,17 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "originalFiles"]
         fn original_files(self: Pin<&mut Composer>, message: f64, json: QString, error: QString);
+        /// The answer to loadQuote: the quote of a reply or the forwarded message as the editor's
+        /// HTML and as plain text, or both empty when the original could not be read.
+        #[qsignal]
+        #[cxx_name = "quoteLoaded"]
+        fn quote_loaded(
+            self: Pin<&mut Composer>,
+            kind: QString,
+            message: f64,
+            html: QString,
+            text: QString,
+        );
         /// After attachMessage: `json` is `{ account, from, subject, file: { name, mimeType,
         /// size, sourceUrl } }`, or empty with `error` for people.
         #[qsignal]
@@ -149,6 +160,11 @@ pub mod qobject {
         /// change to the people for `suggest` that waits.
         #[qinvokable]
         fn start(self: &Composer, kind: &QString, message: f64);
+        /// The quote that a reply (`kind` reply or replyAll) or a forward of `message` puts in its
+        /// text when the person unfolds it. Answers with `quoteLoaded`.
+        #[qinvokable]
+        #[cxx_name = "loadQuote"]
+        fn load_quote(self: &Composer, kind: &QString, message: f64);
         /// Forward as attachment: downloads `message` and makes it a `.eml` file for a new
         /// message. Answers with `messageAttached`.
         #[qinvokable]
@@ -521,6 +537,36 @@ impl qobject::Composer {
                     composer.original_files(message, QString::from(&json), QString::from(&error))
                 });
             }
+        });
+    }
+
+    fn load_quote(&self, kind: &QString, message: f64) {
+        let name = kind.to_string();
+        let qt = self.qt_thread();
+        let s = service();
+        s.spawn(async move {
+            let quote = match Kind::parse(&name) {
+                Some(kind @ (Kind::Reply | Kind::ReplyAll | Kind::ReplyList | Kind::Forward)) if message >= 0.0 => s
+                    .engine
+                    .read(move |store| store.message(MessageId(message as i64)))
+                    .await
+                    .map_err(|e| log::warn!("the quote did not load: {e}"))
+                    .ok()
+                    .and_then(|(_, meta, body)| {
+                        crate::compose::quote(kind, &meta, &body, local_offset(meta.date))
+                    }),
+                _ => None,
+            };
+            let (html, text) =
+                quote.map_or_else(Default::default, |rich| (rich.editor_html(), rich.text()));
+            let _ = qt.queue(move |composer| {
+                composer.quote_loaded(
+                    QString::from(&name),
+                    message,
+                    QString::from(&html),
+                    QString::from(&text),
+                )
+            });
         });
     }
 

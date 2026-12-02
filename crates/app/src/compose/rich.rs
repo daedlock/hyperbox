@@ -5,7 +5,9 @@
 //! HTML for a paste. No markup of the input passes through: every tag and attribute of the output
 //! is written here, so the output holds only the allowed set (div, p, br, b, i, u, s, code, a with
 //! an http, https or mailto link, ul, ol, li, blockquote, img with a cid) and the few inline
-//! styles that mail programs need.
+//! styles that mail programs need. An image stays only when the caller names its Content-ID
+//! (`parse_with_images`): one the composition sends as a part of its own. Any other `cid:` points
+//! at nothing in the sent mail, and every other source would load from the network.
 
 /// Lists, quotes and indents deeper than this read as this deep.
 const MAX_LEVEL: u8 = 8;
@@ -16,6 +18,39 @@ pub(crate) const INDENT_PX: u32 = 24;
 /// The look of a quote block (the one Gmail and Apple Mail use for a cited reply).
 pub(crate) const QUOTE_STYLE: &str =
     "margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex";
+/// The width of a "Small" image, at most (the editor's `RichTextFormatter::SmallImage`).
+pub(crate) const SMALL_IMAGE_PX: u32 = 240;
+
+/// The size choice of an inline image, as Gmail offers it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ImageSize {
+    /// At most `SMALL_IMAGE_PX` wide.
+    Small,
+    /// At most the width of the text: the default.
+    #[default]
+    Fit,
+    /// Its own size.
+    Original,
+}
+
+impl ImageSize {
+    /// What an `img` style says: the editor writes `max-width:240px` for Small and
+    /// `max-width:100%` for Best fit, nothing for Original.
+    fn of_style(css: &str) -> Self {
+        let max = css.split(';').find_map(|declaration| {
+            let (property, value) = declaration.split_once(':')?;
+            property
+                .trim()
+                .eq_ignore_ascii_case("max-width")
+                .then(|| value.trim().to_ascii_lowercase())
+        });
+        match max.as_deref() {
+            Some(v) if v == format!("{SMALL_IMAGE_PX}px") => ImageSize::Small,
+            Some("100%") => ImageSize::Fit,
+            _ => ImageSize::Original,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Marks {
@@ -37,6 +72,7 @@ enum Inline {
     Image {
         cid: String,
         alt: String,
+        size: ImageSize,
     },
 }
 
@@ -76,9 +112,17 @@ enum Dialect {
 
 impl Rich {
     /// The model of `html`: any HTML, read as a browser would show it, keeping only the formats
-    /// of the allowed set. It never fails: what it cannot read is text or nothing.
+    /// of the allowed set, without images. It never fails: what it cannot read is text or nothing.
     pub(crate) fn parse(html: &str) -> Self {
-        let mut reader = Reader::default();
+        Self::parse_with_images(html, &[])
+    }
+
+    /// As `parse`, keeping the images whose Content-ID is in `images` (`<img src="cid:…">`).
+    pub(crate) fn parse_with_images(html: &str, images: &[String]) -> Self {
+        let mut reader = Reader {
+            images,
+            ..Reader::default()
+        };
         for token in tokens(html) {
             reader.token(token);
         }
@@ -157,6 +201,43 @@ impl Rich {
             }
         }
         lines.join("\n")
+    }
+
+    /// A quoted original as the composer puts it in its text: the `head` lines (an attribution
+    /// line, a forward header) as one paragraph, then `original`, in a quote block when `cite`.
+    pub(crate) fn quoted(head: &[String], original: Rich, cite: bool) -> Self {
+        let mut inlines = Vec::new();
+        for (i, line) in head.iter().enumerate() {
+            if i > 0 {
+                inlines.push(Inline::Break);
+            }
+            inlines.extend(clean_chars(line).map(|text| Inline::Text {
+                text,
+                marks: Marks::default(),
+                link: None,
+            }));
+        }
+        let mut blocks = vec![Block {
+            kind: Kind::Para,
+            quote: 0,
+            indent: 0,
+            inlines,
+        }];
+        if !cite {
+            blocks.push(Block {
+                kind: Kind::Para,
+                quote: 0,
+                indent: 0,
+                inlines: Vec::new(),
+            });
+        }
+        blocks.extend(original.blocks.into_iter().map(|mut block| {
+            if cite {
+                block.quote = (block.quote + 1).min(MAX_LEVEL);
+            }
+            block
+        }));
+        Self { blocks }
     }
 
     /// Without the empty lines at the end.
@@ -441,9 +522,22 @@ fn write_inlines(out: &mut String, inlines: &[Inline], dialect: Dialect) {
                 out.push_str("<br>");
                 after_space = true;
             }
-            Inline::Image { cid, alt } => {
+            Inline::Image { cid, alt, size } => {
+                let style = match (size, dialect) {
+                    (ImageSize::Small, Dialect::Mail) => {
+                        format!(" style=\"max-width:{SMALL_IMAGE_PX}px;height:auto\"")
+                    }
+                    (ImageSize::Small, Dialect::Editor) => {
+                        format!(" style=\"max-width:{SMALL_IMAGE_PX}px\"")
+                    }
+                    (ImageSize::Fit, Dialect::Mail) => {
+                        " style=\"max-width:100%;height:auto\"".to_string()
+                    }
+                    (ImageSize::Fit, Dialect::Editor) => " style=\"max-width:100%\"".to_string(),
+                    (ImageSize::Original, _) => String::new(),
+                };
                 out.push_str(&format!(
-                    "<img src=\"cid:{}\" alt=\"{}\">",
+                    "<img src=\"cid:{}\" alt=\"{}\"{style}>",
                     escape(cid),
                     escape(alt)
                 ));
@@ -519,6 +613,27 @@ fn write_marked(
             out.push_str(close);
         }
     }
+}
+
+/// The Content-IDs that the `img` elements of `html` show (`src="cid:…"`), in order, once each.
+pub(crate) fn cid_sources(html: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for token in tokens(html) {
+        if let Token::Start { name, attrs } = token
+            && name == "img"
+            && let Some((_, src)) = attrs.iter().find(|(k, _)| k == "src")
+            && let Some(id) = src
+                .trim()
+                .get(..4)
+                .filter(|s| s.eq_ignore_ascii_case("cid:"))
+                .and_then(|_| src.trim().get(4..))
+                .filter(|id| !id.is_empty())
+            && !out.iter().any(|known| known == id)
+        {
+            out.push(id.to_string());
+        }
+    }
+    out
 }
 
 /// Text as HTML text and attribute values.
@@ -868,7 +983,9 @@ struct Frame {
 }
 
 #[derive(Default)]
-struct Reader {
+struct Reader<'a> {
+    /// The Content-IDs of the images that stay.
+    images: &'a [String],
     blocks: Vec<Block>,
     line: Option<Block>,
     stack: Vec<Frame>,
@@ -879,7 +996,7 @@ struct Reader {
     base: Style,
 }
 
-impl Reader {
+impl Reader<'_> {
     fn style(&self) -> &Style {
         self.stack.last().map_or(&self.base, |f| &f.style)
     }
@@ -912,10 +1029,15 @@ impl Reader {
                     .filter(|scheme| scheme.eq_ignore_ascii_case("cid:"))
                     .and_then(|_| src.get(4..))
                     .filter(|cid| !cid.is_empty())
+                    && self.images.iter().any(|id| id == cid)
                 {
-                    let cid: String = cid.chars().filter(|c| !c.is_control()).collect();
                     let alt = clean_chars(attr("alt").unwrap_or("")).unwrap_or_default();
-                    self.inline(Inline::Image { cid, alt });
+                    let size = ImageSize::of_style(attr("style").unwrap_or(""));
+                    self.inline(Inline::Image {
+                        cid: cid.to_string(),
+                        alt,
+                        size,
+                    });
                 }
                 return;
             }
@@ -1373,7 +1495,66 @@ mod tests {
             <script>alert(1)</script></body></html>";
         assert_eq!(
             Rich::parse(html).editor_html(),
+            "<p><b>Title</b></p><p>cell 1</p><p>cell 2</p><p>red</p>"
+        );
+        assert_eq!(
+            Rich::parse_with_images(html, &["logo@x".into()]).editor_html(),
             "<p><b>Title</b></p><p>cell 1</p><p>cell 2</p><p>red<img src=\"cid:logo@x\" alt=\"Logo\"></p>"
+        );
+    }
+
+    #[test]
+    fn only_the_compositions_own_images_stay_with_their_size() {
+        let html = "<p>a<img src=\"cid:one@hyperbox.email\" style=\"max-width:240px\">\
+            <img src=\"cid:two@hyperbox.email\" style=\"max-width:100%\">\
+            <img src=\"CID:three@hyperbox.email\"><img src=\"cid:other@example.com\">\
+            <img src=\"https://tracker.example.com/p.gif\"><img src=\"data:image/png;base64,AAAA\"></p>";
+        let own: Vec<String> = ["one", "two", "three"]
+            .iter()
+            .map(|id| format!("{id}@hyperbox.email"))
+            .collect();
+        let rich = Rich::parse_with_images(html, &own);
+        assert_eq!(
+            rich.editor_html(),
+            "<p>a<img src=\"cid:one@hyperbox.email\" alt=\"\" style=\"max-width:240px\">\
+             <img src=\"cid:two@hyperbox.email\" alt=\"\" style=\"max-width:100%\">\
+             <img src=\"cid:three@hyperbox.email\" alt=\"\"></p>"
+        );
+        assert_eq!(
+            rich.mail_html(),
+            "<div dir=\"auto\">a<img src=\"cid:one@hyperbox.email\" alt=\"\" \
+             style=\"max-width:240px;height:auto\"><img src=\"cid:two@hyperbox.email\" alt=\"\" \
+             style=\"max-width:100%;height:auto\"><img src=\"cid:three@hyperbox.email\" alt=\"\"></div>"
+        );
+        // The editor's form reads back as the same model.
+        assert_eq!(Rich::parse_with_images(&rich.editor_html(), &own), rich);
+        // Without the list, no image stays.
+        assert_eq!(Rich::parse(html).editor_html(), "<p>a</p>");
+    }
+
+    #[test]
+    fn a_quoted_original_has_its_head_and_a_quote_block() {
+        let original =
+            Rich::parse("<p>Lunch at <b>noon</b>?</p><blockquote><p>older</p></blockquote>");
+        let head = ["On Tue, 10 Nov 2026 at 09:41, Lina <lina@example.com> wrote:".to_string()];
+        let reply = Rich::quoted(&head, original.clone(), true);
+        assert_eq!(
+            reply.editor_html(),
+            "<p>On Tue, 10 Nov 2026 at 09:41, Lina &lt;lina@example.com&gt; wrote:</p>\
+             <blockquote><p>Lunch at <b>noon</b>?</p><blockquote><p>older</p></blockquote></blockquote>"
+        );
+        assert_eq!(
+            reply.text(),
+            "On Tue, 10 Nov 2026 at 09:41, Lina <lina@example.com> wrote:\n> Lunch at noon?\n>> older"
+        );
+        let lines = [
+            "---------- Forwarded message ----------".to_string(),
+            "From: Lina".to_string(),
+        ];
+        let forward = Rich::quoted(&lines, original, false);
+        assert_eq!(
+            forward.text(),
+            "---------- Forwarded message ----------\nFrom: Lina\n\nLunch at noon?\n> older"
         );
     }
 
@@ -1440,7 +1621,8 @@ mod tests {
                         "href" => {
                             name == "a" && safe_link(&value).as_deref() == Some(value.as_str())
                         }
-                        "src" => name == "img" && value.starts_with("cid:"),
+                        // Only the one image the fuzz run allows.
+                        "src" => name == "img" && value == "cid:a",
                         "alt" => name == "img",
                         _ => false,
                     };
@@ -1482,6 +1664,8 @@ mod tests {
             "<br>",
             "<img src=cid:a onerror=x()>",
             "<img src=\"x\" alt=\"<b>\">",
+            "<img src=\"cid:a\" style=\"max-width:240px\">",
+            "<img src=\"cid:b\" style=\"max-width:100%;background:url(x)\">",
             "<script>x()</script>",
             "<style>p{}",
             "<!--",
@@ -1536,13 +1720,13 @@ mod tests {
             for _ in 0..(next() % 16) {
                 html.push_str(PIECES[(next() % PIECES.len() as u64) as usize]);
             }
-            let rich = Rich::parse(&html);
+            let rich = Rich::parse_with_images(&html, &["a".to_string()]);
             let _ = rich.text();
             for out in [rich.mail_html(), rich.editor_html()] {
                 assert_eq!(disallowed(&out), None, "{out:?} from {html:?}");
                 // What the HTML part shows reads back as the same model: the parts match.
                 assert_eq!(
-                    Rich::parse(&out).text(),
+                    Rich::parse_with_images(&out, &["a".to_string()]).text(),
                     rich.text(),
                     "{out:?} from {html:?}"
                 );

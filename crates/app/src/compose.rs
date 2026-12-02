@@ -8,9 +8,12 @@
 //! "Re: " or "Fwd: ".
 //! A reply quotes the original text under an attribution line and carries In-Reply-To and
 //! References; a forward has the original under a "Forwarded message" header and no threading.
-//! The HTML part carries the person's formatted text (`rich`), then the quote: an HTML original
-//! with its layout and without active content, else the original's text. Plain text mode sends
-//! the text part only. A signature in the person's text gets the "-- " line in the text part only;
+//! The quote waits folded under the person's text; folded, the HTML part carries the person's
+//! formatted text (`rich`), then the quote: an HTML original with its layout and without active
+//! content, else the original's text. Unfolded (`quote_in_text`), the quote is in the editor as
+//! the person's text (`quote`), which they can trim or delete, and the body adds none. Images the
+//! composition sends as parts of their own (`inline_files`: pasted ones, the original's) are the
+//! only ones its HTML shows. Plain text mode sends the text part only. A signature in the person's text gets the "-- " line in the text part only;
 //! one placed after the quote is added here to both parts.
 
 pub mod checks;
@@ -265,6 +268,20 @@ pub struct Request {
     /// The signature the composer added, if any.
     #[serde(default)]
     pub signature: Option<SignatureUse>,
+    /// The quote of a reply or the forwarded message is in the editor's text (the person opened
+    /// it), so the body adds none.
+    #[serde(default)]
+    pub quote_in_text: bool,
+    /// The images that go as parts of the mail, which its HTML shows by `cid:`.
+    #[serde(default)]
+    pub inline_files: Vec<InlineFile>,
+}
+
+/// An image of a composition that its HTML shows: a part with this Content-ID.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InlineFile {
+    pub content_id: String,
 }
 
 /// A signature in a composition: its editor HTML, and where it is.
@@ -357,6 +374,7 @@ impl Request {
                 .filter(|_| crate::html::shows_html(body))
         }
         match (self.kind, original) {
+            _ if self.quote_in_text => {}
             (kind, Some((meta, body))) if kind.is_reply() => {
                 let date = format_date(meta.date, offset);
                 let from = mailbox(&meta.from);
@@ -420,11 +438,16 @@ impl Request {
 impl Request {
     /// The editor's formatted text, if any, and its text as the text part writes it.
     fn typed(&self) -> (Option<Rich>, String) {
+        let images: Vec<String> = self
+            .inline_files
+            .iter()
+            .map(|f| f.content_id.clone())
+            .collect();
         let formatted = self
             .html
             .as_deref()
             .filter(|html| !self.plain && !html.trim().is_empty())
-            .map(Rich::parse);
+            .map(|html| Rich::parse_with_images(html, &images));
         let typed = match &formatted {
             Some(rich) => rich.text(),
             // Text from a rich text editor has paragraph and line separators.
@@ -470,6 +493,42 @@ fn with_separator(typed: &str, signature: &str) -> String {
         }
         _ => typed.to_string(),
     }
+}
+
+/// The quote of a reply (`cite`: an attribution line over the original in a quote block) or the
+/// forwarded message (its header over the original) as the composer puts it in its text when the
+/// person unfolds it. An HTML original keeps its text, lists, links and the images it shows by
+/// `cid:`; its layout stays only in the folded quote. `None` while the body is not downloaded.
+pub(crate) fn quote(
+    kind: Kind,
+    meta: &MessageMeta,
+    body: &MessageBody,
+    offset: i32,
+) -> Option<Rich> {
+    if body.missing {
+        return None;
+    }
+    let original = body
+        .html
+        .as_deref()
+        .filter(|_| crate::html::shows_html(body))
+        .and_then(html_quote::body_content)
+        .map(|html| {
+            // The original's own images: a reply or forward carries them as its parts.
+            Rich::parse_with_images(&html, &rich::cid_sources(&html))
+        })
+        .unwrap_or_else(|| Rich::from_text(&original_text(body).unwrap_or_default()));
+    Some(match kind {
+        Kind::Forward => Rich::quoted(&forward_header(meta, offset), original, false),
+        _ => {
+            let head = format!(
+                "On {}, {} wrote:",
+                format_date(meta.date, offset),
+                mailbox(&meta.from)
+            );
+            Rich::quoted(&[head], original, true)
+        }
+    })
 }
 
 /// A composition's body parts (`Request::body`).
@@ -944,6 +1003,8 @@ mod tests {
             missing: false,
         };
         let request = Request {
+            quote_in_text: false,
+            inline_files: vec![],
             kind: Kind::Reply,
             account: 1,
             recipients: vec![Recipient::new(&lina(), Field::To)],
@@ -975,6 +1036,8 @@ mod tests {
         m.message_id = Some("<not an id>".into());
         m.references = vec!["m1@example.com".into(), "bad<id".into()];
         let request = Request {
+            quote_in_text: false,
+            inline_files: vec![],
             kind: Kind::Reply,
             account: 1,
             recipients: vec![Recipient::new(&lina(), Field::To)],
@@ -1005,6 +1068,8 @@ mod tests {
             missing: false,
         };
         let request = Request {
+            quote_in_text: false,
+            inline_files: vec![],
             kind: Kind::Forward,
             account: 1,
             recipients: vec![Recipient::typed("sara@example.com")],
@@ -1030,6 +1095,8 @@ mod tests {
     /// A request of `kind` for the fixture message, with `text` typed.
     fn request(kind: Kind, text: &str) -> Request {
         Request {
+            quote_in_text: false,
+            inline_files: vec![],
             kind,
             account: 1,
             recipients: vec![Recipient::typed("sara@example.com")],
@@ -1358,10 +1425,140 @@ mod tests {
         }
     }
 
+    /// The quote the editor gets when the person unfolds it: the attribution line over a quote
+    /// block, the original's text and its own images, and nothing active.
+    #[test]
+    fn an_unfolded_quote_is_the_originals_text_in_a_quote_block() {
+        let m = meta(lina(), vec![person(None, ME)], vec![]);
+        let original = body(
+            None,
+            Some(
+                "<p>Lunch at <b>noon</b>? <img src=\"cid:map@example.com\" alt=\"Map\"></p>\
+                 <script>steal()</script><img src=\"https://tracker.example.com/p.gif\">\
+                 <a href=\"javascript:x()\">pay</a>",
+            ),
+        );
+        let reply = quote(Kind::Reply, &m, &original, 0).unwrap();
+        assert_eq!(
+            reply.editor_html(),
+            "<p>On Tue, 10 Nov 2026 at 09:41, Lina Haddad &lt;lina@example.com&gt; wrote:</p>\
+             <blockquote><p>Lunch at <b>noon</b>? <img src=\"cid:map@example.com\" alt=\"Map\"></p><p>pay</p>\
+             </blockquote>"
+        );
+        let forward = quote(Kind::Forward, &m, &body(Some("The flight moved."), None), 0).unwrap();
+        assert_eq!(
+            forward.text(),
+            "---------- Forwarded message ----------\nFrom: Lina Haddad <lina@example.com>\n\
+             Date: Tue, 10 Nov 2026 at 09:41\nSubject: Flight change\nTo: me@example.com\n\n\
+             The flight moved."
+        );
+        let missing = MessageBody {
+            missing: true,
+            ..body(None, None)
+        };
+        assert!(quote(Kind::Reply, &m, &missing, 0).is_none());
+    }
+
+    /// Unfolded, the quote is what the editor holds: the person's trimmed quote goes, and no
+    /// second quote is added; all of it deleted means no quote at all.
+    #[test]
+    fn an_unfolded_quote_sends_what_the_person_left_of_it() {
+        let m = meta(lina(), vec![person(None, ME)], vec![]);
+        let original = body(Some("Line one.\nLine two."), None);
+        let mut reply = request(Kind::Reply, "");
+        reply.quote_in_text = true;
+        reply.html = Some(
+            "<p>Sure</p><p style=\"-qt-paragraph-type:empty;\"><br></p>\
+             <p>On Tue, 10 Nov 2026 at 09:41, Lina Haddad &lt;lina@example.com&gt; wrote:</p>\
+             <blockquote><p>Line two.</p></blockquote>"
+                .into(),
+        );
+        let draft = reply.draft(Some((&m, &original)), 0).unwrap();
+        assert_eq!(
+            draft.text,
+            "Sure\n\nOn Tue, 10 Nov 2026 at 09:41, Lina Haddad <lina@example.com> wrote:\n\
+             > Line two.\n"
+        );
+        let html = draft.html.unwrap();
+        assert!(
+            !html.contains("Line one") && html.matches("<blockquote").count() == 1,
+            "{html}"
+        );
+        assert_eq!(
+            draft.in_reply_to.as_deref(),
+            Some("m2@example.com"),
+            "it still threads"
+        );
+
+        reply.html = Some("<p>Sure</p>".into());
+        let draft = reply.draft(Some((&m, &original)), 0).unwrap();
+        assert_eq!(draft.text, "Sure\n");
+        assert!(!draft.html.unwrap().contains("blockquote"));
+
+        // Folded, the original is quoted as before.
+        reply.quote_in_text = false;
+        let draft = reply.draft(Some((&m, &original)), 0).unwrap();
+        assert!(
+            draft.text.ends_with("wrote:\n> Line one.\n> Line two.\n"),
+            "{}",
+            draft.text
+        );
+    }
+
+    /// A pasted image is a related part its HTML shows; an image the composition has no part for
+    /// is left out of the HTML, so no mail shows a broken image or loads one from the network.
+    #[test]
+    fn pasted_images_show_by_their_part_and_only_those() {
+        let mut new = request(Kind::New, "");
+        new.message = -1;
+        new.html = Some(
+            "<p>See <img src=\"cid:shot@hyperbox.email\" style=\"max-width:240px\">\
+             <img src=\"cid:gone@hyperbox.email\"><img src=\"https://tracker.example.com/p.gif\"></p>"
+                .into(),
+        );
+        new.inline_files = vec![InlineFile {
+            content_id: "shot@hyperbox.email".into(),
+        }];
+        let mut draft = new.draft(None, 0).unwrap();
+        draft.attachments = vec![DraftAttachment {
+            name: "image.png".into(),
+            mime_type: "image/png".into(),
+            data: vec![0x89, b'P', b'N', b'G'],
+            content_id: Some("shot@hyperbox.email".into()),
+        }];
+        let (raw, mail, parsed) = sent(draft);
+        assert!(
+            raw.contains("multipart/related") && !raw.contains("multipart/mixed"),
+            "{raw}"
+        );
+        let html = mail.html.unwrap();
+        assert!(
+            html.contains(
+                "<img src=\"cid:shot@hyperbox.email\" alt=\"\" style=\"max-width:240px;height:auto\">"
+            ) && !html.contains("gone@") && !html.contains("tracker"),
+            "{html}"
+        );
+        assert_eq!(
+            parsed.attachments[0].content_id.as_deref(),
+            Some("shot@hyperbox.email")
+        );
+        // In plain text mode the image is an attached file.
+        new.plain = true;
+        let mut draft = new.draft(None, 0).unwrap();
+        draft.attachments = parsed.attachments;
+        let (raw, sent, _) = sent(draft);
+        assert!(
+            sent.html.is_none() && raw.contains("multipart/mixed"),
+            "{raw}"
+        );
+    }
+
     const SIGNATURE: &str = "<p><b>Hossam Ahmed</b></p><p>Hyperbox</p>";
 
     fn signed(kind: Kind, html: &str, below: bool) -> Request {
         Request {
+            quote_in_text: false,
+            inline_files: vec![],
             html: Some(html.into()),
             signature: Some(SignatureUse {
                 html: SIGNATURE.into(),
@@ -1417,6 +1614,8 @@ mod tests {
     #[test]
     fn a_plain_text_signature_gets_the_dash_line() {
         let request = Request {
+            quote_in_text: false,
+            inline_files: vec![],
             plain: true,
             text: "Yes.\n\nHossam Ahmed\nHyperbox".into(),
             ..signed(Kind::New, "", false)
@@ -1443,6 +1642,8 @@ mod tests {
     #[test]
     fn drafts_need_valid_recipients_and_the_original() {
         let mut request = Request {
+            quote_in_text: false,
+            inline_files: vec![],
             kind: Kind::New,
             account: 1,
             recipients: vec![],

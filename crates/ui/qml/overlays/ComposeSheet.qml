@@ -48,6 +48,8 @@ T.Popup {
     property alias canSendAndArchive: form.canSendAndArchive
     property alias canPopOut: form.canPopOut
     property alias canAddCc: form.canAddCc
+    property alias quoteFolded: form.quoteFolded
+    property alias quoteLabel: form.quoteLabel
     readonly property alias toInput: form.toInput
     readonly property alias bodyEditor: form.bodyEditor
     readonly property alias invalidRecipient: form.invalidRecipient
@@ -56,6 +58,8 @@ T.Popup {
     readonly property alias sendButton: form.sendButton
 
     signal filesDropped(var urls)
+    signal imagesDropped(var urls, int position)
+    signal quoteOpened()
     signal attachmentOpened(int index)
     signal attachmentOpenExternal(int index)
     signal sendClicked()
@@ -73,7 +77,7 @@ T.Popup {
     signal suggestionAccepted(int index, string field)
     signal attachmentRemoved(int index)
     Component.onCompleted: {
-        for (const name of ["filesDropped", "attachmentOpened", "attachmentOpenExternal", "sendClicked", "sendLaterChosen", "sendAndArchiveClicked", "discardClicked", "moreClicked", "attachClicked", "popOutClicked", "fromChanged", "ccClicked", "bccClicked", "recipientRemoved", "recipientEntered", "suggestionAccepted", "attachmentRemoved"])
+        for (const name of ["filesDropped", "imagesDropped", "quoteOpened", "attachmentOpened", "attachmentOpenExternal", "sendClicked", "sendLaterChosen", "sendAndArchiveClicked", "discardClicked", "moreClicked", "attachClicked", "popOutClicked", "fromChanged", "ccClicked", "bccClicked", "recipientRemoved", "recipientEntered", "suggestionAccepted", "attachmentRemoved"])
             form[name].connect(control[name])
     }
 

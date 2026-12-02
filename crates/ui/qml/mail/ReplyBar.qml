@@ -4,12 +4,17 @@ import QtQuick.Templates as T
 import Hyperbox.Ui
 
 // The bar under the last message: click or press R to reply; Reply all and Forward on the right.
+// With Reply all as the default reply (`replyAllFirst`), the bar replies to all and the button on
+// the right is Reply (Shift R).
 T.Control {
     id: root
 
     // The person the reply goes to, as in "Reply to Lina".
     property string name
     property bool canReplyAll: true
+    // Settings › Compose › Default reply is Reply all: R and the bar reply to all.
+    property bool replyAllFirst: false
+    readonly property bool allFirst: replyAllFirst && canReplyAll
     // Offline with the body or files not here (old-mail.md Part 2): Forward waits for the network.
     property bool forwardOffline: false
 
@@ -42,7 +47,7 @@ T.Control {
             leftPadding: 18 // .hb-replybar__main: padding 0 18px
             rightPadding: 18
             hoverEnabled: true
-            text: qsTr("Reply to %1").arg(root.name)
+            text: root.allFirst ? qsTr("Reply to all") : qsTr("Reply to %1").arg(root.name)
             Accessible.role: Accessible.Button
             Accessible.name: text
             Accessible.description: "R"
@@ -57,7 +62,7 @@ T.Control {
                 visible: main.visualFocus
                 radius: Theme.radiusLg
             }
-            onClicked: root.replyClicked()
+            onClicked: root.allFirst ? root.replyAllClicked() : root.replyClicked()
         }
 
         RowLayout {
@@ -68,10 +73,10 @@ T.Control {
                 size: "sm"
                 onCard: true
                 visible: root.canReplyAll
-                icon.name: "reply-all"
-                text: qsTr("Reply all")
+                icon.name: root.allFirst ? "reply" : "reply-all"
+                text: root.allFirst ? qsTr("Reply") : qsTr("Reply all")
                 kbd: "Shift R"
-                onClicked: root.replyAllClicked()
+                onClicked: root.allFirst ? root.replyClicked() : root.replyAllClicked()
             }
             Button {
                 variant: "ghost"

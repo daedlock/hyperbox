@@ -135,6 +135,15 @@ Item {
             { what: "Match HTML mail turns off", until: () => test.settings.appearance.matchHtmlMail === false,
               then: () => test.click(test.named("matchHtmlMailSwitch")) },
             { what: "Match HTML mail turns on", until: () => test.settings.appearance.matchHtmlMail === true,
+              then: () => {
+                  const control = test.named("defaultReplyControl")
+                  check(control.value === "reply" && !test.shell.compose.defaultReplyAll, "Reply is the default reply")
+                  test.click(test.find(control, "Reply all"))
+              } },
+            { what: "Default reply Reply all reaches the mail at once",
+              until: () => test.settings.compose.defaultReply === "replyAll" && test.shell.compose.defaultReplyAll,
+              then: () => test.click(test.find(test.named("defaultReplyControl"), "Reply")) },
+            { what: "Default reply is Reply again", until: () => !test.shell.compose.defaultReplyAll,
               then: () => test.nav("Privacy") },
             { what: "Privacy shows", until: () => test.settings.section === "Privacy" && test.pages.remoteImages.visible && !test.pages.stack.busy,
               then: () => {

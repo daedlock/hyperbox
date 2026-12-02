@@ -13,6 +13,7 @@
 //! the text part only. A signature in the person's text gets the "-- " line in the text part only;
 //! one placed after the quote is added here to both parts.
 
+pub mod checks;
 mod contacts;
 mod html_quote;
 pub(crate) mod rich;
@@ -173,6 +174,8 @@ pub struct Start {
     /// The address it is from: the one of the original's Account that the original was sent
     /// to; empty for a new message (the app picks).
     pub from: String,
+    /// The person got the original in Bcc (`in_bcc`): Reply all asks first.
+    pub in_bcc: bool,
 }
 
 impl Start {
@@ -187,6 +190,7 @@ impl Start {
             forward_subject: String::new(),
             message: -1,
             from: String::new(),
+            in_bcc: false,
         }
     }
 
@@ -212,6 +216,7 @@ impl Start {
             forward_subject: fwd,
             message: original.id.0,
             from,
+            in_bcc: in_bcc(original, own),
         }
     }
 }
@@ -310,23 +315,8 @@ impl Request {
     /// person's text, then the original under an attribution line (reply) or a forward header.
     /// The send and the saved draft both use it, so the server draft is the MIME that is sent.
     pub fn body(&self, original: Option<(&MessageMeta, &MessageBody)>, offset: i32) -> Body {
-        let formatted = self
-            .html
-            .as_deref()
-            .filter(|html| !self.plain && !html.trim().is_empty())
-            .map(Rich::parse);
-        let typed = match &formatted {
-            Some(rich) => rich.text(),
-            // Text from a rich text editor has paragraph and line separators.
-            None => self.text.replace(['\u{2029}', '\u{2028}'], "\n"),
-        }
-        .trim_end()
-        .to_string();
-        let signature = self
-            .signature
-            .as_ref()
-            .map(|s| (Rich::parse(&s.html), s.below))
-            .filter(|(rich, _)| !rich.text().trim().is_empty());
+        let (formatted, typed) = self.typed();
+        let signature = self.signature();
         // A signature at the end of the person's text, as the composer put it: the text part
         // gets the "-- " line before it (RFC 3676 4.3). One the person changed is their text.
         let typed = match &signature {
@@ -413,6 +403,46 @@ impl Request {
     }
 }
 
+impl Request {
+    /// The editor's formatted text, if any, and its text as the text part writes it.
+    fn typed(&self) -> (Option<Rich>, String) {
+        let formatted = self
+            .html
+            .as_deref()
+            .filter(|html| !self.plain && !html.trim().is_empty())
+            .map(Rich::parse);
+        let typed = match &formatted {
+            Some(rich) => rich.text(),
+            // Text from a rich text editor has paragraph and line separators.
+            None => self.text.replace(['\u{2029}', '\u{2028}'], "\n"),
+        }
+        .trim_end()
+        .to_string();
+        (formatted, typed)
+    }
+
+    /// The signature with text in it, and whether it goes after the quote.
+    fn signature(&self) -> Option<(Rich, bool)> {
+        self.signature
+            .as_ref()
+            .map(|s| (Rich::parse(&s.html), s.below))
+            .filter(|(rich, _)| !rich.text().trim().is_empty())
+    }
+
+    /// What the person wrote: the editor's text without the signature the composer put at its
+    /// end (the pre-send checks read it).
+    pub(crate) fn written(&self) -> String {
+        let (_, typed) = self.typed();
+        match self.signature() {
+            Some((rich, false)) => typed
+                .strip_suffix(rich.text().trim_end())
+                .unwrap_or(&typed)
+                .to_string(),
+            _ => typed,
+        }
+    }
+}
+
 /// `typed` with the "-- " line before `signature` when it ends with it.
 fn with_separator(typed: &str, signature: &str) -> String {
     match typed.strip_suffix(signature) {
@@ -471,6 +501,13 @@ pub fn reply_recipients(
     to.retain(&mut keep);
     cc.retain(&mut keep);
     (to, cc)
+}
+
+/// The person got `meta` in Bcc: someone else sent it, and none of `own` is in its To or Cc.
+/// Machine mail (newsletters, announcement lists) is left out: it is sent to a list.
+pub fn in_bcc(meta: &MessageMeta, own: &[&str]) -> bool {
+    let is_own = |a: &Address| own.iter().any(|o| o.eq_ignore_ascii_case(a.email.trim()));
+    !meta.automated && !is_own(&meta.from) && !meta.to.iter().chain(&meta.cc).any(is_own)
 }
 
 /// Reply all uses the same To as Reply. Its Cc contains only people absent from To
@@ -707,6 +744,27 @@ mod tests {
     }
 
     #[test]
+    fn bcc_means_someone_else_sent_it_and_i_am_not_in_to_or_cc() {
+        let own = [ME, "work@example.net"];
+        let mut m = meta(lina(), vec![omar()], vec![]);
+        assert!(in_bcc(&m, &own));
+        assert!(Start::of(Kind::ReplyAll, &m, &own, String::new()).in_bcc);
+        // In To or Cc, with any of my addresses and any case: not Bcc.
+        m.cc = vec![person(None, "WORK@example.net")];
+        assert!(!in_bcc(&m, &own));
+        m.cc = vec![];
+        m.to.push(person(None, " me@example.com "));
+        assert!(!in_bcc(&m, &own));
+        // My own message, and machine mail, never ask.
+        let mine = meta(person(None, ME), vec![omar()], vec![]);
+        assert!(!in_bcc(&mine, &own));
+        let mut newsletter = meta(lina(), vec![omar()], vec![]);
+        newsletter.automated = true;
+        assert!(!in_bcc(&newsletter, &own));
+        assert!(!Start::new_message().in_bcc);
+    }
+
+    #[test]
     fn reply_to_wins_over_the_sender() {
         let mut m = meta(lina(), vec![person(None, ME)], vec![]);
         m.reply_to = vec![person(Some("List"), "list@example.net")];
@@ -870,6 +928,47 @@ mod tests {
         let (_, body) = hyperbox_mime::parse(&raw, AccountId(1), "s", None).unwrap();
         let parsed = hyperbox_mime::parse_draft(&raw).unwrap();
         (String::from_utf8_lossy(&raw).into_owned(), body, parsed)
+    }
+
+    /// Forward as attachment: a new message whose file is the original's own bytes. The
+    /// original goes as an attached mail (message/rfc822, never base64) and its text is not
+    /// quoted; the subject has one "Fwd: ".
+    #[test]
+    fn a_forward_as_attachment_carries_the_original_as_an_attached_mail() {
+        let original = "From: Lina Haddad <lina@example.com>\r\nTo: me@example.com\r\n\
+             Subject: Flight change\r\nMessage-ID: <m2@example.com>\r\n\r\nThe flight moved.\r\n";
+        let mut request = request(Kind::New, "See below.");
+        request.subject = forward_subject("Fwd: Flight change");
+        request.message = -1;
+        let mut draft = request.draft(None, 0).unwrap();
+        draft.attachments.push(DraftAttachment {
+            name: "Flight change.eml".into(),
+            mime_type: "message/rfc822".into(),
+            content_id: None,
+            data: original.as_bytes().to_vec(),
+        });
+        let (raw, body, parsed) = sent(draft);
+        assert!(raw.contains("Subject: Fwd: Flight change\r\n"), "{raw}");
+        assert!(!raw.contains("In-Reply-To"), "{raw}");
+        let part = &raw[raw
+            .find("Content-Type: message/rfc822")
+            .expect("the mail part")..];
+        assert!(
+            !part[..part.find("\r\n\r\n").unwrap()].contains("base64"),
+            "{part}"
+        );
+        assert!(
+            part.contains(original),
+            "the original's bytes as they are: {part}"
+        );
+        assert_eq!(body.text.as_deref().map(str::trim_end), Some("See below."));
+        assert_eq!(
+            (
+                parsed.attachments[0].name.as_str(),
+                parsed.attachments[0].mime_type.as_str()
+            ),
+            ("Flight change.eml", "message/rfc822")
+        );
     }
 
     const NEWSLETTER: &str = "<!DOCTYPE html><html><head><style>td{color:navy}</style></head>\

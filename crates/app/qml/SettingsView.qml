@@ -21,6 +21,8 @@ AppFrame {
     required property QtObject desktop
     // { preparedPages } (QtCore Settings in Main.qml; the reader reads it).
     required property QtObject advanced
+    // { defaultReply: reply | replyAll } (QtCore Settings in Main.qml; the mail reads it).
+    required property QtObject compose
     // UpdateFlow (Main.qml): Settings › General.
     required property QtObject updates
     // The theme engine's state (Main.qml); null in tests that drive Settings alone.
@@ -100,6 +102,7 @@ AppFrame {
         notifications: root.notifications
         desktop: root.desktop
         advanced: root.advanced
+        compose: root.compose
         updates: root.updates
         themeState: root.themeState
         onThemeEditRequested: (entry, copy) => root.themeEditRequested(entry, copy)

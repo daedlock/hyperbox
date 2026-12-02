@@ -12,6 +12,8 @@ import Hyperbox.Ui
 T.Popup {
     id: control
 
+    // Settings › Compose › Default reply is Reply all: R replies to all, Shift R replies.
+    property bool replyAllFirst: false
     // [{ title, rows: [[action, keys]] }]
     property var groups: [
         { title: qsTr("Navigate"), rows: [
@@ -25,7 +27,8 @@ T.Popup {
             [qsTr("Mark as read or unread"), "U"], [qsTr("Delete"), "#"], [qsTr("Select"), "X"], [qsTr("Undo"), "Z"],
             [qsTr("Show message details"), "I"], [qsTr("View original"), "Ctrl U"], [qsTr("Show all shortcuts"), "?"]] },
         { title: qsTr("Write"), rows: [
-            [qsTr("Compose"), "C"], [qsTr("Reply"), "R"], [qsTr("Reply all"), "Shift R"], [qsTr("Forward"), "F"],
+            [qsTr("Compose"), "C"], [qsTr("Reply"), control.replyAllFirst ? "Shift R" : "R"],
+            [qsTr("Reply all"), control.replyAllFirst ? "R" : "Shift R"], [qsTr("Forward"), "F"],
             [qsTr("Send"), "Ctrl Enter"], [qsTr("Pop out"), "Ctrl Shift Enter"], [qsTr("Settings"), "Ctrl ,"]] }
     ]
 

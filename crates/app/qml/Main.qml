@@ -140,6 +140,15 @@ Window {
         property int preparedPages: 2
     }
 
+    // Settings › Compose, for the mail: R and the reply buttons follow `defaultReply`.
+    Settings {
+        id: composeSettings
+        location: AppInfo.settingsFile
+        category: "compose"
+        // reply | replyAll
+        property string defaultReply: "reply"
+    }
+
     Settings {
         id: privacySettings
         location: AppInfo.settingsFile
@@ -690,6 +699,7 @@ Window {
                 onPreviewsRequested: on => appearanceSettings.previews = on
                 dimReadThreads: appearanceSettings.dimReadThreads
                 matchHtmlMail: appearanceSettings.matchHtmlMail
+                defaultReplyAll: composeSettings.defaultReply === "replyAll"
                 preparedPages: advancedSettings.preparedPages
                 blockRemoteImages: privacySettings.blockRemoteImages
                 gravatar: privacySettings.gravatar
@@ -794,6 +804,7 @@ Window {
                 notifications: notificationPrefs
                 desktop: window.desktop
                 advanced: advancedSettings
+                compose: composeSettings
                 privacy: privacySettings
                 onClosed: window.closeSettings()
                 onAdded: (name, calendars) => {

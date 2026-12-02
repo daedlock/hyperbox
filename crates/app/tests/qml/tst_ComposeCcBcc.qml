@@ -44,7 +44,9 @@ Item {
                 sheet.recipientEditor.bccInput.insert(0, blind)
                 key(Qt.Key_Return, Qt.ControlModifier)
             }},
-            { what: "Ctrl Enter sends: the undo toast shows", until: () => !sheet.visible && outbox.length === 1 && compose.toast.visible, then: () => key(Qt.Key_Z) },
+            { what: "a message with no subject asks first", until: () => compose.sendCheck.opened,
+              then: () => key(Qt.Key_Return, Qt.ControlModifier) },
+            { what: "Ctrl Enter sends anyway: the undo toast shows", until: () => !sheet.visible && outbox.length === 1 && compose.toast.visible, then: () => key(Qt.Key_Z) },
             { what: "Z takes it back", until: () => sheet.opened && outbox.length === 0, then: () => {
                 check(addresses(compose.sheetState, "bcc").join() === blind, "Undo restores the uncommitted Bcc as Bcc")
                 check(addresses(compose.sheetState, "to").length === 0 && sheet.recipientEditor.bccInput.visible, "Bcc-only message reopens with Bcc visible")

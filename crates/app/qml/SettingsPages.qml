@@ -30,6 +30,8 @@ Item {
     required property QtObject desktop
     // { preparedPages } (QtCore Settings in Main.qml; the reader reads it).
     required property QtObject advanced
+    // { defaultReply: reply | replyAll } (QtCore Settings in Main.qml; the mail reads it).
+    required property QtObject compose
     // UpdateFlow (Main.qml): Settings › General.
     required property QtObject updates
     // The section to show: one of `sections`.
@@ -601,6 +603,21 @@ Item {
                             composePrefs.plainText = checked
                             composePrefs.setValue("plainText", checked)
                         }
+                    }
+                }
+                SettingRow {
+                    title: qsTr("Default reply")
+                    description: qsTr("What R and the reply button do. Shift R does the other.")
+                    Segmented {
+                        objectName: "defaultReplyControl"
+                        Layout.preferredWidth: 240
+                        label: qsTr("Default reply")
+                        options: [
+                            { value: "reply", label: qsTr("Reply") },
+                            { value: "replyAll", label: qsTr("Reply all") }
+                        ]
+                        value: root.compose.defaultReply
+                        onActivated: v => root.compose.defaultReply = v
                     }
                 }
             }

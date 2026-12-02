@@ -39,6 +39,15 @@ Google asks for an annual assessment when restricted data is reachable "from or 
 
 If Google still asks for CASA, the owner decides about the cost before we start one.
 
+### Decision: unverified for now (owner, 2026-12-02)
+
+Hyperbox launches with the Google app unverified. The project has no revenue, so the owner pays for no assessment now, and nothing is submitted for verification.
+
+- The owner sets the app to "In production" and stops there (step 2 of **Submit**). While the app is in Testing, only the test users can sign in, and each grant ends after 7 days.
+- In production and unverified, a person sees Google's "unverified app" screen, and Google sign-in stops at 100 users. The console shows the count (Audience → OAuth user cap).
+- After the cap, a Gmail account connects with an app password or with the person's own Google app. The app shows both paths.
+- When the 100 users are reached, the owner starts the verification (the steps below). The assessment's cost is decided then; the labs' AL1 (Tier 2) prices were about $540 to $800 a year in 2026-12.
+
 ### Form text as sent (2026-11-29)
 
 The owner wants these in a plain, first-person voice. Paste them as they are; the boxes take 1,000 characters.

@@ -930,6 +930,10 @@ fn save(
         .iter()
         .find(|f| f.role == Some(FolderRole::Trash))
         .map(|f| f.id);
+    let sent = folder_list
+        .iter()
+        .find(|f| f.role == Some(FolderRole::Sent))
+        .map(|f| f.id);
     let ids: HashMap<String, FolderId> = folder_list
         .into_iter()
         .map(|f| (f.remote_id, f.id))
@@ -996,6 +1000,7 @@ fn save(
                         flags: meta.flags,
                     });
                 }
+                let body = crate::sent_bodies::fill(&s.queue.conn, account, sent, &mut meta, body)?;
                 batch.push((meta, body));
                 continue;
             }

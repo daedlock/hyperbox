@@ -294,6 +294,9 @@ impl Queue {
             }
             tx.pragma_update(None, "user_version", VERSION).db()?;
         }
+        // A cache that any version may lack or ignore: no version, so an older Hyperbox still
+        // opens the file.
+        tx.execute_batch(crate::sent_bodies::SCHEMA).db()?;
         tx.execute(
             "UPDATE outbox SET state = 'failed', error = ?, submitting = 0 WHERE state = 'sending' AND submitting",
             [Error::SendUnconfirmed.to_string()],
@@ -809,6 +812,7 @@ impl Queue {
             "moves",
             "move_keys",
             "move_plan",
+            "sent_bodies",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE account = ?"),

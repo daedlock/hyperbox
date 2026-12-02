@@ -7,10 +7,11 @@ use hyperbox_conformance::mail::*;
 use hyperbox_conformance::store::*;
 use hyperbox_core::contract::Error;
 use hyperbox_core::contract::model::{
-    Account, Address, Draft, DraftAttachment, Flags, Identity, MailBackend,
+    Account, Address, Draft, DraftAttachment, Flags, Identity, MailBackend, MessageBody,
+    MessageMeta,
 };
 use hyperbox_core::contract::session::Session;
-use hyperbox_core::contract::source::{Action, SentCopy};
+use hyperbox_core::contract::source::{Action, Change, RemoteSummary, SentCopy};
 use hyperbox_sync::{DEFAULT_POLL, DEFAULT_UNDO_WINDOW, Engine, Event, OutboxId, OutboxState};
 
 fn draft() -> Draft {
@@ -608,4 +609,79 @@ async fn a_store_failure_on_the_answered_flag_still_completes_the_send() {
     assert!(fake.remote("m1").unwrap().flags.answered);
     run_for(600).await;
     assert_eq!(fake.script().sent.len(), 1, "never sent again");
+}
+
+/// The server's copy of `raw` as headers only, in `folder` (the sync brings the body later).
+fn copy_without_body(fake: &Fake, remote: &str, raw: &[u8], folder: &str) -> Change {
+    let text = String::from_utf8(raw.to_vec()).unwrap();
+    let (head, _) = text.split_once("\r\n\r\n").unwrap();
+    fake.script().bodies.insert(remote.into(), raw.to_vec());
+    Change::Summary(RemoteSummary {
+        arrived: false,
+        remote_id: remote.into(),
+        provider_thread: None,
+        folders: vec![folder.into()],
+        flags: Flags::default(),
+        received: None,
+        headers: format!("{head}\r\n\r\n").into_bytes(),
+        snippet: "Line one Line two".into(),
+        size: raw.len() as u64,
+    })
+}
+
+async fn stored_body(t: &Setup, remote: &str) -> (MessageMeta, MessageBody) {
+    let (_, meta) = t.find_remote(remote).await;
+    let id = meta.id;
+    let (_, meta, body) = t.engine.read(move |s| s.message(id)).await.unwrap();
+    (meta, body)
+}
+
+/// The copy that SMTP's append put in Sent reads as the bytes that left, before any download;
+/// a Message in another Folder with the same Message-ID (one sent back) and a sent Message with
+/// files download as before.
+#[tokio::test(start_paused = true)]
+async fn the_sent_copy_has_the_body_of_the_bytes_that_left() {
+    let t = online(imap_account()).await;
+    t.fake.script().body_delay = Some(std::time::Duration::from_secs(24 * 3600));
+    let text = Draft {
+        text: "Hello Sara,\nLine one\nLine two\n\nAfter a blank line".into(),
+        html: Some(
+            "<div dir=\"auto\">Hello Sara,</div><div dir=\"auto\">Line one<br>Line two</div>\
+             <div dir=\"auto\"><br></div><div dir=\"auto\">After a blank line</div>"
+                .into(),
+        ),
+        attachments: Vec::new(),
+        ..draft()
+    };
+    t.engine.send(t.account, text, None, None).await.unwrap();
+    t.engine.send(t.account, draft(), None, None).await.unwrap();
+    run_for(11).await;
+    let (text_raw, files_raw) = {
+        let s = t.fake.script();
+        (s.sent[0].0.clone(), s.sent[1].0.clone())
+    };
+    let changes = vec![
+        copy_without_body(&t.fake, "sent-1", &text_raw, "Sent"),
+        copy_without_body(&t.fake, "back-1", &text_raw, "INBOX"),
+        copy_without_body(&t.fake, "sent-2", &files_raw, "Sent"),
+    ];
+    t.fake.page(changes, "c2", false);
+    run_for(120).await;
+
+    let (_, want) = hyperbox_mime::parse(&text_raw, t.account, "sent-1", None).unwrap();
+    let (_, body) = stored_body(&t, "sent-1").await;
+    assert!(!body.missing, "the Sent copy has its body");
+    assert_eq!((&body.text, &body.html), (&want.text, &want.html));
+    assert!(
+        body.text
+            .unwrap()
+            .contains("Line one\r\nLine two\r\n\r\nAfter")
+    );
+
+    let (_, back) = stored_body(&t, "back-1").await;
+    assert!(back.missing, "a Message outside Sent keeps its own body");
+    let (meta, files) = stored_body(&t, "sent-2").await;
+    assert!(files.missing, "a sent Message with files downloads");
+    assert!(meta.attachments.is_empty());
+    assert!(t.fake.script().body_ids.is_empty());
 }

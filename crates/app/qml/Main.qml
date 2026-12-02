@@ -28,7 +28,12 @@ Window {
     // Add account shows. `keepOpen` too: the first account is saved (`needed` turns false) before
     // `adding` turns true, and without it the page began to fade out and in again on the way back
     // from the browser sign-in.
-    readonly property bool setupShown: setupNeeded || adding || (!!setup.item?.keepOpen && !setup.item.handedOff)
+    readonly property bool setupShown: setupNeeded || adding || setupHeld
+    // The page's `keepOpen` until it hands off. Set by the page, not bound to `setup.item`: the
+    // Loader makes and drops the page while `setupShown` changes, and a binding that read the item
+    // then ran again inside its own change (a binding loop).
+    property bool setupHeld: false
+    function holdSetup() { setupHeld = !!setup.item?.keepOpen && !setup.item.handedOff }
     // Add account fades out: the keys go back to the workspace at once.
     onAddingChanged: if (!adding) Qt.callLater(restoreWorkspaceFocus)
     // The account just added, for the inbox's welcome.
@@ -829,8 +834,11 @@ Window {
             anchors.fill: parent
             active: !window.shuttingDown && window.mailOpen && (window.setupShown || setupFade.progress > 0)
             enabled: window.setupShown
+            onItemChanged: window.holdSetup()
             sourceComponent: AddAccount {
                 firstRun: window.setupNeeded
+                onKeepOpenChanged: window.holdSetup()
+                onHandedOffChanged: window.holdSetup()
                 onClosed: window.adding = false
                 onAdded: (name, calendars) => {
                     window.addedCalendars = calendars

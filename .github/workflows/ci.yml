@@ -50,6 +50,9 @@ jobs:
         - /usr/local/lib/android:/host/android
         - /opt/ghc:/host/ghc
         - /opt/hostedtoolcache/CodeQL:/host/codeql
+      # Privileged: the next step turns off the runner kernel's AppArmor limit on user namespaces,
+      # which Hyperbox's sandbox check (crates/app/src/sandbox.rs) would otherwise report, and stop.
+      options: --privileged
     env:
       QT_QPA_PLATFORM: xcb
       QSG_RHI_BACKEND: opengl
@@ -62,6 +65,9 @@ jobs:
     steps:
       - name: Free disk
         run: rm -rf /host/dotnet/* /host/android/* /host/ghc/* /host/codeql/* && df -h /
+      - name: Allow user namespaces
+        # The runner is a throwaway VM: the mail reader's sandbox needs them, as on a desktop.
+        run: echo 0 > /proc/sys/kernel/apparmor_restrict_unprivileged_userns || true
       - name: System packages
         # qt6-multimedia: the attachment previewer plays audio and video (PreviewMedia.qml). Without
         # it Main, AppShell and ComposeFlow do not load, and every test of the whole app fails.

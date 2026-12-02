@@ -16,12 +16,6 @@ pub const PROFILE_NAME: &str = "hyperbox";
 /// Why the sandbox cannot start, as a text for the person. `None`: it can start.
 /// Call before any thread exists: it forks.
 pub fn check() -> Option<String> {
-    // Qt WebEngine starts no sandbox when its environment says so (a container that runs as
-    // root, as CI does). Chromium then does not stop the app, so there is nothing to report;
-    // Hyperbox itself never sets this.
-    if std::env::var_os("QTWEBENGINE_DISABLE_SANDBOX").is_some() {
-        return None;
-    }
     if std::fs::read_to_string(RESTRICT).is_ok_and(|v| v.trim() == "1") && !namespaces_work() {
         return Some(match std::env::var_os("APPIMAGE") {
             Some(path) => format!(

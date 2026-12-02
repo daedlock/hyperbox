@@ -21,6 +21,7 @@ mod contacts;
 mod html_quote;
 pub(crate) mod rich;
 pub mod sender;
+pub mod snippets;
 
 pub use contacts::{Contacts, Person};
 
@@ -520,15 +521,31 @@ pub(crate) fn quote(
         .unwrap_or_else(|| Rich::from_text(&original_text(body).unwrap_or_default()));
     Some(match kind {
         Kind::Forward => Rich::quoted(&forward_header(meta, offset), original, false),
-        _ => {
-            let head = format!(
-                "On {}, {} wrote:",
-                format_date(meta.date, offset),
-                mailbox(&meta.from)
-            );
-            Rich::quoted(&[head], original, true)
-        }
+        _ => Rich::quoted(&[attribution(meta, offset)], original, true),
     })
+}
+
+/// A reply's quote of only the text the person selected in the original (`selected`, as the
+/// reader gives it): the attribution line over that text in a quote block. `None` when nothing
+/// but white space is selected.
+pub(crate) fn selection_quote(meta: &MessageMeta, selected: &str, offset: i32) -> Option<Rich> {
+    let text = selected.trim_matches(|c: char| c.is_whitespace());
+    (!text.is_empty()).then(|| {
+        Rich::quoted(
+            &[attribution(meta, offset)],
+            Rich::from_text(&text.replace('\u{a0}', " ")),
+            true,
+        )
+    })
+}
+
+/// "On Tue, 10 Nov 2026 at 09:41, Lina Haddad <lina@example.com> wrote:"
+fn attribution(meta: &MessageMeta, offset: i32) -> String {
+    format!(
+        "On {}, {} wrote:",
+        format_date(meta.date, offset),
+        mailbox(&meta.from)
+    )
 }
 
 /// A composition's body parts (`Request::body`).
@@ -1457,6 +1474,32 @@ mod tests {
             ..body(None, None)
         };
         assert!(quote(Kind::Reply, &m, &missing, 0).is_none());
+    }
+
+    /// Text selected in the reader: the reply quotes only it, under the attribution line, as
+    /// text (the selection's markup never reaches the editor).
+    #[test]
+    fn a_selection_quote_is_the_attribution_over_the_selected_text() {
+        let m = meta(lina(), vec![person(None, ME)], vec![]);
+        let quote = selection_quote(
+            &m,
+            "\n  Can we move it\u{a0}to <b>Friday</b>?\n\nThanks \n",
+            0,
+        )
+        .unwrap();
+        assert_eq!(
+            quote.editor_html(),
+            "<p>On Tue, 10 Nov 2026 at 09:41, Lina Haddad &lt;lina@example.com&gt; wrote:</p>\
+             <blockquote><p>Can we move it to &lt;b&gt;Friday&lt;/b&gt;?</p>\
+             <p style=\"-qt-paragraph-type:empty;\"><br></p><p>Thanks</p>\
+             </blockquote>"
+        );
+        assert_eq!(
+            quote.text(),
+            "On Tue, 10 Nov 2026 at 09:41, Lina Haddad <lina@example.com> wrote:\n\
+             > Can we move it to <b>Friday</b>?\n>\n> Thanks"
+        );
+        assert!(selection_quote(&m, " \n\u{a0}\t", 0).is_none());
     }
 
     /// Unfolded, the quote is what the editor holds: the person's trimmed quote goes, and no

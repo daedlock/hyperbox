@@ -19,6 +19,8 @@ pub(crate) struct OutboxView {
     reason: String,
     /// It waits for the time it was scheduled for (the Scheduled list), not for the undo window.
     scheduled: bool,
+    /// A scheduled reply that goes back to the Drafts if someone replies first.
+    cancel_on_reply: bool,
 }
 
 impl OutboxView {
@@ -41,6 +43,7 @@ impl OutboxView {
             state,
             reason,
             scheduled: item.scheduled,
+            cancel_on_reply: item.cancel_on_reply,
         }
     }
 }

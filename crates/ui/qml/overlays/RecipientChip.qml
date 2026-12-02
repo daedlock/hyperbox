@@ -6,6 +6,8 @@ import Hyperbox.Ui
 // A recipient in the composer's To field: RecipientChip { name: "Lina Haddad"; onRemoveClicked: … }
 // Hover, or `selected` (Backspace in the empty field, or Send on an invalid address), shows the
 // remove button. An invalid address has a danger outline and always shows it.
+// An address outside the person's domains (`external`, Settings › Compose) has its name and a
+// 1 px ring in warning, and says so in its tooltip.
 // An event guest (EventCreate artboard) always shows its remove button: `removeAlwaysVisible`.
 // A guest that cannot be removed (the organizer) sets `removable: false`.
 T.Control {
@@ -13,6 +15,7 @@ T.Control {
 
     property string name
     property bool invalid: false
+    property bool external: false
     property bool selected: false
     property bool removable: true
     property bool removeAlwaysVisible: false
@@ -33,7 +36,8 @@ T.Control {
     spacing: 4
     hoverEnabled: true
     Accessible.role: Accessible.StaticText
-    Accessible.name: invalid ? qsTr("%1, not a valid address").arg(name) : name
+    Accessible.name: invalid ? qsTr("%1, not a valid address").arg(name)
+        : external ? qsTr("%1, outside your domains").arg(name) : name
     Accessible.selected: selected
 
     background: Rectangle {
@@ -41,8 +45,8 @@ T.Control {
         radius: height / 2
         // --invalid: no fill, a 1 px danger ring inside.
         color: control.invalid ? "transparent" : control.showHover ? Theme.surfaceRaisedSelected : Theme.surfaceSelected
-        border.width: control.invalid ? 1 : 0
-        border.color: Theme.danger
+        border.width: control.invalid || control.external ? 1 : 0
+        border.color: control.invalid ? Theme.danger : Theme.warning
     }
 
     contentItem: RowLayout {
@@ -53,7 +57,7 @@ T.Control {
             Layout.minimumWidth: 0
             elide: Text.ElideRight
             style: Theme.text.labelSm
-            color: control.invalid ? Theme.danger : Theme.fg
+            color: control.invalid ? Theme.danger : control.external ? Theme.warning : Theme.fg
             text: control.name
         }
         // .hb-recipient__x: 16 px, round; an 11 px x with a 2.25 stroke. Backspace removes a chip
@@ -92,7 +96,7 @@ T.Control {
     }
 
     Tooltip {
-        visible: control.invalid && control.hovered && !remove.hovered
-        text: qsTr("Not a valid address")
+        visible: (control.invalid || control.external) && control.hovered && !remove.hovered
+        text: control.invalid ? qsTr("Not a valid address") : qsTr("Outside your domains")
     }
 }

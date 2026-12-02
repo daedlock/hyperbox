@@ -4,12 +4,14 @@ import QtQuick.Templates as T
 import Hyperbox.Ui
 
 // One recipient list for all three address roles. Chip removal reports an index in
-// the owner's original list, even when the roles are interleaved.
+// the owner's original list, even when the roles are interleaved. A chip whose address is in
+// `externalEmails` (lower case) is outside the person's domains (Settings › Compose).
 ColumnLayout {
     id: fields
     spacing: 0
 
     property var recipients: []
+    property var externalEmails: []
     property var suggestions: []
     property bool canAddCc: true
     property bool inline: false
@@ -121,6 +123,7 @@ ColumnLayout {
                     width: Math.min(implicitWidth, line.width)
                     name: person?.name || person?.email || ""
                     invalid: person?.invalid ?? false
+                    external: !invalid && fields.externalEmails.includes((person?.email ?? "").toLowerCase())
                     selected: modelData === fields.selectedRecipient
                     onRemoveClicked: fields.remove(modelData)
                 }

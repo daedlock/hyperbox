@@ -11,7 +11,8 @@ import Hyperbox.Ui
 ReaderPane {
     id: root
 
-    // A Composer.outboxJson row: { id, account, subject, to, sendAt, state, reason, scheduled }.
+    // A Composer.outboxJson row: { id, account, subject, to, sendAt, state, reason, scheduled,
+    // cancelOnReply }.
     property var message: null
     // { name, tone, address } of its account.
     property var account: null
@@ -116,8 +117,11 @@ ReaderPane {
         visible: root.scheduled
         Layout.fillWidth: true
         icon: "clock"
-        text: qsTr("Hyperbox sends this message %1 when it is open. If Hyperbox is closed then, it sends the message the next time it opens.")
-            .arg(root.message ? Format.sendTime(root.message.sendAt, false) : "")
+        text: [qsTr("Hyperbox sends this message %1 when it is open. If Hyperbox is closed then, it sends the message the next time it opens.")
+                .arg(root.message ? Format.sendTime(root.message.sendAt, false) : ""),
+            // "Cancel if someone replies" (the send menu).
+            root.message?.cancelOnReply ? qsTr("Hyperbox cancels it if someone replies first.") : ""
+        ].filter(line => line !== "").join("\n")
     }
     // C15: the server refused it for good.
     Banner {

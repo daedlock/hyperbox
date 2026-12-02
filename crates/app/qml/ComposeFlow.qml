@@ -241,6 +241,7 @@ Item {
         readonly property var state: inline ? flow.replyState : host === sheet ? flow.sheetState : host.state
         readonly property var fields: inline ? flow.replyEditor?.recipientEditor : host === sheet ? sheet.recipientEditor : host.form.recipientEditor
         readonly property var editor: inline ? flow.replyEditor?.editor : host === sheet ? sheet.bodyEditor : host.form.bodyEditor
+        readonly property var button: inline ? flow.replyEditor?.sendButton : host === sheet ? sheet.sendButton : host.form.sendButton
         property string statusText: ""
         property bool failed: false
         property bool dirty: false
@@ -273,11 +274,18 @@ Item {
         property Connections toEvents: Connections { target: writer.fields?.toInput; function onTextChanged() { writer.edit() } }
         property Connections ccEvents: Connections { target: writer.fields?.ccInput; function onTextChanged() { writer.edit() } }
         property Connections bccEvents: Connections { target: writer.fields?.bccInput; function onTextChanged() { writer.edit() } }
+        property Connections choiceEvents: Connections {
+            target: writer.button
+            function onRemindDaysChanged() { writer.edit() }
+            function onRemindDateChanged() { writer.edit() }
+            function onCancelOnReplyChanged() { writer.edit() }
+        }
     }
     DraftWriter { id: sheetWriter; host: sheet }
     DraftWriter { id: replyWriter; host: flow.replyEditor }
-    onSheetStateChanged: if (sheetState) sheetWriter.edit()
-    onReplyStateChanged: if (replyState) replyWriter.edit()
+    // A composition that leaves (sent, discarded, closed) takes its send choices with it.
+    onSheetStateChanged: sheetState ? sheetWriter.edit() : sheet.sendButton.reset()
+    onReplyStateChanged: replyState ? replyWriter.edit() : replyEditor?.sendButton.reset()
     function flushDrafts(reportError = true) {
         for (const host of [sheet].concat(windows)) {
             const state = stateOf(host)
@@ -375,7 +383,7 @@ Item {
     }
     function reply(all) {
         const target = keyTarget()
-        if (target >= 0) open(all ? "replyAll" : "reply", target)
+        if (target >= 0) answer(all ? "replyAll" : "reply", target)
     }
     // Settings › Compose › Default reply: R is that reply and Shift R (`other`) the other one. A
     // message with nobody else to add gets Reply.
@@ -385,13 +393,13 @@ Item {
         const target = keyTarget()
         if (target < 0) return
         const all = defaultReplyAll !== other
-        open(all && canReplyAllTo(target) ? "replyAll" : "reply", target)
+        answer(all && canReplyAllTo(target) ? "replyAll" : "reply", target)
     }
     // Reply to list (Ctrl Shift L): only to mail that came through a list people can post to.
     property var canReplyListTo: id => false
     function replyToList() {
         const target = keyTarget()
-        if (target >= 0 && canReplyListTo(target)) open("replyList", target)
+        if (target >= 0 && canReplyListTo(target)) answer("replyList", target)
     }
     // Focus is in the reply box, also on its buttons: its own keys (Ctrl Shift L) win.
     readonly property bool replyFocused: {
@@ -533,8 +541,9 @@ Item {
         setState(host, next)
     }
 
-    // `link`: a mailto: link's { cc, bcc, subject, body } for a new message.
-    function open(kind, msg, address = "", link = null) {
+    // `link`: a mailto: link's { cc, bcc, subject, body } for a new message. `selection`: the
+    // text selected in the reader, which a new reply quotes alone.
+    function open(kind, msg, address = "", link = null, selection = "") {
         if (kind !== "new" && replyState && inThread(msg)) {
             // One box per thread. On its own Message only the mode changes.
             if (replyState.message === msg) {
@@ -576,13 +585,25 @@ Item {
                 return
             }
         }
-        awaiting = { kind: kind, message: msg, address: address, link: link }
+        awaiting = { kind: kind, message: msg, address: address, link: link, selection: selection }
         Composer.start(kind, msg)
+    }
+    // A reply from the reader (R, Shift R, Reply, Reply all, Reply to list): with text selected
+    // in the message it answers, as Apple Mail does, the quote is that text only. `selectionOf(id,
+    // done)` gives the message's selection to `done` ("" for none); without it, no selection.
+    property var selectionOf: null
+    function answer(kind, msg) {
+        if (!selectionOf || (replyState && replyState.message === msg)) {
+            open(kind, msg)
+            return
+        }
+        selectionOf(msg, text => open(kind, msg, "", null, String(text ?? "").trim() ? String(text) : ""))
     }
 
     // Opens a composition: a reply to the open thread in the reader (unless `inSheet`), everything
     // else in the sheet.
     function show(state, inSheet) {
+        readSnippets()
         state = withAvailableSender(state)
         const open = windowOf(state.draftId)
         if (open) {
@@ -605,6 +626,7 @@ Item {
             loadBody(replyEditor.editor, state)
             replyState = state = withSignature(replyEditor.editor, state)
             restoreInputs(replyEditor.recipientEditor, state)
+            restoreChoices(replyEditor.sendButton, state)
             loadQuote(state)
             hydrating = false
             replyWriter.reset(revision(state) > 0)
@@ -631,15 +653,33 @@ Item {
 
     // Fills a sheet or window `form` with `state`; returns the state with its signature.
     function hydrate(form, state) {
-        form.title = state.kind === "forward" || state.forwardedMessage >= 0 ? qsTr("Forward")
-            : state.kind === "new" ? qsTr("New message") : qsTr("Reply")
+        form.title = titleOf(state)
         form.subject = state.subject
         form.recipientEditor.reset(!!state.ccShown, !!state.bccShown)
         loadBody(form.bodyEditor, state)
         state = withSignature(form.bodyEditor, state)
         restoreInputs(form.recipientEditor, state)
+        restoreChoices(form.sendButton, state)
         loadQuote(state)
         return state
+    }
+    // The composer's title: its mode, or "New message".
+    function titleOf(state) {
+        if (!state) return ""
+        if (state.kind === "forward" || state.forwardedMessage >= 0) return qsTr("Forward")
+        return state.kind === "replyAll" ? qsTr("Reply all") : state.kind === "replyList" ? qsTr("Reply to list")
+            : isReply(state.kind) ? qsTr("Reply") : qsTr("New message")
+    }
+    // The modes a reply or a forward can switch to in the sheet or a window, as the reply box's
+    // switch shows them: Reply all when it adds people, Reply to list for list mail.
+    function modesOf(state) {
+        if (!state || state.kind === "new" || state.message < 0 || !state.replies) return []
+        const emails = list => (list ?? []).map(r => r.email.toLowerCase()).sort().join()
+        const blocked = forwardBlocked(state.message)
+        return [{ value: "reply", label: qsTr("Reply") }].concat(
+            emails(state.replies.replyAll) !== emails(state.replies.reply) ? [{ value: "replyAll", label: qsTr("Reply all") }] : [],
+            (state.replies.replyList ?? []).length ? [{ value: "replyList", label: qsTr("Reply to list") }] : [],
+            [{ value: "forward", label: qsTr("Forward"), disabled: !!blocked && state.kind !== "forward", reason: blocked }])
     }
 
     function linkRecipients(link) {
@@ -720,8 +760,9 @@ Item {
     // or delete them, and the send takes what is left. `quotes`: "reply:<id>" or "forward:<id>" →
     // { html, text }, read when a composition opens.
     property var quotes: ({})
-    // The draft whose "•••" waits for its quote.
-    property string quoteWaiting: ""
+    // The composition that waits for its quote to go in its text: { draftId, kind } (kind reply,
+    // forward or selection), or null.
+    property var quoteWaiting: null
     function quoteKind(state) { return isReply(state.kind) ? "reply" : "forward" }
     function canUnfold(state) { return !!state && state.kind !== "new" && state.message >= 0 && !state.quoteInText }
     function loadQuote(state) {
@@ -737,23 +778,35 @@ Item {
             insertQuote(host, quote)
             return
         }
-        quoteWaiting = state.draftId
+        quoteWaiting = { draftId: state.draftId, kind: quoteKind(state) }
         Composer.loadQuote(quoteKind(state), state.message)
     }
-    // The quote after the text, as its last lines; the caret stays where it was.
-    function insertQuote(host, quote) {
+    // The quote after the text, as its last lines; the caret stays where it was. `kind`: reply,
+    // forward, or selection (only the text the person selected in the reader).
+    function insertQuote(host, quote, kind) {
         const editor = editorOf(host)
+        editor.forceActiveFocus()
+        setState(host, placeQuote(editor, fieldsOf(host, false), quote, kind ?? quoteKind(stateOf(host))))
+    }
+    // `state` with `quote` put at the end of `editor`'s text; `quotePlaced` remembers it as
+    // Hyperbox put it there.
+    function placeQuote(editor, state, quote, kind) {
         const caret = editor.cursorPosition
-        showInline(editor, stateOf(host))
+        showInline(editor, state)
+        const start = editor.length
+        // Over a reply's quote in an empty text, an empty line for the person's words.
+        const gap = start > 0 || kind !== "forward" ? "\n\n" : ""
         if (editor.plainText) {
-            const end = editor.length
-            editor.format.insertPlain((end > 0 ? "\n\n" : "") + quote.text, end, end)
+            editor.format.insertPlain(gap + quote.text, start, start)
         } else {
+            if (start === 0 && gap) editor.format.insertPlain("\n", 0, 0)
             editor.format.appendHtml(quote.html)
         }
-        editor.forceActiveFocus()
         editor.cursorPosition = caret
-        setState(host, Object.assign(fieldsOf(host, false), { quoteInText: true }))
+        const placed = editor.getText(start, editor.length).replace(/[\u2028\u2029]/g, "\n")
+        const body = editor.content()
+        return withInline(editor, Object.assign({}, state, { text: body.text, html: body.html, quoteInText: true,
+            quotePlaced: { kind, text: placed }, selectionQuote: kind === "selection" ? quote : state.selectionQuote }))
     }
     // The More menu's "Plain text": rich to plain keeps the text with its lists, links and quotes
     // written out and drops the formats; plain to rich keeps the text as it is.
@@ -781,6 +834,43 @@ Item {
         })).filter(f => f.sourceUrl))
         changeFiles(next, files, pos)
     }
+    // Snippets (Settings › Compose › Snippets): [{ name, subject, html, text }] as JSON in the
+    // settings file. The settings page writes the file at once; the composers read it again when
+    // a composition opens. In a composer, ";" at the start of a word or Ctrl ; picks one
+    // (SnippetPicker), which goes in at the caret with its variables filled (snippetValues).
+    property var snippets: []
+    readonly property var snippetRows: snippets.map(s => ({ name: s.name ?? "",
+        hint: (s.subject || String(s.text ?? "").split("\n").find(line => line.trim()) || "").trim() }))
+    function readSnippets() {
+        try { snippets = JSON.parse(String(settings.value("snippets", "[]"))) }
+        catch (e) { snippets = [] }
+    }
+    // The values of a snippet's variables in `state`: the first To recipient's name, first name
+    // and address, the sender's name and today's date. One with no value stays a placeholder.
+    function snippetValues(state) {
+        const to = state.recipients.find(r => r.field === "to") ?? null
+        const name = to && to.name && !to.name.includes("@") ? to.name.trim() : ""
+        return { first_name: name.split(/\s+/)[0] ?? "", name, email: to?.email ?? "",
+                 my_name: senderOf(state)?.name ?? "", date: new Date().toLocaleDateString(Qt.locale(), Locale.LongFormat) }
+    }
+    // Snippet `index` in composer `x` in place of its text from `from` to `to`; its subject too
+    // when the message has none.
+    function insertSnippet(x, index, from, to) {
+        const host = hostOf(x)
+        const state = stateOf(host)
+        const snippet = snippets[index]
+        if (!state || !snippet) return
+        const editor = editorOf(host)
+        const values = JSON.stringify(snippetValues(state))
+        const html = Composer.fillSnippet(snippet.html ?? "", values, true)
+        editor.forceActiveFocus()
+        editor.cursorPosition = editor.plainText ? editor.format.insertPlain(Composer.plainText(html), from, to)
+            : editor.format.insertHtml(html, from, to)
+        const form = host === replyEditor ? null : formOf(host)
+        if (form && snippet.subject && form.subject.trim() === "")
+            form.subject = Composer.fillSnippet(snippet.subject, values, false)
+    }
+
     // Compose in plain text (Settings › Appearance › Compose): Settings writes it later, so it
     // is read from the file when a composition starts.
     function plainByDefault() { return String(settings.value("plainText", false)) === "true" }
@@ -808,7 +898,7 @@ Item {
     function formFields(form, state, commit = true) {
         if (commit) form.recipientEditor.commitPending()
         const body = form.bodyEditor.content()
-        return withInline(form.bodyEditor, Object.assign({}, state, {
+        return withInline(form.bodyEditor, Object.assign({}, state, choicesOf(form.sendButton), {
             ccShown: form.recipientEditor.ccShown, bccShown: form.recipientEditor.bccShown,
             pendingInputs: inputs(form.recipientEditor), subject: form.subject,
             text: body.text, html: body.html, plain: form.bodyEditor.plainText
@@ -817,11 +907,23 @@ Item {
     function replyFields(commit = true) {
         if (commit) replyEditor.recipientEditor.commitPending()
         const body = replyEditor.editor.content()
-        return withInline(replyEditor.editor, Object.assign({}, replyState, {
+        return withInline(replyEditor.editor, Object.assign({}, replyState, choicesOf(replyEditor.sendButton), {
             pendingInputs: inputs(replyEditor.recipientEditor), text: body.text, html: body.html,
             plain: replyEditor.editor.plainText, ccShown: replyEditor.recipientEditor.ccShown,
             bccShown: replyEditor.recipientEditor.bccShown
         }))
+    }
+    // The send menu's choices that go with the send (SendButton): "Remind me if no reply" (days,
+    // or a picked time in ms) and "Cancel if someone replies". They are part of the composition:
+    // its draft and a pop out keep them.
+    function choicesOf(button) {
+        return { remindDays: button.remindDays, remindAt: button.remindDate ? button.remindDate.getTime() : null,
+                 cancelOnReply: button.cancelOnReply }
+    }
+    function restoreChoices(button, state) {
+        button.remindDays = state.remindDays ?? 0
+        button.remindDate = state.remindAt ? new Date(state.remindAt) : null
+        button.cancelOnReply = !!state.cancelOnReply
     }
 
     // Switching mode changes the suggested recipients and the subject. Keep all explicit edits,
@@ -832,8 +934,58 @@ Item {
         const edited = state.editedEmails ?? []
         const automatic = (kind === "forward" ? [] : state.replies?.[kind] ?? []).filter(r => !edited.includes(r.email.toLowerCase()))
         const manual = state.recipients.filter(r => edited.includes(r.email.toLowerCase()))
-        const subject = !state.subjects ? state.subject : kind === "forward" ? state.subjects.forward : state.subjects.reply
-        return withForwardedFiles(Object.assign({}, state, { kind, recipients: automatic.concat(manual), subject }))
+        return withForwardedFiles(Object.assign({}, state, { kind, recipients: automatic.concat(manual), subject: modeSubject(state, kind) }))
+    }
+    // The subject in mode `kind`: the mode's own while the person left it, else their subject
+    // with "Re:" or "Fwd:" in place of the prefix it has.
+    function modeSubject(state, kind) {
+        const subjects = state.subjects
+        if (!subjects) return state.subject
+        const from = state.kind === "forward" ? subjects.forward : subjects.reply
+        const to = kind === "forward" ? subjects.forward : subjects.reply
+        if (from === to || state.subject.trim() === from.trim()) return to
+        const bare = state.subject.trim().replace(/^(re|fwd?|aw|wg|sv|vs|tr|antw)\s*:\s*/i, "")
+        return ((kind === "forward" ? "Fwd: " : "Re: ") + bare).trim()
+    }
+    // The mode switch of a reply in the reader, the sheet or a window (Reply, Reply all, Reply to
+    // list, Forward): the text stays; the recipients, the subject, a forward's files and the quote
+    // follow the mode (withReplyMode, withModeQuote).
+    function switchMode(x, kind) {
+        const host = hostOf(x)
+        const state = stateOf(host)
+        if (!state || state.kind === kind || state.kind === "new") return
+        // Addresses still being typed become chips first, so they count as added by hand.
+        formOf(host).recipientEditor.commitPending()
+        const next = withModeQuote(host, withReplyMode(fieldsOf(host, false), kind))
+        setState(host, next)
+        if (host !== replyEditor) {
+            const form = formOf(host)
+            form.title = titleOf(next)
+            form.subject = next.subject
+        }
+        loadQuote(next)
+    }
+    // An unfolded quote follows the mode: a reply's quote and a forward's message take each
+    // other's place while the text ends with it as Hyperbox put it there (`quotePlaced`). Once
+    // the person changed it, it is their text and stays.
+    function withModeQuote(host, next) {
+        if (!next.quoteInText || !next.quotePlaced || next.quotePlaced.kind === quoteKind(next)
+                || (next.quotePlaced.kind === "selection" && isReply(next.kind)))
+            return next
+        const editor = editorOf(host)
+        const placed = next.quotePlaced.text
+        if (!editor.content().text.endsWith(placed)) return Object.assign({}, next, { quotePlaced: null })
+        const caret = editor.cursorPosition
+        editor.remove(editor.length - placed.length, editor.length)
+        editor.cursorPosition = Math.min(caret, editor.length)
+        const body = editor.content()
+        const folded = Object.assign({}, next, { text: body.text, html: body.html, quoteInText: false, quotePlaced: null })
+        // Back to a reply from a forward of a selection quote: the selection again.
+        const quote = isReply(next.kind) && next.selectionQuote ? next.selectionQuote : quotes[quoteKind(next) + ":" + next.message]
+        if (quote) return placeQuote(editor, folded, quote, isReply(next.kind) && next.selectionQuote ? "selection" : quoteKind(next))
+        quoteWaiting = { draftId: next.draftId, kind: quoteKind(next) }
+        Composer.loadQuote(quoteKind(next), next.message)
+        return folded
     }
     // A forward carries the original's files as chips the person can remove; a reply does not.
     // Chips from the original have `forwarded`. They are ready at once: the bytes are
@@ -953,7 +1105,9 @@ Item {
             return
         if (!options.checked && askBeforeSend(state, options))
             return
-        const writer = writerOf(hostWhere(s => s.key === state.key) ?? sheet)
+        const host = hostWhere(s => s.key === state.key) ?? sheet
+        const watch = watchOf(formOf(host)?.sendButton ?? null, options.at ?? null)
+        const writer = writerOf(host)
         writer.stop()
         writer.dirty = false
         submit(state, false)
@@ -967,11 +1121,19 @@ Item {
             from: senderOf(state)?.address ?? "",
             signature: state.signature && !state.signatureOff ? { html: state.signature.html, below: state.signature.below } : null,
             quoteInText: !!state.quoteInText, inlineFiles: inlineIds(state),
-            at: options.at ? Math.floor(options.at.getTime() / 1000) : null
+            at: options.at ? Math.floor(options.at.getTime() / 1000) : null,
+            remindAt: watch.remindAt, cancelOnReply: watch.cancelOnReply
         }))
     }
     // The images a send shows by `cid:` (compose::InlineFile).
     function inlineIds(state) { return (state.inlineFiles ?? []).map(f => ({ contentId: f.contentId })) }
+    // The send menu's "Remind me if no reply" and "Cancel if someone replies" for a send at `at`
+    // (a Date, or null for now): { remindAt (Unix seconds or null), cancelOnReply }. Cancel
+    // goes with Send later only.
+    function watchOf(button, at) {
+        const remind = button?.remindFor(at) ?? null
+        return { remindAt: remind ? Math.floor(remind.getTime() / 1000) : null, cancelOnReply: !!at && !!button?.cancelOnReply }
+    }
     // Send later, Send and archive: { at, archive } by send key; the archived thread by Outbox id,
     // which Undo brings back to the Inbox.
     property var sendOptions: ({})
@@ -987,6 +1149,21 @@ Item {
     // Settings › Appearance › Compose › Undo send: 0 (off), 5, 10, 20 or 30 seconds. The
     // settings page writes the file at once; the engine takes the value before each send.
     function undoSeconds() { return Number(settings.value("undoSend", 10)) }
+    // Settings › Compose › "Mark addresses outside my domains": the domains while it is on, else
+    // []. Chips outside them show the warning tone, and the checks before a send count them.
+    property var internalDomains: []
+    // The addresses of a composition outside those domains, lower case: their chips.
+    function externalOf(state) {
+        if (!state || !internalDomains.length) return []
+        const domains = JSON.stringify(internalDomains)
+        return state.recipients.filter(r => Composer.isExternal(r.email ?? "", domains)).map(r => r.email.toLowerCase())
+    }
+    Binding { target: sheet.recipientEditor; property: "externalEmails"; value: flow.externalOf(flow.sheetState) }
+    Binding { target: flow.replyEditor?.recipientEditor ?? null; property: "externalEmails"; value: flow.externalOf(flow.replyState) }
+    // Cancel if someone replies: in a reply only.
+    Binding { target: sheet.sendButton; property: "canCancelOnReply"; value: flow.isReply(flow.sheetState?.kind) }
+    Binding { target: flow.replyEditor?.sendButton ?? null; property: "canCancelOnReply"; value: flow.isReply(flow.replyState?.kind) }
+
 
     // The checks before a send (compose::checks): a forgotten file, no subject, Reply all after
     // Bcc, many people. Anything found asks first; true when the dialog opened.
@@ -999,7 +1176,7 @@ Item {
             quoteInText: !!state.quoteInText, inlineFiles: inlineIds(state),
             // A pasted image is a file the text can mention.
             files: (state.attachments ?? []).length + (state.inlineFiles ?? []).filter(f => !f.original).length,
-            inBcc: !!state.inBcc
+            inBcc: !!state.inBcc, internal: internalDomains
         })))
         if (!problems.length) return false
         const sendCheck = popupsOf(hostWhere(s => s.key === state.key)).sendCheck
@@ -1395,13 +1572,17 @@ Item {
         }
         function onQuoteLoaded(kind, message, html, text) {
             const key = kind + ":" + message
-            if (html || text) flow.quotes[key] = { html, text }
-            if (!flow.quoteWaiting) return
-            const host = flow.hostWhere(s => s.draftId === flow.quoteWaiting)
+            const selection = kind === "selection"
+            if ((html || text) && !selection) flow.quotes[key] = { html, text }
+            const waiting = flow.quoteWaiting
+            if (!waiting || waiting.kind !== kind) return
+            const host = flow.hostWhere(s => s.draftId === waiting.draftId)
             const state = flow.stateOf(host)
-            if (!state || flow.quoteKind(state) + ":" + state.message !== key) return
-            flow.quoteWaiting = ""
-            if (flow.quotes[key]) flow.insertQuote(host, flow.quotes[key])
+            if (!state || state.message !== message || !flow.canUnfold(state) || (!selection && flow.quoteKind(state) !== kind)) return
+            flow.quoteWaiting = null
+            // A selection of nothing but white space: the usual folded quote stays.
+            if (selection) { if (html || text) flow.insertQuote(host, { html, text }, "selection") }
+            else if (flow.quotes[key]) flow.insertQuote(host, flow.quotes[key])
             else flow.notify(qsTr("Hyperbox could not show the quoted text. Try again"), flow.slotOf(host))
         }
         function onDraftFilesSaved(id, version, json, notice) {
@@ -1487,6 +1668,7 @@ Item {
             const address = flow.awaiting.address
             const link = flow.awaiting.link
             const moving = flow.awaiting.moveFrom
+            const selection = flow.awaiting.selection ?? ""
             flow.awaiting = null
             if (moving) {
                 if (flow.replyState?.draftId === moving.draftId) flow.moveReply(flow.moved(flow.replyFields(false), s), moving)
@@ -1499,8 +1681,9 @@ Item {
                 : flow.accountAt(flow.threadAccount)
             const accountId = s.account >= 0 ? s.account : from ? (from.account ?? from.id) : -1
             const original = flow.senders.find(x => x.account === accountId && flow.sameAddress(x.address, s.from))
+            const draftId = Composer.newDraftId()
             flow.show({
-                key: flow.nextKey++, draftId: Composer.newDraftId(), thread: s.kind === "new" ? -1 : flow.threadId, kind: s.kind, message: s.message, address: address,
+                key: flow.nextKey++, draftId, thread: s.kind === "new" ? -1 : flow.threadId, kind: s.kind, message: s.message, address: address,
                 account: accountId,
                 from: s.kind === "new" ? (from?.address ?? "") : (original?.address ?? ""),
                 replies: { reply: s.reply, replyAll: s.replyAll, replyList: s.replyList },
@@ -1511,6 +1694,11 @@ Item {
                 subject: link?.subject || s.subject, text: link?.body ?? "", plain: flow.plainByDefault(),
                 inBcc: s.inBcc
             })
+            // Text selected in the reader: the reply quotes only it, in its text.
+            if (selection && flow.isReply(s.kind)) {
+                flow.quoteWaiting = { draftId, kind: "selection" }
+                Composer.loadSelectionQuote(s.message, selection)
+            }
         }
         function onSent(key, outbox, offline) {
             const state = flow.pending[key]
@@ -1554,6 +1742,12 @@ Item {
                 flow.showToast({ message: qsTr("Sending “%1”").arg(flow.title(state)), icon: "send", countdownTime: flow.undoSeconds() * 1000,
                                  action: qsTr("Undo"), kbd: "Z", countdown: true, undo: true, outbox: outbox },
                                () => flow.undo(outbox, slot), slot)
+        }
+        // A scheduled reply that someone answered first is a draft again.
+        function onRepliedFirst(outbox, subject, name) {
+            delete flow.queued[outbox]
+            flow.showToast({ message: qsTr("“%1” went back to Drafts: %2 replied").arg(subject.trim() || qsTr("No subject")).arg(name),
+                             icon: "pencil" })
         }
         function onRefused(key, text) {
             delete flow.pending[key]
@@ -1671,6 +1865,7 @@ Item {
     }
 
     Binding { target: flow.replyEditor; property: "canMore"; value: true }
+    Binding { target: flow.replyEditor; property: "snippets"; value: flow.snippetRows }
     // The draft the More menu and Share times work on: the reply, the sheet or a window's form.
     // The sheet is a popup, not an Item.
     property QtObject bookingEditor: null
@@ -1732,13 +1927,9 @@ Item {
         }
         function onPopOutClicked() { flow.popOut(flow.replyEditor) }
         function onQuoteOpened() { flow.openQuote(true) }
+        function onSnippetChosen(index, from, to) { flow.insertSnippet(true, index, from, to) }
         function onImagesDropped(urls, position) { flow.addImages(true, urls, position) }
-        function onModeChanged() {
-            if (!flow.replyState || flow.replyState.kind === flow.replyEditor.mode)
-                return
-            flow.replyState = flow.withReplyMode(flow.replyFields(), flow.replyEditor.mode)
-            flow.loadQuote(flow.replyState)
-        }
+        function onModeChanged() { flow.switchMode(true, flow.replyEditor.mode) }
     }
 
     ComposeSheet {
@@ -1770,6 +1961,11 @@ Item {
         canSend: !!sender && !flow.fileStatus(flow.sheetState) && flow.hasRecipient(flow.sheetState, recipientEditor)
         canSendAndArchive: flow.canSendAndArchive(flow.sheetState)
         onPopOutClicked: flow.popOut(sheet)
+        modes: flow.modesOf(flow.sheetState)
+        mode: flow.sheetState?.kind ?? ""
+        onModeChosen: mode => flow.switchMode(false, mode)
+        snippets: flow.snippetRows
+        onSnippetChosen: (index, from, to) => flow.insertSnippet(false, index, from, to)
         accounts: flow.senders
         fromAddress: flow.senderOf(flow.sheetState)?.address ?? ""
         recipients: flow.sheetState ? flow.sheetState.recipients : []
@@ -1832,6 +2028,7 @@ Item {
     // A compose window closed (sent, discarded, or closed with its draft kept).
     signal windowClosed()
     function openWindow(state) {
+        readSnippets()
         state = Object.assign(withAvailableSender(state), { inWindow: true })
         // Undo of a send from a window opens it there again.
         let win = windowPool.find(w => w.sentOutbox >= 0 && w.state?.draftId === state.draftId) ?? windowPool.find(w => !w.state)
@@ -1972,6 +2169,11 @@ Item {
             form.onAttachmentRemoved: i => flow.removeFile(w.state, i)
             form.canSend: !!sender && !flow.fileStatus(w.state) && flow.hasRecipient(w.state, w.form.recipientEditor)
             form.canSendAndArchive: flow.canSendAndArchive(w.state)
+            form.modes: flow.modesOf(w.state)
+            form.mode: w.state?.kind ?? ""
+            form.onModeChosen: mode => flow.switchMode(w, mode)
+            form.snippets: flow.snippetRows
+            form.onSnippetChosen: (index, from, to) => flow.insertSnippet(w, index, from, to)
             form.accounts: flow.senders
             form.fromAddress: flow.senderOf(w.state)?.address ?? ""
             form.recipients: w.state ? w.state.recipients : []
@@ -1984,6 +2186,8 @@ Item {
             form.onFromChanged: address => flow.chooseFrom(w, address)
             form.onSendClicked: flow.send(flow.fieldsOf(w))
             form.onSendLaterChosen: when => flow.send(flow.fieldsOf(w), { at: when })
+            form.sendButton.canCancelOnReply: flow.isReply(w.state?.kind)
+            form.recipientEditor.externalEmails: flow.externalOf(w.state)
             form.onSendAndArchiveClicked: flow.send(flow.fieldsOf(w), { archive: true })
             form.onDiscardClicked: {
                 const state = flow.fieldsOf(w)

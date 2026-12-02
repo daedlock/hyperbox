@@ -475,6 +475,25 @@ impl View {
     }
 }
 
+/// The Threads of fired "Remind me if no reply" reminders that the view shows on top, with the
+/// time each fired: the Inbox of its Accounts, without a search or a filter.
+async fn pinned(s: &Service, view: &View) -> HashMap<ThreadId, i64> {
+    if view.mailbox != Mailbox::Inbox || view.search.is_some() || view.only.any() {
+        return HashMap::new();
+    }
+    match s.engine.reminders().await {
+        Ok(reminders) => reminders
+            .into_iter()
+            .filter(|r| view.scope.is_none_or(|scope| scope == r.account))
+            .map(|r| (r.thread, r.fired))
+            .collect(),
+        Err(e) => {
+            log::warn!("the reminders did not load: {e}");
+            HashMap::new()
+        }
+    }
+}
+
 /// A search as people mean it: Trash and Spam only when they ask for a Folder (`in:`).
 fn search(text: &str) -> hyperbox_core::contract::Result<Query> {
     use hyperbox_core::contract::model::FolderRole;
@@ -580,6 +599,8 @@ impl qobject::ThreadListModel {
                 before: None,
                 limit,
             };
+            let pinned = pinned(s, &view).await;
+            let pinned_ids: HashSet<ThreadId> = pinned.keys().copied().collect();
             let read = s
                 .list_read(move |store| {
                     let folders = view.folders(store)?;
@@ -615,7 +636,17 @@ impl qobject::ThreadListModel {
                     let mut threads = store.threads(&query, page)?;
                     let matches = store.count(&query)?;
                     if !view.only.any() {
-                        return Ok((threads, matches, matches, Vec::new(), folders, None));
+                        // The Threads of fired reminders are on top; one the store's Inbox
+                        // does not hold counts as a kept row.
+                        let ids: Vec<ThreadId> = pinned.keys().copied().collect();
+                        let rows = if ids.is_empty() { Vec::new() } else { store.thread_rows(&ids)? };
+                        let mut total = matches;
+                        for row in rows.iter().filter(|r| !threads.iter().any(|t| t.id == r.id)) {
+                            total.threads += 1;
+                            total.unread += u32::from(row.unread);
+                        }
+                        let extra = display::merge_pinned(&mut threads, rows, &pinned);
+                        return Ok((threads, total, matches, extra, folders, None));
                     }
                     let all = view.query_all(store)?;
                     let total = store.count(&all)?;
@@ -635,7 +666,10 @@ impl qobject::ThreadListModel {
                 .await;
             match read {
                 Ok((threads, total, matches, kept, folders, drafts)) => {
-                    let rows = rows(s, threads);
+                    let mut rows = rows(s, threads);
+                    for row in &mut rows {
+                        row.no_reply = pinned_ids.contains(&row.thread.id);
+                    }
                     let _ = qt.queue(move |mut model| {
                         if model.generation == generation
                             && model.server.local.is_none()

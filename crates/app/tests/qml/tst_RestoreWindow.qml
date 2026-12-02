@@ -56,6 +56,10 @@ Item {
                   check(test.window.width === test.restoredWidth && test.window.height === 513, "restore the window size, got " + test.window.width + "x" + test.window.height
                         + ", expected " + test.restoredWidth + "x513")
                   check(test.window.x === 23 && test.window.y === 31, "restore the position on the test desktop")
+                  // A desktop theme change runs the start path again.
+                  test.window.width = test.restoredWidth - 40
+                  test.window.followDesktop()
+                  check(test.window.width === test.restoredWidth - 40, "a theme change keeps the window size, got " + test.window.width)
                   shell.go(test.account, "", "no-longer-on-server")
                   test.closeWindow()
               } },

@@ -438,6 +438,7 @@ mod tests {
             send_at: 0,
             state,
             scheduled: false,
+            cancel_on_reply: false,
         }
     }
 

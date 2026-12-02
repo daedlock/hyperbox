@@ -894,6 +894,7 @@ impl Engine {
         mut draft: Draft,
         reply: Option<MessageId>,
         at: Option<i64>,
+        watch: crate::Watch,
     ) -> Result<OutboxId> {
         let lookup = key.clone();
         let (draft, revision) = self
@@ -919,7 +920,7 @@ impl Engine {
                 Ok((draft, revision))
             })
             .await?;
-        self.queue_send(account, draft, reply, at, Some((key, revision)))
+        self.queue_send(account, draft, reply, at, Some((key, revision)), watch)
             .await
     }
 
@@ -1116,9 +1117,9 @@ mod tests {
             send_at: 1000,
             undo_window: true,
         };
-        assert!(q.add_from_editor(enter(), Some(("a", 0))).is_err());
-        let id = q.add_from_editor(enter(), Some(("a", 1))).unwrap();
-        assert!(q.add_from_editor(enter(), Some(("a", 1))).is_err());
+        assert!(q.add_from_editor(enter(), Some(("a", 0)), None).is_err());
+        let id = q.add_from_editor(enter(), Some(("a", 1)), None).unwrap();
+        assert!(q.add_from_editor(enter(), Some(("a", 1)), None).is_err());
         drop(q);
         let mut q = Queue::open(&file).unwrap();
         assert_eq!(q.outbox(0).unwrap().len(), 1);
@@ -1133,8 +1134,8 @@ mod tests {
                 .unwrap()
         );
         // SMTP success and the remote deletion tombstone survive as one commit.
-        let id = q.add_from_editor(enter(), Some(("a", 1))).unwrap();
-        q.complete_send(id, AccountId(1), None, vec![], None)
+        let id = q.add_from_editor(enter(), Some(("a", 1)), None).unwrap();
+        q.complete_send(id, AccountId(1), None, vec![], None, 0, &[])
             .unwrap();
         drop(q);
         let q = Queue::open(&file).unwrap();

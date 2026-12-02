@@ -158,6 +158,8 @@ T.Control {
     // skeleton started its delay again (200-500 ms with nothing on screen).
     property bool hydrating: false
     readonly property bool pageReady: bodyLoader.item?.pageReady ?? false
+    // The body made from `bodyComponent`, while it shows: the app asks its page for the selection.
+    readonly property Item bodyItem: bodyLoader.item?.content ?? null
     readonly property bool holdingStatus: hydrating && !pageReady
     // After the bindings of the change settle: a body with no page to wait for ends the hold too.
     function checkHydrated() {
@@ -726,6 +728,7 @@ T.Control {
             implicitHeight: column.implicitHeight
             // The page has its final height (`HtmlBody.ready`), or the body is not a page.
             readonly property bool pageReady: bodyContent.item !== null && (bodyContent.item.ready ?? true)
+            readonly property Item content: bodyContent.item
 
             ColumnLayout {
                 id: column

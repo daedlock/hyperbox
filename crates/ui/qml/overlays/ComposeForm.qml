@@ -11,11 +11,19 @@ import Hyperbox.Ui
 // comma accepts it. Backspace in the empty field selects the last recipient and a second press
 // removes it. Ctrl Enter sends, unless a recipient is invalid: then that recipient is selected
 // instead. Ctrl Shift Enter pops it out. Send is a SendButton: Ctrl Shift L opens Send later; a
-// reply (`canSendAndArchive`) also has Send and archive, Ctrl Alt Enter.
+// reply (`canSendAndArchive`) also has Send and archive, Ctrl Alt Enter. A reply or a forward
+// (`modes`) shows the reply box's mode switch in place of the title: Reply, Reply all, Reply to
+// list, Forward; a choice sends `modeChosen(mode)`.
 T.Control {
     id: control
 
     property string title: qsTr("New message")
+    // The modes a reply or a forward can switch to ([{ value, label, disabled, reason }]: two or
+    // more show the switch) and its mode.
+    property var modes: []
+    property string mode
+    readonly property alias modeSwitch: modeSwitch
+    signal modeChosen(string mode)
     // "Draft saved", "Saving…".
     property bool statusError: false
     property string status: qsTr("Draft saved")
@@ -58,6 +66,13 @@ T.Control {
     signal imagesDropped(var urls, int position)
     signal attachmentOpened(int index)
     signal attachmentOpenExternal(int index)
+
+    // The person's snippets, [{ name, hint }]: ";" at the start of a word or Ctrl ; in the body
+    // opens them (SnippetPicker). A choice: put snippet `index` in place of the body's text from
+    // `from` to `to`.
+    property var snippets: []
+    readonly property alias snippetPicker: snippetPicker
+    signal snippetChosen(int index, int from, int to)
 
     property bool canSend: true
     property bool canSendLater: true
@@ -187,10 +202,24 @@ T.Control {
             spacing: 4
 
             Label {
+                visible: !modeSwitch.visible
                 Layout.fillWidth: true
                 style: Theme.text.subtitle
                 elide: Text.ElideRight
                 text: control.title
+            }
+            Segmented {
+                id: modeSwitch
+                objectName: "modeSwitch"
+                visible: control.modes.length > 1
+                label: qsTr("Reply mode")
+                options: control.modes
+                value: control.mode
+                onActivated: v => { if (v !== control.mode) control.modeChosen(v) }
+            }
+            Item {
+                visible: modeSwitch.visible
+                Layout.fillWidth: true
             }
             // .hb-sheet__status: tabular numbers, margin-right 6px.
             Label {
@@ -331,10 +360,17 @@ T.Control {
                     Accessible.name: qsTr("Message")
                     Component.onCompleted: if (control.body) load(control.body, "")
 
+                    keyHandler: snippetPicker
                     SpellCheck {
                         id: spellCheck
                         editor: bodyEdit
                         engine: control.spelling
+                    }
+                    SnippetPicker {
+                        id: snippetPicker
+                        editor: bodyEdit
+                        snippets: control.snippets
+                        onChosen: (index, from, to) => control.snippetChosen(index, from, to)
                     }
                 }
 

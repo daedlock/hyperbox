@@ -9,7 +9,7 @@ import "../../../ui/tests/support"
 // nothing. The long thread in Travel came through a list (List-Post): "Reply to list" in the
 // thread's More menu opens the reply box to the list only, with "Re:" and the Reply to list
 // mode; Reply all keeps the list in To; the command palette offers it; and Ctrl Shift L in the
-// reader opens it.
+// reader opens it; a pop out keeps the mode, in the window's title and switch.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -57,6 +57,7 @@ Item {
 
     StepDriver {
         id: driver
+        windows: compose.windowPool
         interval: 40
         timeout: 4000
         steps: [
@@ -118,9 +119,21 @@ Item {
             { what: "Ctrl Shift L in the reader opens Reply to list", until: () => compose.replyState?.kind === "replyList",
               then: () => {
                   check(test.emails(compose.replyState.recipients, "to") === test.list, "to the list")
-                  compose.closeReply()
+                  reply.editor.forceActiveFocus()
+                  key(Qt.Key_Return, Qt.ControlModifier | Qt.ShiftModifier)
               } },
-            { what: "closed", until: () => !compose.replying }
+            { what: "a pop out keeps Reply to list", until: () => compose.windows.length === 1 && compose.windows[0].visible,
+              then: () => {
+                  const form = compose.windows[0].form
+                  check(form.title === "Reply to list", "the window's title, got " + form.title)
+                  check(form.mode === "replyList" && form.modeSwitch.visible
+                        && form.modes.map(m => m.value).join() === "reply,replyAll,replyList,forward",
+                        "its switch has Reply to list on, got " + form.mode + " / " + form.modes.map(m => m.value))
+                  check(test.emails(compose.windows[0].state.recipients, "to") === test.list, "to the list")
+                  form.discardClicked()
+              } },
+            { what: "closed", until: () => !compose.replying && compose.windows.length === 0,
+              then: () => compose.toast.close() }
         ]
     }
 }

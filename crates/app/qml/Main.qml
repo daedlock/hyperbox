@@ -147,6 +147,9 @@ Window {
         category: "compose"
         // reply | replyAll
         property string defaultReply: "reply"
+        // Mark addresses outside my domains, and the domains (empty: those of the accounts).
+        property bool markExternal: false
+        property string internalDomains: ""
     }
 
     Settings {
@@ -524,7 +527,8 @@ Window {
     // A start at login (--background) loads the window and waits: the tray, a launch or a
     // notification opens it.
     function openAtStart() {
-        if (AppInfo.startHidden) return
+        // A desktop theme change calls this again: it must not move or resize an open window.
+        if (AppInfo.startHidden || opened) return
         placeWindow()
         if (placement.maximized) showMaximized()
         else show()
@@ -726,6 +730,8 @@ Window {
                 dimReadThreads: appearanceSettings.dimReadThreads
                 matchHtmlMail: appearanceSettings.matchHtmlMail
                 defaultReplyAll: composeSettings.defaultReply === "replyAll"
+                markExternal: composeSettings.markExternal
+                internalDomainsText: composeSettings.internalDomains
                 preparedPages: advancedSettings.preparedPages
                 blockRemoteImages: privacySettings.blockRemoteImages
                 gravatar: privacySettings.gravatar

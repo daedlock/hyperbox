@@ -23,6 +23,8 @@ use crate::service::service;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Key {
     Mail(AccountId),
+    /// "Remind me if no reply" fired for this thread.
+    NoReply(AccountId, i64),
     SignIn(AccountId),
     Failed(AccountId, OutboxId),
     Background,
@@ -423,6 +425,26 @@ impl<N: Notifier> Delivery<N> {
             Event::ThreadsChanged { account } => {
                 let prefs = prefs.borrow().clone();
                 self.refresh(account, &prefs).await;
+            }
+            Event::NoReply {
+                account,
+                thread,
+                subject,
+            } => {
+                if let Some(why) = prefs.borrow().blocked(account) {
+                    debug(|| format!("account {}: no reply: not sent: {why}", account.0));
+                    return;
+                }
+                self.show(
+                    Key::NoReply(account, thread.0),
+                    Notice {
+                        title: format!("No reply to “{}”", text_or(&subject, "No subject")),
+                        body: "The thread is at the top of the Inbox again.".into(),
+                        thread: Some(thread.0),
+                        event: None,
+                    },
+                )
+                .await;
             }
             Event::Account {
                 account,
@@ -938,6 +960,7 @@ impl<N: Notifier> Delivery<N> {
                     Some(t) => ("thread", a.0, t, String::new()),
                     None => ("inbox", a.0, -1, String::new()),
                 },
+                Key::NoReply(a, thread) => ("thread", a.0, thread, String::new()),
                 Key::SignIn(a) => ("signin", a.0, -1, String::new()),
                 Key::Failed(a, id) => ("outbox", a.0, id.0, String::new()),
                 Key::Background => ("open", -1, -1, String::new()),
@@ -1256,6 +1279,50 @@ mod tests {
             })
             .await;
         assert!(driver.log().closed.is_empty());
+    }
+
+    #[tokio::test]
+    async fn no_reply_notifies_with_the_subject_unless_notifications_are_off() {
+        use hyperbox_desktop::notifications::fake;
+        let (notifier, driver) = fake::fake();
+        let mut delivery = Delivery::new(Some(notifier));
+        let prefs = |scope, foreground| Preferences {
+            scope,
+            accounts: BTreeMap::new(),
+            foreground,
+            calendar_shown: false,
+            twelve_hour: false,
+        };
+        let event = |thread| Event::NoReply {
+            account: AccountId(1),
+            thread: ThreadId(thread),
+            subject: "Gate".into(),
+        };
+        let (_off, off) = watch::channel(prefs(Scope::Nothing, false));
+        delivery.engine(event(7), &off).await;
+        let (_active, active) = watch::channel(prefs(Scope::All, true));
+        delivery.engine(event(7), &active).await;
+        assert!(driver.log().shown.is_empty());
+        let (_on, on) = watch::channel(prefs(Scope::People, false));
+        delivery.engine(event(7), &on).await;
+        let log = driver.log();
+        let shown: Vec<_> = log
+            .shown
+            .iter()
+            .map(|s| (s.summary.as_str(), s.body.as_str()))
+            .collect();
+        assert_eq!(
+            shown,
+            [(
+                "No reply to “Gate”",
+                "The thread is at the top of the Inbox again."
+            )]
+        );
+        assert_eq!(
+            delivery.shown[&Key::NoReply(AccountId(1), 7)].1.thread,
+            Some(7),
+            "a click opens the thread"
+        );
     }
 
     #[test]

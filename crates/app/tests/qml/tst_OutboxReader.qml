@@ -6,8 +6,9 @@ import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. The Outbox reader's banners (compose.md C14, C15; artboards
 // Outbox "waiting", SendFailed) with real clicks: a failed message offers Retry and Edit draft, with
-// or without a reason, and shows its files; a message waiting for sign-in offers Sign in, and a
-// sending one can be neither edited nor deleted.
+// or without a reason, and shows its files; a message waiting for sign-in offers Sign in, a
+// sending one can be neither edited nor deleted, and a scheduled reply with "Cancel if someone
+// replies" says so.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -50,6 +51,17 @@ Item {
         return find(reader)
     }
     TestEvent { id: events }
+    function scheduledBanner() {
+        const find = item => {
+            for (const c of item.children) {
+                if (c.objectName === "scheduledBanner") return c
+                const found = find(c)
+                if (found) return found
+            }
+            return null
+        }
+        return find(reader)
+    }
     // The card's "Save all" link, shown or not.
     function saveAll() {
         const find = item => {
@@ -133,7 +145,19 @@ Item {
               then: () => reader.message = Object.assign({}, reader.message, { id: 3, state: "sending" }) },
             { what: "a sending message can be neither edited nor deleted",
               until: () => test.control(reader, "Edit draft") && !test.control(reader, "Edit draft").enabled,
-              then: () => check(!test.control(reader, "Delete draft").enabled, "Delete draft is off while it sends") },
+              then: () => {
+                  check(!test.control(reader, "Delete draft").enabled, "Delete draft is off while it sends")
+                  reader.waiting = false
+                  reader.message = Object.assign({}, reader.message, { id: 5, state: "queued", scheduled: true, cancelOnReply: false })
+              } },
+            { what: "a scheduled message says when", until: () => test.scheduledBanner()?.visible === true,
+              then: () => {
+                  check(!test.scheduledBanner().text.includes("replies"), "no word about replies, got " + test.scheduledBanner().text)
+                  reader.message = Object.assign({}, reader.message, { cancelOnReply: true })
+              } },
+            { what: "a scheduled reply that cancels says so", until: () => test.scheduledBanner().text.includes("replies"),
+              then: () => check(test.scheduledBanner().text.endsWith("\nHyperbox cancels it if someone replies first."),
+                                "the line, got " + test.scheduledBanner().text) },
         ]
     }
 }

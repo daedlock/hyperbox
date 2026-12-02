@@ -14,7 +14,8 @@ import Hyperbox.Ui
 // when the dictionary or the word list changes; `language` is "" while it is off.
 // The text is checked when the editor shows and 300 ms after the typing stops; between two checks
 // the lines follow the edits. The word being typed gets no line until the caret leaves it. Quote
-// blocks are not checked (the engine leaves out "> " lines of plain text).
+// blocks are not checked (the engine leaves out "> " lines of plain text), nor is the attribution
+// line over a quote.
 Item {
     id: root
 
@@ -42,13 +43,27 @@ Item {
         const y = editor.positionToRectangle(position).y
         return editor.format.quoteBars.some(bar => y >= editor.topPadding + bar.y && y < editor.topPadding + bar.y + bar.height)
     }
+    // Whether `position` in `text` (the editor's) is on a quote's attribution line ("On …, Lina
+    // Haddad wrote:"): a line that ends with a colon right above a quote block, or above "> "
+    // lines in plain text. The names in it are no misspelled words.
+    function attribution(text, position) {
+        const breaks = /[\n\u2028\u2029]/
+        let start = position
+        while (start > 0 && !breaks.test(text[start - 1])) start--
+        let end = position
+        while (end < text.length && !breaks.test(text[end])) end++
+        if (!/:\s*$/.test(text.slice(start, end)) || end >= text.length) return false
+        return editor.plainText ? text.slice(end + 1).startsWith(">") : inQuote(end + 1)
+    }
     // Changes only the rows that differ: an answer after a pause in typing is mostly the same,
     // and a row that stays keeps its line. New lines are made 25 at a time, one batch per turn
     // of the event loop: a long draft full of misspelled words would hold the GUI thread for
     // tens of milliseconds at once.
     function apply(found) {
         const quotes = editor.format.quoteBars.length > 0
-        memo.rows = active ? found.filter(([start, end]) => end <= editor.length && !(quotes && inQuote(start))) : []
+        const text = found.length ? editor.getText(0, editor.length) : ""
+        memo.rows = active ? found.filter(([start, end]) => end <= editor.length && !(quotes && inQuote(start))
+            && !attribution(text, start)) : []
         memo.applied = 0
         if (misses.count > memo.rows.length) misses.remove(memo.rows.length, misses.count - memo.rows.length)
         applyRows()

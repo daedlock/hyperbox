@@ -21,10 +21,13 @@ T.Control {
     property string title
     property string subtitle
     property string text
+    // Text.RichText for a text made with `rich()` (strong parts, like the steps).
+    property alias textFormat: textLabel.textFormat
     // The head's button, with the external icon: the provider's page.
     property string headAction
     // Each step is a string, or a list of parts: a string, { path } (a place in the provider's
-    // app, muted) or { strong } (the exact name of a choice). Never more than three.
+    // app, muted) or { strong } (the exact name of a choice). At most four (the own Google app's
+    // guide).
     property var steps: []
     // [{ label, value, mono?, old? }]: `mono` for a fingerprint, `old` (struck, muted) for the
     // value it replaces. A value with line breaks takes one line each.
@@ -78,149 +81,160 @@ T.Control {
         lineHeight: 18
     }
 
+    // The parts in a 12 px column; the children and the actions under them, each 12 px lower
+    // only when it has content. A layout keeps the spacing before an item of no height (a
+    // negative margin cannot take it back), so the optional parts are outside that spacing.
     contentItem: ColumnLayout {
-        spacing: 12
-
-        RowLayout {
-            visible: root.title !== ""
-            Layout.fillWidth: true
-            spacing: 10
-            Icon {
-                visible: root.icon !== ""
-                Layout.alignment: Qt.AlignTop
-                Layout.topMargin: 1
-                name: root.icon
-                size: 16
-                color: root.tone === "success" ? Theme.success : root.tone === "warning" ? Theme.warning
-                    : root.tone === "danger" ? Theme.danger : Theme.fgMuted
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                Layout.alignment: Qt.AlignTop
-                spacing: 2
-                Label {
-                    Layout.fillWidth: true
-                    style: Theme.text.label
-                    lineHeight: 18
-                    wrapMode: Text.WordWrap
-                    text: root.title
-                    Accessible.role: Accessible.Heading
-                }
-                Label {
-                    Layout.fillWidth: true
-                    visible: text !== ""
-                    style: Theme.text.caption
-                    color: Theme.fgMuted
-                    wrapMode: Text.WordWrap
-                    text: root.subtitle
-                }
-            }
-            Button {
-                id: headButton
-                visible: root.headAction !== ""
-                Layout.alignment: Qt.AlignTop
-                Layout.topMargin: -3
-                Layout.bottomMargin: -3
-                size: "sm"
-                onCard: true
-                icon.name: "external"
-                text: root.headAction
-                onClicked: root.headActionClicked()
-            }
-        }
-
-        Label {
-            visible: root.text !== ""
-            Layout.fillWidth: true
-            style: root.textStyle
-            color: Theme.fgMuted
-            wrapMode: Text.WordWrap
-            text: root.text
-        }
+        spacing: 0
 
         ColumnLayout {
-            visible: root.steps.length > 0
+            id: parts
             Layout.fillWidth: true
-            spacing: 10
-            // By index: a model's list of parts would reach the delegate as a QVariantList.
-            Repeater {
-                model: root.steps.length
-                delegate: RowLayout {
-                    required property int index
+            spacing: 12
+
+            RowLayout {
+                visible: root.title !== ""
+                Layout.fillWidth: true
+                spacing: 10
+                Icon {
+                    visible: root.icon !== ""
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: 1
+                    name: root.icon
+                    size: 16
+                    color: root.tone === "success" ? Theme.success : root.tone === "warning" ? Theme.warning
+                        : root.tone === "danger" ? Theme.danger : Theme.fgMuted
+                }
+                ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 10
-                    Rectangle {
-                        Layout.alignment: Qt.AlignTop
-                        Layout.preferredWidth: 18
-                        Layout.preferredHeight: 18
-                        radius: 9
-                        color: Theme.surfaceSelected
-                        Label {
-                            anchors.centerIn: parent
-                            style: Theme.text.micro
-                            lineHeight: 18
-                            color: Theme.fgMuted
-                            text: index + 1
-                        }
+                    Layout.minimumWidth: 0
+                    Layout.alignment: Qt.AlignTop
+                    spacing: 2
+                    Label {
+                        Layout.fillWidth: true
+                        style: Theme.text.label
+                        lineHeight: 18
+                        wrapMode: Text.WordWrap
+                        text: root.title
+                        Accessible.role: Accessible.Heading
                     }
                     Label {
                         Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        style: Theme.text.row
-                        textFormat: Text.RichText
+                        visible: text !== ""
+                        style: Theme.text.caption
+                        color: Theme.fgMuted
                         wrapMode: Text.WordWrap
-                        text: root.rich(root.steps[index])
+                        text: root.subtitle
+                    }
+                }
+                Button {
+                    id: headButton
+                    visible: root.headAction !== ""
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: -3
+                    Layout.bottomMargin: -3
+                    size: "sm"
+                    onCard: true
+                    icon.name: "external"
+                    text: root.headAction
+                    onClicked: root.headActionClicked()
+                }
+            }
+
+            Label {
+                id: textLabel
+                visible: root.text !== ""
+                Layout.fillWidth: true
+                style: root.textStyle
+                color: Theme.fgMuted
+                wrapMode: Text.WordWrap
+                text: root.text
+            }
+
+            ColumnLayout {
+                visible: root.steps.length > 0
+                Layout.fillWidth: true
+                spacing: 10
+                // By index: a model's list of parts would reach the delegate as a QVariantList.
+                Repeater {
+                    model: root.steps.length
+                    delegate: RowLayout {
+                        required property int index
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Rectangle {
+                            Layout.alignment: Qt.AlignTop
+                            Layout.preferredWidth: 18
+                            Layout.preferredHeight: 18
+                            radius: 9
+                            color: Theme.surfaceSelected
+                            Label {
+                                anchors.centerIn: parent
+                                style: Theme.text.micro
+                                lineHeight: 18
+                                color: Theme.fgMuted
+                                text: index + 1
+                            }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            style: Theme.text.row
+                            textFormat: Text.RichText
+                            wrapMode: Text.WordWrap
+                            text: root.rich(root.steps[index])
+                        }
                     }
                 }
             }
-        }
 
-        Facts {
-            visible: root.facts.length > 0
-            Layout.fillWidth: true
-            items: root.facts
-        }
+            Facts {
+                visible: root.facts.length > 0
+                Layout.fillWidth: true
+                items: root.facts
+            }
 
-        // .hb-help__details: the button sits 8 px out, so its label lines up with the facts.
-        ColumnLayout {
-            visible: root.details.length > 0
-            Layout.fillWidth: true
-            spacing: 8
-            Button {
-                id: detailsButton
-                Layout.leftMargin: -8
-                variant: "ghost"
-                size: "sm"
-                onCard: true
-                text: qsTr("Details")
-                trailingIcon: "chevron-down"
-                trailingRotation: root.detailsOpen ? 180 : 0
-                Accessible.description: root.detailsOpen ? qsTr("expanded") : qsTr("collapsed")
-                onClicked: {
-                    root.detailsOpen = !root.detailsOpen
-                    root.detailsToggled(root.detailsOpen)
+            // .hb-help__details: the button sits 8 px out, so its label lines up with the facts.
+            ColumnLayout {
+                visible: root.details.length > 0
+                Layout.fillWidth: true
+                spacing: 8
+                Button {
+                    id: detailsButton
+                    Layout.leftMargin: -8
+                    variant: "ghost"
+                    size: "sm"
+                    onCard: true
+                    text: qsTr("Details")
+                    trailingIcon: "chevron-down"
+                    trailingRotation: root.detailsOpen ? 180 : 0
+                    Accessible.description: root.detailsOpen ? qsTr("expanded") : qsTr("collapsed")
+                    onClicked: {
+                        root.detailsOpen = !root.detailsOpen
+                        root.detailsToggled(root.detailsOpen)
+                    }
+                }
+                Loader {
+                    active: root.detailsOpen
+                    visible: active
+                    Layout.fillWidth: true
+                    sourceComponent: Facts { items: root.details }
                 }
             }
-            Loader {
-                active: root.detailsOpen
-                visible: active
-                Layout.fillWidth: true
-                sourceComponent: Facts { items: root.details }
-            }
         }
 
+        // Hidden children give it no height.
         ColumnLayout {
             id: slot
             Layout.fillWidth: true
-            // No gap for an empty slot: hidden children give it no height.
-            Layout.topMargin: implicitHeight > 0 ? 0 : -parent.spacing
+            Layout.topMargin: implicitHeight > 0 && parts.implicitHeight > 0 ? 12 : 0
             spacing: 12
         }
 
         Flow {
             visible: root.actions.length > 0
             Layout.fillWidth: true
+            Layout.topMargin: parts.implicitHeight + slot.implicitHeight > 0 ? 12 : 0
             spacing: 8
             Repeater {
                 id: actionButtons

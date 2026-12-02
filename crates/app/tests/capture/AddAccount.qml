@@ -11,6 +11,12 @@ import Hyperbox.Ui
 // bridgeLooking, bridgeOff, trust, calendarNotFound, calendarChecking, calendarNotCalendar,
 // calendarPassword, waiting, blocked, browserError, syncing, finished. The demo service: no
 // network; lookup, check and calendar answers are sent as AccountSetup's signals.
+// Gmail (artboards GmailConnect, GmailConnectThemes), named as the board's states: google,
+// google-typed, google-workspace, another-ownapp, waiting-long, refused, refused-admin, denied,
+// partial, app-password (the board's password), password-typed, password-wrong, password-short, no-2sv, no-2sv-limit,
+// workspace-off, workspace-off-admin, gmail-calendar (the board's calendar),
+// gmail-calendar-refused, gmail-calendar-refused-admin, gmail-calendar-connected, ownapp,
+// ownapp-read, ownapp-read-steps, ownapp-bad, ownapp-web, ownapp-testing.
 Item {
     id: test
     property bool busy: true
@@ -72,6 +78,33 @@ Item {
     function calendarAnswer(json) {
         AccountSetup.calendarFound(JSON.stringify(json))
     }
+    // A Google address typed under Other provider: the Gmail page.
+    function googleTyped(address) {
+        other(address)
+        AccountSetup.found(found(address, { known: "gmail", name: "Gmail", source: "preset", from: "profile", verified: true, profile: "google",
+            settings: { imap: server("imap.gmail.com", 993), smtp: server("smtp.gmail.com", 465), user: address, sent_copy: false } }))
+    }
+    // A refusal page after Google's answer.
+    function refusal(state, text, details) {
+        flow.browserIssuer = "google"
+        flow.googleFrom = "gmail"
+        flow.step = "google"
+        flow.googleAnswered(state, text, details)
+    }
+    // The app password saved the account: the calendar page.
+    function appPasswordSaved(address, refusedBy) {
+        googleTyped(address)
+        flow.refusedBy = refusedBy
+        flow.useAppPassword()
+        flow.checkStep = "gmailPassword"
+        AccountSetup.saved(JSON.stringify({ ok: true, id: 7, name: address, tone: 1 }))
+    }
+    readonly property string clientFile: "client_secret_802113947286-7fsk2la9qv0h3m5nb8c1.apps.googleusercontent.com.json"
+    function ownApp(file) {
+        flow.pick("google")
+        flow.useOwnApp()
+        flow.clientFile = file
+    }
 
     function setUp() {
         switch (scenario) {
@@ -113,15 +146,61 @@ Item {
             other("me@icloud.com")
             flow.find()
             break
-        case "gmail":
-            other("sam@gmail.com")
-            AccountSetup.found(found("sam@gmail.com", { known: "gmail", name: "Gmail", source: "preset", from: "profile", verified: true, profile: "google",
-                help: { app_password: "https://myaccount.google.com/apppasswords", settings: null, plans: null } }))
+        case "google": flow.pick("google"); break
+        case "google-typed": googleTyped("you@gmail.com"); break
+        case "google-workspace": googleTyped("sam@studio.example"); break
+        case "another-ownapp":
+            flow.ownProject = "hyperbox-me-48213"
+            flow.pick("google")
+            break
+        case "refused": refusal("refused", "", ""); break
+        case "refused-admin":
+            googleTyped("you@north.example")
+            refusal("refusedAdmin", "The admin of your Google Workspace blocks apps that Google has not verified.", "481209537716-hb4kq0v2n8c5ld3e7r1m9t6s.apps.googleusercontent.com")
+            break
+        case "denied": refusal("denied", "Google did not give Hyperbox access to Gmail. Sign in again, and allow access to Gmail and your email address.", ""); break
+        case "partial":
+            googleTyped("you@gmail.com")
+            refusal("partial", "Google did not give Hyperbox access to mail. Sign in again, and check “Select all”.", "")
+            break
+        case "app-password":
+            flow.pick("google")
             flow.useAppPassword()
             break
-        case "google":
-            other("sam@studio.example")
-            AccountSetup.found(found("sam@studio.example", { known: "gmail", name: "Gmail", source: "preset", verified: true, profile: "google" }))
+        case "password-typed":
+        case "password-wrong":
+        case "password-short":
+        case "no-2sv":
+        case "no-2sv-limit":
+            googleTyped("you@gmail.com")
+            flow.refusedBy = scenario === "no-2sv-limit" ? "limit" : "none"
+            flow.useAppPassword()
+            break
+        case "workspace-off":
+        case "workspace-off-admin":
+            googleTyped("you@north.example")
+            flow.refusedBy = scenario === "workspace-off-admin" ? "admin" : "none"
+            flow.useAppPassword()
+            break
+        case "gmail-calendar": appPasswordSaved("you@gmail.com", "none"); break
+        case "gmail-calendar-refused": appPasswordSaved("you@gmail.com", "limit"); break
+        case "gmail-calendar-refused-admin": appPasswordSaved("you@north.example", "admin"); break
+        case "gmail-calendar-connected":
+            appPasswordSaved("you@gmail.com", "none")
+            flow.calendarSignIn = "connected"
+            break
+        case "ownapp": ownApp(null); break
+        case "ownapp-read":
+        case "ownapp-read-steps":
+            ownApp({ ok: true, file: test.clientFile, project: "hyperbox-me-48213" })
+            flow.ownSteps = scenario === "ownapp-read-steps"
+            break
+        case "ownapp-bad": ownApp({ ok: false, file: "notes.json", kind: "notClient" }); break
+        case "ownapp-web": ownApp({ ok: false, file: test.clientFile, kind: "web" }); break
+        case "ownapp-testing":
+            flow.addedName = "you@gmail.com"
+            flow.testingEnds = new Date(2026, 11, 9, 12).getTime()
+            flow.step = "ownAppTesting"
             break
         case "microsoft":
             other("sam@work.example.com")
@@ -183,16 +262,16 @@ Item {
             break
         // The browser steps without a browser: the sign-in's answers are set as it gives them.
         case "waiting":
-        case "blocked":
+        case "waiting-long":
             flow.browserIssuer = "google"
             flow.googleUrl = "https://accounts.google.com/o/oauth2/v2/auth"
             flow.step = "google"
-            flow.googleBlocked = scenario === "blocked"
+            flow.googleBlocked = scenario === "waiting-long"
             break
         case "browserError":
             flow.browserIssuer = "google"
             flow.step = "google"
-            flow.googleError = { state: "denied", text: "Google did not give Hyperbox access. Try again, and allow every item Hyperbox asks for.", details: "access_denied" }
+            flow.googleError = { state: "timedOut", text: "The sign-in took too long. Try again. If Google said “Access blocked”, add Gmail with an app password.", details: "" }
             break
         case "confirm":
             flow.profile = "microsoft"
@@ -212,6 +291,21 @@ Item {
     // The second part of a state, after the first one shows.
     function then() {
         switch (scenario) {
+        case "password-wrong":
+            flow.password = "abcd efgh ijkl mnop"
+            flow.primary()
+            AccountSetup.checked(JSON.stringify({ ok: false, side: "imap", kind: "password" }))
+            break
+        case "password-short":
+            flow.password = "correcthorse1"
+            flow.passwordTried = true
+            break
+        case "no-2sv":
+        case "no-2sv-limit":
+        case "workspace-off":
+        case "workspace-off-admin":
+            flow.noPasswordPageButton.clicked()
+            break
         case "manual":
             flow.primary() // Type settings
             break

@@ -26,6 +26,11 @@ pub const FOLDER: &str = env!("HYPERBOX_FOLDER");
 /// `hyperbox`, or `hyperbox-<profile>`.
 pub const SLUG: &str = env!("HYPERBOX_SLUG");
 
+/// The app's URI scheme (`hyperbox:`, or `hyperbox-<profile>:`), registered by its desktop entry
+/// as `x-scheme-handler`. A link to it brings the running app to the front (the browser pages
+/// of a sign-in); the app reads nothing from it.
+pub const URL_SCHEME: &str = env!("HYPERBOX_URL_SCHEME");
+
 /// The one folder of every file the profile keeps (settings, mail, caches, the OAuth client
 /// files), the same on every platform: `.hyperbox` (`.hyperbox-<profile>`) in the user's home
 /// folder. `$HYPERBOX_HOME`, an absolute path, names another folder (tests, a copy of a profile).

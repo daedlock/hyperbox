@@ -285,7 +285,7 @@ async fn a_grant_without_gmail_access_is_auth() {
         &format!("state={}&code=c", query(&consent)["state"]),
     );
     let (grant, _) = tokio::join!(sign_in.finish(), browser(&url));
-    assert!(matches!(grant, Err(SignInFailure::Refused(m)) if m.contains("Gmail")));
+    assert!(matches!(grant, Err(SignInFailure::NotGranted(m)) if m.contains("Gmail")));
 }
 
 /// A wrong client secret: Google refuses the client at the trade. A new sign-in cannot fix
@@ -650,7 +650,9 @@ async fn calendar_consent_requires_the_selected_account_and_calendar_permission(
                 let error = Error::from(SignInFailure::WrongAccount { expected, got });
                 assert!(matches!(&error, Error::Auth(m) if !m.contains("example.com")));
             }
-            Err(SignInFailure::Refused(_)) => assert!(page.contains("Access not given")),
+            Err(SignInFailure::Refused(_) | SignInFailure::NotGranted(_)) => {
+                assert!(page.contains("Access not given"))
+            }
             Err(other) => {
                 assert!(!matches!(other, SignInFailure::BadClient(_)));
                 assert!(page.contains("Sign-in did not finish"), "{page}");

@@ -181,6 +181,8 @@ Item {
               then: () => click(flow.backButton) },
             { what: "Welcome again", until: () => flow.settled && flow.step === "welcome",
               then: () => click(flow.googleButton) },
+            { what: "the Gmail page: the Google sign-in first", until: () => flow.settled && flow.step === "gmail" && flow.primaryButton.activeFocus,
+              then: () => click(flow.primaryButton) },
             { what: "Google sign-in: the demo refuses before a browser opens",
               until: () => flow.settled && flow.step === "google" && flow.googleError !== null,
               then: () => {
@@ -188,7 +190,7 @@ Item {
                   check(flow.googleError.state === "failed", "failed, got " + flow.googleError.state)
                   check(flow.googleBannerItem.visible && flow.googleBannerItem.text === "Hyperbox could not finish the sign-in. Try again.",
                         "the failed words, got " + flow.googleBannerItem.text)
-                  check(!flow.appPasswordButton.visible, "no app password offer for a failure")
+                  check(!flow.appPasswordButton, "no app password offer for a failure")
                   check(flow.primaryButton.visible && flow.primaryButton.text === "Try again", "Try again")
                   click(flow.detailsButton)
               } },
@@ -207,11 +209,13 @@ Item {
                   check(!flow.detailsButton.visible, "no details")
                   click(flow.appPasswordButton)
               } },
-            { what: "Use an app password opens the address step", until: () => flow.settled && flow.step === "address",
+            { what: "Use an app password opens its page", until: () => flow.settled && flow.step === "gmailPassword",
               then: () => {
-                  check(flow.address === "" && flow.googleError === null, "empty, no error")
+                  check(flow.addressField.visible && flow.passwordField.visible && flow.googleError === null, "the address and the app password, no error")
                   click(flow.backButton)
               } },
+            { what: "Back: the Gmail page (no refusal)", until: () => flow.settled && flow.step === "gmail",
+              then: () => click(flow.backButton) },
             { what: "Welcome once more", until: () => flow.settled && flow.step === "welcome",
               then: () => {
                   // A waiting sign-in that does not come back: the blocked notice (G2).
@@ -219,9 +223,9 @@ Item {
                   flow.googleFrom = "welcome"
                   flow.step = "google"
               } },
-            { what: "after the wait, the blocked notice", until: () => flow.settled && flow.googleBlocked && flow.sceneBanner !== null,
+            { what: "after the wait, the blocked notice", until: () => flow.settled && flow.googleBlocked && flow.blockedBanner.visible,
               then: () => {
-                  check(flow.view === "waiting" && flow.sceneBanner.text.startsWith("If Google says “Access blocked”"), "the G2 words on the waiting page")
+                  check(flow.view === "waiting" && flow.blockedBanner.text.startsWith("If Google shows “Access blocked”"), "the words on the waiting page")
                   check(flow.sceneAppPasswordButton.visible && flow.cancelButton.visible, "Use an app password, Cancel")
                   check(flow.googleError === null, "still waiting")
                   MailService.googleSignIn(-1, "duplicate", "This account is already in Hyperbox.", "", "")

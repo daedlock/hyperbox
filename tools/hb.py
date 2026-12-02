@@ -39,6 +39,8 @@ NOT_FAILURES = (
     "GBM is not supported with the current configuration and Vulkan is not available. Fallback to software rendering.",
     "GPUInfo not initialized on GpuInfoUpdate",
     "GLX: No XCB Connection.",
+    # The offscreen platform cannot raise a window (AddAccount asks when Google answers).
+    "This plugin does not support raise()",
     "Sandboxing disabled by user.",
     # A web view removed while Chromium still hands it a frame (HtmlBody's view leaves a card that
     # goes far): the frame was for a view that is gone.

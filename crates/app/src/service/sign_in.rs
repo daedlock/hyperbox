@@ -11,14 +11,16 @@
 //!
 //! [`Backends::signed_in`]: hyperbox_backends::Backends::signed_in
 
+use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use hyperbox_auth::{
-    CLIENT_ID_VAR, CLIENT_SECRET_VAR, ClientError, Grant, IssuerId, MICROSOFT_CLIENT_ID_VAR, OAuth,
-    SecretKind, Secrets, SignInFailure, Tokens, grants,
+    ADMIN_POLICY_ENFORCED, CLIENT_ID_VAR, CLIENT_SECRET_VAR, ClientError, Grant, IssuerId,
+    MICROSOFT_CLIENT_ID_VAR, OAuth, SecretKind, Secrets, SignInFailure, Tokens, grants,
+    refusal_code,
 };
 use hyperbox_backends::{ClientUnavailable, signs_in_with_google, signs_in_with_microsoft};
 use hyperbox_core::contract::Error;
@@ -50,6 +52,9 @@ pub(super) struct BrowserSignIn {
     next_sign_in: Mutex<u64>,
     /// A Microsoft sign-in that ended in the browser; the person has not added it yet.
     pub(super) signed_in: Mutex<Option<SignedIn>>,
+    /// When the issuer ends an Account's grant, as its last sign-in said
+    /// (`refresh_token_expires_in`: Google's grants of an app in Testing).
+    grant_ends: Mutex<HashMap<AccountId, SystemTime>>,
 }
 
 impl BrowserSignIn {
@@ -64,7 +69,17 @@ impl BrowserSignIn {
             waiting: Mutex::default(),
             next_sign_in: Mutex::default(),
             signed_in: Mutex::default(),
+            grant_ends: Mutex::default(),
         }
+    }
+
+    /// Notes when the issuer ends the new grant of `account`; `None` forgets an older end.
+    pub(super) fn grant_ends_at(&self, account: AccountId, end: Option<SystemTime>) {
+        let mut ends = lock(&self.grant_ends);
+        match end {
+            Some(end) => ends.insert(account, end),
+            None => ends.remove(&account),
+        };
     }
 
     /// Cancels the sign-in that waits. `false` when none waits.
@@ -154,8 +169,13 @@ impl Drop for Ticket<'_> {
 pub enum SignInError {
     /// No client of the issuer, or its file is not private or not readable.
     NotSetUp(ClientError),
-    /// The person said no in the browser, or did not allow mail access; the issuer's reason.
+    /// The person said no in the browser (or the issuer refused the app); the issuer's reason.
     Denied(String),
+    /// The admin of a Google Workspace blocks apps that Google has not verified
+    /// (`admin_policy_enforced`).
+    AdminPolicy(String),
+    /// The person went through the consent but did not allow mail or the email address.
+    NotGranted(String),
     /// The issuer refused the client at the code exchange (a wrong client id or secret); the
     /// issuer's reason. A new sign-in cannot fix it.
     BadClient(String),
@@ -197,7 +217,13 @@ impl From<ClientUnavailable> for SignInError {
 impl From<SignInFailure> for SignInError {
     fn from(failure: SignInFailure) -> Self {
         match failure {
+            SignInFailure::Refused(reason)
+                if refusal_code(&reason) == Some(ADMIN_POLICY_ENFORCED) =>
+            {
+                SignInError::AdminPolicy(reason)
+            }
             SignInFailure::Refused(reason) => SignInError::Denied(reason),
+            SignInFailure::NotGranted(reason) => SignInError::NotGranted(reason),
             SignInFailure::WrongAccount { expected, got } => {
                 SignInError::WrongAccount { expected, got }
             }
@@ -208,13 +234,16 @@ impl From<SignInFailure> for SignInError {
 }
 
 impl SignInError {
-    /// The UI state: `noClient`, `badClient`, `denied`, `wrongAccount`, `duplicate`,
-    /// `timedOut`, `cancelled`, `replaced`, `offline`, `keyring` or `failed`.
+    /// The UI state: `noClient`, `badClient`, `denied`, `refusedAdmin`, `partial`,
+    /// `wrongAccount`, `duplicate`, `timedOut`, `cancelled`, `replaced`, `offline`, `keyring` or
+    /// `failed`.
     pub fn state(&self) -> &'static str {
         match self {
             SignInError::NotSetUp(_) => "noClient",
             SignInError::BadClient(_) => "badClient",
             SignInError::Denied(_) => "denied",
+            SignInError::AdminPolicy(_) => "refusedAdmin",
+            SignInError::NotGranted(_) => "partial",
             SignInError::WrongAccount { .. } => "wrongAccount",
             SignInError::AlreadyAdded(_) => "duplicate",
             SignInError::TimedOut => "timedOut",
@@ -260,9 +289,23 @@ impl SignInError {
                 "{name} does not accept the Hyperbox {name} client. Check {client} in the client \
                  file, then try again."
             ),
-            SignInError::Denied(_) => match issuer {
-                Issuer::Google => "Google did not give Hyperbox access to Gmail. Try again, and \
-                                   allow access to Gmail and your email address."
+            SignInError::AdminPolicy(_) => format!(
+                "The admin of your {} blocks apps that {name} has not verified.",
+                if issuer == Issuer::Google {
+                    "Google Workspace"
+                } else {
+                    "organization"
+                }
+            ),
+            // The Gmail box of Google's consent was not checked.
+            SignInError::NotGranted(_) if issuer == Issuer::Google => {
+                "Google did not give Hyperbox access to mail. Sign in again, and check \
+                 “Select all”."
+                    .into()
+            }
+            SignInError::Denied(_) | SignInError::NotGranted(_) => match issuer {
+                Issuer::Google => "Google did not give Hyperbox access to Gmail. Sign in again, \
+                                   and allow access to Gmail and your email address."
                     .into(),
                 Issuer::Microsoft | Issuer::Fastmail => format!(
                     "{name} did not give Hyperbox access to your mail. Try again, and allow \
@@ -313,9 +356,10 @@ impl SignInError {
 /// AADSTS numbers, never the issuer's description.
 pub(super) fn refused_log(issuer: &str, error: &SignInError) -> Option<String> {
     match error {
-        SignInError::Denied(reason) | SignInError::BadClient(reason) => {
-            Some(format!("{issuer} sign-in refused: {reason}"))
-        }
+        SignInError::Denied(reason)
+        | SignInError::AdminPolicy(reason)
+        | SignInError::NotGranted(reason)
+        | SignInError::BadClient(reason) => Some(format!("{issuer} sign-in refused: {reason}")),
         _ => None,
     }
 }
@@ -365,7 +409,7 @@ impl Service {
                 Issuer::Google => {
                     let gmail_api = account.mail.backend == MailBackend::GmailRest;
                     ticket
-                        .guard(self.google_sign_in(gmail_api, expected, browser))
+                        .guard(self.google_sign_in(gmail_api, expected, expected, browser))
                         .await?
                 }
                 Issuer::Microsoft => {
@@ -400,6 +444,7 @@ impl Service {
         let id = account.id;
         // A refresh of the old grant in flight must not write its rotated token over this one.
         self.backends.retire(id).await;
+        self.sign_in.grant_ends_at(id, grant.refresh_expires());
         secrets
             .store(id, SecretKind::RefreshToken, grant.refresh_token())
             .await
@@ -485,6 +530,8 @@ impl Service {
             .store(account.id, SecretKind::RefreshToken, grant.refresh_token())
             .await
             .map_err(SignInError::Keyring)?;
+        self.sign_in
+            .grant_ends_at(account.id, grant.refresh_expires());
         self.engine.update_account(account.clone()).await?;
         let tokens = Tokens::from_grant(oauth, grant).saving_to(Arc::clone(secrets), account.id);
         let session = self.backends.build(account)?;
@@ -505,6 +552,11 @@ impl Service {
                 false
             }
         }
+    }
+
+    /// When the issuer ends the Account's grant, when its last sign-in in this run said so.
+    pub fn grant_end(&self, id: AccountId) -> Option<SystemTime> {
+        lock(&self.sign_in.grant_ends).get(&id).copied()
     }
 
     /// Cancels the browser sign-in that waits, if one does.

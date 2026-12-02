@@ -80,9 +80,13 @@ pub mod qobject {
 
         /// Google sign-in progress, for `addGmailAccount` (`account` -1) and
         /// `reconnectAccount` (the Account's id). `state`: `browser` (open `url` with
-        /// `Qt.openUrlExternally`), `waiting`, `done`, `cancelled`, `denied`, `wrongAccount`,
-        /// `duplicate`, `timedOut`, `noClient`, `badClient`, `offline`, `keyring` or `failed`.
-        /// `text` is the copy; `details` the error behind `failed` and `keyring`, for "Details".
+        /// `Qt.openUrlExternally`), `waiting`, `done`, `cancelled`, `denied`, `refusedAdmin`
+        /// (a Google Workspace admin blocks unverified apps), `partial` (the consent did not
+        /// allow mail), `wrongAccount`, `duplicate`, `timedOut`, `noClient`, `badClient`,
+        /// `offline`, `keyring` or `failed`. `text` is the copy; `details` the error behind
+        /// `failed` and `keyring`, for "Details"; for `refusedAdmin` the Google client ID, for
+        /// the admin; for `done` `{ id, ends }`: the Account's id and when Google ends its
+        /// sign-in (ms since the epoch, from `refresh_token_expires_in`), or `ends` null.
         #[qsignal]
         #[cxx_name = "googleSignIn"]
         fn google_sign_in(
@@ -110,10 +114,11 @@ pub mod qobject {
             json: QString,
         );
 
-        /// Adds a Gmail Account through the browser; progress comes as `googleSignIn`.
+        /// Adds a Gmail Account through the browser; progress comes as `googleSignIn`. `hint`:
+        /// the address the person typed (Google's page offers it first), or empty.
         #[qinvokable]
         #[cxx_name = "addGmailAccount"]
-        fn add_gmail_account(self: &MailService);
+        fn add_gmail_account(self: &MailService, hint: &QString);
         /// Signs in with Microsoft through the browser; progress comes as `microsoftSignIn`,
         /// up to `signedIn`. Nothing is saved until `confirmMicrosoftAccount`.
         #[qinvokable]

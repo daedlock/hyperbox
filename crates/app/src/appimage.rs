@@ -97,13 +97,33 @@ pub fn install(
     let icons = icons.map(|(rel, bytes)| (data_home.join("icons/hicolor").join(rel), bytes));
     // The desktop entry goes last: it is what the launcher shows, and it names the others.
     let mut outcome = Integration::Done;
+    let mut changed = false;
     for (file, bytes) in icons.chain(files) {
-        if let Err(e) = write_if_changed(&file, &bytes) {
-            log::warn!("cannot write {}: {e}", file.display());
-            outcome = Integration::Failed;
+        match write_if_changed(&file, &bytes) {
+            Ok(wrote) => changed |= wrote,
+            Err(e) => {
+                log::warn!("cannot write {}: {e}", file.display());
+                outcome = Integration::Failed;
+            }
         }
     }
+    if changed {
+        index_handlers(data_home.join("applications"));
+    }
     outcome
+}
+
+/// `xdg-open` finds the app for a `hyperbox:` link in the folder's `mimeinfo.cache`, which
+/// `update-desktop-database` writes. Best effort, off this thread: without the tool, desktops
+/// that read the entries themselves (GIO, the portal) still find it.
+fn index_handlers(applications: PathBuf) {
+    std::thread::spawn(move || {
+        let _ = std::process::Command::new("update-desktop-database")
+            .arg(&applications)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    });
 }
 
 /// An entry that this AppImage wrote: it has the [`MARKER`], or it names the AppImage (a tool that
@@ -146,6 +166,12 @@ fn desktop_entry(path: &str) -> String {
                 out.push_str(&format!("Name=Hyperbox ({})", profile::NAME));
             }
             None if line.starts_with("Icon=") => out.push_str(&format!("Icon={APP_ID}")),
+            // A dev profile opens with its own scheme, so a sign-in page brings back the build
+            // that opened it.
+            None if line.starts_with("MimeType=") => out.push_str(&format!(
+                "MimeType=x-scheme-handler/{};",
+                profile::URL_SCHEME
+            )),
             None => out.push_str(line),
         }
         out.push('\n');
@@ -183,14 +209,16 @@ fn icons(root: &Path) -> Vec<(PathBuf, PathBuf)> {
 }
 
 /// Writes through a temporary file and a rename, so a cut leaves the old file or the new one.
-fn write_if_changed(file: &Path, bytes: &[u8]) -> io::Result<()> {
+/// `true` when it wrote.
+fn write_if_changed(file: &Path, bytes: &[u8]) -> io::Result<bool> {
     if fs::read(file).is_ok_and(|old| old == bytes) {
-        return Ok(());
+        return Ok(false);
     }
     fs::create_dir_all(file.parent().expect("a file in a folder"))?;
     let tmp = file.with_extension("hyperbox-tmp");
     fs::write(&tmp, bytes)?;
-    fs::rename(&tmp, file)
+    fs::rename(&tmp, file)?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -390,6 +418,14 @@ mod tests {
             &format!("echo \"appimage $*\" >> '{}'", log.display()),
         );
         let entry = desktop_entry(app.to_str().unwrap());
+        // The sign-in pages' "Open Hyperbox" link opens this profile's app.
+        assert!(
+            entry.contains(&format!(
+                "\nMimeType=x-scheme-handler/{};\n",
+                profile::URL_SCHEME
+            )),
+            "{entry}"
+        );
         let execs: Vec<&str> = entry
             .lines()
             .filter_map(|l| l.strip_prefix("Exec="))

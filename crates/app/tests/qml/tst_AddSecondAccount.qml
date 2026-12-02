@@ -62,12 +62,16 @@ Item {
                   check(flow.otherButton.text === "Other provider" && flow.otherButton.visible, "Other provider is offered")
                   click(flow.googleButton)
               } },
+            { what: "the Gmail page: the Google sign-in first", until: () => flow.settled && flow.step === "gmail" && flow.primaryButton.activeFocus,
+              then: () => click(flow.primaryButton) },
             { what: "the Google sign-in reaches the demo service", until: () => flow.settled && flow.step === "google" && flow.googleError,
               then: () => {
                   check(flow.googleError.state === "failed" && flow.googleError.details.includes("demo cannot add accounts"),
                         "the demo refused sign-in before opening a browser")
                   click(flow.backButton)
               } },
+            { what: "cancelling Google returns to the Gmail page", until: () => flow.settled && flow.step === "gmail",
+              then: () => click(flow.backButton) },
             { what: "cancelling Google returns to the provider choices", until: () => flow.settled && flow.step === "welcome",
               then: () => click(flow.otherButton) },
             { what: "Other provider asks for an address", until: () => flow.settled && flow.step === "address" && flow.addressField.input.activeFocus,

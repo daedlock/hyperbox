@@ -26,6 +26,7 @@ p{margin:0}
 .body{font-size:14px;line-height:22px;color:var(--fg-muted);text-wrap:pretty}
 .note{display:flex;gap:10px;align-items:flex-start;padding-top:16px;border-top:1px solid var(--line);color:var(--fg-muted);font-size:12px;line-height:16px}
 .note svg{flex-shrink:0}
+.actions{display:flex;flex-direction:column;gap:12px}.open{display:flex;align-items:center;justify-content:center;height:40px;box-sizing:border-box;padding:0 16px;border-radius:8px;background:var(--fg);color:var(--canvas);font-size:14px;line-height:20px;font-weight:500;text-decoration:none}.open:hover{background:var(--fg-muted)}.open:focus-visible{outline:2px solid var(--fg);outline-offset:2px}.close{font-size:12px;line-height:16px;color:var(--fg-muted);text-align:center}
 </style>
 </head>
 <body>
@@ -37,7 +38,11 @@ p{margin:0}
 <h1 id="title">You are signed in to {provider}</h1>
 <p class="body">Go back to Hyperbox to finish.</p>
 </div>
-<p class="note"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>{provider} sent your sign-in only to Hyperbox on this computer. You can close this tab.</span></p>
+<div class="actions">
+<a class="open" href="{scheme}://return">Open Hyperbox</a>
+<p class="close">You can close this tab.</p>
+</div>
+<p class="note"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>{provider} sent your sign-in only to Hyperbox on this computer.</span></p>
 </section>
 </div>
 </main>

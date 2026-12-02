@@ -43,9 +43,12 @@ impl Application {
         (self.on_request)(request(Launch::Open, &platform_data));
     }
 
-    /// Opening files and links (`mailto:`) is not supported yet: the window opens.
-    fn open(&self, _uris: Vec<String>, platform_data: HashMap<String, OwnedValue>) {
-        (self.on_request)(request(Launch::Open, &platform_data));
+    /// Opening files and links (`mailto:`) is not supported yet: the window opens. A link to
+    /// the app's own scheme (`hyperbox://return`, the "Open Hyperbox" button of a sign-in's
+    /// browser page) comes here with the click's activation token, so the window comes to the
+    /// front on Wayland.
+    fn open(&self, uris: Vec<String>, platform_data: HashMap<String, OwnedValue>) {
+        (self.on_request)(opened(&uris, &platform_data));
     }
 
     fn activate_action(
@@ -61,6 +64,12 @@ impl Application {
         (self.on_request)(request(launch, &platform_data));
         Ok(())
     }
+}
+
+/// What `Open` asks for: the window, whatever the URIs are (the app reads nothing from its own
+/// `hyperbox://return`), with the activation token of the click that opened the link.
+fn opened(_uris: &[String], platform_data: &HashMap<String, OwnedValue>) -> Request {
+    request(Launch::Open, platform_data)
 }
 
 /// The activation token: Wayland's `activation-token`, else X11's `desktop-startup-id`.
@@ -116,6 +125,30 @@ mod tests {
             "x11-1"
         );
         assert_eq!(request(Launch::Open, &HashMap::new()).token, "");
+    }
+
+    /// The browser page's "Open Hyperbox" link: the desktop entry handles the app's scheme, and
+    /// the link's `Open` brings the window with the click's token, so Wayland lets it come to
+    /// the front.
+    #[test]
+    fn a_link_to_the_app_opens_the_window_with_its_token() {
+        let link = vec!["hyperbox://return".to_owned()];
+        assert_eq!(
+            opened(&link, &data("activation-token", "wayland-1")),
+            Request {
+                launch: Launch::Open,
+                token: "wayland-1".into()
+            }
+        );
+        assert_eq!(opened(&link, &HashMap::new()).token, "");
+        let entry = include_str!("../data/email.hyperbox.Hyperbox.desktop");
+        assert!(
+            entry
+                .lines()
+                .any(|l| l == "MimeType=x-scheme-handler/hyperbox;"),
+            "{entry}"
+        );
+        assert!(entry.lines().any(|l| l == "DBusActivatable=true"));
     }
 
     #[test]

@@ -19,6 +19,9 @@ T.Control {
     // 32 px box at the value's own width, a 24 px button whose focus ring stays inside the box.
     property bool compact: false
     property string action: qsTr("Copy link")
+    // Where a long value is cut: at its end, or in the middle for a value whose both ends tell
+    // it apart (a client ID: its number and its domain).
+    property int elide: Text.ElideRight
 
     readonly property bool showCopied: copiedTimer.running
     readonly property alias button: button
@@ -87,7 +90,7 @@ T.Control {
                         lineHeight: 16
                     }
                     color: Theme.fg
-                    elide: Text.ElideRight
+                    elide: root.elide
                     text: root.value
                     HoverHandler { id: valueHover }
                     Tooltip {

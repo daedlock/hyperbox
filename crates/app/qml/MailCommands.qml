@@ -65,5 +65,5 @@ Item {
             return [{title: qsTr("Mail"), items: actions}, {title: qsTr("Folders"), items: folders}]
         }
     }
-    ShortcutSheet { id: shortcuts; objectName: "globalShortcutSheet" }
+    ShortcutSheet { id: shortcuts; objectName: "globalShortcutSheet"; replyAllFirst: commands.shell.compose.defaultReplyAll }
 }

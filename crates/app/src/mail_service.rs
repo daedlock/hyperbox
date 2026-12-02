@@ -71,6 +71,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "moveThread"]
         fn move_thread(self: &MailService, thread: f64, destination: f64, source: f64);
+        /// Back to the Inbox after an archive (Undo of "Send and archive"). A refusal is a notice.
+        #[qinvokable]
+        #[cxx_name = "unarchiveThread"]
+        fn unarchive_thread(self: &MailService, thread: f64);
         #[qinvokable]
         #[cxx_name = "markUnreadFrom"]
         fn mark_unread_from(self: &MailService, thread: f64, message: f64);
@@ -528,6 +532,10 @@ impl qobject::MailService {
             });
             Ok(())
         });
+    }
+
+    fn unarchive_thread(&self, thread: f64) {
+        self.run(thread, |s, id| async move { s.engine.unarchive(id).await });
     }
 
     fn mark_unread_from(&self, thread: f64, message: f64) {

@@ -63,6 +63,8 @@ T.Control {
     // only (not on this computer to open or save).
     property bool readOnly: false
     property bool canReplyAll: false
+    // Settings › Compose › Default reply is Reply all: the key hints swap (R replies to all).
+    property bool replyAllFirst: false
     // The reply box or the draft line of this message. The card takes it as its bottom part: it
     // grows in, and fades then collapses when it is set back to null. One item can move between
     // cards; the card it left only collapses.
@@ -609,7 +611,7 @@ T.Control {
                             onCard: true
                             icon.name: "reply"
                             text: qsTr("Reply")
-                            kbd: "R"
+                            kbd: root.replyAllFirst && root.canReplyAll ? "Shift R" : "R"
                             onClicked: root.replyClicked()
                         }
                         IconButton {
@@ -618,7 +620,7 @@ T.Control {
                             onCard: true
                             icon.name: "reply-all"
                             text: qsTr("Reply all")
-                            kbd: "Shift R"
+                            kbd: root.replyAllFirst ? "R" : "Shift R"
                             onClicked: root.replyAllClicked()
                         }
                         IconButton {

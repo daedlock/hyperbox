@@ -5,11 +5,13 @@ import Hyperbox.Ui
 
 // One Outbox Message in the reader (compose.md C14, C15; artboards Outbox, SendFailed): its
 // subject and account, a banner when it needs you, and the message as it will go. The toolbar has
-// "Edit draft" and "Delete draft"; a Message that is sending can do neither.
+// "Edit draft" and "Delete draft"; a Message that is sending can do neither. A scheduled Message
+// (Send later) says when Hyperbox sends it, and has "Send now", "Change time" (a DateTimePicker)
+// and "Edit": back to a draft, without its time.
 ReaderPane {
     id: root
 
-    // A Composer.outboxJson row: { id, account, subject, to, sendAt, state, reason }.
+    // A Composer.outboxJson row: { id, account, subject, to, sendAt, state, reason, scheduled }.
     property var message: null
     // { name, tone, address } of its account.
     property var account: null
@@ -20,6 +22,12 @@ ReaderPane {
     signal deleteClicked()
     signal retryClicked()
     signal signInClicked()
+    signal sendNowClicked()
+    signal rescheduled(date when)
+
+    readonly property bool scheduled: message?.scheduled === true
+    // The toolbar's actions are made in the toolbar: the picker opens from this button.
+    property Item changeTimeButton: null
 
     readonly property bool busy: message?.state === "sending"
     // { to, text, files } from Composer.readOutbox.
@@ -31,6 +39,17 @@ ReaderPane {
     readonly property real messageId: message?.id ?? -1
     onMessageIdChanged: read()
     AttachmentFiles { id: fileTypes }
+    // Change time: made on first use, as a popup makes its content when it is made.
+    readonly property var picker: pickerLoader.item
+    Loader {
+        id: pickerLoader
+        active: false
+        sourceComponent: DateTimePicker {
+            objectName: "scheduledPicker"
+            anchor: root.changeTimeButton
+            onAccepted: when => root.rescheduled(when)
+        }
+    }
     Connections {
         target: Composer
         function onOutboxRead(id, json) {
@@ -41,11 +60,35 @@ ReaderPane {
     toolbar.actions: RowLayout {
         spacing: 4
         Button {
+            objectName: "scheduledSendNow"
+            visible: root.scheduled
+            variant: "ghost"
+            size: "sm"
+            icon.name: "send"
+            text: qsTr("Send now")
+            onClicked: root.sendNowClicked()
+        }
+        Button {
+            objectName: "scheduledChangeTime"
+            Component.onCompleted: root.changeTimeButton = this
+            visible: root.scheduled
+            variant: "ghost"
+            size: "sm"
+            icon.name: "clock"
+            text: qsTr("Change time")
+            onClicked: {
+                pickerLoader.active = true
+                root.picker.now = new Date()
+                root.picker.openAt(new Date(root.message.sendAt * 1000))
+            }
+        }
+        Button {
             enabled: !root.busy
             variant: "ghost"
             size: "sm"
             icon.name: "pencil"
-            text: qsTr("Edit draft")
+            text: root.scheduled ? qsTr("Edit") : qsTr("Edit draft")
+            tooltip: root.scheduled ? qsTr("Back to a draft, without the send time") : ""
             onClicked: root.editClicked()
         }
         IconButton {
@@ -65,7 +108,16 @@ ReaderPane {
         tone: root.account?.tone ?? 1
         account: root.account?.name ?? ""
         address: root.account?.address ?? ""
-        folders: [qsTr("Outbox")]
+        folders: [root.scheduled ? qsTr("Scheduled") : qsTr("Outbox")]
+    }
+    // Send later runs in Hyperbox: say when, and what happens if it is closed then.
+    Banner {
+        objectName: "scheduledBanner"
+        visible: root.scheduled
+        Layout.fillWidth: true
+        icon: "clock"
+        text: qsTr("Hyperbox sends this message %1 when it is open. If Hyperbox is closed then, it sends the message the next time it opens.")
+            .arg(root.message ? Format.sendTime(root.message.sendAt, false) : "")
     }
     // C15: the server refused it for good.
     Banner {
@@ -98,7 +150,7 @@ ReaderPane {
         Layout.fillWidth: true
         from: qsTr("You")
         email: root.body?.to.length ? qsTr("to %1").arg(root.body.to.join(", ")) : ""
-        time: root.message ? Format.mailTime(root.message.sendAt) : ""
+        time: !root.message ? "" : root.scheduled ? Format.sendTime(root.message.sendAt, true) : Format.mailTime(root.message.sendAt)
         readOnly: true
         // The message's files as the reader shows them (artboard SendFailed).
         attachments: (root.body?.files ?? []).map(f => ({

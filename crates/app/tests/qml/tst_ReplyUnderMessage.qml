@@ -8,7 +8,8 @@ import "../../../ui/tests/support"
 // message's card, with real clicks and keys. Reply on the middle message of the demo thread, type,
 // then Reply on the first message: the box moves there with its text, and the toast offers Undo.
 // Ctrl Enter sends the reply to the first message; the box closes, focus goes back to that
-// message's Reply button, and the ReplyBar shows again. Mail leaves only to the demo source.
+// message's Reply button, and the ReplyBar shows again. Undo send opens the box again, in view
+// with its footer and caret. Mail leaves only to the demo source.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -51,6 +52,13 @@ Item {
         for (let p = item.parent; p; p = p.parent)
             if (p.messageId !== undefined && p.replying !== undefined) return p
         return null
+    }
+    // `rect` of `item` (all of it by default) is inside the reader's visible area.
+    function shown(item, rect) {
+        const r = rect ?? Qt.rect(0, 0, item.width, item.height)
+        const f = shell.readerPane.flickable
+        const y = item.mapToItem(f.contentItem, r.x, r.y).y
+        return y >= f.contentY - 1 && y + r.height <= f.contentY + f.height + 1
     }
     function replyBar() { return find(shell, i => i.forwardClicked !== undefined && i.name !== undefined) }
 
@@ -121,8 +129,10 @@ Item {
               then: () => {
                   check(compose.replyMessage === test.firstId, "in the first message")
                   check(reply.editor.content().text === "See you then", "with its text, got " + reply.editor.content().text)
-                  events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1)
               } },
+            { what: "the restored box scrolls into view with its footer and caret",
+              until: () => reply.editor.activeFocus && shown(reply.sendButton) && shown(reply.editor, reply.editor.cursorRectangle),
+              then: () => events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1) },
             { what: "Esc leaves a draft line in the card", until: () => !compose.replying && compose.replyLine?.message === test.firstId,
               then: () => {
                   check(!replyBar().enabled, "the ReplyBar does not come back while a draft exists")

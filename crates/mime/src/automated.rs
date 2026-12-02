@@ -165,16 +165,94 @@ fn list_addresses(headers: &Headers<'_>) -> Vec<String> {
     let Some(post) = headers.get("list-post") else {
         return Vec::new();
     };
-    post.split(['<', '>', ','])
-        .filter_map(|url| url.trim().strip_prefix("mailto:"))
-        .map(|addr| {
-            addr.split('?')
-                .next()
-                .unwrap_or_default()
-                .to_ascii_lowercase()
-        })
+    mailto_addresses(post)
+        .map(|addr| addr.to_ascii_lowercase())
         .filter(|addr| addr.contains('@'))
         .collect()
+}
+
+/// The address a reply to the list goes to: the first `mailto:` address of `List-Post`
+/// (RFC 2369) that can stand in a built mail's header ([`crate::is_address`]). `None` when
+/// the header is missing, is `NO`, or names no such address. `headers` as for [`automated`].
+pub fn list_post(headers: &[(&str, &str)]) -> Option<String> {
+    let headers = Headers(headers);
+    mailto_addresses(headers.get("list-post")?)
+        .next()
+        .filter(|addr| crate::is_address(addr))
+}
+
+/// The address of each `mailto:` URL in an RFC 2369 list header value, in order: the URLs are
+/// in angle brackets, separated by commas, and comments in parentheses (nested, with `\`
+/// escapes) are not part of them. A value without angle brackets (some lists send a bare URL)
+/// is split on its commas. The address is the URL's first one (RFC 6068 allows a comma list),
+/// without its `?` fields, with `%XX` escapes decoded.
+fn mailto_addresses(value: &str) -> impl Iterator<Item = String> + use<> {
+    let (urls, bare) = urls(value);
+    let urls = if urls.is_empty() {
+        bare.split(',').map(str::to_owned).collect()
+    } else {
+        urls
+    };
+    urls.into_iter().filter_map(|url| {
+        let url = url.trim();
+        let (scheme, rest) = url.split_at_checked(7)?;
+        if !scheme.eq_ignore_ascii_case("mailto:") {
+            return None;
+        }
+        let first = rest.split(['?', ',']).next().unwrap_or_default();
+        let addr = percent_decode(first.trim());
+        (!addr.is_empty()).then_some(addr)
+    })
+}
+
+/// The `<…>` URLs of a list header value, and its text outside comments for a value with none.
+fn urls(value: &str) -> (Vec<String>, String) {
+    let mut urls = Vec::new();
+    let mut bare = String::new();
+    let mut depth = 0usize;
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if depth > 0 => {
+                chars.next();
+            }
+            '(' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            _ if depth > 0 => {}
+            '<' => {
+                let url: String = chars.by_ref().take_while(|&c| c != '>').collect();
+                urls.push(url.split_whitespace().collect());
+            }
+            c => bare.push(c),
+        }
+    }
+    (urls, bare)
+}
+
+/// `%40` → `@`. An escape that is not two hex digits, or bytes that are not UTF-8, stay as
+/// written.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .filter(|h| h.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (bytes[i], hex) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                i += 3;
+            }
+            (byte, _) => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
 }
 
 /// `"'Lina Haddad' via Team" <team@example.com>`: Google Groups and Mailman name the author
@@ -392,6 +470,99 @@ mod tests {
             ("List-Post", " <mailto:team@example.com>"),
             ("Precedence", " bulk"),
         ]));
+    }
+
+    fn post(value: &str) -> Option<String> {
+        list_post(&[PERSON, ("List-Post", value)])
+    }
+
+    #[test]
+    fn list_post_is_the_first_mailto_address() {
+        let list = Some("list@example.org".to_owned());
+        assert_eq!(post(" <mailto:list@example.org>"), list);
+        // Google Groups: the web page first.
+        assert_eq!(
+            post(" <https://groups.example.com/g/list>, <mailto:list@example.org>"),
+            list
+        );
+        // Comments, a folded line, a `?` part, a scheme in capitals.
+        assert_eq!(
+            post(
+                " (Postings are moderated)\r\n <MAILTO:list@example.org?subject=help> (a (nested) note)"
+            ),
+            list
+        );
+        assert_eq!(post(" <mailto:list%40example.org>"), list);
+        // RFC 6068 lets a mailto URL hold several addresses: the first one.
+        assert_eq!(post(" <mailto:list@example.org,other@example.org>"), list);
+        // Without angle brackets, as some lists send it.
+        assert_eq!(post(" mailto:list@example.org"), list);
+        // A URL inside a comment is not one.
+        assert_eq!(
+            post(" (<mailto:old@example.org>) <mailto:list@example.org>"),
+            list
+        );
+        assert_eq!(
+            list_post(&[("list-post", " <mailto:list@example.org>")]),
+            list
+        );
+    }
+
+    #[test]
+    fn no_list_post_when_people_cannot_post() {
+        assert_eq!(list_post(&[PERSON]), None);
+        assert_eq!(post(" NO"), None);
+        assert_eq!(post(" NO (posting not allowed on this list)"), None);
+        assert_eq!(post(" <https://lists.example.org/post>"), None);
+        assert_eq!(post(""), None);
+    }
+
+    /// A sender writes the header: an address that cannot go in a reply is no list address,
+    /// and nothing panics.
+    #[test]
+    fn a_broken_list_post_never_panics() {
+        for value in [
+            " <mailto:>",
+            " <mailto:list>",
+            " <mailto:a b@example.org>",
+            " <mailto:list@example.org\r\nBcc: x@example.org>",
+            " <mailto:\"list\"@example.org>",
+            " <mailto:%",
+            " <mailto:%4",
+            " <mailto:%ff%fe@example.org>",
+            " <mailto:li\u{e9}st@example.org>",
+            " <mailto",
+            " <",
+            " >",
+            " (((",
+            " \\",
+            " (\\",
+            " (\\)) <mailto:\u{1F600}>",
+            " mailto",
+            " ,,,,",
+        ] {
+            let found = post(value);
+            assert!(
+                found.as_deref().is_none_or(crate::is_address),
+                "{value:?}: {found:?}"
+            );
+        }
+        // An escape that is not two hex digits stays as written.
+        assert_eq!(
+            post(" <mailto:%zz@example.org>"),
+            Some("%zz@example.org".into())
+        );
+        assert_eq!(
+            post(" <mailto:%+1@example.org>"),
+            Some("%+1@example.org".into())
+        );
+        // An unclosed bracket ends at the value's end.
+        assert_eq!(
+            post(" )))<mailto:list@example.org"),
+            Some("list@example.org".to_owned())
+        );
+        let long = format!(" <mailto:{}@example.org>", "a".repeat(400));
+        assert_eq!(post(&long), None);
     }
 
     #[test]

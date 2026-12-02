@@ -211,6 +211,7 @@ fn fill(store: &mut SqliteStore) {
                     Vec::new()
                 },
                 automated: rng.chance(30),
+                list_post: None,
                 size: 4000,
             };
             let body = MessageBody {

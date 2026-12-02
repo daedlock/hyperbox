@@ -28,6 +28,8 @@ AppFrame {
     signal previewsRequested(bool on)
     readonly property alias listOptions: listOptions
     property bool matchHtmlMail: true
+    // Settings › Compose › Default reply: R and the main reply buttons reply to all.
+    property bool defaultReplyAll: false
     // Settings › Advanced: collapsed messages whose page loads before a click.
     property int preparedPages: 2
     property alias dimReadThreads: list.dimReadThreads
@@ -458,7 +460,18 @@ AppFrame {
     ComposeFlow {
         id: compose
         onBookingSetupRequested: reply => root.bookingSetupFromReply(reply)
-        outbox: JSON.parse(Composer.outboxJson)
+        // Scheduled mail waits for its time, not for a quit: the quit warning leaves it out.
+        outbox: JSON.parse(Composer.outboxJson).filter(m => !m.scheduled)
+        canArchive: thread => actions.current?.id === thread && actions.current.inInbox && actions.current.canArchive
+        onArchiveRequested: thread => inbox.archive(thread)
+        // Undo of Send and archive: the thread is in the Inbox again and opens there.
+        onArchiveUndone: thread => {
+            MailService.unarchiveThread(thread)
+            if (root.mailbox === "inbox" && root.folder === "" && !inbox.searching) root.unarchived = thread
+        }
+        defaultReplyAll: root.defaultReplyAll
+        canReplyAllTo: id => stack.byId[id]?.can_reply_all === true
+        canReplyListTo: id => stack.byId[id]?.can_reply_list === true
         workspaceActive: root.mailContentActive
         menusOpen: !root.mailContentActive || overlay.visible || actions.menusOpen || root.globalMenusOpen || stack.senderOpen
         parent: root
@@ -468,7 +481,6 @@ AppFrame {
         threadMessages: root.messages.map(m => m.id)
         keyTarget: () => stack.keyTarget()
         senderName: id => (stack.byId[id]?.from ?? "").split(" ")[0]
-        quoteOf: id => stack.quoteOf(id)
         forwardedOf: id => stack.forwardedOf(id)
         forwardBlocked: id => stack.forwardBlocked(id)
         onReplyLeft: id => stack.focusReplyButton(id)
@@ -477,11 +489,31 @@ AppFrame {
         replyEditor: stack.replyEditor
         toast: toast
     }
+    // The thread that Undo of Send and archive brings back: its row opens when it is in the list
+    // again (not pendingThread: the row's insert moves the cursor, which clears that).
+    property real unarchived: -1
+    Connections {
+        target: inbox
+        enabled: root.unarchived >= 0
+        function onRowsInserted() { Qt.callLater(root.openUnarchived) }
+    }
+    function openUnarchived() {
+        const row = inbox.rowOf(unarchived)
+        if (row < 0) return
+        unarchived = -1
+        list.currentIndex = row
+        list.listView.positionViewAtIndex(row, ListView.Contain)
+    }
     // The box answers its own message: Reply all only when that message has more people.
     Binding {
         target: stack.replyEditor
         property: "canReplyAll"
         value: compose.replying ? stack.byId[compose.replyMessage]?.can_reply_all === true : root.newestCanReplyAll
+    }
+    Binding {
+        target: stack.replyEditor
+        property: "canReplyList"
+        value: compose.replying && stack.byId[compose.replyMessage]?.can_reply_list === true
     }
 
     // The mailbox on screen. `scope` is an account id, or -1 for all accounts; `mailbox`
@@ -528,15 +560,18 @@ AppFrame {
 
     readonly property bool draftsView: mailbox === "drafts" && folder === "" && !inbox.searching
     // The Outbox (compose.md C12–C15): its own list and reader. It spans every account, and shows
-    // in the sidebar only while it has mail: when it empties, the Unified Inbox opens.
+    // in the sidebar only while it has mail: when it empties, the Unified Inbox opens. Scheduled
+    // is the same list for the mail that waits for its time (Send later).
     readonly property int outboxFailed: outboxItems.filter(m => m.state === "failed").length
-    readonly property bool outboxView: mailbox === "outbox" && folder === "" && !inbox.searching
-    readonly property var outboxItems: JSON.parse(Composer.outboxJson || "[]")
+    readonly property bool scheduledView: mailbox === "scheduled" && folder === "" && !inbox.searching
+    readonly property bool outboxView: (mailbox === "outbox" || scheduledView) && folder === "" && !inbox.searching
+    readonly property var outboxItems: JSON.parse(Composer.outboxJson || "[]").filter(m => !!m.scheduled === (mailbox === "scheduled"))
     OutboxListModel {
         id: outboxRows
         items: root.outboxItems
         accounts: root.accounts
         signIn: status.syncStates.filter(a => a.state === "signIn").map(a => a.id)
+        scheduled: root.scheduledView
         active: root.outboxView
         onCountChanged: Qt.callLater(root.pickOutbox)
     }
@@ -572,7 +607,7 @@ AppFrame {
     // The words of the mailbox on screen: its title, and its empty state (reading.md "Mailboxes").
     readonly property string mailboxTitle: folder !== "" ? folder.split("/").pop()
         : mailbox === "inbox" ? (scope < 0 && !singleAccount ? qsTr("Unified Inbox") : qsTr("Inbox"))
-        : ({ outbox: qsTr("Outbox"), starred: qsTr("Starred"), sent: qsTr("Sent"), drafts: qsTr("Drafts"), archive: qsTr("Archive"),
+        : ({ outbox: qsTr("Outbox"), scheduled: qsTr("Scheduled"), starred: qsTr("Starred"), sent: qsTr("Sent"), drafts: qsTr("Drafts"), archive: qsTr("Archive"),
              spam: qsTr("Spam"), trash: qsTr("Trash") })[mailbox] ?? ""
     // "Inbox · Work · Hyperbox", "Starred · Hyperbox" (sidebar.md "See where I am").
     readonly property string windowTitle: [inbox.searching ? qsTr("Search") : mailboxTitle]
@@ -1385,7 +1420,8 @@ AppFrame {
             : !inbox.searching && (status.viewStatus === "Offline" || status.viewStatus === "Sync failed") ? "warning" : ""
         // The unread count is in the header; the footer counts threads ("1 of 16 threads" while
         // a Show only filter is on).
-        footerEnd: root.outboxView ? qsTr("%n waiting", "", outboxRows.count)
+        footerEnd: root.scheduledView ? qsTr("%n scheduled", "", outboxRows.count)
+            : root.outboxView ? qsTr("%n waiting", "", outboxRows.count)
             : inbox.searching || root.draftsView ? qsTr("Newest first")
             : root.firstSyncs.length > 0
             ? qsTr("%1 threads so far").arg(inbox.threadCount.toLocaleString(Format.locale, "f", 0))
@@ -1550,7 +1586,8 @@ AppFrame {
                     spam: { title: qsTr("No spam"), body: qsTr("Mail marked as spam shows up here.") },
                     // The Outbox shows no empty state (it closes when it empties), but this page
                     // reads its words for a moment while the list changes to the Outbox.
-                    outbox: { title: qsTr("Outbox is empty"), body: qsTr("Mail waits here until it is sent.") }
+                    outbox: { title: qsTr("Outbox is empty"), body: qsTr("Mail waits here until it is sent.") },
+                    scheduled: { title: qsTr("Nothing scheduled"), body: qsTr("Mail you send later waits here.") }
                 })[root.mailbox]
             scene: "mail"
             title: words.title
@@ -1739,6 +1776,11 @@ AppFrame {
         onEditClicked: root.compose.undo(message.id)
         onDeleteClicked: root.compose.deleteOutbox(message.id)
         onRetryClicked: Composer.retry(message.id)
+        onSendNowClicked: {
+            root.compose.showToast({ message: qsTr("Sending “%1”").arg(message.subject || qsTr("No subject")), icon: "send" })
+            Composer.retry(message.id)
+        }
+        onRescheduled: at => Composer.reschedule(message.id, Math.floor(at.getTime() / 1000))
         onSignInClicked: root.openAccountSettings(message.account)
         Connections {
             target: outboxReader.toolbar
@@ -1818,6 +1860,7 @@ AppFrame {
         // The messages: plain and HTML mail, remote images, attachments.
         MessageStack {
             matchHtmlMail: root.matchHtmlMail
+            replyAllFirst: root.defaultReplyAll
             preparedPages: root.preparedPages
             activeThreadId: root.currentThread
             id: stack
@@ -1886,6 +1929,7 @@ AppFrame {
             Layout.topMargin: 6
             name: root.messages.length ? root.messages[root.messages.length - 1].from.split(" ")[0] : ""
             canReplyAll: root.newestCanReplyAll
+            replyAllFirst: root.defaultReplyAll
             forwardOffline: root.messages.length > 0 && stack.forwardBlocked(root.messages[root.messages.length - 1].id) !== ""
             onReplyClicked: compose.reply(false)
             onReplyAllClicked: compose.reply(true)

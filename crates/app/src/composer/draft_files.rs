@@ -22,6 +22,8 @@ pub(super) struct Selection {
     pub positions: Vec<i64>,
     pub additions: Vec<(i64, DraftAttachment)>,
     pub metadata: Vec<Value>,
+    /// The images the HTML shows, with their stored size.
+    pub inline: Vec<Value>,
     pub notices: Vec<String>,
 }
 
@@ -102,9 +104,9 @@ pub(super) async fn selection(
         positions: Vec::new(),
         additions: Vec::new(),
         metadata: Vec::new(),
+        inline: Vec::new(),
         notices: Vec::new(),
     };
-    let mut inline_metadata = Vec::new();
     for (index, (mut entry, inline)) in entries.into_iter().enumerate() {
         let pos = match entry["fileId"].as_str() {
             Some(id) => position(id)?,
@@ -161,13 +163,13 @@ pub(super) async fn selection(
         entry["size"] = json!(size);
         selection.positions.push(pos);
         if inline {
-            inline_metadata.push(entry);
+            selection.inline.push(entry);
         } else {
             selection.metadata.push(entry);
         }
     }
     state["attachments"] = json!(&selection.metadata);
-    state["inlineFiles"] = json!(inline_metadata);
+    state["inlineFiles"] = json!(&selection.inline);
     Ok(Some(selection))
 }
 

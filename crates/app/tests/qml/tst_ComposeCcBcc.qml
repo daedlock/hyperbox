@@ -44,7 +44,9 @@ Item {
                 sheet.recipientEditor.bccInput.insert(0, blind)
                 key(Qt.Key_Return, Qt.ControlModifier)
             }},
-            { what: "Ctrl Enter sends: the undo toast shows", until: () => !sheet.visible && outbox.length === 1 && compose.toast.visible, then: () => key(Qt.Key_Z) },
+            { what: "a message with no subject asks first", until: () => compose.sendCheck.opened,
+              then: () => key(Qt.Key_Return, Qt.ControlModifier) },
+            { what: "Ctrl Enter sends anyway: the undo toast shows", until: () => !sheet.visible && outbox.length === 1 && compose.toast.visible, then: () => key(Qt.Key_Z) },
             { what: "Z takes it back", until: () => sheet.opened && outbox.length === 0, then: () => {
                 check(addresses(compose.sheetState, "bcc").join() === blind, "Undo restores the uncommitted Bcc as Bcc")
                 check(addresses(compose.sheetState, "to").length === 0 && sheet.recipientEditor.bccInput.visible, "Bcc-only message reopens with Bcc visible")
@@ -85,10 +87,11 @@ Item {
                 reply.editor.forceActiveFocus()
                 key(Qt.Key_Return, Qt.ControlModifier | Qt.ShiftModifier)
             }},
-            { what: "pop out opens the sheet", until: () => sheet.opened, then: () => {
-                check(addresses(compose.sheetState, "bcc").join() === blind, "pop out keeps Bcc in its own row")
-                check(sheet.recipientEditor.bccInput.visible, "the Bcc row is shown in the sheet")
-                sheet.discardClicked()
+            { what: "pop out opens a window", until: () => compose.windows.length === 1 && compose.windows[0].visible, then: () => {
+                const win = compose.windows[0]
+                check(addresses(win.state, "bcc").join() === blind, "pop out keeps Bcc in its own row")
+                check(win.form.recipientEditor.bccInput.visible, "the Bcc row is shown in the window")
+                win.form.discardClicked()
             }},
             { what: "the toast closes", then: () => compose.toast.dismiss() },
             { what: "the toast is closed", until: () => !compose.toast.visible },

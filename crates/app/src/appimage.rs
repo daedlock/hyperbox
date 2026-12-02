@@ -3,7 +3,7 @@
 //! file (docs/adr/0009) and the icons into the data home, with the AppImage's path. A file that is
 //! already right is not written again, so a normal start writes nothing.
 //!
-//! The installer (`packaging/install.sh`) runs `--register`, which does only this and exits, so the
+//! The installer (`packaging/install.sh`) runs `--register`, which does only this and e"$@"its, so the
 //! launcher entry is there before the first start.
 //!
 //! A desktop entry that another install wrote (from source, docs/install.md) has no
@@ -124,22 +124,33 @@ fn ours(entry: &str, path: &str) -> bool {
 /// does not run) and starts the AppImage only when that fails, also when `gapplication` is
 /// missing. The script is one double-quoted argument: desktop entries quote only with `"`, and
 /// in it `"` and `$` are `\\"` and `\\$` (the string escape, then the quoting escape). The path is
-/// `$0`, so it needs no quoting in the script.
+/// `$0`, so it needs no quoting in the script. A link (`%u`, a `mailto:` link) comes after the
+/// path, as `x`: `gapplication launch` sends it in `Open`, and the AppImage takes it as an
+/// argument.
 fn desktop_entry(path: &str) -> String {
     let mut out = String::new();
     for line in DESKTOP_ENTRY.lines() {
         match line.strip_prefix("Exec=hyperbox") {
             Some(args) => {
+                let (args, link) = match args.strip_suffix(" %u") {
+                    Some(args) => (args, " %u"),
+                    None => (args, ""),
+                };
+                let links = if link.is_empty() {
+                    ""
+                } else {
+                    " \\\\\"\\\\$@\\\\\""
+                };
                 let bus = match args {
-                    "" => Some(format!("launch {APP_ID}")),
+                    "" => Some(format!("launch {APP_ID}{links}")),
                     " --compose" => Some(format!("action {APP_ID} compose")),
                     _ => None,
                 };
                 out.push_str(&match bus {
                     Some(bus) => format!(
-                        "Exec=sh -c \"gapplication {bus} 2>/dev/null || exec \\\\\"\\\\$0\\\\\"{args}\" \"{path}\""
+                        "Exec=sh -c \"gapplication {bus} 2>/dev/null || exec \\\\\"\\\\$0\\\\\"{args}{links}\" \"{path}\"{link}"
                     ),
-                    None => format!("Exec=\"{path}\"{args}"),
+                    None => format!("Exec=\"{path}\"{args}{link}"),
                 });
             }
             None if line == "Name=Hyperbox" && !profile::RELEASE => {
@@ -249,10 +260,11 @@ mod tests {
         let app = "\"/home/me/Apps/Hyperbox x86_64.AppImage\"";
         assert!(
             entry.contains(&format!(
-                "\nExec=sh -c \"gapplication launch {APP_ID} 2>/dev/null || exec \\\\\"\\\\$0\\\\\"\" {app}\n"
+                "\nExec=sh -c \"gapplication launch {APP_ID} \\\\\"\\\\$@\\\\\" 2>/dev/null || exec \\\\\"\\\\$0\\\\\" \\\\\"\\\\$@\\\\\"\" {app} %u\n"
             )),
             "{entry}"
         );
+        assert!(entry.contains("\nMimeType=x-scheme-handler/mailto;\n"));
         assert!(entry.contains(&format!(
             "\nExec=sh -c \"gapplication action {APP_ID} compose 2>/dev/null || exec \\\\\"\\\\$0\\\\\" --compose\" {app}\n"
         )));
@@ -396,13 +408,25 @@ mod tests {
             .collect();
         assert_eq!(execs.len(), 2, "{entry}");
 
+        // A launcher puts the link in place of `%u`, or leaves `%u` out without one.
+        let link = "mailto:sam@example.com?subject=Plans%20$HOME&body=a%0Ab";
+        let runs = [(execs[0], Some(link)), (execs[0], None), (execs[1], None)];
+        let fallback = [
+            format!("appimage {link}"),
+            "appimage ".to_owned(),
+            "appimage --compose".to_owned(),
+        ];
         for (gapplication, expected) in [
             (
                 Some("exit 0"),
-                ["gapplication launch", "gapplication action"],
+                [
+                    format!("gapplication launch {APP_ID} {link}"),
+                    format!("gapplication launch {APP_ID}"),
+                    format!("gapplication action {APP_ID} compose"),
+                ],
             ),
-            (Some("exit 1"), ["appimage ", "appimage --compose"]),
-            (None, ["appimage ", "appimage --compose"]),
+            (Some("exit 1"), fallback.clone()),
+            (None, fallback.clone()),
         ] {
             let bin = tempfile::tempdir().unwrap();
             std::os::unix::fs::symlink("/bin/sh", bin.path().join("sh")).unwrap();
@@ -410,9 +434,15 @@ mod tests {
                 let body = format!("echo \"gapplication $*\" >> '{}'; {body}", log.display());
                 script(&bin.path().join("gapplication"), &body);
             }
-            for (exec, expected) in execs.iter().zip(expected) {
+            for ((exec, link), expected) in runs.iter().zip(expected) {
                 let _ = fs::remove_file(&log);
-                let argv = exec_argv(exec);
+                let argv: Vec<String> = exec_argv(exec)
+                    .into_iter()
+                    .filter_map(|arg| match arg.as_str() {
+                        "%u" => link.map(str::to_owned),
+                        _ => Some(arg),
+                    })
+                    .collect();
                 let status = std::process::Command::new(&argv[0])
                     .args(&argv[1..])
                     .env_clear()
@@ -421,8 +451,11 @@ mod tests {
                     .unwrap();
                 assert!(status.success(), "{exec}");
                 let ran = fs::read_to_string(&log).unwrap();
-                let last = ran.lines().last().unwrap_or_default();
-                assert!(last.starts_with(expected), "{exec}: {ran:?}");
+                assert_eq!(
+                    ran.lines().last(),
+                    Some(expected.as_str()),
+                    "{exec}: {ran:?}"
+                );
                 assert_eq!(
                     ran.lines().count(),
                     1 + usize::from(gapplication == Some("exit 1"))

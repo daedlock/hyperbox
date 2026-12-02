@@ -6,7 +6,8 @@ import Hyperbox.Ui
 // The mail panel beside the app rail (artboards on the
 // Sidebar page): a header that names the account choice, Compose, then the mailboxes and folders
 // of that choice. All accounts: the Unified Inbox, Starred, Sent, Drafts, the Outbox while it has
-// mail, and each account's folders in a group. One account: its mailboxes, then its folders.
+// mail, Scheduled while mail waits for its time (Send later), and each account's folders in a
+// group. One account: its mailboxes, then its folders.
 //     Sidebar {
 //         accounts: [{ id: 1, name: "Gmail", tone: 1, address: "you@example.com", new: 2, open: true,
 //                      rows: [{ key: "inbox", folder: "", label: "Inbox", icon: "inbox", depth: 0, count: 2 }, …] }]
@@ -21,14 +22,15 @@ T.Pane {
     // [{ id, name, tone, address, new, rows, open, health, healthText }]; `rows` as `Mailboxes.json`.
     property var accounts: []
     // The selected mailbox: the account (-1 for all accounts), the key (`inbox`, `starred`, `sent`,
-    // `drafts`, `outbox`, `archive`, `spam`, `trash`), or a folder name. The account is also the
+    // `drafts`, `outbox`, `scheduled`, `archive`, `spam`, `trash`), or a folder name. The account is also the
     // account choice that the rail shows.
     property real selectedAccount: -1
     property string selectedKey: "inbox"
     property string selectedFolder: ""
-    // The Unified Inbox's new mail (the total of the accounts'), and the Outbox ({ count, failed }).
+    // The Unified Inbox's new mail (the total of the accounts'), and the Outbox ({ count, failed,
+    // scheduled }: `scheduled` counts the mail that waits for its time).
     property int unified: 0
-    property var outbox: ({ count: 0, failed: false })
+    property var outbox: ({ count: 0, failed: false, scheduled: 0 })
     // One account only (S8): its mailboxes are the panel, and "Unified Inbox" never shows.
     readonly property bool single: accounts.length === 1
     // The narrow window's first page (S10): the panel fills the space beside the rail.
@@ -287,6 +289,7 @@ T.Pane {
                         { key: "sent", label: qsTr("Sent"), icon: "send", count: 0 },
                         { key: "drafts", label: qsTr("Drafts"), icon: "file", count: 0 }
                     ].concat(root.outbox.count > 0 ? [{ key: "outbox", label: qsTr("Outbox"), icon: "clock", count: root.outbox.count, danger: root.outbox.failed }] : [])
+                     .concat(root.outbox.scheduled > 0 ? [{ key: "scheduled", label: qsTr("Scheduled"), icon: "calendar", count: root.outbox.scheduled }] : [])
                     delegate: Entry {
                         required property var modelData
                         icon.name: modelData.icon
@@ -312,6 +315,14 @@ T.Pane {
                     countDanger: root.outbox.failed
                     current: root.selectedKey === "outbox"
                     onClicked: root.mailboxActivated(root.selectedAccount, "outbox", "")
+                }
+                Entry {
+                    visible: root.account !== null && (root.outbox.scheduled ?? 0) > 0
+                    icon.name: "calendar"
+                    text: qsTr("Scheduled")
+                    count: root.outbox.scheduled ?? 0
+                    current: root.selectedKey === "scheduled"
+                    onClicked: root.mailboxActivated(root.selectedAccount, "scheduled", "")
                 }
 
                 // All accounts: each account's folders in a group that opens and closes (S11).

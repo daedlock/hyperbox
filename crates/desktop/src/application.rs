@@ -1,6 +1,7 @@
 //! `org.freedesktop.Application` on the session bus, for the `DBusActivatable` desktop entry.
 //! A launcher, a dock or a desktop action sends `Activate` or `ActivateAction` to
-//! `email.hyperbox.Hyperbox`. When Hyperbox runs, the bus delivers it to the running process: no new
+//! `email.hyperbox.Hyperbox`, and a `mailto:` link that the desktop opens with Hyperbox comes in
+//! `Open` (`MimeType=x-scheme-handler/mailto`). When Hyperbox runs, the bus delivers it to the running process: no new
 //! process starts. When it does not run, the bus starts it from `email.hyperbox.Hyperbox.service`
 //! (`hyperbox --background`) and then delivers it. No Qt.
 
@@ -9,18 +10,32 @@ use std::collections::HashMap;
 use zbus::fdo::{RequestNameFlags, RequestNameReply};
 use zbus::zvariant::OwnedValue;
 
+use crate::mailto::Mailto;
 use crate::notifications::APP_ID;
 
 /// The object path for [`APP_ID`], as the Desktop Entry specification derives it.
 const PATH: &str = hyperbox_core::profile::APP_PATH;
 
 /// What a launch asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Launch {
     /// Show the window.
     Open,
     /// Show the window and start a new message (the desktop entry's `compose` action).
     Compose,
+    /// Show the window and start a new message from a `mailto:` link.
+    Mailto(Mailto),
+}
+
+impl Launch {
+    /// The launch for the links or arguments `links`: a new message from the first `mailto:`
+    /// link, else the window. Other links (files) are not opened.
+    pub fn of_links<'a>(links: impl IntoIterator<Item = &'a str>) -> Self {
+        links
+            .into_iter()
+            .find_map(Mailto::parse)
+            .map_or(Self::Open, Self::Mailto)
+    }
 }
 
 /// One launch: what it asks for and the compositor's activation token (empty without one).
@@ -43,9 +58,10 @@ impl Application {
         (self.on_request)(request(Launch::Open, &platform_data));
     }
 
-    /// Opening files and links (`mailto:`) is not supported yet: the window opens.
-    fn open(&self, _uris: Vec<String>, platform_data: HashMap<String, OwnedValue>) {
-        (self.on_request)(request(Launch::Open, &platform_data));
+    /// A `mailto:` link starts a new message; other links only show the window.
+    fn open(&self, uris: Vec<String>, platform_data: HashMap<String, OwnedValue>) {
+        let launch = Launch::of_links(uris.iter().map(String::as_str));
+        (self.on_request)(request(launch, &platform_data));
     }
 
     fn activate_action(
@@ -78,7 +94,15 @@ fn request(launch: Launch, platform_data: &HashMap<String, OwnedValue>) -> Reque
 pub async fn serve(
     on_request: impl Fn(Request) + Send + Sync + 'static,
 ) -> zbus::Result<Option<zbus::Connection>> {
-    let connection = zbus::connection::Builder::session()?
+    serve_on(zbus::connection::Builder::session()?, on_request).await
+}
+
+/// [`serve`] on the bus of `bus` (a test's private bus).
+async fn serve_on(
+    bus: zbus::connection::Builder<'_>,
+    on_request: impl Fn(Request) + Send + Sync + 'static,
+) -> zbus::Result<Option<zbus::Connection>> {
+    let connection = bus
         .serve_at(
             PATH,
             Application {
@@ -121,5 +145,122 @@ mod tests {
     #[test]
     fn the_object_path_follows_the_app_id() {
         assert_eq!(PATH, format!("/{}", APP_ID.replace('.', "/")));
+    }
+
+    #[test]
+    fn the_first_mailto_link_starts_a_message() {
+        let launch = Launch::of_links([
+            "file:///tmp/a.eml",
+            "mailto:a@example.com",
+            "mailto:b@example.com",
+        ]);
+        let Launch::Mailto(fields) = launch else {
+            panic!("{launch:?}");
+        };
+        assert_eq!(fields.to, "a@example.com");
+        assert_eq!(
+            Launch::of_links(["--background", "file:///tmp/a.eml"]),
+            Launch::Open
+        );
+        assert_eq!(Launch::of_links([]), Launch::Open);
+    }
+
+    /// A private bus from `tools/dbus/session.conf` (as `hb.py qmltest` uses): the desktop's
+    /// own bus and a running Hyperbox are never asked.
+    struct Bus {
+        daemon: std::process::Child,
+        address: String,
+    }
+
+    impl Bus {
+        fn start() -> Self {
+            use std::io::BufRead;
+            let config = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/dbus/session.conf");
+            let mut daemon = std::process::Command::new("dbus-daemon")
+                .arg(format!("--config-file={config}"))
+                .args(["--nofork", "--print-address=1"])
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut address = String::new();
+            std::io::BufReader::new(daemon.stdout.take().unwrap())
+                .read_line(&mut address)
+                .unwrap();
+            Self {
+                daemon,
+                address: address.trim().to_owned(),
+            }
+        }
+
+        fn builder(&self) -> zbus::connection::Builder<'_> {
+            zbus::connection::Builder::address(self.address.as_str()).unwrap()
+        }
+    }
+
+    impl Drop for Bus {
+        fn drop(&mut self) {
+            let _ = self.daemon.kill();
+            let _ = self.daemon.wait();
+        }
+    }
+
+    /// What a desktop sends: `Open` with a `mailto:` link and a token, `ActivateAction`
+    /// compose, and `Open` with a file.
+    #[tokio::test]
+    async fn a_mailto_link_on_the_bus_reaches_the_running_hyperbox() {
+        let bus = Bus::start();
+        let (sent, mut got) = tokio::sync::mpsc::unbounded_channel();
+        let _served = serve_on(bus.builder(), move |request| {
+            let _ = sent.send(request);
+        })
+        .await
+        .unwrap()
+        .expect("the name is free on a private bus");
+        let desktop = bus.builder().build().await.unwrap();
+        let app = zbus::Proxy::new(&desktop, APP_ID, PATH, "org.freedesktop.Application")
+            .await
+            .unwrap();
+        let token = data("activation-token", "wayland-7");
+        let link = "mailto:sam@example.com?subject=Plans%0D%0ABcc:%20spy@example.net";
+
+        let () = app
+            .call("Open", &(vec![link], token.clone()))
+            .await
+            .unwrap();
+        let request = got.recv().await.unwrap();
+        assert_eq!(request.token, "wayland-7");
+        assert_eq!(
+            request.launch,
+            Launch::Mailto(Mailto {
+                to: "sam@example.com".into(),
+                subject: "Plans  Bcc: spy@example.net".into(),
+                ..Mailto::default()
+            })
+        );
+
+        let no_parameter: Vec<OwnedValue> = Vec::new();
+        let () = app
+            .call("ActivateAction", &(COMPOSE_ACTION, no_parameter, token))
+            .await
+            .unwrap();
+        assert_eq!(got.recv().await.unwrap().launch, Launch::Compose);
+
+        let () = app
+            .call(
+                "Open",
+                &(
+                    vec!["file:///tmp/a.eml"],
+                    HashMap::<String, OwnedValue>::new(),
+                ),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            got.recv().await.unwrap(),
+            Request {
+                launch: Launch::Open,
+                token: String::new()
+            }
+        );
     }
 }

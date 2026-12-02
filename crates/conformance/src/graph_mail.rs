@@ -161,6 +161,14 @@ pub struct MailState {
     pub short_puts: usize,
     /// The next `send` finds its draft gone (the person deleted it): 404 (`write.rs`).
     pub draft_gone_at_send: bool,
+    /// A draft from MIME keeps its `X-` headers only as internet-header properties, not in
+    /// `internetMessageHeaders` (`write.rs`).
+    pub headers_as_properties: bool,
+    /// The next this many `permanentDelete`s are answered 503 and change nothing, as when the
+    /// connection drops before the request (`write.rs`).
+    pub refused_deletes: usize,
+    /// The next this many drafts from MIME are refused: 400 `ErrorInvalidRequest` (`write.rs`).
+    pub refused_creates: usize,
     pub seen: Vec<Seen>,
     rounds: Vec<Round>,
     /// Delta tokens: the folder, the version and the round's received edge.
@@ -318,6 +326,18 @@ impl FakeGraphMail {
                 message.version = version;
             }
         }
+    }
+
+    /// Another client (Outlook) edits the draft `id` in place: same id and headers, a new
+    /// subject and a later `lastModifiedDateTime`.
+    pub fn edit_draft(&self, id: &str, subject: &str) {
+        let mut state = self.state();
+        state.version += 60;
+        let version = state.version;
+        let message = state.messages.get_mut(id).expect("a fake message");
+        message.json["subject"] = subject.into();
+        message.json["lastModifiedDateTime"] = clock(version).into();
+        message.version = version;
     }
 
     /// The MIME that `$value` gives for `id`.
@@ -576,8 +596,28 @@ fn mime(
     Some(template)
 }
 
-/// `GET /me/mailFolders/{id}/messages?$filter=internetMessageId eq '…'`: the ids of the
-/// folder's messages with that Message-ID, and `isDraft` when `$select` names it. Without
+/// The internet-header property set (MS-OXPROPS `PS_INTERNET_HEADERS`).
+const INTERNET_HEADERS: &str = "{00020386-0000-0000-C000-000000000046}";
+
+/// The fake's time of the change `version`: one second per change.
+fn clock(version: u64) -> String {
+    let at = jiff::Timestamp::from_second(1_796_000_000 + version as i64).expect("a time");
+    at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// The id of a folder named by id or by well-known name.
+fn resolve(state: &MailState, folder: &str) -> Option<String> {
+    state
+        .folders
+        .iter()
+        .find(|f| f.id == folder || f.well_known.is_some_and(|w| w.eq_ignore_ascii_case(folder)))
+        .map(|f| f.id.clone())
+}
+
+/// `GET /me/mailFolders/{id}/messages?$filter=internetMessageId eq '…'`: the folder's messages
+/// with that Message-ID, with the fields `$select` names (only `id` without it), and the
+/// internet-header properties that `$expand=singleValueExtendedProperties($filter=id eq '…')`
+/// names. Without
 /// `$filter`: the folder's messages in pages of `$top`, ordered newest first when `$orderby`
 /// asks for `receivedDateTime desc`.
 fn messages_with_id(state: &MailState, folder: &str, query: &HashMap<String, String>) -> Reply {
@@ -604,6 +644,18 @@ fn messages_with_id(state: &MailState, folder: &str, query: &HashMap<String, Str
         .get("$select")
         .map(|s| s.split(',').collect())
         .unwrap_or_default();
+    // `singleValueExtendedProperties($filter=id eq '…' or id eq '…')`.
+    let expanded: Vec<String> = query
+        .get("$expand")
+        .and_then(|e| e.strip_prefix("singleValueExtendedProperties($filter="))
+        .and_then(|e| e.strip_suffix(')'))
+        .map(|e| {
+            e.split(" or ")
+                .filter_map(|p| p.strip_prefix("id eq '")?.strip_suffix('\''))
+                .map(|p| p.replace("''", "'"))
+                .collect()
+        })
+        .unwrap_or_default();
     let value: Vec<Value> = state
         .messages
         .iter()
@@ -611,8 +663,26 @@ fn messages_with_id(state: &MailState, folder: &str, query: &HashMap<String, Str
         .filter(|(_, m)| m.json["internetMessageId"].as_str() == Some(wanted.as_str()))
         .map(|(id, m)| {
             let mut item = json!({ "id": id });
-            if select.contains(&"isDraft") {
-                item["isDraft"] = m.json["isDraft"].clone();
+            for field in select.iter().filter(|f| **f != "id") {
+                if let Some(value) = m.json.get(*field) {
+                    item[*field] = value.clone();
+                }
+            }
+            if !expanded.is_empty() {
+                let found: Vec<Value> = m.json["singleValueExtendedProperties"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|p| {
+                        p["id"]
+                            .as_str()
+                            .is_some_and(|id| expanded.iter().any(|e| e.eq_ignore_ascii_case(id)))
+                    })
+                    .cloned()
+                    .collect();
+                if !found.is_empty() {
+                    item["singleValueExtendedProperties"] = found.into();
+                }
             }
             item
         })

@@ -236,6 +236,13 @@ JMAP mail (RFC 8620, RFC 8621). Variant-only additions and one doc change:
 ### v17 note: `PasswordSource` (2026-11-20, HB-270)
 An additive trait in `core/contract/source.rs` next to `TokenSource`: unifies the identical `PasswordSource` traits previously duplicated in `hyperbox-imap` and `hyperbox-caldav` (both re-export it). `hyperbox-backends` now implements it once for `KeyringPassword`.
 
+## Contract v18 (2026-12-02, owner-approved)
+Reply to list. One additive field: `MessageMeta::list_post: Option<String>` (serde default `None`), the address of the first `mailto:` URL of the RFC 2369 `List-Post` header, without its `?` fields. `None` when the header is missing, is `NO` (no one can post), or names no address that a built mail can hold (`hyperbox_mime::is_address`).
+- `hyperbox_mime::parse` fills it from the headers (`hyperbox_mime::list_post`). Comments in parentheses are not URLs; a value without angle brackets is read as a comma list. The header is the sender's text: nothing in it panics, and an address with a space, a line break or a quote is no list address.
+- Sources do not change: each gives `List-Post` to the parse already, because `automated` reads it. IMAP and JMAP read every header, the Gmail API asks for it by name (`gmail::summary::HEADERS`), and Graph copies it from `internetMessageHeaders` (`hyperbox_mime::automated_header`). Graph does not give that list on sent items, or when it refuses it on a delta (`graph/src/mail/sync.rs`): there the field is `None`. The demo's mail has none.
+- Schema 26 adds the nullable column `messages.list_post`. Rows saved before it have `NULL` until the Message is saved again (a sync that reads it again); the step changes no row.
+- The app: Reply to list addresses the list only, and Reply all keeps the list in To. A Message with a list address never gets the "you were in Bcc" check before Reply all: the list, not the person, was in To.
+
 ## Optimistic edits and recovery (HB-118)
 
 - The mail store and the action queue are separate SQLite databases. Before a flag or folder edit becomes visible, the queue saves the intended local result and the server action. Once the mail store has saved that result, the queue merges the action with unsent jobs and clears the intent in one transaction. Repeating an interrupted local write is safe.

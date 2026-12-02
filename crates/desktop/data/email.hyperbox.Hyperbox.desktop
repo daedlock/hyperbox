@@ -1,10 +1,11 @@
 [Desktop Entry]
 Type=Application
 Name=Hyperbox
-Exec=hyperbox
+Exec=hyperbox %u
 Icon=email.hyperbox.Hyperbox
 Terminal=false
 Categories=Network;Email;
+MimeType=x-scheme-handler/mailto;
 StartupNotify=true
 DBusActivatable=true
 Actions=compose;

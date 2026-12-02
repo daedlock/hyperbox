@@ -171,6 +171,74 @@ async fn imap_archive_moves_to_the_archive_folder() {
     );
 }
 
+/// Undo of "Send and archive": the Messages archive took out of the Inbox come back, and the
+/// Sent copy stays out of it.
+#[tokio::test(start_paused = true)]
+async fn gmail_unarchive_gives_the_inbox_back_but_not_to_the_sent_copy() {
+    let fake = Fake::new(gmail_folders());
+    fake.page(
+        vec![
+            new(1, &["INBOX"], Flags::default(), Some("t-1")),
+            new(2, &["SENT"], Flags::default(), Some("t-1")),
+        ],
+        "c1",
+        false,
+    );
+    let t = setup(gmail_account(), fake).await;
+    t.start();
+    run_for(1).await;
+    let (thread, _) = t.find(1).await;
+    assert_eq!(t.find(2).await.0, thread, "one thread");
+    t.engine.archive(thread).await.unwrap();
+    assert!(t.threads(Query::unified_inbox()).await.is_empty());
+    run_for(1).await;
+
+    t.engine.unarchive(thread).await.unwrap();
+    assert_eq!(t.threads(Query::unified_inbox()).await.len(), 1);
+    assert_eq!(t.find(1).await.1.folders, vec![t.folder_id("INBOX").await]);
+    assert_eq!(t.find(2).await.1.folders, vec![t.folder_id("SENT").await]);
+    run_for(1).await;
+    assert_eq!(
+        t.fake.script().applied,
+        vec![move_("m1", &[], &["INBOX"]), move_("m1", &["INBOX"], &[])]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn imap_unarchive_moves_back_from_the_archive_folder() {
+    let t = synced_then_offline(imap_account()).await;
+    t.fake.script().down = None;
+    let (thread, _) = t.find(1).await;
+    t.engine.archive(thread).await.unwrap();
+    run_for(1).await;
+    t.engine.unarchive(thread).await.unwrap();
+    assert_eq!(t.find(1).await.1.folders, vec![t.folder_id("INBOX").await]);
+    run_for(1).await;
+    assert_eq!(
+        t.fake.script().applied,
+        vec![
+            move_("m1", &["Archive"], &["INBOX"]),
+            move_("m1", &["INBOX"], &["Archive"])
+        ]
+    );
+    assert_eq!(t.fake.remote("m1").unwrap().folders, ["INBOX"]);
+}
+
+/// An undo before the archive reached the server: the two moves cancel, and the server sees
+/// neither.
+#[tokio::test(start_paused = true)]
+async fn an_unarchive_before_the_archive_left_sends_nothing() {
+    let t = synced_then_offline(imap_account()).await;
+    let (thread, _) = t.find(1).await;
+    t.engine.archive(thread).await.unwrap();
+    t.engine.unarchive(thread).await.unwrap();
+    assert_eq!(t.find(1).await.1.folders, vec![t.folder_id("INBOX").await]);
+    t.fake.script().down = None;
+    run_for(300).await;
+    assert!(t.fake.script().applied.is_empty());
+    assert_eq!(t.fake.remote("m1").unwrap().folders, ["INBOX"]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn imap_archive_finds_a_folder_named_archive() {
     let fake = Fake::new(vec![

@@ -40,7 +40,7 @@ pub(crate) const MAX_REQUEST: usize = 4_000_000;
 pub struct ServerKept;
 
 /// A message of `len` bytes fits one request in base64.
-fn fits(len: usize) -> bool {
+pub(crate) fn fits(len: usize) -> bool {
     base64::encoded_len(len, true).is_some_and(|len| len <= MAX_REQUEST)
 }
 

@@ -29,11 +29,17 @@ Item {
     function action(id, label, icon, kbd = "", reason = "", danger = false) {
         return {id, label, icon, kbd, reason, danger}
     }
-    // `forwardReason`: why Forward is disabled ("" when it works).
-    function replies(all, forwardReason = "") {
-        const entries = [action("reply", qsTr("Reply"), "reply", "R")]
-        if (all) entries.push(action("replyAll", qsTr("Reply all"), "reply-all", "Shift R"))
+    // `forwardReason`: why Forward is disabled ("" when it works). R is the default reply
+    // (Settings › Compose), Shift R the other one; `list`: the message came through a mailing
+    // list. Forward as attachment sends the message as the server has it, so it needs the network.
+    function replies(all, forwardReason = "", list = false) {
+        const allFirst = all && shell.compose.defaultReplyAll
+        const entries = [action("reply", qsTr("Reply"), "reply", allFirst ? "Shift R" : "R")]
+        if (all) entries.push(action("replyAll", qsTr("Reply all"), "reply-all", allFirst ? "R" : "Shift R"))
+        if (list) entries.push(action("replyList", qsTr("Reply to list"), "people", "Ctrl Shift L"))
         entries.push(action("forward", qsTr("Forward"), "forward", "F", forwardReason))
+        entries.push(action("forwardAttached", qsTr("Forward as attachment"), "paperclip", "",
+                            shell.compose.offline ? qsTr("Connect to the internet to forward this message as an attachment.") : ""))
         return entries
     }
     function fromSender(name, address) {
@@ -41,7 +47,7 @@ Item {
     }
     function threadItems(rows) {
         const first = rows[0], bulk = rows.length > 1 || selected.includes(first.id)
-        const entries = bulk ? [{title: qsTr("%n selected", "", rows.length)}] : replies(first.canReplyAll).concat([{separator:true}])
+        const entries = bulk ? [{title: qsTr("%n selected", "", rows.length)}] : replies(first.canReplyAll, "", first.canReplyList).concat([{separator:true}])
         const archive = rows.every(c => c.inInbox)
         const moveReason = rows.some(c => c.accountId !== first.accountId) ? qsTr("Pick threads from one account to move them.") : ""
         entries.push(archive
@@ -81,7 +87,7 @@ Item {
         return entries.concat([{separator:true}])
     }
     function messageItems(m) {
-        const entries = replies(m.can_reply_all, stack.forwardBlocked(m.id))
+        const entries = replies(m.can_reply_all, stack.forwardBlocked(m.id), m.can_reply_list)
         entries.push({separator:true}, action("unreadFrom", qsTr("Mark as unread from here"), "mark-unread"))
         if (m.sender.email) entries.push(fromSender(m.sender.name, m.sender.email))
         entries.push({separator:true},
@@ -198,7 +204,8 @@ Item {
         const m = messageTarget, rows = targets, c = rows[0]
         if (m && messageThread !== shell.currentThread) return
         switch (id) {
-        case "reply": case "replyAll": case "forward": shell.compose.open(id, m ? m.id : c.newest); return
+        case "reply": case "replyAll": case "replyList": case "forward": shell.compose.open(id, m ? m.id : c.newest); return
+        case "forwardAttached": shell.compose.forwardAsAttachment(m ? m.id : c.newest); return
         case "mailColors": stack.toggleMailColors(m.id); return
         case "details": stack.toggleDetails(m.id); return
         case "copyId": stack.copyMessageId(m.id); return

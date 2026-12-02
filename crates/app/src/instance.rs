@@ -9,6 +9,8 @@ use std::os::unix::net::UnixDatagram;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use hyperbox_desktop::application::Launch;
+
 #[cxx_qt::bridge]
 mod ffi {
     unsafe extern "C++" {
@@ -19,23 +21,32 @@ mod ffi {
         include!("instance.h");
         fn hyperbox_app_activate_window(token: &QString);
         fn hyperbox_app_watch_launcher(engine: Pin<&mut QQmlApplicationEngine>, socket: i32);
-        fn hyperbox_app_launch(token: &QString, compose: bool);
+        fn hyperbox_app_launch(token: &QString, compose: bool, mailto: &QString);
     }
 }
 
-/// Shows the window, and for `compose` starts a new message. From any thread.
-pub fn launch(token: &str, compose: bool) {
-    ffi::hyperbox_app_launch(&cxx_qt_lib::QString::from(token), compose);
+/// Shows the window; `Compose` also starts a new message, and `Mailto` one from its link. From
+/// any thread.
+pub fn launch(token: &str, launch: &Launch) {
+    let mailto = match launch {
+        Launch::Mailto(fields) => fields.to_json(),
+        Launch::Open | Launch::Compose => String::new(),
+    };
+    ffi::hyperbox_app_launch(
+        &cxx_qt_lib::QString::from(token),
+        *launch == Launch::Compose,
+        &cxx_qt_lib::QString::from(&mailto),
+    );
 }
 
 /// Receives launches from the desktop: `org.freedesktop.Application` on the session bus, for the
 /// `DBusActivatable` desktop entry (docs/adr/0009). Call once, after the window loaded. It starts
 /// when the mail store is open; until then, a launch reaches this process through its socket.
 pub fn serve_bus() {
-    use hyperbox_desktop::application::{Launch, serve};
+    use hyperbox_desktop::application::serve;
     crate::service::when_started(|service| {
         service.spawn(async {
-            match serve(|request| launch(&request.token, request.launch == Launch::Compose)).await {
+            match serve(|request| launch(&request.token, &request.launch)).await {
                 Ok(Some(_connection)) => std::future::pending::<()>().await,
                 Ok(None) => log::info!("another Hyperbox receives the desktop's launches"),
                 Err(e) => log::warn!("no launches from the desktop over D-Bus: {e}"),
@@ -49,6 +60,18 @@ pub(crate) fn activate_window(token: &cxx_qt_lib::QString) {
     ffi::hyperbox_app_activate_window(token);
 }
 
+/// A launch for the owner's socket, before the activation token (empty without one):
+/// `compose\n` for a new message, `mailto\n` and the link's fields as one JSON line for a
+/// `mailto:` link (at most about 33 KiB: a link is at most `MAX_LINK` bytes, and JSON at most
+/// doubles it), nothing to show the window (`instance.cpp` reads it).
+fn payload(launch: &Launch) -> Vec<u8> {
+    match launch {
+        Launch::Open => Vec::new(),
+        Launch::Compose => b"compose\n".to_vec(),
+        Launch::Mailto(fields) => format!("mailto\n{}\n", fields.to_json()).into_bytes(),
+    }
+}
+
 pub struct Instance {
     // Keep the locked directory open until the window, engine, and IPC endpoint are gone.
     _directory: File,
@@ -58,8 +81,8 @@ pub struct Instance {
 
 impl Instance {
     /// Returns None once the owner has an activation request in its socket buffer.
-    /// `compose`: the launch asks for a new message (`--compose`).
-    pub fn acquire(data: &Path, compose: bool) -> io::Result<Option<Self>> {
+    /// `launch`: what this start asks for (`--compose`, a `mailto:` link).
+    pub fn acquire(data: &Path, launch: &Launch) -> io::Result<Option<Self>> {
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -96,12 +119,7 @@ impl Instance {
                 Err(fs::TryLockError::Error(e)) => return Err(e),
                 Err(fs::TryLockError::WouldBlock) => {}
             }
-            // The token alone (empty without one), after "compose\n" for a new message.
-            let mut payload = if compose {
-                b"compose\n".to_vec()
-            } else {
-                Vec::new()
-            };
+            let mut payload = payload(launch);
             if token.len() <= 4096 {
                 payload.extend_from_slice(token.as_bytes());
             }
@@ -133,5 +151,43 @@ impl Instance {
         if let Err(e) = fs::remove_file(&self.endpoint) {
             log::warn!("could not remove the launcher socket: {e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hyperbox_desktop::mailto::{MAX_LINK, Mailto};
+
+    /// A second start with a link hands it to the owner through the socket, and makes no window.
+    #[test]
+    fn a_second_start_hands_its_mailto_link_to_the_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let owner = Instance::acquire(dir.path(), &Launch::Open)
+            .unwrap()
+            .expect("the first start owns the profile");
+        let link = Mailto::parse("mailto:sam@example.com?subject=Plans&body=See%0Ayou").unwrap();
+        let second = Instance::acquire(dir.path(), &Launch::Mailto(link.clone())).unwrap();
+        assert!(second.is_none(), "the owner got it");
+        let mut buffer = vec![0; 64 * 1024];
+        let n = owner.socket.recv(&mut buffer).unwrap();
+        let sent = String::from_utf8(buffer[..n].to_vec()).unwrap();
+        let rest = sent.strip_prefix("mailto\n").unwrap();
+        let (json, _token) = rest.split_once('\n').unwrap();
+        assert_eq!(json, link.to_json());
+        let fields: serde_json::Value = serde_json::from_str(json).unwrap();
+        assert_eq!(fields["body"], "See\nyou");
+    }
+
+    /// The longest link fits the owner's buffer (`instance.cpp`: 64 KiB with the token).
+    #[test]
+    fn the_longest_link_fits_one_datagram() {
+        // A raw quote is one byte of the link and two of JSON: the most it grows.
+        let quotes = "\"".repeat(MAX_LINK - 40);
+        let link = Mailto::parse(&format!("mailto:a@example.com?body={quotes}")).unwrap();
+        let size = payload(&Launch::Mailto(link)).len();
+        assert!(size + 4096 <= 64 * 1024, "{size}");
+        assert_eq!(payload(&Launch::Compose), b"compose\n");
+        assert!(payload(&Launch::Open).is_empty());
     }
 }

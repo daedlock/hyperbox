@@ -140,6 +140,15 @@ Window {
         property int preparedPages: 2
     }
 
+    // Settings › Compose, for the mail: R and the reply buttons follow `defaultReply`.
+    Settings {
+        id: composeSettings
+        location: AppInfo.settingsFile
+        category: "compose"
+        // reply | replyAll
+        property string defaultReply: "reply"
+    }
+
     Settings {
         id: privacySettings
         location: AppInfo.settingsFile
@@ -228,6 +237,14 @@ Window {
     Connections {
         target: shell.item?.compose ?? null
         function onQuitRequested() { window.quitApp() }
+        // The main window was closed while compose windows stayed: the last of them quits as the
+        // main window would have, and a question about unsent mail shows the window again.
+        function onWindowClosed() {
+            const compose = shell.item.compose
+            if (window.visible || compose.windows.length || compose.quitting || window.runsInBackground()) return
+            if (compose.mayQuit()) compose.quit()
+            else window.bringToFront()
+        }
     }
     // The tray glyph is the status (Hyperbox Brand hand-off): paper in the box while the Unified
     // Inbox has new mail (the sidebar's count), an empty box when it is clear. A bar that takes
@@ -517,6 +534,13 @@ Window {
     function composeFromLaunch() {
         onMail(() => shell.item?.compose.newMessage())
     }
+    // A new message from a mailto: link that the desktop opened with Hyperbox. The app read the
+    // link (hyperbox_desktop::mailto): `fields` is JSON { to, cc, bcc, subject, body }.
+    function composeFromMailto(fields: string) {
+        let link
+        try { link = JSON.parse(fields) } catch (e) { return }
+        onMail(() => shell.item?.compose.open("new", -1, link.to, link))
+    }
     // Shows the window in front, from the tray.
     function bringToFront() {
         openWindow()
@@ -569,11 +593,13 @@ Window {
     onWidthChanged: if (opened) savePlacementLater.restart()
     onHeightChanged: if (opened) savePlacementLater.restart()
     onVisibilityChanged: if (opened) savePlacementLater.restart()
+    // The tray or the desktop's background permission keeps Hyperbox running with no window (a
+    // seam for tests).
+    property var runsInBackground: () => Tray.available || desktopStarted && desktop.liveProfile && desktop.backgroundAllowed
     onClosing: close => {
         savePlacement()
         if (shell.item?.compose.quitting) return
-        // The tray or the desktop's background permission keeps Hyperbox running.
-        if (shell.item && (Tray.available || desktopStarted && desktop.liveProfile && desktop.backgroundAllowed)) {
+        if (shell.item && runsInBackground()) {
             close.accepted = false
             if (!shell.item.compose.flushDrafts()) return
             hide()
@@ -581,6 +607,13 @@ Window {
                 notificationPrefs.explainedBackground = true
                 desktop.stillRunning()
             }
+            return
+        }
+        // A compose window keeps Hyperbox open, as in other mail apps; the last one to close
+        // quits (`onWindowClosed`).
+        if (shell.item?.compose.windows.length) {
+            close.accepted = false
+            if (shell.item.compose.flushDrafts()) hide()
             return
         }
         if (shell.item) {
@@ -692,6 +725,7 @@ Window {
                 onPreviewsRequested: on => appearanceSettings.previews = on
                 dimReadThreads: appearanceSettings.dimReadThreads
                 matchHtmlMail: appearanceSettings.matchHtmlMail
+                defaultReplyAll: composeSettings.defaultReply === "replyAll"
                 preparedPages: advancedSettings.preparedPages
                 blockRemoteImages: privacySettings.blockRemoteImages
                 gravatar: privacySettings.gravatar
@@ -796,6 +830,7 @@ Window {
                 notifications: notificationPrefs
                 desktop: window.desktop
                 advanced: advancedSettings
+                compose: composeSettings
                 privacy: privacySettings
                 onClosed: window.closeSettings()
                 onAdded: (name, calendars) => {

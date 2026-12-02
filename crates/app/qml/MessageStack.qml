@@ -63,9 +63,9 @@ ColumnLayout {
     readonly property InlineReply replyEditor: InlineReply {
         joined: true
         Layout.fillWidth: true
-        // Not built yet: files and send later. Pop out moves the reply to the sheet.
+        // ComposeFlow turns on files for a reply that has its account. Pop out moves the reply to
+        // the sheet.
         canAttach: false
-        canSendLater: false
         canForward: true
         quoteMissing: root.offline && root.byId[root.replyMessage]?.loading === true
         forwardOffline: root.forwardBlocked(root.replyMessage) !== ""
@@ -86,6 +86,8 @@ ColumnLayout {
     }
     property real replyMessage: -1
     property var replyLine: null
+    // Settings › Compose › Default reply is Reply all: the cards' key hints swap.
+    property bool replyAllFirst: false
     signal replyLineOpened()
     signal replyLineDiscarded()
     // Esc in the box with its card open: the card closes the box first.
@@ -103,11 +105,7 @@ ColumnLayout {
         return null
     }
     function focusReplyButton(id) { cardOf(id)?.focusReplyButton() }
-    // The answered message's text (StyledText), for the folded quote.
-    function quoteOf(id) {
-        const m = byId[id]
-        return m ? m.body.filter(b => b.kind !== "fold").map(b => b.text).join("<br><br>") : ""
-    }
+    // The forwarded message's sender and date, for its card in the reply box.
     function forwardedOf(id) {
         const m = byId[id]
         return m ? [m.from, Format.mailTime(m.date)].filter(Boolean).join(" · ") : ""
@@ -139,6 +137,20 @@ ColumnLayout {
             revealMotion.to = target
             revealMotion.start()
         }
+    }
+    // A box that opens with its thread (Undo of Send and archive brings both back) opens while
+    // the cards above it still take their heights: for a moment, each growth of the content
+    // reveals it again.
+    function followReply() {
+        revealReply()
+        revealFollow.restart()
+    }
+    Timer { id: revealFollow; interval: 800 }
+    Connections {
+        target: root.flickable
+        enabled: revealFollow.running
+        function onContentHeightChanged() { Qt.callLater(root.revealReply) }
+        function onMovementStarted() { revealFollow.stop() }
     }
     NumberAnimation {
         id: revealMotion
@@ -717,13 +729,14 @@ ColumnLayout {
             onMoreClicked: anchor => root.messageMenuRequested(message, anchor, 0, anchor.height, anchor.visualFocus, null)
             onContextRequested: (anchor, x, y, keyboard) => root.messageMenuRequested(message, anchor, x, y, keyboard, null)
             canReplyAll: message?.can_reply_all === true
+            replyAllFirst: root.replyAllFirst
             onReplyClicked: root.composeRequested("reply", messageId)
             onReplyAllClicked: root.composeRequested("replyAll", messageId)
             replying: messageId === root.replyMessage
             replyFocus: replying && root.replyFocus
             reply: collapsed ? null : replying ? root.replyEditor
                 : root.replyLine?.message === messageId ? root.draftLine : null
-            onReplyChanged: if (reply === root.replyEditor) Qt.callLater(root.revealReply)
+            onReplyChanged: if (reply === root.replyEditor) Qt.callLater(root.followReply)
             onExpandClicked: {
                 messageBodies.priorityMessage = messageId
                 root.expandClicked(messageId)

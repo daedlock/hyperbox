@@ -437,6 +437,7 @@ mod tests {
             to: Vec::new(),
             send_at: 0,
             state,
+            scheduled: false,
         }
     }
 

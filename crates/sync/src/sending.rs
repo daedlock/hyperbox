@@ -100,7 +100,26 @@ impl Worker {
             let result = match built {
                 Ok(raw) => {
                     let id = claimed.id;
-                    self.db.call(move |s| s.queue.mark_submitting(id)).await?;
+                    // Before it leaves, so the server's copy finds them in any sync after.
+                    let kept = crate::sent_bodies::worth_keeping(&claimed.draft, &raw)
+                        .then(|| (claimed.message_id.clone(), raw.clone()));
+                    let now = self.clock.now_ms();
+                    self.db
+                        .call(move |s| {
+                            if let Some((message_id, raw)) = kept
+                                && let Err(e) = crate::sent_bodies::keep(
+                                    &s.queue.conn,
+                                    account,
+                                    &message_id,
+                                    &raw,
+                                    now,
+                                )
+                            {
+                                log::warn!("account {}: the sent body is not kept: {e}", account.0);
+                            }
+                            s.queue.mark_submitting(id)
+                        })
+                        .await?;
                     claim.submitting = true;
                     self.submit
                         .send(&raw, claimed.provider_thread.as_deref())

@@ -93,7 +93,10 @@ fn simultaneous_launches_activate_one_engine_and_allow_restart() {
     let (x, screen) = x11rb::connect(Some(&display)).unwrap();
     let root = x.setup().roots[screen].root;
 
-    let launch = |folder: &Path, platform: &str| {
+    // Each launch logs to its own file, so a failed check can show why that launch ended.
+    let log = |name: &str| temp.path().join(format!("{name}.log"));
+    let output = |name: &str| fs::read_to_string(log(name)).unwrap_or_default();
+    let launch = |folder: &Path, platform: &str, name: &str| {
         Process(
             Command::new(env!("CARGO_BIN_EXE_hyperbox"))
                 .env("DISPLAY", &display)
@@ -111,23 +114,28 @@ fn simultaneous_launches_activate_one_engine_and_allow_restart() {
                 .env("HYPERBOX_DATA_DIR", folder)
                 .env("HYPERBOX_OFFLINE", "1")
                 .env_remove("XDG_ACTIVATION_TOKEN")
+                .stderr(fs::File::create(log(name)).unwrap())
                 .spawn()
                 .unwrap(),
         )
     };
-    let mut a = launch(&data, "xcb");
-    let mut b = launch(&alias, "xcb");
+    let mut a = launch(&data, "xcb", "a");
+    let mut b = launch(&alias, "xcb", "b");
     let first_won = wait_for("one of the racing launches exits", || {
         if let Some(status) = b.0.try_wait().unwrap() {
-            assert!(status.success());
+            assert!(status.success(), "launch b: {status}\n{}", output("b"));
             return Some(true);
         }
         a.0.try_wait().unwrap().map(|status| {
-            assert!(status.success());
+            assert!(status.success(), "launch a: {status}\n{}", output("a"));
             false
         })
     });
-    let owner = if first_won { &mut a } else { &mut b };
+    let (owner, name) = if first_won {
+        (&mut a, "a")
+    } else {
+        (&mut b, "b")
+    };
     let window = wait_for("the owner's main window is mapped", || {
         visible_window(&x, root, owner.0.id())
     });
@@ -140,6 +148,12 @@ fn simultaneous_launches_activate_one_engine_and_allow_restart() {
             .any(|fd| fs::read_link(fd.path()).ok().as_ref() == Some(&db))
     );
 
+    // The losing launch also activates the window, and that can come after the window shows.
+    // Wait for it: otherwise the focus check below can see this activation, not the next
+    // launch's, and the window that the test closes opens again for that launch.
+    wait_for("the losing launch focuses the window", || {
+        (x.get_input_focus().unwrap().reply().unwrap().focus == window).then_some(())
+    });
     // Move the focus away. A second launcher without a usable Qt backend can only succeed if
     // it forwards before GUI initialization. The existing window must get the focus again.
     x.set_input_focus(InputFocus::PARENT, root, CURRENT_TIME)
@@ -147,14 +161,11 @@ fn simultaneous_launches_activate_one_engine_and_allow_restart() {
         .check()
         .unwrap();
     assert_eq!(x.get_input_focus().unwrap().reply().unwrap().focus, root);
-    let mut forwarded = launch(&alias, "no-such-platform");
-    assert!(
-        wait_for("the second launch returns", || forwarded
-            .0
-            .try_wait()
-            .unwrap())
-        .success()
-    );
+    let mut forwarded = launch(&alias, "no-such-platform", "forwarded");
+    let status = wait_for("the second launch returns", || {
+        forwarded.0.try_wait().unwrap()
+    });
+    assert!(status.success(), "{status}\n{}", output("forwarded"));
     wait_for("the same window regains the focus", || {
         (x.get_input_focus().unwrap().reply().unwrap().focus == window).then_some(())
     });
@@ -170,22 +181,19 @@ fn simultaneous_launches_activate_one_engine_and_allow_restart() {
         .unwrap()
         .check()
         .unwrap();
-    assert!(
-        wait_for("closing the last window exits", || owner
-            .0
-            .try_wait()
-            .unwrap())
-        .success()
-    );
+    let status = wait_for("closing the last window exits", || {
+        owner.0.try_wait().unwrap()
+    });
+    assert!(status.success(), "{status}\n{}", output(name));
     assert!(!data.join("launcher.sock").exists());
 
-    let mut restart = launch(&data, "xcb");
+    let mut restart = launch(&data, "xcb", "restart");
     wait_for("restart after clean exit", || {
         visible_window(&x, root, restart.0.id())
     });
     restart.0.kill().unwrap();
     restart.0.wait().unwrap();
-    let recovery = launch(&data, "xcb");
+    let recovery = launch(&data, "xcb", "recovery");
     wait_for("restart after a killed owner", || {
         visible_window(&x, root, recovery.0.id())
     });

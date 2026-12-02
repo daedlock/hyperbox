@@ -1,5 +1,6 @@
 import QtQuick
 import Hyperbox
+import QtQuick.Templates as T
 import Hyperbox.Ui
 
 // A draft's More menu (booking.md H-3, H-4; artboards BookAppComposeMenu, BookAppComposeMenuOff):
@@ -27,6 +28,23 @@ Item {
     readonly property alias offMenu: offMenu
     readonly property alias linkMenu: linkMenu
     readonly property bool visibleMenu: onMenu.visible || offMenu.visible || linkMenu.visible
+    // The menu that a click during its exit transition opens again when it has closed.
+    property Menu reopening: null
+    // The menu began to close during a press outside it: on the opener, the press that closes it.
+    // A chosen item closes it on the release.
+    property bool closedByPress: false
+    property bool pressing: false
+    Connections {
+        target: root.T.Overlay.overlay
+        function onPressed() { root.pressing = true }
+        function onReleased() { root.pressing = false }
+    }
+    function hiding() { closedByPress = pressing }
+    function closed(menu) {
+        if (reopening !== menu) return
+        reopening = null
+        openFrom(opener)
+    }
 
     // Menus rise 4 px from their button (bottom left), 140 ms.
     function openFrom(button) {
@@ -34,6 +52,12 @@ Item {
         // A click toggles a checkable item's own check: it follows the draft again.
         for (const item of [plainOn, plainOff]) item.checked = Qt.binding(() => root.plainText)
         const menu = BookingKit.turnedOn ? onMenu : offMenu
+        // Qt ignores popup() while the menu's exit transition runs (an item was just chosen): the
+        // click would be lost. A press on the button that closed the open menu does not open it.
+        if (menu.visible && !menu.opened) {
+            reopening = closedByPress ? null : menu
+            return
+        }
         menu.popup(button, 0, -menu.implicitHeight - 4)
     }
     function insertLink(eventType) {
@@ -47,6 +71,8 @@ Item {
 
     Menu {
         id: onMenu
+        onAboutToHide: root.hiding()
+        onClosed: root.closed(onMenu)
         objectName: "bookingMoreMenu"
         implicitWidth: 232
         // "Insert booking link ›": the event types, or a link that books once (a submenu: the
@@ -105,6 +131,8 @@ Item {
     }
     Menu {
         id: offMenu
+        onAboutToHide: root.hiding()
+        onClosed: root.closed(offMenu)
         objectName: "bookingMoreMenuOff"
         implicitWidth: 260
         MenuItem {

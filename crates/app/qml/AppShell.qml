@@ -386,7 +386,9 @@ AppFrame {
     Shortcut { sequence: "X"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: inbox.toggleChecked(list.currentIndex) }
     Shortcut { sequence: "Shift+J"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(1) }
     Shortcut { sequence: "Shift+K"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(-1) }
-    Shortcut { sequence: "Ctrl+A"; enabled: root.mailKeys && !root.draftsView; onActivated: inbox.checkAll() }
+    // Ctrl A checks every thread only while the list has the focus: in the reader it selects the
+    // mail's text, and in an editor it selects the text (a web view takes no shortcut override).
+    Shortcut { sequence: "Ctrl+A"; enabled: root.mailKeys && !root.draftsView && root.inside(root.Window.activeFocusItem, list); onActivated: inbox.checkAll() }
     // Enter opens the cursor's thread; the checks and the bar stay.
     Shortcut {
         sequences: ["Return", "Enter"]

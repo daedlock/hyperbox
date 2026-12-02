@@ -55,6 +55,7 @@ pub use queue::VERSION as QUEUE_SCHEMA_VERSION;
 mod search;
 pub use search::CachedMatches;
 mod sending;
+mod sent_bodies;
 mod syncing;
 mod watching;
 

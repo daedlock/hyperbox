@@ -337,3 +337,131 @@ async fn an_html_forward_draft_survives_a_restart_and_sends_its_server_draft_mim
     );
     engine.shutdown().await;
 }
+
+/// What the reader has for a Message you sent, right after the sync brings the server's copy and
+/// before any body download: the body of the bytes that left, as a download would give it.
+/// Before, the store had only the server's headers and preview, and the reader showed that
+/// preview (its line breaks gone) until the body came from the server.
+#[tokio::test(start_paused = true)]
+async fn a_sent_message_reads_as_the_bytes_that_left_before_any_download() {
+    use hyperbox::compose::Recipient;
+    use hyperbox_conformance::engine::{gmail_account, run_for, setup};
+    use hyperbox_conformance::mail::{Fake, gmail_folders, inbox};
+    use hyperbox_core::contract::model::Flags;
+    use hyperbox_core::contract::source::{Change, RemoteSummary};
+
+    let fake = Fake::new(gmail_folders());
+    fake.script().send_keeps_copy = true;
+    // No body download answers during the test: only the sent bytes can fill a body.
+    fake.script().body_delay = Some(Duration::from_secs(24 * 3600));
+    fake.page(vec![inbox(1)], "c1", false);
+    let t = setup(gmail_account(), fake).await;
+    t.start();
+    run_for(1).await;
+    let (_, original) = t.find(1).await;
+    let id = original.id;
+    let (_, meta, body) = t.engine.read(move |s| s.message(id)).await.unwrap();
+
+    let typed = "Hello Sara,\nLine one\nLine two\n\nAfter a blank line\n\n\nAfter two";
+    let editor = "<p>Hello Sara,</p><p>Line one<br>Line two</p>\
+        <p style=\"-qt-paragraph-type:empty;\"><br></p><p>After a blank line</p>\
+        <p style=\"-qt-paragraph-type:empty;\"><br></p><p style=\"-qt-paragraph-type:empty;\"><br></p>\
+        <p>After two</p>";
+    let request = |kind: Kind, plain: bool| Request {
+        kind,
+        account: t.account.0,
+        recipients: match kind {
+            Kind::New => vec![Recipient::typed("sara@example.com")],
+            _ => Start::of(kind, &meta, &[], String::new()).reply,
+        },
+        subject: "Lines".into(),
+        text: typed.into(),
+        message: if matches!(kind, Kind::New) {
+            -1
+        } else {
+            meta.id.0
+        },
+        at: None,
+        from: None,
+        signature: None,
+        html: (!plain).then(|| editor.into()),
+        plain,
+    };
+    let cases = [
+        ("plain text", request(Kind::New, true), None),
+        ("rich text", request(Kind::New, false), None),
+        (
+            "a reply with its quote",
+            request(Kind::Reply, false),
+            Some((&meta, &body)),
+        ),
+        (
+            "a plain reply with its quote",
+            request(Kind::Reply, true),
+            Some((&meta, &body)),
+        ),
+    ];
+    for (n, (case, request, original)) in cases.into_iter().enumerate() {
+        let draft = request.draft(original, 0).unwrap();
+        t.engine
+            .send(t.account, draft, original.map(|(m, _)| m.id), None)
+            .await
+            .unwrap();
+        // Sent and done with: the server's copy can come in any sync after this.
+        while !t.engine.outbox().await.unwrap().is_empty() {
+            run_for(1).await;
+        }
+        let (raw, _) = t.fake.script().sent[n].clone();
+        let (sent, want) = hyperbox_mime::parse(&raw, t.account, "sent", None).unwrap();
+
+        // Gmail's copy in Sent: its headers and a one-line preview, the body still on the server.
+        let text = String::from_utf8(raw.clone()).unwrap();
+        let (head, _) = text.split_once("\r\n\r\n").unwrap();
+        let remote = format!("sent-{n}");
+        t.fake.script().bodies.insert(remote.clone(), raw.clone());
+        t.fake.page(
+            vec![Change::Summary(RemoteSummary {
+                arrived: false,
+                remote_id: remote.clone(),
+                provider_thread: None,
+                folders: vec!["SENT".into()],
+                flags: Flags {
+                    seen: true,
+                    ..Flags::default()
+                },
+                received: None,
+                headers: format!("{head}\r\n\r\n").into_bytes(),
+                snippet: "Hello Sara, Line one Line two After a blank line After two".into(),
+                size: raw.len() as u64,
+            })],
+            &format!("c{}", n + 2),
+            false,
+        );
+        run_for(120).await;
+
+        let (_, stored) = t.find_remote(&remote).await;
+        let id = stored.id;
+        let (_, _, got) = t.engine.read(move |s| s.message(id)).await.unwrap();
+        assert!(
+            !got.missing,
+            "{case}: the body is there before any download"
+        );
+        assert_eq!(
+            (&got.text, &got.html),
+            (&want.text, &want.html),
+            "{case}: the body of the bytes that left"
+        );
+        assert_eq!(stored.attachments, sent.attachments, "{case}");
+        assert_eq!(
+            hyperbox::html::message_document(&got, false, "", false),
+            hyperbox::html::message_document(&want, false, "", false),
+            "{case}: the reader's page"
+        );
+    }
+    assert!(
+        t.fake.script().body_ids.is_empty(),
+        "nothing was downloaded: {:?}",
+        t.fake.script().body_ids
+    );
+    t.engine.shutdown().await;
+}

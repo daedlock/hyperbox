@@ -49,7 +49,7 @@ Ask the owner questions directly in the chat thread. Do not use a "Questions for
 - No artboard yet: stop and ask the owner; the designer makes it first.
 - A difference between the QML and the artboard is a bug in the QML, unless the designer changes the artboard. Never "fix" a design in QML only.
 - **Contracts**: `crates/core/src/contract/` (docs/adr/0006). A contract changes only with the owner's approval. If a contract is wrong, stop and report it to the owner; never work around it.
-- **Done means verified.** The evidence is a commit and a PR (see Communication), a green CI run on the branch plus what you saw in the running app. A check that did not run is not ticked.
+- **Done means verified.** The evidence is a commit and a PR (see Communication), the local checks that ran (see **No GitHub CI**) plus what you saw in the running app. A check that did not run is not ticked.
 
 ## Builder self-check (from the wave 1 reviews)
 Check these before you set `review`; reviewers found each of them once.
@@ -76,7 +76,8 @@ Check these before you set `review`; reviewers found each of them once.
   - QML tests, captures and `hb.py run` start on a private D-Bus (`tools/dbus/session.conf`, no services). Never run a test copy of the app on the desktop's session bus: a running Hyperbox owns the bus name, and the copy waits (33 min lost in HB-268).
   - Never stop or restart the sccache server (`sccache --stop-server`): every running build then compiles without the cache.
 - **Dev profile** (owner, 2026-11-30). A debug build is the `Devel` profile: app ID `email.hyperbox.Hyperbox.Devel`, its own data, settings and keyring items (`hyperbox_core::profile`), so `cargo run` runs beside the installed release and never touches its data. `HYPERBOX_PROFILE` in `.env` picks another profile, or `release`. Code that names the app ID, a data, config or cache folder, Qt's organization or a keyring name uses `hyperbox_core::profile`, never a literal.
-- **No checks unless the owner asks** (owner, 2026-11-11: "dont run the checks now at all! we run it on demand after i ask you"). Builders run only `cargo fmt --all` and build what they need to run the app; they may run the one test they are writing. No workspace tests, clippy, visual checks or bench, locally or in CI, until the owner asks; then the session the owner asks runs them (CI is `workflow_dispatch` only). Verify by using the running app.
+- **No checks unless the owner asks** (owner, 2026-11-11: "dont run the checks now at all! we run it on demand after i ask you"). Builders run only `cargo fmt --all` and build what they need to run the app; they may run the one test they are writing. No workspace tests, clippy, visual checks or bench, locally or in CI, until the owner asks; then the session the owner asks runs them, locally. Verify by using the running app.
+- **No GitHub CI** (owner, 2026-12-02: "forget the CI, its so broken! we wont do it in github", "never wait for ci"). Never run, wait for or fix GitHub Actions. Checks run on this machine: `cargo fmt --all --check`, `cargo clippy -p <crate> --all-targets -- -D warnings`, the crate tests, and the QML tests under `xvfb-run -a python3 tools/hb.py qmltest …` (the desktop's GLX on Xwayland can fail on and off: "QRhiGles2: Failed to create temporary context"). The PR lists what ran.
 - Iterate with `cargo test -p <your-crate>`; run the full workspace checks once at the end. Several builders share one machine.
 - Read only the files your task needs; the contracts and the owner's request (or the project item, if one exists) are the spec.
 - Ask the owner (stop and report) when a contract blocks you; do not build a workaround that a later round must undo.
@@ -122,7 +123,7 @@ The design is not in this repo. It lives in claude.ai artifacts on the owner's p
 - **Layouts, not geometry.** RowLayout/ColumnLayout/GridLayout, anchors, padding and spacing. No hand-computed `x`, `y`, `width`, `height`, except in a modal or a case the ADR names (docs/adr/0003).
 - **GPU and frame rate.** Everything renders on the GPU through RHI with the threaded render loop; every frame fits the display refresh (240 Hz on the dev machine: 4.17 ms). docs/adr/0002, 0004.
 - **UI work:** look at the running app in the states you touched. Visual checks and speed runs (`tools/bench.py`) run when the owner asks.
-- **Rust checks** run in CI: `cargo fmt` is the only local one.
+- **Rust checks** run locally (see **No GitHub CI**).
 - **No real accounts, passwords, tokens or mail** in code, tests or tool runs. Tests use fakes (fake HTTP/IMAP servers, written fixtures with example.com addresses).
 
 ## Lessons (read before you repeat them)

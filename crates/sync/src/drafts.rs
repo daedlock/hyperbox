@@ -965,16 +965,22 @@ impl Engine {
 
     /// The full server MIME is needed to retain blind recipients and attachment bytes on import.
     pub async fn server_draft(&self, account: AccountId, remote: String) -> Result<Draft> {
+        let raw = self.raw_message(account, &remote).await?;
+        tokio::task::spawn_blocking(move || hyperbox_mime::parse_draft(&raw))
+            .await
+            .map_err(|_| Error::Storage("Could not read the draft.".into()))?
+    }
+
+    /// A Message as the server keeps it (RFC 5322 bytes), from the server: the store keeps
+    /// only its parsed parts. A forward as an attachment sends these bytes.
+    pub async fn raw_message(&self, account: AccountId, remote: &str) -> Result<Vec<u8>> {
         let source = self
             .loops()
             .running
             .get(&account)
             .map(|r| Arc::clone(&r.worker.source))
             .ok_or_else(|| Error::Offline("Connect this account and try again.".into()))?;
-        let raw = source.body(&remote).await?;
-        tokio::task::spawn_blocking(move || hyperbox_mime::parse_draft(&raw))
-            .await
-            .map_err(|_| Error::Storage("Could not read the draft.".into()))?
+        source.body(remote).await
     }
 }
 

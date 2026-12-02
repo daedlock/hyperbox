@@ -29,11 +29,16 @@ Item {
     function action(id, label, icon, kbd = "", reason = "", danger = false) {
         return {id, label, icon, kbd, reason, danger}
     }
-    // `forwardReason`: why Forward is disabled ("" when it works).
+    // `forwardReason`: why Forward is disabled ("" when it works). R is the default reply
+    // (Settings › Compose), Shift R the other one. Forward as attachment sends the message as
+    // the server has it, so it needs the network.
     function replies(all, forwardReason = "") {
-        const entries = [action("reply", qsTr("Reply"), "reply", "R")]
-        if (all) entries.push(action("replyAll", qsTr("Reply all"), "reply-all", "Shift R"))
+        const allFirst = all && shell.compose.defaultReplyAll
+        const entries = [action("reply", qsTr("Reply"), "reply", allFirst ? "Shift R" : "R")]
+        if (all) entries.push(action("replyAll", qsTr("Reply all"), "reply-all", allFirst ? "R" : "Shift R"))
         entries.push(action("forward", qsTr("Forward"), "forward", "F", forwardReason))
+        entries.push(action("forwardAttached", qsTr("Forward as attachment"), "paperclip", "",
+                            shell.compose.offline ? qsTr("Connect to the internet to forward this message as an attachment.") : ""))
         return entries
     }
     function fromSender(name, address) {
@@ -199,6 +204,7 @@ Item {
         if (m && messageThread !== shell.currentThread) return
         switch (id) {
         case "reply": case "replyAll": case "forward": shell.compose.open(id, m ? m.id : c.newest); return
+        case "forwardAttached": shell.compose.forwardAsAttachment(m ? m.id : c.newest); return
         case "mailColors": stack.toggleMailColors(m.id); return
         case "details": stack.toggleDetails(m.id); return
         case "copyId": stack.copyMessageId(m.id); return

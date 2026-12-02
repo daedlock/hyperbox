@@ -98,6 +98,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "originalFiles"]
         fn original_files(self: Pin<&mut Composer>, message: f64, json: QString, error: QString);
+        /// After attachMessage: `json` is `{ account, from, subject, file: { name, mimeType,
+        /// size, sourceUrl } }`, or empty with `error` for people.
+        #[qsignal]
+        #[cxx_name = "messageAttached"]
+        fn message_attached(self: Pin<&mut Composer>, message: f64, json: QString, error: QString);
         /// The send with `key` is in the Outbox as `outbox`; `offline`: its Account is offline,
         /// so it waits for the network.
         #[qsignal]
@@ -144,6 +149,16 @@ pub mod qobject {
         /// change to the people for `suggest` that waits.
         #[qinvokable]
         fn start(self: &Composer, kind: &QString, message: f64);
+        /// Forward as attachment: downloads `message` and makes it a `.eml` file for a new
+        /// message. Answers with `messageAttached`.
+        #[qinvokable]
+        #[cxx_name = "attachMessage"]
+        fn attach_message(self: &Composer, message: f64);
+        /// What may be wrong with a composition before it is sent (`compose::checks::Check` as
+        /// JSON): a JSON list of sentences for people, empty when nothing is.
+        #[qinvokable]
+        #[cxx_name = "sendProblems"]
+        fn send_problems(self: &Composer, json: &QString) -> QString;
         /// Puts a composition (`compose::Request` as JSON) in the Outbox. Answers with `sent` or
         /// `refused` and the same `key`.
         #[qinvokable]
@@ -507,6 +522,58 @@ impl qobject::Composer {
                 });
             }
         });
+    }
+
+    fn attach_message(&self, message: f64) {
+        let qt = self.qt_thread();
+        let s = service();
+        s.spawn(async move {
+            let result = async {
+                let (_, meta, _) = s
+                    .engine
+                    .read(move |store| store.message(MessageId(message as i64)))
+                    .await?;
+                let file = original_files::message_file(s, &meta).await?;
+                let from = s
+                    .account(meta.account)
+                    .map(|a| sender::reply_from(&a, &meta))
+                    .unwrap_or_default();
+                Ok::<_, Error>(json!({
+                    "account": meta.account.0,
+                    "from": from,
+                    "subject": crate::compose::forward_subject(&meta.subject),
+                    "file": file,
+                }))
+            }
+            .await;
+            let (json, error) = match result {
+                Ok(value) => (value.to_string(), String::new()),
+                Err(e) => {
+                    log::warn!("forward as attachment: {e}");
+                    let text = match e {
+                        Error::Offline(_) => {
+                            "Connect to the internet to forward this message as an attachment."
+                        }
+                        Error::NotFound(_) => "This message is no longer on the server.",
+                        _ => "Hyperbox could not download the message. Try again.",
+                    };
+                    (String::new(), text.to_string())
+                }
+            };
+            let _ = qt.queue(move |composer| {
+                composer.message_attached(message, QString::from(&json), QString::from(&error))
+            });
+        });
+    }
+
+    fn send_problems(&self, json: &QString) -> QString {
+        let problems = serde_json::from_str(&json.to_string())
+            .map(|check| crate::compose::checks::problems(&check))
+            .unwrap_or_else(|e| {
+                log::warn!("the pre-send checks could not read the composition: {e}");
+                Vec::new()
+            });
+        QString::from(to_json(&problems).as_str())
     }
 
     fn send(&self, key: i32, json: &QString) {

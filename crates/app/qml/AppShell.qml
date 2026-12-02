@@ -28,6 +28,8 @@ AppFrame {
     signal previewsRequested(bool on)
     readonly property alias listOptions: listOptions
     property bool matchHtmlMail: true
+    // Settings › Compose › Default reply: R and the main reply buttons reply to all.
+    property bool defaultReplyAll: false
     // Settings › Advanced: collapsed messages whose page loads before a click.
     property int preparedPages: 2
     property alias dimReadThreads: list.dimReadThreads
@@ -465,6 +467,8 @@ AppFrame {
             MailService.unarchiveThread(thread)
             if (root.mailbox === "inbox" && root.folder === "" && !inbox.searching) root.unarchived = thread
         }
+        defaultReplyAll: root.defaultReplyAll
+        canReplyAllTo: id => stack.byId[id]?.can_reply_all === true
         workspaceActive: root.mailContentActive
         menusOpen: !root.mailContentActive || overlay.visible || actions.menusOpen || root.globalMenusOpen || stack.senderOpen
         parent: root
@@ -1849,6 +1853,7 @@ AppFrame {
         // The messages: plain and HTML mail, remote images, attachments.
         MessageStack {
             matchHtmlMail: root.matchHtmlMail
+            replyAllFirst: root.defaultReplyAll
             preparedPages: root.preparedPages
             activeThreadId: root.currentThread
             id: stack
@@ -1917,6 +1922,7 @@ AppFrame {
             Layout.topMargin: 6
             name: root.messages.length ? root.messages[root.messages.length - 1].from.split(" ")[0] : ""
             canReplyAll: root.newestCanReplyAll
+            replyAllFirst: root.defaultReplyAll
             forwardOffline: root.messages.length > 0 && stack.forwardBlocked(root.messages[root.messages.length - 1].id) !== ""
             onReplyClicked: compose.reply(false)
             onReplyAllClicked: compose.reply(true)

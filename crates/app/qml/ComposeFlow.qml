@@ -312,6 +312,27 @@ Item {
         const target = keyTarget()
         if (target >= 0) open(all ? "replyAll" : "reply", target)
     }
+    // Settings › Compose › Default reply: R is that reply and Shift R (`other`) the other one. A
+    // message with nobody else to add gets Reply.
+    property bool defaultReplyAll: false
+    property var canReplyAllTo: id => true
+    function replyByKey(other) {
+        const target = keyTarget()
+        if (target < 0) return
+        const all = defaultReplyAll !== other
+        open(all && canReplyAllTo(target) ? "replyAll" : "reply", target)
+    }
+    // Forward as attachment: a new message with `msg` as its .eml file, as the server keeps it
+    // (Composer.attachMessage). It needs the server, so offline it says so and opens nothing.
+    function forwardAsAttachment(msg) {
+        if (msg < 0) return
+        if (offline) {
+            notify(qsTr("Connect to the internet to forward this message as an attachment."))
+            return
+        }
+        awaiting = { kind: "new", attachedMessage: msg }
+        Composer.attachMessage(msg)
+    }
     function forward() {
         const target = keyTarget()
         if (target < 0) return
@@ -504,7 +525,8 @@ Item {
         if (sheetState) sheetWriter.flush()
         hydrating = true
         sheetState = state
-        sheet.title = state.kind === "new" ? qsTr("New message") : state.kind === "forward" ? qsTr("Forward") : qsTr("Reply")
+        sheet.title = state.kind === "forward" || state.forwardedMessage >= 0 ? qsTr("Forward")
+            : state.kind === "new" ? qsTr("New message") : qsTr("Reply")
         sheet.subject = state.subject
         sheet.recipientEditor.reset(!!state.ccShown, !!state.bccShown)
         loadBody(sheet.bodyEditor, state)
@@ -623,7 +645,7 @@ Item {
             replies: { reply: s.reply, replyAll: s.replyAll },
             subjects: { reply: s.replySubject, forward: s.forwardSubject },
             subject: state.kind === "forward" ? s.forwardSubject : s.replySubject,
-            recipients: automatic.concat(manual),
+            recipients: automatic.concat(manual), inBcc: s.inBcc,
             // The new Message's files follow with `originalFiles`.
             originalFiles: undefined, inlineFiles: [],
             attachments: (state.attachments ?? []).filter(f => !f.forwarded)
@@ -709,9 +731,12 @@ Item {
         showToast({ message: qsTr("Draft discarded"), icon: "trash", action: qsTr("Undo"), kbd: "Z", undo: true }, () => { submit(state, false); show(state) })
     }
 
-    // `options.at`: Send later's time (a Date); `options.archive`: Send and archive.
+    // `options.at`: Send later's time (a Date); `options.archive`: Send and archive;
+    // `options.checked`: the checks before a send already asked.
     function send(state, options = {}) {
         if (fileStatus(state) || sendingKey >= 0 || !accounts.some(a => a.id === state.account))
+            return
+        if (!options.checked && askBeforeSend(state, options))
             return
         const writer = replyState?.key === state.key ? replyWriter : sheetWriter
         writer.stop()
@@ -744,6 +769,43 @@ Item {
     // Settings › Appearance › Compose › Undo send: 0 (off), 5, 10, 20 or 30 seconds. The
     // settings page writes the file at once; the engine takes the value before each send.
     function undoSeconds() { return Number(settings.value("undoSend", 10)) }
+
+    // The checks before a send (compose::checks): a forgotten file, no subject, Reply all after
+    // Bcc, many people. Anything found asks first; true when the dialog opened.
+    readonly property alias sendCheck: sendCheck
+    function askBeforeSend(state, options) {
+        const problems = JSON.parse(Composer.sendProblems(JSON.stringify({
+            kind: state.kind, account: state.account, recipients: state.recipients, subject: state.subject,
+            text: state.text, html: state.html ?? "", plain: !!state.plain,
+            signature: state.signature && !state.signatureOff ? { html: state.signature.html, below: state.signature.below } : null,
+            files: (state.attachments ?? []).length, inBcc: !!state.inBcc
+        })))
+        if (!problems.length) return false
+        sendCheck.composition = state
+        sendCheck.options = options
+        sendCheck.details = problems
+        sendCheck.open()
+        return true
+    }
+    // "Send anyway" or "Go back". Enter is Go back: the person pressed Ctrl Enter to send, and a
+    // second habitual Enter must not send what Hyperbox asked about. Ctrl Enter, as for any send,
+    // is Send anyway.
+    Dialog {
+        id: sendCheck
+        objectName: "sendCheck"
+        property var composition: null
+        property var options: ({})
+        title: qsTr("Send this message?")
+        cancelText: qsTr("Go back")
+        confirmText: qsTr("Send anyway")
+        enterConfirms: false
+        onAccepted: {
+            const state = sendCheck.composition
+            sendCheck.composition = null
+            flow.send(state, Object.assign({}, sendCheck.options, { checked: true }))
+        }
+        onRejected: sendCheck.composition = null
+    }
 
     readonly property alias attachmentPreview: fileViewer
     AttachmentFiles { id: fileTypes }
@@ -981,8 +1043,8 @@ Item {
     onReplyingChanged: if (!replying && replyEditor.editor.activeFocus) forceActiveFocus()
 
     Shortcut { sequence: "C"; enabled: !flow.inlineEditing && !flow.menusOpen && !sheet.visible; onActivated: flow.newMessage() }
-    Shortcut { sequence: "R"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.reply(false) }
-    Shortcut { sequence: "Shift+R"; enabled: flow.replyEditor.canReplyAll && !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.reply(true) }
+    Shortcut { sequence: "R"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(false) }
+    Shortcut { sequence: "Shift+R"; enabled: (flow.defaultReplyAll || flow.replyEditor.canReplyAll) && !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(true) }
     Shortcut { sequence: "F"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.forward() }
     Shortcut {
         sequence: "Z"
@@ -1069,6 +1131,22 @@ Item {
                 flow.changeFiles(next, next.attachments ?? [], next.nextFilePos ?? 0)
             }
         }
+        function onMessageAttached(message, json, error) {
+            if (flow.awaiting?.attachedMessage !== message) return
+            flow.awaiting = null
+            if (error) {
+                flow.notify(error)
+                return
+            }
+            const a = JSON.parse(json)
+            const file = Object.assign({}, a.file, { fileId: "stored:0", state: "ready" })
+            flow.show({
+                key: flow.nextKey++, draftId: Composer.newDraftId(), thread: -1, kind: "new", message: -1,
+                account: a.account, from: a.from, forwardedMessage: message,
+                replies: { reply: [], replyAll: [] }, recipients: [], subject: a.subject, text: "",
+                plain: flow.plainByDefault(), attachments: [file], nextFilePos: 1
+            })
+        }
         function onStarted(json) {
             const s = JSON.parse(json)
             if (!flow.awaiting || flow.awaiting.kind !== s.kind || flow.awaiting.message !== s.message)
@@ -1097,7 +1175,8 @@ Item {
                 recipients: (address ? JSON.parse(Composer.recipients(address)) : s.kind === "replyAll" ? s.replyAll
                     : s.kind === "forward" ? [] : s.reply).concat(link ? flow.linkRecipients(link) : []),
                 ccShown: !!link?.cc, bccShown: !!link?.bcc,
-                subject: link?.subject || s.subject, text: link?.body ?? "", plain: flow.plainByDefault()
+                subject: link?.subject || s.subject, text: link?.body ?? "", plain: flow.plainByDefault(),
+                inBcc: s.inBcc
             })
         }
         function onSent(key, outbox, offline) {

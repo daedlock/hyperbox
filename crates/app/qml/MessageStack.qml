@@ -86,6 +86,8 @@ ColumnLayout {
     }
     property real replyMessage: -1
     property var replyLine: null
+    // Settings › Compose › Default reply is Reply all: the cards' key hints swap.
+    property bool replyAllFirst: false
     signal replyLineOpened()
     signal replyLineDiscarded()
     // Esc in the box with its card open: the card closes the box first.
@@ -717,6 +719,7 @@ ColumnLayout {
             onMoreClicked: anchor => root.messageMenuRequested(message, anchor, 0, anchor.height, anchor.visualFocus, null)
             onContextRequested: (anchor, x, y, keyboard) => root.messageMenuRequested(message, anchor, x, y, keyboard, null)
             canReplyAll: message?.can_reply_all === true
+            replyAllFirst: root.replyAllFirst
             onReplyClicked: root.composeRequested("reply", messageId)
             onReplyAllClicked: root.composeRequested("replyAll", messageId)
             replying: messageId === root.replyMessage

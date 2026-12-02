@@ -59,6 +59,9 @@ Item {
         advanced: QtObject {
             property int preparedPages: 2
         }
+        compose: QtObject {
+            property string defaultReply: "reply"
+        }
     }
 
     function firstAccount() { return JSON.parse(MailService.accountsJson)[0].id }

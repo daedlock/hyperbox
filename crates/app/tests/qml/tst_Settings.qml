@@ -155,6 +155,15 @@ Item {
             { what: "the list opens again", until: () => test.undoSend.list.opened,
               then: () => test.click(test.find(test.undoSend.list.contentItem, "10 seconds")) },
             { what: "10 seconds is written back", until: () => Number(composeFile.value("undoSend", -1)) === 10 && !test.undoSend.list.visible,
+              then: () => {
+                  const control = test.named("defaultReplyControl")
+                  check(control.value === "reply" && !test.shell.compose.defaultReplyAll, "Reply is the default reply")
+                  test.click(test.find(control, "Reply all"))
+              } },
+            { what: "Default reply Reply all reaches the mail at once",
+              until: () => test.settings.compose.defaultReply === "replyAll" && test.shell.compose.defaultReplyAll,
+              then: () => test.click(test.find(test.named("defaultReplyControl"), "Reply")) },
+            { what: "Default reply is Reply again", until: () => !test.shell.compose.defaultReplyAll,
               then: () => test.nav("Privacy") },
             { what: "Privacy shows", until: () => test.settings.section === "Privacy" && test.pages.remoteImages.visible && !test.pages.stack.busy,
               then: () => {

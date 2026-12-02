@@ -33,7 +33,10 @@ fn main() {
         std::env::set_var("QT_QUICK_BACKEND", "rhi");
         std::env::set_var("QSG_RHI_BACKEND", "opengl");
         std::env::set_var("QT_FORCE_STDERR_LOGGING", "1");
-        std::env::set_var("QT_SCALE_FACTOR", "1");
+        // `HYPERBOX_CAPTURE_SCALE=1.6` runs at a desktop scale: sizes in device px (a web view's
+        // texture) differ from the logical ones only then.
+        let scale = std::env::var("HYPERBOX_CAPTURE_SCALE").unwrap_or_else(|_| "1".into());
+        std::env::set_var("QT_SCALE_FACTOR", scale);
         // Times the same on every machine (capture.qml also sets the date format's locale);
         // `HYPERBOX_CAPTURE_TZ` names another zone (the Booking app artboards are in Berlin).
         let zone = std::env::var("HYPERBOX_CAPTURE_TZ").unwrap_or_else(|_| "UTC".into());

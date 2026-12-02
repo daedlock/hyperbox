@@ -32,6 +32,7 @@ hyperbox-providers.workspace = true
 hyperbox-mime = { path = "../mime" }
 hyperbox-demo = { path = "../demo" }
 hyperbox-store = { path = "../store" }
+hyperbox-spell = { path = "../spell" }
 hyperbox-sync = { path = "../sync" }
 hyperbox-desktop.workspace = true
 hyperbox-tokens.workspace = true

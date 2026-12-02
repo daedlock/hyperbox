@@ -1,0 +1,19 @@
+[package]
+name = "hyperbox-spell"
+description = "Spell check for the composer: Hunspell dictionaries (the system's and a bundled en_US), the words of a draft to check, and a personal word list. No Qt."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+# The bundled en_US dictionary (SCOWL and Ispell, MIT AND BSD): dictionaries/en_US/LICENSE.
+include = ["src", "dictionaries"]
+
+[dependencies]
+# A pure-Rust Hunspell checker (MPL-2.0).
+spellbook = "0.4"
+# Older system dictionaries are in ISO-8859 or KOI8 (`SET` in the .aff file).
+encoding_rs = "0.8"
+log = "0.4"
+
+[dev-dependencies]
+tempfile = "3"

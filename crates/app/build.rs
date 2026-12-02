@@ -116,6 +116,7 @@ fn main() {
                     "qml/BookingCardSection.qml",
                     "qml/BookingShareTimes.qml",
                     "qml/BookingComposeMenu.qml",
+                    "qml/SpellingMenu.qml",
                 ])
                 // One copy of the booking state for every screen (made on first use).
                 .qml_file(QmlFile::from("qml/BookingKit.qml").singleton(true)),
@@ -147,6 +148,7 @@ fn main() {
                 "src/page_heights.rs",
                 "src/desktop_theme.rs",
                 "src/themes.rs",
+                "src/spelling.rs",
                 "src/startup.rs",
                 "src/notifications.rs",
                 "src/thread_list_model.rs",

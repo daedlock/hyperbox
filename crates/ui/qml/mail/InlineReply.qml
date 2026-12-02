@@ -40,6 +40,9 @@ T.Control {
     property bool formatBarShown: false
     // Clipboard HTML → the editor's HTML (RichTextArea.cleanHtml).
     property alias cleanHtml: body.cleanHtml
+    // The app's spell checker (SpellCheck.engine); null: no spell check. A reply box is one message.
+    property QtObject spelling: null
+    readonly property alias spellCheck: spellCheck
     // "Draft saved", "Saving…" or "Couldn't save draft" (with statusError).
     property string status: qsTr("Draft saved")
     property bool statusError: false
@@ -205,6 +208,11 @@ T.Control {
                 Accessible.name: qsTr("Message")
                 Component.onCompleted: cursorPosition = length
 
+                SpellCheck {
+                    id: spellCheck
+                    editor: body
+                    engine: root.spelling
+                }
                 // .hb-reply__caret: 1 px × 18 px in fg. It blinks only with motion on.
                 cursorDelegate: Rectangle {
                     width: 1

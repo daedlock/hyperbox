@@ -177,6 +177,7 @@ Each profile keeps every file in its home folder, on every platform (`%USERPROFI
 ├── mail.sqlite         the mail store, with its -wal and -shm files
 ├── queue.sqlite        changes that wait for the server
 ├── booking.json
+├── spelling-words.txt  words added with "Add to dictionary", one per line
 ├── attachments/        downloaded attachments
 ├── cache/avatars/      sender photos
 ├── opened/             files opened in another app, cleared at each start

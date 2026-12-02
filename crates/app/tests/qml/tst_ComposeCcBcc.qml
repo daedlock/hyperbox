@@ -87,10 +87,11 @@ Item {
                 reply.editor.forceActiveFocus()
                 key(Qt.Key_Return, Qt.ControlModifier | Qt.ShiftModifier)
             }},
-            { what: "pop out opens the sheet", until: () => sheet.opened, then: () => {
-                check(addresses(compose.sheetState, "bcc").join() === blind, "pop out keeps Bcc in its own row")
-                check(sheet.recipientEditor.bccInput.visible, "the Bcc row is shown in the sheet")
-                sheet.discardClicked()
+            { what: "pop out opens a window", until: () => compose.windows.length === 1 && compose.windows[0].visible, then: () => {
+                const win = compose.windows[0]
+                check(addresses(win.state, "bcc").join() === blind, "pop out keeps Bcc in its own row")
+                check(win.form.recipientEditor.bccInput.visible, "the Bcc row is shown in the window")
+                win.form.discardClicked()
             }},
             { what: "the toast closes", then: () => compose.toast.dismiss() },
             { what: "the toast is closed", until: () => !compose.toast.visible },

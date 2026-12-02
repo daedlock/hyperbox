@@ -237,6 +237,14 @@ Window {
     Connections {
         target: shell.item?.compose ?? null
         function onQuitRequested() { window.quitApp() }
+        // The main window was closed while compose windows stayed: the last of them quits as the
+        // main window would have, and a question about unsent mail shows the window again.
+        function onWindowClosed() {
+            const compose = shell.item.compose
+            if (window.visible || compose.windows.length || compose.quitting || window.runsInBackground()) return
+            if (compose.mayQuit()) compose.quit()
+            else window.bringToFront()
+        }
     }
     // The tray glyph is the status (Hyperbox Brand hand-off): paper in the box while the Unified
     // Inbox has new mail (the sidebar's count), an empty box when it is clear. A bar that takes
@@ -576,11 +584,13 @@ Window {
     onWidthChanged: if (opened) savePlacementLater.restart()
     onHeightChanged: if (opened) savePlacementLater.restart()
     onVisibilityChanged: if (opened) savePlacementLater.restart()
+    // The tray or the desktop's background permission keeps Hyperbox running with no window (a
+    // seam for tests).
+    property var runsInBackground: () => Tray.available || desktopStarted && desktop.liveProfile && desktop.backgroundAllowed
     onClosing: close => {
         savePlacement()
         if (shell.item?.compose.quitting) return
-        // The tray or the desktop's background permission keeps Hyperbox running.
-        if (shell.item && (Tray.available || desktopStarted && desktop.liveProfile && desktop.backgroundAllowed)) {
+        if (shell.item && runsInBackground()) {
             close.accepted = false
             if (!shell.item.compose.flushDrafts()) return
             hide()
@@ -588,6 +598,13 @@ Window {
                 notificationPrefs.explainedBackground = true
                 desktop.stillRunning()
             }
+            return
+        }
+        // A compose window keeps Hyperbox open, as in other mail apps; the last one to close
+        // quits (`onWindowClosed`).
+        if (shell.item?.compose.windows.length) {
+            close.accepted = false
+            if (shell.item.compose.flushDrafts()) hide()
             return
         }
         if (shell.item) {

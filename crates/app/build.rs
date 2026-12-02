@@ -74,6 +74,7 @@ fn main() {
                     "qml/ThemeEditor.qml",
                     "qml/ThemeImport.qml",
                     "qml/ComposeFlow.qml",
+                    "qml/ComposeWindow.qml",
                     "qml/DraftAttachmentPreview.qml",
                     "qml/DraftListModel.qml",
                     "qml/KeyedListModel.qml",

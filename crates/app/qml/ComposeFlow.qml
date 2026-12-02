@@ -11,6 +11,8 @@ import Hyperbox.Ui
 // window down, and Undo (Z) takes the message back into its composer. Esc closes and keeps the
 // text in the local draft store. A refused send shows a toast with
 // the reason and "Edit draft". Closing the window while mail waits in the Outbox asks first.
+// Pop out (Ctrl Shift Enter) moves the sheet's or the reply's composition into a ComposeWindow of
+// its own; any number of them stay open beside the sheet and the reply, each with its own draft.
 Item {
     id: flow
 
@@ -20,7 +22,7 @@ Item {
     property bool sheetSuspended: false
     property Item suspendedFocus
     function suspendWorkspace() {
-        if ((sheetState || replyState) && !flushDrafts(false)) return false
+        if ((sheetState || replyState || windows.length) && !flushDrafts(false)) return false
         if (sheet.visible && sheetState) {
             suspendedFocus = Window.window?.activeFocusItem
             sheetSuspended = true
@@ -84,6 +86,7 @@ Item {
     }
     onAccountsChanged: {
         if (sheetState) sheetState = withAvailableSender(sheetState)
+        for (const w of windows) w.state = withAvailableSender(w.state)
         if (replyState && !account(replyState.account)) {
             const state = withAvailableSender(replyFields(false))
             replyWriter.stop()
@@ -105,7 +108,8 @@ Item {
     // mode }). The local one has the whole state; a saved one opens from the draft store.
     property var closedReply: null
     readonly property var storedReply: replying || !threadMessages.length ? null
-        : JSON.parse(Composer.draftsJson).find(d => d.kind !== "new" && flow.inThread(d.message)) ?? null
+        : JSON.parse(Composer.draftsJson).find(d => d.kind !== "new" && flow.inThread(d.message)
+            && !flow.windows.some(w => w.state.draftId === d.id)) ?? null
     readonly property var replyLine: replying ? null
         : closedReply && inThread(closedReply.message)
             ? { message: closedReply.message, mode: closedReply.kind, text: closedReply.text,
@@ -134,6 +138,47 @@ Item {
     // `replies` holds a reply's recipients for "reply" and "replyAll".
     property var sheetState: null
     property var replyState: null
+    // The ComposeWindows that hold a composition (`state`), in the order they opened.
+    property var windows: []
+
+    // A composer that holds a composition: the sheet, the reply (`replyEditor`) or a ComposeWindow.
+    // `true` and `false` name the reply and the sheet; a window's form names its window.
+    function hostOf(x) {
+        if (x === true) return replyEditor
+        if (x === false) return sheet
+        return windows.find(w => w === x || w.form === x) ?? x
+    }
+    function hosts() { return [sheet, replyEditor].concat(windows) }
+    function stateOf(x) {
+        const host = hostOf(x)
+        return host === replyEditor ? replyState : host === sheet ? sheetState : host?.state ?? null
+    }
+    function setState(x, state) {
+        const host = hostOf(x)
+        if (host === replyEditor) replyState = state
+        else if (host === sheet) sheetState = state
+        else if (host) host.state = state
+    }
+    // The composer's controls: the sheet, the reply or a window's form.
+    function formOf(x) {
+        const host = hostOf(x)
+        return host === replyEditor || host === sheet ? host : host?.form ?? null
+    }
+    function editorOf(x) {
+        const host = hostOf(x)
+        return host === replyEditor ? replyEditor.editor : formOf(host).bodyEditor
+    }
+    function writerOf(x) {
+        const host = hostOf(x)
+        return host === replyEditor ? replyWriter : host === sheet ? sheetWriter : host.writer
+    }
+    function fieldsOf(x, commit = true) {
+        const host = hostOf(x)
+        return host === replyEditor ? replyFields(commit) : formFields(formOf(host), stateOf(host), commit)
+    }
+    // The composer whose composition matches `test`, or null.
+    function hostWhere(test) { return hosts().find(h => { const s = stateOf(h); return !!s && test(s) }) ?? null }
+    function windowOf(draftId) { return windows.find(w => w.state.draftId === draftId) ?? null }
     // Assign revisions in UI event order, including discards and edits after Undo.
     property var versions: ({})
     property var writes: ({})
@@ -155,7 +200,10 @@ Item {
     property var openingReply: null
     function resumeDraft(id) {
         openingReply = null
-        Composer.openDraft(id)
+        // A draft open in a window shows there; it never opens twice.
+        const win = windowOf(id)
+        if (win) raiseWindow(win)
+        else Composer.openDraft(id)
     }
     function openSaved(state) {
         if (isReply(state.kind) && state.thread > 0 && state.message !== message
@@ -183,10 +231,12 @@ Item {
     }
     component DraftWriter: Timer {
         id: writer
-        required property bool inline
-        readonly property var state: inline ? flow.replyState : flow.sheetState
-        readonly property var fields: inline ? flow.replyEditor?.recipientEditor : sheet.recipientEditor
-        readonly property var editor: inline ? flow.replyEditor?.editor : sheet.bodyEditor
+        // The sheet, the reply or a ComposeWindow.
+        required property var host
+        readonly property bool inline: host === flow.replyEditor
+        readonly property var state: inline ? flow.replyState : host === sheet ? flow.sheetState : host.state
+        readonly property var fields: inline ? flow.replyEditor?.recipientEditor : host === sheet ? sheet.recipientEditor : host.form.recipientEditor
+        readonly property var editor: inline ? flow.replyEditor?.editor : host === sheet ? sheet.bodyEditor : host.form.bodyEditor
         property string statusText: ""
         property bool failed: false
         property bool dirty: false
@@ -208,7 +258,7 @@ Item {
         function flush() {
             stop()
             if (!state || (!dirty && !failed)) return
-            const snapshot = inline ? flow.replyFields(false) : flow.sheetFields(false)
+            const snapshot = flow.fieldsOf(host, false)
             if (!flow.account(snapshot.account) && !flow.empty(snapshot)) return
             dirty = false
             failed = false
@@ -220,17 +270,20 @@ Item {
         property Connections ccEvents: Connections { target: writer.fields?.ccInput; function onTextChanged() { writer.edit() } }
         property Connections bccEvents: Connections { target: writer.fields?.bccInput; function onTextChanged() { writer.edit() } }
     }
-    DraftWriter { id: sheetWriter; inline: false }
-    DraftWriter { id: replyWriter; inline: true }
+    DraftWriter { id: sheetWriter; host: sheet }
+    DraftWriter { id: replyWriter; host: flow.replyEditor }
     onSheetStateChanged: if (sheetState) sheetWriter.edit()
     onReplyStateChanged: if (replyState) replyWriter.edit()
     function flushDrafts(reportError = true) {
-        if (sheetState && !account(sheetState.account) && !empty(sheetFields(false))) {
-            if (reportError) notify(qsTr("Choose a From account to save this draft."))
-            return false
+        for (const host of [sheet].concat(windows)) {
+            const state = stateOf(host)
+            if (state && !account(state.account) && !empty(fieldsOf(host, false))) {
+                if (reportError) notify(qsTr("Choose a From account to save this draft."))
+                if (host !== sheet) raiseWindow(host)
+                return false
+            }
         }
-        sheetWriter.flush()
-        replyWriter.flush()
+        for (const host of hosts()) writerOf(host).flush()
         const problem = Composer.flushDrafts()
         if (problem === "") return true
         if (reportError) notify(problem)
@@ -442,18 +495,18 @@ Item {
         const now = editor.content()
         return Object.assign({}, next, { signature, text: now.text, html: now.html })
     }
-    // The person picked `address` in a From picker.
-    function chooseFrom(inline, address) {
+    // The person picked `address` in a From picker of `host` (`true`: the reply, `false`: the
+    // sheet, or a window).
+    function chooseFrom(host, address) {
         const sender = senderAt(address)
-        const state = inline ? replyState : sheetState
+        const state = stateOf(host)
         if (!sender || !state) return
-        const fields = inline ? replyFields(false) : sheetFields(false)
-        const editor = inline ? replyEditor.editor : sheet.bodyEditor
+        const fields = fieldsOf(host, false)
+        const editor = editorOf(host)
         const caret = editor.cursorPosition
         const next = swapSignature(editor, Object.assign({}, fields, { account: sender.account, from: sender.address }))
         editor.cursorPosition = Math.min(caret, editor.length)
-        if (inline) replyState = next
-        else sheetState = next
+        setState(host, next)
     }
 
     // `link`: a mailto: link's { cc, bcc, subject, body } for a new message.
@@ -489,6 +542,10 @@ Item {
                 return
             }
             const saved = JSON.parse(Composer.draftsJson).find(d => d.message === msg && d.kind !== "new")
+            if (saved && windowOf(saved.id)) {
+                raiseWindow(windowOf(saved.id))
+                return
+            }
             if (saved) {
                 awaiting = {draftId: saved.id, kind: kind}
                 resumeDraft(saved.id)
@@ -503,6 +560,16 @@ Item {
     // else in the sheet.
     function show(state, inSheet) {
         state = withAvailableSender(state)
+        const open = windowOf(state.draftId)
+        if (open) {
+            raiseWindow(open)
+            return
+        }
+        // A draft last written in a window opens in a window again (Undo after a send from one).
+        if (state.inWindow) {
+            openWindow(state)
+            return
+        }
         if (state.account >= 0 && state.kind !== "new" && inThread(state.message) && !sheet.visible && !inSheet) {
             if (replyState) closeReply(false)
             closedReply = null
@@ -522,22 +589,32 @@ Item {
             focusReply(state.cursor ?? state.text.length)
             return
         }
+        // Another message while the sheet holds one: the one there moves to its own window, as
+        // Gmail keeps each open draft on screen. An empty one just goes.
+        if (sheetState && sheetState.draftId !== state.draftId && !empty(sheetFields(false)))
+            popOut(sheet, false)
         if (sheetState) sheetWriter.flush()
         hydrating = true
         sheetState = state
-        sheet.title = state.kind === "forward" || state.forwardedMessage >= 0 ? qsTr("Forward")
-            : state.kind === "new" ? qsTr("New message") : qsTr("Reply")
-        sheet.subject = state.subject
-        sheet.recipientEditor.reset(!!state.ccShown, !!state.bccShown)
-        loadBody(sheet.bodyEditor, state)
-        sheetState = state = withSignature(sheet.bodyEditor, state)
-        restoreInputs(sheet.recipientEditor, state)
+        sheetState = state = hydrate(sheet, state)
         if (workspaceActive) sheet.open()
         else sheetSuspended = true
         if (state.cursor !== undefined) sheet.bodyEditor.cursorPosition = Math.min(state.cursor, sheet.bodyEditor.length)
         hydrating = false
         sheetWriter.reset(revision(state) > 0)
         if (!revision(state) && !empty(state)) sheetWriter.edit()
+    }
+
+    // Fills a sheet or window `form` with `state`; returns the state with its signature.
+    function hydrate(form, state) {
+        form.title = state.kind === "forward" || state.forwardedMessage >= 0 ? qsTr("Forward")
+            : state.kind === "new" ? qsTr("New message") : qsTr("Reply")
+        form.subject = state.subject
+        form.recipientEditor.reset(!!state.ccShown, !!state.bccShown)
+        loadBody(form.bodyEditor, state)
+        state = withSignature(form.bodyEditor, state)
+        restoreInputs(form.recipientEditor, state)
+        return state
     }
 
     function linkRecipients(link) {
@@ -554,8 +631,7 @@ Item {
     // The More menu's "Plain text": rich to plain keeps the text with its lists, links and quotes
     // written out and drops the formats; plain to rich keeps the text as it is.
     function setPlainText(host, on) {
-        const inline = host !== sheet
-        const editor = inline ? replyEditor.editor : sheet.bodyEditor
+        const editor = editorOf(host)
         if (editor.plainText === on) return
         if (on) {
             const text = Composer.plainText(editor.format.html())
@@ -564,8 +640,7 @@ Item {
         } else {
             editor.plainText = false
         }
-        if (inline) replyState = replyFields(false)
-        else sheetState = sheetFields(false)
+        setState(host, fieldsOf(host, false))
     }
     // Compose in plain text (Settings › Appearance › Compose): Settings writes it later, so it
     // is read from the file when a composition starts.
@@ -589,13 +664,15 @@ Item {
         fields.ccInput.text = saved.cc ?? ""
         fields.bccInput.text = saved.bcc ?? ""
     }
-    function sheetFields(commit = true) {
-        if (commit) sheet.recipientEditor.commitPending()
-        const body = sheet.bodyEditor.content()
-        return Object.assign({}, sheetState, {
-            ccShown: sheet.recipientEditor.ccShown, bccShown: sheet.recipientEditor.bccShown,
-            pendingInputs: inputs(sheet.recipientEditor), subject: sheet.subject,
-            text: body.text, html: body.html, plain: sheet.bodyEditor.plainText
+    function sheetFields(commit = true) { return formFields(sheet, sheetState, commit) }
+    // `state` with what the sheet's or a window's `form` shows now.
+    function formFields(form, state, commit = true) {
+        if (commit) form.recipientEditor.commitPending()
+        const body = form.bodyEditor.content()
+        return Object.assign({}, state, {
+            ccShown: form.recipientEditor.ccShown, bccShown: form.recipientEditor.bccShown,
+            pendingInputs: inputs(form.recipientEditor), subject: form.subject,
+            text: body.text, html: body.html, plain: form.bodyEditor.plainText
         })
     }
     function replyFields(commit = true) {
@@ -681,8 +758,8 @@ Item {
         }
     }
 
-    function editRecipients(inline, entries, field, removeIndex = -1) {
-        const state = inline ? replyState : sheetState
+    function editRecipients(host, entries, field, removeIndex = -1) {
+        const state = stateOf(host)
         if (!state) return
         let recipients = state.recipients.slice()
         const edited = new Set(state.editedEmails ?? [])
@@ -698,9 +775,7 @@ Item {
             if (existing < 0) recipients.push(recipient)
             else recipients[existing] = recipient
         }
-        const next = Object.assign({}, state, { recipients, editedEmails: Array.from(edited) })
-        if (inline) replyState = next
-        else sheetState = next
+        setState(host, Object.assign({}, state, { recipients, editedEmails: Array.from(edited) }))
     }
 
     function suggest(text, state) {
@@ -708,8 +783,8 @@ Item {
         return JSON.parse(Composer.suggest(text, JSON.stringify(state.recipients.map(r => r.email))))
     }
 
-    function acceptPerson(inline, person, field) {
-        if (person) editRecipients(inline, [{ name: person.label, email: person.email, invalid: false }], field)
+    function acceptPerson(host, person, field) {
+        if (person) editRecipients(host, [{ name: person.label, email: person.email, invalid: false }], field)
     }
 
 
@@ -738,7 +813,7 @@ Item {
             return
         if (!options.checked && askBeforeSend(state, options))
             return
-        const writer = replyState?.key === state.key ? replyWriter : sheetWriter
+        const writer = writerOf(hostWhere(s => s.key === state.key) ?? sheet)
         writer.stop()
         writer.dirty = false
         submit(state, false)
@@ -772,7 +847,7 @@ Item {
 
     // The checks before a send (compose::checks): a forgotten file, no subject, Reply all after
     // Bcc, many people. Anything found asks first; true when the dialog opened.
-    readonly property alias sendCheck: sendCheck
+    readonly property alias sendCheck: popups.sendCheck
     function askBeforeSend(state, options) {
         const problems = JSON.parse(Composer.sendProblems(JSON.stringify({
             kind: state.kind, account: state.account, recipients: state.recipients, subject: state.subject,
@@ -781,49 +856,96 @@ Item {
             files: (state.attachments ?? []).length, inBcc: !!state.inBcc
         })))
         if (!problems.length) return false
+        const sendCheck = popupsOf(hostWhere(s => s.key === state.key)).sendCheck
         sendCheck.composition = state
         sendCheck.options = options
         sendCheck.details = problems
         sendCheck.open()
         return true
     }
-    // "Send anyway" or "Go back". Enter is Go back: the person pressed Ctrl Enter to send, and a
-    // second habitual Enter must not send what Hyperbox asked about. Ctrl Enter, as for any send,
-    // is Send anyway.
-    Dialog {
-        id: sendCheck
-        objectName: "sendCheck"
-        property var composition: null
-        property var options: ({})
-        title: qsTr("Send this message?")
-        cancelText: qsTr("Go back")
-        confirmText: qsTr("Send anyway")
-        enterConfirms: false
-        onAccepted: {
-            const state = sendCheck.composition
-            sendCheck.composition = null
-            flow.send(state, Object.assign({}, sendCheck.options, { checked: true }))
+    // The dialogs and menus of a composer: a window has its own, the sheet and the reply the app's.
+    function popupsOf(x) {
+        const host = hostOf(x)
+        return host && host !== sheet && host !== replyEditor && host.popups ? host.popups : popups
+    }
+    // A composer's dialogs and menus: the checks before a send, the file preview and picker, the
+    // More menu and Share times. A popup opens in its own window, so each ComposeWindow has its
+    // own set; the sheet and the reply use `popups`.
+    component ComposerPopups: Item {
+        id: set
+        readonly property alias sendCheck: sendCheck
+        readonly property alias fileViewer: fileViewer
+        readonly property alias filePicker: filePicker
+        readonly property alias shareTimes: shareTimesLoader
+        // "Send anyway" or "Go back". Enter is Go back: the person pressed Ctrl Enter to send, and a
+        // second habitual Enter must not send what Hyperbox asked about. Ctrl Enter, as for any send,
+        // is Send anyway.
+        Dialog {
+            id: sendCheck
+            objectName: "sendCheck"
+            property var composition: null
+            property var options: ({})
+            title: qsTr("Send this message?")
+            cancelText: qsTr("Go back")
+            confirmText: qsTr("Send anyway")
+            enterConfirms: false
+            onAccepted: {
+                const state = sendCheck.composition
+                sendCheck.composition = null
+                flow.send(state, Object.assign({}, sendCheck.options, { checked: true }))
+            }
+            onRejected: sendCheck.composition = null
         }
-        onRejected: sendCheck.composition = null
+        DraftAttachmentPreview {
+            id: fileViewer
+            onNotification: (message, error) => error ? flow.notify(message) : flow.showToast({message})
+        }
+        Desktop.FileDialog {
+            id: filePicker
+            property string draftId
+            title: qsTr("Attach files")
+            fileMode: Desktop.FileDialog.OpenFiles
+            onAccepted: flow.addFiles(draftId, selectedFiles)
+        }
+        // The draft's More menu (booking.md H-3, H-4): booking's links and times, or "Set up
+        // booking…" while it is off; then "Send later…". It and Share times are made on first use
+        // and kept: a popup makes its content when it is made, and most drafts never open them.
+        Loader {
+            id: bookingMenuLoader
+            active: false
+            sourceComponent: BookingComposeMenu {
+                canSendLater: flow.bookingEditor?.canSendLater ?? false
+                plainText: flow.bookingEditor?.plainText ?? false
+                onSpellingChosen: choice => settings.spelling = choice
+                onPlainTextToggled: if (flow.bookingEditor) flow.setPlainText(flow.bookingEditor, !flow.bookingEditor.plainText)
+                onShareTimesRequested: flow.openShareTimes(flow.bookingEditor)
+                onSendLaterRequested: Qt.callLater(() => flow.bookingEditor?.openSendMenu())
+                onMessage: text => flow.notify(text)
+                onSetupRequested: flow.bookingSetupRequested(String(flow.stateOf(flow.bookingEditor)?.recipients?.[0]?.name ?? "").split(" ")[0])
+            }
+        }
+        Loader {
+            id: shareTimesLoader
+            active: false
+            sourceComponent: BookingShareTimes {
+                anchor: flow.bookingEditor === flow.replyEditor ? flow.replyEditor : flow.bookingEditor?.bodyEditor ?? set
+                editor: flow.bookingEditor
+            }
+        }
+        function bookingMenu() {
+            bookingMenuLoader.active = true
+            return bookingMenuLoader.item
+        }
     }
-
-    readonly property alias attachmentPreview: fileViewer
+    ComposerPopups { id: popups }
+    readonly property alias attachmentPreview: popups.fileViewer
     AttachmentFiles { id: fileTypes }
-    DraftAttachmentPreview {
-        id: fileViewer
-        onNotification: (message, error) => error ? flow.notify(message) : flow.showToast({message})
-    }
-    Desktop.FileDialog {
-        id: filePicker
-        property string draftId
-        title: qsTr("Attach files")
-        fileMode: Desktop.FileDialog.OpenFiles
-        onAccepted: flow.addFiles(draftId, selectedFiles)
-    }
+
     function chooseFiles(state) {
         if (!state) return
-        filePicker.draftId = state.draftId
-        filePicker.open()
+        const picker = popupsOf(hostWhere(s => s.draftId === state.draftId)).filePicker
+        picker.draftId = state.draftId
+        picker.open()
     }
     function pasteFiles(state) {
         if (!state) return false
@@ -840,16 +962,16 @@ Item {
         })
     }
     function changeFiles(state, attachments, nextFilePos) {
-        const inline = state === replyState
-        const next = Object.assign({}, inline ? replyFields(false) : sheetFields(false), {attachments, nextFilePos})
-        if (inline) replyState = next
-        else sheetState = next
-        const writer = inline ? replyWriter : sheetWriter
+        const host = hostWhere(s => s.draftId === state.draftId)
+        if (!host) return
+        setState(host, Object.assign({}, fieldsOf(host, false), {attachments, nextFilePos}))
+        const writer = writerOf(host)
         writer.edit()
         writer.flush()
     }
     function addFiles(draftId, urls) {
-        const state = sheetState?.draftId === draftId ? sheetState : replyState?.draftId === draftId ? replyState : null
+        const host = hostWhere(s => s.draftId === draftId)
+        const state = stateOf(host)
         if (!state || !urls.length) return
         const files = (state.attachments ?? []).map((f,i) => Object.assign({}, f, {fileId:f.fileId ?? "stored:" + i}))
         let pos = files.reduce((n, f) => Math.max(n, Number(f.fileId.slice(7))+1), state.nextFilePos ?? 0)
@@ -859,8 +981,7 @@ Item {
             if (!sourceUrl.startsWith("file:")) continue
             const prior = files.findIndex(f => f.sourceUrl === sourceUrl)
             if (prior >= 0) {
-                const host = state === sheetState ? sheet : replyEditor
-                host.attachmentChipAt(prior)?.forceActiveFocus()
+                formOf(host).attachmentChipAt(prior)?.forceActiveFocus()
                 showToast({message: qsTr("%1 is already attached.").arg(files[prior].name)})
                 continue
             }
@@ -878,7 +999,7 @@ Item {
         changeFiles(state, files.filter((_, i) => i !== index), state.nextFilePos ?? files.length)
     }
     function previewFile(state, host, i) {
-        fileViewer.showFiles(filesOf(state), i, index => host.attachmentChipAt(index))
+        popupsOf(host).fileViewer.showFiles(filesOf(state), i, index => host.attachmentChipAt(index))
     }
     // Send needs a recipient: a chip, or typed text that becomes chips on send.
     function hasRecipient(state, fields) {
@@ -1078,10 +1199,9 @@ Item {
             if (version !== flow.versions[id]) return
             const files = JSON.parse(json)
             flow.hydrating = true
-            if (flow.sheetState?.draftId === id)
-                flow.sheetState = Object.assign({}, flow.sheetState, {attachments: files})
-            if (flow.replyState?.draftId === id)
-                flow.replyState = Object.assign({}, flow.replyState, {attachments: files})
+            const host = flow.hostWhere(s => s.draftId === id)
+            if (host)
+                flow.setState(host, Object.assign({}, flow.stateOf(host), {attachments: files}))
             if (flow.closedReply?.draftId === id)
                 flow.closedReply = Object.assign({}, flow.closedReply, {attachments: files})
             flow.hydrating = false
@@ -1091,7 +1211,7 @@ Item {
             if (version !== flow.versions[id]) return
             const removed = flow.writes[id]?.remove
             delete flow.writes[id]
-            for (const writer of [sheetWriter, replyWriter]) {
+            for (const writer of flow.hosts().map(flow.writerOf)) {
                 if (writer.state?.draftId === id && !writer.dirty)
                     writer.statusText = removed ? "" : qsTr("Draft saved")
             }
@@ -1099,7 +1219,7 @@ Item {
         function onDraftFailed(id, version, text) {
             if (flow.versions[id] !== version) return
             let open = false
-            for (const writer of [sheetWriter, replyWriter]) {
+            for (const writer of flow.hosts().map(flow.writerOf)) {
                 if (writer.state?.draftId !== id) continue
                 writer.failed = true
                 writer.statusText = text
@@ -1120,13 +1240,12 @@ Item {
             if (!files.length) return
             const inlineFiles = files.filter(f => f.contentId).map((f, i) =>
                 Object.assign({}, f, {fileId: "stored:" + (1000000 + i)}))
-            for (const inline of [false, true]) {
-                const state = inline ? flow.replyState : flow.sheetState
+            for (const host of flow.hosts()) {
+                const state = flow.stateOf(host)
                 if (!state || state.kind === "new" || state.message !== message || state.originalFiles) continue
                 const next = flow.withForwardedFiles(Object.assign({}, state, {originalFiles: files, inlineFiles}))
                 flow.hydrating = true
-                if (inline) flow.replyState = next
-                else flow.sheetState = next
+                flow.setState(host, next)
                 flow.hydrating = false
                 flow.changeFiles(next, next.attachments ?? [], next.nextFilePos ?? 0)
             }
@@ -1197,6 +1316,8 @@ Item {
                 flow.replyState = null
                 flow.replyLeft(state.message)
             }
+            const win = flow.windows.find(w => w.state.key === key)
+            if (win) flow.releaseWindow(win)
             const options = flow.sendOptions[key] ?? {}
             delete flow.sendOptions[key]
             if (options.archive) {
@@ -1333,46 +1454,14 @@ Item {
         value: flow.suggest(flow.replyEditor.recipientEditor.activeText, flow.replyState)
     }
 
-    // The draft's More menu (booking.md H-3, H-4): booking's links and times, or "Set up
-    // booking…" while it is off; then "Send later…". It and Share times are made on first use
-    // and kept: a popup makes its content when it is made, and most drafts never open
-    // them.
     Binding { target: flow.replyEditor; property: "canMore"; value: true }
-    // The draft the menu and Share times work on.
+    // The draft the More menu and Share times work on: the reply, the sheet or a window's form.
     // The sheet is a popup, not an Item.
     property QtObject bookingEditor: null
     // "Set up booking…" from a draft: Settings › Booking, then back to it (`reply`: its first
     // recipient's first name).
     signal bookingSetupRequested(string reply)
-    Loader {
-        id: bookingMenuLoader
-        active: false
-        sourceComponent: BookingComposeMenu {
-            canSendLater: flow.bookingEditor?.canSendLater ?? false
-            plainText: flow.bookingEditor?.plainText ?? false
-            onSpellingChosen: choice => settings.spelling = choice
-            onPlainTextToggled: if (flow.bookingEditor) flow.setPlainText(flow.bookingEditor, !flow.bookingEditor.plainText)
-            onShareTimesRequested: flow.openShareTimes(flow.bookingEditor)
-            onSendLaterRequested: Qt.callLater(() => flow.bookingEditor?.openSendMenu())
-            onMessage: text => flow.notify(text)
-            onSetupRequested: {
-                const state = flow.bookingEditor === flow.replyEditor ? flow.replyState : flow.sheetState
-                flow.bookingSetupRequested(String(state?.recipients?.[0]?.name ?? "").split(" ")[0])
-            }
-        }
-    }
-    Loader {
-        id: shareTimesLoader
-        active: false
-        sourceComponent: BookingShareTimes {
-            anchor: flow.bookingEditor === sheet ? sheet.bodyEditor : flow.bookingEditor ?? flow
-            editor: flow.bookingEditor
-        }
-    }
-    function bookingMenu() {
-        bookingMenuLoader.active = true
-        return bookingMenuLoader.item
-    }
+    function bookingMenu() { return popups.bookingMenu() }
     // The palette's booking commands, and "Back to your reply" after a setup.
     function insertBookingLink(eventType) {
         const editor = flow.replyEditor ?? sheet
@@ -1387,12 +1476,13 @@ Item {
     }
     function openShareTimes(editor) {
         bookingEditor = editor
-        shareTimesLoader.active = true
-        shareTimesLoader.item.open()
+        const loader = popupsOf(editor).shareTimes
+        loader.active = true
+        loader.item.open()
     }
     function openBookingMenu(anchor, editor) {
         bookingEditor = editor
-        const menu = bookingMenu()
+        const menu = popupsOf(editor).bookingMenu()
         menu.insert = text => editor.insertText(text)
         menu.openFrom(anchor)
     }
@@ -1409,7 +1499,7 @@ Item {
         function onAttachClicked() { flow.chooseFiles(flow.replyState) }
         function onFilesDropped(urls) { if (flow.replyState) flow.addFiles(flow.replyState.draftId, urls) }
         function onAttachmentOpened(i) { flow.previewFile(flow.replyState, flow.replyEditor, i) }
-        function onAttachmentOpenExternal(i) { fileViewer.openFile(flow.filesOf(flow.replyState)[i]) }
+        function onAttachmentOpenExternal(i) { popups.fileViewer.openFile(flow.filesOf(flow.replyState)[i]) }
         function onAttachmentRemoved(i) { flow.removeFile(flow.replyState, i) }
         function onRecipientEntered(text, field) { flow.editRecipients(true, JSON.parse(Composer.recipients(text)), field) }
         function onSuggestionAccepted(index, field) { flow.acceptPerson(true, flow.replyEditor.suggestions[index], field) }
@@ -1424,12 +1514,7 @@ Item {
             flow.discard(state)
             flow.replyLeft(state.message)
         }
-        function onPopOutClicked() {
-            replyWriter.flush()
-            const state = flow.replyFields(false)
-            flow.replyState = null
-            flow.show(state, true)
-        }
+        function onPopOutClicked() { flow.popOut(flow.replyEditor) }
         function onModeChanged() {
             if (!flow.replyState || flow.replyState.kind === flow.replyEditor.mode)
                 return
@@ -1457,11 +1542,11 @@ Item {
         onMoreClicked: anchor => flow.openBookingMenu(anchor, sheet)
         onFilesDropped: urls => { if (flow.sheetState) flow.addFiles(flow.sheetState.draftId, urls) }
         onAttachmentOpened: i => flow.previewFile(flow.sheetState, sheet, i)
-        onAttachmentOpenExternal: i => fileViewer.openFile(flow.filesOf(flow.sheetState)[i])
+        onAttachmentOpenExternal: i => popups.fileViewer.openFile(flow.filesOf(flow.sheetState)[i])
         onAttachmentRemoved: i => flow.removeFile(flow.sheetState, i)
         canSend: !!sender && !flow.fileStatus(flow.sheetState) && flow.hasRecipient(flow.sheetState, recipientEditor)
         canSendAndArchive: flow.canSendAndArchive(flow.sheetState)
-        canPopOut: false
+        onPopOutClicked: flow.popOut(sheet)
         accounts: flow.senders
         fromAddress: flow.senderOf(flow.sheetState)?.address ?? ""
         recipients: flow.sheetState ? flow.sheetState.recipients : []
@@ -1498,6 +1583,131 @@ Item {
                     sheetWriter.failed = true
                     sheetWriter.statusText = qsTr("Hyperbox could not save the draft")
                 })
+            }
+        }
+    }
+
+    // Pop out: the composition of the sheet or the reply moves into a window of its own, with its
+    // draft, its caret and the addresses still being typed. `close`: the sheet closes (false when
+    // it shows another composition at once).
+    function popOut(x, close = true) {
+        const host = hostOf(x)
+        if (!stateOf(host) || (host !== sheet && host !== replyEditor)) return
+        const state = Object.assign(fieldsOf(host, false), { cursor: editorOf(host).cursorPosition })
+        writerOf(host).flush()
+        if (host === replyEditor) {
+            replyState = null
+        } else {
+            sheetState = null
+            if (close) sheet.close()
+        }
+        openWindow(state)
+    }
+    // A closed window waits here for the next pop out: a window is never destroyed while the app
+    // runs, so no popup in it can be in its exit transition when it goes.
+    property var windowPool: []
+    // A compose window closed (sent, discarded, or closed with its draft kept).
+    signal windowClosed()
+    function openWindow(state) {
+        state = Object.assign(withAvailableSender(state), { inWindow: true })
+        let win = windowPool.find(w => !w.state)
+        if (!win) {
+            win = windowMaker.createObject(flow)
+            windowPool = windowPool.concat([win])
+        }
+        hydrating = true
+        win.state = state
+        win.state = state = hydrate(win.form, state)
+        windows = windows.concat([win])
+        raiseWindow(win)
+        win.form.focusFirst()
+        if (state.cursor !== undefined) win.form.bodyEditor.cursorPosition = Math.min(state.cursor, win.form.bodyEditor.length)
+        hydrating = false
+        win.writer.reset(revision(state) > 0)
+        if (!revision(state) && !empty(state)) win.writer.edit()
+    }
+    function raiseWindow(win) {
+        win.show()
+        // The offscreen platform (tests, captures) cannot raise a window, and says so.
+        if (Qt.platform.pluginName !== "offscreen") win.raise()
+        win.requestActivate()
+    }
+    function releaseWindow(win) {
+        win.writer.reset(false)
+        windows = windows.filter(w => w !== win)
+        win.state = null
+        win.hide()
+        windowClosed()
+    }
+    // Esc, the close button or the window's close: the draft stays, as for the sheet. A draft
+    // that cannot be saved keeps its window open and says why.
+    function closeWindow(win) {
+        if (!win.state) return
+        commitCompleteInputs(win.form.recipientEditor)
+        const state = fieldsOf(win, false)
+        win.writer.flush()
+        if (empty(state)) {
+            releaseWindow(win)
+            return
+        }
+        const problem = !account(state.account) ? qsTr("Choose a From account to save this draft.")
+            : Composer.flushDrafts() !== "" ? qsTr("Hyperbox could not save the draft") : ""
+        if (problem) {
+            win.writer.failed = true
+            win.writer.statusText = problem
+            return
+        }
+        releaseWindow(win)
+        showToast({message: qsTr("Draft saved"), action: qsTr("Open")}, () => resumeDraft(state.draftId))
+    }
+    Component {
+        id: windowMaker
+        ComposeWindow {
+            id: w
+            readonly property alias writer: writer
+            readonly property alias popups: windowPopups
+            readonly property var sender: w.state ? flow.account(w.state.account) : null
+            closing: flow.quitting
+            onCloseRequested: flow.closeWindow(w)
+            DraftWriter { id: writer; host: w }
+            ComposerPopups { id: windowPopups }
+
+            form.status: w.state && !sender ? qsTr("Choose a From account to save and send.") : writer.failed ? writer.statusText : flow.fileStatus(w.state) || writer.statusText
+            form.statusError: writer.failed
+            form.onSubjectChanged: writer.edit()
+            form.attachments: flow.filesOf(w.state)
+            form.canAttach: !!sender
+            form.pasteAttachment: () => flow.pasteFiles(w.state)
+            form.cleanHtml: html => Composer.cleanHtml(html)
+            form.spelling: Spelling
+            form.formatBarShown: settings.sheetFormatBar
+            form.onFormatBarShownChanged: settings.sheetFormatBar = w.form.formatBarShown
+            form.onAttachClicked: flow.chooseFiles(w.state)
+            form.canMore: true
+            form.onMoreClicked: anchor => flow.openBookingMenu(anchor, w.form)
+            form.onFilesDropped: urls => { if (w.state) flow.addFiles(w.state.draftId, urls) }
+            form.onAttachmentOpened: i => flow.previewFile(w.state, w.form, i)
+            form.onAttachmentOpenExternal: i => windowPopups.fileViewer.openFile(flow.filesOf(w.state)[i])
+            form.onAttachmentRemoved: i => flow.removeFile(w.state, i)
+            form.canSend: !!sender && !flow.fileStatus(w.state) && flow.hasRecipient(w.state, w.form.recipientEditor)
+            form.canSendAndArchive: flow.canSendAndArchive(w.state)
+            form.accounts: flow.senders
+            form.fromAddress: flow.senderOf(w.state)?.address ?? ""
+            form.recipients: w.state ? w.state.recipients : []
+            form.sending: w.state !== null && flow.sendingKey === w.state.key
+            form.enabled: !w.form.sending
+            form.suggestions: flow.suggest(w.form.recipientEditor.activeText, w.state)
+            form.onSuggestionAccepted: (index, field) => flow.acceptPerson(w, w.form.suggestions[index], field)
+            form.onRecipientEntered: (text, field) => flow.editRecipients(w, JSON.parse(Composer.recipients(text)), field)
+            form.onRecipientRemoved: index => flow.editRecipients(w, [], "", index)
+            form.onFromChanged: address => flow.chooseFrom(w, address)
+            form.onSendClicked: flow.send(flow.fieldsOf(w))
+            form.onSendLaterChosen: when => flow.send(flow.fieldsOf(w), { at: when })
+            form.onSendAndArchiveClicked: flow.send(flow.fieldsOf(w), { archive: true })
+            form.onDiscardClicked: {
+                const state = flow.fieldsOf(w)
+                flow.releaseWindow(w)
+                flow.discard(state)
             }
         }
     }

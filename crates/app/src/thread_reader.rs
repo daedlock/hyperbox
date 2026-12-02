@@ -492,6 +492,13 @@ impl qobject::ThreadReader {
         let qt = self.qt_thread();
         let s = service();
         s.spawn(async move {
+            let no_reply = match s.engine.reminders().await {
+                Ok(reminders) => reminders.iter().any(|r| r.thread == id),
+                Err(e) => {
+                    log::warn!("the reminders did not load: {e}");
+                    false
+                }
+            };
             let result = s
                 .read(move |store| {
                     let messages = store.thread(id)?;
@@ -503,9 +510,10 @@ impl qobject::ThreadReader {
                     let accounts = s.accounts();
                     let own = crate::compose::sender::own_addresses(&accounts);
                     let own: Vec<_> = own.iter().map(String::as_str).collect();
-                    let json =
-                        serde_json::to_string(&view::reader(&messages, &account, &folders, &own))
-                            .map_err(|e| Error::Invalid(e.to_string()))?;
+                    let mut reader = view::reader(&messages, &account, &folders, &own);
+                    reader.no_reply = no_reply;
+                    let json = serde_json::to_string(&reader)
+                        .map_err(|e| Error::Invalid(e.to_string()))?;
                     let newest = messages
                         .iter()
                         .filter(|(_, body)| html::renders(body))

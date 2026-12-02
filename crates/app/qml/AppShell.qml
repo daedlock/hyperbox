@@ -30,6 +30,9 @@ AppFrame {
     property bool matchHtmlMail: true
     // Settings › Compose › Default reply: R and the main reply buttons reply to all.
     property bool defaultReplyAll: false
+    // Settings › Compose › Mark addresses outside my domains, and the domains typed there.
+    property bool markExternal: false
+    property string internalDomainsText: ""
     // Settings › Advanced: collapsed messages whose page loads before a click.
     property int preparedPages: 2
     property alias dimReadThreads: list.dimReadThreads
@@ -470,6 +473,12 @@ AppFrame {
             if (root.mailbox === "inbox" && root.folder === "" && !inbox.searching) root.unarchived = thread
         }
         defaultReplyAll: root.defaultReplyAll
+        internalDomains: {
+            if (!root.markExternal) return []
+            // With no domain typed they are the accounts': read again when the accounts change.
+            const accounts = root.accounts
+            return accounts.length ? JSON.parse(Composer.internalDomains(root.internalDomainsText)) : []
+        }
         canReplyAllTo: id => stack.byId[id]?.can_reply_all === true
         canReplyListTo: id => stack.byId[id]?.can_reply_list === true
         workspaceActive: root.mailContentActive
@@ -1847,6 +1856,7 @@ AppFrame {
             address: root.thread ? root.thread.account.address : row?.address ?? ""
             folders: root.thread ? root.thread.folders : []
             starred: root.messages.some(m => m.starred)
+            noReply: root.thread?.noReply ?? false
         }
         // A thread that takes longer than delay-skeleton to load (LoadingEmptyKit,
         // "Loading thread").

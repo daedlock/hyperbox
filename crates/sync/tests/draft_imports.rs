@@ -118,7 +118,7 @@ async fn a_sent_import_trashes_the_other_clients_draft_after_the_send() {
         .unwrap();
     let draft = editor(t.account, 2).content;
     t.engine
-        .send_editor(KEY.into(), t.account, draft, None, None)
+        .send_editor(KEY.into(), t.account, draft, None, None, Default::default())
         .await
         .unwrap();
     // In the undo window the draft is not sent, and its source stays.

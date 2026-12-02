@@ -11,11 +11,12 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
 use crate::jobs::{self, Job};
+use crate::replies::NewWatch;
 use crate::{OutboxId, OutboxItem, OutboxState};
 use hyperbox_core::contract::source::SyncCursor;
 
 /// The newest schema of the queue file that this build reads and writes.
-pub const VERSION: u32 = 15;
+pub const VERSION: u32 = 16;
 
 const SCHEMA: &str = "
 CREATE TABLE actions (
@@ -282,6 +283,9 @@ impl Queue {
             if version < 15 {
                 tx.execute_batch(crate::drafts::SCHEMA_15).db()?;
             }
+            if version < 16 {
+                tx.execute_batch(crate::replies::SCHEMA).db()?;
+            }
             if tx
                 .prepare("PRAGMA foreign_key_check")
                 .db()?
@@ -457,17 +461,38 @@ impl Queue {
 
     #[cfg(test)]
     pub fn add_outbox(&mut self, new: NewOutbox) -> Result<OutboxId> {
-        self.add_from_editor(new, None)
+        self.add_from_editor(new, None, None)
     }
 
+    /// Adds the Message with its reply watches (`watch`), and ties the local editor `editor`
+    /// (its key and revision) to it, in one transaction.
     pub(crate) fn add_from_editor(
         &mut self,
         new: NewOutbox,
         editor: Option<(&str, i64)>,
+        watch: Option<&NewWatch>,
     ) -> Result<OutboxId> {
         let account = new.account;
         let tx = self.conn.transaction().db()?;
+        let (message_id, subject, reply, scheduled) = (
+            new.message_id.clone(),
+            new.draft.subject.clone(),
+            new.reply,
+            !new.undo_window,
+        );
         let id = insert_outbox(&tx, new)?;
+        if let Some(watch) = watch {
+            crate::replies::insert(
+                &tx,
+                id.0,
+                account,
+                &message_id,
+                &subject,
+                reply,
+                scheduled,
+                watch,
+            )?;
+        }
         if let Some((key, revision)) = editor
             && tx
                 .execute(
@@ -578,6 +603,7 @@ impl Queue {
     }
 
     /// Expedite the original row, including a failed attempt. Never steal an active send.
+    /// A reply held by its cancel watch leaves too: the person sends it anyway.
     pub fn send_now(&mut self, id: OutboxId, now: i64) -> Result<AccountId> {
         let account = self
             .conn
@@ -591,6 +617,7 @@ impl Queue {
             .optional()
             .db()?;
         if let Some(account) = account {
+            crate::replies::release(&self.conn, id)?;
             return Ok(AccountId(account));
         }
         if self
@@ -667,26 +694,54 @@ impl Queue {
     }
 
     /// The send time (ms) of the Account's next queued Outbox Message.
+    #[cfg(test)]
     pub fn next_due(&self, account: AccountId) -> Result<Option<i64>> {
+        self.next_due_synced(account, i64::MAX)
+    }
+
+    /// The next send time of the Account's Outbox, without the Messages that its reply watches
+    /// hold: someone replied first, or the Account has not synced since their time (`synced`,
+    /// ms; [`crate::replies`]).
+    pub fn next_due_synced(&self, account: AccountId, synced: i64) -> Result<Option<i64>> {
         self.conn
             .query_row(
-                "SELECT min(send_at) FROM outbox WHERE account = ? AND state = 'queued' AND held_ms IS NULL",
-                [account.0],
+                &format!(
+                    "SELECT min(send_at) FROM outbox WHERE account = ?1 AND state = 'queued'
+                     AND held_ms IS NULL AND NOT {}",
+                    crate::replies::held_sql("?2")
+                ),
+                params![account.0, synced],
                 |r| r.get(0),
             )
             .db()
     }
 
     /// The Account's oldest Outbox Message due at `now` (ms), moved to `sending`.
+    #[cfg(test)]
     pub fn claim_due(&mut self, account: AccountId, now: i64) -> Result<Option<Claimed>> {
+        self.claim_due_synced(account, now, i64::MAX)
+    }
+
+    /// [`Queue::claim_due`] without the Messages that their reply watches hold (see
+    /// [`Queue::next_due_synced`]).
+    pub fn claim_due_synced(
+        &mut self,
+        account: AccountId,
+        now: i64,
+        synced: i64,
+    ) -> Result<Option<Claimed>> {
         let tx = self.conn.transaction().db()?;
         let row = tx
             .query_row(
-                "UPDATE outbox SET state = 'sending', undo_window = 0 WHERE id = (
-                     SELECT id FROM outbox WHERE account = ? AND state = 'queued' AND held_ms IS NULL AND send_at <= ?
+                &format!(
+                    "UPDATE outbox SET state = 'sending', undo_window = 0 WHERE id = (
+                     SELECT id FROM outbox WHERE account = ?1 AND state = 'queued' AND held_ms IS NULL
+                         AND send_at <= ?2 AND NOT {}
                      ORDER BY send_at, id LIMIT 1)
                  RETURNING id, message_id, provider_thread, reply",
-                params![account.0, now],
+                    crate::replies::held_sql("?3")
+                ),
+                params![account.0, now, synced],
                 |r| {
                     Ok((
                         r.get::<_, i64>(0)?,
@@ -742,6 +797,8 @@ impl Queue {
     /// After a send, in one transaction: removes the Message from the Outbox, queues its Sent
     /// copy (`append`: the Sent Folder and the bytes) and the answered flag of the Message it
     /// replies to.
+    /// Its reminder starts at `now`, with the Message-IDs of the Thread then (`known`).
+    #[allow(clippy::too_many_arguments)]
     pub fn complete_send(
         &mut self,
         id: OutboxId,
@@ -749,9 +806,12 @@ impl Queue {
         append: Option<Job>,
         raw: Vec<u8>,
         answered: Option<(String, crate::edits::Edit)>,
+        now: i64,
+        known: &[String],
     ) -> Result<()> {
         let tx = self.conn.transaction().db()?;
         crate::drafts::sent(&tx, id)?;
+        crate::replies::sent(&tx, id, now, known)?;
         tx.execute("DELETE FROM outbox WHERE id = ?", [id.0]).db()?;
         if let Some(job) = append {
             jobs::insert(&tx, account, None, &job, &raw, "queued")?;
@@ -804,6 +864,7 @@ impl Queue {
             ));
         }
         let draft = restore(&tx, AccountId(account), draft(&tx, id.0)?)?;
+        crate::replies::taken(&tx, id)?;
         tx.execute("DELETE FROM outbox WHERE id = ?", [id.0]).db()?;
         tx.commit().db()?;
         Ok((AccountId(account), draft))
@@ -843,6 +904,7 @@ impl Queue {
             "move_keys",
             "move_plan",
             "sent_bodies",
+            "reply_watch",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE account = ?"),
@@ -1087,7 +1149,7 @@ mod tests {
         q.claim_due(AccountId(1), 1_000).unwrap().unwrap();
         q.mark_submitting(id).unwrap();
         let lock = hold_write_lock(&path);
-        q.complete_send(id, AccountId(1), None, vec![], None)
+        q.complete_send(id, AccountId(1), None, vec![], None, 0, &[])
             .unwrap();
         lock.join().unwrap();
         assert!(q.outbox(0).unwrap().is_empty());
@@ -1281,7 +1343,7 @@ mod tests {
         assert_eq!(claimed.reply, Some(MessageId(9)));
         assert_eq!(claimed.draft.attachments, original.draft.attachments);
         queue
-            .complete_send(claimed.id, AccountId(1), None, vec![], None)
+            .complete_send(claimed.id, AccountId(1), None, vec![], None, 0, &[])
             .unwrap();
         assert!(
             !queue

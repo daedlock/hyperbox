@@ -697,7 +697,7 @@ T.Control {
                 account: model.account ?? 1
                 count: model.count ?? 1
                 unread: model.unread ?? false
-                status: model.status ?? (root.replyDraftThreads[model.threadId] ? "draft" : "")
+                status: model.status ?? (root.replyDraftThreads[model.threadId] ? "draft" : model.noReply ? "noReply" : "")
                 dimReadThreads: root.dimReadThreads
                 automated: model.automated ?? false
                 attachment: model.attachment ?? false

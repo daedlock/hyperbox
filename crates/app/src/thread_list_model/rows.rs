@@ -32,10 +32,11 @@ pub(super) enum Role {
     SearchGroup,
     Checked,
     Group,
+    NoReply,
 }
 
 impl Role {
-    pub(super) const ALL: [Role; 16] = [
+    pub(super) const ALL: [Role; 17] = [
         Role::ThreadId,
         Role::From,
         Role::Subject,
@@ -52,6 +53,7 @@ impl Role {
         Role::SearchGroup,
         Role::Checked,
         Role::Group,
+        Role::NoReply,
     ];
 
     pub(super) fn id(self) -> i32 {
@@ -82,6 +84,7 @@ impl Role {
             Role::AccountId => "accountId",
             Role::Checked => "checked",
             Role::Group => "group",
+            Role::NoReply => "noReply",
         }
     }
 
@@ -108,6 +111,7 @@ impl Role {
             // The model knows the selection; `data()` answers it.
             Role::Checked => QVariant::from(&false),
             Role::Group => QVariant::from(&QString::from(row.group.as_str())),
+            Role::NoReply => QVariant::from(&row.no_reply),
         }
     }
 }
@@ -123,6 +127,8 @@ pub(super) struct Row {
     pub(super) tone: u8,
     /// The group key when the list is grouped (`display::arrange`), else empty.
     pub(super) group: String,
+    /// A "Remind me if no reply" reminder fired for it: it shows "No reply yet".
+    pub(super) no_reply: bool,
 }
 
 /// The rows of `threads`: the name each shows is its newest sender who is not the Account
@@ -155,6 +161,7 @@ pub(super) fn rows(s: &Service, threads: Vec<ThreadRow>) -> Vec<Row> {
                 sender_email,
                 tone,
                 group: String::new(),
+                no_reply: false,
             }
         })
         .collect()

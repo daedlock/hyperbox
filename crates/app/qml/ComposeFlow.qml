@@ -272,8 +272,9 @@ Item {
     }
     DraftWriter { id: sheetWriter; host: sheet }
     DraftWriter { id: replyWriter; host: flow.replyEditor }
-    onSheetStateChanged: if (sheetState) sheetWriter.edit()
-    onReplyStateChanged: if (replyState) replyWriter.edit()
+    // A composition that leaves (sent, discarded, closed) takes its send choices with it.
+    onSheetStateChanged: sheetState ? sheetWriter.edit() : sheet.sendButton.reset()
+    onReplyStateChanged: replyState ? replyWriter.edit() : replyEditor?.sendButton.reset()
     function flushDrafts(reportError = true) {
         for (const host of [sheet].concat(windows)) {
             const state = stateOf(host)
@@ -826,7 +827,9 @@ Item {
             return
         if (!options.checked && askBeforeSend(state, options))
             return
-        const writer = writerOf(hostWhere(s => s.key === state.key) ?? sheet)
+        const host = hostWhere(s => s.key === state.key) ?? sheet
+        const watch = watchOf(formOf(host)?.sendButton ?? null, options.at ?? null)
+        const writer = writerOf(host)
         writer.stop()
         writer.dirty = false
         submit(state, false)
@@ -839,8 +842,16 @@ Item {
             subject: state.subject, text: state.text, html: state.html ?? "", plain: !!state.plain, message: state.message,
             from: senderOf(state)?.address ?? "",
             signature: state.signature && !state.signatureOff ? { html: state.signature.html, below: state.signature.below } : null,
-            at: options.at ? Math.floor(options.at.getTime() / 1000) : null
+            at: options.at ? Math.floor(options.at.getTime() / 1000) : null,
+            remindAt: watch.remindAt, cancelOnReply: watch.cancelOnReply
         }))
+    }
+    // The send menu's "Remind me if no reply" and "Cancel if someone replies" for a send at `at`
+    // (a Date, or null for now): { remindAt (Unix seconds or null), cancelOnReply }. Cancel
+    // goes with Send later only.
+    function watchOf(button, at) {
+        const remind = button?.remindFor(at) ?? null
+        return { remindAt: remind ? Math.floor(remind.getTime() / 1000) : null, cancelOnReply: !!at && !!button?.cancelOnReply }
     }
     // Send later, Send and archive: { at, archive } by send key; the archived thread by Outbox id,
     // which Undo brings back to the Inbox.
@@ -857,6 +868,21 @@ Item {
     // Settings › Appearance › Compose › Undo send: 0 (off), 5, 10, 20 or 30 seconds. The
     // settings page writes the file at once; the engine takes the value before each send.
     function undoSeconds() { return Number(settings.value("undoSend", 10)) }
+    // Settings › Compose › "Mark addresses outside my domains": the domains while it is on, else
+    // []. Chips outside them show the warning tone, and the checks before a send count them.
+    property var internalDomains: []
+    // The addresses of a composition outside those domains, lower case: their chips.
+    function externalOf(state) {
+        if (!state || !internalDomains.length) return []
+        const domains = JSON.stringify(internalDomains)
+        return state.recipients.filter(r => Composer.isExternal(r.email ?? "", domains)).map(r => r.email.toLowerCase())
+    }
+    Binding { target: sheet.recipientEditor; property: "externalEmails"; value: flow.externalOf(flow.sheetState) }
+    Binding { target: flow.replyEditor?.recipientEditor ?? null; property: "externalEmails"; value: flow.externalOf(flow.replyState) }
+    // Cancel if someone replies: in a reply only.
+    Binding { target: sheet.sendButton; property: "canCancelOnReply"; value: flow.isReply(flow.sheetState?.kind) }
+    Binding { target: flow.replyEditor?.sendButton ?? null; property: "canCancelOnReply"; value: flow.isReply(flow.replyState?.kind) }
+
 
     // The checks before a send (compose::checks): a forgotten file, no subject, Reply all after
     // Bcc, many people. Anything found asks first; true when the dialog opened.
@@ -866,7 +892,7 @@ Item {
             kind: state.kind, account: state.account, recipients: state.recipients, subject: state.subject,
             text: state.text, html: state.html ?? "", plain: !!state.plain,
             signature: state.signature && !state.signatureOff ? { html: state.signature.html, below: state.signature.below } : null,
-            files: (state.attachments ?? []).length, inBcc: !!state.inBcc
+            files: (state.attachments ?? []).length, inBcc: !!state.inBcc, internal: internalDomains
         })))
         if (!problems.length) return false
         const sendCheck = popupsOf(hostWhere(s => s.key === state.key)).sendCheck
@@ -1354,6 +1380,12 @@ Item {
                                () => flow.undo(outbox))
             }
         }
+        // A scheduled reply that someone answered first is a draft again.
+        function onRepliedFirst(outbox, subject, name) {
+            delete flow.queued[outbox]
+            flow.showToast({ message: qsTr("“%1” went back to Drafts: %2 replied").arg(subject.trim() || qsTr("No subject")).arg(name),
+                             icon: "pencil" })
+        }
         function onRefused(key, text) {
             delete flow.pending[key]
             delete flow.sendOptions[key]
@@ -1717,6 +1749,8 @@ Item {
             form.onFromChanged: address => flow.chooseFrom(w, address)
             form.onSendClicked: flow.send(flow.fieldsOf(w))
             form.onSendLaterChosen: when => flow.send(flow.fieldsOf(w), { at: when })
+            form.sendButton.canCancelOnReply: flow.isReply(w.state?.kind)
+            form.recipientEditor.externalEmails: flow.externalOf(w.state)
             form.onSendAndArchiveClicked: flow.send(flow.fieldsOf(w), { archive: true })
             form.onDiscardClicked: {
                 const state = flow.fieldsOf(w)

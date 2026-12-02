@@ -116,6 +116,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "undoFailed"]
         fn undo_failed(self: Pin<&mut Composer>, outbox: f64, text: QString);
+        /// A scheduled reply went back to the Drafts: `name` replied first ("Cancel if
+        /// someone replies").
+        #[qsignal]
+        #[cxx_name = "repliedFirst"]
+        fn replied_first(self: Pin<&mut Composer>, outbox: f64, subject: QString, name: QString);
         /// `outbox` left Hyperbox.
         #[qsignal]
         fn delivered(self: Pin<&mut Composer>, outbox: f64);
@@ -159,6 +164,16 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "sendProblems"]
         fn send_problems(self: &Composer, json: &QString) -> QString;
+        /// The domains of "Mark addresses outside my domains" as a JSON list: the ones `typed`
+        /// names, else those of the accounts' own addresses without public mail services.
+        #[qinvokable]
+        #[cxx_name = "internalDomains"]
+        fn internal_domains(self: &Composer, typed: &QString) -> QString;
+        /// Whether `email` is outside `domains` (a JSON list from internalDomains): its chip
+        /// shows the warning tone. False for an empty list.
+        #[qinvokable]
+        #[cxx_name = "isExternal"]
+        fn is_external(self: &Composer, email: &QString, domains: &QString) -> bool;
         /// Puts a composition (`compose::Request` as JSON) in the Outbox. Answers with `sent` or
         /// `refused` and the same `key`.
         #[qinvokable]
@@ -228,7 +243,7 @@ use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{QDateTime, QString, QTimeZone};
 use hyperbox_core::contract::Error;
 use hyperbox_core::contract::model::{AccountId, MessageId, SubmitBackend, Timestamp};
-use hyperbox_sync::{AccountState, Event, OutboxId, OutboxState};
+use hyperbox_sync::{AccountState, Event, OutboxId, OutboxState, RepliedFirst, Watch};
 use serde::Serialize;
 use serde_json::json;
 use tokio::sync::{Notify, broadcast::error::RecvError, mpsc};
@@ -278,6 +293,8 @@ enum OutboxAction {
     Undo(OutboxId),
     Retry(OutboxId),
     Reschedule(OutboxId, Timestamp),
+    /// Someone replied before a scheduled reply that cancels then: back to the Drafts.
+    RepliedFirst(RepliedFirst),
     SendWaiting,
     Editor(drafts::Action),
     RefreshDrafts,
@@ -292,8 +309,21 @@ async fn run_outbox_actions(
     let mut editors = drafts::Worker::default();
     drafts::refresh(s, &qt).await;
     drafts::refresh_owned(s, &qt).await;
+    // Held while the app was closed, or before this run took them.
+    match s.engine.replied_first().await {
+        Ok(held) => {
+            for replied in held {
+                back_to_drafts(s, &qt, replied).await;
+            }
+        }
+        Err(e) => log::warn!("the replied scheduled mail did not load: {e}"),
+    }
     while let Some(action) = actions.recv().await {
         let result = match action {
+            OutboxAction::RepliedFirst(replied) => {
+                back_to_drafts(s, &qt, replied).await;
+                continue;
+            }
             OutboxAction::RefreshDrafts => {
                 drafts::refresh(s, &qt).await;
                 drafts::refresh_owned(s, &qt).await;
@@ -370,6 +400,36 @@ async fn run_outbox_actions(
     }
 }
 
+/// Takes a held scheduled reply back to the Drafts, and says who replied first. A Message
+/// already gone (an earlier run took it) says nothing.
+async fn back_to_drafts(s: &Service, qt: &CxxQtThread<qobject::Composer>, replied: RepliedFirst) {
+    let id = replied.outbox;
+    match s.engine.undo_editor(id, drafts::from_mime).await {
+        Ok(_) => {
+            drafts::refresh(s, qt).await;
+            let name = crate::view::display_name(&replied.from);
+            let _ = qt.queue(move |composer| {
+                composer.replied_first(
+                    id.0 as f64,
+                    QString::from(replied.subject.as_str()),
+                    QString::from(name.as_str()),
+                )
+            });
+        }
+        Err(Error::NotFound(_)) => {}
+        Err(e) => log::warn!("a replied scheduled mail stays in the Outbox: {e}"),
+    }
+}
+
+/// What a send watches for (`Watch`), from the composer's JSON: `remindAt` (Unix seconds) and
+/// `cancelOnReply`.
+#[derive(serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct SendWatch {
+    remind_at: Option<Timestamp>,
+    cancel_on_reply: bool,
+}
+
 /// An undo or a retry that came too late, for people.
 fn too_late(e: Error) -> String {
     match e {
@@ -428,6 +488,10 @@ impl cxx_qt::Initialize for qobject::Composer {
                         Ok(Event::Outbox { id, state, .. }) => break Some((id, state)),
                         Ok(Event::DraftsChanged { .. }) => {
                             let _ = tx.send(OutboxAction::RefreshDrafts);
+                            continue;
+                        }
+                        Ok(Event::RepliedFirst(replied)) => {
+                            let _ = tx.send(OutboxAction::RepliedFirst(replied));
                             continue;
                         }
                         Err(RecvError::Lagged(_)) => {
@@ -576,6 +640,17 @@ impl qobject::Composer {
         QString::from(to_json(&problems).as_str())
     }
 
+    fn internal_domains(&self, typed: &QString) -> QString {
+        let own = own_addresses(service());
+        let domains = crate::compose::checks::internal_domains(&typed.to_string(), &own);
+        QString::from(to_json(&domains).as_str())
+    }
+
+    fn is_external(&self, email: &QString, domains: &QString) -> bool {
+        let domains: Vec<String> = serde_json::from_str(&domains.to_string()).unwrap_or_default();
+        crate::compose::checks::is_external(&email.to_string(), &domains)
+    }
+
     fn send(&self, key: i32, json: &QString) {
         self.queue_outbox(OutboxAction::Send(key, json.to_string()));
     }
@@ -699,6 +774,7 @@ async fn send_composition(
             }
         }
     }
+    let watch: SendWatch = serde_json::from_value(state.clone()).unwrap_or_default();
     let request: Request = serde_json::from_value(state)
         .map_err(|_| Error::Invalid("Could not read the draft.".into()))?;
     let account = AccountId(request.account);
@@ -722,12 +798,18 @@ async fn send_composition(
     let reply = original
         .filter(|(_, meta, _)| request.kind.is_reply() && meta.account == account)
         .map(|(_, meta, _)| meta.id);
+    let watch = Watch {
+        remind_at: watch.remind_at,
+        cancel_on_reply: watch.cancel_on_reply,
+    };
     let id = if let Some(key) = key {
         s.engine
-            .send_editor(key, account, draft, reply, request.at)
+            .send_editor(key, account, draft, reply, request.at, watch)
             .await?
     } else {
-        s.engine.send(account, draft, reply, request.at).await?
+        s.engine
+            .send_watched(account, draft, reply, request.at, watch)
+            .await?
     };
     let offline = matches!(
         s.engine.account_state(account),

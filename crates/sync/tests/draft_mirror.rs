@@ -231,7 +231,14 @@ async fn sparse_draft_files_follow_the_committed_revision_and_survive_discard_un
         ..Default::default()
     };
     let id = engine
-        .send_editor(key.into(), app.account, draft, None, None)
+        .send_editor(
+            key.into(),
+            app.account,
+            draft,
+            None,
+            None,
+            Default::default(),
+        )
         .await
         .unwrap();
     engine.send_now(id).await.unwrap();

@@ -52,6 +52,8 @@ pub use moving::{KeyListing, KeyPage, MessageKey, Switched};
 mod queue;
 mod scheduled;
 pub use queue::VERSION as QUEUE_SCHEMA_VERSION;
+mod replies;
+pub use replies::{Reminder, RepliedFirst, Watch};
 mod search;
 pub use search::CachedMatches;
 mod sending;
@@ -289,6 +291,18 @@ pub enum Event {
         message: MessageId,
         part: String,
     },
+    /// "Remind me if no reply": no one replied to the sent Message by its time. Its Thread is
+    /// now one of [`Engine::reminders`] (a `ThreadsChanged` follows).
+    NoReply {
+        account: AccountId,
+        thread: ThreadId,
+        subject: String,
+    },
+    /// Someone else wrote in the Thread of a scheduled reply that asked to cancel then
+    /// ([`Watch::cancel_on_reply`]). The Message stays in the Outbox and never leaves; the app
+    /// takes it back to the Drafts ([`Engine::undo_editor`]). [`Engine::replied_first`] lists
+    /// them again after a restart.
+    RepliedFirst(RepliedFirst),
 }
 
 /// The sync engine. Cheap to clone; the loops stop when the last clone is dropped.
@@ -315,6 +329,10 @@ struct Inner {
     preload_slot: tokio::sync::Semaphore,
     /// The attachment cache, once [`Engine::open_files`] opened it.
     files: std::sync::OnceLock<Arc<files::Files>>,
+    /// When each Account last synced, for the reply watches.
+    synced: Arc<replies::Synced>,
+    /// The task that checks the reply watches ([`replies`]).
+    watcher: Mutex<Option<JoinHandle<()>>>,
 }
 
 #[derive(Default)]
@@ -377,6 +395,14 @@ impl Drop for Gone {
 
 impl Drop for Inner {
     fn drop(&mut self) {
+        if let Some(watcher) = self
+            .watcher
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            watcher.abort();
+        }
         let loops = self.loops.get_mut().unwrap_or_else(PoisonError::into_inner);
         for r in loops.running.values() {
             r.worker.signals.select(None);
@@ -415,12 +441,19 @@ impl Engine {
         let db = Db::new(store, queue);
         // A move to Graph that a stop cut ends before any loop starts.
         db.call(moving::resume).await?;
+        let synced = Arc::new(replies::Synced::default());
+        let clock = Clock::new();
+        let watcher = tokio::spawn(watch_replies(
+            db.clone(),
+            clock.clone(),
+            Arc::clone(&synced),
+        ));
         let inner = Arc::new(Inner {
             metered: Default::default(),
             power_saver: Default::default(),
             events: db.events.clone(),
             db,
-            clock: Clock::new(),
+            clock,
             runtime: Handle::current(),
             undo_window: AtomicU64::new(undo_window.as_millis() as u64),
             loops: Mutex::default(),
@@ -429,6 +462,8 @@ impl Engine {
             reader_slots: Arc::new(tokio::sync::Semaphore::new(bodies::AT_ONCE)),
             preload_slot: tokio::sync::Semaphore::new(1),
             files: std::sync::OnceLock::new(),
+            synced,
+            watcher: Mutex::new(Some(watcher)),
         });
         tokio::spawn(scheduled::announce_due(Arc::downgrade(&inner)));
         Ok(Self { inner })
@@ -535,6 +570,7 @@ impl Engine {
             full_diff_poll: Default::default(),
             in_flight: self.inner.in_flight.clone(),
             calendar_throttle: Default::default(),
+            synced: Arc::clone(&self.inner.synced),
             blocked: Default::default(),
             sync_works: std::sync::atomic::AtomicBool::new(true),
             jobs_wait_for_sync: Default::default(),
@@ -893,7 +929,9 @@ impl Engine {
 
     /// Takes the Thread out of the Inbox. `Error::Rejected` for an IMAP Account without an
     /// Archive folder, before any change.
+    /// A "No reply yet" reminder of the Thread ends with it.
     pub async fn archive(&self, thread: ThreadId) -> Result<()> {
+        self.dismiss_reminder(thread).await?;
         self.local(move |s| local::archive(s, thread)).await
     }
 
@@ -917,9 +955,37 @@ impl Engine {
             .await
     }
 
-    /// Moves the Thread to the trash.
+    /// Moves the Thread to the trash. A "No reply yet" reminder of the Thread ends with it.
     pub async fn trash(&self, thread: ThreadId) -> Result<()> {
+        self.dismiss_reminder(thread).await?;
         self.local(move |s| local::trash(s, thread)).await
+    }
+
+    /// The reminders that fired ("No reply yet"), with their Threads as the store has them now.
+    pub async fn reminders(&self) -> Result<Vec<Reminder>> {
+        self.inner.db.call(replies::reminders).await
+    }
+
+    /// Ends the fired reminders of the Thread; its lists reload.
+    pub async fn dismiss_reminder(&self, thread: ThreadId) -> Result<()> {
+        let changed = self
+            .inner
+            .db
+            .call(move |s| replies::dismiss(s, thread))
+            .await?;
+        for account in changed {
+            self.emit(Event::ThreadsChanged { account });
+        }
+        Ok(())
+    }
+
+    /// The scheduled replies that someone else answered first and that are still in the
+    /// Outbox ([`Event::RepliedFirst`]).
+    pub async fn replied_first(&self) -> Result<Vec<RepliedFirst>> {
+        self.inner
+            .db
+            .call(|s| replies::replied_first(&s.queue.conn))
+            .await
     }
 
     /// Runs a local action. When it changed the store, the lists reload and the loop sends it,
@@ -949,7 +1015,22 @@ impl Engine {
         reply: Option<MessageId>,
         at: Option<Timestamp>,
     ) -> Result<OutboxId> {
-        self.queue_send(account, draft, reply, at, None).await
+        self.queue_send(account, draft, reply, at, None, Watch::default())
+            .await
+    }
+
+    /// [`Engine::send`] that also watches for replies ([`Watch`]): the watches start with the
+    /// Message, in the same transaction.
+    pub async fn send_watched(
+        &self,
+        account: AccountId,
+        draft: Draft,
+        reply: Option<MessageId>,
+        at: Option<Timestamp>,
+        watch: Watch,
+    ) -> Result<OutboxId> {
+        self.queue_send(account, draft, reply, at, None, watch)
+            .await
     }
 
     async fn queue_send(
@@ -959,13 +1040,15 @@ impl Engine {
         reply: Option<MessageId>,
         at: Option<Timestamp>,
         editor: Option<(String, i64)>,
+        watch: Watch,
     ) -> Result<OutboxId> {
-        let (record, provider_thread) = self
+        let cancel = watch.cancel_on_reply && at.is_some();
+        let (record, provider_thread, known) = self
             .inner
             .db
             .call(move |s| {
                 let record = local::account(s.store.as_ref(), account)?;
-                let thread = match reply {
+                let (thread, known) = match reply {
                     Some(r) => {
                         let m = local::message(s.store.as_ref(), r)?;
                         if m.account != account {
@@ -973,11 +1056,16 @@ impl Engine {
                                 "The reply is not in the account it is sent from.".into(),
                             ));
                         }
-                        m.provider_thread
+                        let known = if cancel {
+                            replies::thread_ids(s.store.as_ref(), r)?
+                        } else {
+                            Vec::new()
+                        };
+                        (m.provider_thread, known)
                     }
-                    None => None,
+                    None => (None, Vec::new()),
                 };
-                Ok((record, thread))
+                Ok((record, thread, known))
             })
             .await?;
         draft.from = Some(sender(&record, draft.from.take()));
@@ -1002,12 +1090,16 @@ impl Engine {
         })
         .await
         .map_err(|e| Error::Storage(format!("a build task stopped: {e}")))??;
+        let watch = (watch != Watch::default()).then_some(replies::NewWatch { watch, known, now });
         let id = self
             .inner
             .db
             .call(move |s| {
-                s.queue
-                    .add_from_editor(new, editor.as_ref().map(|(key, rev)| (key.as_str(), *rev)))
+                s.queue.add_from_editor(
+                    new,
+                    editor.as_ref().map(|(key, rev)| (key.as_str(), *rev)),
+                    watch.as_ref(),
+                )
             })
             .await?;
         self.emit(Event::Outbox {
@@ -1238,6 +1330,15 @@ impl Engine {
             stop(r.task).await;
             r.calendar.stop().await;
         }
+        let watcher = self
+            .inner
+            .watcher
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(watcher) = watcher {
+            stop(watcher).await;
+        }
         self.inner.db.close().await;
     }
 
@@ -1364,4 +1465,60 @@ pub(crate) fn new_message_id(address: &str) -> String {
         fastrand::u64(..),
         fastrand::u64(..)
     )
+}
+
+/// How long the watcher waits after a change before it looks: a sync saves many pages.
+const WATCH_SETTLE: Duration = Duration::from_secs(1);
+
+/// Checks the reply watches ([`replies::check`]) when the store changed, when an Account
+/// synced, and when a reminder is due. It runs until the engine drops or shuts down.
+async fn watch_replies(db: Db, clock: Clock, synced: Arc<replies::Synced>) {
+    let mut events = db.events.subscribe();
+    loop {
+        let next = match db.call(|s| replies::next_due(&s.queue.conn)).await {
+            Ok(next) => next,
+            Err(e) => {
+                log::warn!("reply watch: {e}");
+                None
+            }
+        };
+        // Wall time goes on while the computer sleeps: look at the clock at least each minute.
+        let wake = tokio::time::Instant::now() + Duration::from_secs(60);
+        let wake = next.map_or(wake, |due| wake.min(clock.instant(due)));
+        loop {
+            tokio::select! {
+                () = tokio::time::sleep_until(wake) => break,
+                () = synced.changed.notified() => break,
+                event = events.recv() => match event {
+                    Ok(Event::ThreadsChanged { .. } | Event::NewMail { .. })
+                    | Err(broadcast::error::RecvError::Lagged(_)) => break,
+                    Ok(_) => {}
+                    Err(broadcast::error::RecvError::Closed) => return,
+                },
+            }
+        }
+        tokio::time::sleep(WATCH_SETTLE).await;
+        while events.try_recv().is_ok() {}
+        let (now, all) = (clock.now_ms(), synced.all());
+        let found = match db.call(move |s| replies::check(s, now, &all)).await {
+            Ok(found) => found,
+            Err(e) => {
+                log::warn!("reply watch: {e}");
+                continue;
+            }
+        };
+        for (account, thread, subject) in found.fired {
+            let _ = db.events.send(Event::NoReply {
+                account,
+                thread,
+                subject,
+            });
+        }
+        for replied in found.replied_first {
+            let _ = db.events.send(Event::RepliedFirst(replied));
+        }
+        for account in found.changed {
+            let _ = db.events.send(Event::ThreadsChanged { account });
+        }
+    }
 }

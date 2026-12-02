@@ -17,7 +17,9 @@ pub mod ffi {
             angle_dy: i32,
             phase: i32,
             touchpad: bool,
+            modifiers: i32,
         ) -> bool;
+        fn hyperbox_app_send_pinch(x: f64, y: f64, scale: f64) -> bool;
     }
 
     extern "RustQt" {
@@ -49,8 +51,29 @@ pub mod ffi {
             phase: i32,
             touchpad: bool,
         ) -> bool;
+
+        /// Tests only: `send` with Ctrl held, as for a zoom.
+        #[qinvokable]
+        #[cxx_name = "sendCtrl"]
+        fn send_ctrl(
+            self: &WheelInput,
+            x: f64,
+            y: f64,
+            pixel_dy: i32,
+            angle_dy: i32,
+            phase: i32,
+            touchpad: bool,
+        ) -> bool;
+
+        /// Tests only: one touchpad pinch at (x, y) to `scale` times the size, through
+        /// QWindowSystemInterface.
+        #[qinvokable]
+        fn pinch(self: &WheelInput, x: f64, y: f64, scale: f64) -> bool;
     }
 }
+
+/// Qt::ControlModifier.
+const CONTROL: i32 = 0x0400_0000;
 
 #[derive(Default)]
 pub struct WheelInputRust;
@@ -73,6 +96,22 @@ impl ffi::WheelInput {
         phase: i32,
         touchpad: bool,
     ) -> bool {
-        ffi::hyperbox_app_send_wheel(x, y, pixel_dy, angle_dy, phase, touchpad)
+        ffi::hyperbox_app_send_wheel(x, y, pixel_dy, angle_dy, phase, touchpad, 0)
+    }
+
+    fn send_ctrl(
+        &self,
+        x: f64,
+        y: f64,
+        pixel_dy: i32,
+        angle_dy: i32,
+        phase: i32,
+        touchpad: bool,
+    ) -> bool {
+        ffi::hyperbox_app_send_wheel(x, y, pixel_dy, angle_dy, phase, touchpad, CONTROL)
+    }
+
+    fn pinch(&self, x: f64, y: f64, scale: f64) -> bool {
+        ffi::hyperbox_app_send_pinch(x, y, scale)
     }
 }

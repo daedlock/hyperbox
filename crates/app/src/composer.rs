@@ -546,15 +546,18 @@ impl qobject::Composer {
         let s = service();
         s.spawn(async move {
             let quote = match Kind::parse(&name) {
-                Some(kind @ (Kind::Reply | Kind::ReplyAll | Kind::ReplyList | Kind::Forward)) if message >= 0.0 => s
-                    .engine
-                    .read(move |store| store.message(MessageId(message as i64)))
-                    .await
-                    .map_err(|e| log::warn!("the quote did not load: {e}"))
-                    .ok()
-                    .and_then(|(_, meta, body)| {
-                        crate::compose::quote(kind, &meta, &body, local_offset(meta.date))
-                    }),
+                Some(kind @ (Kind::Reply | Kind::ReplyAll | Kind::ReplyList | Kind::Forward))
+                    if message >= 0.0 =>
+                {
+                    s.engine
+                        .read(move |store| store.message(MessageId(message as i64)))
+                        .await
+                        .map_err(|e| log::warn!("the quote did not load: {e}"))
+                        .ok()
+                        .and_then(|(_, meta, body)| {
+                            crate::compose::quote(kind, &meta, &body, local_offset(meta.date))
+                        })
+                }
                 _ => None,
             };
             let (html, text) =

@@ -33,7 +33,11 @@ Item {
             { what: "booking is on", until: () => kit.loaded && kit.turnedOn && !!app.button(qsTr("Reply")),
               then: () => app.click(app.button(qsTr("Reply"))) },
             { what: "the reply opens", until: () => app.settled(app.named("replyMore")) && !!reply()?.visible, then: () => app.click(app.named("replyMore")) },
-            { what: "More shows booking", until: () => !!linkItem() && !!app.named("bookingShareTimesItem"), then: () => app.hover(linkItem()) },
+            { what: "More shows booking", until: () => !!linkItem() && !!app.named("bookingShareTimesItem"), then: () => {
+                // The menu is taller on its first open than when popup() placed it.
+                check(moreMenu().y + moreMenu().height < 0, "More opens above its button, not over it")
+                app.hover(linkItem())
+              } },
             { what: "the submenu opens", until: () => app.all(i => i.objectName === "bookingInsertLink").length === 3, then: () => {
                 app.click(app.all(i => i.objectName === "bookingInsertLink").find(i => i.text === "30 min meeting"))
                 // The menus are in their exit transition now.

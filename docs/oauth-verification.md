@@ -1,6 +1,6 @@
 # Google and Microsoft app verification
 
-Status: 2026-11-29. This is the record of the provider apps that Hyperbox signs in with, and the text for Google's verification form. Update it when a console setting changes.
+Status: 2026-12-02. This is the record of the provider apps that Hyperbox signs in with, and the text for Google's verification form. Update it when a console setting changes.
 
 ## Publisher
 
@@ -12,7 +12,7 @@ The owner, Hossam Saraya, publishes Hyperbox as an individual (owner, 2026-11-29
 | --- | --- |
 | Project | `hyperbox-email` ("Hyperbox"). The old project `hushbox-514416` stays until every sign-in uses the new client; delete it only with the owner's yes. |
 | APIs | Gmail API, Google Calendar API |
-| Consent screen | App name Hyperbox; External; Testing (4 test users) |
+| Consent screen | App name Hyperbox; External; In production, not verified: the verification is in Google's review (2026-12-02) |
 | Home, privacy, terms | https://hyperbox.email/, /privacy, /terms |
 | Authorized domain | `hyperbox.email`, verified in Search Console (DNS TXT) |
 | Client | Desktop app "Hyperbox desktop". The local client file is `~/.hyperbox/google.env` (mode 600); `services/booking/deploy.sh secrets` copies it to the booking worker. |
@@ -41,12 +41,11 @@ If Google still asks for CASA, the owner decides about the cost before we start 
 
 ### Decision: unverified for now (owner, 2026-12-02)
 
-Hyperbox launches with the Google app unverified. The project has no revenue, so the owner pays for no assessment now, and nothing is submitted for verification.
+Hyperbox launches with the Google app unverified. The app is in production, and its verification is in Google's review. The project has no revenue, so the owner pays for no assessment now.
 
-- The owner sets the app to "In production" and stops there (step 2 of **Submit**). While the app is in Testing, only the test users can sign in, and each grant ends after 7 days.
-- In production and unverified, a person sees Google's "unverified app" screen, and Google sign-in stops at 100 users. The console shows the count (Audience → OAuth user cap).
+- While the app is not verified, a person sees Google's "unverified app" screen, and Google sign-in stops at 100 users. The console shows the count (Audience → OAuth user cap).
 - After the cap, a Gmail account connects with an app password or with the person's own Google app. The app shows both paths.
-- When the 100 users are reached, the owner starts the verification (the steps below). The assessment's cost is decided then; the labs' AL1 (Tier 2) prices were about $540 to $800 a year in 2026-12.
+- If Google's review asks for the assessment, the owner orders none until the 100 users are reached. The cost is decided then; the labs' AL1 (Tier 2) prices were about $540 to $800 a year in 2026-12.
 
 ### Form text as sent (2026-11-29)
 

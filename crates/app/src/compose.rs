@@ -34,12 +34,19 @@ pub enum Kind {
     New,
     Reply,
     ReplyAll,
+    /// A reply to the mailing list the original came through (`MessageMeta::list_post`).
+    ReplyList,
     Forward,
 }
 
 impl Kind {
     pub fn parse(text: &str) -> Option<Kind> {
         serde_json::from_value(serde_json::Value::String(text.into())).ok()
+    }
+
+    /// A reply of any kind: it threads with the original and quotes it.
+    pub fn is_reply(self) -> bool {
+        matches!(self, Kind::Reply | Kind::ReplyAll | Kind::ReplyList)
     }
 }
 
@@ -165,6 +172,8 @@ pub struct Start {
     /// switches between Reply, Reply all and Forward.
     pub reply: Vec<Recipient>,
     pub reply_all: Vec<Recipient>,
+    /// The list for Reply to list; empty when the original came through no list.
+    pub reply_list: Vec<Recipient>,
     pub subject: String,
     /// The subject of each mode, for the same switch.
     pub reply_subject: String,
@@ -185,6 +194,7 @@ impl Start {
             account: -1,
             reply: vec![],
             reply_all: vec![],
+            reply_list: vec![],
             subject: String::new(),
             reply_subject: String::new(),
             forward_subject: String::new(),
@@ -211,6 +221,10 @@ impl Start {
             account: if forward { -1 } else { original.account.0 },
             reply: chips(false),
             reply_all: chips(true),
+            reply_list: list_address(original, own)
+                .iter()
+                .map(|a| Recipient::new(a, Field::To))
+                .collect(),
             subject: if forward { fwd.clone() } else { reply.clone() },
             reply_subject: reply,
             forward_subject: fwd,
@@ -298,12 +312,12 @@ impl Request {
             ..Draft::default()
         };
         match (self.kind, original) {
-            (Kind::Reply | Kind::ReplyAll, Some((meta, _))) => {
+            (kind, Some((meta, _))) if kind.is_reply() => {
                 draft.in_reply_to = meta.message_id.clone().filter(|id| usable_id(id));
                 draft.references = references(meta);
             }
             (Kind::Forward, Some(_)) | (Kind::New, _) => {}
-            (_, None) => return Err("The original message is gone.".into()),
+            _ => return Err("The original message is gone.".into()),
         }
         let body = self.body(original, offset);
         draft.text = body.text;
@@ -343,7 +357,7 @@ impl Request {
                 .filter(|_| crate::html::shows_html(body))
         }
         match (self.kind, original) {
-            (Kind::Reply | Kind::ReplyAll, Some((meta, body))) => {
+            (kind, Some((meta, body))) if kind.is_reply() => {
                 let date = format_date(meta.date, offset);
                 let from = mailbox(&meta.from);
                 let quote = original_text(body).filter(|t| !t.trim().is_empty());
@@ -475,6 +489,8 @@ fn original_text(body: &MessageBody) -> Option<String> {
 }
 
 /// The To and Cc of a reply (`all`: reply all) to `meta`, without `own` addresses or repeats.
+/// Reply all to list mail has the list in To, after the sender: the list is where the
+/// conversation is.
 pub fn reply_recipients(
     meta: &MessageMeta,
     own: &[&str],
@@ -489,6 +505,9 @@ pub fn reply_recipients(
     } else {
         vec![meta.from.clone()]
     };
+    if all {
+        to.extend(list_address(meta, own));
+    }
     let mut cc = match (all, mine) {
         (false, _) => vec![],
         (true, true) => meta.cc.clone(),
@@ -504,16 +523,32 @@ pub fn reply_recipients(
 }
 
 /// The person got `meta` in Bcc: someone else sent it, and none of `own` is in its To or Cc.
-/// Machine mail (newsletters, announcement lists) is left out: it is sent to a list.
+/// Machine mail (newsletters, announcement lists) and list mail are left out: they are sent
+/// to a list.
 pub fn in_bcc(meta: &MessageMeta, own: &[&str]) -> bool {
     let is_own = |a: &Address| own.iter().any(|o| o.eq_ignore_ascii_case(a.email.trim()));
-    !meta.automated && !is_own(&meta.from) && !meta.to.iter().chain(&meta.cc).any(is_own)
+    !meta.automated
+        && meta.list_post.is_none()
+        && !is_own(&meta.from)
+        && !meta.to.iter().chain(&meta.cc).any(is_own)
 }
 
-/// Reply all uses the same To as Reply. Its Cc contains only people absent from To
-/// after removing every account identity and duplicate address.
+/// Reply all starts with the same To as Reply. It is offered only when it adds someone after
+/// removing every account identity and duplicate address.
 pub fn can_reply_all(message: &MessageMeta, own: &[&str]) -> bool {
-    !reply_recipients(message, own, true).1.is_empty()
+    let (to, cc) = reply_recipients(message, own, true);
+    to.len() + cc.len() > reply_recipients(message, own, false).0.len()
+}
+
+/// The list that Reply to list goes to: `meta`'s `List-Post` address, unless it is one of
+/// `own` (a list that the person runs from their own address).
+pub fn list_address(meta: &MessageMeta, own: &[&str]) -> Option<Address> {
+    let list = meta.list_post.as_deref()?.trim();
+    let own = own.iter().any(|o| o.eq_ignore_ascii_case(list));
+    (!own && !list.is_empty()).then(|| Address {
+        name: None,
+        email: list.to_owned(),
+    })
 }
 
 pub fn reply_subject(subject: &str) -> String {
@@ -680,6 +715,7 @@ mod tests {
             folders: vec![],
             attachments: vec![],
             automated: false,
+            list_post: None,
             size: 0,
         }
     }
@@ -762,6 +798,102 @@ mod tests {
         newsletter.automated = true;
         assert!(!in_bcc(&newsletter, &own));
         assert!(!Start::new_message().in_bcc);
+    }
+
+    /// Lina's post to a discussion list: To is the list, I am a member, not named.
+    fn list_post() -> MessageMeta {
+        let mut m = meta(
+            lina(),
+            vec![person(Some("Team"), "team@lists.example.org")],
+            vec![],
+        );
+        m.list_post = Some("team@lists.example.org".into());
+        m
+    }
+
+    #[test]
+    fn reply_to_list_goes_to_the_list_only_and_threads_as_a_reply() {
+        let own = [ME];
+        let m = list_post();
+        let start = Start::of(Kind::ReplyList, &m, &own, String::new());
+        let chips = |list: &[Recipient]| -> Vec<(String, Field)> {
+            list.iter().map(|r| (r.email.clone(), r.field)).collect()
+        };
+        assert_eq!(
+            chips(&start.reply_list),
+            [("team@lists.example.org".to_string(), Field::To)]
+        );
+        assert_eq!(start.subject, "Re: Flight change");
+        assert_eq!(start.account, 1);
+        let request = Request {
+            recipients: start.reply_list.clone(),
+            subject: start.subject.clone(),
+            ..request(Kind::ReplyList, "Count me in.")
+        };
+        let original = body(Some("Who comes on Friday?"), None);
+        let draft = request.draft(Some((&m, &original)), 0).unwrap();
+        assert_eq!(emails(&draft.to), ["team@lists.example.org"]);
+        assert!(draft.cc.is_empty() && draft.bcc.is_empty());
+        assert_eq!(draft.in_reply_to.as_deref(), Some("m2@example.com"));
+        assert_eq!(draft.references, ["m1@example.com", "m2@example.com"]);
+        assert!(
+            draft.text.contains("> Who comes on Friday?"),
+            "{}",
+            draft.text
+        );
+        // Mail that came through no list, an announce list (`NO`), or a list I send as.
+        let plain = meta(lina(), vec![person(None, ME)], vec![]);
+        assert!(
+            Start::of(Kind::Reply, &plain, &own, String::new())
+                .reply_list
+                .is_empty()
+        );
+        assert!(list_address(&plain, &own).is_none());
+        let mut mine = list_post();
+        mine.list_post = Some("ME@example.com".into());
+        assert!(list_address(&mine, &own).is_none());
+    }
+
+    #[test]
+    fn reply_all_to_list_mail_keeps_the_list_in_to() {
+        let own = [ME];
+        let mut m = list_post();
+        m.cc = vec![omar(), person(None, "TEAM@lists.example.org")];
+        let (to, cc) = reply_recipients(&m, &own, true);
+        assert_eq!(
+            (emails(&to), emails(&cc)),
+            (
+                vec!["lina@example.com", "team@lists.example.org"],
+                vec!["omar@example.org"]
+            )
+        );
+        // Reply stays with the sender, and Reply all is offered: it adds the list.
+        assert_eq!(
+            emails(&reply_recipients(&m, &own, false).0),
+            ["lina@example.com"]
+        );
+        m.cc.clear();
+        assert!(can_reply_all(&m, &own));
+        // A list that sets Reply-To to itself (Mailman): the list once, in To.
+        m.reply_to = vec![person(None, "team@lists.example.org")];
+        let (to, cc) = reply_recipients(&m, &own, true);
+        assert_eq!(
+            (emails(&to), emails(&cc)),
+            (vec!["team@lists.example.org"], vec![])
+        );
+        assert!(!can_reply_all(&m, &own));
+    }
+
+    #[test]
+    fn list_mail_never_asks_about_bcc() {
+        let own = [ME];
+        let m = list_post();
+        assert!(!in_bcc(&m, &own));
+        assert!(!Start::of(Kind::ReplyAll, &m, &own, String::new()).in_bcc);
+        // The same mail without its List-Post: I was not in To or Cc, so Bcc.
+        let mut direct = m.clone();
+        direct.list_post = None;
+        assert!(in_bcc(&direct, &own));
     }
 
     #[test]

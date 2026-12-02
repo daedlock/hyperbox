@@ -131,7 +131,7 @@ Item {
         || replyEditor.recipientEditor.bccInput.activeFocus)
 
     // The open compositions: { key, kind, account, message, recipients, replies, subject, text }.
-    // `replies` holds a reply's recipients for "reply" and "replyAll".
+    // `replies` holds a reply's recipients for "reply", "replyAll" and "replyList".
     property var sheetState: null
     property var replyState: null
     // Assign revisions in UI event order, including discards and edits after Undo.
@@ -322,6 +322,18 @@ Item {
         const all = defaultReplyAll !== other
         open(all && canReplyAllTo(target) ? "replyAll" : "reply", target)
     }
+    // Reply to list (Ctrl Shift L): only to mail that came through a list people can post to.
+    property var canReplyListTo: id => false
+    function replyToList() {
+        const target = keyTarget()
+        if (target >= 0 && canReplyListTo(target)) open("replyList", target)
+    }
+    // Focus is in the reply box, also on its buttons: its own keys (Ctrl Shift L) win.
+    readonly property bool replyFocused: {
+        for (let item = Window.activeFocusItem; item; item = item.parent)
+            if (item === replyEditor) return true
+        return false
+    }
     // Forward as attachment: a new message with `msg` as its .eml file, as the server keeps it
     // (Composer.attachMessage). It needs the server, so offline it says so and opens nothing.
     function forwardAsAttachment(msg) {
@@ -363,7 +375,7 @@ Item {
                  subject: fields.subject[0] ?? "", body: (fields.body[0] ?? "").replace(/\r\n?/g, "\n") }
     }
 
-    function isReply(kind) { return kind === "reply" || kind === "replyAll" }
+    function isReply(kind) { return kind === "reply" || kind === "replyAll" || kind === "replyList" }
     function keyOf(state) {
         return state.kind === "new" ? (state.address ? "new:" + state.address : "new") : (isReply(state.kind) ? "reply:" : "forward:") + state.message
     }
@@ -376,9 +388,9 @@ Item {
             return false
         if (isReply(state.kind)) {
             // An edit can affect only Reply all, even if the person closes in Reply mode.
-            return ["reply", "replyAll"].every(kind => {
+            return ["reply", "replyAll", "replyList"].every(kind => {
                 const recipients = withReplyMode(state, kind).recipients
-                const defaults = state.replies[kind]
+                const defaults = state.replies[kind] ?? []
                 return recipients.length === defaults.length && recipients.every(r =>
                     defaults.some(d => d.field === r.field && d.email.toLowerCase() === r.email.toLowerCase()))
             })
@@ -637,12 +649,13 @@ Item {
     // The box answers another Message of the thread: its mode, text and hand-added recipients stay.
     function moved(state, s) {
         const edited = state.editedEmails ?? []
-        const automatic = (state.kind === "forward" ? [] : state.kind === "replyAll" ? s.replyAll : s.reply)
+        const automatic = (state.kind === "forward" ? [] : state.kind === "replyAll" ? s.replyAll
+            : state.kind === "replyList" && s.replyList.length ? s.replyList : s.reply)
             .filter(r => !edited.includes(r.email.toLowerCase()))
         const manual = state.recipients.filter(r => edited.includes(r.email.toLowerCase()))
         return Object.assign({}, state, {
             message: s.message, account: s.account >= 0 ? s.account : state.account,
-            replies: { reply: s.reply, replyAll: s.replyAll },
+            replies: { reply: s.reply, replyAll: s.replyAll, replyList: s.replyList },
             subjects: { reply: s.replySubject, forward: s.forwardSubject },
             subject: state.kind === "forward" ? s.forwardSubject : s.replySubject,
             recipients: automatic.concat(manual), inBcc: s.inBcc,
@@ -1045,6 +1058,7 @@ Item {
     Shortcut { sequence: "C"; enabled: !flow.inlineEditing && !flow.menusOpen && !sheet.visible; onActivated: flow.newMessage() }
     Shortcut { sequence: "R"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(false) }
     Shortcut { sequence: "Shift+R"; enabled: (flow.defaultReplyAll || flow.replyEditor.canReplyAll) && !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(true) }
+    Shortcut { sequence: "Ctrl+Shift+L"; enabled: !flow.replyFocused && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyToList() }
     Shortcut { sequence: "F"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.forward() }
     Shortcut {
         sequence: "Z"
@@ -1170,10 +1184,10 @@ Item {
                 key: flow.nextKey++, draftId: Composer.newDraftId(), thread: s.kind === "new" ? -1 : flow.threadId, kind: s.kind, message: s.message, address: address,
                 account: accountId,
                 from: s.kind === "new" ? (from?.address ?? "") : (original?.address ?? ""),
-                replies: { reply: s.reply, replyAll: s.replyAll },
+                replies: { reply: s.reply, replyAll: s.replyAll, replyList: s.replyList },
                 subjects: { reply: s.replySubject, forward: s.forwardSubject },
                 recipients: (address ? JSON.parse(Composer.recipients(address)) : s.kind === "replyAll" ? s.replyAll
-                    : s.kind === "forward" ? [] : s.reply).concat(link ? flow.linkRecipients(link) : []),
+                    : s.kind === "replyList" ? s.replyList : s.kind === "forward" ? [] : s.reply).concat(link ? flow.linkRecipients(link) : []),
                 ccShown: !!link?.cc, bccShown: !!link?.bcc,
                 subject: link?.subject || s.subject, text: link?.body ?? "", plain: flow.plainByDefault(),
                 inBcc: s.inBcc

@@ -897,6 +897,7 @@ fn app_starts_offline_after_upgrade_with_its_events() {
          ALTER TABLE accounts ADD COLUMN provider TEXT NOT NULL DEFAULT 'gmail';
          UPDATE accounts SET settings = '{\"google_calendar\":true}';
          ALTER TABLE messages DROP COLUMN bcc_list;
+         ALTER TABLE messages DROP COLUMN list_post;
          DROP TABLE calendar_reminders_fired;
          DROP TABLE calendar_seen;
          DROP TABLE calendar_seen_horizons;

@@ -137,6 +137,7 @@ fn message(account: AccountId, remote_id: &str) -> MessageMeta {
         folders: Vec::new(),
         attachments: Vec::new(),
         automated: false,
+        list_post: None,
         size: 1234,
     }
 }

@@ -469,6 +469,7 @@ AppFrame {
         }
         defaultReplyAll: root.defaultReplyAll
         canReplyAllTo: id => stack.byId[id]?.can_reply_all === true
+        canReplyListTo: id => stack.byId[id]?.can_reply_list === true
         workspaceActive: root.mailContentActive
         menusOpen: !root.mailContentActive || overlay.visible || actions.menusOpen || root.globalMenusOpen || stack.senderOpen
         parent: root
@@ -507,6 +508,11 @@ AppFrame {
         target: stack.replyEditor
         property: "canReplyAll"
         value: compose.replying ? stack.byId[compose.replyMessage]?.can_reply_all === true : root.newestCanReplyAll
+    }
+    Binding {
+        target: stack.replyEditor
+        property: "canReplyList"
+        value: compose.replying && stack.byId[compose.replyMessage]?.can_reply_list === true
     }
 
     // The mailbox on screen. `scope` is an account id, or -1 for all accounts; `mailbox`

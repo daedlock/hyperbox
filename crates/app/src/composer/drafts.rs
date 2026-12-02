@@ -74,7 +74,7 @@ fn snapshot(
     // The ids that `Request::draft` threads a sent reply with: a malformed one in the original
     // would make the MIME builder refuse the server copy.
     let (in_reply_to, references) = match (request.kind, original) {
-        (Kind::Reply | Kind::ReplyAll, Some((meta, _))) => (
+        (kind, Some((meta, _))) if kind.is_reply() => (
             meta.message_id.clone().filter(|id| usable_id(id)),
             references(meta),
         ),
@@ -109,7 +109,7 @@ pub(super) fn from_mime(account: AccountId, draft: &Draft) -> Result<EditorDraft
     state["kind"] = json!("new");
     state["message"] = json!(-1);
     state["thread"] = json!(-1);
-    state["replies"] = json!({"reply":[],"replyAll":[]});
+    state["replies"] = json!({"reply":[],"replyAll":[],"replyList":[]});
     state["attachments"] = json!(
         draft
             .attachments
@@ -459,6 +459,7 @@ mod tests {
             folders: vec![],
             attachments: vec![],
             automated: false,
+            list_post: None,
             size: 0,
         }
     }

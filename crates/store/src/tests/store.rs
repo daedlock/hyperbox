@@ -189,6 +189,47 @@ fn set_folders_adds_updates_and_removes() {
     assert!(not_found(f.store.set_folders(AccountId(99), &[])));
 }
 
+/// Schema 26 (contract v18) adds `list_post` to a store that has mail: each Message stays and
+/// has none, and a Message saved after the step keeps its list address.
+#[test]
+fn step_26_adds_the_list_address_and_keeps_every_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mail.sqlite");
+    let (account, old) = {
+        let mut store = SqliteStore::open(&path).unwrap();
+        let account = store.add_account(&imap_account(1)).unwrap();
+        let old = store
+            .upsert_message(&message(account, "old"), &MessageBody::default())
+            .unwrap();
+        (account, old)
+    };
+    // The schema 25 table: as this build's without the new column.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("ALTER TABLE messages DROP COLUMN list_post; PRAGMA user_version = 25;")
+        .unwrap();
+    drop(conn);
+
+    let mut store = SqliteStore::open(&path).unwrap();
+    assert_eq!(schema::version(&store.conn).unwrap(), schema::VERSION);
+    let (_, meta, _) = store.message(old).unwrap();
+    assert_eq!(
+        meta,
+        MessageMeta {
+            id: old,
+            ..message(account, "old")
+        }
+    );
+    let mut post = message(account, "post");
+    post.list_post = Some("team@lists.example.org".into());
+    let id = store
+        .upsert_message(&post, &MessageBody::default())
+        .unwrap();
+    assert_eq!(
+        store.message(id).unwrap().1.list_post.as_deref(),
+        Some("team@lists.example.org")
+    );
+}
+
 #[test]
 fn a_message_reads_back_as_saved() {
     let mut f = fixture();
@@ -209,6 +250,7 @@ fn a_message_reads_back_as_saved() {
     meta.folders = vec![f.inbox, f.travel];
     meta.attachments = vec![attachment(false), attachment(true)];
     meta.automated = true;
+    meta.list_post = Some("trips@lists.example.com".into());
     meta.provider_thread = None;
     let body = MessageBody {
         text: Some("plain".into()),

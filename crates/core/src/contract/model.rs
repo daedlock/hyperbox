@@ -394,6 +394,11 @@ pub struct MessageMeta {
     pub attachments: Vec<AttachmentInfo>,
     /// Sent by a machine: receipts, notifications, mailing lists (CONTEXT.md).
     pub automated: bool,
+    /// The list address a reply to a mailing list goes to (contract v18): the first `mailto:`
+    /// address of the RFC 2369 `List-Post` header, without its `?` part. `None` when the
+    /// header is missing, is `NO` (people cannot post), or names no mail address.
+    #[serde(default)]
+    pub list_post: Option<String>,
     /// Bytes of the raw message.
     pub size: u64,
 }

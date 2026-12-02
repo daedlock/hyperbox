@@ -288,6 +288,8 @@ mod tests {
         );
         c.request.kind = Kind::Reply;
         assert!(problems(&c).is_empty());
+        c.request.kind = Kind::ReplyList;
+        assert!(problems(&c).is_empty());
         c.request.kind = Kind::ReplyAll;
         c.in_bcc = false;
         assert!(problems(&c).is_empty());

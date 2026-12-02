@@ -59,9 +59,9 @@ Rectangle {
         steps: [
             { what: "loaded", until: () => loader.item !== null,
               then: () => {
-                  if (test.state === "editor") loader.item.group.editor.edit(0)
+                  if (test.state === "editor") loader.item.group.edit(0)
               } },
-            { what: "settled", until: () => driver.waited > 900 && (test.state !== "editor" || loader.item.group.editor.opened), layout: false,
+            { what: "settled", until: () => driver.waited > 900 && (test.state !== "editor" || loader.item.group.editor?.opened), layout: false,
               then: () => test.Window.window.contentItem.grabToImage(r => { r.saveToFile(test.args[2]); Qt.quit() }) },
         ]
     }

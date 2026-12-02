@@ -9,14 +9,18 @@ pub use hyperbox_net::Backoff;
 
 /// Wall time in milliseconds since the Unix epoch.
 ///
-/// It is `SystemTime::now()`, plus the distance that tokio's clock moved ahead of the real
-/// clock. That distance is 0 in the app; in tests with a paused tokio clock, wall time moves with
-/// `tokio::time::advance`, so a scheduled send can be tested without real sleeps. Tests with real
-/// network I/O cannot pause tokio's clock; they move wall time with [`Clock::advance`]. The
-/// clones of a clock move together.
+/// It is `SystemTime::now()`, or the wall time at the start plus the time tokio's clock moved,
+/// when that is later. In the app tokio's clock is the real clock, so it is the system time; in
+/// tests with a paused tokio clock, wall time moves with `tokio::time::advance`, so a scheduled
+/// send can be tested without real sleeps. Tests with real network I/O cannot pause tokio's clock;
+/// they move wall time with [`Clock::advance`]. The clones of a clock move together.
+///
+/// Both parts only go forward, so two calls never go back: the Outbox sends in `send_at` order,
+/// and a time 1 ms back sent the second of two Messages first. A difference of two clocks read at
+/// different moments (the system time less the real time since the start) went back by 1 ms.
 #[derive(Debug, Clone)]
 pub struct Clock {
-    real: std::time::Instant,
+    start: SystemTime,
     tokio: tokio::time::Instant,
     advanced_ms: Arc<AtomicI64>,
 }
@@ -24,7 +28,7 @@ pub struct Clock {
 impl Clock {
     pub fn new() -> Self {
         Self {
-            real: std::time::Instant::now(),
+            start: SystemTime::now(),
             tokio: tokio::time::Instant::now(),
             advanced_ms: Arc::default(),
         }
@@ -37,12 +41,11 @@ impl Clock {
     }
 
     pub fn now_ms(&self) -> i64 {
-        let wall = SystemTime::now()
+        let wall = SystemTime::now().max(self.start + self.tokio.elapsed());
+        let ms = wall
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as i64);
-        let ahead =
-            self.tokio.elapsed().as_millis() as i64 - self.real.elapsed().as_millis() as i64;
-        wall + ahead.max(0) + self.advanced_ms.load(Ordering::Relaxed)
+        ms + self.advanced_ms.load(Ordering::Relaxed)
     }
 
     /// The tokio instant of the wall time `at_ms` (now, when it is in the past).
@@ -73,5 +76,17 @@ mod tests {
         copy.advance(Duration::from_secs(86_400));
         let moved = clock.now_ms() - start;
         assert!((86_400_000..86_405_000).contains(&moved), "{moved}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn wall_time_never_goes_back() {
+        let clock = Clock::new();
+        tokio::time::advance(Duration::from_secs(60)).await;
+        let mut last = clock.now_ms();
+        for _ in 0..200_000 {
+            let now = clock.now_ms();
+            assert!(now >= last, "{now} after {last}");
+            last = now;
+        }
     }
 }

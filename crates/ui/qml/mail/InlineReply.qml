@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// The reply box (R, Shift R, F): the recipients with a Reply / Reply all / Forward switch, the body,
+// The reply box (R, Shift R, F): the recipients with a Reply / Reply all / Reply to list / Forward switch, the body,
 // and a footer with attach, pop out, discard, the draft status and Send (SendButton: Send later,
 // and Send and archive with `canSendAndArchive`). `joined`: it is
 // the bottom part of the MessageCard it answers, so the card draws the surface and the ring.
@@ -27,9 +27,11 @@ T.Control {
     property alias suggestions: fields.suggestions
     readonly property alias recipientEditor: fields
     readonly property bool narrow: width < 420
-    // reply | replyAll | forward
+    // reply | replyAll | replyList | forward
     property string mode: "reply"
     property bool canReplyAll: true
+    // The answered message came through a mailing list: Reply to list.
+    property bool canReplyList: false
     property bool canForward: false
     // Inside a MessageCard (`MessageCard.reply`): no surface or ring of its own.
     property bool joined: false
@@ -76,7 +78,7 @@ T.Control {
     // Draws the focused look without input, for the gallery: focus.
     property string forceState: ""
 
-    readonly property bool hasModes: canReplyAll || canForward
+    readonly property bool hasModes: canReplyAll || canReplyList || canForward
     readonly property bool showFocus: body.activeFocus || fields.activeRow.input.activeFocus || forceState === "focus"
     // The body, to focus it when the reply opens.
     readonly property alias editor: body
@@ -140,6 +142,7 @@ T.Control {
         label: qsTr("Reply mode")
         options: [{ value: "reply", label: qsTr("Reply") }].concat(
             root.canReplyAll ? [{ value: "replyAll", label: qsTr("Reply all") }] : [],
+            root.canReplyList ? [{ value: "replyList", label: qsTr("Reply to list") }] : [],
             root.canForward ? [{ value: "forward", label: qsTr("Forward"), disabled: root.forwardOffline && root.mode !== "forward",
                                  reason: qsTr("Connect to the internet to forward this message.") }] : [])
         value: root.mode

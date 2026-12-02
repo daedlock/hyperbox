@@ -276,6 +276,7 @@ mod tests {
             folders: vec![],
             attachments: vec![],
             automated: false,
+            list_post: None,
             size: 0,
         }
     }

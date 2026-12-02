@@ -360,3 +360,24 @@ fn every_fixture_parses() {
         assert!(!meta.snippet.contains('\n'));
     }
 }
+
+/// A person's post to a discussion list: `list_post` is the list's address, from a folded
+/// header with a web link first; the post stays personal mail.
+#[test]
+fn a_list_post_names_the_list() {
+    let raw = b"From: Lina Haddad <lina@example.com>\r\n\
+To: team@lists.example.org\r\n\
+Subject: Friday\r\n\
+List-Id: Team <team.lists.example.org>\r\n\
+List-Post: <https://lists.example.org/team/post>,\r\n\t<mailto:team@lists.example.org> (members only)\r\n\
+\r\n\
+See you there.\r\n";
+    let (meta, _) = parse(raw, AccountId(7), "1:43", None).unwrap();
+    assert_eq!(meta.list_post.as_deref(), Some("team@lists.example.org"));
+    assert!(!meta.automated);
+    let (plain, _) = parse_fixture("plain.eml");
+    assert_eq!(plain.list_post, None);
+    let announce = b"From: News <news@lists.example.org>\r\nList-Post: NO\r\n\r\nHi\r\n";
+    let (meta, _) = parse(announce, AccountId(7), "1:44", None).unwrap();
+    assert_eq!(meta.list_post, None);
+}

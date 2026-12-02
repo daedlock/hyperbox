@@ -22,7 +22,7 @@ use hyperbox_core::contract::{BoxFuture, Error, Result};
 use hyperbox_core::demo::demo;
 
 use mail::DemoMessage;
-pub use mail::LONG_THREAD;
+pub use mail::{LONG_THREAD, LONG_THREAD_LIST};
 
 /// The "now" of the demo: 2026-11-10T10:00:00Z, a Tuesday. Tests and captures format the demo
 /// dates against it.

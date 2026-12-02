@@ -720,9 +720,7 @@ async fn send_composition(
     // A reply keeps its provider thread and marks the original answered; a reply
     // from another Account is a new Message to the same people.
     let reply = original
-        .filter(|(_, meta, _)| {
-            matches!(request.kind, Kind::Reply | Kind::ReplyAll) && meta.account == account
-        })
+        .filter(|(_, meta, _)| request.kind.is_reply() && meta.account == account)
         .map(|(_, meta, _)| meta.id);
     let id = if let Some(key) = key {
         s.engine

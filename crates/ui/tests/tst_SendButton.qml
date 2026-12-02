@@ -70,9 +70,14 @@ Item {
         steps: [
             { what: "the times of each day", until: () => reply.width > 0,
               then: () => {
-                  check(test.presetText(new Date(2026, 10, 11, 9, 20)) === "laterToday 12:00 11, evening 18:00 11, tomorrow 08:00 12",
-                        "a Wednesday morning: later today on the hour, this evening, tomorrow; got " + test.presetText(new Date(2026, 10, 11, 9, 20)))
-                  check(test.presetText(new Date(2026, 10, 11, 10, 40)).startsWith("laterToday 14:00"), "13:40 rounds to 14:00")
+                  check(test.presetText(new Date(2026, 10, 11, 9, 20)) === "laterToday 13:00 11, evening 18:00 11, tomorrow 08:00 12",
+                        "a Wednesday morning: later today on the next hour, this evening, tomorrow; got " + test.presetText(new Date(2026, 10, 11, 9, 20)))
+                  check(test.presetText(new Date(2026, 10, 11, 10, 40)).startsWith("laterToday 14:00"), "13:40 rounds up to 14:00")
+                  check(test.presetText(new Date(2026, 10, 11, 2, 29)).startsWith("laterToday 06:00 11"),
+                        "02:29 rounds up to 06:00, never back to 05:00; got " + test.presetText(new Date(2026, 10, 11, 2, 29)))
+                  check(test.presetText(new Date(2026, 10, 11, 12, 0, 20)).startsWith("laterToday 15:00"), "12:00:20: the seconds do not count")
+                  check(test.presetText(new Date(2026, 10, 11, 14, 0)).startsWith("laterToday 17:00"), "14:00 gives 17:00, before 18:00")
+                  check(!test.presetText(new Date(2026, 10, 11, 14, 1)).startsWith("laterToday"), "14:01 would be 18:00: no later today")
                   check(test.presetText(new Date(2026, 10, 11, 15, 0)) === "evening 18:00 11, tomorrow 08:00 12",
                         "15:00: later today would be 18:00, so only this evening; got " + test.presetText(new Date(2026, 10, 11, 15, 0)))
                   check(test.presetText(new Date(2026, 10, 11, 17, 45)) === "tomorrow 08:00 12", "17:45: tomorrow only")

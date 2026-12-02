@@ -28,7 +28,7 @@ T.Popup {
             [qsTr("Show message details"), "I"], [qsTr("View original"), "Ctrl U"], [qsTr("Show all shortcuts"), "?"]] },
         { title: qsTr("Write"), rows: [
             [qsTr("Compose"), "C"], [qsTr("Reply"), control.replyAllFirst ? "Shift R" : "R"],
-            [qsTr("Reply all"), control.replyAllFirst ? "R" : "Shift R"], [qsTr("Forward"), "F"],
+            [qsTr("Reply all"), control.replyAllFirst ? "R" : "Shift R"], [qsTr("Reply to list"), "Ctrl Shift L"], [qsTr("Forward"), "F"],
             [qsTr("Send"), "Ctrl Enter"], [qsTr("Send and archive"), "Ctrl Alt Enter"], [qsTr("Send later"), "Ctrl Shift L"],
             [qsTr("Pop out"), "Ctrl Shift Enter"], [qsTr("Attach files"), "Ctrl Shift A"], [qsTr("Settings"), "Ctrl ,"]] },
         { title: qsTr("Format"), rows: [

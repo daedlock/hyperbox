@@ -20,9 +20,15 @@ WebEngineView {
     property bool instant: false
     // The page's last known height, 0 when not known yet.
     property real knownHeight: 0
-    // Taller pages are cut: the view draws into one GPU texture, and 16384 px is the largest size
-    // every desktop GPU supports.
-    readonly property int maxHeight: 16384
+    // Taller pages are cut: the view draws into one GPU texture, and 16384 device px is the largest
+    // size every desktop GPU supports. The limit is in device px: at a desktop scale of 1.6, a view
+    // 16384 px tall asked for a texture of 26215, and Chromium ended the app when the window changed
+    // its width. One px less, so no rounding of the scaled height passes the limit.
+    readonly property int textureLimit: 16384
+    // The window's ratio, not the screen's: with a fractional desktop scale, Qt rounds the screen's
+    // (1.6 gives 2) while the window and Chromium paint at 1.6.
+    readonly property real pixelRatio: Window.window?.devicePixelRatio ?? Screen.devicePixelRatio
+    readonly property int maxHeight: Math.floor(textureLimit / pixelRatio) - 1
     // The smallest scale for a page wider than the view: Chromium's own limit. A wide page is never
     // cut (owner): a 900 px newsletter in a 384 px card shows at 0.43.
     readonly property real minZoom: 0.25
@@ -44,7 +50,8 @@ WebEngineView {
     // The known height until the page reports, else the window's: the first layout then paints all
     // that can show, and the page shows on its first report (a 1 px view needed a second round of
     // 33-66 ms).
-    height: Math.max(1, pageHeight > 0 ? pageHeight : knownHeight > 0 ? knownHeight : Window.height)
+    // Cut here too: a height measured or saved at a smaller ratio (another screen) can pass the limit.
+    height: Math.max(1, Math.min(maxHeight, pageHeight > 0 ? pageHeight : knownHeight > 0 ? knownHeight : Window.height))
     visible: !failed
     // Never fully opaque. Qt Quick draws an item above 0.999 without blending, and the view's
     // texels that Chromium has not painted yet (a new view, a page that grows or measures again) are
@@ -186,10 +193,8 @@ WebEngineView {
     // height and width, and the view's width and height this layout painted at.
     function report(contentHeight, wide, innerWidth, inner, ratio, done) {
         silent.stop()
-        // The window's ratio, not the screen's: with a fractional desktop scale, Qt rounds the
-        // screen's (1.6 gives 2) while the window and Chromium paint at 1.6, and every page was cut
-        // to 80% of its height.
-        const scale = ratio / (Window.window?.devicePixelRatio ?? Screen.devicePixelRatio)
+        // With the screen's ratio here, every page was cut to 80% of its height at a scale of 1.6.
+        const scale = ratio / pixelRatio
         const next = Math.max(1, Math.min(Math.ceil(contentHeight * scale), maxHeight))
         // A page as tall as its view (`100vh`) grows by what the view grew, without end (16384 px
         // in 5 s, once). Growth of its own (an image) comes with no view change.

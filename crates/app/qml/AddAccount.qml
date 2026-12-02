@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Templates as T
 import Hyperbox
@@ -24,6 +25,11 @@ import Hyperbox.Ui
 // A step change cross-fades the words and the slot in place; the scene follows the step and
 // never leaves. After the first account is saved, first-run setup holds the page: "Getting your
 // mail" until its newest mail is in, then the done sequence and the hand-off to the inbox (`added`).
+// Gmail (artboards GmailConnect and GmailConnectThemes): every Google entry (the chooser, a
+// typed gmail.com address, a Google Workspace domain) opens the Gmail page with three paths: the
+// Google sign-in, an app password, and the person's own Google app. Until Google ends its review
+// of Hyperbox, Google can refuse the sign-in; the next step is always on the page, and
+// `refusedBy` hides a link or a Back to a path that already failed.
 // The capture driver and the tests set the state properties directly.
 Rectangle {
     id: root
@@ -35,7 +41,9 @@ Rectangle {
     property bool onboarding: false
     onFirstRunChanged: if (firstRun) onboarding = true
     // welcome (the chooser) | address (Other provider) | manual | limits | calendar | google |
-    // microsoft | microsoftConfirm
+    // microsoft | microsoftConfirm | gmail (the Gmail page) | gmailPassword | gmailHelp (Google
+    // shows no App passwords page) | ownApp (your own Google app) | gmailCalendar (after an app
+    // password connects) | ownAppTesting (Google ends the own app's sign-in in 7 days)
     property string step: "welcome"
     // "" | finding | imap | smtp | calendar | saving | keyring | cancelling (Google)
     property string busy: ""
@@ -49,8 +57,6 @@ Rectangle {
     property var found: null
     // The person said yes to servers that are not confirmed (ADR 0016 D8).
     property bool confirmed: false
-    // A Gmail address with an app password instead of the browser sign-in (G2, G4).
-    property bool appPassword: false
     // A passed test: { settings, can_move, has_archive }.
     property var checked: null
     // The account is saved: "Connected" shows for min-spinner, then `added` (T7).
@@ -80,9 +86,16 @@ Rectangle {
     // How a browser sign-in (Google or Microsoft) ended badly (journey spec G4):
     // { state, text, details }, or null. The Connecting card shows it with its next step.
     property var googleError: null
-    // No answer after `blockedAfter` ms: Google may show "Access blocked" (G2). The wait goes on.
+    // No answer while the browser is open: Google may show "Access blocked". The banner shows
+    // after `blockedAfter` ms, or when the window is active again after the browser was open
+    // for `returnAfter` ms, whichever comes first; a due banner waits for the active window.
+    // The wait goes on.
     property bool googleBlocked: false
     property int blockedAfter: 60000
+    property int returnAfter: 15000
+    property bool blockDue: false
+    // When the browser opened (Date.now()), or 0.
+    property double browserSince: 0
     property bool showDetails: false
     readonly property bool hasDetails: googleError !== null && googleError.details !== ""
     // The step that opened a browser sign-in: Cancel after an error goes back there.
@@ -95,22 +108,93 @@ Rectangle {
     property int bridgeRetryAfter: 5000
     // A browser sign-in waits or ended badly (Connecting, SetupMicrosoft waiting).
     readonly property bool inBrowser: step === "google" || step === "microsoft"
-    // The IMAP path as a way out for Gmail (G2, and the G4 rows that offer it).
-    readonly property bool offersAppPassword: step !== "google" ? false : googleError
-        ? ["denied", "timedOut", "noClient", "badClient"].includes(googleError.state) : googleBlocked
+    readonly property string googleState: step === "google" && googleError ? googleError.state : ""
+    // Google refused the sign-in (the limit for apps in review, a Workspace admin), the person
+    // said no, or the consent did not allow mail: each has its own page.
+    readonly property bool googleRefusal: ["refused", "refusedAdmin", "denied", "partial"].includes(googleState)
     readonly property var googleBanner: {
-        if (googleError) {
-            const st = googleError.state
-            return {
-                tone: st === "offline" ? "warning" : st === "duplicate" ? "" : "danger",
-                icon: st === "offline" ? "wifi-off" : st === "keyring" ? "lock" : st === "duplicate" ? "check" : "alert",
-                text: googleError.text
-            }
+        if (!googleError) return null
+        const st = googleError.state
+        return {
+            tone: st === "offline" || st === "partial" ? "warning" : st === "duplicate" ? "" : "danger",
+            icon: st === "offline" ? "wifi-off" : st === "keyring" ? "lock" : st === "duplicate" ? "check" : "alert",
+            text: st === "refused" ? limitText : googleError.text
         }
-        if (googleBlocked)
-            return { tone: "", icon: "info", text: qsTr("If Google says “Access blocked”, your account is not on the Hyperbox test list yet. You can add Gmail with an app password.") }
-        return null
     }
+    readonly property string limitText: qsTr("Until Google ends its review of Hyperbox, Google limits how many people can sign in to Hyperbox, and that limit is full. An app\u00a0password still gives mail and sending.")
+
+    // ---- Gmail (artboard GmailConnect) ----
+
+    // Where the Gmail page came from: welcome (the chooser) | address (a typed Google address).
+    property string gmailFrom: "welcome"
+    // How Google refused this setup's last browser sign-in: none | limit | admin. Set by a refusal,
+    // and back to none when a new browser sign-in starts.
+    property string refusedBy: "none"
+    // The refusal page to go back to from the app password and the own app paths.
+    property var lastRefusal: null
+    // The app password page: the person tried to go on, so a short password says why.
+    property bool passwordTried: false
+    // Your own Google app: the file chosen (a path or file URL), what it is ({ ok, file, project,
+    // kind }, or null), and the four steps opened again after a good file.
+    property string clientFileUrl: ""
+    property var clientFile: null
+    property bool ownSteps: false
+    // The own app adds only the calendar to the account saved with an app password.
+    property bool ownForCalendar: false
+    // The project of the person's own Google app, when one is kept; a test sets its own.
+    property string ownProject: AccountSetup.googleProject
+    // The account an app password saved ({ id, name }), for its calendar.
+    property var savedAccount: null
+    // Its calendar sign-in: "" | waiting | connected | failed, with the copy of a failure.
+    property string calendarSignIn: ""
+    property string calendarSignInText: ""
+    // Google ends the sign-in of the own app's account (ms since the epoch): ownAppTesting.
+    property double testingEnds: 0
+    property int testingAccount: -1
+    // An answer that waits for the window to be active (Google answered while the browser had
+    // the focus); the picture keeps waiting until then.
+    property var pendingAnswer: null
+    property bool windowActive: Window.active
+    // Brings the window to the front; Main gives its own (`bringToFront`), a test its own.
+    property var raiseWindow: () => {
+        const w = Window.window
+        if (w) {
+            w.raise()
+            w.requestActivate()
+        }
+    }
+    // Opens the file dialog for the client file; a test puts its own function here.
+    property var chooseClientFile: () => clientDialog.open()
+    // A focus that follows a key (Enter, Esc) shows its ring; one after a click does not.
+    property bool keyArrival: false
+
+    readonly property bool googleAddress: found !== null && (found.known === "gmail" || found.profile === "google")
+    readonly property bool workspace: domain !== "" && !["gmail.com", "googlemail.com"].includes(domain)
+    // A 16-letter app password; Google shows it in four groups, so spaces do not count.
+    readonly property string appPasswordText: password.replace(/\s+/g, "")
+    readonly property bool appPasswordValid: /^[A-Za-z]{16}$/.test(appPasswordText)
+    readonly property string gmailPasswordError: step !== "gmailPassword" ? ""
+        : problemKind === "password" && !sendingProblem ? qsTr("Google did not accept this app password.")
+        : passwordTried && password !== "" && !appPasswordValid ? qsTr("App passwords have 16\u00a0letters. This one does not.")
+        : ""
+
+    readonly property var warnSteps: [
+        [qsTr("On the warning page, select "), { strong: qsTr("Advanced") }, qsTr(", then "), { strong: qsTr("Go to Hyperbox (unsafe)") }, "."],
+        [qsTr("Check "), { strong: qsTr("Select all") }, qsTr(", then select "), { strong: qsTr("Continue") }, "."]
+    ]
+    readonly property var ownAppSteps: [
+        [qsTr("Make a project, then turn on the "), { strong: qsTr("Gmail API") }, qsTr(" and the "), { strong: qsTr("Google Calendar API") }, "."],
+        [qsTr("In "), { strong: qsTr("Google Auth Platform") }, qsTr(", select "), { strong: qsTr("Get\u00a0started") }, qsTr(": app name "), { strong: "Hyperbox" }, qsTr(", your email address, Audience "), { strong: qsTr("External") }, "."],
+        [qsTr("In "), { strong: qsTr("Clients") }, qsTr(", make a "), { strong: qsTr("Desktop\u00a0app") }, qsTr(" client and download its JSON file.")],
+        [qsTr("In "), { strong: qsTr("Audience") }, qsTr(", select "), { strong: qsTr("Publish\u00a0app") }, qsTr(". In Testing, Google ends the sign-in every 7\u00a0days.")]
+    ]
+    // Google's pages for each path.
+    readonly property var googlePages: ({
+        appPasswords: "https://myaccount.google.com/apppasswords",
+        twoStep: "https://myaccount.google.com/signinoptions/two-step-verification",
+        cloud: "https://console.cloud.google.com/auth/overview",
+        audience: "https://console.cloud.google.com/auth/audience"
+    })
 
     // The form. The ports follow the security until the person types one.
     property string address: ""
@@ -136,7 +220,7 @@ Rectangle {
     readonly property alias cancelButton: sceneCancel
     readonly property alias scenePage: scenePage
     readonly property Item sceneItem: sceneLoader.item
-    readonly property alias sceneAppPasswordButton: sceneAppPassword
+    readonly property Item sceneAppPasswordButton: blockedBanner.actionItem
     readonly property Item sceneTitle: sceneWords.titleItem
     readonly property Item sceneBody: sceneWords.bodyItem
     readonly property alias lookingSteps: lookingSteps
@@ -144,7 +228,23 @@ Rectangle {
     readonly property alias editButton: editButton
     readonly property alias settingsLink: settingsLink
     readonly property alias openAgainLink: openAgainLink
-    readonly property alias googleInsteadButton: googleInsteadButton
+    readonly property alias gmailCard: gmailCard
+    readonly property alias waysList: waysList
+    readonly property alias quietLinks: quietLinks
+    readonly property alias blockedBanner: blockedBanner
+    readonly property alias waitSteps: waitSteps
+    readonly property alias clientIdField: clientIdField
+    readonly property alias appPasswordCard: appPasswordCard
+    readonly property alias noPasswordPageButton: noPasswordPageButton
+    readonly property alias gmailHelpCard: gmailHelpCard
+    readonly property alias ownAppCard: ownAppCard
+    readonly property alias stepsToggle: stepsToggle
+    readonly property alias clientFileField: clientFileField
+    readonly property alias changeFileButton: changeFileButton
+    readonly property alias clientFileOk: clientFileOk
+    readonly property alias calendarSteps: calendarSteps
+    readonly property alias secondaryButton: secondaryButton
+    readonly property alias testingCard: testingCard
     readonly property alias addressField: addressField
     readonly property alias passwordField: passwordField
     readonly property alias imapHostField: imapHostField
@@ -156,7 +256,8 @@ Rectangle {
     readonly property alias backButton: backButton
     readonly property alias primaryButton: primaryButton
     readonly property alias googleBannerItem: googleBannerItem
-    readonly property alias appPasswordButton: appPasswordButton
+    // The quiet "Use an app password" link of a browser sign-in that ended badly.
+    readonly property Item appPasswordButton: quietLinks.link("password")
     readonly property alias anotherAccountButton: anotherAccountButton
     readonly property alias detailsButton: detailsButton
     readonly property alias calendarUrlField: calendarUrlField
@@ -194,7 +295,7 @@ Rectangle {
     // gmailPassword | unverified | settings (published, no profile) | notFound.
     readonly property string result: {
         if (step !== "address" || !found || busy === "finding") return ""
-        if (preset === "gmail") return appPassword ? "gmailPassword" : "google"
+        if (googleAddress) return "google"
         if (found.profile === "microsoft") return "microsoft"
         if (found.profile === "proton") return "proton"
         if (found.source === "none") return "notFound"
@@ -202,7 +303,7 @@ Rectangle {
         return unverified ? "unverified" : "settings"
     }
     // The address step asks for the password.
-    readonly property bool wantsPassword: ["provider", "gmailPassword", "settings"].includes(result) || (result === "unverified" && confirmed)
+    readonly property bool wantsPassword: ["provider", "settings"].includes(result) || (result === "unverified" && confirmed)
 
     // Islands: the page is one island on the chrome.
     readonly property bool islands: Theme.islands && width >= Theme.widthMedium
@@ -216,11 +317,10 @@ Rectangle {
 
     // The words of each preset (journey spec "Provider presets").
     readonly property var help: ({
-        gmail: qsTr("Gmail needs an app password. Turn on 2-Step Verification in your Google account, then create an app password."),
         "": qsTr("Some providers need an app password. Your provider’s help pages say if yours does.")
     })
-    readonly property string passwordError: problemKind !== "password" || sendingProblem ? ""
-        : preset === "gmail" ? qsTr("Gmail did not accept this password. Use an app password, not your Google password.")
+    readonly property string passwordError: step === "gmailPassword" ? gmailPasswordError
+        : problemKind !== "password" || sendingProblem ? ""
         : qsTr("%1 did not accept this password. Check it, or make a new one.").arg(providerName)
 
     // The providers that need an app password (MailOnboard password): the hint under the field.
@@ -250,13 +350,6 @@ Rectangle {
                 icon: "check", tone: "success", title: qsTr("%1 account found").arg(providerName),
                 subtitle: known ? qsTr("From the known providers") : qsTr("%1 uses %2").arg(domain).arg(providerName),
                 text: appPasswordHint, facts: []
-            }
-        case "google":
-        case "gmailPassword":
-            return {
-                icon: "google", tone: "", title: qsTr("Google account found"),
-                subtitle: known ? qsTr("From the known providers") : qsTr("%1 uses Google Workspace").arg(domain),
-                text: result === "google" ? browser.arg("Google") : help.gmail, facts: []
             }
         case "microsoft":
             return {
@@ -369,6 +462,15 @@ Rectangle {
         if (connected) return qsTr("Connected")
         if (step === "calendar") return calendarKind === "other_host" ? qsTr("Use %1").arg(calendarHost)
             : calendarKind === "offline" ? qsTr("Try again") : qsTr("Connect")
+        if (step === "gmail") return qsTr("Continue with Google")
+        if (step === "gmailPassword") return problemKind === "password" && !sendingProblem ? qsTr("Try again") : qsTr("Continue")
+        if (step === "gmailHelp") return qsTr("Open 2\u2011Step Verification")
+        if (step === "ownApp") return clientFile === null ? qsTr("Choose the JSON file…")
+            : clientFile.ok ? qsTr("Continue with Google") : qsTr("Choose another JSON file…")
+        if (step === "gmailCalendar") return refusedBy === "none" && calendarSignIn !== "connected" ? qsTr("Sign in for the calendar") : qsTr("Go to your mail")
+        if (step === "ownAppTesting") return qsTr("Sign in again")
+        if (googleState === "refused" || googleState === "refusedAdmin") return qsTr("Use an app password")
+        if (googleState === "denied" || googleState === "partial") return qsTr("Sign in again")
         if (inBrowser) return googleError && googleError.state === "duplicate" ? qsTr("Open it") : qsTr("Try again")
         if (step === "microsoftConfirm") return busy === "saving" ? qsTr("Adding…") : qsTr("Add account")
         if (problemKind === "duplicate") return qsTr("Open it")
@@ -391,14 +493,23 @@ Rectangle {
     }
     // The primary button runs: Looking…, Connecting…, a calendar check (T3a, T4), Bridge looked for.
     readonly property bool primaryLoading: !connected && (busy === "finding" || connecting || (step === "calendar" && busy === "calendar")
-        || (step === "proton" && bridge === "looking"))
-    readonly property string primaryLoadingText: busy === "finding" || (step === "proton" && bridge === "looking") ? qsTr("Looking…") : qsTr("Connecting…")
+        || (step === "proton" && bridge === "looking") || busy === "client" || calendarSignIn === "waiting")
+    readonly property string primaryLoadingText: busy === "finding" || (step === "proton" && bridge === "looking") ? qsTr("Looking…")
+        : calendarSignIn === "waiting" ? qsTr("Waiting for Google…") : busy === "client" ? qsTr("Working…") : qsTr("Connecting…")
+    readonly property string primaryIcon: connected ? "check"
+        : ["gmail", "ownAppTesting"].includes(step) || googleState === "denied" || googleState === "partial"
+          || (step === "ownApp" && clientFile?.ok === true) || (step === "gmailCalendar" && primaryText === qsTr("Sign in for the calendar")) ? "google"
+        : googleState === "refused" || googleState === "refusedAdmin" ? "lock"
+        : step === "gmailHelp" ? "external"
+        : step === "ownApp" ? "file"
+        : result === "microsoft" ? "microsoft" : ""
     readonly property bool primaryEnabled: {
         if (connected) return true
         if (working) return false
         if (problemKind === "duplicate") return true
         if (step === "address") return wantsPassword ? password !== "" : result !== "" || AccountSetup.isAddress(address)
         if (step === "manual") return password !== "" && imapHost.trim() !== "" && smtpHost.trim() !== "" && user.trim() !== ""
+        if (step === "gmailPassword") return AccountSetup.isAddress(address) && appPasswordValid
         if (step === "proton" && bridge === "password") return password !== ""
         if (step === "calendar") return calendarKind === "password" ? calendarPassword !== ""
             : calendarKind === "offline" || calendarKind === "other_host" || calendarUrl.trim() !== ""
@@ -413,7 +524,7 @@ Rectangle {
         profile = key === "other" ? "" : key
         problem = null
         switch (key) {
-        case "google": continueWithGoogle(); break
+        case "google": openGmail("welcome"); break
         case "microsoft": continueWithMicrosoft(); break
         case "other": step = "address"; break
         }
@@ -428,6 +539,9 @@ Rectangle {
             skipCalendar()
             return
         }
+        // The pages after an app password or an own app save: the account is in; Esc does
+        // nothing.
+        if (step === "gmailCalendar" || step === "ownAppTesting") return
         // Cancel stops a lookup or a test; the step stays.
         if (working && !inBrowser && step !== "microsoftConfirm") {
             AccountSetup.cancel()
@@ -453,6 +567,26 @@ Rectangle {
             step = "address"
             break
         case "limits": step = checkStep; break
+        case "gmail":
+            if (gmailFrom === "address") {
+                // The address step, with the address kept; Continue looks it up again.
+                found = null
+                step = "address"
+            } else {
+                profile = ""
+                step = "welcome"
+            }
+            break
+        case "gmailPassword":
+            if (working) {
+                AccountSetup.cancel()
+                busy = ""
+                break
+            }
+            backFromPath()
+            break
+        case "ownApp": backFromPath(); break
+        case "gmailHelp": step = "gmailPassword"; break
         case "google":
         case "microsoft":
             if (googleError) {
@@ -477,7 +611,21 @@ Rectangle {
     }
 
     function primary() {
+        if (step === "gmailPassword" && !primaryEnabled && password !== "") passwordTried = true
         if (!primaryEnabled || connected || hold !== "") return
+        switch (step) {
+        case "gmail": return continueWithGoogle()
+        case "gmailPassword": return connectAppPassword()
+        case "gmailHelp": return openUrl(googlePages.twoStep)
+        case "ownApp":
+            if (clientFile?.ok) return useClientFile()
+            return chooseClientFile()
+        case "gmailCalendar":
+            if (primaryText === qsTr("Sign in for the calendar")) return addCalendar()
+            return finishGmail()
+        case "ownAppTesting": return signInAgain()
+        }
+        if (googleState === "refused" || googleState === "refusedAdmin") return useAppPassword()
         if (inBrowser) {
             if (!googleError) return
             if (googleError.state === "duplicate") closed()
@@ -559,12 +707,17 @@ Rectangle {
             return
         }
         fill(answer)
+        if (step === "gmailPassword") {
+            if (hasSettings) connect()
+            else problem = { kind: "invalid" }
+        } else if (googleAddress) {
+            openGmail("address")
+        }
     }
 
     function fill(answer) {
         found = answer
         confirmed = false
-        appPassword = false
         const s = answer.settings
         user = s.user
         imapHost = s.imap.host
@@ -606,8 +759,10 @@ Rectangle {
         problem = null
         checkStep = step
         busy = "imap"
-        AccountSetup.check(JSON.stringify(checkRequest()), password)
+        AccountSetup.check(JSON.stringify(checkRequest()), sentPassword())
     }
+    // Google shows an app password in four groups: the spaces are not part of it.
+    function sentPassword() { return checkStep === "gmailPassword" ? appPasswordText : password }
     // What AccountSetup.check gets: the settings, and Bridge's certificate the person trusted.
     function checkRequest() {
         return { settings: settings(), fallback_user: found ? found.fallback_user : null,
@@ -627,7 +782,7 @@ Rectangle {
     function save() {
         problem = null
         busy = "saving"
-        AccountSetup.save(JSON.stringify(saveRequest()), password, calendar && calendar.own ? calendarPassword : "")
+        AccountSetup.save(JSON.stringify(saveRequest()), sentPassword(), calendar && calendar.own ? calendarPassword : "")
     }
 
     // The mail check passed: the calendar next (in place, with the checks), then the save.
@@ -691,8 +846,14 @@ Rectangle {
         problem = null
         googleError = null
         googleBlocked = false
+        blockDue = false
+        browserSince = 0
         showDetails = false
         microsoftSignedIn = null
+        if (issuer === "google") {
+            refusedBy = "none"
+            lastRefusal = null
+        }
         busy = "keyring"
         AccountSetup.checkKeyring()
     }
@@ -705,34 +866,130 @@ Rectangle {
         continueWithMicrosoft()
     }
 
-    // "Use an app password" (G2, G4): the Gmail address with an app password when the address is
-    // known (Connecting opened from it), else the empty address. A sign-in that still waits
-    // ends, so it cannot add the account behind this screen.
-    function useAppPassword() {
-        if (!googleError) MailService.cancelSignIn()
+    // The Gmail page, from the chooser (`welcome`) or a typed Google address (`address`).
+    function openGmail(from) {
+        gmailFrom = from
+        profile = "google"
+        problem = null
+        step = "gmail"
+    }
+
+    // Leaves a page of the Gmail flow for another path. A refusal page stays the place to go
+    // back to; a sign-in that still waits ends, so it cannot add the account behind this page.
+    function leaveForPath() {
+        if (step === "google" && !googleError) MailService.cancelSignIn()
+        if (googleState === "refused" || googleState === "refusedAdmin") lastRefusal = googleError
         googleError = null
         googleBlocked = false
         busy = ""
-        if (preset === "gmail") {
-            appPassword = true
+        problem = null
+    }
+
+    // "Use an app password": the app password page, with the typed address.
+    function useAppPassword() {
+        leaveForPath()
+        password = ""
+        passwordTried = false
+        step = "gmailPassword"
+    }
+
+    // "Use your own Google app". From the calendar page after an app password save, it adds
+    // only the calendar to that account.
+    function useOwnApp() {
+        ownForCalendar = step === "gmailCalendar"
+        leaveForPath()
+        clientFileUrl = ""
+        clientFile = null
+        ownSteps = false
+        step = "ownApp"
+    }
+
+    // Back from the app password or the own app page: to the page that offered it. After a
+    // refusal that is the refusal page, never the Gmail page whose sign-in failed.
+    function backFromPath() {
+        problem = null
+        if (ownForCalendar) {
+            ownForCalendar = false
+            step = "gmailCalendar"
+        } else if (refusedBy !== "none" && lastRefusal) {
+            googleError = lastRefusal
+            step = "google"
         } else {
-            found = null
-            address = ""
+            step = "gmail"
         }
-        step = "address"
     }
 
-    // "Sign in with Google instead" on the Gmail app password.
-    function signInInstead() {
-        appPassword = false
-        profile = "google"
-        continueWithGoogle()
+    // The app password's Continue: the Gmail servers for the address (a lookup when the address
+    // changed), then the usual check and save.
+    function connectAppPassword() {
+        if (found && found.address === address.trim() && hasSettings) return connect()
+        find()
     }
 
+    // The account the app password saved, without its calendar: the first sync, or the app.
+    function finishGmail() {
+        if (calendarSignIn === "waiting") AccountSetup.cancelGoogleCalendar()
+        calendarSignIn = ""
+        if (onboarding) holdFirstSync(addedName, address.trim())
+        else handOff()
+    }
+
+    // "Sign in for the calendar": a Google sign-in for the saved account's calendar only.
+    function addCalendar() {
+        calendarSignIn = "waiting"
+        calendarSignInText = ""
+        AccountSetup.addGoogleCalendar(savedAccount.id)
+    }
+
+    // The own app's file: read it (nothing is kept until Continue).
+    function readClientFile(url) {
+        clientFileUrl = url
+        busy = "client"
+        AccountSetup.readGoogleClient(url)
+    }
+    // Continue with Google: the file's client is kept, then the sign-in (or the calendar only).
+    function useClientFile() {
+        busy = "client"
+        AccountSetup.saveGoogleClient(clientFileUrl)
+    }
+
+    // "Sign in again" after the own app is published: a new grant for the same account.
+    function signInAgain() {
+        googleFrom = "ownAppTesting"
+        browserIssuer = "google"
+        googleError = null
+        googleUrl = ""
+        step = "google"
+        MailService.reconnectAccount(testingAccount)
+    }
+
+    // Google answered while the browser had the focus: the window comes to the front, and the
+    // next page waits until the window is active.
+    function whenActive(answer) {
+        raiseWindow()
+        if (windowActive) answer()
+        else pendingAnswer = answer
+    }
+    onWindowActiveChanged: {
+        if (!windowActive) return
+        if (pendingAnswer) {
+            const answer = pendingAnswer
+            pendingAnswer = null
+            answer()
+        }
+        // Back from the browser with no answer: it may show "Access blocked".
+        if (waitingForGoogle && (blockDue || (browserSince > 0 && Date.now() - browserSince >= returnAfter)))
+            googleBlocked = true
+    }
+    readonly property bool waitingForGoogle: step === "google" && browserIssuer === "google" && googleError === null
+        && busy === "" && pendingAnswer === null
     Timer {
-        running: root.step === "google" && root.googleError === null && root.busy === ""
+        running: root.waitingForGoogle
         interval: root.blockedAfter
-        onTriggered: root.googleBlocked = true
+        onTriggered: {
+            root.blockDue = true
+            if (root.windowActive) root.googleBlocked = true
+        }
     }
 
     // T7: "Connected" holds for min-spinner, then the dialog closes into the app.
@@ -762,6 +1019,7 @@ Rectangle {
     // Main keeps the page while it may still add the first account: AccountSetup's `needed`
     // turns false when the account is saved, before the flow here ends.
     readonly property bool keepOpen: connected || hold !== "" || inBrowser || step === "microsoftConfirm"
+        || step === "gmailCalendar" || step === "ownAppTesting" || (step === "ownApp" && ownForCalendar)
 
     function holdFirstSync(name, address) {
         addedName = name
@@ -889,6 +1147,13 @@ Rectangle {
             const answer = JSON.parse(json)
             if (answer.ok) {
                 root.addedName = answer.name
+                if (root.checkStep === "gmailPassword") {
+                    // The calendar needs the Google sign-in: the page after the save says so.
+                    root.savedAccount = { id: answer.id, name: answer.name }
+                    root.calendarSignIn = ""
+                    root.step = "gmailCalendar"
+                    return
+                }
                 root.connected = true
                 connectedHold.restart()
                 return
@@ -910,40 +1175,75 @@ Rectangle {
             root.googleUrl = ""
             root.step = root.browserIssuer
             if (root.browserIssuer === "microsoft") MailService.addMicrosoftAccount()
-            else MailService.addGmailAccount()
+            else MailService.addGmailAccount(AccountSetup.isAddress(root.address) ? root.address.trim() : "")
         }
     }
 
-    // The browser sign-in for "Continue with Google" (`account` -1 is a new account).
-    // `done` says "<name> added."; any other end goes back to Welcome with Google's words.
+    // The own app's client file, and the calendar sign-in after an app password save.
+    Connections {
+        target: AccountSetup
+        function onGoogleClientRead(json) {
+            if (root.step !== "ownApp" || root.busy !== "client") return
+            const answer = JSON.parse(json)
+            // The portal had the focus: the card changes when the window is active again.
+            root.whenActive(() => {
+                root.busy = ""
+                root.clientFile = answer
+                root.ownSteps = false
+                Qt.callLater(root.focusStep)
+            })
+        }
+        function onGoogleClientSaved(json) {
+            if (root.step !== "ownApp" || root.busy !== "client") return
+            root.busy = ""
+            const answer = JSON.parse(json)
+            if (!answer.ok) {
+                root.clientFile = answer
+                return
+            }
+            if (root.ownForCalendar) {
+                root.ownForCalendar = false
+                root.step = "gmailCalendar"
+                root.addCalendar()
+            } else {
+                root.continueWithGoogle()
+            }
+        }
+        function onCalendarSignIn(state, text, url) {
+            if (root.step !== "gmailCalendar" || root.calendarSignIn !== "waiting") return
+            if (state === "browser") {
+                root.openUrl(url)
+                return
+            }
+            root.whenActive(() => {
+                root.calendarSignIn = state === "connected" ? "connected" : state === "cancelled" ? "" : "failed"
+                root.calendarSignInText = text
+                Qt.callLater(root.focusStep)
+            })
+        }
+    }
+
+    // The browser sign-in for "Continue with Google" (`account` -1 is a new account, or the
+    // own app's account that signs in again). `done` says "<name> added."; any other end shows
+    // its page with the next step.
     Connections {
         target: MailService
         function onGoogleSignIn(account, state, text, url, details) {
-            if (account !== -1 || root.step !== "google") return
+            if (account !== (root.googleFrom === "ownAppTesting" ? root.testingAccount : -1) || root.step !== "google") return
             if (state === "browser") {
                 root.googleUrl = url
+                root.browserSince = Date.now()
                 root.openUrl(url)
                 return
             }
             if (state === "waiting") return
             root.busy = ""
-            if (state === "done") {
-                // Saved first, as on the IMAP path: refresh() can close this screen. A Gmail
-                // account's name is its address.
-                const name = text.endsWith(" added.") ? text.slice(0, -" added.".length) : "Gmail"
-                if (root.onboarding) root.holdFirstSync(name, name)
-                else root.added(name, [])
-                AccountSetup.refresh()
-            } else if (state === "cancelled" || state === "replaced") {
+            if (state === "cancelled" || state === "replaced") {
                 // The person asked for it: no message (G4).
                 root.step = root.googleFrom
-            } else {
-                // denied, wrongAccount, duplicate, timedOut, noClient, badClient, offline,
-                // keyring, failed: Connecting shows it with its next step.
-                root.googleError = { state: state, text: text, details: details }
-                root.googleBlocked = false
-                root.showDetails = false
+                return
             }
+            root.whenActive(() => root.googleAnswered(state, text, details))
         }
 
         // "Continue with Microsoft" (`account` -1 is a new account). `signedIn` shows
@@ -978,6 +1278,46 @@ Rectangle {
         }
     }
 
+    // How a Google sign-in ended, once the window is active.
+    function googleAnswered(state, text, details) {
+        if (step !== "google") return
+        if (state === "done") {
+            // Saved first, as on the IMAP path: refresh() can close this screen. A Gmail
+            // account's name is its address.
+            const name = text.endsWith(" added.") ? text.slice(0, -" added.".length)
+                : text.endsWith(" is signed in again.") ? text.slice(0, -" is signed in again.".length) : "Gmail"
+            const signedIn = details !== "" ? JSON.parse(details) : { id: -1, ends: null }
+            if (googleFrom !== "ownAppTesting") AccountSetup.refresh()
+            // An own app in Testing: Google ends this sign-in in 7 days.
+            if (signedIn.ends) {
+                addedName = name
+                testingAccount = signedIn.id
+                testingEnds = signedIn.ends
+                step = "ownAppTesting"
+                return
+            }
+            if (googleFrom === "ownAppTesting") {
+                finishOwnApp(name)
+                return
+            }
+            if (onboarding) holdFirstSync(name, name)
+            else added(name, [])
+            return
+        }
+        // refused, refusedAdmin, denied, partial, wrongAccount, duplicate, timedOut, noClient,
+        // badClient, offline, keyring, failed: the page shows it with its next step.
+        if (state === "refused") refusedBy = "limit"
+        else if (state === "refusedAdmin") refusedBy = "admin"
+        googleError = { state: state, text: text, details: details }
+        googleBlocked = false
+        showDetails = false
+    }
+    // The own app's account after Testing: the first sync, or the app.
+    function finishOwnApp(name) {
+        if (onboarding) holdFirstSync(name, name)
+        else added(name, [])
+    }
+
     // The address stays editable: a change removes what was found for the old one (T5), and
     // Continue comes back.
     onAddressChanged: if (step === "address" && !working) forget()
@@ -985,7 +1325,6 @@ Rectangle {
         found = null
         checked = null
         confirmed = false
-        appPassword = false
         password = ""
         problem = null
     }
@@ -999,8 +1338,26 @@ Rectangle {
     // password is selected.
     function focusStep() {
         if (locked) return
+        const reason = keyArrival ? Qt.TabFocusReason : Qt.OtherFocusReason
         switch (shownView) {
         case "welcome": root.googleButton.forceActiveFocus(); break
+        case "waiting": sceneCancel.forceActiveFocus(reason); break
+        case "gmail":
+        case "gmailHelp":
+        case "gmailCalendar":
+        case "ownAppTesting":
+            primaryButton.forceActiveFocus(reason)
+            break
+        case "ownApp":
+            if (!stepsToggle.activeFocus) primaryButton.forceActiveFocus(reason)
+            break
+        case "gmailPassword":
+            if (problemKind === "password") {
+                passwordField.input.forceActiveFocus()
+                passwordField.input.selectAll()
+            } else if (AccountSetup.isAddress(address)) passwordField.input.forceActiveFocus()
+            else addressField.input.forceActiveFocus()
+            break
         case "address": if (!working) addressField.input.forceActiveFocus(); break
         case "password":
             passwordField.input.forceActiveFocus()
@@ -1022,7 +1379,7 @@ Rectangle {
         case "trust":
         case "limits":
         case "confirm": primaryButton.forceActiveFocus(); break
-        case "browserError": (primaryButton.visible ? primaryButton : backButton).forceActiveFocus(); break
+        case "browserError": (primaryButton.visible ? primaryButton : backButton).forceActiveFocus(reason); break
         case "calendar":
             if (calendarKind === "password") calendarPasswordField.input.forceActiveFocus()
             else if (calendarAddressCard) calendarUrlField.input.forceActiveFocus()
@@ -1037,9 +1394,19 @@ Rectangle {
     }
 
     // Esc never saves: on a calendar card it does nothing (Skip saves the account).
-    Keys.onEscapePressed: if (step !== "calendar") back()
-    Keys.onReturnPressed: if (step !== "welcome") primary()
-    Keys.onEnterPressed: if (step !== "welcome") primary()
+    Keys.onEscapePressed: if (step !== "calendar") {
+        keyArrival = true
+        back()
+    }
+    Keys.onReturnPressed: enter()
+    Keys.onEnterPressed: enter()
+    function enter() {
+        if (step === "welcome") return
+        keyArrival = true
+        // The step toggle and the quiet links run their own action.
+        if (Window.activeFocusItem && Window.activeFocusItem.ownEnter) return Window.activeFocusItem.clicked()
+        primary()
+    }
 
     // T4: the checks show only after delay-spinner (a known domain answers before it), then for
     // at least min-spinner.
@@ -1118,7 +1485,7 @@ Rectangle {
     // What the page shows under the scene: welcome | waiting (the browser is open) | browserError |
     // address | looking (the lookup's checks) | found | password | checking (the mail check, the
     // calendar check and the save) | manual | proton | trust | limits | confirm | calendar |
-    // syncing | done.
+    // syncing | done | gmail | gmailPassword | gmailHelp | ownApp | gmailCalendar | ownAppTesting.
     readonly property string view: {
         if (hold !== "") return hold
         if (step === "welcome") return "welcome"
@@ -1126,6 +1493,7 @@ Rectangle {
         if (step === "microsoftConfirm") return "confirm"
         if (step === "calendar") return "calendar"
         if (connecting || connected) return "checking"
+        if (["gmail", "gmailPassword", "gmailHelp", "ownApp", "gmailCalendar", "ownAppTesting"].includes(step)) return step
         switch (step) {
         case "address":
             if (busy === "finding" && lookingShown) return "looking"
@@ -1138,17 +1506,37 @@ Rectangle {
     // error, a check that ends, Bridge found not running again) changes in place.
     readonly property string viewKey: view + "/" + (view === "found" ? result
         : view === "proton" ? (bridge === "password" ? "password" : "setup")
-        : view === "calendar" ? (calendarAddressCard ? "address" : calendarKind) : "")
+        : view === "calendar" ? (calendarAddressCard ? "address" : calendarKind)
+        : view === "browserError" && googleRefusal ? googleState : "")
 
     readonly property string chooserBody: qsTr("Read Gmail, Outlook, iCloud and all your other mail in one fast inbox.")
+    // The day Google ends the own app's sign-in, from Google's answer: "9 December".
+    readonly property string testingDate: testingEnds > 0
+        ? Qt.formatDate(new Date(testingEnds), "d MMMM").replace(" ", "\u00a0") : ""
     readonly property string browserBody: browserIssuer === "microsoft"
         ? qsTr("Sign in to Microsoft, then come back.") : qsTr("Sign in to Google, then come back.")
     // The title and the line under the scene.
     readonly property var words: {
         switch (view) {
         case "welcome": return [firstRun ? qsTr("Add your first account") : qsTr("Add another account"), chooserBody]
-        case "waiting":
-        case "browserError": return [qsTr("Continue in your browser"), browserBody]
+        case "waiting": return [qsTr("Continue in your browser"), browserBody]
+        case "browserError":
+            switch (googleState) {
+            case "refused":
+            case "refusedAdmin": return [qsTr("Google did not let Hyperbox sign in"), qsTr("Nothing was added to Hyperbox.")]
+            case "denied": return [qsTr("Google did not give Hyperbox access"), qsTr("Nothing was added to Hyperbox.")]
+            case "partial": return [qsTr("Hyperbox needs access to mail"), AccountSetup.isAddress(address) ? address.trim() : qsTr("Nothing was added to Hyperbox.")]
+            default: return [qsTr("Continue in your browser"), browserBody]
+            }
+        case "gmail": return [qsTr("Sign in with Google"), gmailFrom !== "address" ? qsTr("One sign-in in your browser gives mail and calendar.")
+            : workspace ? qsTr("%1 uses Google Workspace.").arg(domain) : qsTr("Sign in as %1 in your browser.").arg(address.trim())]
+        case "gmailPassword": return [qsTr("Sign in with an app password"), qsTr("App passwords need 2\u2011Step Verification.")]
+        case "gmailHelp": return [qsTr("Google shows no App passwords page"), address.trim()]
+        case "ownApp": return [qsTr("Use your own Google app"), qsTr("Google’s limit for apps in review does not matter for an app with one user. Google still shows its warning once.")]
+        case "gmailCalendar": return refusedBy === "none" && calendarSignIn !== "connected"
+            ? [qsTr("Add your calendar?"), qsTr("%1 is connected.").arg(address.trim())]
+            : [qsTr("Gmail is connected"), address.trim()]
+        case "ownAppTesting": return [qsTr("Your Google app is in Testing"), qsTr("Google ends the sign-in of %1 on %2.").arg(addedName).arg(testingDate)]
         case "address": return [qsTr("Your email address"), qsTr("Hyperbox finds the settings of your provider.")]
         case "looking": return [qsTr("Looking for your provider"), address.trim()]
         case "found": return [foundInfo ? foundInfo.title : "", address.trim()]
@@ -1187,7 +1575,10 @@ Rectangle {
         shownKey = viewKey
         shownWords = words
         scenePage.contentY = 0
-        Qt.callLater(focusStep)
+        Qt.callLater(() => {
+            focusStep()
+            keyArrival = false
+        })
     }
 
     // The scene follows the step: the stream on the chooser; cards at rest while the person types
@@ -1202,8 +1593,8 @@ Rectangle {
     // step and the column's move, as one motion. Keyed to the live step, Back from server settings
     // grew the scene under the old form, the column slid up, then down again with the new step.
     // The checks that start from such a step keep it compact: the form comes back if they fail.
-    readonly property bool compactScene: hold === "" && (["manual", "proton", "trust"].includes(shownView)
-        || shownView === "checking" && (step === "manual" || step === "proton"))
+    readonly property bool compactScene: hold === "" && (["manual", "proton", "trust", "gmailPassword", "gmailHelp", "ownApp", "gmailCalendar", "ownAppTesting"].includes(shownView)
+        || shownView === "checking" && (step === "manual" || step === "proton" || step === "gmailPassword"))
     property real sceneSize: compactScene ? 120 : 200
     Behavior on sceneSize {
         NumberAnimation {
@@ -1224,6 +1615,8 @@ Rectangle {
         - Math.round(sceneSize * 182 / 160) + Math.round((compactScene ? 120 : 200) * 182 / 160)
     readonly property real columnTop: {
         const rest = 0.4 * (scenePage.height - (restHeight > 0 ? restHeight : settledHeight))
+        // The own app's guide grows down in place ("Show all steps"): the page scrolls instead.
+        if (shownView === "ownApp") return Math.max(Theme.space6, rest)
         return Math.max(Theme.space6, Math.min(rest, scenePage.height - 2 * Theme.space6 - settledHeight))
     }
     property real columnY: columnTop
@@ -1236,15 +1629,35 @@ Rectangle {
     }
     Timer { id: resizing; interval: 100 }
 
-    // A problem on the chooser (the keyring), or Google's "Access blocked" hint while it waits.
-    readonly property var sceneBanner: shownView === "welcome" ? banner : shownView === "waiting" ? googleBanner : null
+    // A problem on the chooser (the keyring).
+    readonly property var sceneBanner: shownView === "welcome" ? banner : null
+    // The quiet links under the primary, by page and by how Google refused (`refusedBy`): never
+    // a path that already failed.
+    readonly property var shownLinks: {
+        const password = { key: "password", label: qsTr("Use an app password") }
+        const own = { key: "ownapp", label: qsTr("Use your own Google app") }
+        const signIn = { key: "signin", label: qsTr("Use the Google sign-in") }
+        switch (shownView) {
+        case "gmail": return ownProject !== "" ? [password] : []
+        case "browserError":
+            if (browserIssuer !== "google") return []
+            if (googleState === "refused") return [own]
+            return ["denied", "partial", "timedOut", "noClient", "badClient"].includes(googleState) ? [password] : []
+        case "gmailHelp":
+            if (workspace) return refusedBy === "admin" ? [] : [own]
+            return refusedBy === "none" ? [signIn] : refusedBy === "limit" ? [own] : []
+        // It adds only the calendar to this account; Google's limit is no wall for a gmail.com
+        // address with its own app, a Workspace admin's block is.
+        case "gmailCalendar": return refusedBy === "limit" && !workspace && calendarSignIn !== "connected" ? [own] : []
+        default: return []
+        }
+    }
     // The steps that hold a form in the slot, and those that show a problem banner there.
     readonly property bool formView: !["welcome", "waiting", "syncing", "done"].includes(shownView)
-    readonly property bool bannerView: ["address", "found", "password", "manual", "limits", "proton", "trust"].includes(shownView)
+    readonly property bool bannerView: ["address", "found", "password", "manual", "limits", "proton", "trust", "gmailPassword"].includes(shownView)
     // The provider's app-password page, as a link under the password field.
     readonly property string settingsText: shownView !== "password" || helpPage("app_password") === "" ? ""
-        : appPasswordHint !== "" ? qsTr("Open %1 settings").arg(providerName)
-        : preset === "gmail" ? qsTr("Create an app password") : ""
+        : appPasswordHint !== "" ? qsTr("Open %1 settings").arg(providerName) : ""
 
     // A field that gets focus, or a banner that appears, scrolls into view in a short window.
     readonly property Item focusItem: Window.activeFocusItem
@@ -1258,6 +1671,15 @@ Rectangle {
             scenePage.contentY = Math.max(0, top - 24)
         else if (bottom > scenePage.contentY + scenePage.height - 24)
             scenePage.contentY = Math.min(scenePage.contentHeight - scenePage.height, bottom + 24 - scenePage.height)
+    }
+
+    // The client file Google Cloud gives. The portal has the focus while it is open: the page
+    // changes when the window is active again.
+    FileDialog {
+        id: clientDialog
+        title: qsTr("Choose the JSON file of your Google app")
+        nameFilters: [qsTr("Google client file (*.json)")]
+        onAccepted: root.readClientFile(String(selectedFile))
     }
 
     OnboardPage {
@@ -1318,20 +1740,21 @@ Rectangle {
                 working: root.working
                 onPicked: key => root.pick(key)
             }
+            // Google's warning steps, as a reminder while the person is on Google's pages.
+            HelpCard {
+                id: waitSteps
+                visible: root.shownView === "waiting" && root.browserIssuer === "google"
+                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: false
+                Layout.preferredWidth: 320
+                Layout.topMargin: 24
+                steps: root.warnSteps
+            }
             RowLayout {
                 visible: root.shownView === "waiting" || (root.shownView === "welcome" && !root.firstRun)
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: 24
                 spacing: 8
-                Button {
-                    id: sceneAppPassword
-                    visible: root.shownView === "waiting" && root.offersAppPassword
-                    variant: "ghost"
-                    size: "lg"
-                    icon.name: "lock"
-                    text: qsTr("Use an app password")
-                    onClicked: root.useAppPassword()
-                }
                 Button {
                     id: sceneCancel
                     size: "lg"
@@ -1352,6 +1775,22 @@ Rectangle {
                 enabled: root.googleUrl !== ""
                 text: qsTr("Open the browser again")
                 onClicked: root.openUrl(root.googleUrl)
+            }
+            // No answer yet: Google may show "Access blocked". It grows in under the Cancel row,
+            // so Cancel and its focus never move.
+            Banner {
+                id: blockedBanner
+                visible: root.shownView === "waiting" && root.browserIssuer === "google"
+                shown: root.googleBlocked
+                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: false
+                Layout.preferredWidth: 320
+                Layout.topMargin: 24
+                stacked: true
+                icon: "info"
+                text: qsTr("If Google shows “Access blocked”, Google does not let Hyperbox sign in to this account.")
+                action: qsTr("Use an app password")
+                onActionClicked: root.useAppPassword()
             }
 
             // The slot (.ob-form): every other step, 320 px wide. In order: the checks,
@@ -1424,7 +1863,20 @@ Rectangle {
                     detail: root.imapHost + " · " + root.smtpHost
                 }
 
-                // G2 and G4: how the browser sign-in ended, and the IMAP path as a way out.
+                // The Gmail page: Google's warning, or the person's own Google app.
+                HelpCard {
+                    id: gmailCard
+                    visible: root.shownView === "gmail"
+                    Layout.fillWidth: true
+                    icon: root.ownProject !== "" ? "check" : "info"
+                    tone: root.ownProject !== "" ? "success" : ""
+                    title: root.ownProject !== "" ? qsTr("Uses your own Google app") : qsTr("Google shows a warning first")
+                    subtitle: root.ownProject !== "" ? root.ownProject : qsTr("Its review of Hyperbox is not finished.")
+                    text: root.ownProject !== "" ? qsTr("Google shows its warning again for this account.") : ""
+                    steps: root.ownProject !== "" ? root.warnSteps : []
+                }
+
+                // G2 and G4: how the browser sign-in ended, and the next step.
                 Banner {
                     id: googleBannerItem
                     visible: root.shownView === "browserError"
@@ -1433,19 +1885,22 @@ Rectangle {
                     icon: root.googleBanner ? root.googleBanner.icon : "info"
                     text: root.googleBanner ? root.googleBanner.text : ""
                 }
+                // A Workspace admin can trust Hyperbox by its client ID (public in every sign-in
+                // link).
+                CopyField {
+                    id: clientIdField
+                    visible: root.shownView === "browserError" && root.googleState === "refusedAdmin" && value !== ""
+                    Layout.fillWidth: true
+                    label: qsTr("Hyperbox client ID")
+                    value: root.googleState === "refusedAdmin" ? root.googleError.details : ""
+                    action: qsTr("Copy")
+                    elide: Text.ElideMiddle
+                    hint: qsTr("The admin can mark Hyperbox as Trusted with this ID in the Google Admin console, under Security › Access and data control › API controls.")
+                }
                 RowLayout {
-                    visible: root.shownView === "browserError" && (root.offersAppPassword || root.hasDetails)
+                    visible: root.shownView === "browserError" && root.hasDetails && root.googleState !== "refusedAdmin"
                     Layout.topMargin: -6
                     spacing: 8
-                    Button {
-                        id: appPasswordButton
-                        visible: root.offersAppPassword
-                        variant: "ghost"
-                        size: "sm"
-                        icon.name: "lock"
-                        text: qsTr("Use an app password")
-                        onClicked: root.useAppPassword()
-                    }
                     Button {
                         id: detailsButton
                         visible: root.hasDetails
@@ -1464,12 +1919,144 @@ Rectangle {
                     text: root.googleError ? root.googleError.details : ""
                 }
 
+                // Google shows no App passwords page: 2-Step Verification, or the Workspace admin.
+                HelpCard {
+                    id: gmailHelpCard
+                    visible: root.shownView === "gmailHelp"
+                    Layout.fillWidth: true
+                    icon: "alert"
+                    tone: "warning"
+                    title: root.workspace ? qsTr("Check with the admin") : qsTr("Check 2\u2011Step Verification")
+                    subtitle: root.workspace ? qsTr("%1 uses Google Workspace").arg(root.domain) : ""
+                    text: root.workspace
+                        ? qsTr("Google shows the App passwords page only when 2\u2011Step Verification is on and the admin allows app passwords. Turn on 2\u2011Step Verification, or ask the admin to allow app passwords.")
+                        : qsTr("Google shows the App passwords page only when 2\u2011Step Verification uses a code or a phone prompt. With security keys only, %1. With\u00a0Advanced Protection, Google lets only verified apps use Gmail, so Hyperbox cannot connect yet.")
+                            .arg(root.refusedBy === "limit" ? qsTr("use your own Google app") : qsTr("use the Google sign-in"))
+                }
+
+                // Your own Google app: how to make it; after a good file, only the step a file
+                // cannot prove. The card's height eases to its new content.
+                Item {
+                    id: ownAppCardBox
+                    visible: root.shownView === "ownApp"
+                    Layout.fillWidth: true
+                    implicitHeight: ownAppCard.implicitHeight
+                    clip: ownAppCardHeight.running
+                    Behavior on implicitHeight {
+                        enabled: root.settled
+                        NumberAnimation {
+                            id: ownAppCardHeight
+                            duration: Theme.duration.base * Theme.motionScale
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.easing.standard
+                        }
+                    }
+                    HelpCard {
+                        id: ownAppCard
+                        width: parent.width
+                        readonly property bool collapsed: root.clientFile !== null && !root.ownSteps
+                        title: qsTr("Make the app")
+                        headAction: qsTr("Open Google Cloud")
+                        steps: collapsed ? [] : root.ownAppSteps
+                        // A file proves steps 1 to 3; a wrong file names the step it is about.
+                        textFormat: Text.RichText
+                        text: !collapsed ? "" : rich(root.clientFile.ok
+                            ? [qsTr("Last step: in "), { strong: qsTr("Audience") }, qsTr(", select "), { strong: qsTr("Publish\u00a0app") }, qsTr(". In Testing, Google ends the sign-in every 7\u00a0days.")]
+                            : [qsTr("Step 3: in "), { strong: qsTr("Clients") }, qsTr(", make a "), { strong: qsTr("Desktop\u00a0app") }, qsTr(" client and download its JSON file.")])
+                        onHeadActionClicked: root.openUrl(root.googlePages.cloud)
+                        StepsAction {
+                            id: stepsToggle
+                            visible: root.clientFile !== null
+                            text: root.ownSteps ? qsTr("Hide steps") : qsTr("Show all steps")
+                            icon.name: "chevron-down"
+                            iconRotation: root.ownSteps ? 180 : 0
+                            Accessible.description: root.ownSteps ? qsTr("expanded") : qsTr("collapsed")
+                            onClicked: root.ownSteps = !root.ownSteps
+                        }
+                    }
+                }
+                // The client file: its name cut in the middle, and Change.
+                TextField {
+                    id: clientFileField
+                    visible: root.shownView === "ownApp" && root.clientFile !== null
+                    Layout.fillWidth: true
+                    label: qsTr("Client file (JSON)")
+                    icon: "file"
+                    readOnly: true
+                    error: root.clientFile === null || root.clientFile.ok ? ""
+                        : root.clientFile.kind === "web" ? qsTr("This client is a Web application. In Google Cloud, make a client of the type Desktop\u00a0app.")
+                        : root.clientFile.kind === "unreadable" ? qsTr("Hyperbox could not read this file. Choose it again.")
+                        : qsTr("Hyperbox found no Google client in this file. Download the JSON file of a Desktop\u00a0app client.")
+                    text: fileName.elidedText
+                    trailing: Button {
+                        id: changeFileButton
+                        visible: root.clientFile !== null && root.clientFile.ok
+                        variant: "ghost"
+                        size: "sm"
+                        text: qsTr("Change")
+                        onClicked: root.chooseClientFile()
+                    }
+                    TextMetrics {
+                        id: fileName
+                        font: clientFileField.input.font
+                        elide: Text.ElideMiddle
+                        elideWidth: Math.max(0, clientFileField.input.width)
+                        text: root.clientFile ? root.clientFile.file : ""
+                    }
+                }
+                RowLayout {
+                    id: clientFileOk
+                    visible: root.shownView === "ownApp" && root.clientFile !== null && root.clientFile.ok
+                    Layout.topMargin: -8
+                    spacing: 6
+                    Icon { name: "check"; size: 12; color: Theme.success }
+                    Label {
+                        Layout.fillWidth: true
+                        style: Theme.text.caption
+                        color: Theme.fgMuted
+                        elide: Text.ElideRight
+                        text: qsTr("Desktop app client · %1").arg(root.clientFile ? root.clientFile.project : "")
+                    }
+                }
+
+                // After an app password connects: mail and sending, and the calendar that needs
+                // the Google sign-in.
+                SetupSteps {
+                    id: calendarSteps
+                    visible: root.shownView === "gmailCalendar"
+                    Layout.fillWidth: true
+                    steps: [
+                        { state: "done", label: qsTr("Mail"), meta: root.imapHost },
+                        { state: "done", label: qsTr("Sending"), meta: root.smtpHost },
+                        root.calendarSignIn === "connected" ? { state: "done", label: qsTr("Calendar"), meta: qsTr("Google Calendar") }
+                        : root.calendarSignIn === "waiting" ? { state: "run", label: qsTr("Calendar") }
+                        : root.calendarSignIn === "failed" ? { state: "warn", label: qsTr("Calendar"), detail: root.calendarSignInText }
+                        : { state: "info", label: qsTr("Calendar"), detail: root.refusedBy === "none"
+                            ? qsTr("An app\u00a0password gives no access to Google Calendar. The Google sign-in does. Google shows a warning first, because its review of Hyperbox is not finished.")
+                            : qsTr("Google does not let Hyperbox sign in to the calendar now. Add the calendar later in the account settings.") }
+                    ]
+                }
+
+                // Your own Google app in Testing: Google ends its sign-in after 7 days.
+                HelpCard {
+                    id: testingCard
+                    visible: root.shownView === "ownAppTesting"
+                    Layout.fillWidth: true
+                    icon: "clock"
+                    tone: "warning"
+                    title: qsTr("Publish the app")
+                    headAction: qsTr("Open Google Cloud")
+                    steps: [[qsTr("In "), { strong: qsTr("Audience") }, qsTr(", select "), { strong: qsTr("Publish\u00a0app") }, "."],
+                            [qsTr("Come back and select "), { strong: qsTr("Sign in again") }, qsTr(". Google does not end that sign-in after 7\u00a0days.")]]
+                    onHeadActionClicked: root.openUrl(root.googlePages.audience)
+                }
+
                 // SetupAddress: what Hyperbox found, and what to do next (T5). The
                 // password of an app-password provider needs no card: its field says how.
                 HelpCard {
                     id: foundCard
                     visible: root.shownView === "found"
-                        || (root.shownView === "password" && !["provider", "gmailPassword"].includes(root.result))
+                        || (root.shownView === "password" && root.result !== "provider")
                     Layout.fillWidth: true
                     icon: root.shownFound ? root.shownFound.icon : ""
                     tone: root.shownFound ? root.shownFound.tone : ""
@@ -1592,31 +2179,63 @@ Rectangle {
                 // SetupAddress: the address. It stays editable: a change starts again (T5).
                 TextField {
                     id: addressField
-                    visible: root.shownView === "address"
+                    visible: root.shownView === "address" || root.shownView === "gmailPassword"
                     Layout.fillWidth: true
                     label: qsTr("Email address")
+                    // The app password page: the icons and the placeholders say which is which.
+                    hideLabel: root.shownView === "gmailPassword"
                     icon: "mail"
-                    placeholderText: "name@example.com"
+                    placeholderText: root.shownView === "gmailPassword" ? qsTr("Email address") : "name@example.com"
                     readOnly: root.working || root.connected
                     error: root.problemKind === "invalid" ? qsTr("Type a full email address, for example name@example.com.") : ""
                     text: root.address
                     onTextChanged: root.address = text
                 }
+                // The app password page: how to make one, before its field.
+                HelpCard {
+                    id: appPasswordCard
+                    visible: root.shownView === "gmailPassword"
+                    Layout.fillWidth: true
+                    title: qsTr("Make an app password")
+                    headAction: qsTr("Open Google")
+                    steps: [[qsTr("Type "), { strong: "Hyperbox" }, qsTr(" as the app name.")],
+                            [qsTr("Select "), { strong: qsTr("Create") }, qsTr(", then paste the 16\u00a0letters\u00a0below.")]]
+                    onHeadActionClicked: root.openUrl(root.googlePages.appPasswords)
+                    StepsAction {
+                        id: noPasswordPageButton
+                        text: qsTr("Google shows no App passwords page")
+                        icon.name: "info"
+                        onClicked: {
+                            root.problem = null
+                            root.step = "gmailHelp"
+                        }
+                    }
+                }
                 TextField {
                     id: passwordField
-                    visible: root.shownView === "password" || root.shownView === "manual"
+                    visible: root.shownView === "password" || root.shownView === "manual" || root.shownView === "gmailPassword"
                     Layout.fillWidth: true
-                    label: root.preset !== "" ? qsTr("App password") : qsTr("Password")
+                    label: root.preset !== "" || root.shownView === "gmailPassword" ? qsTr("App password") : qsTr("Password")
+                    hideLabel: root.shownView === "gmailPassword"
                     icon: "lock"
                     echoMode: TextInput.Password
-                    placeholderText: root.preset === "gmail" ? qsTr("16 letters") : ""
+                    placeholderText: root.shownView === "gmailPassword" ? qsTr("App password, 16\u00a0letters") : ""
                     readOnly: root.working || root.connected
                     hint: root.shownView !== "password" ? ""
-                        : root.appPasswordHint !== "" ? root.appPasswordHint
-                        : root.preset === "gmail" ? root.help.gmail : root.help[""]
+                        : root.appPasswordHint !== "" ? root.appPasswordHint : root.help[""]
                     error: root.passwordError
                     text: root.password
-                    onTextChanged: root.password = text
+                    onTextChanged: {
+                        root.password = text
+                        if (root.step === "gmailPassword" && root.problemKind === "password") root.problem = null
+                    }
+                    // A short app password says why once the person leaves the field or presses Enter.
+                    Connections {
+                        target: passwordField.input
+                        function onEditingFinished() {
+                            if (root.step === "gmailPassword" && root.password !== "") root.passwordTried = true
+                        }
+                    }
                 }
                 Button {
                     id: settingsLink
@@ -1711,22 +2330,45 @@ Rectangle {
                         Layout.fillWidth: true
                         variant: "primary"
                         size: "lg"
-                        icon.name: root.connected ? "check"
-                            : root.result === "google" ? "google" : root.result === "microsoft" ? "microsoft" : ""
+                        icon.name: root.primaryIcon
                         enabled: root.primaryEnabled
                         loading: root.primaryLoading
                         loadingLabel: root.primaryLoadingText
                         text: root.primaryText
                         onClicked: root.primary()
                     }
+                    // The quiet ways out, right under the primary.
+                    QuietLinks {
+                        id: quietLinks
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.topMargin: -2
+                        links: root.shownLinks
+                        onPicked: key => key === "password" ? root.useAppPassword()
+                            : key === "ownapp" ? root.useOwnApp() : root.openGmail(root.gmailFrom)
+                    }
+                    // The Gmail page: the two other paths.
+                    ProviderList {
+                        id: waysList
+                        visible: root.shownView === "gmail" && root.ownProject === ""
+                        Layout.fillWidth: true
+                        Layout.topMargin: 4
+                        label: qsTr("Other ways to connect")
+                        providers: [
+                            { key: "password", name: qsTr("App password"), description: qsTr("No calendar. Needs 2\u2011Step Verification.") },
+                            { key: "ownapp", name: qsTr("Your own Google app"), description: qsTr("No limits. About 10 minutes in Google Cloud.") }
+                        ]
+                        onPicked: key => key === "password" ? root.useAppPassword() : root.useOwnApp()
+                    }
+                    // The pages after a save: the account is in, so no Back.
                     Button {
-                        id: googleInsteadButton
-                        visible: root.shownView === "password" && root.result === "gmailPassword"
+                        id: secondaryButton
+                        visible: (root.shownView === "gmailCalendar" && root.refusedBy === "none" && root.calendarSignIn !== "connected")
+                            || root.shownView === "ownAppTesting"
                         Layout.fillWidth: true
                         variant: "ghost"
                         size: "lg"
-                        text: qsTr("Sign in with Google instead")
-                        onClicked: root.signInInstead()
+                        text: root.shownView === "ownAppTesting" ? qsTr("Continue for now") : qsTr("Not now")
+                        onClicked: root.shownView === "ownAppTesting" ? root.finishOwnApp(root.addedName) : root.finishGmail()
                     }
                     Button {
                         id: editButton
@@ -1750,18 +2392,93 @@ Rectangle {
                     }
                     Button {
                         id: backButton
-                        visible: !root.connected && root.shownView !== "confirm"
+                        visible: !root.connected && !["confirm", "gmailCalendar", "ownAppTesting"].includes(root.shownView)
                         Layout.fillWidth: true
                         variant: "ghost"
                         size: "lg"
                         text: root.shownView === "calendar" ? qsTr("Skip the calendar")
-                            : (root.working && root.busy !== "keyring") || root.inBrowser ? qsTr("Cancel") : qsTr("Back")
+                            : (root.working && root.busy !== "keyring") || (root.inBrowser && !root.googleRefusal) ? qsTr("Cancel") : qsTr("Back")
                         enabled: root.busy !== "cancelling" && root.busy !== "saving"
                         onClicked: root.back()
                     }
                 }
             }
         }
+    }
+
+    // The quiet links under a primary (artboard GmailConnect, .gc-after): 12 px muted text with
+    // a middle dot between them, the ghost button's hover and press, a 24 px hit area.
+    component QuietLinks: RowLayout {
+        id: linkRow
+        property var links: []
+        signal picked(string key)
+        // The link of `key`, for tests: they click the real one.
+        function link(key) {
+            for (let i = 0; i < linkRepeater.count; i++) {
+                const item = linkRepeater.itemAt(i)
+                if (item && item.button.key === key) return item.button
+            }
+            return null
+        }
+        visible: links.length > 0
+        spacing: 0
+        Repeater {
+            id: linkRepeater
+            model: linkRow.links
+            delegate: RowLayout {
+                id: linkCell
+                required property var modelData
+                required property int index
+                readonly property alias button: linkButton
+                spacing: 0
+                Label {
+                    visible: linkCell.index > 0
+                    style: Theme.text.caption
+                    color: Theme.fgSubtle
+                    text: "·"
+                }
+                T.AbstractButton {
+                    id: linkButton
+                    readonly property string key: linkCell.modelData.key
+                    // Enter runs the link, not the page's primary.
+                    readonly property bool ownEnter: true
+                    implicitWidth: Math.round(implicitContentWidth + leftPadding + rightPadding)
+                    implicitHeight: 24
+                    leftPadding: 6
+                    rightPadding: 6
+                    hoverEnabled: true
+                    text: linkCell.modelData.label
+                    Accessible.role: Accessible.Button
+                    Accessible.name: text
+                    onClicked: linkRow.picked(key)
+                    contentItem: Label {
+                        style: Theme.text.caption
+                        color: linkButton.hovered || linkButton.down ? Theme.fg : Theme.fgMuted
+                        verticalAlignment: Text.AlignVCenter
+                        text: linkButton.text
+                    }
+                    background: Rectangle {
+                        radius: Theme.radiusXs
+                        color: linkButton.down ? Theme.surfacePressed : linkButton.hovered ? Theme.surfaceHover : Qt.alpha(Theme.surfaceHover, 0)
+                        StateFade on color { instant: () => linkButton.hovered || linkButton.down }
+                        FocusRing {
+                            visible: linkButton.visualFocus
+                            radius: Theme.radiusXs
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // A help card's footer action (kit HelpCard ghost action with an icon): 8 px under the
+    // steps, its text on the step text's column. Enter runs it, not the page's primary.
+    component StepsAction: Button {
+        readonly property bool ownEnter: true
+        Layout.topMargin: -4
+        variant: "ghost"
+        size: "sm"
+        onCard: true
     }
 
     // The chooser's three choices (artboard MailOnboard welcome): Google first and filled, then

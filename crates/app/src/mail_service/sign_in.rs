@@ -3,6 +3,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::time::UNIX_EPOCH;
 
 use cxx_qt::Threading;
 use cxx_qt_lib::QString;
@@ -18,8 +19,9 @@ use crate::service::{
 };
 
 impl qobject::MailService {
-    pub(super) fn add_gmail_account(&self) {
-        self.run_google_sign_in(None);
+    pub(super) fn add_gmail_account(&self, hint: &QString) {
+        let hint = hint.to_string().trim().to_owned();
+        self.run_google_sign_in(None, (!hint.is_empty()).then_some(hint));
     }
 
     pub(super) fn add_microsoft_account(&self) {
@@ -54,7 +56,7 @@ impl qobject::MailService {
     /// Runs a Google sign-in on the mail runtime (a new Account, or `again` for one) and
     /// reports each step with `googleSignIn`. A sign-in that a newer one replaced says nothing.
     /// The sign-in starts here on the GUI thread, so a `cancelGmailSignIn` right after counts.
-    pub(super) fn run_google_sign_in(&self, again: Option<AccountId>) {
+    pub(super) fn run_google_sign_in(&self, again: Option<AccountId>, hint: Option<String>) {
         let qt = self.qt_thread();
         let s = service();
         let id = again.map_or(-1.0, |a| a.0 as f64);
@@ -78,17 +80,21 @@ impl qobject::MailService {
         };
         type SignIn = Pin<Box<dyn Future<Output = Result<Account, SignInError>> + Send>>;
         let sign_in: SignIn = match again {
-            None => Box::pin(s.add_gmail_account(browser)),
+            None => Box::pin(s.add_gmail_account(hint, browser)),
             Some(account) => Box::pin(s.reconnect(account, browser)),
         };
         s.spawn(async move {
             match sign_in.await {
                 Ok(account) => {
+                    let ends = s
+                        .grant_end(account.id)
+                        .and_then(|end| end.duration_since(UNIX_EPOCH).ok())
+                        .map(|end| end.as_millis() as u64);
                     report(
                         "done",
                         done_text(&account, again.is_some()),
                         String::new(),
-                        String::new(),
+                        json!({ "id": account.id.0, "ends": ends }).to_string(),
                     );
                     // The name, aliases and signatures Gmail has; the person can set them too.
                     if again.is_none()
@@ -98,6 +104,11 @@ impl qobject::MailService {
                     }
                 }
                 Err(SignInError::Replaced) => {}
+                // The client ID, for the admin who can trust the app (it is in every sign-in
+                // link, so it is no secret).
+                Err(e @ SignInError::AdminPolicy(_)) => {
+                    report(e.state(), e.text(), String::new(), s.google_client_id())
+                }
                 Err(e) => report(e.state(), e.text(), String::new(), e.details()),
             }
         });

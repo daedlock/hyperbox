@@ -40,6 +40,7 @@
 //! # Ok(()) }
 //! ```
 
+mod client_file;
 mod config;
 mod error;
 pub mod grants;
@@ -52,6 +53,10 @@ mod registration;
 mod secrets;
 mod tokens;
 
+pub use client_file::{
+    ImportError, ImportedClient, PROJECT_ID_VAR, own_google_project, read_google_client,
+    save_google_client,
+};
 pub use config::{
     CALENDAR_EVENTS_SCOPE, CALENDAR_READONLY_SCOPE, CLIENT_ID_VAR, CLIENT_SECRET_VAR, ClientError,
     Endpoints, GMAIL_SCOPE, GoogleClient, OAuthClient,
@@ -63,6 +68,7 @@ pub use issuers::{
     MICROSOFT_IMAP_SCOPE, MICROSOFT_MAIL, MICROSOFT_MAIL_SCOPE, MICROSOFT_SEND_SCOPE,
     MICROSOFT_SMTP_SCOPE, OAuthProfile, Resource,
 };
+pub use loopback::{ADMIN_POLICY_ENFORCED, refusal_code};
 pub use oauth::{Grant, OAuth, SignIn, SignInFailure};
 pub use registration::forget as forget_registration;
 pub use secrets::{BOOKING_ACCOUNT, MemorySecrets, SecretKind, SecretService, Secrets};

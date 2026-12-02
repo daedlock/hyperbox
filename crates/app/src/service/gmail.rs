@@ -76,19 +76,21 @@ pub(crate) fn gmail_api_account(address: &str, name: &str, tone: u8) -> Account 
 impl Service {
     /// Adds a Gmail Account: a Google sign-in, the granted address, the refresh token in the
     /// keyring, the Account saved ("Gmail" and the next free color), and its loop started.
-    /// `browser` gets the consent page URL once; the UI opens it.
+    /// `browser` gets the consent page URL once; the UI opens it. `hint`: the address the
+    /// person typed, which Google's page offers first; the Account is the one Google returns.
     ///
     /// The sign-in starts in this call, not at the first poll, so a cancel right after it
     /// counts. Until the save, a cancel ends it with `Cancelled`; after that, it has no effect.
     pub fn add_gmail_account(
         &self,
+        hint: Option<String>,
         browser: impl FnOnce(&str) + Send,
     ) -> impl Future<Output = std::result::Result<Account, SignInError>> + Send {
         let mut ticket = self.sign_in.begin();
         async move {
             let secrets = self.keyring()?;
             let (oauth, grant, address) = ticket
-                .guard(self.google_sign_in(false, None, browser))
+                .guard(self.google_sign_in(false, None, hint.as_deref(), browser))
                 .await?;
             let _changing = self.account_changes.lock().await;
             if self
@@ -105,13 +107,23 @@ impl Service {
         }
     }
 
+    /// The Google client's ID, which a Workspace admin marks as trusted; empty without a
+    /// client. It is in every sign-in link, so it is no secret.
+    pub fn google_client_id(&self) -> String {
+        self.backends
+            .google()
+            .map(|google| google.oauth.client_id().to_owned())
+            .unwrap_or_default()
+    }
+
     /// Starts a sign-in, gives its page to `browser`, and waits for the grant. The caller's
     /// ticket bounds the wait. `gmail_api`: the Account reads the Gmail API, whose grant has the
-    /// legacy Gmail scope.
+    /// legacy Gmail scope. `hint`: the address Google's page offers first.
     pub(super) async fn google_sign_in(
         &self,
         gmail_api: bool,
         expected: Option<&str>,
+        hint: Option<&str>,
         browser: impl FnOnce(&str) + Send,
     ) -> std::result::Result<(OAuth, Grant, String), SignInError> {
         let google = self.backends.google()?;
@@ -120,6 +132,9 @@ impl Service {
         } else {
             google.oauth.sign_in().await?
         };
+        if let Some(address) = hint {
+            sign_in = sign_in.hint(address);
+        }
         if let Some(address) = expected {
             sign_in = sign_in.expecting(address);
         }
@@ -559,7 +574,10 @@ pub(super) mod tests {
 
         let (open, opened) = opener();
         let (added, status) = test.block_on(async {
-            tokio::join!(s.add_gmail_account(open), browser(opened, "code=fake"))
+            tokio::join!(
+                s.add_gmail_account(None, open),
+                browser(opened, "code=fake")
+            )
         });
         assert_eq!(status, 200);
         let account = added.unwrap();
@@ -651,7 +669,7 @@ pub(super) mod tests {
             let params = format!("code={code}");
             let (account, status) = test.block_on(async {
                 tokio::join!(
-                    test.service.add_gmail_account(open),
+                    test.service.add_gmail_account(None, open),
                     browser(opened, &params)
                 )
             });
@@ -827,7 +845,10 @@ pub(super) mod tests {
 
         let (open, opened) = opener();
         let (added, _) = test.block_on(async {
-            tokio::join!(s.add_gmail_account(open), browser(opened, "code=fake"))
+            tokio::join!(
+                s.add_gmail_account(None, open),
+                browser(opened, "code=fake")
+            )
         });
 
         let err = added.unwrap_err();
@@ -853,7 +874,7 @@ pub(super) mod tests {
         let (open, opened) = opener();
         let (added, _) = test.block_on(async {
             tokio::join!(
-                test.service.add_gmail_account(open),
+                test.service.add_gmail_account(None, open),
                 browser(opened, "code=fake")
             )
         });
@@ -873,7 +894,7 @@ pub(super) mod tests {
         let (open, opened) = opener();
         let (added, status) = test.block_on(async {
             tokio::join!(
-                s.add_gmail_account(open),
+                s.add_gmail_account(None, open),
                 browser(opened, "error=access_denied")
             )
         });
@@ -883,6 +904,71 @@ pub(super) mod tests {
         assert_eq!(err.state(), "denied");
         assert!(s.accounts().is_empty());
         assert_eq!(test.token_requests(), 0);
+    }
+
+    /// A Workspace admin's block is its own state: the page shows the client ID for the admin.
+    #[test]
+    fn an_admin_block_is_refused_admin() {
+        let test = Test::start("admin", LONG, |_, _, _, _| {});
+        let s = &test.service;
+        let (open, opened) = opener();
+        let (added, _) = test.block_on(async {
+            tokio::join!(
+                s.add_gmail_account(None, open),
+                browser(opened, "error=admin_policy_enforced")
+            )
+        });
+        assert_eq!(added.unwrap_err().state(), "refusedAdmin");
+        assert!(s.accounts().is_empty());
+    }
+
+    /// The typed address goes to Google's page as the hint; the Account is the address Google
+    /// returns, and Google's end of the grant (an app in Testing) is kept for the setup.
+    #[test]
+    fn the_hint_goes_to_google_and_the_grant_end_is_kept() {
+        let test = Test::start("hint", LONG, |rt, server, _, _| {
+            rt.block_on(async {
+                let grant = ok(json!({
+                    "access_token": "access-signed-in",
+                    "expires_in": 3599,
+                    "refresh_token": "refresh-1",
+                    "refresh_token_expires_in": 604_799,
+                    "token_type": "Bearer",
+                    "scope": format!("{GMAIL_SCOPE} openid https://www.googleapis.com/auth/userinfo.email"),
+                }));
+                trade(server, grant).await;
+                userinfo(server, ADDRESS).await;
+            });
+        });
+        let s = &test.service;
+        let (open, opened) = opener();
+        let (url_tx, url_rx) = oneshot::channel();
+        let open = move |url: &str| {
+            let _ = url_tx.send(url.to_owned());
+            open(url)
+        };
+        let (added, _) = test.block_on(async {
+            tokio::join!(
+                s.add_gmail_account(Some("typed@example.com".into()), open),
+                browser(opened, "code=fake")
+            )
+        });
+        let account = added.unwrap();
+        // Google returned another account than the hint: that one is added.
+        assert_eq!(account.address, ADDRESS);
+        let url = Url::parse(&test.block_on(url_rx).unwrap()).unwrap();
+        assert!(
+            url.query_pairs()
+                .any(|(k, v)| k == "login_hint" && v == "typed@example.com"),
+            "{url}"
+        );
+        let end = s.grant_end(account.id).expect("the grant's end");
+        let days = end
+            .duration_since(std::time::SystemTime::now())
+            .unwrap()
+            .as_secs()
+            / 86_400;
+        assert_eq!(days, 6);
     }
 
     /// The grant cannot go to the keyring: the Account is taken back, from memory and from the
@@ -901,7 +987,10 @@ pub(super) mod tests {
 
         let (open, opened) = opener();
         let (added, _) = test.block_on(async {
-            tokio::join!(s.add_gmail_account(open), browser(opened, "code=fake"))
+            tokio::join!(
+                s.add_gmail_account(None, open),
+                browser(opened, "code=fake")
+            )
         });
 
         let err = added.unwrap_err();
@@ -931,7 +1020,10 @@ pub(super) mod tests {
 
         let (open, opened) = opener();
         let (added, _) = test.block_on(async {
-            tokio::join!(s.add_gmail_account(open), browser(opened, "code=fake"))
+            tokio::join!(
+                s.add_gmail_account(None, open),
+                browser(opened, "code=fake")
+            )
         });
 
         let err = added.unwrap_err();
@@ -956,7 +1048,7 @@ pub(super) mod tests {
 
     /// Google lets the person untick Gmail access: that is a refusal.
     #[test]
-    fn a_grant_without_gmail_access_is_denied() {
+    fn a_grant_without_gmail_access_is_partial() {
         let test = Test::start("no-scope", LONG, |rt, server, _, _| {
             let without_gmail = ok(json!({
                 "access_token": "access-signed-in",
@@ -971,11 +1063,14 @@ pub(super) mod tests {
 
         let (open, opened) = opener();
         let (added, _) = test.block_on(async {
-            tokio::join!(s.add_gmail_account(open), browser(opened, "code=fake"))
+            tokio::join!(
+                s.add_gmail_account(None, open),
+                browser(opened, "code=fake")
+            )
         });
 
         let err = added.unwrap_err();
-        assert_eq!(err.state(), "denied", "{err:?}");
+        assert_eq!(err.state(), "partial", "{err:?}");
         assert!(s.accounts().is_empty());
     }
 
@@ -1000,7 +1095,7 @@ pub(super) mod tests {
 
         let (open, opened) = opener();
         let ((added, ended), cancelled) = test.block_on(async {
-            let sign_in = async { (s.add_gmail_account(open).await, Instant::now()) };
+            let sign_in = async { (s.add_gmail_account(None, open).await, Instant::now()) };
             tokio::join!(sign_in, async {
                 browser(opened, "code=fake").await;
                 while !test
@@ -1036,7 +1131,7 @@ pub(super) mod tests {
         let s = &test.service;
 
         let (open, opened) = opener();
-        let sign_in = s.add_gmail_account(open);
+        let sign_in = s.add_gmail_account(None, open);
         assert!(s.cancel_sign_in());
         let added = test.block_on(sign_in);
 
@@ -1068,7 +1163,10 @@ pub(super) mod tests {
 
         let (open, opened) = opener();
         let (added, _) = test.block_on(async {
-            tokio::join!(s.add_gmail_account(open), browser(opened, "code=fake"))
+            tokio::join!(
+                s.add_gmail_account(None, open),
+                browser(opened, "code=fake")
+            )
         });
 
         let err = added.unwrap_err();
@@ -1090,7 +1188,7 @@ pub(super) mod tests {
         let (open, _opened) = opener();
 
         let err = test
-            .block_on(test.service.add_gmail_account(open))
+            .block_on(test.service.add_gmail_account(None, open))
             .unwrap_err();
 
         assert!(matches!(err, SignInError::TimedOut), "{err:?}");
@@ -1106,11 +1204,11 @@ pub(super) mod tests {
 
         let (open, opened) = opener();
         let (first, second) = test.block_on(async {
-            tokio::join!(s.add_gmail_account(open), async {
+            tokio::join!(s.add_gmail_account(None, open), async {
                 opened.await.unwrap();
                 // A second sign-in replaces the first; a cancel then ends the second.
                 let (open, opened) = opener();
-                let (second, ()) = tokio::join!(s.add_gmail_account(open), async {
+                let (second, ()) = tokio::join!(s.add_gmail_account(None, open), async {
                     opened.await.unwrap();
                     assert!(s.cancel_sign_in());
                 });
@@ -1153,6 +1251,16 @@ pub(super) mod tests {
                 SignInError::Denied("access_denied".into()),
                 "denied",
                 "allow access to Gmail",
+            ),
+            (
+                SignInError::AdminPolicy("admin_policy_enforced".into()),
+                "refusedAdmin",
+                "The admin of your Google Workspace blocks apps",
+            ),
+            (
+                SignInError::NotGranted("no gmail".into()),
+                "partial",
+                "check “Select all”",
             ),
             (
                 SignInError::BadClient("invalid_client".into()),

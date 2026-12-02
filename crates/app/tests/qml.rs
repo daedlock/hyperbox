@@ -25,8 +25,12 @@ const WEBENGINE_START: [&str; 5] = [
 ];
 
 /// Lines the test environment causes, not the test: Chromium as root in CI's container
-/// (QTWEBENGINE_DISABLE_SANDBOX).
-const ENVIRONMENT: [&str; 1] = ["Sandboxing disabled by user."];
+/// (QTWEBENGINE_DISABLE_SANDBOX), and the offscreen platform, which cannot raise a window
+/// (AddAccount asks when Google answers).
+const ENVIRONMENT: [&str; 2] = [
+    "Sandboxing disabled by user.",
+    "This plugin does not support raise()",
+];
 
 #[test]
 fn qml_tests() {

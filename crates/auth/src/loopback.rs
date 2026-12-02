@@ -39,6 +39,14 @@ const PROVIDER: &str = "{provider}";
 /// Where the wrong-account page names the address the person chose and the one to choose.
 const GOT: &str = "{got}";
 const EXPECTED: &str = "{expected}";
+/// Where the pages' "Open Hyperbox" link names the app's URI scheme.
+const SCHEME: &str = "{scheme}";
+/// Where the refused page says what to do next.
+const NEXT: &str = "{next}";
+/// The start of a refusal's message; the OAuth error code follows in parentheses.
+const REFUSAL: &str = "The sign-in was not allowed";
+/// Google's error for a Google Workspace whose admin blocks apps that Google has not verified.
+pub const ADMIN_POLICY_ENFORCED: &str = "admin_policy_enforced";
 /// The pages need nothing from outside; this blocks everything else.
 const CSP: &str = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:";
 
@@ -167,7 +175,7 @@ async fn serve(
                     .and_then(|page| page.ok())
                     .unwrap_or(Page::SignedIn);
                 let (status, page) = render(&page);
-                let _ = respond(&mut stream, status, &page.replace(PROVIDER, provider)).await;
+                let _ = respond(&mut stream, status, &fill(&page, provider)).await;
             });
             return Some(Ok((code.clone(), Reply(reply))));
         }
@@ -177,8 +185,9 @@ async fn serve(
         Request::Redirect(Err(Error::Auth(_))) => ("400 Bad Request", REFUSED),
         Request::Redirect(Err(_)) => ("400 Bad Request", FAILED),
     };
+    let page = fill(page, provider);
     // The browser page is a courtesy: the outcome stands when it cannot be written.
-    let _ = respond(&mut stream, status, &page.replace(PROVIDER, provider)).await;
+    let _ = respond(&mut stream, status, &page).await;
     match request {
         Request::Redirect(Err(e)) => Some(Err(e)),
         Request::Redirect(Ok(_)) | Request::Other | Request::OtherSignIn => None,
@@ -200,6 +209,21 @@ fn render(page: &Page) -> (&'static str, String) {
                 .replace(EXPECTED, &escape(expected)),
         ),
     }
+}
+
+/// Fills the placeholders that every page may have: the provider, the next step after a
+/// refusal, and the app's URI scheme. The addresses of the wrong-account page are in already,
+/// escaped, so they cannot add a placeholder.
+fn fill(page: &str, provider: &str) -> String {
+    // Only Google sign-ins offer an app password as the other way in.
+    let next = if provider == "Google" {
+        "Go back to Hyperbox to sign in again, or to use an app password."
+    } else {
+        "Go back to Hyperbox for the next step."
+    };
+    page.replace(NEXT, next)
+        .replace(SCHEME, hyperbox_core::profile::URL_SCHEME)
+        .replace(PROVIDER, provider)
 }
 
 /// Text for an HTML element or attribute.
@@ -269,10 +293,7 @@ fn parse(head: &[u8], state: &str) -> Request {
                 help: None,
             }));
         }
-        Err(Error::Auth(format!(
-            "The sign-in was not allowed ({})",
-            error_code(&error)
-        )))
+        Err(Error::Auth(format!("{REFUSAL} ({})", error_code(&error))))
     } else {
         code.filter(|c| !c.is_empty())
             .ok_or_else(|| Error::Parse("The sign-in page sent an empty code".into()))
@@ -301,6 +322,17 @@ fn needs_admin(error: &str, description: &str) -> bool {
 /// tell a local guesser how much of `state` it has right.
 fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// The OAuth error code of a refusal's message ([`SignInFailure::Refused`]), as the browser
+/// sent it (`access_denied`, [`ADMIN_POLICY_ENFORCED`]…); `None` for another message.
+///
+/// [`SignInFailure::Refused`]: crate::SignInFailure::Refused
+pub fn refusal_code(message: &str) -> Option<&str> {
+    message
+        .strip_prefix(REFUSAL)?
+        .strip_prefix(" (")?
+        .strip_suffix(')')
 }
 
 /// An OAuth error code (RFC 6749 4.1.2.1: `access_denied`…) for the message, or `unknown` when
@@ -362,6 +394,41 @@ mod tests {
             parse(&get("/?state=s1&error=%3Cscript%3E"), "s1"),
             Request::Redirect(Err(Error::Auth(m))) if m.contains("(unknown)")
         ));
+    }
+
+    #[test]
+    fn a_refusal_names_its_code() {
+        let Request::Redirect(Err(Error::Auth(m))) =
+            parse(&get("/?state=s1&error=admin_policy_enforced"), "s1")
+        else {
+            panic!("not a refusal");
+        };
+        assert_eq!(refusal_code(&m), Some(ADMIN_POLICY_ENFORCED));
+        let Request::Redirect(Err(Error::Auth(m))) =
+            parse(&get("/?state=s1&error=access_denied"), "s1")
+        else {
+            panic!("not a refusal");
+        };
+        assert_eq!(refusal_code(&m), Some("access_denied"));
+        assert_eq!(refusal_code("Hyperbox needs access to Gmail"), None);
+    }
+
+    #[test]
+    fn the_pages_open_the_app_and_say_the_next_step() {
+        for page in [SIGNED_IN, REFUSED, WRONG_ACCOUNT] {
+            let page = fill(page, "Google");
+            let link = format!("href=\"{}://return\"", hyperbox_core::profile::URL_SCHEME);
+            assert!(page.contains(&link), "no Open Hyperbox link");
+            assert!(page.contains("You can close this tab."));
+            for placeholder in [SCHEME, NEXT, PROVIDER] {
+                assert!(!page.contains(placeholder), "{placeholder} is left");
+            }
+        }
+        let google = fill(REFUSED, "Google");
+        assert!(google.contains("to sign in again, or to use an app password."));
+        let microsoft = fill(REFUSED, "Microsoft");
+        assert!(microsoft.contains("Go back to Hyperbox for the next step."));
+        assert!(!microsoft.contains("app password"));
     }
 
     /// Microsoft's "Need admin approval" is not the person's no: it is

@@ -118,7 +118,7 @@ impl OAuthClient {
     }
 
     /// From the variables when they name a client id, else from `file` when it is there.
-    fn load(
+    pub(crate) fn load(
         profile: &'static OAuthProfile,
         var: impl Fn(&str) -> Option<String>,
         file: &Path,
@@ -250,7 +250,7 @@ impl From<ClientError> for Error {
 
 /// `KEY=VALUE` lines: blank lines and `#` comments are skipped, `export ` before a key is
 /// allowed, and one pair of matching quotes around a value is removed. Other lines are skipped.
-fn parse_env(text: &str) -> Vec<(String, String)> {
+pub(crate) fn parse_env(text: &str) -> Vec<(String, String)> {
     text.lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))

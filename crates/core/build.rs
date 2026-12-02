@@ -60,4 +60,9 @@ fn main() {
     println!("cargo::rustc-env=HYPERBOX_APP_PATH={app_path}");
     println!("cargo::rustc-env=HYPERBOX_FOLDER={folder}");
     println!("cargo::rustc-env=HYPERBOX_SLUG={slug}");
+    // A URI scheme has no `_`.
+    println!(
+        "cargo::rustc-env=HYPERBOX_URL_SCHEME={}",
+        slug.replace('_', "-")
+    );
 }

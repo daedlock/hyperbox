@@ -6,7 +6,8 @@ import Hyperbox.Ui
 // A persistent condition with one way to fix it, at the top of the pane it affects:
 //     Banner { Layout.fillWidth: true; tone: "warning"; text: qsTr("Offline. …"); action: qsTr("Retry") }
 // The tone colors the icon only. `shown: false` fades the banner out, then collapses it; `shown: true`
-// grows it back in.
+// grows it back in. `stacked` puts the action under the text, with the icon on the first line: a
+// sentence too long to share its line with the action (the browser sign-in's "Access blocked").
 T.Control {
     id: root
 
@@ -18,6 +19,7 @@ T.Control {
     // The fix, named by its verb. `primary` for sign-in problems.
     property string action
     property bool primary: false
+    property bool stacked: false
     // A second, quieter choice before the action.
     property string secondaryAction
     property bool shown: true
@@ -26,6 +28,8 @@ T.Control {
     property bool polite: false
 
     function focusAction() { actionButton.forceActiveFocus(Qt.TabFocusReason) }
+    // For tests: they click the real action.
+    readonly property alias actionItem: actionButton
     signal actionClicked()
     signal secondaryActionClicked()
 
@@ -45,10 +49,14 @@ T.Control {
         color: Theme.surfaceCard
     }
 
-    contentItem: RowLayout {
-        spacing: root.spacing
+    contentItem: GridLayout {
+        columns: root.stacked ? 2 : 4
+        columnSpacing: root.spacing
+        rowSpacing: 8
 
         Icon {
+            Layout.alignment: root.stacked ? Qt.AlignTop : Qt.AlignVCenter
+            Layout.topMargin: root.stacked ? 1 : 0
             name: root.icon
             size: 16
             color: root.tone === "warning" ? Theme.warning : root.tone === "danger" ? Theme.danger : Theme.fgMuted
@@ -127,6 +135,9 @@ T.Control {
         Button {
             id: actionButton
             visible: root.action !== ""
+            Layout.column: root.stacked ? 1 : -1
+            Layout.row: root.stacked ? 1 : -1
+            Layout.bottomMargin: root.stacked ? 4 : 0
             variant: root.primary ? "primary" : "secondary"
             size: "sm"
             onCard: true

@@ -76,7 +76,7 @@ Item {
                   check(flow.googleUrl === "", "no sign-in page")
                   check(flow.googleError.state === "failed", "failed, got " + flow.googleError.state)
                   check(flow.googleError.details.includes("demo cannot add accounts"), "the service's answer, got " + flow.googleError.details)
-                  check(!flow.appPasswordButton.visible, "no app password offer: Microsoft has none")
+                  check(!flow.appPasswordButton, "no app password offer: Microsoft has none")
                   check(flow.primaryButton.visible && flow.primaryButton.text === "Try again", "Try again")
                   // The browser has opened (the test never opens one): waiting.
                   flow.googleError = null

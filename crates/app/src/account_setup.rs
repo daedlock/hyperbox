@@ -23,7 +23,12 @@
 //!   (the typed address has no calendars; with `host`), `other_host` (only a host outside the
 //!   address's site; with `host` and `url`), `password` (the password does not open the
 //!   calendar), `offline` or `invalid` (the typed text is not an `https` address).
-//! - `saved`: `{ok: true, name, tone}` or `{ok: false, kind: "failed"}`.
+//! - `saved`: `{ok: true, id, name, tone}` or `{ok: false, kind: "failed"}`.
+//! - `googleClientRead` and `googleClientSaved`: `{ok: true, file, project}` or
+//!   `{ok: false, file, kind}`; `kind` is `notClient`, `web` (a Web application client) or
+//!   `unreadable`. The client's secret never reaches QML.
+//! - `calendarSignIn`: `state` `browser` (open `url`), `connected`, `cancelled`, `wrongAccount`
+//!   or `failed`, and the copy.
 //! - `syncing`: `[{name, tone, messages, total}]`, the Accounts in a first (or full) sync;
 //!   `total` is about how many Messages it brings, 0 when unknown.
 
@@ -42,6 +47,9 @@ pub mod qobject {
         #[qproperty(bool, needed, READ, NOTIFY)]
         // The Accounts in their first sync, as JSON (module doc).
         #[qproperty(QString, syncing, READ, NOTIFY)]
+        // The Google Cloud project of the person's own Google app, when one is imported; empty
+        // when sign-ins use Hyperbox's app.
+        #[qproperty(QString, google_project, cxx_name = "googleProject", READ, NOTIFY)]
         type AccountSetup = super::AccountSetupRust;
 
         /// The text looks like a mail address (the Continue button).
@@ -135,6 +143,41 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "keyringChecked"]
         fn keyring_checked(self: Pin<&mut AccountSetup>, ready: bool);
+
+        /// Reads a Google client file (`client_secret_….json`, a path or a `file:` URL) and
+        /// says what it is. Nothing is kept. Answers with `googleClientRead`.
+        #[qinvokable]
+        #[cxx_name = "readGoogleClient"]
+        fn read_google_client(self: &AccountSetup, file: &QString);
+        /// Reads the file again and keeps its client as the profile's `google.env`: every
+        /// Google sign-in uses it from then on. Answers with `googleClientSaved`.
+        #[qinvokable]
+        #[cxx_name = "saveGoogleClient"]
+        fn save_google_client(self: &AccountSetup, file: &QString);
+        #[qsignal]
+        #[cxx_name = "googleClientRead"]
+        fn google_client_read(self: Pin<&mut AccountSetup>, json: QString);
+        #[qsignal]
+        #[cxx_name = "googleClientSaved"]
+        fn google_client_saved(self: Pin<&mut AccountSetup>, json: QString);
+
+        /// Adds Google Calendar to a saved Account (an app password Gmail Account): a Google
+        /// sign-in for the calendar only. Answers with `calendarSignIn`.
+        #[qinvokable]
+        #[cxx_name = "addGoogleCalendar"]
+        fn add_google_calendar(self: Pin<&mut AccountSetup>, account: f64);
+        /// Ends the calendar sign-in that waits (`calendarSignIn` `cancelled`).
+        #[qinvokable]
+        #[cxx_name = "cancelGoogleCalendar"]
+        fn cancel_google_calendar(self: Pin<&mut AccountSetup>);
+        #[qsignal]
+        #[cxx_name = "calendarSignIn"]
+        fn calendar_sign_in(
+            self: Pin<&mut AccountSetup>,
+            state: QString,
+            text: QString,
+            url: QString,
+        );
     }
 
     impl cxx_qt::Initialize for AccountSetup {}
@@ -160,11 +203,15 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::service::bridge::Trusted;
+use crate::service::calendar::ConsentError;
 use crate::service::{NewCalendar, service};
 
 pub struct AccountSetupRust {
     needed: bool,
     syncing: QString,
+    google_project: QString,
+    /// Ends the calendar sign-in that waits.
+    calendar_consent: Option<tokio::sync::oneshot::Sender<()>>,
     /// Counts `find`, `check` and `cancel` calls: an answer for an older call is dropped.
     run: u64,
     /// Stops the running `find` when a new run starts.
@@ -176,6 +223,8 @@ impl Default for AccountSetupRust {
         Self {
             needed: service().needs_setup(),
             syncing: QString::from("[]"),
+            google_project: QString::default(),
+            calendar_consent: None,
             run: 0,
             cancel: Cancel::new(),
         }
@@ -251,6 +300,11 @@ impl cxx_qt::Initialize for qobject::AccountSetup {
     fn initialize(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         let s = service();
+        let project_qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let project = hyperbox_auth::own_google_project(&hyperbox_core::profile::home());
+            let _ = project_qt.queue(move |setup| setup.set_project(project.unwrap_or_default()));
+        });
         let mut events = s.engine.events();
         s.spawn(async move {
             // Messages saved so far, and about how many the sync brings.
@@ -530,7 +584,9 @@ impl qobject::AccountSetup {
                 )
                 .await;
             let json = match result {
-                Ok(account) => json!({ "ok": true, "name": account.name, "tone": account.tone }),
+                Ok(account) => {
+                    json!({ "ok": true, "id": account.id.0, "name": account.name, "tone": account.tone })
+                }
                 // The demo refuses on purpose (`Invalid`); anything else is worth a log line.
                 Err(e) => {
                     if !matches!(e, Error::Invalid(_)) {
@@ -551,6 +607,88 @@ impl qobject::AccountSetup {
         });
     }
 
+    fn read_google_client(&self, file: &QString) {
+        let file = local_path(&file.to_string());
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let json = client_json(&file, read_client(&file).map(|c| c.project_id));
+            let _ = qt.queue(move |setup| setup.google_client_read(QString::from(json.as_str())));
+        });
+    }
+
+    fn save_google_client(&self, file: &QString) {
+        let file = local_path(&file.to_string());
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let saved = read_client(&file).and_then(|client| {
+                hyperbox_auth::save_google_client(&client, &hyperbox_core::profile::home())
+                    .map(|()| client.project_id)
+                    .map_err(|e| {
+                        log::warn!("cannot keep the Google client file: {e}");
+                        "unreadable"
+                    })
+            });
+            let project = saved.clone().unwrap_or_default();
+            let json = client_json(&file, saved);
+            let _ = qt.queue(move |mut setup| {
+                if !project.is_empty() {
+                    setup.as_mut().set_project(project);
+                }
+                setup.google_client_saved(QString::from(json.as_str()))
+            });
+        });
+    }
+
+    fn add_google_calendar(mut self: Pin<&mut Self>, account: f64) {
+        let (cancel, cancelled) = tokio::sync::oneshot::channel();
+        // A new sign-in ends the one that waits.
+        if let Some(old) = self.as_mut().rust_mut().calendar_consent.replace(cancel) {
+            let _ = old.send(());
+        }
+        let qt = self.qt_thread();
+        let browser_qt = self.qt_thread();
+        let s = service();
+        s.spawn(async move {
+            let browser = move |url: &str| {
+                let url = QString::from(url);
+                let _ = browser_qt.queue(move |setup| {
+                    setup.calendar_sign_in(QString::from("browser"), QString::default(), url)
+                });
+            };
+            let result = s
+                .authorize_calendar(AccountId(account as i64), browser, cancelled)
+                .await;
+            let (state, text) = match result {
+                Ok(true) => ("connected", String::new()),
+                Ok(false) => ("cancelled", String::new()),
+                Err(e @ ConsentError::WrongAccount { .. }) => ("wrongAccount", e.text()),
+                Err(e) => ("failed", e.text()),
+            };
+            let _ = qt.queue(move |mut setup| {
+                setup.as_mut().rust_mut().calendar_consent = None;
+                setup.calendar_sign_in(
+                    QString::from(state),
+                    QString::from(text.as_str()),
+                    QString::default(),
+                )
+            });
+        });
+    }
+
+    fn cancel_google_calendar(mut self: Pin<&mut Self>) {
+        if let Some(cancel) = self.as_mut().rust_mut().calendar_consent.take() {
+            let _ = cancel.send(());
+        }
+    }
+
+    fn set_project(mut self: Pin<&mut Self>, project: String) {
+        let project = QString::from(project.as_str());
+        if self.google_project != project {
+            self.as_mut().rust_mut().google_project = project;
+            self.google_project_changed();
+        }
+    }
+
     fn set_syncing_text(mut self: Pin<&mut Self>, text: String) {
         let text = QString::from(text.as_str());
         if self.syncing != text {
@@ -569,6 +707,44 @@ impl qobject::AccountSetup {
             self.needed_changed();
         }
     }
+}
+
+/// A path, or a `file:` URL as a file dialog gives it.
+fn local_path(file: &str) -> std::path::PathBuf {
+    url::Url::parse(file)
+        .ok()
+        .filter(|u| u.scheme() == "file")
+        .and_then(|u| u.to_file_path().ok())
+        .unwrap_or_else(|| file.into())
+}
+
+/// A client file is a few hundred bytes; reading stops past this.
+const MAX_CLIENT_FILE: u64 = 64 * 1024;
+
+/// Reads a Google client file; the error is the `kind` QML gets.
+fn read_client(file: &std::path::Path) -> Result<hyperbox_auth::ImportedClient, &'static str> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(file)
+        .and_then(|f| f.take(MAX_CLIENT_FILE + 1).read_to_end(&mut bytes))
+        .map_err(|_| "unreadable")?;
+    hyperbox_auth::read_google_client(&bytes).map_err(|e| match e {
+        hyperbox_auth::ImportError::NotClient => "notClient",
+        hyperbox_auth::ImportError::WebClient => "web",
+    })
+}
+
+/// The answer of `readGoogleClient` and `saveGoogleClient`: the file's name and its project.
+fn client_json(file: &std::path::Path, read: Result<String, &'static str>) -> String {
+    let name = file
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match read {
+        Ok(project) => json!({ "ok": true, "file": name, "project": project }),
+        Err(kind) => json!({ "ok": false, "file": name, "kind": kind }),
+    }
+    .to_string()
 }
 
 fn side_name(side: Side) -> &'static str {
@@ -847,6 +1023,42 @@ fn preset_id(profile: &Profile) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+
+    /// The file dialog's URL reads as a path, and the answer names the file and the project,
+    /// or why the file is not a client; the secret never reaches QML.
+    #[test]
+    fn a_client_file_is_read_without_its_secret() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("client secret.json");
+        let desktop = r#"{"installed":{"client_id":"1-fake.apps.googleusercontent.com","client_secret":"GOCSPX-fake","project_id":"hyperbox-me-48213"}}"#;
+        std::fs::write(&file, desktop).unwrap();
+        let url = url::Url::from_file_path(&file).unwrap().to_string();
+        assert!(url.contains("%20"));
+        assert_eq!(local_path(&url), file);
+        assert_eq!(local_path(file.to_str().unwrap()), file);
+
+        let read = read_client(&local_path(&url)).map(|c| c.project_id);
+        let answer: Value = serde_json::from_str(&client_json(&file, read)).unwrap();
+        assert_eq!(
+            answer,
+            json!({ "ok": true, "file": "client secret.json", "project": "hyperbox-me-48213" })
+        );
+        assert!(!answer.to_string().contains("GOCSPX"));
+
+        std::fs::write(
+            &file,
+            r#"{"web":{"client_id":"1-web.apps.googleusercontent.com"}}"#,
+        )
+        .unwrap();
+        assert_eq!(read_client(&file).err(), Some("web"));
+        std::fs::write(&file, "notes").unwrap();
+        assert_eq!(read_client(&file).err(), Some("notClient"));
+        assert_eq!(
+            read_client(&dir.path().join("gone.json")).err(),
+            Some("unreadable")
+        );
+    }
+
     use super::*;
 
     #[test]

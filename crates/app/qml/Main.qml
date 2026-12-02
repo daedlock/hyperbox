@@ -887,6 +887,8 @@ Window {
             onItemChanged: window.holdSetup()
             sourceComponent: AddAccount {
                 firstRun: window.setupNeeded
+                // Google answered while the browser had the focus.
+                raiseWindow: () => window.bringToFront()
                 onKeepOpenChanged: window.holdSetup()
                 onHandedOffChanged: window.holdSetup()
                 onClosed: window.adding = false

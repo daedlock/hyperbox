@@ -153,15 +153,10 @@ impl OAuth {
                 "Choose an account to connect its calendar.".into(),
             ));
         }
-        let mut sign_in = self
+        let sign_in = self
             .sign_in_with_scope(Permission::Calendar { scope })
             .await?;
-        // Google's page offers this account first.
-        sign_in
-            .url
-            .query_pairs_mut()
-            .append_pair("login_hint", address);
-        Ok(sign_in.expecting(address))
+        Ok(sign_in.hint(address).expecting(address))
     }
 
     async fn sign_in_with_scope(&self, permission: Permission) -> Result<SignIn> {
@@ -341,6 +336,9 @@ impl OAuth {
         Ok(TokenAnswer {
             access: AccessToken::new(answer.access_token, asked, answer.expires_in),
             refresh_token: answer.refresh_token.map(Zeroizing::new),
+            refresh_expires: answer
+                .refresh_token_expires_in
+                .and_then(|s| asked.checked_add(Duration::from_secs(s))),
             scope: answer.scope,
             id_token: answer.id_token,
         })
@@ -366,6 +364,18 @@ impl SignIn {
         self.url.as_str()
     }
 
+    /// The issuer's page offers `address` first (`login_hint`). The person may still choose
+    /// another account; without [`SignIn::expecting`], the grant is for the one they chose.
+    pub fn hint(mut self, address: &str) -> Self {
+        let address = address.trim();
+        if !address.is_empty() {
+            self.url
+                .query_pairs_mut()
+                .append_pair("login_hint", address);
+        }
+        self
+    }
+
     /// The grant must be for `address` (an account in Hyperbox signs in again, or allows its
     /// calendar): [`SignIn::finish`] checks the verified address, and the browser page says
     /// when the person chose another account.
@@ -375,7 +385,8 @@ impl SignIn {
     }
 
     /// Waits until the browser comes back to the loopback address, checks `state`, and trades
-    /// the code for tokens. A denied permission gives [`SignInFailure::Refused`], an account
+    /// the code for tokens. A refusal at the issuer gives [`SignInFailure::Refused`], a consent
+    /// without a required permission [`SignInFailure::NotGranted`], an account
     /// other than the [`SignIn::expecting`] one [`SignInFailure::WrongAccount`], a refused
     /// client [`SignInFailure::BadClient`]. The browser waits for its page until this outcome
     /// is known.
@@ -396,7 +407,7 @@ impl SignIn {
         .await;
         reply.send(match &outcome {
             Ok(_) => Page::SignedIn,
-            Err(SignInFailure::Refused(_)) => Page::Refused,
+            Err(SignInFailure::Refused(_) | SignInFailure::NotGranted(_)) => Page::Refused,
             Err(SignInFailure::WrongAccount { expected, got }) => Page::WrongAccount {
                 expected: expected.clone(),
                 got: got.clone(),
@@ -447,7 +458,7 @@ async fn exchange(
                     profile.name
                 ),
             };
-            return Err(SignInFailure::Refused(message));
+            return Err(SignInFailure::NotGranted(message));
         }
         if profile.identity == IdentityClaim::Userinfo
             && !scope.split_whitespace().any(|s| {
@@ -457,7 +468,7 @@ async fn exchange(
                 )
             })
         {
-            return Err(SignInFailure::Refused(format!(
+            return Err(SignInFailure::NotGranted(format!(
                 "Hyperbox needs your verified {} email address.",
                 profile.name
             )));
@@ -490,6 +501,7 @@ async fn exchange(
     let personal = tokens.id_token.as_deref().and_then(|t| oauth.personal(t));
     let mut grant = Grant {
         refresh_token,
+        refresh_expires: tokens.refresh_expires,
         access: tokens.access,
         email,
         personal,
@@ -510,8 +522,13 @@ async fn exchange(
 /// Why a sign-in gave no [`Grant`], sorted by what fixes it.
 #[derive(Debug)]
 pub enum SignInFailure {
-    /// The person declined a required permission.
+    /// The issuer sent the browser back with an error: the person declined, or the issuer or an
+    /// admin refused the app. The message names the OAuth error code
+    /// ([`refusal_code`](crate::refusal_code)).
     Refused(String),
+    /// The person went through the consent but did not allow a required permission (Google's
+    /// unchecked Gmail box) or the email address.
+    NotGranted(String),
     /// The person chose `got` on the issuer's page; the sign-in was for `expected`. A new
     /// sign-in with the other account fixes it.
     WrongAccount { expected: String, got: String },
@@ -534,7 +551,7 @@ impl From<Error> for SignInFailure {
 impl From<SignInFailure> for Error {
     fn from(failure: SignInFailure) -> Self {
         match failure {
-            SignInFailure::Refused(m) => Error::Auth(m),
+            SignInFailure::Refused(m) | SignInFailure::NotGranted(m) => Error::Auth(m),
             SignInFailure::WrongAccount { .. } => {
                 Error::Auth("The sign-in chose a different account.".into())
             }
@@ -549,6 +566,9 @@ impl From<SignInFailure> for Error {
 /// the `id_token` when the issuer proves the address that way, or the one it checked.
 pub struct Grant {
     refresh_token: Zeroizing<String>,
+    /// When the issuer ends the refresh token (`refresh_token_expires_in`): Google sends it for
+    /// a grant that lasts a limited time. `None`: no end given.
+    refresh_expires: Option<SystemTime>,
     access: AccessToken,
     email: Option<String>,
     /// A personal Microsoft account, by the `id_token`'s `tid`; `None` when it has none.
@@ -558,6 +578,11 @@ pub struct Grant {
 impl Grant {
     pub fn refresh_token(&self) -> &str {
         &self.refresh_token
+    }
+
+    /// When the issuer ends this grant, when it said so (`refresh_token_expires_in`).
+    pub fn refresh_expires(&self) -> Option<SystemTime> {
+        self.refresh_expires
     }
 
     /// Whether the account is a personal Microsoft account (the `tid` of the sign-in's
@@ -585,6 +610,8 @@ struct Answer {
     #[serde(default)]
     refresh_token: Option<String>,
     #[serde(default)]
+    refresh_token_expires_in: Option<u64>,
+    #[serde(default)]
     scope: Option<String>,
     #[serde(default)]
     id_token: Option<String>,
@@ -595,6 +622,8 @@ pub(crate) struct TokenAnswer {
     /// Set when the issuer gives a new refresh token: always on sign-in; on refresh, rarely
     /// at Google and every time at Microsoft.
     pub refresh_token: Option<Zeroizing<String>>,
+    /// `refresh_token_expires_in` after the request time.
+    pub refresh_expires: Option<SystemTime>,
     pub scope: Option<String>,
     pub id_token: Option<String>,
 }

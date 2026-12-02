@@ -82,12 +82,16 @@ Item {
               } },
             { what: "Cancel goes back to the chooser", until: () => flow.settled && flow.step === "welcome",
               then: () => click(flow.googleButton) },
+            { what: "the Gmail page: the Google sign-in first", until: () => flow.settled && flow.step === "gmail" && flow.primaryButton.activeFocus,
+              then: () => click(flow.primaryButton) },
             { what: "Google: no lookup, the demo refuses before a browser opens",
               until: () => flow.settled && flow.step === "google" && flow.googleError !== null,
               then: () => {
                   check(flow.profile === "google" && test.foundAnswers === 0, "no address lookup")
                   click(flow.backButton)
               } },
+            { what: "Back from the error: the Gmail page, then the chooser", until: () => flow.settled && flow.step === "gmail",
+              then: () => click(flow.backButton) },
             { what: "the chooser again", until: () => flow.settled && flow.step === "welcome",
               then: () => click(flow.otherButton) },
             { what: "Other provider: the address", until: () => flow.settled && flow.step === "address" && flow.addressField.input.activeFocus,
@@ -175,12 +179,12 @@ Item {
                   retype(flow.addressField, "sam@studio.example")
                   AccountSetup.found(test.found("sam@studio.example", { known: "gmail", name: "Gmail", source: "preset", from: "mx", verified: true, profile: "google" }))
               } },
-            { what: "Google found: Continue with Google, with its mark", until: () => flow.settled && flow.result === "google" && flow.primaryButton.activeFocus,
+            { what: "a Google Workspace domain: the Gmail page with three paths", until: () => flow.settled && flow.step === "gmail" && flow.primaryButton.activeFocus,
               then: () => {
-                  check(flow.sceneTitle.text === "Google account found" && flow.foundCard.title === "studio.example uses Google Workspace", "the card, got " + flow.foundCard.title)
-                  check(flow.foundCard.icon === "google", "the Google mark in the card head")
+                  check(flow.sceneTitle.text === "Sign in with Google" && flow.sceneBody.text === "studio.example uses Google Workspace.", "the words, got " + flow.sceneBody.text)
+                  check(flow.gmailCard.title === "Google shows a warning first", "the warning card, got " + flow.gmailCard.title)
                   check(flow.primaryButton.text === "Continue with Google" && flow.primaryButton.icon.name === "google", "Continue with Google")
-                  check(!flow.passwordField.visible && !flow.editButton.visible, "no password, no Edit")
+                  check(flow.waysList.visible && !flow.passwordField.visible && !flow.editButton.visible, "the other ways, no password, no Edit")
                   click(flow.primaryButton)
               } },
             { what: "Continue with Google: the demo refuses", until: () => flow.settled && flow.step === "google" && flow.googleError !== null,
@@ -188,13 +192,11 @@ Item {
                   check(flow.profile === "google", "the Google profile")
                   click(flow.backButton)
               } },
-            { what: "Cancel returns to the provider found", until: () => flow.settled && flow.step === "address",
+            { what: "Cancel returns to the Gmail page", until: () => flow.settled && flow.step === "gmail",
+              then: () => click(flow.backButton) },
+            { what: "Back: the address, kept", until: () => flow.settled && flow.view === "address",
               then: () => {
-                  check(flow.result === "google" && flow.address === "sam@studio.example", "still Google, same address")
-                  click(flow.backButton)
-              } },
-            { what: "Back: the address", until: () => flow.settled && flow.view === "address",
-              then: () => {
+                  check(flow.address === "sam@studio.example", "the address is kept, got " + flow.address)
                   // Microsoft 365 found by its tenant.
                   retype(flow.addressField, "sam@work.example.com")
                   AccountSetup.found(test.found("sam@work.example.com", { known: "microsoft365", name: "Microsoft 365", source: "preset", from: "tenant", verified: true, profile: "microsoft" }))

@@ -142,6 +142,35 @@ mod tests {
         assert_eq!(request(Launch::Open, &HashMap::new()).token, "");
     }
 
+    /// The browser page's "Open Hyperbox" link: the desktop entry handles the app's scheme, and
+    /// the link's `Open` brings the window with the click's token, so Wayland lets it come to
+    /// the front.
+    #[test]
+    fn a_link_to_the_app_opens_the_window_with_its_token() {
+        let launch = Launch::of_links(["hyperbox://return"]);
+        assert_eq!(launch, Launch::Open);
+        assert_eq!(
+            request(launch, &data("activation-token", "wayland-1")),
+            Request {
+                launch: Launch::Open,
+                token: "wayland-1".into()
+            }
+        );
+        let entry = include_str!("../data/email.hyperbox.Hyperbox.desktop");
+        let types = entry
+            .lines()
+            .filter_map(|l| l.strip_prefix("MimeType="))
+            .collect::<Vec<_>>();
+        assert_eq!(types.len(), 1, "one MimeType key: {entry}");
+        assert!(
+            types[0]
+                .split(';')
+                .any(|t| t == "x-scheme-handler/hyperbox"),
+            "{entry}"
+        );
+        assert!(entry.lines().any(|l| l == "DBusActivatable=true"));
+    }
+
     #[test]
     fn the_object_path_follows_the_app_id() {
         assert_eq!(PATH, format!("/{}", APP_ID.replace('.', "/")));

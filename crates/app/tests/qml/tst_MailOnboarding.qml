@@ -80,12 +80,17 @@ Item {
                   check(flow.sceneItem === test.scene && test.scene.mode === "idle", "the same scene streams again")
                   click(flow.googleButton)
               } },
+            { what: "the Gmail page: the Google sign-in first", until: () => flow.settled && flow.step === "gmail" && flow.primaryButton.activeFocus,
+              then: () => click(flow.primaryButton) },
+
             { what: "Google: the demo refuses, the page shows why", until: () => flow.settled && flow.step === "google" && flow.googleError !== null,
               then: () => {
                   check(flow.view === "browserError" && flow.googleBannerItem.visible, "the error in the slot")
                   check(flow.sceneItem === test.scene, "the same scene")
                   click(flow.backButton)
               } },
+            { what: "Back from the error: the Gmail page", until: () => flow.settled && flow.step === "gmail",
+              then: () => click(flow.backButton) },
             { what: "the chooser after the error", until: () => flow.settled && flow.view === "welcome",
               then: () => {
                   // The browser is open (the test never opens one): waiting.

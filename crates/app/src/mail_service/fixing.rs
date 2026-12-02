@@ -112,7 +112,7 @@ impl qobject::MailService {
         }
         let id = AccountId(account as i64);
         match service().account(id).as_ref().and_then(browser_issuer) {
-            Some(Issuer::Google) => self.run_google_sign_in(Some(id)),
+            Some(Issuer::Google) => self.run_google_sign_in(Some(id), None),
             Some(Issuer::Microsoft) => self.run_microsoft_sign_in(Some(id)),
             // Its browser sign-in waits for its artboard.
             Some(Issuer::Fastmail) | None => {}

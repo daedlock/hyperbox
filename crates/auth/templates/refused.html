@@ -26,6 +26,7 @@ p{margin:0}
 .body{font-size:14px;line-height:22px;color:var(--fg-muted);text-wrap:pretty}
 .note{display:flex;gap:10px;align-items:flex-start;padding-top:16px;border-top:1px solid var(--line);color:var(--fg-muted);font-size:12px;line-height:16px}
 .note svg{flex-shrink:0}
+.actions{display:flex;flex-direction:column;gap:12px}.open{display:flex;align-items:center;justify-content:center;height:40px;box-sizing:border-box;padding:0 16px;border-radius:8px;background:var(--fg);color:var(--canvas);font-size:14px;line-height:20px;font-weight:500;text-decoration:none}.open:hover{background:var(--fg-muted)}.open:focus-visible{outline:2px solid var(--fg);outline-offset:2px}.close{font-size:12px;line-height:16px;color:var(--fg-muted);text-align:center}
 </style>
 </head>
 <body>
@@ -35,7 +36,11 @@ p{margin:0}
 <div class="lockup"><svg width="32" height="32" viewBox="0 0 16 16" aria-hidden="true"><clipPath id="hbl"><rect x="0" y="0" width="8" height="16"/></clipPath><clipPath id="hbr"><rect x="8" y="0" width="8" height="16"/></clipPath><path fill="currentColor" fill-rule="evenodd" clip-path="url(#hbl)" d="M6.61 1.60 Q8.00 0.80 9.39 1.60 L13.21 3.80 Q14.60 4.60 14.60 6.20 L14.60 9.80 Q14.60 11.40 13.21 12.20 L9.39 14.40 Q8.00 15.20 6.61 14.40 L2.79 12.20 Q1.40 11.40 1.40 9.80 L1.40 6.20 Q1.40 4.60 2.79 3.80 Z M7.13 3.09 Q8.00 2.60 8.87 3.09 L11.73 4.71 Q12.60 5.20 11.73 5.69 L8.52 7.50 Q8.00 7.80 7.48 7.50 L4.27 5.69 Q3.40 5.20 4.27 4.71 Z"/><path fill="currentColor" fill-opacity=".6" fill-rule="evenodd" clip-path="url(#hbr)" d="M6.61 1.60 Q8.00 0.80 9.39 1.60 L13.21 3.80 Q14.60 4.60 14.60 6.20 L14.60 9.80 Q14.60 11.40 13.21 12.20 L9.39 14.40 Q8.00 15.20 6.61 14.40 L2.79 12.20 Q1.40 11.40 1.40 9.80 L1.40 6.20 Q1.40 4.60 2.79 3.80 Z M7.13 3.09 Q8.00 2.60 8.87 3.09 L11.73 4.71 Q12.60 5.20 11.73 5.69 L8.52 7.50 Q8.00 7.80 7.48 7.50 L4.27 5.69 Q3.40 5.20 4.27 4.71 Z"/></svg><span>hyperbox</span></div>
 <div class="text">
 <h1 id="title">Access not given</h1>
-<p class="body">{provider} did not give Hyperbox the access it asked for. Go back to Hyperbox to try again, or to use an app password. You can close this tab.</p>
+<p class="body">{provider} did not give Hyperbox the access it asked for. {next}</p>
+</div>
+<div class="actions">
+<a class="open" href="{scheme}://return">Open Hyperbox</a>
+<p class="close">You can close this tab.</p>
 </div>
 </section>
 </div>

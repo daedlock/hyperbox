@@ -638,6 +638,37 @@ Item {
                         onActivated: v => root.compose.defaultReply = v
                     }
                 }
+                SettingRow {
+                    title: qsTr("Mark addresses outside my domains")
+                    description: qsTr("Recipients at other domains show in the warning color, and Hyperbox asks before it sends to them.")
+                    Switch {
+                        objectName: "markExternalSwitch"
+                        text: qsTr("Mark addresses outside my domains")
+                        hideLabel: true
+                        checked: root.compose.markExternal
+                        onToggled: root.compose.markExternal = checked
+                    }
+                }
+                SettingRow {
+                    visible: root.compose.markExternal
+                    title: qsTr("My domains")
+                    description: qsTr("Separate them with commas. Empty: the domains of your accounts, without public mail services such as gmail.com.")
+                    TextField {
+                        id: domainsField
+                        objectName: "internalDomainsField"
+                        Layout.preferredWidth: 240
+                        label: qsTr("My domains")
+                        hideLabel: true
+                        text: root.compose.internalDomains
+                        // The default: the accounts' own domains.
+                        placeholderText: JSON.parse(Composer.internalDomains("")).join(", ") || qsTr("example.com")
+                        Connections {
+                            target: domainsField.input
+                            function onAccepted() { root.compose.internalDomains = domainsField.text.trim() }
+                            function onActiveFocusChanged() { if (!domainsField.input.activeFocus) root.compose.internalDomains = domainsField.text.trim() }
+                        }
+                    }
+                }
             }
         }
     }

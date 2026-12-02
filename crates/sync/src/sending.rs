@@ -71,19 +71,34 @@ impl Worker {
                 return Ok(());
             }
             let now = self.clock.now_ms();
+            let synced = self.synced.get(account);
             let recovery = self.db.clone();
-            let Some((claimed, mut claim)) = self
+            let (claimed, held, waiting) = self
                 .db
                 .call(move |s| {
+                    // A scheduled reply that someone answered first never leaves, and one
+                    // that watches for replies leaves only after a sync since its time.
+                    let held = crate::replies::hold_replied(s, account, now)?;
+                    let waiting =
+                        crate::replies::waits_for_sync(&s.queue.conn, account, now, synced)?;
                     // If the worker stops while SQLite is claiming the row, dropping the
                     // undelivered result must release the claim as well.
-                    Ok(s.queue.claim_due(account, now)?.map(|row| {
+                    let claimed = s.queue.claim_due_synced(account, now, synced)?.map(|row| {
                         let claim = Claim::new(recovery, row.id);
                         (row, claim)
-                    }))
+                    });
+                    Ok((claimed, held, waiting))
                 })
-                .await?
-            else {
+                .await?;
+            for replied in held {
+                self.emit(Event::RepliedFirst(replied));
+            }
+            if let Some(at) = waiting
+                && self.synced.ask(account, at)
+            {
+                self.signals.wake.notify_one();
+            }
+            let Some((claimed, mut claim)) = claimed else {
                 return Ok(());
             };
             self.outbox_event(claimed.id, OutboxState::Sending);
@@ -152,6 +167,7 @@ impl Worker {
     /// does not stop the completion.
     async fn after_send(&self, claimed: &Claimed, raw: Vec<u8>, sent: SentCopy) -> Result<()> {
         let (account, id, reply) = (self.account, claimed.id, claimed.reply);
+        let now = self.clock.now_ms();
         let answered = self
             .db
             .call(move |s| {
@@ -192,9 +208,30 @@ impl Worker {
                         .after_send(),
                     )
                 });
-                s.queue.complete_send(id, account, append, raw, job)?;
+                // A reminder of this send starts with the Thread as it is now; a reminder
+                // that fired on the Thread ends, as the person answered.
+                let (known, dismissed) = match reply {
+                    Some(r) => (
+                        crate::replies::thread_ids(s.store.as_ref(), r).unwrap_or_else(|e| {
+                            log::warn!("account {}: the replied thread: {e}", account.0);
+                            Vec::new()
+                        }),
+                        s.store.message(r).ok().map(|(thread, _, _)| thread),
+                    ),
+                    None => (Vec::new(), None),
+                };
+                s.queue
+                    .complete_send(id, account, append, raw, job, now, &known)?;
+                let reminded = match dismissed.map(|thread| crate::replies::dismiss(s, thread)) {
+                    Some(Ok(changed)) => !changed.is_empty(),
+                    Some(Err(e)) => {
+                        log::warn!("account {}: a reminder of the thread: {e}", account.0);
+                        false
+                    }
+                    None => false,
+                };
                 // Sending is already complete. Recovery retries the answered flag alone.
-                let answered = s.queue.recover_edit(s.store.as_mut())?.is_some();
+                let answered = s.queue.recover_edit(s.store.as_mut())?.is_some() || reminded;
                 let trashed = crate::drafts::trash_retired(s).unwrap_or_else(|e| {
                     log::warn!("account {}: the sent draft's server copy: {e}", account.0);
                     Vec::new()

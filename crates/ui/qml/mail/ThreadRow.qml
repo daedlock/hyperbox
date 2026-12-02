@@ -11,7 +11,8 @@ import Hyperbox.Ui
 // `inCheckArea` tells the list where a drag over the checkboxes starts (ListPane).
 // `clickModifiers` holds the keys of the last press, for Ctrl and Shift clicks (ActionBar README).
 // Outbox and drafts: `status: "sending" | "failed" | "waiting" | "draft"`; `waiting`: the
-// account needs sign-in before it sends.
+// account needs sign-in before it sends. `noReply`: a "Remind me if no reply" reminder brought
+// the thread back; "No reply yet" in warning leads the subject.
 ThreadRowLayout {
     id: row
 
@@ -34,7 +35,7 @@ ThreadRowLayout {
     property bool starred: false
     // The list is in multi-select: the lead column shows a checkbox, and `checked` selects.
     property bool multiselect: false
-    // "" | sending | failed | draft
+    // "" | sending | failed | waiting | draft | noReply
     property string status: ""
     // The keyboard cursor while multi-selecting.
     property bool focused: false
@@ -75,7 +76,7 @@ ThreadRowLayout {
     Accessible.role: Accessible.ListItem
     Accessible.name: (unread ? qsTr("Unread. ") : "") + row.from + ", " + row.subject
         + (status === "failed" ? qsTr(". Not sent") : status === "sending" ? qsTr(". Sending") : status === "draft" ? qsTr(". Draft")
-            : status === "waiting" ? qsTr(". Waiting for sign-in") : "")
+            : status === "waiting" ? qsTr(". Waiting for sign-in") : status === "noReply" ? qsTr(". No reply yet") : "")
     Accessible.description: row.exactTime
     Accessible.selected: multiselect ? checked : highlighted
 
@@ -169,10 +170,10 @@ ThreadRowLayout {
         Loader {
             id: statusSlot
             opacity: row.textOpacity
-            active: row.status === "sending" || row.status === "draft"
+            active: row.status === "sending" || row.status === "draft" || row.status === "noReply"
             visible: active
             Layout.rightMargin: 6
-            sourceComponent: row.status === "sending" ? sending : draft
+            sourceComponent: row.status === "sending" ? sending : row.status === "noReply" ? noReply : draft
         },
         Label {
             id: subjectLabel
@@ -296,6 +297,25 @@ ThreadRowLayout {
             size: 12
             color: Theme.fgSubtle
             label: qsTr("Sending…")
+        }
+    }
+
+    // "No reply yet": a bell and the words in warning, as the draft status.
+    Component {
+        id: noReply
+        RowLayout {
+            objectName: "noReplyStatus"
+            spacing: 4
+            Icon {
+                name: "bell"
+                size: 12
+                color: Theme.warning
+            }
+            Label {
+                style: Theme.text.labelSm
+                color: Theme.warning
+                text: qsTr("No reply yet")
+            }
         }
     }
 

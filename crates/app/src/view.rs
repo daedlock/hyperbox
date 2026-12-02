@@ -19,6 +19,9 @@ pub struct Reader {
     pub folders: Vec<String>,
     /// Oldest first.
     pub messages: Vec<MessageView>,
+    /// A "Remind me if no reply" reminder fired for the thread: the header says "No reply yet".
+    #[serde(rename = "noReply")]
+    pub no_reply: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -183,6 +186,7 @@ pub fn reader(
                 }
             })
             .collect(),
+        no_reply: false,
     }
 }
 

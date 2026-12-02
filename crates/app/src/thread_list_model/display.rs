@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use hyperbox_core::contract::model::{AccountId, ThreadRow};
+use hyperbox_core::contract::model::{AccountId, ThreadId, ThreadRow};
 use hyperbox_core::contract::query::{Clause, Query, State, Term};
 
 use super::Row;
@@ -199,6 +199,32 @@ pub(super) fn merge_kept(rows: &mut Vec<ThreadRow>, kept: Vec<ThreadRow>) {
     }
 }
 
+/// Puts the Threads of fired reminders (`pinned`, with the time each fired) among `rows` by
+/// date: a Thread is as new as its reminder, so it comes to the top. A Thread the page has
+/// already moves. Returns the ones the page did not have.
+pub(super) fn merge_pinned(
+    rows: &mut Vec<ThreadRow>,
+    pinned: Vec<ThreadRow>,
+    fired: &HashMap<ThreadId, i64>,
+) -> Vec<ThreadId> {
+    let mut extra = Vec::new();
+    for mut row in pinned {
+        row.date = row.date.max(fired.get(&row.id).copied().unwrap_or(0));
+        match rows.iter().position(|r| r.id == row.id) {
+            Some(i) => {
+                rows.remove(i);
+            }
+            None => extra.push(row.id),
+        }
+        let at = rows
+            .iter()
+            .position(|r| newest_first(&row, r).is_lt())
+            .unwrap_or(rows.len());
+        rows.insert(at, row);
+    }
+    extra
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,6 +250,7 @@ mod tests {
             sender_email: format!("{}@example.com", sender.to_lowercase()),
             tone: 1,
             group: String::new(),
+            no_reply: false,
         }
     }
 
@@ -319,6 +346,25 @@ mod tests {
             vec![row(2, 1, 30, "b").thread, row(1, 1, 50, "a").thread],
         );
         assert_eq!(rows.iter().map(|r| r.id.0).collect::<Vec<_>>(), [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_fired_reminder_brings_its_thread_to_the_top() {
+        let mut rows: Vec<ThreadRow> = [row(1, 1, 50, "a"), row(2, 1, 30, "b")]
+            .into_iter()
+            .map(|r| r.thread)
+            .collect();
+        // Thread 2 is in the page and moves up; thread 9 (only in Sent) comes in. The
+        // reminders fired at 60 and 70.
+        let fired = HashMap::from([(ThreadId(2), 60), (ThreadId(9), 70)]);
+        let extra = merge_pinned(
+            &mut rows,
+            vec![row(2, 1, 30, "b").thread, row(9, 1, 5, "z").thread],
+            &fired,
+        );
+        assert_eq!(extra, [ThreadId(9)]);
+        let order: Vec<_> = rows.iter().map(|r| (r.id.0, r.date)).collect();
+        assert_eq!(order, [(9, 70), (2, 60), (1, 50)]);
     }
 
     #[test]

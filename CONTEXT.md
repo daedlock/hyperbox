@@ -56,6 +56,10 @@ _Avoid_: Queue, pending, send queue
 The Outbox Messages that wait for a send time to come (Send later); the sidebar lists them apart from the Outbox. Hyperbox sends one at its time while it runs, or when it opens after that time.
 _Avoid_: Snoozed, delayed, later
 
+**Reminder**:
+"Remind me if no reply" on a sent Message: when no one but the person writes in its Thread by the time, the Thread shows on top of the Inbox with "No reply yet" (not unread) until it is archived, trashed or answered. A reply from someone else ends it without a word. "Cancel if someone replies" is its pair for a Scheduled reply: a reply from someone else first takes it back to the Drafts.
+_Avoid_: Follow-up, nudge, snooze
+
 **Identity**:
 An address an Account sends from: its own address, or an alias the provider lets it use; each has the name people see and its own Signature. A reply is from the Identity the original was sent to.
 _Avoid_: Persona, send-as (Gmail's word)

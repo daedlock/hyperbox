@@ -4,7 +4,8 @@ import Hyperbox.Ui
 
 // The subject of an open thread, its account and its folders.
 // ThreadHeader { subject: "Flight change for Friday"; tone: 1; account: "Gmail"; address: "…"; folders: ["Inbox", "Travel"] }
-// `starred`: a filled star after the subject, on its first line.
+// `starred`: a filled star after the subject, on its first line. `noReply`: a "No reply yet"
+// badge in warning leads the meta line (a "Remind me if no reply" reminder brought it back).
 ColumnLayout {
     id: root
 
@@ -14,6 +15,7 @@ ColumnLayout {
     property string address
     property var folders: []
     property bool starred: false
+    property bool noReply: false
     // The subject line: ReaderPane shows the subject in its toolbar once this has scrolled away.
     readonly property alias title: subjectLine
 
@@ -48,6 +50,13 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.bottomMargin: 14
         spacing: 6
+        Badge {
+            objectName: "noReplyBadge"
+            visible: root.noReply
+            tone: "warning"
+            icon: "bell"
+            text: qsTr("No reply yet")
+        }
         // As tall as a folder badge, so the name and the badges share their middle line.
         Item {
             implicitWidth: account.implicitWidth + 4

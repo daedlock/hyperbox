@@ -147,6 +147,9 @@ Window {
         category: "compose"
         // reply | replyAll
         property string defaultReply: "reply"
+        // Mark addresses outside my domains, and the domains (empty: those of the accounts).
+        property bool markExternal: false
+        property string internalDomains: ""
     }
 
     Settings {
@@ -717,6 +720,8 @@ Window {
                 dimReadThreads: appearanceSettings.dimReadThreads
                 matchHtmlMail: appearanceSettings.matchHtmlMail
                 defaultReplyAll: composeSettings.defaultReply === "replyAll"
+                markExternal: composeSettings.markExternal
+                internalDomainsText: composeSettings.internalDomains
                 preparedPages: advancedSettings.preparedPages
                 blockRemoteImages: privacySettings.blockRemoteImages
                 gravatar: privacySettings.gravatar

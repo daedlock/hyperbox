@@ -306,6 +306,7 @@ async fn an_html_forward_draft_survives_a_restart_and_sends_its_server_draft_mim
             request.draft(Some((&meta, &body)), 0).unwrap(),
             None,
             None,
+            Default::default(),
         )
         .await
         .unwrap();

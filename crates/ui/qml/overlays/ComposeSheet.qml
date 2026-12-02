@@ -20,6 +20,8 @@ import Hyperbox.Ui
 // comma accepts it; Esc closes the list first, then the sheet (the draft stays). Backspace in the
 // empty field selects the last recipient and a second press removes it. Ctrl Enter sends, unless a
 // recipient is invalid: then that recipient is selected instead. Ctrl Shift Enter pops it out.
+// Send is a SendButton: Ctrl Shift L opens Send later; a reply (`canSendAndArchive`) also has Send
+// and archive, Ctrl Alt Enter.
 T.Popup {
     id: control
 
@@ -67,6 +69,7 @@ T.Popup {
 
     property bool canSend: true
     property bool canSendLater: true
+    property bool canSendAndArchive: false
     property bool canPopOut: true
     property alias canAddCc: fields.canAddCc
 
@@ -76,7 +79,8 @@ T.Popup {
     readonly property alias suggesting: fields.suggesting
 
     signal sendClicked()
-    signal sendLaterClicked()
+    signal sendLaterChosen(date when)
+    signal sendAndArchiveClicked()
     signal discardClicked()
     // The "…" button and its menu (Insert booking link, Share times): shown when the app has them.
     property bool canMore: false
@@ -98,11 +102,17 @@ T.Popup {
     signal suggestionAccepted(int index, string field)
     signal attachmentRemoved(int index)
 
-    function send() {
+    // Send, Send later (`at`: the time) and Send and archive check the recipients first.
+    function send(at, archive) {
         if (!canSend) return
         fields.commitPending()
-        if (!fields.selectInvalid()) sendClicked()
+        if (fields.selectInvalid()) return
+        if (at) sendLaterChosen(at)
+        else if (archive) sendAndArchiveClicked()
+        else sendClicked()
     }
+    function openSendMenu() { sendButton.openMenu(true) }
+    readonly property alias sendButton: sendButton
     // A new message starts in To; a draft with recipients starts at the end of its text.
     onAboutToShow: {
         spellCheck.ignored = []
@@ -146,11 +156,19 @@ T.Popup {
                 event.accepted = true
                 return
             }
+            if (event.key === Qt.Key_L && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && control.canSendLater) {
+                control.openSendMenu()
+                event.accepted = true
+                return
+            }
             if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
                 event.accepted = true
                 if (event.modifiers & Qt.ShiftModifier) {
                     if (control.canPopOut)
                         control.popOutClicked()
+                } else if (event.modifiers & Qt.AltModifier) {
+                    if (control.canSendAndArchive)
+                        control.send(null, true)
                 } else
                     control.send()
             }
@@ -398,24 +416,17 @@ T.Popup {
                     onClicked: control.moreClicked(sheetMore)
                 }
                 Item { Layout.fillWidth: true }
-                Button {
-                    visible: control.canSendLater
-                    onCard: true
-                    icon.name: "clock"
-                    text: qsTr("Send later")
-                    onClicked: control.sendLaterClicked()
-                }
-                Button {
+                SendButton {
+                    id: sendButton
                     Layout.leftMargin: 8
-                    variant: "primary"
                     onCard: true
-                    icon.name: "send"
-                    text: qsTr("Send")
-                    kbd: "Ctrl Enter"
-                    loading: control.sending
-                    loadingLabel: qsTr("Sending…")
-                    enabled: control.canSend
-                    onClicked: control.send()
+                    canSend: control.canSend
+                    sending: control.sending
+                    canSendLater: control.canSendLater
+                    canArchive: control.canSendAndArchive
+                    onSendClicked: control.send()
+                    onSendLaterChosen: when => control.send(when)
+                    onSendAndArchiveClicked: control.send(null, true)
                 }
             }
         }

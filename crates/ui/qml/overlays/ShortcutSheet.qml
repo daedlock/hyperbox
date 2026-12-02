@@ -6,9 +6,9 @@ import Hyperbox.Ui
 // Every shortcut on one sheet, opened with ? from anywhere and from the command palette's footer:
 //     ShortcutSheet { id: shortcuts }
 //     shortcuts.open()
-// Grouped Navigate, Act, Write. `groups` is the design's table (bundle.js SHORTCUTS, the README's
-// Keyboard section); the ShortcutSheets gallery case fails if they drift apart. Esc closes it and
-// gives the focus back.
+// Grouped Navigate, Act, Write, Format (the composer's text keys). `groups` is the design's table
+// (bundle.js SHORTCUTS, the README's Keyboard section) with the composer's keys added; the
+// ShortcutSheets gallery case fails if they drift apart. Esc closes it and gives the focus back.
 T.Popup {
     id: control
 
@@ -26,7 +26,14 @@ T.Popup {
             [qsTr("Show message details"), "I"], [qsTr("View original"), "Ctrl U"], [qsTr("Show all shortcuts"), "?"]] },
         { title: qsTr("Write"), rows: [
             [qsTr("Compose"), "C"], [qsTr("Reply"), "R"], [qsTr("Reply all"), "Shift R"], [qsTr("Forward"), "F"],
-            [qsTr("Send"), "Ctrl Enter"], [qsTr("Pop out"), "Ctrl Shift Enter"], [qsTr("Settings"), "Ctrl ,"]] }
+            [qsTr("Send"), "Ctrl Enter"], [qsTr("Send and archive"), "Ctrl Alt Enter"], [qsTr("Send later"), "Ctrl Shift L"],
+            [qsTr("Pop out"), "Ctrl Shift Enter"], [qsTr("Attach files"), "Ctrl Shift A"], [qsTr("Settings"), "Ctrl ,"]] },
+        { title: qsTr("Format"), rows: [
+            [qsTr("Bold"), "Ctrl B"], [qsTr("Italic"), "Ctrl I"], [qsTr("Underline"), "Ctrl U"],
+            [qsTr("Strikethrough"), "Ctrl Shift X"], [qsTr("Code"), "Ctrl E"], [qsTr("Link"), "Ctrl K"],
+            [qsTr("Numbered list"), "Ctrl Shift 7"], [qsTr("Bulleted list"), "Ctrl Shift 8"], [qsTr("Quote"), "Ctrl Shift 9"],
+            [qsTr("Increase indent"), "Ctrl ]"], [qsTr("Decrease indent"), "Ctrl ["], [qsTr("Remove formatting"), "Ctrl \\"],
+            [qsTr("Paste as text"), "Ctrl Shift V"]] }
     ]
 
     // Centered, 120 px from the top of the window (the Shortcuts artboard). A modal places itself
@@ -44,8 +51,9 @@ T.Popup {
     contentItem: T.Control {
         id: card
 
-        // .hb-shortcuts: width 720px, padding 20px 22px 18px.
-        implicitWidth: 720
+        // .hb-shortcuts: width 720px, padding 20px 22px 18px; a fourth group widens it to 1024, within
+        // the window.
+        implicitWidth: Math.min(control.groups.length > 3 ? 1024 : 720, (control.parent?.width ?? 1024) - 32)
         implicitHeight: Math.round(Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding))
         leftPadding: 22
         rightPadding: 22

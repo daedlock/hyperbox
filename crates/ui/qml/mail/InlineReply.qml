@@ -4,12 +4,14 @@ import QtQuick.Templates as T
 import Hyperbox.Ui
 
 // The reply box (R, Shift R, F): the recipients with a Reply / Reply all / Forward switch, the body,
-// and a footer with attach, pop out, discard, the draft status, Send later and Send. `joined`: it is
+// and a footer with attach, pop out, discard, the draft status and Send (SendButton: Send later,
+// and Send and archive with `canSendAndArchive`). `joined`: it is
 // the bottom part of the MessageCard it answers, so the card draws the surface and the ring.
 // InlineReply { to: ["Lina Haddad"]; status: qsTr("Draft saved") }; reply.editor.load(html, text)
 // With more than one address to send from (`senders`), a From line above To picks one, as the
 // ComposeSheet's From: a choice sends `fromChanged(address)`.
-// Keys in the body: Ctrl Enter sends, Ctrl Shift Enter pops out, Esc closes and keeps the draft.
+// Keys in the body: Ctrl Enter sends, Ctrl Alt Enter sends and archives, Ctrl Shift Enter pops out,
+// Ctrl Shift L opens Send later, Esc closes and keeps the draft.
 T.Control {
     id: root
 
@@ -70,6 +72,7 @@ T.Control {
     signal attachmentRemoved(int index)
 
     property bool canSendLater: true
+    property bool canSendAndArchive: false
     // Draws the focused look without input, for the gallery: focus.
     property string forceState: ""
 
@@ -77,17 +80,24 @@ T.Control {
     readonly property bool showFocus: body.activeFocus || fields.activeRow.input.activeFocus || forceState === "focus"
     // The body, to focus it when the reply opens.
     readonly property alias editor: body
+    readonly property alias sendButton: sendButton
 
     signal recipientEntered(string text, string field)
     signal recipientRemoved(int index)
     signal suggestionAccepted(int index, string field)
-    function send() {
+    // Send, Send later (`at`: the time) and Send and archive check the recipients first.
+    function send(at, archive) {
         if (!canSend) return
         fields.commitPending()
-        if (!fields.selectInvalid()) sendClicked()
+        if (fields.selectInvalid()) return
+        if (at) sendLaterChosen(at)
+        else if (archive) sendAndArchiveClicked()
+        else sendClicked()
     }
+    function openSendMenu() { sendButton.openMenu(true) }
     signal sendClicked()
-    signal sendLaterClicked()
+    signal sendLaterChosen(date when)
+    signal sendAndArchiveClicked()
     signal attachClicked()
     signal popOutClicked()
     signal discardClicked()
@@ -147,8 +157,14 @@ T.Control {
             event.accepted = true
             return
         }
+        if (event.key === Qt.Key_L && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && root.canSendLater) {
+            root.openSendMenu()
+            event.accepted = true
+            return
+        }
         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
             if (event.modifiers & Qt.ShiftModifier) root.popOutClicked()
+            else if (event.modifiers & Qt.AltModifier) { if (root.canSendAndArchive) root.send(null, true) }
             else root.send()
             event.accepted = true
         } else if (event.key === Qt.Key_Escape) {
@@ -442,23 +458,16 @@ T.Control {
                 Accessible.name: text
             }
             Item { Layout.fillWidth: true }
-            Button {
-                visible: root.canSendLater
-                onCard: true
-                icon.name: "clock"
-                text: qsTr("Send later")
-                onClicked: root.sendLaterClicked()
-            }
-            Button {
+            SendButton {
+                id: sendButton
                 Layout.leftMargin: 8
-                variant: "primary"
-                icon.name: "send"
-                text: qsTr("Send")
-                kbd: "Ctrl Enter"
-                enabled: root.canSend
-                loading: root.sending
-                loadingLabel: qsTr("Sending…")
-                onClicked: root.send()
+                canSend: root.canSend
+                sending: root.sending
+                canSendLater: root.canSendLater
+                canArchive: root.canSendAndArchive
+                onSendClicked: root.send()
+                onSendLaterChosen: when => root.send(when)
+                onSendAndArchiveClicked: root.send(null, true)
             }
         }
     }

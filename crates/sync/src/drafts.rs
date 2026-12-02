@@ -1115,7 +1115,7 @@ mod tests {
         assert!(q.add_from_editor(enter(), Some(("a", 1))).is_err());
         drop(q);
         let mut q = Queue::open(&file).unwrap();
-        assert_eq!(q.outbox().unwrap().len(), 1);
+        assert_eq!(q.outbox(0).unwrap().len(), 1);
         assert_eq!(q.take_outbox(id).unwrap().1, base);
         assert!(
             q.conn
@@ -1132,7 +1132,7 @@ mod tests {
             .unwrap();
         drop(q);
         let q = Queue::open(&file).unwrap();
-        assert!(q.outbox().unwrap().is_empty());
+        assert!(q.outbox(0).unwrap().is_empty());
         assert!(
             q.pending_draft(AccountId(1), i64::MAX)
                 .unwrap()

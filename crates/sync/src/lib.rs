@@ -59,6 +59,7 @@ mod watching;
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -157,6 +158,9 @@ pub struct OutboxItem {
     /// When it leaves (Unix seconds).
     pub send_at: Timestamp,
     pub state: OutboxState,
+    /// Queued with a send time ([`Engine::send`] with `at`, [`Engine::reschedule`]) that has
+    /// not come yet.
+    pub scheduled: bool,
 }
 
 /// How a queued calendar change ended (contract v12b).
@@ -298,7 +302,8 @@ struct Inner {
     events: broadcast::Sender<Event>,
     clock: Clock,
     runtime: Handle,
-    undo_window: Duration,
+    /// The undo window in milliseconds ([`Engine::set_undo_window`]).
+    undo_window: AtomicU64,
     loops: Mutex<Loops>,
     states: States,
     in_flight: InFlight,
@@ -416,7 +421,7 @@ impl Engine {
                 db,
                 clock: Clock::new(),
                 runtime: Handle::current(),
-                undo_window,
+                undo_window: AtomicU64::new(undo_window.as_millis() as u64),
                 loops: Mutex::default(),
                 states: States::default(),
                 in_flight: InFlight::default(),
@@ -890,6 +895,13 @@ impl Engine {
         self.local(move |s| local::archive(s, thread)).await
     }
 
+    /// Undoes [`Engine::archive`]: the Thread's Messages that are not in Sent go back to the
+    /// Inbox (from the Archive Folder that archive chose). `Error::Rejected` for an Account
+    /// without an Inbox Folder.
+    pub async fn unarchive(&self, thread: ThreadId) -> Result<()> {
+        self.local(move |s| local::unarchive(s, thread)).await
+    }
+
     /// Adds Folders to and removes Folders from every Message of the Thread.
     /// `Error::Invalid` for a Folder of another Account; `Error::Rejected` when an IMAP
     /// Message would be left in no Folder.
@@ -971,7 +983,7 @@ impl Engine {
         let now = self.inner.clock.now_ms();
         let send_at = match at {
             Some(secs) => secs.saturating_mul(1000),
-            None => now + self.inner.undo_window.as_millis() as i64,
+            None => now + self.undo_ms(),
         };
         // Built once now, so a bad draft fails here and not in the Outbox later.
         let new = tokio::task::spawn_blocking(move || {
@@ -1046,7 +1058,7 @@ impl Engine {
         request: String,
     ) -> Result<()> {
         let now = self.inner.clock.now_ms();
-        let hold = self.inner.undo_window.as_millis() as i64;
+        let hold = self.undo_ms();
         let answered = self
             .inner
             .db
@@ -1075,6 +1087,36 @@ impl Engine {
         Ok(())
     }
 
+    /// How long a sent Message waits in the Outbox from now on; zero sends at once. A Message
+    /// already in its undo window keeps its time.
+    pub fn set_undo_window(&self, window: Duration) {
+        let ms = u64::try_from(window.as_millis()).unwrap_or(u64::MAX);
+        self.inner.undo_window.store(ms, Ordering::Relaxed);
+    }
+
+    fn undo_ms(&self) -> i64 {
+        i64::try_from(self.inner.undo_window.load(Ordering::Relaxed)).unwrap_or(i64::MAX)
+    }
+
+    /// Gives a queued Message a new send time (Unix seconds): a scheduled send. It leaves then,
+    /// or at once when the time has passed. `Error::Invalid` while it sends or after it failed;
+    /// `Error::NotFound` after it left.
+    pub async fn reschedule(&self, id: OutboxId, at: Timestamp) -> Result<()> {
+        let at = at.saturating_mul(1000);
+        let account = self
+            .inner
+            .db
+            .call(move |s| s.queue.reschedule(id, at))
+            .await?;
+        self.emit(Event::Outbox {
+            id,
+            account,
+            state: OutboxState::Queued,
+        });
+        self.kick(account);
+        Ok(())
+    }
+
     /// Makes the queued or failed Message due now, preserving its ID and reply information.
     pub async fn send_now(&self, id: OutboxId) -> Result<()> {
         let now = self.inner.clock.now_ms();
@@ -1093,7 +1135,8 @@ impl Engine {
     }
 
     /// Makes every queued Message due now for “Send now and quit”. A failed or active
-    /// delivery requires its own decision and cannot be retried by this bulk action.
+    /// delivery requires its own decision and cannot be retried by this bulk action; a
+    /// scheduled one keeps its time.
     pub async fn send_all_queued_now(&self) -> Result<()> {
         let now = self.inner.clock.now_ms();
         let accounts = self
@@ -1141,7 +1184,8 @@ impl Engine {
 
     /// Every Message in the Outbox, by send time.
     pub async fn outbox(&self) -> Result<Vec<OutboxItem>> {
-        self.inner.db.call(|s| s.queue.outbox()).await
+        let now = self.inner.clock.now_ms();
+        self.inner.db.call(move |s| s.queue.outbox(now)).await
     }
 
     /// Stops the Account's loop, drops its queued actions and its Outbox Messages, and removes

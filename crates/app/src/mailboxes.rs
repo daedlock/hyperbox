@@ -2,7 +2,7 @@
 //! store's count call (contract v9), so no count pages through rows. Read off the GUI thread,
 //! and again after the engine changes the store (at most a few times a second during a sync).
 //!
-//! `json`: `{ unified, drafts, outbox: { count, failed }, accounts: [{ id, name, tone,
+//! `json`: `{ unified, drafts, outbox: { count, failed, scheduled }, accounts: [{ id, name, tone,
 //! address, unread, new, rows: [{ key, folder, label, icon, depth, count }] }] }`. `unified` is the
 //! Unified Inbox's unread count, `drafts` its local and distinct server drafts, `unread` an Account's Inbox
 //! unread count. A row's `count` is -1 when the row shows no count (`mailbox::Counted::None`).
@@ -44,7 +44,7 @@ use hyperbox_core::contract::model::{Account, AccountId, Timestamp};
 use hyperbox_core::contract::query::{Clause, Query, State, Term};
 use hyperbox_core::contract::source::DraftMirror;
 use hyperbox_core::contract::store::Store;
-use hyperbox_sync::{Event, OutboxState};
+use hyperbox_sync::{Event, OutboxItem, OutboxState};
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
@@ -63,7 +63,7 @@ impl Default for MailboxesRust {
     fn default() -> Self {
         Self {
             json: QString::from(
-                r#"{"unified":0,"drafts":0,"outbox":{"count":0,"failed":false},"accounts":[]}"#,
+                r#"{"unified":0,"drafts":0,"outbox":{"count":0,"failed":false,"scheduled":0},"accounts":[]}"#,
             ),
             marks: watch::Sender::new(Marks::new()),
         }
@@ -234,16 +234,22 @@ async fn load(s: &'static Service, marks: Marks) -> String {
             return String::new();
         }
     };
-    let outbox = s.engine.outbox().await.unwrap_or_default();
-    let waiting: Vec<_> = outbox
+    value["outbox"] = outbox_counts(&s.engine.outbox().await.unwrap_or_default());
+    value.to_string()
+}
+
+/// The Outbox entry's count (mail that waits for the undo window or the network) and the
+/// Scheduled entry's: a scheduled Message is only in Scheduled until its time.
+fn outbox_counts(outbox: &[OutboxItem]) -> Value {
+    let (scheduled, waiting): (Vec<_>, Vec<_>) = outbox
         .iter()
         .filter(|m| !matches!(m.state, OutboxState::Sent | OutboxState::Undone))
-        .collect();
-    value["outbox"] = json!({
+        .partition(|m| m.scheduled);
+    json!({
         "count": waiting.len(),
         "failed": waiting.iter().any(|m| matches!(m.state, OutboxState::Failed(_))),
-    });
-    value.to_string()
+        "scheduled": scheduled.len(),
+    })
 }
 
 impl qobject::Mailboxes {
@@ -272,6 +278,31 @@ mod tests {
     use hyperbox_core::contract::model::FolderRole;
     use hyperbox_core::contract::source::RemoteFolder;
     use hyperbox_store::SqliteStore;
+
+    #[test]
+    fn scheduled_mail_counts_in_scheduled_and_not_in_the_outbox() {
+        let item = |id, state, scheduled| OutboxItem {
+            id: hyperbox_sync::OutboxId(id),
+            account: AccountId(1),
+            subject: String::new(),
+            to: Vec::new(),
+            send_at: 0,
+            state,
+            scheduled,
+        };
+        let counts = outbox_counts(&[
+            item(1, OutboxState::Queued, true),
+            item(2, OutboxState::Queued, true),
+            item(3, OutboxState::Queued, false),
+            item(4, OutboxState::Failed("refused".into()), false),
+        ]);
+        assert_eq!(counts, json!({"count": 2, "failed": true, "scheduled": 2}));
+        let only_scheduled = outbox_counts(&[item(1, OutboxState::Queued, true)]);
+        assert_eq!(
+            only_scheduled,
+            json!({"count": 0, "failed": false, "scheduled": 1})
+        );
+    }
 
     #[test]
     fn marks_from_qml_leave_out_what_is_malformed() {

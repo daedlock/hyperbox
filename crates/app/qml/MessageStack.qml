@@ -63,9 +63,9 @@ ColumnLayout {
     readonly property InlineReply replyEditor: InlineReply {
         joined: true
         Layout.fillWidth: true
-        // Not built yet: files and send later. Pop out moves the reply to the sheet.
+        // ComposeFlow turns on files for a reply that has its account. Pop out moves the reply to
+        // the sheet.
         canAttach: false
-        canSendLater: false
         canForward: true
         quoteMissing: root.offline && root.byId[root.replyMessage]?.loading === true
         forwardOffline: root.forwardBlocked(root.replyMessage) !== ""

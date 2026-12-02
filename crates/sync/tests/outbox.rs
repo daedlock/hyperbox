@@ -345,6 +345,121 @@ async fn a_scheduled_message_leaves_at_its_time() {
     assert_eq!(t.fake.script().sent.len(), 1);
 }
 
+/// Send later with Hyperbox closed at the time: the Message leaves as soon as it opens again.
+#[tokio::test(start_paused = true)]
+async fn a_scheduled_message_whose_time_passed_while_closed_leaves_at_start() {
+    let fake = Fake::new(gmail_folders());
+    let dir = tempfile::tempdir().unwrap();
+    let queue = dir.path().join("queue.sqlite3");
+    let at = unix_now() + 600;
+    let account = {
+        let engine = Engine::open(file_store(&dir), &queue, DEFAULT_UNDO_WINDOW)
+            .await
+            .unwrap();
+        let account = engine.add_account(gmail_account()).await.unwrap();
+        engine.send(account, draft(), None, Some(at)).await.unwrap();
+        assert!(engine.outbox().await.unwrap()[0].scheduled);
+        engine.shutdown().await;
+        account
+    };
+    let engine = Engine::open(file_store(&dir), &queue, DEFAULT_UNDO_WINDOW)
+        .await
+        .unwrap();
+    // It opens an hour later: the time passed while it was closed.
+    engine.advance_clock(std::time::Duration::from_secs(3600));
+    let waiting = engine.outbox().await.unwrap();
+    assert!(!waiting[0].scheduled, "its time has passed: it is due");
+    engine
+        .start(account, Session::single(fake.clone()), DEFAULT_POLL)
+        .unwrap();
+    run_for(2).await;
+    assert_eq!(fake.script().sent.len(), 1);
+    assert!(engine.outbox().await.unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_a_message_with_a_send_time_to_come_is_scheduled() {
+    let t = online(gmail_account()).await;
+    let later = t
+        .engine
+        .send(t.account, draft(), None, Some(unix_now() + 3600))
+        .await
+        .unwrap();
+    let now = t.engine.send(t.account, draft(), None, None).await.unwrap();
+    let listed = t.engine.outbox().await.unwrap();
+    let scheduled = |id| listed.iter().find(|m| m.id == id).unwrap().scheduled;
+    assert!(scheduled(later));
+    assert!(!scheduled(now), "the undo window is not a schedule");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_time_moves_a_scheduled_message() {
+    let t = online(gmail_account()).await;
+    let id = t
+        .engine
+        .send(t.account, draft(), None, Some(unix_now() + 3600))
+        .await
+        .unwrap();
+    let sooner = unix_now() + 60;
+    t.engine.reschedule(id, sooner).await.unwrap();
+    let listed = t.engine.outbox().await.unwrap();
+    assert_eq!(listed[0].send_at, sooner);
+    assert!(listed[0].scheduled);
+    run_for(50).await;
+    assert!(t.fake.script().sent.is_empty());
+    run_for(20).await;
+    assert_eq!(t.fake.script().sent.len(), 1);
+    assert!(matches!(
+        t.engine.reschedule(id, sooner + 600).await,
+        Err(Error::NotFound(_))
+    ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_in_its_undo_window_can_be_scheduled_instead() {
+    let t = online(gmail_account()).await;
+    let id = t.engine.send(t.account, draft(), None, None).await.unwrap();
+    t.engine.reschedule(id, unix_now() + 3600).await.unwrap();
+    assert!(t.engine.outbox().await.unwrap()[0].scheduled);
+    run_for(60).await;
+    assert!(t.fake.script().sent.is_empty(), "it waits for its new time");
+}
+
+/// "Send now and quit" sends what waits for the undo window, not what waits for its time.
+#[tokio::test(start_paused = true)]
+async fn send_all_now_leaves_scheduled_mail_for_its_time() {
+    let t = online(gmail_account()).await;
+    let later = t
+        .engine
+        .send(t.account, draft(), None, Some(unix_now() + 3600))
+        .await
+        .unwrap();
+    t.engine.send(t.account, draft(), None, None).await.unwrap();
+    t.engine.send_all_queued_now().await.unwrap();
+    run_for(2).await;
+    assert_eq!(t.fake.script().sent.len(), 1);
+    let left = t.engine.outbox().await.unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].id, later);
+    assert!(left[0].scheduled);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_undo_window_follows_the_setting_and_zero_sends_at_once() {
+    let t = online(gmail_account()).await;
+    t.engine.set_undo_window(std::time::Duration::ZERO);
+    t.engine.send(t.account, draft(), None, None).await.unwrap();
+    run_for(1).await;
+    assert_eq!(t.fake.script().sent.len(), 1, "Off: no undo window");
+
+    t.engine.set_undo_window(std::time::Duration::from_secs(30));
+    t.engine.send(t.account, draft(), None, None).await.unwrap();
+    run_for(25).await;
+    assert_eq!(t.fake.script().sent.len(), 1);
+    run_for(10).await;
+    assert_eq!(t.fake.script().sent.len(), 2);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_rejected_send_fails_and_is_not_retried() {
     let mut t = online(gmail_account()).await;

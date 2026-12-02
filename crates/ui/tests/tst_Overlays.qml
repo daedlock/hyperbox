@@ -116,11 +116,12 @@ Item {
             p.close()
             p.destroy()
 
-            // ShortcutSheet: a raised popover, radius-xl, 720 px wide; keys on the raised key face.
+            // ShortcutSheet: a raised popover, radius-xl, 1024 px wide with its four groups (within the
+            // window); keys on the raised key face.
             // Rows exist only while the sheet shows, so it opens.
             const k = make(`ShortcutSheet {}`)
             k.open()
-            check(same(k.contentItem.background.color, Theme.surfaceRaised) && k.contentItem.background.level === Theme.shadow.popover && k.implicitWidth === 720, `${id} shortcut sheet is a raised popover, 720 px wide`)
+            check(same(k.contentItem.background.color, Theme.surfaceRaised) && k.contentItem.background.level === Theme.shadow.popover && k.implicitWidth === Math.min(1024, k.parent.width - 32), `${id} shortcut sheet is a raised popover, 1024 px wide within the window`)
             check(find(k.contentItem, i => i.keys === "Ctrl K").keyColor === Theme.surfaceRaisedHover, `${id} shortcut keys use the raised key face`)
             k.close()
             k.destroy()
@@ -332,9 +333,13 @@ Item {
         check(!picker.visible && focused() === home, "Esc closes the palette and the focus comes back")
         picker.destroy()
 
-        // ShortcutSheet: the design's three groups; Tab reaches Close; Esc closes it.
+        // ShortcutSheet: the design's groups and the composer's keys; Tab reaches Close; Esc closes it.
         sheet = make(`ShortcutSheet {}`)
-        check(sheet.groups.map(g => g.title + " " + g.rows.length).join() === "Navigate 12,Act 10,Write 7", "three groups: Navigate, Act, Write")
+        check(sheet.groups.map(g => g.title + " " + g.rows.length).join() === "Navigate 12,Act 10,Write 10,Format 13", "four groups: Navigate, Act, Write, Format")
+        const keys = [].concat(...sheet.groups.map(g => g.rows)).map(r => r[0] + " " + r[1])
+        for (const want of ["Send later Ctrl Shift L", "Send and archive Ctrl Alt Enter", "Bold Ctrl B", "Strikethrough Ctrl Shift X",
+                            "Link Ctrl K", "Remove formatting Ctrl \\", "Quote Ctrl Shift 9", "Paste as text Ctrl Shift V"])
+            check(keys.includes(want), "the sheet lists " + want)
         sheet.open()
         check(sheet.activeFocus && sheet.contentItem.Accessible.role === Accessible.Dialog && sheet.contentItem.Accessible.name === "Keyboard shortcuts", "the sheet has the focus and is a dialog named Keyboard shortcuts")
         check(scrim(sheet) !== undefined, "the sheet has the scrim")

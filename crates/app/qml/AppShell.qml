@@ -456,7 +456,15 @@ AppFrame {
     ComposeFlow {
         id: compose
         onBookingSetupRequested: reply => root.bookingSetupFromReply(reply)
-        outbox: JSON.parse(Composer.outboxJson)
+        // Scheduled mail waits for its time, not for a quit: the quit warning leaves it out.
+        outbox: JSON.parse(Composer.outboxJson).filter(m => !m.scheduled)
+        canArchive: thread => actions.current?.id === thread && actions.current.inInbox && actions.current.canArchive
+        onArchiveRequested: thread => inbox.archive(thread)
+        // Undo of Send and archive: the thread is in the Inbox again and opens there.
+        onArchiveUndone: thread => {
+            MailService.unarchiveThread(thread)
+            if (root.mailbox === "inbox" && root.folder === "" && !inbox.searching) root.unarchived = thread
+        }
         workspaceActive: root.mailContentActive
         menusOpen: !root.mailContentActive || overlay.visible || actions.menusOpen || root.globalMenusOpen || stack.senderOpen
         parent: root
@@ -474,6 +482,21 @@ AppFrame {
         offline: MailService.status === "Offline"
         replyEditor: stack.replyEditor
         toast: toast
+    }
+    // The thread that Undo of Send and archive brings back: its row opens when it is in the list
+    // again (not pendingThread: the row's insert moves the cursor, which clears that).
+    property real unarchived: -1
+    Connections {
+        target: inbox
+        enabled: root.unarchived >= 0
+        function onRowsInserted() { Qt.callLater(root.openUnarchived) }
+    }
+    function openUnarchived() {
+        const row = inbox.rowOf(unarchived)
+        if (row < 0) return
+        unarchived = -1
+        list.currentIndex = row
+        list.listView.positionViewAtIndex(row, ListView.Contain)
     }
     // The box answers its own message: Reply all only when that message has more people.
     Binding {
@@ -526,15 +549,18 @@ AppFrame {
 
     readonly property bool draftsView: mailbox === "drafts" && folder === "" && !inbox.searching
     // The Outbox (compose.md C12–C15): its own list and reader. It spans every account, and shows
-    // in the sidebar only while it has mail: when it empties, the Unified Inbox opens.
+    // in the sidebar only while it has mail: when it empties, the Unified Inbox opens. Scheduled
+    // is the same list for the mail that waits for its time (Send later).
     readonly property int outboxFailed: outboxItems.filter(m => m.state === "failed").length
-    readonly property bool outboxView: mailbox === "outbox" && folder === "" && !inbox.searching
-    readonly property var outboxItems: JSON.parse(Composer.outboxJson || "[]")
+    readonly property bool scheduledView: mailbox === "scheduled" && folder === "" && !inbox.searching
+    readonly property bool outboxView: (mailbox === "outbox" || scheduledView) && folder === "" && !inbox.searching
+    readonly property var outboxItems: JSON.parse(Composer.outboxJson || "[]").filter(m => !!m.scheduled === (mailbox === "scheduled"))
     OutboxListModel {
         id: outboxRows
         items: root.outboxItems
         accounts: root.accounts
         signIn: status.syncStates.filter(a => a.state === "signIn").map(a => a.id)
+        scheduled: root.scheduledView
         active: root.outboxView
         onCountChanged: Qt.callLater(root.pickOutbox)
     }
@@ -570,7 +596,7 @@ AppFrame {
     // The words of the mailbox on screen: its title, and its empty state (reading.md "Mailboxes").
     readonly property string mailboxTitle: folder !== "" ? folder.split("/").pop()
         : mailbox === "inbox" ? (scope < 0 && !singleAccount ? qsTr("Unified Inbox") : qsTr("Inbox"))
-        : ({ outbox: qsTr("Outbox"), starred: qsTr("Starred"), sent: qsTr("Sent"), drafts: qsTr("Drafts"), archive: qsTr("Archive"),
+        : ({ outbox: qsTr("Outbox"), scheduled: qsTr("Scheduled"), starred: qsTr("Starred"), sent: qsTr("Sent"), drafts: qsTr("Drafts"), archive: qsTr("Archive"),
              spam: qsTr("Spam"), trash: qsTr("Trash") })[mailbox] ?? ""
     // "Inbox · Work · Hyperbox", "Starred · Hyperbox" (sidebar.md "See where I am").
     readonly property string windowTitle: [inbox.searching ? qsTr("Search") : mailboxTitle]
@@ -1383,7 +1409,8 @@ AppFrame {
             : !inbox.searching && (status.viewStatus === "Offline" || status.viewStatus === "Sync failed") ? "warning" : ""
         // The unread count is in the header; the footer counts threads ("1 of 16 threads" while
         // a Show only filter is on).
-        footerEnd: root.outboxView ? qsTr("%n waiting", "", outboxRows.count)
+        footerEnd: root.scheduledView ? qsTr("%n scheduled", "", outboxRows.count)
+            : root.outboxView ? qsTr("%n waiting", "", outboxRows.count)
             : inbox.searching || root.draftsView ? qsTr("Newest first")
             : root.firstSyncs.length > 0
             ? qsTr("%1 threads so far").arg(inbox.threadCount.toLocaleString(Format.locale, "f", 0))
@@ -1548,7 +1575,8 @@ AppFrame {
                     spam: { title: qsTr("No spam"), body: qsTr("Mail marked as spam shows up here.") },
                     // The Outbox shows no empty state (it closes when it empties), but this page
                     // reads its words for a moment while the list changes to the Outbox.
-                    outbox: { title: qsTr("Outbox is empty"), body: qsTr("Mail waits here until it is sent.") }
+                    outbox: { title: qsTr("Outbox is empty"), body: qsTr("Mail waits here until it is sent.") },
+                    scheduled: { title: qsTr("Nothing scheduled"), body: qsTr("Mail you send later waits here.") }
                 })[root.mailbox]
             scene: "mail"
             title: words.title
@@ -1737,6 +1765,11 @@ AppFrame {
         onEditClicked: root.compose.undo(message.id)
         onDeleteClicked: root.compose.deleteOutbox(message.id)
         onRetryClicked: Composer.retry(message.id)
+        onSendNowClicked: {
+            root.compose.showToast({ message: qsTr("Sending “%1”").arg(message.subject || qsTr("No subject")), icon: "send" })
+            Composer.retry(message.id)
+        }
+        onRescheduled: at => Composer.reschedule(message.id, Math.floor(at.getTime() / 1000))
         onSignInClicked: root.openAccountSettings(message.account)
         Connections {
             target: outboxReader.toolbar

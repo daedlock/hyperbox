@@ -273,7 +273,7 @@ mod tests {
         let claim = Claim::new(db.clone(), claimed.id);
         drop(claim);
         tokio::time::sleep(Duration::from_millis(1)).await;
-        let items = db.call(|s| s.queue.outbox()).await.unwrap();
+        let items = db.call(|s| s.queue.outbox(0)).await.unwrap();
         assert_eq!((items[0].id, &items[0].state), (id, &OutboxState::Queued));
 
         // A settled claim stays as it is.
@@ -285,7 +285,7 @@ mod tests {
         claim.settle();
         drop(claim);
         tokio::time::sleep(Duration::from_millis(1)).await;
-        let items = db.call(|s| s.queue.outbox()).await.unwrap();
+        let items = db.call(|s| s.queue.outbox(0)).await.unwrap();
         assert_eq!(items[0].state, OutboxState::Sending);
     }
 }

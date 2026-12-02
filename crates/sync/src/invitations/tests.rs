@@ -648,7 +648,7 @@ fn an_answer_queues_one_reply_and_the_copy_keeps_it() {
     assert_eq!(ids.len(), 1);
     let (again, _) = queue.answer_invitation(A, id, &yes, build).unwrap();
     assert!(again.is_empty());
-    assert_eq!(queue.outbox().unwrap().len(), 1);
+    assert_eq!(queue.outbox(0).unwrap().len(), 1);
     let claimed = queue.claim_due(A, NOW).unwrap().unwrap();
     let draft = &claimed.draft;
     assert_eq!(draft.to[0].email, "lina@example.com");
@@ -669,7 +669,7 @@ fn an_answer_queues_one_reply_and_the_copy_keeps_it() {
         matches!(cancelled, Err(Error::Rejected(_))),
         "{cancelled:?}"
     );
-    assert_eq!(queue.outbox().unwrap().len(), 1);
+    assert_eq!(queue.outbox(0).unwrap().len(), 1);
 }
 
 /// A CANCEL and a REPLY leave no copy, but the card still names the event: the
@@ -718,7 +718,7 @@ fn a_changed_answer_in_the_hold_time_sends_one_mail() {
     assert!(queue.claim_due(A, NOW + 9_999).unwrap().is_none(), "held");
     let (no, dropped) = answer(&mut queue, PartStat::Declined, "a2", NOW + 5_000);
     assert_eq!(dropped, yes);
-    let outbox = queue.outbox().unwrap();
+    let outbox = queue.outbox(0).unwrap();
     assert_eq!(outbox.len(), 1);
     let taken = queue.invitation(A, &mail(GOOGLE).key).unwrap().unwrap();
     assert_eq!(taken.replies.as_deref(), Some(no.as_slice()));
@@ -726,7 +726,7 @@ fn a_changed_answer_in_the_hold_time_sends_one_mail() {
     assert_eq!(claimed.draft.subject, "Declined: Design review");
     let (_, dropped) = answer(&mut queue, PartStat::Accepted, "a3", NOW + 16_000);
     assert!(dropped.is_empty(), "a REPLY on its way stays");
-    assert_eq!(queue.outbox().unwrap().len(), 2);
+    assert_eq!(queue.outbox(0).unwrap().len(), 2);
 }
 
 /// No goes by mail and waits; in the hold time a calendar takes the
@@ -758,7 +758,7 @@ fn an_answer_through_the_calendar_takes_out_a_waiting_mail_answer() {
         .invitation_answered(A, id, &copy, NOW + 5_000)
         .unwrap();
     assert_eq!(dropped, no);
-    assert!(queue.outbox().unwrap().is_empty());
+    assert!(queue.outbox(0).unwrap().is_empty());
 
     let (no, _) = answer(&mut queue, PartStat::Declined, "a2", NOW + 6_000);
     assert!(queue.claim_due(A, NOW + 17_000).unwrap().is_some());
@@ -766,7 +766,7 @@ fn an_answer_through_the_calendar_takes_out_a_waiting_mail_answer() {
         .invitation_answered(A, id, &copy, NOW + 18_000)
         .unwrap();
     assert!(dropped.is_empty(), "a REPLY on its way stays");
-    assert_eq!(queue.outbox().unwrap().len(), no.len());
+    assert_eq!(queue.outbox(0).unwrap().len(), no.len());
 }
 
 /// Untrusted mail and iCalendar: random changes to every fixture never panic, and text

@@ -603,6 +603,24 @@ Item {
                         }
                     }
                 }
+                SettingRow {
+                    title: qsTr("Undo send")
+                    description: qsTr("How long sent mail waits, so you can take it back.")
+                    Select {
+                        objectName: "undoSendSelect"
+                        Layout.preferredWidth: 240
+                        label: qsTr("Undo send")
+                        hideLabel: true
+                        options: [{ value: "0", label: qsTr("Off") }].concat([5, 10, 20, 30].map(n => ({ value: String(n), label: qsTr("%n seconds", "", n) })))
+                        value: String(composePrefs.undoSend)
+                        // The composer reads the file at each send: write it now, and tell the engine.
+                        onActivated: v => {
+                            composePrefs.undoSend = Number(v)
+                            composePrefs.setValue("undoSend", Number(v))
+                            Composer.setUndoWindow(Number(v))
+                        }
+                    }
+                }
             }
         }
     }
@@ -864,6 +882,7 @@ Item {
         location: AppInfo.settingsFile
         category: "compose"
         property bool plainText: false
+        property int undoSend: 10
     }
 
     Settings {

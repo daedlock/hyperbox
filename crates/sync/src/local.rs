@@ -40,13 +40,7 @@ pub fn archive(s: &mut State, thread: ThreadId) -> Result<Changed> {
     let archive = match t.account.semantics.archive {
         ArchiveMode::RemoveInbox => None,
         ArchiveMode::MoveToArchive => Some(
-            t.role(FolderRole::Archive)
-                .or_else(|| {
-                    t.folders
-                        .iter()
-                        .find(|f| f.name.eq_ignore_ascii_case("archive"))
-                })
-                .or_else(|| t.role(FolderRole::All))
+            t.archive_folder()
                 .ok_or_else(|| Error::Rejected("This account has no Archive folder.".into()))?,
         ),
     };
@@ -54,6 +48,29 @@ pub fn archive(s: &mut State, thread: ThreadId) -> Result<Changed> {
     let always = archive.is_some_and(|f| f.role == Some(FolderRole::All));
     let in_inbox = t.messages.iter().filter(|m| m.folders.contains(&inbox.id));
     folder_change(s, &t, in_inbox, &add, &[inbox], always)
+}
+
+/// Undoes [`archive`] (Undo of "Send and archive"). With an Archive Folder, its Messages move
+/// back to the Inbox. Without one (Gmail's labels, or `All` as the archive), the Messages that
+/// are not in Sent get the Inbox again: archive took the Inbox from those.
+pub fn unarchive(s: &mut State, thread: ThreadId) -> Result<Changed> {
+    let t = load(s.store.as_ref(), thread)?;
+    let inbox = t
+        .role(FolderRole::Inbox)
+        .ok_or_else(|| Error::Rejected("This account has no Inbox folder.".into()))?;
+    let archive = match t.account.semantics.archive {
+        ArchiveMode::RemoveInbox => None,
+        ArchiveMode::MoveToArchive => t
+            .archive_folder()
+            .filter(|f| f.role != Some(FolderRole::All)),
+    };
+    let sent = t.role(FolderRole::Sent).map(|f| f.id);
+    let back = t.messages.iter().filter(|m| match archive {
+        Some(a) => m.folders.contains(&a.id),
+        None => sent.is_none_or(|id| !m.folders.contains(&id)),
+    });
+    let remove: Vec<&Folder> = archive.into_iter().collect();
+    folder_change(s, &t, back, &[inbox], &remove, false)
 }
 
 /// Adds and removes Folders on every Message of the Thread. Without labels (IMAP folders) a
@@ -208,6 +225,17 @@ struct ThreadFacts {
 impl ThreadFacts {
     fn role(&self, role: FolderRole) -> Option<&Folder> {
         self.folders.iter().find(|f| f.role == Some(role))
+    }
+
+    /// Where archive moves to: the Archive role, else a Folder named "Archive", else `All`.
+    fn archive_folder(&self) -> Option<&Folder> {
+        self.role(FolderRole::Archive)
+            .or_else(|| {
+                self.folders
+                    .iter()
+                    .find(|f| f.name.eq_ignore_ascii_case("archive"))
+            })
+            .or_else(|| self.role(FolderRole::All))
     }
 }
 

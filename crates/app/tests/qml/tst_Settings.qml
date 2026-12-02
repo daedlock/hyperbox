@@ -1,3 +1,4 @@
+import QtCore
 import QtQuick
 import QtTest
 import Hyperbox
@@ -7,7 +8,7 @@ import "../../../ui/tests/support/reveal.js" as Scroll
 
 // Run by crates/app/tests/qml.rs. The real window in the demo, with real clicks on every control of
 // every Settings page: the rail's Settings button opens General; Start at login, the theme, the
-// layout, the density, the list and message switches, the privacy switches, the notification
+// layout, the density, the list and message switches, Undo send, the privacy switches, the notification
 // choices (all accounts, one account, booking), Copy version and the About links each do what they
 // say at once; an account row opens its page, its New mail row opens Notifications, and Remove
 // account opens the dialog, where Cancel keeps the account. Esc goes back to the mail; the mail's
@@ -46,6 +47,9 @@ Item {
     TestEvent { id: events }
 
     Main { id: main }
+    // The file the composer reads Undo send from at each send.
+    Settings { id: composeFile; location: AppInfo.settingsFile; category: "compose" }
+    readonly property var undoSend: test.pages ? test.named("undoSendSelect") : null
 
     readonly property var shell: main.contentItem.children[0].children.find(c => c.item && c.item.compose)?.item ?? null
     readonly property var settings: main.contentItem.children[0].children.find(c => c.item && c.item.removeDialog)?.item ?? null
@@ -135,6 +139,22 @@ Item {
             { what: "Match HTML mail turns off", until: () => test.settings.appearance.matchHtmlMail === false,
               then: () => test.click(test.named("matchHtmlMailSwitch")) },
             { what: "Match HTML mail turns on", until: () => test.settings.appearance.matchHtmlMail === true,
+              then: () => {
+                  check(test.undoSend.value === "10", "Undo send is 10 seconds by default, got " + test.undoSend.value)
+                  test.click(test.undoSend.trigger)
+              } },
+            { what: "the Undo send list opens", until: () => test.undoSend.list?.opened,
+              then: () => {
+                  const names = []
+                  for (let i = 0; i < test.undoSend.options.length; i++) names.push(test.undoSend.options[i].label)
+                  check(names.join() === "Off,5 seconds,10 seconds,20 seconds,30 seconds", "the choices, got " + names)
+                  test.click(test.find(test.undoSend.list.contentItem, "Off"))
+              } },
+            { what: "Off is written at once", until: () => Number(composeFile.value("undoSend", -1)) === 0 && !test.undoSend.list.visible,
+              then: () => test.click(test.undoSend.trigger) },
+            { what: "the list opens again", until: () => test.undoSend.list.opened,
+              then: () => test.click(test.find(test.undoSend.list.contentItem, "10 seconds")) },
+            { what: "10 seconds is written back", until: () => Number(composeFile.value("undoSend", -1)) === 10 && !test.undoSend.list.visible,
               then: () => test.nav("Privacy") },
             { what: "Privacy shows", until: () => test.settings.section === "Privacy" && test.pages.remoteImages.visible && !test.pages.stack.busy,
               then: () => {

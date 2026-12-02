@@ -270,6 +270,7 @@ Item {
     property var previousFailures: []
     property var pendingFailures: []
     Component.onCompleted: {
+        Composer.setUndoWindow(undoSeconds())
         noticesReady = true
         refreshFailures()
     }
@@ -708,7 +709,8 @@ Item {
         showToast({ message: qsTr("Draft discarded"), icon: "trash", action: qsTr("Undo"), kbd: "Z", undo: true }, () => { submit(state, false); show(state) })
     }
 
-    function send(state) {
+    // `options.at`: Send later's time (a Date); `options.archive`: Send and archive.
+    function send(state, options = {}) {
         if (fileStatus(state) || sendingKey >= 0 || !accounts.some(a => a.id === state.account))
             return
         const writer = replyState?.key === state.key ? replyWriter : sheetWriter
@@ -717,13 +719,31 @@ Item {
         submit(state, false)
         sendingKey = state.key
         pending[state.key] = state
+        sendOptions[state.key] = options
+        Composer.setUndoWindow(undoSeconds())
         Composer.send(state.key, JSON.stringify({
             draftId: state.draftId, kind: state.kind, account: state.account, recipients: state.recipients,
             subject: state.subject, text: state.text, html: state.html ?? "", plain: !!state.plain, message: state.message,
             from: senderOf(state)?.address ?? "",
-            signature: state.signature && !state.signatureOff ? { html: state.signature.html, below: state.signature.below } : null
+            signature: state.signature && !state.signatureOff ? { html: state.signature.html, below: state.signature.below } : null,
+            at: options.at ? Math.floor(options.at.getTime() / 1000) : null
         }))
     }
+    // Send later, Send and archive: { at, archive } by send key; the archived thread by Outbox id,
+    // which Undo brings back to the Inbox.
+    property var sendOptions: ({})
+    property var archivedBy: ({})
+    // Send and archive takes this thread out of the Inbox once the mail is in the Outbox; its
+    // Undo brings the thread back, and the reply opens in it again.
+    signal archiveRequested(real thread)
+    signal archiveUndone(real thread)
+    // Whether Send and archive can take `thread` out of the Inbox (it is there, and its account
+    // can archive). The shell knows; without one, Send and archive does not show.
+    property var canArchive: thread => false
+    function canSendAndArchive(state) { return !!state && isReply(state.kind) && state.thread > 0 && canArchive(state.thread) }
+    // Settings › Appearance › Compose › Undo send: 0 (off), 5, 10, 20 or 30 seconds. The
+    // settings page writes the file at once; the engine takes the value before each send.
+    function undoSeconds() { return Number(settings.value("undoSend", 10)) }
 
     readonly property alias attachmentPreview: fileViewer
     AttachmentFiles { id: fileTypes }
@@ -1098,21 +1118,38 @@ Item {
                 flow.replyState = null
                 flow.replyLeft(state.message)
             }
+            const options = flow.sendOptions[key] ?? {}
+            delete flow.sendOptions[key]
+            if (options.archive) {
+                flow.archivedBy[outbox] = state.thread
+                flow.archiveRequested(state.thread)
+            }
             // Undo works until it leaves, also offline.
-            if (offline)
+            if (options.at)
+                flow.showToast({ message: qsTr("Hyperbox sends it %1 when it is open").arg(Format.sendTime(options.at.getTime() / 1000, false)),
+                                 icon: "clock", action: qsTr("Undo"), kbd: "Z", undo: true }, () => flow.undo(outbox))
+            else if (offline)
                 flow.showToast({ message: qsTr("Queued “%1”. It sends when you are back online.").arg(flow.title(state)),
                                  icon: "clock", undo: true, outbox: outbox }, () => flow.undo(outbox))
-            else
+            else if (flow.undoSeconds() === 0)
+                flow.showToast({ message: qsTr("Sending “%1”").arg(flow.title(state)), icon: "send" })
+            else {
+                flow.toast.countdownTime = flow.undoSeconds() * 1000
                 flow.showToast({ message: qsTr("Sending “%1”").arg(flow.title(state)), icon: "send",
                                  action: qsTr("Undo"), kbd: "Z", countdown: true, undo: true, outbox: outbox },
                                () => flow.undo(outbox))
+            }
         }
         function onRefused(key, text) {
             delete flow.pending[key]
+            delete flow.sendOptions[key]
             flow.sendingKey = -1
             flow.notify(text)
         }
         function onUndone(outbox, json) {
+            const archived = flow.archivedBy[outbox]
+            delete flow.archivedBy[outbox]
+            if (archived !== undefined) flow.archiveUndone(archived)
             const draft = JSON.parse(json)
             const state = flow.queued[outbox] ?? (draft.draftId ? draft : {
                 key: flow.nextKey++, kind: "new", message: -1, account: draft.account,
@@ -1130,7 +1167,12 @@ Item {
                 flow.stopQuit()
                 flow.quitDialog.close()
             }
-            flow.restored(state)
+            // The thread comes back first: the reply opens in it when it shows again.
+            if (archived !== undefined && flow.isReply(state.kind)) {
+                flow.openingReply = state
+                replyLoadDeadline.restart()
+            } else
+                flow.restored(state)
         }
         function onUndoFailed(outbox, text) {
             delete flow.deleting[outbox]
@@ -1152,6 +1194,7 @@ Item {
         }
         function onDelivered(outbox) {
             delete flow.queued[outbox]
+            delete flow.archivedBy[outbox]
             if (flow.waitingToast && flow.waitingToast.options.outbox === outbox)
                 flow.waitingToast = null
             // It left: the toast about it has nothing to undo any more.
@@ -1187,6 +1230,7 @@ Item {
     Binding { target: flow.replyEditor; property: "senders"; value: flow.senders }
     Binding { target: flow.replyEditor; property: "fromAddress"; value: flow.senderOf(flow.replyState)?.address ?? "" }
     Binding { target: flow.replyEditor; property: "canAttach"; value: !!flow.replyState && flow.replyState.account >= 0 }
+    Binding { target: flow.replyEditor; property: "canSendAndArchive"; value: flow.canSendAndArchive(flow.replyState) }
     Binding { target: flow.replyEditor; property: "canSend"; value: !flow.fileStatus(flow.replyState) && flow.hasRecipient(flow.replyState, flow.replyEditor?.recipientEditor) }
     onReplyEditorChanged: if (replyEditor) {
         replyEditor.pasteAttachment = () => flow.pasteFiles(flow.replyState)
@@ -1230,7 +1274,7 @@ Item {
             onSpellingChosen: choice => settings.spelling = choice
             onPlainTextToggled: if (flow.bookingEditor) flow.setPlainText(flow.bookingEditor, !flow.bookingEditor.plainText)
             onShareTimesRequested: flow.openShareTimes(flow.bookingEditor)
-            onSendLaterRequested: flow.bookingEditor?.sendLaterClicked()
+            onSendLaterRequested: Qt.callLater(() => flow.bookingEditor?.openSendMenu())
             onMessage: text => flow.notify(text)
             onSetupRequested: {
                 const state = flow.bookingEditor === flow.replyEditor ? flow.replyState : flow.sheetState
@@ -1292,6 +1336,8 @@ Item {
         function onSuggestionAccepted(index, field) { flow.acceptPerson(true, flow.replyEditor.suggestions[index], field) }
         function onRecipientRemoved(index) { flow.editRecipients(true, [], "", index) }
         function onSendClicked() { if (flow.workspaceActive) flow.send(flow.replyFields()) }
+        function onSendLaterChosen(when) { if (flow.workspaceActive) flow.send(flow.replyFields(), { at: when }) }
+        function onSendAndArchiveClicked() { if (flow.workspaceActive) flow.send(flow.replyFields(), { archive: true }) }
         function onCloseRequested() { flow.closeReply() }
         function onDiscardClicked() {
             const state = flow.replyFields()
@@ -1335,7 +1381,7 @@ Item {
         onAttachmentOpenExternal: i => fileViewer.openFile(flow.filesOf(flow.sheetState)[i])
         onAttachmentRemoved: i => flow.removeFile(flow.sheetState, i)
         canSend: !!sender && !flow.fileStatus(flow.sheetState) && flow.hasRecipient(flow.sheetState, recipientEditor)
-        canSendLater: false
+        canSendAndArchive: flow.canSendAndArchive(flow.sheetState)
         canPopOut: false
         accounts: flow.senders
         fromAddress: flow.senderOf(flow.sheetState)?.address ?? ""
@@ -1349,6 +1395,8 @@ Item {
         onRecipientRemoved: index => flow.editRecipients(false, [], "", index)
         onFromChanged: address => flow.chooseFrom(false, address)
         onSendClicked: if (flow.workspaceActive && !flow.sheetSuspended) flow.send(flow.sheetFields())
+        onSendLaterChosen: when => { if (flow.workspaceActive && !flow.sheetSuspended) flow.send(flow.sheetFields(), { at: when }) }
+        onSendAndArchiveClicked: if (flow.workspaceActive && !flow.sheetSuspended) flow.send(flow.sheetFields(), { archive: true })
         onDiscardClicked: {
             const state = flow.sheetFields()
             flow.sheetState = null

@@ -187,6 +187,14 @@ pub mod qobject {
         /// Makes this Outbox row due now. An unsuccessful retry emits undoFailed.
         #[qinvokable]
         fn retry(self: &Composer, outbox: f64);
+        /// Gives this queued Outbox row a new send time (Unix seconds). A refusal emits
+        /// undoFailed.
+        #[qinvokable]
+        fn reschedule(self: &Composer, outbox: f64, at: f64);
+        /// The undo send time from now on, in seconds; 0 sends at once.
+        #[qinvokable]
+        #[cxx_name = "setUndoWindow"]
+        fn set_undo_window(self: &Composer, seconds: i32);
         /// Sends every queued Outbox Message at once, without the rest of its undo window: the
         /// quit warning's "Send now and quit". Answers with sentNow or sendNowFailed.
         #[qinvokable]
@@ -254,6 +262,7 @@ enum OutboxAction {
     Hold(OutboxId, bool),
     Undo(OutboxId),
     Retry(OutboxId),
+    Reschedule(OutboxId, Timestamp),
     SendWaiting,
     Editor(drafts::Action),
     RefreshDrafts,
@@ -315,6 +324,14 @@ async fn run_outbox_actions(
             }
             OutboxAction::Retry(id) => {
                 let Err(e) = s.engine.send_now(id).await else {
+                    continue;
+                };
+                qt.queue(move |composer| {
+                    composer.undo_failed(id.0 as f64, QString::from(too_late(e).as_str()))
+                })
+            }
+            OutboxAction::Reschedule(id, at) => {
+                let Err(e) = s.engine.reschedule(id, at).await else {
                     continue;
                 };
                 qt.queue(move |composer| {
@@ -551,6 +568,20 @@ impl qobject::Composer {
 
     fn retry(&self, outbox: f64) {
         self.queue_outbox(OutboxAction::Retry(OutboxId(outbox as i64)));
+    }
+
+    fn reschedule(&self, outbox: f64, at: f64) {
+        self.queue_outbox(OutboxAction::Reschedule(
+            OutboxId(outbox as i64),
+            at as Timestamp,
+        ));
+    }
+
+    fn set_undo_window(&self, seconds: i32) {
+        let seconds = u64::try_from(seconds).unwrap_or(0);
+        service()
+            .engine
+            .set_undo_window(std::time::Duration::from_secs(seconds));
     }
 
     fn read_outbox(&self, outbox: f64) {

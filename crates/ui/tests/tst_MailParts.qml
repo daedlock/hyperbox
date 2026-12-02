@@ -344,7 +344,7 @@ Item {
         reply.sending = true
         check(send.loading && send.loadingLabel === "Sending…", "Send shows Sending… while sending")
         const names = ["Attach files", "Pop out", "Discard draft", "Send later"]
-        for (const name of names) check(find(reply, c => c.text === name && c.Accessible.role === Accessible.Button), name + " is a named button")
+        for (const name of names) check(find(reply, c => c.Accessible.name === name && c.Accessible.role === Accessible.Button), name + " is a named button")
         let sent = false
         reply.sendClicked.connect(() => sent = true)
         send.clicked()

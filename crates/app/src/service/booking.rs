@@ -341,7 +341,7 @@ impl Bookings {
         loop {
             let on = self.state.lock().await.local.is_on();
             // A key with no copy (a new profile, a deleted file): read the copy first.
-            self.pass(!on || ticks % REFRESH_EVERY == 0).await;
+            self.pass(!on || ticks.is_multiple_of(REFRESH_EVERY)).await;
             ticks = ticks.wrapping_add(1);
             tokio::select! {
                 _ = tokio::time::sleep(POLL) => {}
@@ -881,7 +881,7 @@ impl Service {
         let Ok((calendars, events)) = read else {
             return serde_json::json!([]);
         };
-        let minutes = |ms: i64| ((ms.clamp(from, to) - from) / 60_000) as i64;
+        let minutes = |ms: i64| (ms.clamp(from, to) - from) / 60_000;
         let busy: Vec<serde_json::Value> = events
             .into_iter()
             .filter_map(|(_, event)| {

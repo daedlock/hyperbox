@@ -664,9 +664,9 @@ fn tokens(html: &str) -> Vec<Token> {
         text.push_str(&rest[..at]);
         let tag = &rest[at..];
         let second = tag.as_bytes().get(1).copied();
-        if tag.starts_with("<!--") {
+        if let Some(comment) = tag.strip_prefix("<!--") {
             flush(&mut text, &mut out);
-            rest = tag[4..].find("-->").map_or("", |end| &tag[4 + end + 3..]);
+            rest = comment.find("-->").map_or("", |end| &comment[end + 3..]);
         } else if matches!(second, Some(b'!' | b'?')) {
             flush(&mut text, &mut out);
             rest = tag.find('>').map_or("", |end| &tag[end + 1..]);

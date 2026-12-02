@@ -26,7 +26,10 @@ const KEEP: Duration = Duration::from_secs(60);
 
 /// The raw message of the last Email read, by its id.
 #[derive(Default)]
-pub(crate) struct LastMessage(Mutex<Option<(String, Instant, Arc<Vec<u8>>)>>);
+pub(crate) struct LastMessage(Mutex<Option<Kept>>);
+
+/// The Email id, when it was read, and its bytes.
+type Kept = (String, Instant, Arc<Vec<u8>>);
 
 impl LastMessage {
     fn get(&self, id: &str) -> Option<Arc<Vec<u8>>> {

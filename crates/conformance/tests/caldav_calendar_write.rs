@@ -170,7 +170,7 @@ async fn put_cut_after_request_replays_with_same_uid_and_makes_one_object() {
         assert!(is_sent(&ends[0]), "{cut_after_status}: {ends:?}");
         assert!(!raised);
         let name = format!("{MADE}.ics");
-        assert_eq!(f.personal(|c| c.named(MADE)), [name.clone()]);
+        assert_eq!(f.personal(|c| c.named(MADE)), std::slice::from_ref(&name));
         let sent = writes(&f).await;
         assert_eq!(sent.len(), 2, "{sent:?}");
         assert!(sent.iter().all(|(r, m, n)| r.starts_with("PUT ")
@@ -401,7 +401,7 @@ async fn a_following_split_writes_the_new_series_first_and_its_replay_is_done() 
     assert_eq!(sent.len(), 3, "{sent:?}");
     assert!(sent[0].ends_with(&new) && sent[1].ends_with(&new));
     assert!(sent[2].ends_with("s1.ics"));
-    assert_eq!(f.personal(|c| c.named(E1)), [new.clone()]);
+    assert_eq!(f.personal(|c| c.named(E1)), std::slice::from_ref(&new));
     let made = server(&f, &new).unwrap();
     assert!(made.contains("SUMMARY:Planning"));
     let old = server(&f, "s1.ics").unwrap();

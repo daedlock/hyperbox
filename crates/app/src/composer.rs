@@ -484,12 +484,10 @@ impl qobject::Composer {
                         format!("The original’s files did not load: {e}"),
                     ),
                 };
-                let queued = qt.queue(move |composer| {
+                // The composer may be gone; then nobody waits for these files.
+                let _ = qt.queue(move |composer| {
                     composer.original_files(message, QString::from(&json), QString::from(&error))
                 });
-                if queued.is_err() {
-                    return;
-                }
             }
         });
     }

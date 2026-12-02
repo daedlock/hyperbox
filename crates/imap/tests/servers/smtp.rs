@@ -234,10 +234,11 @@ async fn smtp_auth_off_is_blocked_before_any_message_and_never_signs_in_twice() 
     );
     assert_eq!(*tokens.asked.lock().unwrap(), 1);
     assert!(tokens.invalidated.lock().unwrap().is_empty());
-    let server = smtp.lock();
-    assert!(server.delivered.is_empty());
-    assert!(!server.log.iter().any(|l| l.starts_with("MAIL FROM")));
-    drop(server);
+    {
+        let server = smtp.lock();
+        assert!(server.delivered.is_empty());
+        assert!(!server.log.iter().any(|l| l.starts_with("MAIL FROM")));
+    }
 
     // Another 535, and a 5.7.139 for wrong credentials, is still a refused sign-in.
     for reply in [

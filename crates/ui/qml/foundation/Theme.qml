@@ -191,6 +191,7 @@ QtObject {
     readonly property int touchTarget: 44
     readonly property int bottomBar: 56
     readonly property int pushOffset: 24
+    readonly property int rowActionWidth: 72
 
     // Motion, in ms. Multiply by motionScale, except spin and pulse loops.
     readonly property QtObject duration: QtObject {

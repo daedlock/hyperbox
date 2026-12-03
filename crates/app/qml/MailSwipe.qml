@@ -9,7 +9,6 @@ import Hyperbox.Ui
 //   arms at gesture-commit of the width; the page stays, and a release when armed runs the
 //   normal history step. With no history that way the chevron comes half as far and never arms.
 // Reduced motion: nothing moves; a committed swipe is the step's own change.
-// Over the shell; the gestures look through it.
 Item {
     id: root
 
@@ -28,8 +27,6 @@ Item {
     readonly property real progress: Math.max(0, travel) / Math.max(1, width)
     // How far in the chevron may come: past the touch target by its own size.
     readonly property real reach: Theme.touchTarget + Theme.controlMd
-
-    Gestures.transparent: true
 
     function begin(offset) {
         const back = offset > 0

@@ -6,14 +6,13 @@ import Hyperbox.Ui
 // so the three inputs do the same. The calendar handles its own (previous and next range).
 // A surface has canNavigateBack, canNavigateForward, navigateBack() and navigateForward().
 // The router lies over the window, so the side buttons also work over a mail's web view; it takes
-// only those buttons, and the gestures look through it.
+// only those buttons.
 Item {
     id: router
 
     property var surface: null
 
     enabled: surface !== null
-    Gestures.transparent: true
 
     TapHandler {
         acceptedButtons: Qt.BackButton | Qt.ForwardButton

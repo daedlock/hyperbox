@@ -36,9 +36,9 @@ class GesturesAttached : public QObject {
     // that is not a Flickable, such as a web view). Unset: never.
     Q_PROPERTY(QJSValue contentScrolls READ contentScrolls WRITE setContentScrolls NOTIFY
                        contentScrollsChanged)
-    // The hit test looks through this item to the items under it: an input-only overlay (side
-    // buttons over the whole surface) that must not hide the content from the gestures.
-    Q_PROPERTY(bool transparent READ isTransparent WRITE setTransparent NOTIFY transparentChanged)
+    // Where the last swipe, wheel step or zoom over this item started, in its coordinates. Set
+    // before `canSwipe` is asked, so it can look at what is under the pointer.
+    Q_PROPERTY(QPointF startPosition READ startPosition NOTIFY startPositionChanged)
 
 public:
     explicit GesturesAttached(QObject *parent);
@@ -54,8 +54,8 @@ public:
     void setCanSwipe(const QJSValue &function);
     QJSValue contentScrolls() const { return m_contentScrolls; }
     void setContentScrolls(const QJSValue &function);
-    bool isTransparent() const { return m_transparent; }
-    void setTransparent(bool transparent);
+    QPointF startPosition() const { return m_startPosition; }
+    void startAt(QPointF scenePos);
 
     bool allowsSwipe(Qt::Orientation axis, QPointF delta);
     bool scrollsFirst(QPointF delta);
@@ -66,7 +66,7 @@ Q_SIGNALS:
     void zoomChanged();
     void canSwipeChanged();
     void contentScrollsChanged();
-    void transparentChanged();
+    void startPositionChanged();
 
     void swipeBegan(qreal dx, qreal dy);
     void swipeMoved(qreal dx, qreal dy);
@@ -84,7 +84,7 @@ private:
     bool m_zoom = false;
     QJSValue m_canSwipe;
     QJSValue m_contentScrolls;
-    bool m_transparent = false;
+    QPointF m_startPosition;
 };
 
 class Gestures : public QObject {

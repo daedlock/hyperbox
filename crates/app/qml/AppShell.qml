@@ -1520,6 +1520,10 @@ AppFrame {
         title: inbox.searching ? qsTr("Search") : root.mailboxTitle
         meta: inbox.searching ? (inbox.threadCount === 1 ? qsTr("1 result") : qsTr("%1 results").arg(inbox.threadCount)) : ""
         model: root.draftsView ? draftRows : root.outboxView ? outboxRows : inbox
+        swipeActions: true
+        // A swipe runs the same action as its key: Archive (E), Delete (#), Mark read or unread (U).
+        onRowSwipeAction: (thread, action) => actions.request(thread, "action", null, 0, 0, false,
+            ({ archive: "archiveKey", delete: "delete", read: "readKey" })[action])
         plainRows: root.draftsView || root.outboxView
         replyDraftThreads: draftRows.replyThreads
         onRowRested: index => root.prepareThread(inbox.threadId(index))

@@ -1,4 +1,5 @@
 import QtQuick
+import QtTest
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
@@ -53,6 +54,7 @@ Item {
         width: 1280
         height: 520
         AppShell { id: shell; anchors.fill: parent }
+        TestEvent { id: input }
     }
 
     StepDriver {
@@ -105,6 +107,12 @@ Item {
             { what: "a full swipe to the left archives the thread", until: () => shell.threads.rowOf(test.thread) < 0,
               then: () => {
                   check(test.count === test.before - 1, "one thread left the list")
+              } },
+            { what: "the archive toast offers Undo", until: () => shell.toast.visible && shell.toast.action === qsTr("Undo"),
+              then: () => input.keyClick(Qt.Key_Z, Qt.NoModifier, -1) },
+            { what: "Z undoes the archive: the thread is back and open", until: () => shell.threads.rowOf(test.thread) >= 0,
+              then: () => {
+                  check(shell.currentThread === test.thread, "the thread is open again")
                   test.thread = test.threadAt(4)
                   test.wasUnread = test.rowItem(4).unread
                   const steps = Math.ceil(Theme.gesture.commit * test.list.width / 25) + 1

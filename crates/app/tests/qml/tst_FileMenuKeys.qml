@@ -60,7 +60,9 @@ Item {
               } },
             { what: "Escape closes the menu", until: () => !shell.messageStack.fileMenu.visible,
               then: () => key(Qt.Key_E) },
-            { what: "E archives after the menu closed", until: () => shell.currentThread !== test.opened },
+            { what: "E archives after the menu closed, with Undo in a toast",
+              until: () => shell.currentThread !== test.opened && shell.toast.visible,
+              then: () => shell.toast.close() },
         ]
     }
 }

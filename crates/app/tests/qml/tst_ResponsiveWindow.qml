@@ -168,8 +168,12 @@ Item {
                   test.archived = shell.currentThread
                   key(Qt.Key_E)
               } },
-            { what: "archive goes back to the list", until: () => shell.page === 1 && shell.threads.rowOf(test.archived) < 0,
-              then: () => onlyPage(1) },
+            { what: "archive goes back to the list, with Undo in a toast",
+              until: () => shell.page === 1 && shell.threads.rowOf(test.archived) < 0 && shell.toast.visible,
+              then: () => {
+                  onlyPage(1)
+                  shell.toast.close()
+              } },
         ]
     }
 }

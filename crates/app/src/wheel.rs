@@ -1,6 +1,10 @@
 //! Wheel input: the `HYPERBOX_DEBUG_WHEEL=1` log, and `WheelInput`, a QML singleton that tests use
 //! to send wheel events through Qt's platform input path, as the Wayland plugin does.
 
+// A wheel event has this many parts (position, two deltas on two axes, phase, source, modifiers,
+// time); the bridge mirrors Qt's own handleWheelEvent.
+#![allow(clippy::too_many_arguments)]
+
 #[cxx_qt::bridge]
 pub mod ffi {
     unsafe extern "C++" {
@@ -13,11 +17,14 @@ pub mod ffi {
         fn hyperbox_app_send_wheel(
             x: f64,
             y: f64,
+            pixel_dx: i32,
             pixel_dy: i32,
+            angle_dx: i32,
             angle_dy: i32,
             phase: i32,
             touchpad: bool,
             modifiers: i32,
+            timestamp: i64,
         ) -> bool;
         fn hyperbox_app_send_pinch(x: f64, y: f64, scale: f64) -> bool;
     }
@@ -65,6 +72,25 @@ pub mod ffi {
             touchpad: bool,
         ) -> bool;
 
+        /// Tests only: one wheel event with both axes, the modifiers held (Qt.KeyboardModifiers)
+        /// and the event time in ms, as `send` otherwise: for gestures, whose speed depends on
+        /// the time between events.
+        #[qinvokable]
+        #[cxx_name = "sendAt"]
+        fn send_at(
+            self: &WheelInput,
+            x: f64,
+            y: f64,
+            pixel_dx: i32,
+            pixel_dy: i32,
+            angle_dx: i32,
+            angle_dy: i32,
+            phase: i32,
+            touchpad: bool,
+            modifiers: i32,
+            timestamp: f64,
+        ) -> bool;
+
         /// Tests only: one touchpad pinch at (x, y) to `scale` times the size, through
         /// QWindowSystemInterface.
         #[qinvokable]
@@ -96,7 +122,7 @@ impl ffi::WheelInput {
         phase: i32,
         touchpad: bool,
     ) -> bool {
-        ffi::hyperbox_app_send_wheel(x, y, pixel_dy, angle_dy, phase, touchpad, 0)
+        ffi::hyperbox_app_send_wheel(x, y, 0, pixel_dy, 0, angle_dy, phase, touchpad, 0, -1)
     }
 
     fn send_ctrl(
@@ -108,7 +134,34 @@ impl ffi::WheelInput {
         phase: i32,
         touchpad: bool,
     ) -> bool {
-        ffi::hyperbox_app_send_wheel(x, y, pixel_dy, angle_dy, phase, touchpad, CONTROL)
+        ffi::hyperbox_app_send_wheel(x, y, 0, pixel_dy, 0, angle_dy, phase, touchpad, CONTROL, -1)
+    }
+
+    fn send_at(
+        &self,
+        x: f64,
+        y: f64,
+        pixel_dx: i32,
+        pixel_dy: i32,
+        angle_dx: i32,
+        angle_dy: i32,
+        phase: i32,
+        touchpad: bool,
+        modifiers: i32,
+        timestamp: f64,
+    ) -> bool {
+        ffi::hyperbox_app_send_wheel(
+            x,
+            y,
+            pixel_dx,
+            pixel_dy,
+            angle_dx,
+            angle_dy,
+            phase,
+            touchpad,
+            modifiers,
+            timestamp as i64,
+        )
     }
 
     fn pinch(&self, x: f64, y: f64, scale: f64) -> bool {

@@ -11,8 +11,10 @@ void hyperbox_app_install_wheel_debug();
 // platform input path (QWindowSystemInterface), as the Wayland plugin does: a touchpad sends
 // pixel deltas with scroll phases (source SynthesizedBySystem, ScrollBegin without a delta), a
 // mouse wheel sends angle deltas without a phase. `modifiers` are the Qt::KeyboardModifiers held.
-bool hyperbox_app_send_wheel(double x, double y, std::int32_t pixel_dy, std::int32_t angle_dy,
-                            std::int32_t phase, bool touchpad, std::int32_t modifiers);
+// `timestamp` is the event time in ms; below 0, a clock's.
+bool hyperbox_app_send_wheel(double x, double y, std::int32_t pixel_dx, std::int32_t pixel_dy,
+                            std::int32_t angle_dx, std::int32_t angle_dy, std::int32_t phase,
+                            bool touchpad, std::int32_t modifiers, std::int64_t timestamp);
 
 // Tests only: one touchpad pinch at (x, y) through the same path, as the Wayland plugin sends it:
 // a begin, one zoom step to `scale` times the size, an end.

@@ -80,10 +80,12 @@ T.Button {
     HoverHandler {
         id: parentHover
         parent: control.parent
-        enabled: control.visible && !control.enabled && control.tooltip !== ""
+        // `visible` last: most buttons are enabled, so the binding never reads it, and a page that
+        // hides does not run it on every button.
+        enabled: !control.enabled && control.tooltip !== "" && control.visible
     }
     readonly property bool pointerOver: hovered
-        || (control.visible && parentHover.hovered && control.contains(control.mapFromItem(control.parent, parentHover.point.position)))
+        || (parentHover.hovered && control.visible && control.contains(control.mapFromItem(control.parent, parentHover.point.position)))
 
     // Focus that the app moved here (a fold hands its place to the row under it): the ring, and
     // no tooltip until the focus leaves.

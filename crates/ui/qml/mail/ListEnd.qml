@@ -85,8 +85,10 @@ ColumnLayout {
         }
         BalancedLabel {
             id: text
-            // The pane's width less the padding, the icon and the link.
-            maximumWidth: Math.max(0, root.width - 32 - 20 - (link.visible ? link.implicitWidth + 6 : 0))
+            // The pane's width less the padding, the icon and the link. The link's own text, not
+            // its `visible`: that turns false when the whole list hides (a compact page change),
+            // and each change measures the text again.
+            maximumWidth: Math.max(0, root.width - 32 - 20 - (link.text !== "" ? link.implicitWidth + 6 : 0))
             style: Theme.text.caption
             color: root.state === "end" ? Theme.fgSubtle : Theme.fgMuted
             maximumLineCount: 2

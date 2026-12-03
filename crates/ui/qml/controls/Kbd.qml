@@ -18,9 +18,13 @@ Row {
     Accessible.role: Accessible.StaticText
     Accessible.name: keys
 
+    // Made the first time the hint shows, then kept (as Icon): menus and rows hold hidden key
+    // hints from the start, and a page that hides and shows again does not build them again.
+    property bool shown: false
+    onVisibleChanged: if (visible) shown = true
+    Component.onCompleted: if (visible) shown = true
     Repeater {
-        // Only while it shows: menus and rows hold hidden key hints from the start.
-        model: root.visible ? root.keys.split(" ").filter(k => k !== "") : []
+        model: root.shown ? root.keys.split(" ").filter(k => k !== "") : []
         delegate: T.Control {
             id: cap
 

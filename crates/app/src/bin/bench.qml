@@ -82,7 +82,7 @@ Window {
     property real fingerSpeed: 600
     property int swipeMs: 260
     property int swipeSide: -1
-    function swipe(horizontal) {
+    function calendarSwipe(horizontal) {
         const p = calendar.item.mapToItem(null, calendar.width * 0.6, calendar.height * 0.6)
         fingers.at = p
         fingers.horizontal = horizontal
@@ -228,22 +228,25 @@ Window {
         { name: "reader-scroll", ms: 4000,
           start: () => { root.select(root.longest()); readerScroll.restart() },
           stop: () => readerScroll.stop() },
+        // The compact window (its own scenario, so the layout switch stays apart from the gestures).
+        { name: "compact-open", ms: 1500,
+          start: () => { shell.frameWidth = 600; shell.listPane.currentIndex = 0; shell.showPage(2) } },
         // Two-finger swipe back on the compact thread page (MailSwipe, the stack stills): a flick
         // that goes back, the push to the thread again, a short slow swipe that springs back.
         { name: "swipe-back", ms: 6000, every: 700,
-          start: () => { shell.frameWidth = 600; shell.listPane.currentIndex = 0; shell.showPage(2) },
+          start: () => shell.showPage(2),
           tick: () => {
               root.cycle++
               if (shell.page !== 2) shell.showPage(2)
               else if (root.cycle % 3 === 1) root.swipe(4, 40, 0)
               else root.swipe(4, 8, 200)
           },
-          stop: () => { root.swipeSteps = []; shell.frameWidth = Qt.binding(() => shell.width) } },
+          stop: () => root.swipeSteps = [] },
         // The same pages as swipe-back with no gesture: back (Esc's path) and the push again.
         { name: "page-back", ms: 6000, every: 700,
-          start: () => { shell.frameWidth = 600; shell.listPane.currentIndex = 0; shell.showPage(2) },
-          tick: () => { if (shell.page !== 2) shell.showPage(2); else shell.navigateBack() },
-          stop: () => shell.frameWidth = Qt.binding(() => shell.width) },
+          start: () => shell.showPage(2),
+          tick: () => { if (shell.page !== 2) shell.showPage(2); else shell.navigateBack() } },
+        { name: "compact-close", ms: 1500, start: () => shell.frameWidth = Qt.binding(() => shell.width) },
         // Two-finger swipes through the history on a wide window (MailSwipe, the BackChevron):
         // back and forward in turn, each one a flick that commits.
         { name: "history-swipe", ms: 6000, every: 700,
@@ -257,10 +260,10 @@ Window {
           tick: () => root.archive() },
         // The calendar's gestures (opening it is a scenario of its own, so its cost stays apart).
         { name: "calendar-open", ms: 1500, start: () => root.showCalendar("week") },
-        { name: "calendar-swipe", ms: 6000, every: 700, tick: () => root.swipe(true) },
+        { name: "calendar-swipe", ms: 6000, every: 700, tick: () => root.calendarSwipe(true) },
         { name: "calendar-wheel", ms: 4000, every: 250, tick: () => root.notch() },
         { name: "calendar-month", ms: 1500, start: () => calendar.item.changeView("month") },
-        { name: "calendar-month-swipe", ms: 6000, every: 700, tick: () => root.swipe(false), stop: () => root.hideCalendar() },
+        { name: "calendar-month-swipe", ms: 6000, every: 700, tick: () => root.calendarSwipe(false), stop: () => root.hideCalendar() },
     ]
 
     // A two-finger touchpad swipe over the reader through Qt's platform input (WheelInput), one

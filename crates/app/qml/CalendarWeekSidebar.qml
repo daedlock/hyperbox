@@ -322,10 +322,10 @@ Rectangle {
                 today: side.today
                 firstDay: side.firstDay
                 keyboardDate: side.keyboardDate
-                within: date => side.viewMode === "day" ? side.dayNumber(date) === side.selectedDay
+                within: (date, day) => side.viewMode === "day" ? day === side.selectedDay
                     : side.viewMode === "month" ? date.getFullYear() === side.focusDate.getFullYear() && date.getMonth() === side.focusDate.getMonth()
-                    : side.dayNumber(date) - side.rangeDay >= 0 && side.dayNumber(date) - side.rangeDay < 7
-                busy: date => side.busyDays[side.dayNumber(date) - side.rangeDay] ?? 0
+                    : day - side.rangeDay >= 0 && day - side.rangeDay < 7
+                busy: (date, day) => side.busyDays[day - side.rangeDay] ?? 0
                 onKeyboardMoved: value => side.focusDay(value)
                 onMonthStepped: step => side.moveMonth(step)
                 onDateClicked: value => { side.keyboardDate = value; side.dateRequested(value) }

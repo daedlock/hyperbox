@@ -44,7 +44,9 @@ qreal velocity(const QList<Sample> &samples, ulong end)
     return sum * 1000 / qreal(std::max(minSpan, end - first));
 }
 
-// The deepest visible, enabled item at `scenePos`, the topmost child first.
+// The deepest visible, enabled item at `scenePos`, the topmost child first. Opacity does not
+// count: an OpacityAnimator writes it on the GUI thread only when it ends, so a view that fades in
+// reads 0 while it is on the screen. Hidden views set `visible` or `enabled`.
 QQuickItem *deepestAt(QQuickItem *item, QPointF scenePos)
 {
     QList<QQuickItem *> children = item->childItems();
@@ -52,7 +54,7 @@ QQuickItem *deepestAt(QQuickItem *item, QPointF scenePos)
                      [](QQuickItem *a, QQuickItem *b) { return a->z() < b->z(); });
     for (auto it = children.crbegin(); it != children.crend(); ++it) {
         QQuickItem *child = *it;
-        if (!child->isVisible() || !child->isEnabled() || child->opacity() <= 0)
+        if (!child->isVisible() || !child->isEnabled())
             continue;
         if (!child->contains(child->mapFromScene(scenePos)))
             continue;

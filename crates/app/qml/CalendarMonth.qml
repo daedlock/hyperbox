@@ -41,18 +41,6 @@ ColumnLayout {
         overflow.item.show(cell, trigger, point)
     }
     onStartChanged: if (overflow.item?.visible) overflow.item.close()
-    RowLayout {
-        Layout.fillWidth: true; Layout.preferredHeight: 30; spacing: 0
-        Repeater {
-            model: 7
-            Label {
-                required property int index
-                Layout.fillWidth: true; Layout.preferredWidth: 1
-                leftPadding: 8; style: Theme.text.caption; color: Theme.fgMuted
-                text: Format.locale.toString(month.dateAt(index), "ddd")
-            }
-        }
-    }
     // The grid lines are the line color between the cells: one rectangle, no line items.
     Rectangle {
         Layout.fillHeight: true; Layout.fillWidth: true

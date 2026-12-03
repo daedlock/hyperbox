@@ -4,7 +4,10 @@ import QtQuick.Templates as T
 import Hyperbox.Ui
 
 // The mini month in the calendar sidebar. A new month comes 8 px from its side and fades in while
-// the old fades out; its busy dots fade in after it (calendar.md M17).
+// the old fades out; its busy dots fade in after it (calendar.md M17). A sideways two-finger swipe
+// moves the month with the fingers, with resistance, and a release past the commit asks for the
+// next or previous month; a tilt wheel or Shift+wheel notch asks for one month. Up and down stay
+// with the sidebar's scroll.
 ColumnLayout {
     id: mini
 
@@ -14,11 +17,15 @@ ColumnLayout {
     required property int firstDay
     // The date that takes keyboard focus.
     property date keyboardDate: today
+    // It follows the range on the screen: each day compares a text made once, not two dates.
+    readonly property string keyboardKey: keyboardDate.toDateString()
     // True for a date in the range on the screen (the selection band).
     property var within: date => false
     // The number of events on a date.
     property var busy: date => 0
     signal dateClicked(date value)
+    // `step` months later (negative: earlier), from a swipe or a wheel notch.
+    signal monthStepped(int step)
     signal keyboardMoved(date value)
 
     function dayAt(start, index) {
@@ -42,6 +49,7 @@ ColumnLayout {
         outgoing.target = from
         incoming.target = to
         to.z = 1; from.z = 0
+        to.x = 0
         to.visible = true
         // The page on the screen comes first in the item tree, so a search finds it first.
         from.parent = null
@@ -72,6 +80,24 @@ ColumnLayout {
         id: pages
         Layout.fillWidth: true
         implicitHeight: first.implicitHeight
+        Gestures.swipe: Qt.Horizontal
+        Gestures.onSwipeBegan: (dx, dy) => { settle.stop(); mini.front.x = GestureMotion.rubberBand(dx, width) }
+        Gestures.onSwipeMoved: (dx, dy) => { mini.front.x = GestureMotion.rubberBand(dx, width); swiped = dx }
+        Gestures.onSwipeEnded: (vx, vy) => {
+            const side = Math.sign(swiped)
+            const commit = side && GestureMotion.commits(Math.abs(swiped) / width, vx * side)
+            swiped = 0
+            if (commit) {
+                mini.monthStepped(-side)
+                return
+            }
+            settle.target = mini.front
+            settle.from = mini.front.x
+            settle.duration = Math.max(1, GestureMotion.settleDuration(settle.from, vx))
+            settle.start()
+        }
+        Gestures.onWheelStepped: steps => mini.monthStepped(-steps)
+        property real swiped: 0
         Days { id: first }
         Days { id: second; visible: false }
     }
@@ -95,14 +121,15 @@ ColumnLayout {
                     required property int index
                     readonly property date dateValue: mini.dayAt(page.month, index)
                     readonly property bool currentMonth: dateValue.getMonth() === page.month.getMonth()
-                    readonly property bool current: dateValue.toDateString() === mini.today.toDateString()
+                    readonly property string dayKey: dateValue.toDateString()
+                    readonly property bool current: dayKey === mini.today.toDateString()
                     readonly property bool within: mini.within(dateValue)
                     readonly property int count: mini.busy(dateValue)
                     Accessible.selected: within
                     Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 27
                     padding: 0; hoverEnabled: true
                     Accessible.name: Format.locale.toString(dateValue, Locale.LongFormat)
-                    focusPolicy: page === mini.front && dateValue.toDateString() === mini.keyboardDate.toDateString() ? Qt.StrongFocus : Qt.ClickFocus
+                    focusPolicy: page === mini.front && dayKey === mini.keyboardKey ? Qt.StrongFocus : Qt.ClickFocus
                     function moveFocus(days) {
                         mini.keyboardMoved(new Date(dateValue.getFullYear(), dateValue.getMonth(), dateValue.getDate() + days, 12))
                     }
@@ -186,6 +213,12 @@ ColumnLayout {
         from: 1; to: 0
         duration: Theme.fade(Theme.duration.exit)
         easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.exit
-        onFinished: if (target) target.visible = false
+        onFinished: if (target) { target.visible = false; target.x = 0 }
+    }
+    // A swipe that did not commit: the month returns from where the fingers left it.
+    XAnimator {
+        id: settle
+        to: 0
+        easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
     }
 }

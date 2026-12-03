@@ -327,6 +327,7 @@ Rectangle {
                     : side.dayNumber(date) - side.rangeDay >= 0 && side.dayNumber(date) - side.rangeDay < 7
                 busy: date => side.busyDays[side.dayNumber(date) - side.rangeDay] ?? 0
                 onKeyboardMoved: value => side.focusDay(value)
+                onMonthStepped: step => side.moveMonth(step)
                 onDateClicked: value => { side.keyboardDate = value; side.dateRequested(value) }
             }
             // No heading over an empty list (no account here can have a calendar).

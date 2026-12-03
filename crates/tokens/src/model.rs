@@ -18,6 +18,7 @@ pub struct Tokens {
     pub duration: Family,
     pub easing: Family,
     pub timing: Family,
+    pub gesture: Family,
 }
 
 #[derive(Debug, Deserialize)]

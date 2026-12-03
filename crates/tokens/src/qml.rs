@@ -208,6 +208,16 @@ pub fn theme_qml(tokens: &Tokens) -> Result<String, Error> {
             number_list(&curve)
         );
     }
+    q.push_str("    }\n    // Gesture tuning: plain numbers (axisLock in px, flick in px/s), never scaled.\n");
+    q.push_str("    readonly property QtObject gesture: QtObject {\n");
+    for t in &tokens.gesture.tokens {
+        let _ = writeln!(
+            q,
+            "        readonly property real {}: {}",
+            camel(t.name.trim_start_matches("gesture-")),
+            px(&t.value)?
+        );
+    }
     q.push_str("    }\n    // A fade still runs at motion scale 0, capped at duration.exit.\n");
     q.push_str(
         "    function fade(d) { return motionScale === 0 ? duration.exit : d * motionScale }\n",

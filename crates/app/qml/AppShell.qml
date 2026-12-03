@@ -381,6 +381,18 @@ AppFrame {
     readonly property bool mailKeys: visible && mailContentActive && !overlay.visible && !actions.menusOpen && !globalMenusOpen
         && !compose.sheet.visible && !compose.inlineEditing && !list.search.input.activeFocus
         && !stack.senderOpen
+    // Reader zoom (Hyperbox UI "Reader zoom"): the nearest step to `zoom`; the item at the top of
+    // the pane keeps its place while the pages lay out again. False when the zoom stays.
+    function zoomReaderTo(zoom) {
+        const next = stack.nearestZoom(zoom)
+        if (next === stack.textZoom) return false
+        pane.stay()
+        stack.textZoom = next
+        return true
+    }
+    Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(stack.stepZoom(1)) }
+    Shortcut { sequence: "Ctrl+-"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(stack.stepZoom(-1)) }
+    Shortcut { sequence: "Ctrl+0"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(1) }
     Shortcut { sequence: "E"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.archive() }
     Shortcut { sequence: "#"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.trash() }
     Shortcut { sequence: "S"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.toggleStar() }
@@ -1812,6 +1824,9 @@ AppFrame {
     ReaderPane {
         id: pane
         enabled: root.mailContentActive
+        zoomable: root.thread !== null
+        onZoomStepped: steps => root.zoomReaderTo(stack.stepZoom(steps))
+        onZoomRequested: scale => pane.endPinch(root.zoomReaderTo(stack.textZoom * scale))
         Layout.topMargin: root.islandGap
         Layout.bottomMargin: root.islandGap
         Layout.rightMargin: root.islandGap

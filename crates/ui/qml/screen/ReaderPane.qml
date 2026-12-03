@@ -18,6 +18,45 @@ ColumnLayout {
     property alias toolbar: toolbar
     // The scrolling page, for content that depends on what is on screen (HTML mail views).
     readonly property alias flickable: scroll
+    // Pinch and Ctrl+wheel over the page ask the owner for a text zoom.
+    property bool zoomable: false
+    signal zoomStepped(int steps)
+    signal zoomRequested(real scale)
+    // The pinch's fixed point, in the page's coordinates.
+    property point pinchOrigin
+    // The pinch's scale so far; under reduced motion the column does not show it.
+    property real pinchScale: 1
+    function beginPinch(center) {
+        pinchSettle.stop()
+        pinchScale = 1
+        pinchOrigin = Qt.point(center.x + scroll.contentX, center.y + scroll.contentY)
+    }
+    // The column scales around the fixed point: x and y follow the scale, so Animators that run
+    // the same curve keep the point where it is.
+    function pinchTo(scale) {
+        pinchScale = scale
+        if (Theme.motionScale === 0) return
+        frame.scale = scale
+        frame.x = pinchOrigin.x * (1 - scale)
+        frame.y = pinchOrigin.y * (1 - scale)
+    }
+    // `zoomed`: the text took a new zoom and lays out at it, so the column goes back at once;
+    // else it springs back from the scale on screen.
+    function endPinch(zoomed) {
+        if (zoomed || frame.scale === 1 || Theme.motionScale === 0) {
+            pinchSettle.stop()
+            frame.scale = 1
+            frame.x = 0
+            frame.y = 0
+            return
+        }
+        const ms = GestureMotion.settleDuration(frame.y, 0)
+        pinchShrink.from = frame.scale
+        pinchX.from = frame.x
+        pinchY.from = frame.y
+        pinchSettle.duration = ms
+        pinchSettle.restart()
+    }
     property bool toolbarVisible: true
     // --reader-pad: 40 px; narrow windows use 24 px.
     property int readerPad: 40
@@ -101,6 +140,13 @@ ColumnLayout {
         duration: Theme.fade(Theme.duration.base)
         easing.type: Easing.BezierSpline
         easing.bezierCurve: Theme.easing.standard
+    }
+    ParallelAnimation {
+        id: pinchSettle
+        property int duration: 0
+        ScaleAnimator { id: pinchShrink; target: frame; to: 1; duration: pinchSettle.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter }
+        XAnimator { id: pinchX; target: frame; to: 0; duration: pinchSettle.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter }
+        YAnimator { id: pinchY; target: frame; to: 0; duration: pinchSettle.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter }
     }
     // A Tab or Shift+Tab onto a part of the page out of view scrolls it in, with 24 px around
     // it; a part taller than the view shows its top. A click does not move the page.
@@ -202,7 +248,15 @@ ColumnLayout {
         WheelScroller {
             id: scroller
             flickable: scroll
+            overscroll: true
         }
+        // Reader zoom: a pinch scales the column on the GPU around the fingers while they move;
+        // the owner picks the zoom step on release (zoomRequested) and calls endPinch().
+        Gestures.zoom: root.zoomable
+        Gestures.onZoomBegan: center => root.beginPinch(center)
+        Gestures.onZoomMoved: (scale, center) => root.pinchTo(scale)
+        Gestures.onZoomEnded: velocity => root.zoomRequested(root.pinchScale)
+        Gestures.onZoomStepped: (steps, center) => root.zoomStepped(steps)
         T.ScrollBar.vertical: ScrollBar {
             id: bar
             scrolling: scroller.scrolling
@@ -212,6 +266,7 @@ ColumnLayout {
         // 820 px and centers in a wide reader (README "Reader in a wide window").
         T.Pane {
             id: frame
+            transformOrigin: Item.TopLeft
             width: scroll.width // scroll content is as wide as its viewport
             // T.Pane has no implicit size of its own: the page is as tall as its content, so the
             // reader scrolls when the thread is taller than the pane.

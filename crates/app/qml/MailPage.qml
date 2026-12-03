@@ -32,6 +32,10 @@ WebEngineView {
     // The smallest scale for a page wider than the view: Chromium's own limit. A wide page is never
     // cut (owner): a 900 px newsletter in a 384 px card shows at 0.43.
     readonly property real minZoom: 0.25
+    // The reader's text zoom (MessageStack.textZoom): the page shows at this zoom, or smaller when
+    // it is wider than the view (never cut, never scrolled sideways).
+    property real textZoom: 1
+    onTextZoomChanged: if (measured) fit()
 
     // The page's height as last measured.
     property real pageHeight: 0
@@ -170,7 +174,7 @@ WebEngineView {
         failed = false
         viewport = 0
         needed = 0
-        zoomFactor = 1
+        zoomFactor = textZoom
         settleCap.stop()
         silent.stop()
         refit.stop()
@@ -224,7 +228,7 @@ WebEngineView {
         pageMeasured(pageHeight)
     }
     function fit() {
-        const want = needed > 0 ? Math.max(minZoom, Math.min(1, width / needed)) : 1
+        const want = needed > 0 ? Math.max(minZoom, Math.min(textZoom, width / needed)) : textZoom
         if (Math.abs(want - zoomFactor) < 0.005) return false
         zoomFactor = want
         return true

@@ -34,6 +34,14 @@ ColumnLayout {
         return new Date(2000, 0, 1, 0, minute).toLocaleTimeString(Format.locale, Locale.ShortFormat)
     }
     function dateAt(i) { return new Date(start.getFullYear(), start.getMonth(), start.getDate()+i, 12) }
+    // Worked out once for a frame, so each of the 42 cells compares numbers, not dates.
+    function dayIndex(value) {
+        return Math.round((Date.UTC(value.getFullYear(), value.getMonth(), value.getDate())
+                           - Date.UTC(start.getFullYear(), start.getMonth(), start.getDate())) / 86400000)
+    }
+    readonly property int todayIndex: dayIndex(today)
+    readonly property int focusFirst: dayIndex(new Date(focusDate.getFullYear(), focusDate.getMonth(), 1, 12))
+    readonly property int focusLast: dayIndex(new Date(focusDate.getFullYear(), focusDate.getMonth() + 1, 0, 12))
     readonly property bool overflowOpen: overflow.item?.visible ?? false
     function closeOverflow() { if (overflowOpen) overflow.item.close() }
     function showDay(cell, trigger, point = null) {
@@ -61,13 +69,13 @@ ColumnLayout {
                     readonly property int shown: entries.length > slots ? Math.max(0,slots-1) : entries.length
                     Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1; Layout.preferredHeight: 1
                     clip: true
-                    color: date.getMonth() === month.focusDate.getMonth() ? Theme.pageGround : Theme.surface
+                    color: index >= month.focusFirst && index <= month.focusLast ? Theme.pageGround : Theme.surface
                     MouseArea { anchors.fill: parent; onClicked: mouse => month.newEvent(cell.date, cell, Qt.point(mouse.x, mouse.y)) }
                     ColumnLayout {
                         anchors { fill: parent; leftMargin: 3; rightMargin: 3; topMargin: 3 }
                         spacing: 1
                         Button {
-                            size: "sm"; variant: cell.date.toDateString() === month.today.toDateString() ? "primary" : "ghost"
+                            size: "sm"; variant: cell.index === month.todayIndex ? "primary" : "ghost"
                             text: cell.date.getDate(); Accessible.name: Format.locale.toString(cell.date, Locale.LongFormat)
                             onClicked: month.openDay(cell.date)
                         }

@@ -235,6 +235,7 @@ Item {
             case "read": case "unread": shell.stopAutoRead(); MailService.setUnread(row.id, id === "unread"); break
             }
         }
+        if (id === "archive") shell.offerUnarchive(rows.map(row => row.id))
     }
     Menu {
         id: menu

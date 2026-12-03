@@ -359,11 +359,25 @@ AppFrame {
         if (r.next >= 0) list.currentIndex = inbox.rowOf(r.next)
         const n = r.rows.length
         const threads = n === 1 ? qsTr("1 thread") : qsTr("%1 threads").arg(n.toLocaleString(Format.locale, "f", 0))
-        // Undo for these actions comes with the engine's undo call.
-        compose.showToast({ message: ({ archive: qsTr("Archived %1").arg(threads), delete: qsTr("Moved %1 to Trash").arg(threads),
-                                        inbox: qsTr("Moved %1 to Inbox").arg(threads),
+        if (r.kind === "archive") {
+            offerUnarchive(r.rows.map(row => row.id))
+            return
+        }
+        // Undo of the other moves comes with the engine's undo call.
+        compose.showToast({ message: ({ delete: qsTr("Moved %1 to Trash").arg(threads), inbox: qsTr("Moved %1 to Inbox").arg(threads),
                                         move: qsTr("Moved %1 to %2").arg(threads).arg(r.name) })[r.kind],
                             icon: r.kind === "delete" ? "trash" : "check" })
+    }
+    // After an archive (E, the row's button, a row swipe, a selection): the toast offers Undo (Z).
+    // The engine unarchives, as for Undo of Send and archive, and the first thread opens again in
+    // the Inbox.
+    function offerUnarchive(ids) {
+        const n = ids.length
+        const threads = n === 1 ? qsTr("1 thread") : qsTr("%1 threads").arg(n.toLocaleString(Format.locale, "f", 0))
+        compose.showToast({ message: qsTr("Archived %1").arg(threads), icon: "check", action: qsTr("Undo"), kbd: "Z", undo: true }, () => {
+            for (const id of ids) MailService.unarchiveThread(id)
+            if (root.mailbox === "inbox" && root.folder === "" && !inbox.searching) root.unarchived = ids[0]
+        })
     }
     function searchSender(address) {
         if (!address) return

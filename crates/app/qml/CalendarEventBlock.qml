@@ -132,6 +132,9 @@ T.AbstractButton {
         }
     }
 
+    // Where the pointer took the block, in the block: a drag held at the range's edge follows the
+    // pointer, not the block, which snaps to the days.
+    readonly property real grabX: moveDrag.centroid.pressPosition.x
     // The block moves by its body; its bottom edge resizes it.
     DragHandler {
         id: moveDrag

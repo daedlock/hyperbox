@@ -13,6 +13,7 @@ pub mod ffi {
         /// exists.
         fn hyperbox_app_install_wheel_debug();
         fn hyperbox_app_click_pointer(x: f64, y: f64, button: i32) -> bool;
+        fn hyperbox_app_mouse_pointer(x: f64, y: f64, button: i32, kind: i32) -> bool;
         fn hyperbox_app_move_pointer(x: f64, y: f64) -> bool;
         fn hyperbox_app_send_wheel(
             x: f64,
@@ -38,6 +39,11 @@ pub mod ffi {
         /// Tests only: press and release a mouse button inside the offscreen window.
         #[qinvokable]
         fn click(self: &WheelInput, x: f64, y: f64, button: i32) -> bool;
+
+        /// Tests only: a drag through Qt platform input: `kind` 0 presses `button`, 1 moves
+        /// with it held, 2 releases it.
+        #[qinvokable]
+        fn mouse(self: &WheelInput, x: f64, y: f64, button: i32, kind: i32) -> bool;
 
         /// Tests only: one pointer-motion event inside the offscreen window.
         #[qinvokable]
@@ -107,6 +113,10 @@ pub struct WheelInputRust;
 impl ffi::WheelInput {
     fn click(&self, x: f64, y: f64, button: i32) -> bool {
         ffi::hyperbox_app_click_pointer(x, y, button)
+    }
+
+    fn mouse(&self, x: f64, y: f64, button: i32, kind: i32) -> bool {
+        ffi::hyperbox_app_mouse_pointer(x, y, button, kind)
     }
 
     fn move_pointer(&self, x: f64, y: f64) -> bool {

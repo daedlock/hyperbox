@@ -285,6 +285,38 @@ Item {
         property var origin: null
         property int minutes: 0
         property int dayShift: 0
+        // A move held at the left or right edge turns the range after delay-spring, and the
+        // block stays under the pointer: `carry` is the days the range turned under it.
+        property int carry: 0
+        property int edge: 0
+        property int turning: 0
+        // -1 or 1 when the pointer is at the left or right edge of the range, else 0.
+        function edgeOf(block, delta) {
+            const x = panel.mapToItem(view, origin.x + (block.grabX ?? block.width / 2) + delta.x, 0).x
+            return x < view.gutter + Theme.touchTarget ? -1 : x > view.width - Theme.touchTarget ? 1 : 0
+        }
+        function turn() {
+            if (!drag.block || !edge) return
+            turning = edge
+            view.carryDrag(panel, true)
+            view.rangesRequested(edge)
+        }
+        // The range turned: the strip slides this pane away by a range, and the block moves the
+        // other way with the same motion, so on the screen it stays under the pointer.
+        function turned() {
+            const side = turning
+            turning = 0
+            carry += side * days
+            dayShift += side * days
+            carried.stop()
+            carried.target = block
+            carried.from = block.x
+            carried.to = origin.x + dayShift * colWidth
+            carried.duration = Theme.duration.push * Theme.motionScale
+            if (carried.duration > 0) carried.start()
+            else block.x = carried.to
+            if (edge) edgeHold.restart()
+        }
         function begin(block) {
             if (drag.block === block) return
             cancel(drag.block)
@@ -308,9 +340,15 @@ Item {
                 return
             }
             minutes = Math.max(-e.startMinute, Math.min(1440 - e.endMinute, minutes))
-            dayShift = Math.max(first - e.day, Math.min(first + days - 1 - e.day, Math.round(delta.x / colWidth)))
+            dayShift = Math.max(first - e.day + carry, Math.min(first + days - 1 - e.day + carry, Math.round(delta.x / colWidth) + carry))
             block.y = origin.y + minutes * view.hourHeight / 60
-            block.x = origin.x + dayShift * colWidth
+            if (!carried.running) block.x = origin.x + dayShift * colWidth
+            const side = edgeOf(block, delta)
+            if (side !== edge) {
+                edge = side
+                if (side) edgeHold.restart()
+                else edgeHold.stop()
+            }
         }
         function end(block, delta, resizing) {
             if (drag.block !== block) return
@@ -350,7 +388,20 @@ Item {
             drag.block = null
             minutes = 0
             dayShift = 0
+            edge = 0
+            turning = 0
+            edgeHold.stop()
+            carried.stop()
+            if (carry) view.carryDrag(panel, false)
+            carry = 0
         }
+    }
+    Timer { id: edgeHold; interval: Theme.timing.delaySpring; onTriggered: drag.turn() }
+    XAnimator { id: carried; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter }
+    Connections {
+        target: panel.view
+        enabled: drag.turning !== 0
+        function onFrontChanged() { if (panel.view.front !== panel) drag.turned() }
     }
 
     ColumnLayout {

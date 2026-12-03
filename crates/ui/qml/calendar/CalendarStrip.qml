@@ -56,7 +56,20 @@ Item {
         return list
     }
     function onScreen(cell) {
-        return cell.visible && cell.pos + at() < span && cell.pos + at() + span > 0
+        return cell.visible && (cell.body.item === pinned || cell.pos + at() < span && cell.pos + at() + span > 0)
+    }
+    // A pane's body that stays shown while it is away from the front: a drag in it goes on.
+    property Item pinned: null
+    function pin(body) {
+        const was = pinned
+        pinned = body
+        // Above the front pane: only its dragged block shows over the range that slides in.
+        const held = body ? cells().find(c => c.body.item === body) : null
+        if (held) held.z = 2
+        if (!body && was && !moving) {
+            const cell = cells().find(c => c.body.item === was)
+            if (cell && cell !== front) cell.visible = false
+        }
     }
     // The track's place along its axis (the GUI thread's value).
     function at() { return vertical ? track.y : track.x }
@@ -95,9 +108,12 @@ Item {
             cell.body.x = 0
             cell.body.y = 0
             cell.opacity = 1
-            cell.visible = cell === front
-            cell.z = cell === front ? 1 : 0
+            cell.visible = cell === front || cell.body.item === pinned
+            cell.z = cell.body.item === pinned && cell !== front ? 2 : cell === front ? 1 : 0
         }
+        // A pinned pane keeps its place beside the front one.
+        const held = cells().find(c => c !== front && c.body.item === pinned)
+        if (held) held.pos -= front.pos
         front.pos = 0
         setAt(0)
         settled()
@@ -177,7 +193,8 @@ Item {
         setAt(place)
     }
     function slide(frame, px, ms = Theme.duration.push) {
-        if (!front || Theme.motionScale === 0 || !px) { show(frame); return }
+        // A pinned pane (a drag in it) keeps its frame: the slide runs even with no motion.
+        if (!front || !px || (Theme.motionScale === 0 && !pinned)) { show(frame); return }
         stopTravel()
         const from = front
         const cell = take(frame)

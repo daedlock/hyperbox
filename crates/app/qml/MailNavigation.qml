@@ -1,11 +1,10 @@
 import QtQuick
 
-// Side buttons apply to the whole mail surface, including the WebEngine item in an HTML card.
-Item {
+// The mail's back and forward: the compact pages, then the mailboxes and threads left on a wide
+// screen. NavRouter (side buttons, Alt+Left/Right) and the two-finger swipe (MailSwipe) use it.
+QtObject {
     id: nav
     required property Item shell
-    anchors.fill: parent
-    z: 4
 
     // Keep the chosen single pane when a resize briefly shows all three.
     property bool hasCompactPage: false
@@ -16,6 +15,7 @@ Item {
         && !shell.compose.quitDialog.visible
     readonly property bool backToParent: shell.compact && shell.page > 0
     readonly property bool canBack: backToParent || previous.length > 0
+    readonly property bool canForward: next.length > 0
 
     function clear() {
         hasCompactPage = false
@@ -61,16 +61,4 @@ Item {
         hasCompactPage = true
         shell.restoreLocation(target)
     }
-
-    TapHandler {
-        acceptedButtons: Qt.BackButton | Qt.ForwardButton
-        gesturePolicy: TapHandler.ReleaseWithinBounds
-        enabled: nav.available
-        onTapped: (point, button) => {
-            if (button === Qt.BackButton) nav.back()
-            else nav.forward()
-        }
-    }
-    Shortcut { sequence: "Alt+Left"; enabled: nav.available && nav.canBack && (!shell.compact || !shell.selecting || shell.page === 2); onActivated: nav.back() }
-    Shortcut { sequence: "Alt+Right"; enabled: nav.available && nav.next.length > 0; onActivated: nav.forward() }
 }

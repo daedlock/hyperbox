@@ -5,7 +5,7 @@ import Hyperbox.Ui
 // Frame capture of the Settings navigation (NavStack). The out file's name picks the scene:
 //   hyperbox-capture file://$PWD/crates/app/tests/capture/SettingsNavigation.qml <dir>/<scene>-<theme>.png 1280 800 <theme>
 // Scenes: switch (menu: Appearance to Accounts), push (Accounts to an account's page), pop (back),
-// reduced (switch with reduced motion). The start state is set with motion off; the change runs at
+// reduced (switch with reduced motion), swipe (an account's page held half way back by two fingers). The start state is set with motion off; the change runs at
 // motion scale 1 (reduced: 0). Frames: <dir>/<scene>-<theme>/f<NNN>-<ms>.png every 16 ms. The
 // PNG is the end state.
 Item {
@@ -69,12 +69,16 @@ Item {
     function before() {
         Theme.motionScale = 0
         if (scene !== "switch" && scene !== "reduced") pages.openSection(qsTr("Accounts"))
-        if (scene === "pop") pages.openAccount(firstAccount())
+        if (scene === "pop" || scene === "swipe") pages.openAccount(firstAccount())
     }
     function change() {
         Theme.motionScale = scene === "reduced" ? 0 : 1
         if (scene === "switch" || scene === "reduced") pages.openSection(qsTr("Accounts"))
         else if (scene === "push") pages.openAccount(firstAccount())
+        else if (scene === "swipe") {
+            pages.stack.beginSwipe(10)
+            pages.stack.moveSwipe(pages.stack.width * 0.45)
+        }
         else pages.accountId = -1
     }
 

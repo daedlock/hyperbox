@@ -33,6 +33,14 @@ QtObject {
         return Math.sign(overshoot) * (1 - 1 / (x * Theme.gesture.rubberBand / size + 1)) * size
     }
 
+    // The finger offset that rubberBand() turns into `offset` on screen: a new touch catches a
+    // stretch that springs back from where it is.
+    function rubberBandFrom(offset, size) {
+        if (size <= 0 || offset === 0) return 0
+        const o = Math.min(Math.abs(offset), size * 0.999)
+        return Math.sign(offset) * (1 / (1 - o / size) - 1) * size / Theme.gesture.rubberBand
+    }
+
     // Zoom steps for a pinch scale: 1 = one step in (month → week), −1 = one step out.
     function zoomSteps(scale) {
         return scale > 0 ? Math.log(scale) / Math.log(Theme.gesture.zoomStep) : 0

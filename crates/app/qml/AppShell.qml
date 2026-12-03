@@ -811,13 +811,33 @@ AppFrame {
         const pushing = to > page
         page = to
         if (!compact) return
-        if (Theme.motionScale > 0) stackMotion.run(leaving, pageItem, pushing)
+        if (Theme.motionScale > 0 && !stackMotion.dragging) stackMotion.run(leaving, pageItem, pushing)
         focusPage(reason)
     }
     MailNavigation {
         id: navigation
-        parent: root
         shell: root
+    }
+    // NavRouter's surface: the side buttons and Alt+Left/Right.
+    readonly property bool canNavigateBack: navigation.available && navigation.canBack && (!compact || !selecting || page === 2)
+    readonly property bool canNavigateForward: navigation.available && navigation.canForward
+    function navigateBack() { if (navigation.available) navigation.back() }
+    function navigateForward() { if (navigation.available) navigation.forward() }
+
+    // Two fingers sideways that the content does not scroll with (MailSwipe).
+    Gestures.swipe: Qt.Horizontal
+    Gestures.enabled: navigation.available
+    Gestures.onSwipeBegan: (dx, dy) => mailSwipe.begin(dx)
+    Gestures.onSwipeMoved: (dx, dy) => mailSwipe.move(dx)
+    Gestures.onSwipeEnded: (vx, vy) => mailSwipe.end(vx)
+    MailSwipe {
+        id: mailSwipe
+        parent: root
+        anchors.fill: parent
+        z: 4
+        shell: root
+        navigation: navigation
+        stack: stackMotion
     }
     function mailLocation(thread = pendingThread >= 0 ? pendingThread : currentThread) {
         const destination = compact || navigation.hasCompactPage ? page : thread >= 0 && !showSummary ? 2 : 1
@@ -878,15 +898,97 @@ AppFrame {
     // from push-offset at full opacity, over the old one that moves left and fades. Pop: the top
     // page moves right and fades; the page under it comes back from -push-offset and fades in.
     // Reduced motion displays the destination directly.
+    // A swipe back drives the same stills (MailSwipe): the page under it is in place at once, the
+    // top page's still follows the fingers over a fading scrim, and a release settles from where it
+    // is (Animators). A swipe that springs back puts the top page in place again under the stills.
     Rectangle {
         id: stackMotion
         parent: root
         anchors.fill: parent
         z: 3
-        visible: motion.running
+        visible: motion.running || dragging || settleDrag.running
         color: Theme.canvas
         property bool pushing: true
         readonly property real offset: Theme.motionScale > 0 ? Theme.pushOffset : 0
+        // A swipe moves the stills; showPage runs no motion meanwhile.
+        property bool dragging: false
+        readonly property bool settling: settleDrag.running
+        property real dragX: 0
+        property bool dragCommit: false
+        property bool halting: false
+        property real dragStart: 0
+        // The swipe begins: back at once under the stills. Returns the top still's x on the screen
+        // (a settle that a new swipe catches goes on from there).
+        function beginDrag() {
+            if (settleDrag.running) {
+                const x = Motion.value(dragTop.from, dragTop.to, Theme.easing.enter, dragStart, dragTop.duration)
+                halt()
+                dragging = true
+                return x
+            }
+            if (Theme.motionScale === 0) return 0
+            motion.stop()
+            dragging = true
+            pushing = false
+            oldMove.x = 0
+            newMove.x = 0
+            oldPage.opacity = 1
+            newPage.opacity = 1
+            oldShot.sourceItem = root.pageItem
+            oldShot.scheduleUpdate()
+            navigation.back()
+            newShot.sourceItem = root.pageItem
+            return 0
+        }
+        function drag(x) {
+            dragX = x
+            if (!dragging) return
+            const top = x < 0 ? GestureMotion.rubberBand(x, width) : Math.min(x, width)
+            oldPage.x = top
+            const progress = Math.max(0, top / width)
+            newPage.x = -Theme.pushOffset * (1 - progress)
+            dragScrim.opacity = GestureMotion.dim(progress)
+        }
+        function endDrag(velocity) {
+            if (!dragging) {
+                // Reduced motion: nothing moved; a committed swipe goes back with no motion.
+                if (GestureMotion.commits(Math.max(0, Math.min(1, dragX / width)), velocity)) navigation.back()
+                return
+            }
+            const progress = Math.max(0, Math.min(1, oldPage.x / width))
+            dragCommit = GestureMotion.commits(progress, velocity)
+            const to = dragCommit ? width : 0
+            const duration = GestureMotion.settleDuration(to - oldPage.x, velocity)
+            if (duration <= 0) {
+                finishDrag()
+                return
+            }
+            dragTop.from = oldPage.x
+            dragTop.to = to
+            dragUnder.from = newPage.x
+            dragUnder.to = dragCommit ? 0 : -Theme.pushOffset
+            dragDim.from = dragScrim.opacity
+            dragDim.to = dragCommit ? 0 : GestureMotion.dim(0)
+            for (const a of [dragTop, dragUnder, dragDim]) a.duration = duration
+            dragStart = Date.now()
+            settleDrag.start()
+        }
+        function finishDrag() {
+            // Sprung back: the page the swipe began on goes in place again under the stills.
+            if (!dragCommit) navigation.forward()
+            dragging = false
+            dragCommit = false
+            oldPage.x = 0
+            newPage.x = 0
+            oldShot.sourceItem = null
+            newShot.sourceItem = null
+        }
+        // Stops a settle where it is. A stopped animation also says it finished: that is no end.
+        function halt() {
+            halting = true
+            settleDrag.stop()
+            halting = false
+        }
         function run(from, to, push) {
             motion.stop()
             pushing = push
@@ -895,13 +997,22 @@ AppFrame {
             newShot.sourceItem = to
             motion.start()
         }
-        function stop() { motion.stop() }
+        function stop() {
+            motion.stop()
+            if (dragging || settleDrag.running) {
+                halt()
+                dragCommit = true
+                finishDrag()
+            }
+        }
         // Each still is opaque: a page without its own background (the reader) sits on the
         // canvas, so the page under it never shows through.
+        // Sized, not anchored: a swipe moves the stills with x.
         Rectangle {
             id: oldPage
-            anchors.fill: parent
-            z: stackMotion.pushing ? 0 : 1
+            width: stackMotion.width
+            height: stackMotion.height
+            z: stackMotion.pushing ? 0 : 2
             color: Theme.canvas
             transform: Translate { id: oldMove }
             ShaderEffectSource {
@@ -911,14 +1022,29 @@ AppFrame {
             }
         }
         Rectangle {
-            id: newPage
+            id: dragScrim
             anchors.fill: parent
+            z: 1
+            visible: stackMotion.dragging || settleDrag.running
+            color: Theme.scrim
+        }
+        Rectangle {
+            id: newPage
+            width: stackMotion.width
+            height: stackMotion.height
             color: Theme.canvas
             transform: Translate { id: newMove }
             ShaderEffectSource {
                 id: newShot
                 anchors.fill: parent
             }
+        }
+        ParallelAnimation {
+            id: settleDrag
+            onFinished: if (!stackMotion.halting) stackMotion.finishDrag()
+            XAnimator { id: dragTop; target: oldPage; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter }
+            XAnimator { id: dragUnder; target: newPage; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter }
+            OpacityAnimator { id: dragDim; target: dragScrim; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter }
         }
         ParallelAnimation {
             id: motion

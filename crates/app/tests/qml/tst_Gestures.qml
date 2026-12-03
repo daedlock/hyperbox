@@ -7,7 +7,7 @@ import "../../../ui/tests/support"
 // (WheelInput: QWindowSystemInterface, as the Wayland plugin sends it): a sideways touchpad swipe
 // goes to the item with a horizontal swipe, a vertical one still scrolls the list from the first
 // event, content that can scroll that way keeps the swipe, mouse tilt and Shift+wheel notches
-// step, Ctrl+wheel and a pinch zoom.
+// step, Ctrl+wheel and a pinch zoom; an overlay with Gestures.transparent hides nothing.
 Item {
     id: test
     width: 800
@@ -81,6 +81,16 @@ Item {
     }
     // Beside the area: no gestures.
     Rectangle { x: 600; width: 200; height: 400; color: "#222" }
+    // An input-only overlay over everything (side buttons over the window, as NavRouter): the
+    // gestures look through it to the list, the strip and the area.
+    Item {
+        id: overlay
+        width: 800
+        height: 400
+        z: 10
+        Gestures.transparent: true
+        TapHandler { acceptedButtons: Qt.BackButton }
+    }
 
     StepDriver {
         id: driver

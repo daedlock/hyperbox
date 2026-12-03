@@ -54,6 +54,9 @@ QQuickItem *deepestAt(QQuickItem *item, QPointF scenePos)
         QQuickItem *child = *it;
         if (!child->isVisible() || !child->isEnabled() || child->opacity() <= 0)
             continue;
+        auto *g = qobject_cast<GesturesAttached *>(qmlAttachedPropertiesObject<Gestures>(child, false));
+        if (g && g->isTransparent())
+            continue;
         if (!child->contains(child->mapFromScene(scenePos)))
             continue;
         QQuickItem *deeper = deepestAt(child, scenePos);
@@ -404,6 +407,14 @@ void GesturesAttached::setZoom(bool zoom)
         return;
     m_zoom = zoom;
     Q_EMIT zoomChanged();
+}
+
+void GesturesAttached::setTransparent(bool transparent)
+{
+    if (m_transparent == transparent)
+        return;
+    m_transparent = transparent;
+    Q_EMIT transparentChanged();
 }
 
 void GesturesAttached::setCanSwipe(const QJSValue &function)

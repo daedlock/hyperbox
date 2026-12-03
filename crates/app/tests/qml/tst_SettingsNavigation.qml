@@ -11,7 +11,7 @@ import "../../../ui/tests/support/reveal.js" as Scroll
 // account row opens the account's page on top (a push) and moves the focus into it; its "Accounts"
 // button goes back (a pop) and returns the focus to where it was. With reduced motion a change
 // does not move the page, it only crossfades. In a narrow window there is one column: the section
-// list is a page, a row opens its section over it, "Settings" and Esc go back to the list, and Esc
+// list is a page, a row opens its section over it, "Settings", a swipe and Esc go back to the list, and Esc
 // on the list goes back to the mail.
 Item {
     id: test
@@ -120,6 +120,18 @@ Item {
                   test.click(row)
               } },
             { what: "a row opens its section over the list", until: () => !test.stack.busy && test.settings.section === "Privacy" && test.stack.depth === 2,
+              then: () => {
+                  // The stack's swipe (tst_NavStackSwipe sends it through the platform path).
+                  test.stack.beginSwipe(10)
+                  test.stack.moveSwipe(test.stack.width * 0.6)
+                  test.stack.endSwipe(0)
+              } },
+            { what: "a swipe goes back to the list", until: () => !test.stack.busy && test.stack.currentItem === test.pages.listPage,
+              then: () => {
+                  check(test.stack.depth === 1 && test.pages.listOpen, "the list is open in the state too, got depth " + test.stack.depth)
+                  test.click(test.findBy(test.pages.listPage, c => c.title === "Privacy"))
+              } },
+            { what: "the row opens its section again", until: () => !test.stack.busy && test.stack.depth === 2,
               then: () => {
                   main.requestActivate()
                   events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1)

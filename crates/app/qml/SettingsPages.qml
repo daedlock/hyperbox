@@ -334,6 +334,11 @@ Item {
         id: stack
         anchors.fill: parent
         visible: !root.adding
+        // A swipe took the top page off: the state follows, so syncStack finds nothing to do.
+        onSwipedBack: {
+            if (root.accountId >= 0 && !pages.includes(accountPage)) root.accountId = -1
+            else if (root.narrow && currentItem === listPage) root.listOpen = true
+        }
     }
 
     // A section's page: in a narrow window, "‹ Settings" goes back to the list.

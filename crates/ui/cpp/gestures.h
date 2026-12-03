@@ -36,6 +36,9 @@ class GesturesAttached : public QObject {
     // that is not a Flickable, such as a web view). Unset: never.
     Q_PROPERTY(QJSValue contentScrolls READ contentScrolls WRITE setContentScrolls NOTIFY
                        contentScrollsChanged)
+    // The hit test looks through this item to the items under it: an input-only overlay (side
+    // buttons over the whole surface) that must not hide the content from the gestures.
+    Q_PROPERTY(bool transparent READ isTransparent WRITE setTransparent NOTIFY transparentChanged)
 
 public:
     explicit GesturesAttached(QObject *parent);
@@ -51,6 +54,8 @@ public:
     void setCanSwipe(const QJSValue &function);
     QJSValue contentScrolls() const { return m_contentScrolls; }
     void setContentScrolls(const QJSValue &function);
+    bool isTransparent() const { return m_transparent; }
+    void setTransparent(bool transparent);
 
     bool allowsSwipe(Qt::Orientation axis, QPointF delta);
     bool scrollsFirst(QPointF delta);
@@ -61,6 +66,7 @@ Q_SIGNALS:
     void zoomChanged();
     void canSwipeChanged();
     void contentScrollsChanged();
+    void transparentChanged();
 
     void swipeBegan(qreal dx, qreal dy);
     void swipeMoved(qreal dx, qreal dy);
@@ -78,6 +84,7 @@ private:
     bool m_zoom = false;
     QJSValue m_canSwipe;
     QJSValue m_contentScrolls;
+    bool m_transparent = false;
 };
 
 class Gestures : public QObject {

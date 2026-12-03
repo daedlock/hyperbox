@@ -876,6 +876,17 @@ Window {
             onEditRequested: entry => window.editTheme(entry, false)
         }
 
+        // Side buttons and Alt+Left/Right go to the mail or Settings on screen; the calendar and
+        // Add account handle their own.
+        NavRouter {
+            anchors.fill: parent
+            z: 3
+            surface: window.setupShown ? null
+                : window.settingsOpen ? (settingsView.item ?? null)
+                : window.displayingCalendar || window.calendarPending ? null
+                : (shell.item ?? null)
+        }
+
         // Add account fades over the app (in when opened, out into the added account's inbox).
         WorkspaceTransition { id: setupFade; shown: window.setupShown; target: setup }
         Loader {

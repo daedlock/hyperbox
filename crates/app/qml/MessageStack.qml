@@ -254,7 +254,19 @@ ColumnLayout {
     // Every page of the stack is made here: a page keeps the context it was made in, and this one
     // outlives the cards.
     readonly property Component pageComponent: Component {
-        MailPage {}
+        MailPage { textZoom: root.textZoom }
+    }
+    // The reader's text zoom (Hyperbox UI "Reader zoom"): one of `zoomSteps`, for every page.
+    property real textZoom: 1
+    readonly property var zoomSteps: [0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
+    // The step nearest to `zoom`, by ratio.
+    function nearestZoom(zoom) {
+        return zoomSteps.reduce((best, s) => Math.abs(Math.log(s / zoom)) < Math.abs(Math.log(best / zoom)) ? s : best)
+    }
+    // The step `steps` away from the current one, within the list.
+    function stepZoom(steps) {
+        const at = zoomSteps.indexOf(nearestZoom(textZoom))
+        return zoomSteps[Math.max(0, Math.min(zoomSteps.length - 1, at + steps))]
     }
     function takePage(message, document) {
         const entry = shelfPages.find(e => e.message === message && e.page.loaded === document && !e.page.failed)
@@ -856,6 +868,7 @@ ColumnLayout {
                 id: htmlBody
                 HtmlBody {
                     instant: root.instantMotion
+                    textZoom: root.textZoom
                     reader: root.reader
                     messageId: card.message?.html && !card.message.loading ? card.messageId : -1
                     look: root.look

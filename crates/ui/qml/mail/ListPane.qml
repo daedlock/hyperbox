@@ -521,6 +521,7 @@ T.Control {
             WheelScroller {
                 id: rowsScroller
                 flickable: rows
+                overscroll: true
             }
             T.ScrollBar.vertical: ScrollBar {
                 scrolling: rowsScroller.scrolling

@@ -8,7 +8,11 @@ import Hyperbox.Ui
 //   fingers that stop before they lift do not glide;
 // - a mouse wheel moves one step per notch (GTK's step: the view height to the power 2/3, scaled
 //   by the desktop's wheel lines), eased over duration-fast; more notches extend the same move;
-// - reduced motion: no easing and no glide.
+// - reduced motion: no easing and no glide;
+// - `overscroll`: a touchpad past the start or the end moves the content on with resistance
+//   (GestureMotion.rubberBand, a transform: contentY stays at the end, so the view lays out
+//   nothing), and it springs back when the fingers lift. A view that opts in keeps such a scroll
+//   (the item below no longer gets it), so only outer views set it. Not under reduced motion.
 // Qt's own Flickable wheel (a kinetic flick per notch, about 72 px) is replaced. The scroller lies
 // over the view, so it also takes the wheel over content that would keep it (an HTML mail view).
 // It is an Item with a WheelHandler only, so presses, clicks and hover go through (a MouseArea,
@@ -19,6 +23,7 @@ Item {
     id: root
 
     required property Flickable flickable
+    property bool overscroll: false
     // Content pixels per pixel of finger travel (GTK 4: MAGIC_SCROLL_FACTOR). At 1:1 the owner
     // found the app slow next to GTK and browser windows.
     readonly property real touchpadFactor: 2.5
@@ -31,6 +36,8 @@ Item {
 
     // The view moves now: a wheel step, a touchpad move or a glide. A scroll bar shows on it.
     readonly property bool scrolling: step.running || glide.running || home.running || recent.running
+    // Finger travel past an end, in content px: positive past the start.
+    property real stretch: 0
 
     parent: flickable // over the content, not inside it
     anchors.fill: parent
@@ -87,12 +94,17 @@ Item {
         // Wayland ends a touchpad scroll with a ScrollEnd of no distance. A sideways swipe ends
         // with one too; the item below that took the swipe needs it.
         if (wheel.phase === Qt.ScrollEnd) {
-            wheel.accepted = samples.length > 0
+            wheel.accepted = samples.length > 0 || stretch !== 0
+            springBack()
             startGlide()
             return
         }
         const fingers = wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0
         const dy = fingers ? wheel.pixelDelta.y * touchpadFactor : wheel.angleDelta.y / 120 * notch()
+        if (fingers && overStretch(dy)) {
+            wheel.accepted = true
+            return
+        }
         if (dy === 0 || (dy > 0 && flickable.contentY <= minY()) || (dy < 0 && flickable.contentY >= maxY())) {
             // Horizontal, or at the end already: the item below can use it.
             const sideways = wheel.angleDelta.x !== 0 || wheel.pixelDelta.x !== 0
@@ -109,6 +121,56 @@ Item {
         } else {
             scrollBy(dy)
         }
+    }
+
+    // Overscroll: the fingers move past an end, or back from it. True when it took `dy`.
+    function overStretch(dy) {
+        if (!overscroll || Theme.motionScale === 0 || dy === 0) return false
+        if (bounce.running) {
+            bounce.stop()
+            stretch = GestureMotion.rubberBandFrom(shift.y, flickable.height)
+        }
+        if (stretch === 0) {
+            const past = (dy > 0 && flickable.contentY <= minY()) || (dy < 0 && flickable.contentY >= maxY())
+            if (!past || maxY() <= minY()) return false
+            stop()
+            samples = []
+        }
+        const next = stretch + dy
+        if (stretch !== 0 && Math.sign(next) !== Math.sign(stretch)) {
+            // Back past the end: the rest scrolls the content.
+            setStretch(0)
+            moveBy(next)
+            return true
+        }
+        setStretch(next)
+        return true
+    }
+    function setStretch(value) {
+        stretch = value
+        shift.y = GestureMotion.rubberBand(value, flickable.height)
+    }
+    // The fingers lifted: the content goes back from where it is on the screen.
+    function springBack() {
+        if (stretch === 0) return
+        stretch = 0
+        bounce.from = shift.y
+        bounce.duration = GestureMotion.settleDuration(shift.y, 0)
+        if (bounce.duration > 0) bounce.restart()
+        else shift.y = 0
+    }
+    // A transform on the content, not contentY: the view keeps its bounds and lays out nothing.
+    // Flickable owns its content item's y, so no Animator can move it; this one number animates
+    // on the GUI thread and moves one transform node.
+    Translate { id: shift }
+    Component.onCompleted: if (overscroll) flickable.contentItem.transform = [shift]
+    NumberAnimation {
+        id: bounce
+        target: shift
+        property: "y"
+        to: 0
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: Theme.easing.enter
     }
 
     // An eased step of `dy` pixels (a wheel notch, a key), as one move with the rest of a running

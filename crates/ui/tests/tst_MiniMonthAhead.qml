@@ -27,6 +27,7 @@ Item {
         month: new Date(2026, 10, 1, 12)
         today: new Date(2026, 10, 12, 12)
         firstDay: 1
+        busy: (date, day) => 4
     }
     property var ready: null
 
@@ -36,6 +37,9 @@ Item {
             { what: "the months beside are built at rest",
               until: () => holder(new Date(2026, 9, 1, 12)) && holder(new Date(2026, 11, 1, 12)),
               then: () => {
+                  // The page on the screen shows its busy dots: 4 events are 2 dots.
+                  const dots = mini.front.dots.children[0]?.children[0]?.children ?? []
+                  check(dots.filter(d => d.visible && d.width === 2).length === 2, "a busy day shows its dots: " + dots.filter(d => d.visible && d.width === 2).length)
                   ready = holder(new Date(2026, 11, 1, 12))
                   mini.month = new Date(2026, 11, 1, 12)
                   check(mini.front === ready, "the step shows the page built for December")

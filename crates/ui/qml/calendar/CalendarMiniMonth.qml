@@ -153,8 +153,11 @@ ColumnLayout {
                     readonly property string dayKey: dateValue.toDateString()
                     readonly property bool current: dayKey === mini.today.toDateString()
                     readonly property real day: page.firstNumber + index
-                    readonly property bool within: mini.within(dateValue, day)
-                    readonly property int count: mini.busy(dateValue, day)
+                    // The band and the busy dots follow the range on the screen: only the page on the
+                    // screen keeps them, so a page made ahead does not work on each landing. It
+                    // reads them once when it comes to the front.
+                    readonly property bool within: page === mini.front && mini.within(dateValue, day)
+                    readonly property int count: page === mini.front ? mini.busy(dateValue, day) : 0
                     Accessible.selected: within
                     Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 27
                     padding: 0; hoverEnabled: true
@@ -198,14 +201,21 @@ ColumnLayout {
                 model: 42
                 Item {
                     required property int index
-                    readonly property int count: mini.busy(null, page.firstNumber + index)
+                    readonly property int count: page === mini.front ? mini.busy(null, page.firstNumber + index) : 0
                     Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 27
+                    // Up to three dots, made once: a new count shows or hides them. A count as the
+                    // Repeater's model made them again each time the range moved (every landing).
+                    readonly property int dots: Math.min(3, Math.ceil(count / 3))
                     Row {
                         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 1 }
                         spacing: 1
                         Repeater {
-                            model: Math.min(3, Math.ceil(parent.parent.count / 3))
-                            Rectangle { width: 2; height: 2; radius: 1; color: Theme.fgSubtle }
+                            model: 3
+                            Rectangle {
+                                required property int index
+                                visible: index < parent.parent.dots
+                                width: 2; height: 2; radius: 1; color: Theme.fgSubtle
+                            }
                         }
                     }
                 }

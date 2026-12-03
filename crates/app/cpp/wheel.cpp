@@ -76,8 +76,9 @@ void hyperbox_app_install_wheel_debug()
     qApp->installEventFilter(new WheelLog(qApp));
 }
 
-bool hyperbox_app_send_wheel(double x, double y, std::int32_t pixel_dy, std::int32_t angle_dy,
-                            std::int32_t phase, bool touchpad, std::int32_t modifiers)
+bool hyperbox_app_send_wheel(double x, double y, std::int32_t pixel_dx, std::int32_t pixel_dy,
+                            std::int32_t angle_dx, std::int32_t angle_dy, std::int32_t phase,
+                            bool touchpad, std::int32_t modifiers, std::int64_t timestamp)
 {
     QWindow *window = visibleWindow();
     if (!window)
@@ -87,9 +88,10 @@ bool hyperbox_app_send_wheel(double x, double y, std::int32_t pixel_dy, std::int
         clock.start();
     const QPointF local(x, y);
     QWindowSystemInterface::handleWheelEvent(
-            window, ulong(clock.elapsed()),
+            window, ulong(timestamp < 0 ? clock.elapsed() : timestamp),
             QPointingDevice::primaryPointingDevice(), local, window->mapToGlobal(local),
-            QPoint(0, pixel_dy), QPoint(0, angle_dy), Qt::KeyboardModifiers::fromInt(modifiers),
+            QPoint(pixel_dx, pixel_dy), QPoint(angle_dx, angle_dy),
+            Qt::KeyboardModifiers::fromInt(modifiers),
             static_cast<Qt::ScrollPhase>(phase),
             touchpad && phase != Qt::ScrollBegin ? Qt::MouseEventSynthesizedBySystem
                                                  : Qt::MouseEventNotSynthesized);

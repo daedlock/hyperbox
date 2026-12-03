@@ -64,6 +64,18 @@ AppFrame {
     Component.onCompleted: if (!narrow) nav.focusCurrent()
     Keys.onShortcutOverride: event => event.accepted = event.text >= " " && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
 
+    // NavRouter's surface: Back goes one page back (an account to Accounts, a narrow section to the
+    // list), then to the mail. There is no forward.
+    readonly property bool canNavigateBack: visible && enabled && !pages.busy
+    readonly property bool canNavigateForward: false
+    function navigateBack() {
+        if (!canNavigateBack) return
+        if (pages.accountId >= 0) pages.accountId = -1
+        else if (narrow && !pages.listOpen) pages.showList()
+        else closed()
+    }
+    function navigateForward() {}
+
     Shortcut {
         sequence: "Esc"
         enabled: root.visible && root.enabled && !pages.busy

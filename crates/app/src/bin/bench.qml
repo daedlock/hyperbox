@@ -169,12 +169,61 @@ Window {
         { name: "reader-scroll", ms: 4000,
           start: () => { root.select(root.longest()); readerScroll.restart() },
           stop: () => readerScroll.stop() },
+        // Two-finger swipe back on the compact thread page (MailSwipe, the stack stills): a flick
+        // that goes back, the push to the thread again, a short slow swipe that springs back.
+        { name: "swipe-back", ms: 6000, every: 700,
+          start: () => { shell.frameWidth = 600; shell.listPane.currentIndex = 0; shell.showPage(2) },
+          tick: () => {
+              root.cycle++
+              if (shell.page !== 2) shell.showPage(2)
+              else if (root.cycle % 3 === 1) root.swipe(4, 40, 0)
+              else root.swipe(4, 8, 200)
+          },
+          stop: () => { root.swipeSteps = []; shell.frameWidth = Qt.binding(() => shell.width) } },
+        // The same pages as swipe-back with no gesture: back (Esc's path) and the push again.
+        { name: "page-back", ms: 6000, every: 700,
+          start: () => { shell.frameWidth = 600; shell.listPane.currentIndex = 0; shell.showPage(2) },
+          tick: () => { if (shell.page !== 2) shell.showPage(2); else shell.navigateBack() },
+          stop: () => shell.frameWidth = Qt.binding(() => shell.width) },
+        // Two-finger swipes through the history on a wide window (MailSwipe, the BackChevron):
+        // back and forward in turn, each one a flick that commits.
+        { name: "history-swipe", ms: 6000, every: 700,
+          start: () => { shell.listPane.currentIndex = 0; shell.listPane.currentIndex = 1 },
+          tick: () => root.swipe(++root.cycle % 2 ? 4 : -4, 40, 0),
+          stop: () => root.swipeSteps = [] },
         // E on the open thread; `latency`: ms from E to the first frame where the thread has left
         // the list and the reader shows another thread.
         { name: "archive", ms: 4000, every: 400,
           start: () => shell.listPane.currentIndex = 0,
           tick: () => root.archive() },
     ]
+
+    // A two-finger touchpad swipe over the reader through Qt's platform input (WheelInput), one
+    // event per 8 ms tick: ScrollBegin, `count` updates of `dx` finger px, ScrollEnd `pause` ms
+    // after the last.
+    property int cycle: 0
+    property var swipeSteps: []
+    Timer {
+        id: swiper
+        interval: 8
+        repeat: true
+        onTriggered: {
+            const step = root.swipeSteps.shift()
+            if (step) step()
+            else stop()
+        }
+    }
+    function swipe(dx, count, pause) {
+        const p = shell.readerPane.mapToItem(null, shell.readerPane.width / 2, shell.readerPane.height / 2)
+        const now = () => Clock.micros() / 1000
+        const send = (pdx, phase) => WheelInput.sendAt(p.x, p.y, pdx, 0, 12 * pdx, 0, phase, true, 0, now())
+        const steps = [() => send(0, Qt.ScrollBegin)]
+        for (let i = 0; i < count; i++) steps.push(() => send(dx, Qt.ScrollUpdate))
+        for (let i = 0; i < pause / 8; i++) steps.push(() => {})
+        steps.push(() => send(0, Qt.ScrollEnd))
+        swipeSteps = steps
+        swiper.restart()
+    }
 
     // --- Real-mail scenarios (a copy of real mail: HYPERBOX_DATA_DIR) ---
     property var latencies: []

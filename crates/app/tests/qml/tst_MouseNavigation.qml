@@ -10,6 +10,8 @@ Item {
     property real digest: -1
     AppShell { id: shell; width: parent.width; height: parent.height; commandCenter: commands }
     CommandCenter { id: commands; sources: shell.commandSources; keysEnabled: shell.paletteKeys }
+    // As Main wires it: the side buttons go to the mail.
+    NavRouter { anchors.fill: parent; z: 10; surface: shell }
 
     function find(item, matches) {
         if (!item || !item.visible) return null

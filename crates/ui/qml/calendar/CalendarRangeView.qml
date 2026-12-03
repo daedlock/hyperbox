@@ -11,7 +11,10 @@ Item {
     required property Component eventDelegate
     required property date today
     property int nowMinute: 0
-    property real hourHeight: 52
+    // Zoom past the day view (D7): each step makes the hours Theme.gesture.zoomStep times taller.
+    property real hourZoom: 0
+    readonly property int maxHourZoom: 2
+    readonly property real hourHeight: 52 * Math.pow(Theme.gesture.zoomStep, hourZoom)
     property real gutter: 64
     readonly property real headerHeight: 40
     readonly property real laneRow: 26
@@ -61,6 +64,38 @@ Item {
             && e.day + e.span > frame.first && matches(e) ? Math.max(n, e.lane + 1) : n, 1)
     }
     function contentMoved(y) { if (contentY !== y) contentY = y }
+    // Hours `steps` zoom steps taller (negative: shorter), with the time at `y` (in the view) kept
+    // where it is: one eased change over duration-base.
+    property real zoomAnchorMinute: 0
+    property real zoomAnchorY: 0
+    property bool hourZooming: false
+    function zoomHours(steps, y) {
+        const to = Math.max(0, Math.min(maxHourZoom, Math.round(hourZoom) + steps))
+        if (to === Math.round(hourZoom)) return false
+        const inGrid = y - headerHeight - laneHeight
+        zoomAnchorY = inGrid
+        zoomAnchorMinute = (contentY + inGrid) / hourHeight * 60
+        hourStep.stop()
+        hourZooming = true
+        hourStep.to = to
+        hourStep.duration = Theme.duration.base * Theme.motionScale
+        hourStep.start()
+        return true
+    }
+    onHourHeightChanged: {
+        if (!hourZooming) return
+        const grid = front?.grid
+        const most = Math.max(0, hourHeight * 24 - (grid?.height ?? 0))
+        contentY = Math.max(0, Math.min(most, zoomAnchorMinute * hourHeight / 60 - zoomAnchorY))
+    }
+    NumberAnimation {
+        id: hourStep
+        target: rangeView
+        property: "hourZoom"
+        onStopped: rangeView.hourZooming = false
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: Theme.easing.standard
+    }
 
     // The motions; each takes a frame { data, start, first, days, motion }.
     function show(frame) { strip.show(frame); settleLanes() }

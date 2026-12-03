@@ -914,6 +914,8 @@ FocusScope {
     Shortcut { sequence: "J"; enabled: root.calendarKeys; onActivated: root.stepRange(1, root.repeated("J")) }
     Shortcut { sequence: "K"; enabled: root.calendarKeys; onActivated: root.stepRange(-1, root.repeated("K")) }
     Shortcut { sequence: "T"; enabled: root.calendarKeys; onActivated: root.goToday(root.repeated("T")) }
+    Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; enabled: root.calendarKeys; onActivated: zoom.keyboard(1) }
+    Shortcut { sequence: "Ctrl+-"; enabled: root.calendarKeys; onActivated: zoom.keyboard(-1) }
     // The mouse's Back and Forward buttons and Alt+Left/Right go to the previous and next range, as
     // K and J and a committed swipe.
     Shortcut { sequence: "Alt+Left"; enabled: root.calendarKeys; onActivated: root.stepRange(-1, root.repeated("Alt+Left")) }
@@ -1081,6 +1083,13 @@ FocusScope {
                     visible: !root.setupShown
                     // After the setup's done: the week fades in 8 px up while the setup fades out.
                     transform: Translate { id: stageRise }
+                    // Zoom (a pinch, Ctrl+wheel, Ctrl+= and Ctrl+-): month, week, day around the
+                    // date under the pointer, then taller hours in the day view, and back.
+                    Gestures.zoom: true
+                    Gestures.onZoomBegan: center => zoom.begin(center, true)
+                    Gestures.onZoomMoved: (scale, center) => zoom.follow(GestureMotion.zoomSteps(scale))
+                    Gestures.onZoomEnded: velocity => zoom.release()
+                    Gestures.onZoomStepped: (steps, center) => { zoom.begin(center, true); zoom.apply(steps); zoom.hide() }
                     ParallelAnimation {
                         id: stageEnter
                         PropertyAction { target: stage; property: "opacity"; value: 0 }
@@ -1097,6 +1106,119 @@ FocusScope {
                                     easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter
                                 }
                             }
+                        }
+                    }
+                    // While the fingers pinch, the place a zoom in goes to gets an accent outline and
+                    // the rest dims; a zoom out dims it all. Only opacity follows the fingers: the shapes are
+                    // placed once, when the pinch starts. A release past gesture-commit of a step
+                    // changes the view (M5) or the hours; a strong pinch takes more steps.
+                    Item {
+                        id: zoom
+                        anchors.fill: parent
+                        z: 10
+                        visible: false
+                        property point at
+                        property var date: null
+                        property bool canIn: false
+                        property bool canOut: false
+                        property real steps: 0
+                        property rect place: Qt.rect(0, 0, 0, 0)
+
+                        // The zoom level: month 0, week 1, day 2, then the hour steps.
+                        function level() {
+                            return root.viewMode === "month" ? 0 : root.viewMode === "week" ? 1 : 2 + Math.round(range.hourZoom)
+                        }
+                        function begin(p, pointer) {
+                            fadeOut.stop()
+                            at = p
+                            steps = 0
+                            date = null
+                            const mode = root.viewMode
+                            if (pointer && mode === "month") {
+                                const row = Math.max(0, Math.min(5, Math.floor((p.y - monthStrip.headerHeight) / monthStrip.unit)))
+                                const col = Math.max(0, Math.min(6, Math.floor(p.x / (width / 7))))
+                                date = root.addDays(root.frame.start, row * 7 + col)
+                                place = Qt.rect(0, monthStrip.headerHeight + row * monthStrip.unit, width, monthStrip.unit)
+                            } else if (pointer && mode === "week") {
+                                const days = root.frame.days
+                                const colWidth = (width - range.gutter) / days
+                                const col = Math.max(0, Math.min(days - 1, Math.floor((p.x - range.gutter) / colWidth)))
+                                date = root.addDays(root.frame.start, root.frame.first + col)
+                                place = Qt.rect(range.gutter + col * colWidth, 0, colWidth, height)
+                            } else if (mode === "day") {
+                                place = Qt.rect(range.gutter, p.y - range.hourHeight / 2, width - range.gutter, range.hourHeight)
+                            } else {
+                                place = Qt.rect(0, 0, width, height)
+                            }
+                            canIn = level() < 2 + range.maxHourZoom
+                            canOut = level() > 0
+                            light.opacity = 0
+                            shade.opacity = 0
+                            opacity = 1
+                            visible = pointer
+                        }
+                        function follow(s) {
+                            steps = s
+                            const k = Math.min(1, Math.abs(s))
+                            light.opacity = s > 0 && canIn ? k : 0
+                            shade.opacity = (s > 0 && canIn) || (s < 0 && canOut) ? k : 0
+                        }
+                        function release() {
+                            apply(Math.sign(steps) * Math.floor(Math.abs(steps) + 1 - Theme.gesture.commit))
+                            hide()
+                        }
+                        function hide() {
+                            if (!visible) return
+                            fadeOut.duration = Theme.fade(Theme.duration.exit)
+                            fadeOut.start()
+                        }
+                        // `n` steps in (positive) or out from the level now.
+                        function apply(n) {
+                            const from = level()
+                            const to = Math.max(0, Math.min(2 + range.maxHourZoom, from + n))
+                            if (to === from) return
+                            if (from >= 2 && to >= 2) {
+                                range.zoomHours(to - from, at.y)
+                                return
+                            }
+                            range.hourZoom = Math.max(0, to - 2)
+                            if (to > from && date) root.viewDate = date
+                            root.changeView(["month", "week", "day"][Math.min(2, to)])
+                        }
+                        // The keyboard zooms around the date on the screen and the middle of the hours.
+                        function keyboard(n) {
+                            begin(Qt.point(width / 2, height / 2), false)
+                            apply(n)
+                        }
+
+                        Rectangle {
+                            id: light
+                            x: zoom.place.x; y: zoom.place.y; width: zoom.place.width; height: zoom.place.height
+                            radius: Theme.radiusMd
+                            color: "transparent"
+                            border.width: 2
+                            border.color: Theme.accent
+                            opacity: 0
+                        }
+                        // The dim: four parts around the place (all of it for a zoom out).
+                        Item {
+                            id: shade
+                            anchors.fill: parent
+                            opacity: 0
+                            readonly property rect hole: zoom.steps > 0 ? zoom.place : Qt.rect(0, 0, 0, 0)
+                            readonly property color tint: Qt.alpha(Theme.scrim, Theme.gesture.dim)
+                            Rectangle { color: shade.tint; x: 0; y: 0; width: parent.width; height: shade.hole.y }
+                            Rectangle { color: shade.tint; x: 0; y: shade.hole.y + shade.hole.height; width: parent.width; height: parent.height - y }
+                            Rectangle { color: shade.tint; x: 0; y: shade.hole.y; width: shade.hole.x; height: shade.hole.height }
+                            Rectangle { color: shade.tint; x: shade.hole.x + shade.hole.width; y: shade.hole.y; width: parent.width - x; height: shade.hole.height }
+                        }
+                        OpacityAnimator {
+                            id: fadeOut
+                            target: zoom
+                            to: 0
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.easing.exit
+                            onFinished: zoom.visible = false
                         }
                     }
                     CalendarRangeView {

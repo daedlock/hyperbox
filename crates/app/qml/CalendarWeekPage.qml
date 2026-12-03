@@ -465,7 +465,7 @@ FocusScope {
         id: controller
         model: root.weekModel
         range: range
-        month: monthStrip
+        month: monthView
         firstDay: root.firstDay
         scope: root.scope
         hidden: root.hiddenCalendars
@@ -879,13 +879,13 @@ FocusScope {
         if (eventMenu.item?.visible) eventMenu.item.close()
         if (actionPanel.item?.visible) actionPanel.item.close()
         if (navigationOpen) navigationOpen = false
-        monthStrip.front?.body.item?.closeOverflow()
+        monthView.closeOverflow()
         cancelPicking()
     }
     onVisibleEventsChanged: if (selectedKey) Qt.callLater(updateOpenCard)
     readonly property bool editing: eventEditor.item?.visible ?? false
     readonly property bool calendarKeys: activePage && bookingView === "" && !workspaceMenuOpen && !navigationOpen && !commands.opened && !toolbar.search.input.activeFocus && !creating && !editing
-        && !details.item?.visible && !actionPanel.item?.visible && !eventMenu.item?.visible && !(monthStrip.front?.body.item?.overflowOpen ?? false) && !pickingSlot
+        && !details.item?.visible && !actionPanel.item?.visible && !eventMenu.item?.visible && !monthView.overflowOpen && !pickingSlot
 
     // A key that auto-repeats makes every motion instant (calendar.md, Motion). Shortcut gives no
     // repeat flag: a second activation of the same key within about one repeat interval is one.
@@ -1134,10 +1134,10 @@ FocusScope {
                             date = null
                             const mode = root.viewMode
                             if (pointer && mode === "month") {
-                                const row = Math.max(0, Math.min(5, Math.floor((p.y - monthStrip.headerHeight) / monthStrip.unit)))
+                                const row = Math.max(0, Math.min(5, Math.floor((p.y - monthView.headerHeight) / monthView.unit)))
                                 const col = Math.max(0, Math.min(6, Math.floor(p.x / (width / 7))))
                                 date = root.addDays(root.frame.start, row * 7 + col)
-                                place = Qt.rect(0, monthStrip.headerHeight + row * monthStrip.unit, width, monthStrip.unit)
+                                place = Qt.rect(0, monthView.headerHeight + row * monthView.unit, width, monthView.unit)
                             } else if (pointer && mode === "week") {
                                 const days = root.frame.days
                                 const colWidth = (width - range.gutter) / days
@@ -1258,34 +1258,27 @@ FocusScope {
                             if (root.editing) eventEditor.item.place()
                         }
                     }
-                    // The month: weeks on one vertical track (M1, M3). A vertical swipe follows the
-                    // fingers and lands on a week row; a wheel notch moves one row; a sideways swipe
-                    // or wheel goes to the next or previous month.
-                    CalendarStrip {
-                        id: monthStrip
+                    // The month: weeks as rows on one vertical list (M1, M3). A vertical swipe follows
+                    // the fingers and lands on a week row; a wheel notch moves one row; a sideways
+                    // swipe or wheel slides the next or previous month in.
+                    CalendarMonth {
+                        id: monthView
                         anchors.fill: parent
                         visible: false
-                        vertical: true
-                        paneCount: 5
-                        unit: span / 6
-                        ahead: () => [controller.neighbour(-1), controller.neighbour(1), controller.monthFrame(-1), controller.monthFrame(1)]
-                        headerHeight: 30
-                        header: Component {
-                            RowLayout {
-                                spacing: 0
-                                Repeater {
-                                    model: 7
-                                    Label {
-                                        required property int index
-                                        Layout.fillWidth: true; Layout.preferredWidth: 1
-                                        leftPadding: 8; style: Theme.text.caption; color: Theme.fgMuted
-                                        text: Format.locale.toString(root.addDays(root.weekOf(root.today), index), "ddd")
-                                    }
-                                }
-                            }
-                        }
-                        neighbour: side => controller.neighbour(side)
+                        today: root.today
+                        paletteData: eventPalette
+                        firstDay: root.firstDay
+                        matches: e => root.matches(e)
+                        filterKey: root.searchText
+                        block: start => controller.monthBlock(start)
+                        aside: side => controller.monthFrame(side)
                         onSnapped: steps => root.shiftWeeks(steps, "adopt")
+                        onAcrossSettled: side => root.stepRange(side, false, "adopt")
+                        onOpenEvent: (anchor, event, point) => root.showDetails(anchor, event, point)
+                        onMenuRequested: (anchor, event, point) => root.showMenu(anchor, event, point)
+                        onDeleteRequested: (anchor, event) => root.invokeEventAction("delete", anchor, null, event)
+                        onNewEvent: (date, anchor, point) => root.createOnDate(date, 540, anchor, point)
+                        onOpenDay: date => root.openDay(date)
 
                         property bool sideways: false
                         property real swiped: 0
@@ -1296,10 +1289,8 @@ FocusScope {
                             if (sideways) settleAcross(vx)
                             else snap(vy)
                         }
-                        Gestures.onWheelStepped: steps => slideAcross(steps < 0 ? 1 : -1)
                         // Sideways: the next or previous month follows beside and slides into place.
-                        aside: side => controller.monthFrame(side)
-                        onAcrossSettled: side => root.stepRange(side, false, "adopt")
+                        Gestures.onWheelStepped: steps => slideAcross(steps < 0 ? 1 : -1)
                         function swipeTo(dx, dy) {
                             if (sideways) {
                                 followAcross(dx)
@@ -1314,25 +1305,11 @@ FocusScope {
                             target: null
                             onWheel: event => {
                                 if (event.modifiers !== Qt.NoModifier || event.angleDelta.y === 0) { event.accepted = false; return }
-                                monthStrip.notchRest += event.angleDelta.y
-                                const rows = Math.trunc(monthStrip.notchRest / 120)
-                                monthStrip.notchRest -= rows * 120
+                                monthView.notchRest += event.angleDelta.y
+                                const rows = Math.trunc(monthView.notchRest / 120)
+                                monthView.notchRest -= rows * 120
                                 if (rows) root.shiftWeeks(-rows, "notch")
                             }
-                        }
-                        pane: CalendarMonth {
-                            property var frame: null
-                            // A pane with no frame shows nothing and follows nothing.
-                            start: frame?.start ?? new Date(0)
-                            focusDate: frame?.viewDate ?? new Date(0)
-                            today: root.today
-                            events: (frame?.data.events ?? []).filter(e => root.matches(e))
-                            paletteData: eventPalette
-                            onOpenEvent: (anchor, event, point) => root.showDetails(anchor, event, point)
-                            onMenuRequested: (anchor, event, point) => root.showMenu(anchor, event, point)
-                            onDeleteRequested: (anchor, event) => root.invokeEventAction("delete", anchor, null, event)
-                            onNewEvent: (date, anchor, point) => root.createOnDate(date, 540, anchor, point)
-                            onOpenDay: date => root.openDay(date)
                         }
                     }
                     Label {

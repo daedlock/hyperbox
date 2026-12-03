@@ -34,7 +34,7 @@ Item {
     CalendarWeekPage { id: week; anchors.fill: parent }
 
     readonly property Item range: find(week, i => i.rangesRequested !== undefined && i.daysRequested !== undefined)
-    readonly property Item monthStrip: find(week, i => i.vertical === true && i.snapped !== undefined)
+    readonly property Item monthStrip: find(week, i => i.followAcross !== undefined && i.anchor !== undefined)
     readonly property Item mini: find(week, i => i.monthStepped !== undefined)
 
     // A touchpad swipe: ScrollBegin, `count` updates of (dx, dy) finger px `dt` ms apart, ScrollEnd.
@@ -111,11 +111,22 @@ Item {
             { what: "Alt+Left goes one week earlier",
               until: () => day(week.rangeStart) === day(week.addDays(new Date(test.before), -7)) && !range.moving,
               then: () => week.changeView("month") },
-            { what: "the month shows", until: () => week.shownMode === "month" && monthStrip.front && !monthStrip.moving,
+            { what: "the month shows", until: () => week.shownMode === "month" && monthStrip.frame && !monthStrip.moving,
               then: () => {
                   test.before = day(week.frame.start)
-                  // Two week rows, slowly.
-                  swipe(monthStrip, 0, -1, Math.round(monthStrip.unit * 2 / 2.5), 20)
+                  // Two week rows, slowly. The landing (at once: motionScale 0) moves the list
+                  // only: the rows were given their weeks ahead, so it gives no row a week.
+                  const p = monthStrip.mapToItem(null, monthStrip.width / 2, monthStrip.height / 2)
+                  WheelInput.sendAt(p.x, p.y, 0, 0, 0, 0, Qt.ScrollBegin, true, 0, clock)
+                  for (let i = 0; i < Math.round(monthStrip.unit * 2 / 2.5); i++) {
+                      clock += 20
+                      WheelInput.sendAt(p.x, p.y, 0, -1, 0, -12, Qt.ScrollUpdate, true, 0, clock)
+                  }
+                  const assigns = monthStrip.assigns, anchor = monthStrip.anchor
+                  WheelInput.sendAt(p.x, p.y, 0, 0, 0, 0, Qt.ScrollEnd, true, 0, clock)
+                  clock += 1000
+                  check(monthStrip.anchor === anchor + 2, "the list landed at once: " + (monthStrip.anchor - anchor))
+                  check(monthStrip.assigns === assigns, "a landing gives no row a week: " + (monthStrip.assigns - assigns))
               } },
             { what: "a vertical swipe in the month lands two week rows on",
               until: () => day(week.frame.start) === day(week.addDays(new Date(test.before), 14)) && !monthStrip.moving,
@@ -135,10 +146,9 @@ Item {
                       clock += 20
                       WheelInput.sendAt(p.x, p.y, -1, 0, -12, 0, Qt.ScrollUpdate, true, 0, clock)
                   }
-                  const shown = monthStrip.cells().filter(c => c.visible)
-                  const beside = shown.find(c => c !== monthStrip.front)
-                  check(shown.length === 2 && beside && Math.abs(beside.body.x - monthStrip.front.body.x - monthStrip.width) < 1,
-                        "the next month follows beside the month: " + shown.length + " panes, " + (beside ? beside.body.x : "none"))
+                  const beside = monthStrip.groupFor(1)
+                  check(beside.visible && Math.abs(beside.x - monthStrip.groupFor(0).x - monthStrip.width) < 1,
+                        "the next month follows beside the month: " + beside.visible + ", " + beside.x)
                   WheelInput.sendAt(p.x, p.y, 0, 0, 0, 0, Qt.ScrollEnd, true, 0, clock)
                   clock += 1000
               } },
@@ -149,7 +159,7 @@ Item {
                   next.setMonth(next.getMonth() + 1)
                   check(Qt.formatDate(week.viewDate, "yyyy-MM") === Qt.formatDate(next, "yyyy-MM"),
                         "one month on: " + Qt.formatDate(week.viewDate, "yyyy-MM"))
-                  check(monthStrip.front.body.x === 0, "the month is back in place")
+                  check(monthStrip.groupFor(0).x === 0 && !monthStrip.groupFor(1).visible, "the month is back in place")
                   if (!mini || !mini.visible) { console.info("mini month not shown at this width"); return }
                   test.before = Qt.formatDate(mini.month, "yyyy-MM")
                   swipe(mini, 6, 0, 8, 10)

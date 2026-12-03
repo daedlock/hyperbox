@@ -134,7 +134,7 @@ Item {
                   if (!test.check(mini?.monthShown.getMonth() === calendar.viewDate.getMonth(), "mini calendar shows another month")) return false
                   const nov12 = test.find(calendar, i => i.visible && i.entries?.some(e => e.title === "Product sync"))
                   if (!nov12 || !nov12.entries.some(e => e.allDay)) return false
-                  const more = test.named(nov12, "monthMore_" + nov12.index)
+                  const more = test.named(nov12, "monthMore_" + nov12.dayNumber)
                   return test.click(more)
               } },
             { what: "a click on the event in the day list", until: () => {

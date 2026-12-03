@@ -17,8 +17,6 @@ ColumnLayout {
     required property int firstDay
     // The date that takes keyboard focus.
     property date keyboardDate: today
-    // It follows the range on the screen: each day compares a text made once, not two dates.
-    readonly property string keyboardKey: keyboardDate.toDateString()
     // True for a date in the range on the screen (the selection band). `day` is the date's day
     // number (UTC days since 1970), made once per page, so a cell does no date arithmetic.
     property var within: (date, day) => false
@@ -75,12 +73,6 @@ ColumnLayout {
         to.z = 1; from.z = 0
         to.x = 0
         to.visible = true
-        // The page on the screen comes first in the item tree, so a search finds it first.
-        for (const page of all) {
-            if (page === to) continue
-            page.parent = null
-            page.parent = pages
-        }
         enterX.target = to
         enterX.from = 8 * side * Math.min(1, Theme.motionScale)
         dots.target = to.dots
@@ -134,8 +126,44 @@ ColumnLayout {
         id: page
         property date month
         readonly property real firstNumber: mini.dayNumber(mini.dayAt(month, 0))
+        readonly property var dates: Array.from({ length: 42 }, (_, i) => mini.dayAt(month, i))
         readonly property alias days: buttons
         readonly property alias dots: dotLayer
+        // The band, the busy counts and the keyboard focus follow the range on the screen. Only
+        // the page on the screen keeps them, so a page made ahead does no work on a landing. One
+        // pass reads them and sets only the days that change: a binding in each of the 42 days
+        // read the range, which changes several times in one landing of the month view.
+        readonly property bool live: page === mini.front
+        property var marks: null
+        // Reads what the band and the dots depend on (every day reads the same values), so any
+        // change of them asks for one pass after the others of the same change.
+        readonly property var inputs: live ? [mini.within(dates[0], firstNumber), mini.busy(dates[0], firstNumber), ({})] : null
+        onInputsChanged: if (live) paintSoon.restart()
+        Timer { id: paintSoon; interval: 0; onTriggered: page.paint() }
+        // A page that comes to the screen shows its marks at once.
+        onLiveChanged: paint()
+        onDatesChanged: if (live) paint()
+        function paint() {
+            paintSoon.stop()
+            marks = live ? dates.map((d, i) => [mini.within(d, firstNumber + i), mini.busy(d, firstNumber + i)]) : null
+            for (let i = 0; i < 42; ++i) mark(i)
+        }
+        readonly property int focusIndex: live ? mini.dayNumber(mini.keyboardDate) - firstNumber : -1
+        onFocusIndexChanged: {
+            const before = buttons.itemAt(focused), after = buttons.itemAt(focusIndex)
+            if (before) before.focusPolicy = Qt.ClickFocus
+            if (after) after.focusPolicy = Qt.StrongFocus
+            focused = focusIndex
+        }
+        property int focused: -1
+        function mark(i) {
+            const within = marks ? marks[i][0] : false
+            const count = marks ? marks[i][1] ?? 0 : 0
+            const button = buttons.itemAt(i), dot = dotItems.itemAt(i)
+            if (button && button.within !== within) button.within = within
+            if (button && button.count !== count) button.count = count
+            if (dot && dot.count !== count) dot.count = count
+        }
         width: pages.width
         implicitHeight: grid.implicitHeight
         GridLayout {
@@ -145,24 +173,28 @@ ColumnLayout {
             Repeater {
                 id: buttons
                 model: 42
+                onItemAdded: (i, item) => {
+                    page.mark(i)
+                    if (i !== page.focusIndex) return
+                    item.focusPolicy = Qt.StrongFocus
+                    page.focused = i
+                }
                 T.AbstractButton {
                     id: dateButton
                     required property int index
-                    readonly property date dateValue: mini.dayAt(page.month, index)
+                    readonly property date dateValue: page.dates[index]
                     readonly property bool currentMonth: dateValue.getMonth() === page.month.getMonth()
                     readonly property string dayKey: dateValue.toDateString()
                     readonly property bool current: dayKey === mini.today.toDateString()
                     readonly property real day: page.firstNumber + index
-                    // The band and the busy dots follow the range on the screen: only the page on the
-                    // screen keeps them, so a page made ahead does not work on each landing. It
-                    // reads them once when it comes to the front.
-                    readonly property bool within: page === mini.front && mini.within(dateValue, day)
-                    readonly property int count: page === mini.front ? mini.busy(dateValue, day) : 0
+                    // Set by the page (`mark`).
+                    property bool within: false
+                    property int count: 0
                     Accessible.selected: within
                     Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 27
                     padding: 0; hoverEnabled: true
                     Accessible.name: Format.locale.toString(dateValue, Locale.LongFormat)
-                    focusPolicy: page === mini.front && dayKey === mini.keyboardKey ? Qt.StrongFocus : Qt.ClickFocus
+                    focusPolicy: Qt.ClickFocus
                     function moveFocus(days) {
                         mini.keyboardMoved(new Date(dateValue.getFullYear(), dateValue.getMonth(), dateValue.getDate() + days, 12))
                     }
@@ -198,10 +230,13 @@ ColumnLayout {
             width: parent.width
             columns: 7; columnSpacing: 0; rowSpacing: 0
             Repeater {
+                id: dotItems
                 model: 42
+                onItemAdded: (i, item) => page.mark(i)
                 Item {
                     required property int index
-                    readonly property int count: page === mini.front ? mini.busy(null, page.firstNumber + index) : 0
+                    // Set by the page (`mark`).
+                    property int count: 0
                     Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 27
                     // Up to three dots, made once: a new count shows or hides them. A count as the
                     // Repeater's model made them again each time the range moved (every landing).

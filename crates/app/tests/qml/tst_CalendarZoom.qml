@@ -33,7 +33,7 @@ Item {
     CalendarWeekPage { id: week; anchors.fill: parent }
 
     readonly property Item range: find(week, i => i.rangesRequested !== undefined && i.daysRequested !== undefined)
-    readonly property Item monthStrip: find(week, i => i.vertical === true && i.snapped !== undefined)
+    readonly property Item monthStrip: find(week, i => i.followAcross !== undefined && i.anchor !== undefined)
     readonly property real step: Theme.gesture.zoomStep
 
     // The middle of column `col` of the week, in the window.
@@ -84,7 +84,7 @@ Item {
               } },
             { what: "Ctrl+- goes out to the week", until: () => week.shownMode === "week" && !range.moving,
               then: () => input.keyClick(Qt.Key_Minus, Qt.ControlModifier, -1) },
-            { what: "Ctrl+- goes out to the month", until: () => week.shownMode === "month" && monthStrip.front && !monthStrip.moving,
+            { what: "Ctrl+- goes out to the month", until: () => week.shownMode === "month" && monthStrip.frame && !monthStrip.moving,
               then: () => {
                   // The third week row, fifth day.
                   const p = monthStrip.mapToItem(null, monthStrip.width * 4.5 / 7, monthStrip.headerHeight + monthStrip.unit * 2.5)

@@ -18,10 +18,12 @@ Item {
     CalendarMonth {
         id: month
         anchors.fill: parent
-        start: new Date(2026,9,26,12); focusDate: new Date(2026,10,12,12); today: focusDate
+        today: new Date(2026,10,12,12); firstDay: 1
         paletteData: palette
-        events: Array.from({length:14}, (_, i) => ({key:"e:" + i, day:17, span:1, tone:1, shade:1,
-            allDay:i === 13, startMinute:600 + (12 - i) * 5, title:"Event " + i}))
+        // The six weeks from Monday 26 October; day 17 is 12 November.
+        Component.onCompleted: show({ start: new Date(2026,9,26,12), viewDate: new Date(2026,10,12,12),
+            data: { events: Array.from({length:14}, (_, i) => ({key:"e:" + i, day:17, span:1, tone:1, shade:1,
+                allDay:i === 13, startMinute:600 + (12 - i) * 5, title:"Event " + i})) } })
         onMenuRequested: (item, event, point) => {
             test.menuEvent = event.key
             test.menuPoint = point === null ? null : item.mapToItem(test, point.x, point.y)
@@ -42,7 +44,7 @@ Item {
         }
         return null
     }
-    function button() { return find(month, item => item.objectName === "monthMore_17") }
+    function button() { return find(month, item => item.objectName === "monthMore_" + Date.UTC(2026, 10, 12) / 86400000) }
     function card() { return find(month, item => item.item?.objectName === "calendarMonthOverflow")?.item }
     StepDriver {
         id: driver
@@ -85,7 +87,7 @@ Item {
                   const at = test.activatedAt
                   if (!at || test.selected.key !== "e:13" || Math.abs(at.x - test.expectedPoint.x) > 1 ||
                       Math.abs(at.y - test.expectedPoint.y) > 1) {driver.fail("month chip lost its pointer offset"); return}
-                  const blank = test.find(month, item => item.index === 4 && item.entries?.length === 0)
+                  const blank = test.find(month, item => item.dayNumber === Date.UTC(2026, 9, 30) / 86400000 && item.entries?.length === 0)
                   if (!blank) {driver.fail("empty month date is missing"); return}
                   test.expectedPoint = blank.mapToItem(test, 33, 53)
                   input.mouseClick(blank, 33, 53, Qt.LeftButton, Qt.NoModifier, -1)

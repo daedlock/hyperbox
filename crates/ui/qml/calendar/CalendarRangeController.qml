@@ -16,7 +16,7 @@ QtObject {
     // The calendar model: loadWeek, loadMonth, weekJson, loading; cachedRange and prefetch when it
     // has them (layout ahead).
     required property var model
-    // The Day and Week views (CalendarRangeView) and the Month view (a CalendarStrip of months).
+    // The Day and Week views (CalendarRangeView) and the Month view (CalendarMonth, a list of week rows).
     required property Item range
     required property Item month
     property int firstDay: 1
@@ -59,9 +59,9 @@ QtObject {
         if (typeof model.prefetch !== "function" || !f.data.startDate) return
         for (const side of [-1, 1]) {
             if (f.mode === "month") {
-                // The next and previous months (J, K) and the six weeks beside these (a swipe).
+                // The next and previous months (J, K, a sideways swipe). The month view asks for
+                // the weeks around it itself (monthBlock).
                 model.prefetch(key(dataStart("month", new Date(f.viewDate.getFullYear(), f.viewDate.getMonth() + side, 1, 12))), "month", scope, hiddenJson())
-                model.prefetch(key(addDays(f.start, side * 42)), "month", scope, hiddenJson())
             } else {
                 model.prefetch(key(addDays(f.start, side * 7)), "week", scope, hiddenJson())
             }
@@ -90,16 +90,30 @@ QtObject {
     // The frame beside the one on the screen, for a swipe (M3).
     function neighbour(side) {
         const f = frame
-        if (f.mode === "month") {
-            // The six weeks above or below: a month swipe moves by week rows.
-            const from = addDays(f.start, side * 42)
-            return aheadFrame(from, "month", { mode: "month", start: from, first: 0, days: 7, viewDate: f.viewDate })
-        }
         if (f.mode === "day" && f.first + side >= 0 && f.first + side < 7)
             return Object.assign({}, f, { first: f.first + side, motion: "" })
         const from = addDays(f.start, side * 7)
         return aheadFrame(from, "week", { mode: f.mode, start: from, first: f.mode === "day" ? (side > 0 ? 0 : 6) : 0,
                                           days: f.days, viewDate: addDays(f.viewDate, side * f.days) })
+    }
+    // The month layout of the six weeks from `from` (a week start), parsed once, or null while the
+    // model makes it: it asks for it, and rangeReady follows.
+    property var blocks: ({})
+    function monthBlock(from) {
+        const k = key(from)
+        const json = cachedJson(from, "month")
+        if (!json) {
+            if (typeof model.prefetch === "function") model.prefetch(k, "month", scope, hiddenJson())
+            return null
+        }
+        const hit = blocks[k]
+        if (hit && hit.json === json) return hit.data
+        let data
+        try { data = JSON.parse(json) } catch (e) { return null }
+        // A plain map: a new entry tells no binding. Old weeks go when it grows large.
+        if (Object.keys(blocks).length > 48) blocks = ({})
+        blocks[k] = { json: json, data: data }
+        return data
     }
     // The month `step` months away, as J and K ask for it (month view only).
     function monthFrame(step) {
@@ -122,7 +136,10 @@ QtObject {
         let text = ""
         if (data === null || typeof data === "string") {
             text = data ?? (model.weekJson || "")
-            try { data = JSON.parse(text || "{}") } catch (e) { data = {} }
+            // The month view has parsed this layout already (monthBlock): parsing it again cost up to 1 ms.
+            const hit = req.mode === "month" ? blocks[key(req.start)] : null
+            if (hit && text && hit.json === text) data = hit.data
+            else try { data = JSON.parse(text || "{}") } catch (e) { data = {} }
         }
         // An answer for another range is stale.
         if (data.startDate && data.startDate !== key(req.start)) return
@@ -132,8 +149,10 @@ QtObject {
         const update = isUpdate(req.kind)
         // The model's answer to a range that shows already, with the same text: nothing changed
         // (a step shows the layout made ahead, then the model answers with the same layout).
-        if (update && text && text === old.json && next.mode === old.mode && next.first === old.first
-                && utcDay(next.start) === utcDay(old.start)) return
+        // Navigation also keeps the same focus day.
+        if (text && text === old.json && next.mode === old.mode && next.first === old.first
+                && utcDay(next.start) === utcDay(old.start)
+                && (update || utcDay(next.viewDate) === utcDay(old.viewDate))) return
         const instant = req.immediate || !old.data.startDate || !active
         // The sidebar follows a slide when it lands, and anything else at once.
         let slides = false

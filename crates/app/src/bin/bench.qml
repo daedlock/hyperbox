@@ -59,6 +59,65 @@ Window {
         }
     }
 
+    // The calendar, for its gesture scenarios: made when the first of them starts.
+    Loader {
+        id: calendar
+        anchors.fill: parent
+        active: false
+        visible: active
+        sourceComponent: CalendarWeekPage {}
+    }
+    function showCalendar(mode) {
+        stage.visible = false
+        calendar.active = true
+        calendar.item.changeView(mode)
+    }
+    function hideCalendar() {
+        calendar.active = false
+        stage.visible = true
+    }
+    // Two-finger swipes through the platform path (WheelInput), as Wayland sends them: a begin,
+    // one update per frame at `fingerSpeed` finger px/s for `swipeMs`, an end. Each swipe goes the
+    // other way, so the calendar stays near its first range.
+    property real fingerSpeed: 600
+    property int swipeMs: 260
+    property int swipeSide: -1
+    function swipe(horizontal) {
+        const p = calendar.item.mapToItem(null, calendar.width * 0.6, calendar.height * 0.6)
+        fingers.at = p
+        fingers.horizontal = horizontal
+        fingers.left = swipeMs
+        fingers.rest = 0
+        swipeSide = -swipeSide
+        WheelInput.sendAt(p.x, p.y, 0, 0, 0, 0, Qt.ScrollBegin, true, 0, Clock.micros() / 1000)
+        fingers.start()
+    }
+    FrameAnimation {
+        id: fingers
+        property point at
+        property bool horizontal: true
+        property real left: 0
+        property real rest: 0
+        onTriggered: {
+            const t = Clock.micros() / 1000
+            rest += root.swipeSide * root.fingerSpeed * frameTime
+            const d = Math.trunc(rest)
+            rest -= d
+            if (d) WheelInput.sendAt(at.x, at.y, horizontal ? d : 0, horizontal ? 0 : d, horizontal ? 12 * d : 0, horizontal ? 0 : 12 * d, Qt.ScrollUpdate, true, 0, t)
+            left -= frameTime * 1000
+            if (left <= 0) {
+                stop()
+                WheelInput.sendAt(at.x, at.y, 0, 0, 0, 0, Qt.ScrollEnd, true, 0, t)
+            }
+        }
+    }
+    // A Shift+wheel notch: one range.
+    function notch() {
+        const p = calendar.item.mapToItem(null, calendar.width * 0.6, calendar.height * 0.6)
+        swipeSide = -swipeSide
+        WheelInput.sendAt(p.x, p.y, 0, 0, 0, swipeSide * 120, Qt.NoScrollPhase, false, Qt.ShiftModifier, Clock.micros() / 1000)
+    }
+
     // A tooltip that opens and closes on cue, for the overlay transition.
     Tooltip {
         id: tip
@@ -196,6 +255,12 @@ Window {
         { name: "archive", ms: 4000, every: 400,
           start: () => shell.listPane.currentIndex = 0,
           tick: () => root.archive() },
+        // The calendar's gestures (opening it is a scenario of its own, so its cost stays apart).
+        { name: "calendar-open", ms: 1500, start: () => root.showCalendar("week") },
+        { name: "calendar-swipe", ms: 6000, every: 700, tick: () => root.swipe(true) },
+        { name: "calendar-wheel", ms: 4000, every: 250, tick: () => root.notch() },
+        { name: "calendar-month", ms: 1500, start: () => calendar.item.changeView("month") },
+        { name: "calendar-month-swipe", ms: 6000, every: 700, tick: () => root.swipe(false), stop: () => root.hideCalendar() },
     ]
 
     // A two-finger touchpad swipe over the reader through Qt's platform input (WheelInput), one

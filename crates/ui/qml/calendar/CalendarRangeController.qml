@@ -42,20 +42,29 @@ QtObject {
     function key(value) { return Qt.formatDate(value, "yyyy-MM-dd") }
     function hiddenJson() { return JSON.stringify(hidden) }
     function isUpdate(kind) { return ["refresh", "calendars", "delete", "create", "move"].includes(kind) }
-    function cachedData(from, blockMode) {
-        if (typeof model.cachedRange !== "function") return null
-        const json = model.cachedRange(key(from), blockMode, scope, hiddenJson())
-        if (!json) return null
-        try { return JSON.parse(json) } catch (e) { return null }
+    // The layout made ahead for a range, as the model's text, or "".
+    function cachedJson(from, blockMode) {
+        return typeof model.cachedRange === "function" ? model.cachedRange(key(from), blockMode, scope, hiddenJson()) || "" : ""
+    }
+    // A frame for a range from the layout made ahead, or an empty one. It keeps the text (`json`),
+    // so a pane that holds the same text is used again as it is (CalendarStrip.take).
+    function aheadFrame(from, blockMode, fields) {
+        const json = cachedJson(from, blockMode)
+        let data = { startDate: key(from), events: [] }
+        if (json) { try { data = JSON.parse(json) } catch (e) {} }
+        return Object.assign({ data: data, json: json, motion: "" }, fields)
     }
     // The ranges on both sides are laid out ahead, so a step never waits.
     function prefetchAround(f) {
         if (typeof model.prefetch !== "function" || !f.data.startDate) return
         for (const side of [-1, 1]) {
-            const from = f.mode === "month"
-                ? dataStart("month", new Date(f.viewDate.getFullYear(), f.viewDate.getMonth() + side, 1, 12))
-                : addDays(f.start, side * 7)
-            model.prefetch(key(from), f.mode === "month" ? "month" : "week", scope, hiddenJson())
+            if (f.mode === "month") {
+                // The next and previous months (J, K) and the six weeks beside these (a swipe).
+                model.prefetch(key(dataStart("month", new Date(f.viewDate.getFullYear(), f.viewDate.getMonth() + side, 1, 12))), "month", scope, hiddenJson())
+                model.prefetch(key(addDays(f.start, side * 42)), "month", scope, hiddenJson())
+            } else {
+                model.prefetch(key(addDays(f.start, side * 7)), "week", scope, hiddenJson())
+            }
         }
     }
 
@@ -71,7 +80,7 @@ QtObject {
                       first: mode === "day" ? daysBetween(from, date) : 0, days: mode === "day" ? 1 : 7, viewDate: date }
         pending = req
         // A layout made ahead does not know of a change just written: only navigation uses it.
-        const cached = !isUpdate(kind) ? cachedData(from, mode === "month" ? "month" : "week") : null
+        const cached = !isUpdate(kind) ? cachedJson(from, mode === "month" ? "month" : "week") : ""
         if (cached) commit(req, cached)
         if (mode === "month") model.loadMonth(key(from), scope, hiddenJson())
         else model.loadWeek(key(from), scope, hiddenJson())
@@ -81,12 +90,25 @@ QtObject {
     // The frame beside the one on the screen, for a swipe (M3).
     function neighbour(side) {
         const f = frame
+        if (f.mode === "month") {
+            // The six weeks above or below: a month swipe moves by week rows.
+            const from = addDays(f.start, side * 42)
+            return aheadFrame(from, "month", { mode: "month", start: from, first: 0, days: 7, viewDate: f.viewDate })
+        }
         if (f.mode === "day" && f.first + side >= 0 && f.first + side < 7)
             return Object.assign({}, f, { first: f.first + side, motion: "" })
         const from = addDays(f.start, side * 7)
-        const data = cachedData(from, "week") ?? { startDate: key(from), events: [] }
-        return { mode: f.mode, start: from, first: f.mode === "day" ? (side > 0 ? 0 : 6) : 0, days: f.days,
-                 viewDate: addDays(f.viewDate, side * f.days), data: data, motion: "" }
+        return aheadFrame(from, "week", { mode: f.mode, start: from, first: f.mode === "day" ? (side > 0 ? 0 : 6) : 0,
+                                          days: f.days, viewDate: addDays(f.viewDate, side * f.days) })
+    }
+    // The month `step` months away, as J and K ask for it (month view only).
+    function monthFrame(step) {
+        const f = frame
+        if (f.mode !== "month") return null
+        const last = new Date(f.viewDate.getFullYear(), f.viewDate.getMonth() + step + 1, 0).getDate()
+        const date = new Date(f.viewDate.getFullYear(), f.viewDate.getMonth() + step, Math.min(last, f.viewDate.getDate()), 12)
+        const from = dataStart("month", date)
+        return aheadFrame(from, "month", { mode: "month", start: from, first: 0, days: 7, viewDate: date })
     }
     function takeNextKind() {
         const kind = nextKind
@@ -97,31 +119,41 @@ QtObject {
     function commit(req, json) {
         if (pending === req) pending = null
         let data = json
+        let text = ""
         if (data === null || typeof data === "string") {
-            try { data = JSON.parse(data ?? (model.weekJson || "{}")) } catch (e) { data = {} }
+            text = data ?? (model.weekJson || "")
+            try { data = JSON.parse(text || "{}") } catch (e) { data = {} }
         }
         // An answer for another range is stale.
         if (data.startDate && data.startDate !== key(req.start)) return
         const old = frame
         const next = { mode: req.mode, start: req.start, first: req.first, days: req.days,
-                       viewDate: req.viewDate, data: data, motion: "" }
+                       viewDate: req.viewDate, data: data, json: text, motion: "" }
         const update = isUpdate(req.kind)
+        // The model's answer to a range that shows already, with the same text: nothing changed
+        // (a step shows the layout made ahead, then the model answers with the same layout).
+        if (update && text && text === old.json && next.mode === old.mode && next.first === old.first
+                && utcDay(next.start) === utcDay(old.start)) return
         const instant = req.immediate || !old.data.startDate || !active
         // The sidebar follows a slide when it lands, and anything else at once.
         let slides = false
         frame = next
-        if (req.kind === "adopt" && next.mode !== "month" && old.mode === next.mode) {
-            range.adopt(next)
+        if (req.kind === "adopt" && old.mode === next.mode) {
+            if (next.mode === "month") month.adopt(next)
+            else range.adopt(next)
         } else if (next.mode !== old.mode) {
             showView(next, old, instant)
         } else if (next.mode === "month") {
-            const months = (next.viewDate.getFullYear() - old.viewDate.getFullYear()) * 12 + next.viewDate.getMonth() - old.viewDate.getMonth()
+            // The weeks run on one vertical track: a step of up to six weeks slides by rows (M1; a
+            // wheel notch over duration-base), a longer one or a sideways change ("across") is a
+            // push and fade from its side (M2).
+            const weeks = Math.round(daysBetween(old.start, next.start) / 7)
             if (instant) month.show(next)
-            else if (update && !months) { next.motion = req.kind; month.update(next) }
+            else if (update && !weeks) { next.motion = req.kind; month.update(next) }
             else if (req.kind === "scope") month.fadeOver(next)
-            else if (!months) month.update(next)
-            else if (Math.abs(months) === 1) { slides = true; month.slide(next, months * month.width) }
-            else month.jump(next, Math.sign(months))
+            else if (!weeks) month.update(next)
+            else if (req.kind === "across" || Math.abs(weeks) > 6) month.jump(next, Math.sign(weeks))
+            else { slides = true; month.slide(next, weeks * month.unit, req.kind === "notch" ? Theme.duration.base : Theme.duration.push) }
         } else {
             const shift = daysBetween(addDays(old.start, old.first), addDays(next.start, next.first))
             if (instant) range.show(next)
@@ -191,6 +223,11 @@ QtObject {
             else if (f.data.startDate)
                 controller.commit({ kind: controller.takeNextKind(), mode: f.mode, start: f.start, first: f.first, days: f.days, viewDate: f.viewDate },
                                   controller.model.weekJson)
+        }
+        // A layout made ahead is ready: the panes beside the front ones can take it.
+        function onRangeReady(start, mode) {
+            controller.range.prepareLater()
+            controller.month.prepareLater()
         }
         function onLoadingChanged() {
             if (!controller.model.loading && controller.pending) controller.commit(controller.pending, controller.model.weekJson)

@@ -268,10 +268,12 @@ FocusScope {
         viewChangeAnimated = false
         if (ready) selectDate(viewDate, "view", !animated)
     }
-    function stepRange(step, immediate = false) {
+    // `kind` "across": a sideways swipe or wheel in the month, which pushes the month in from its
+    // side instead of sliding the weeks.
+    function stepRange(step, immediate = false, kind = "range") {
         if (viewMode === "month") {
             const last = new Date(viewDate.getFullYear(), viewDate.getMonth()+step+1,0).getDate()
-            selectDate(new Date(viewDate.getFullYear(),viewDate.getMonth()+step,Math.min(last,viewDate.getDate()),12), "range", immediate)
+            selectDate(new Date(viewDate.getFullYear(),viewDate.getMonth()+step,Math.min(last,viewDate.getDate()),12), kind, immediate)
         } else selectDate(addDays(viewDate, step * (viewMode === "day" ? 1 : 7)), "range", immediate)
     }
     // M4: Today also puts the now line a third from the top, once the frame with today shows.
@@ -286,7 +288,18 @@ FocusScope {
     property bool scrollToNow: false
     property string scope: ""
     property var hiddenCalendars: []
-    readonly property var accounts: week.accounts ?? []
+    // The accounts of the range on the screen. A new range most often has the same accounts: the
+    // list stays the same object then, so the palette, the notices and the sidebar do not build
+    // every event color and row again on each step.
+    property var accounts: []
+    property string accountsText: "[]"
+    onWeekChanged: {
+        const list = week.accounts ?? []
+        const text = JSON.stringify(list)
+        if (text === accountsText) return
+        accountsText = text
+        accounts = list
+    }
     readonly property var events: week.events ?? []
     readonly property string scopeName: {
         for (const account of accounts) {
@@ -620,6 +633,18 @@ FocusScope {
         dismissDraft()
         request(settled ? "adopt" : "shift")
     }
+    // The month moved by `weeks` rows: a swipe settled ("adopt", from the weeks on the screen) or
+    // wheel notches ("notch", from the last weeks asked for). The month most in view leads.
+    function shiftWeeks(weeks, kind) {
+        if (shownMode !== "month" || !weeks) return
+        requestedStart = addDays(kind === "adopt" ? frame.start : requestedStart, weeks * 7)
+        const focus = addDays(requestedStart, 17)
+        if (focus.getMonth() !== viewDate.getMonth() || focus.getFullYear() !== viewDate.getFullYear())
+            viewDate = new Date(focus.getFullYear(), focus.getMonth(), 1, 12)
+        if (details.item?.opened) details.item.close()
+        dismissDraft()
+        request(kind)
+    }
     function openDay(date) {
         viewDate = date
         if (viewMode === "day") selectDate(date, "view")
@@ -889,6 +914,16 @@ FocusScope {
     Shortcut { sequence: "J"; enabled: root.calendarKeys; onActivated: root.stepRange(1, root.repeated("J")) }
     Shortcut { sequence: "K"; enabled: root.calendarKeys; onActivated: root.stepRange(-1, root.repeated("K")) }
     Shortcut { sequence: "T"; enabled: root.calendarKeys; onActivated: root.goToday(root.repeated("T")) }
+    // The mouse's Back and Forward buttons and Alt+Left/Right go to the previous and next range, as
+    // K and J and a committed swipe.
+    Shortcut { sequence: "Alt+Left"; enabled: root.calendarKeys; onActivated: root.stepRange(-1, root.repeated("Alt+Left")) }
+    Shortcut { sequence: "Alt+Right"; enabled: root.calendarKeys; onActivated: root.stepRange(1, root.repeated("Alt+Right")) }
+    TapHandler {
+        acceptedButtons: Qt.BackButton | Qt.ForwardButton
+        gesturePolicy: TapHandler.ReleaseWithinBounds
+        enabled: root.activePage
+        onTapped: (point, button) => root.stepRange(button === Qt.BackButton ? -1 : 1)
+    }
     // Account n (from 1) in sidebar order, on or off: its calendars, or its onboarding (G 1 … G 9).
     Instantiator {
         model: 9
@@ -1095,21 +1130,80 @@ FocusScope {
                         onDraftPicked: (slot, at) => root.openQuickCreate(slot, at)
                         onEventMoved: (occurrence, startMs, endMs) => root.moveEvent(occurrence, startMs, endMs)
                         onDaysRequested: (days, settled) => root.shiftDays(days, settled)
+                        onRangesRequested: steps => root.stepRange(steps)
                         onContentYChanged: {
                             if (root.selectedKey) Qt.callLater(root.updateOpenCard)
                             if (root.creating && root.formAnchor === range.front?.slot) quickCreate.item.place()
                             if (root.editing) eventEditor.item.place()
                         }
                     }
+                    // The month: weeks on one vertical track (M1, M3). A vertical swipe follows the
+                    // fingers and lands on a week row; a wheel notch moves one row; a sideways swipe
+                    // or wheel goes to the next or previous month.
                     CalendarStrip {
                         id: monthStrip
                         anchors.fill: parent
                         visible: false
-                        paneCount: 2
+                        vertical: true
+                        paneCount: 5
+                        unit: span / 6
+                        ahead: () => [controller.neighbour(-1), controller.neighbour(1), controller.monthFrame(-1), controller.monthFrame(1)]
+                        headerHeight: 30
+                        header: Component {
+                            RowLayout {
+                                spacing: 0
+                                Repeater {
+                                    model: 7
+                                    Label {
+                                        required property int index
+                                        Layout.fillWidth: true; Layout.preferredWidth: 1
+                                        leftPadding: 8; style: Theme.text.caption; color: Theme.fgMuted
+                                        text: Format.locale.toString(root.addDays(root.weekOf(root.today), index), "ddd")
+                                    }
+                                }
+                            }
+                        }
+                        neighbour: side => controller.neighbour(side)
+                        onSnapped: steps => root.shiftWeeks(steps, "adopt")
+
+                        property bool across: false
+                        property real swiped: 0
+                        Gestures.swipe: Qt.Horizontal | Qt.Vertical
+                        Gestures.onSwipeBegan: (dx, dy) => { across = dx !== 0; swiped = 0; swipeTo(dx, dy) }
+                        Gestures.onSwipeMoved: (dx, dy) => swipeTo(dx, dy)
+                        Gestures.onSwipeEnded: (vx, vy) => {
+                            if (!across) { snap(vy); return }
+                            const side = Math.sign(swiped)
+                            if (side && GestureMotion.commits(Math.abs(swiped) / width, vx * side)) root.stepRange(-side, false, "across")
+                            else release(vx)
+                        }
+                        Gestures.onWheelStepped: steps => root.stepRange(-steps, false, "across")
+                        function swipeTo(dx, dy) {
+                            if (across) {
+                                swiped = dx
+                                nudge(dx)
+                            } else {
+                                follow(dy - swiped)
+                                swiped = dy
+                            }
+                        }
+                        property int notchRest: 0
+                        WheelHandler {
+                            acceptedDevices: PointerDevice.Mouse
+                            target: null
+                            onWheel: event => {
+                                if (event.modifiers !== Qt.NoModifier || event.angleDelta.y === 0) { event.accepted = false; return }
+                                monthStrip.notchRest += event.angleDelta.y
+                                const rows = Math.trunc(monthStrip.notchRest / 120)
+                                monthStrip.notchRest -= rows * 120
+                                if (rows) root.shiftWeeks(-rows, "notch")
+                            }
+                        }
                         pane: CalendarMonth {
                             property var frame: null
-                            start: frame?.start ?? root.rangeStart
-                            focusDate: frame?.viewDate ?? root.viewDate
+                            // A pane with no frame shows nothing and follows nothing.
+                            start: frame?.start ?? new Date(0)
+                            focusDate: frame?.viewDate ?? new Date(0)
                             today: root.today
                             events: (frame?.data.events ?? []).filter(e => root.matches(e))
                             paletteData: eventPalette

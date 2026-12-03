@@ -40,8 +40,10 @@ Item {
 
     // The frame on the screen for the owner's neighbour(side) (M3).
     property var neighbour: side => null
-    // A sideways swipe or wheel settled `days` days away (M3).
+    // A sideways swipe settled `days` days away (M3).
     signal daysRequested(int days, bool settled)
+    // Sideways wheel notches: `steps` ranges later (negative: earlier), as J and K (M1).
+    signal rangesRequested(int steps)
     // The front pane came to rest (the end of M1, M2, M3, M5 or M6).
     signal settled()
 
@@ -68,6 +70,7 @@ Item {
     function crossFade(frame) { reserve(frame); strip.crossFade(frame) }
     function fadeOver(frame) { reserve(frame); strip.fadeOver(frame) }
     function adopt(frame) { strip.adopt(frame); settleLanes() }
+    function prepareLater() { strip.prepareLater() }
     function reserve(frame) { reservedLanes = Math.max(reservedLanes, lanesOf(frame)) }
     // M15: the lane takes its new height once; the grid moves from where the old lane ended.
     function settleLanes() {
@@ -178,38 +181,27 @@ Item {
     CalendarStrip {
         id: strip
         anchors { left: gutterColumn.right; right: parent.right; top: parent.top; bottom: parent.bottom }
-        unit: width / (rangeView.front?.days ?? 7)
         neighbour: side => rangeView.neighbour(side)
-        onSnapped: steps => rangeView.daysRequested(steps, true)
+        onSnapped: steps => rangeView.daysRequested(steps * (rangeView.front?.days ?? 7), true)
         onSettled: { rangeView.settleLanes(); rangeView.settled() }
         pane: CalendarDayPanel {
             view: rangeView
         }
     }
 
-    // M3: sideways touchpad input follows the fingers 1:1; a wheel notch moves one day.
-    WheelHandler {
-        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-        target: null
-        onWheel: event => {
-            const fingers = event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0
-            if (event.phase === Qt.ScrollEnd) {
-                swipeEnd.stop()
-                strip.snap()
-                return
-            }
-            if (fingers && Math.abs(event.pixelDelta.x) > Math.abs(event.pixelDelta.y)) {
-                strip.follow(event.pixelDelta.x)
-                swipeEnd.restart()
-            } else if (!fingers && event.angleDelta.x !== 0) {
-                rangeView.daysRequested(event.angleDelta.x > 0 ? -1 : 1, false)
-            } else {
-                event.accepted = false
-            }
-        }
+    // M3: a sideways two-finger swipe follows the fingers 1:1 and settles on a whole range (a week,
+    // or a day in the day view), from the finger speed; a vertical one scrolls the hours. A tilt
+    // wheel or Shift+wheel notch moves one range, as J and K.
+    property real swiped: 0
+    Gestures.swipe: Qt.Horizontal
+    Gestures.onSwipeBegan: (dx, dy) => { swiped = 0; followTo(dx) }
+    Gestures.onSwipeMoved: (dx, dy) => followTo(dx)
+    Gestures.onSwipeEnded: (vx, vy) => strip.snap(vx)
+    Gestures.onWheelStepped: steps => rangesRequested(-steps)
+    function followTo(dx) {
+        strip.follow(dx - swiped)
+        swiped = dx
     }
-    // Some touchpads send no end phase: the fingers lifted when the input stops.
-    Timer { id: swipeEnd; interval: 150; onTriggered: strip.snap() }
 
     YAnimator {
         id: gutterShift

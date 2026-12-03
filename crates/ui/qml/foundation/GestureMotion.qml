@@ -7,10 +7,10 @@ import QtQuick
 // speed (docs/adr/0012: interruption retargets from the value on screen).
 QtObject {
     // The settle time in ms over `distance` px for a release at `speed` px/s: the time in which
-    // ease-enter starts at that speed, kept between duration.fast and duration.pop, times motionScale.
+    // ease-enter starts at that speed, kept between duration.fast and duration.settle, times motionScale.
     function settleDuration(distance, speed) {
         if (Theme.motionScale === 0) return 0
-        const shortest = Theme.duration.fast, longest = Theme.duration.pop
+        const shortest = Theme.duration.fast, longest = Theme.duration.settle
         const v = Math.abs(speed)
         // A cubic Bézier from (0,0) starts with slope y1 / x1.
         const curve = Theme.easing.enter

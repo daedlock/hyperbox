@@ -8,8 +8,9 @@ import Hyperbox.Ui
 //   slide(frame, px)    M1: the track moves by px, with the new pane already beside the old one
 //   follow(px), snap(v) M3: the track follows the fingers, then settles on a unit edge at the
 //                       finger speed v (GestureMotion)
-//   nudge(px), release(v) the front pane follows a swipe across the track with resistance and
-//                       returns; the owner decides what a release does
+//   followAcross(px), settleAcross(v), slideAcross(side)  across a vertical track (the month):
+//                       the pane beside (the next or previous month) follows the fingers 1:1 and
+//                       slides into place on release; the owner adopts its frame (acrossSettled)
 //   jump(frame, side)   M2: the new pane comes push-offset from its side and fades in; the old fades out
 //   crossFade(frame)    M5: the new pane fades in while the old fades out, in place
 //   fadeOver(frame)     M6: the new pane fades in over the old, which stays opaque below
@@ -42,7 +43,7 @@ Item {
     readonly property real span: vertical ? viewport.height : viewport.width
     // Pixels of one snap step (a range, a day or a week row) for follow and snap.
     property real unit: span
-    readonly property bool moving: swipe.active || swipe.waiting || travel.running || fades.running || nudged
+    readonly property bool moving: swipe.active || swipe.waiting || travel.running || fades.running || across.active
     // A swipe settled `steps` units from where it started; the owner answers with adopt(frame).
     signal snapped(int steps)
     // The track is at rest with the front pane in the viewport.
@@ -101,9 +102,9 @@ Item {
         swipe.active = false
         swipe.waiting = false
         swipe.neighbours = ({})
-        nudged = false
-        nudgeBackX.stop()
-        nudgeBackY.stop()
+        across.stop()
+        across.active = false
+        across.cells = ({})
         for (const cell of cells()) {
             cell.body.x = 0
             cell.body.y = 0
@@ -121,7 +122,7 @@ Item {
     }
     // Ends the running motion at its destination.
     function finish() {
-        if (travel.running || fades.running || swipe.active || nudged || at() !== -front.pos) normalize()
+        if (travel.running || fades.running || swipe.active || across.active || at() !== -front.pos) normalize()
     }
     function take(frame) {
         let cell = built(frame)
@@ -300,32 +301,102 @@ Item {
             run(to, ms, true)
         }
     }
-    // The front pane follows a swipe across the track by `px` with resistance (nothing is beside
-    // it that way).
-    property bool nudged: false
-    function nudge(px) {
+    // Across a vertical track (the month): `aside(side)` gives the frame beside the front pane
+    // (1: the next month, from the right; -1: the previous one, from the left). It follows the
+    // fingers 1:1; with nothing beside, the front pane stretches. On release both panes slide from
+    // the finger speed, into place (acrossSettled(side): the owner adopts that frame) or back.
+    property var aside: side => null
+    signal acrossSettled(int side)
+    function followAcross(px) {
         if (!front) return
-        if (!nudged) {
+        if (!across.active) {
             finish()
-            nudged = true
+            across.active = true
+            across.cells = ({})
         }
-        nudgeBackX.stop()
-        nudgeBackY.stop()
-        const size = vertical ? viewport.width : viewport.height
-        const cross = GestureMotion.rubberBand(px, size)
-        if (vertical) front.body.x = cross
-        else front.body.y = cross
+        across.stop()
+        const width = viewport.width
+        const side = px < 0 ? 1 : px > 0 ? -1 : 0
+        if (side && !(side in across.cells)) {
+            const frame = aside(side)
+            const cell = frame ? take(frame) : null
+            if (cell) {
+                cell.pos = front.pos
+                cell.z = 1
+            }
+            const map = Object.assign({}, across.cells)
+            map[side] = cell
+            across.cells = map
+        }
+        const cell = side ? across.cells[side] : null
+        for (const s of [-1, 1]) {
+            const other = across.cells[s]
+            if (other && other !== cell) other.visible = false
+        }
+        across.side = cell ? side : 0
+        if (cell) {
+            cell.visible = true
+            front.body.x = Math.max(-width, Math.min(width, px))
+            cell.body.x = front.body.x + side * width
+        } else {
+            front.body.x = GestureMotion.rubberBand(px, width)
+        }
     }
-    // The swipe across ended at `velocity` px/s: the front pane returns.
-    function release(velocity = 0) {
-        if (!nudged) return
-        nudged = false
-        const back = vertical ? nudgeBackX : nudgeBackY
-        back.target = front.body
-        back.from = vertical ? front.body.x : front.body.y
-        back.duration = Math.max(1, GestureMotion.settleDuration(back.from, velocity))
-        back.start()
+    // The fingers lifted at `velocity` px/s.
+    function settleAcross(velocity) {
+        if (!across.active) return
+        const side = across.side
+        const cell = side ? across.cells[side] : null
+        const commit = !!cell && GestureMotion.commits(Math.abs(front.body.x) / viewport.width, -velocity * side)
+        across.run(cell, side, commit ? -side * viewport.width : 0, commit ? side : 0,
+                   GestureMotion.settleDuration((commit ? -side * viewport.width : 0) - front.body.x, velocity))
     }
+    // A step with no fingers (a tilt wheel or Shift+wheel notch): the month beside slides in.
+    function slideAcross(side) {
+        if (!front || across.active) return
+        followAcross(0)
+        const frame = aside(side)
+        const cell = frame ? take(frame) : null
+        if (!cell) { normalize(); return }
+        cell.pos = front.pos
+        cell.z = 1
+        cell.body.x = side * viewport.width
+        across.run(cell, side, -side * viewport.width, side, Theme.duration.push * Theme.motionScale)
+    }
+    QtObject {
+        id: across
+        property bool active: false
+        property var cells: ({})
+        property int side: 0
+        property int committed: 0
+        function stop() {
+            out.stop()
+            into.stop()
+        }
+        // Both panes travel to `to` (the front's x) over `ms`; `committed` is the side adopted.
+        function run(cell, side, to, committed, ms) {
+            across.committed = committed
+            out.target = strip.front.body
+            out.from = strip.front.body.x
+            out.to = to
+            out.duration = Math.max(1, ms)
+            if (cell) {
+                into.target = cell.body
+                into.from = cell.body.x
+                into.to = to + side * viewport.width
+                into.duration = out.duration
+                into.start()
+            }
+            out.start()
+        }
+    }
+    XAnimator {
+        id: out
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: Theme.easing.enter
+        onFinished: if (across.committed) strip.acrossSettled(across.committed); else strip.normalize()
+    }
+    XAnimator { id: into; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter }
     function landed() {
         if (swipe.steps === 0) normalize()
         else snapped(swipe.steps)
@@ -416,9 +487,7 @@ Item {
         easing.bezierCurve: Theme.easing.enter
         onFinished: swipe.waiting ? strip.landed() : strip.normalize()
     }
-    // A nudged pane returns: x on a vertical track, y on one across.
-    XAnimator { id: nudgeBackX; to: 0; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter }
-    YAnimator { id: nudgeBackY; to: 0; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.enter }
+
     ParallelAnimation {
         id: fades
         onFinished: strip.normalize()

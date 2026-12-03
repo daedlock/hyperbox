@@ -127,7 +127,20 @@ Item {
               until: () => day(week.frame.start) === day(week.addDays(new Date(test.before), 7)) && !monthStrip.moving,
               then: () => {
                   test.before = Qt.formatDate(week.viewDate, "yyyy-MM")
-                  swipe(monthStrip, -1, 0, Math.ceil(monthStrip.width * 0.5 / 2.5), 20)
+                  // Half a width to the left, by hand: the next month shows beside, following.
+                  const p = monthStrip.mapToItem(null, monthStrip.width / 2, monthStrip.height / 2)
+                  const n = Math.ceil(monthStrip.width * 0.5 / 2.5)
+                  WheelInput.sendAt(p.x, p.y, 0, 0, 0, 0, Qt.ScrollBegin, true, 0, clock)
+                  for (let i = 0; i < n; i++) {
+                      clock += 20
+                      WheelInput.sendAt(p.x, p.y, -1, 0, -12, 0, Qt.ScrollUpdate, true, 0, clock)
+                  }
+                  const shown = monthStrip.cells().filter(c => c.visible)
+                  const beside = shown.find(c => c !== monthStrip.front)
+                  check(shown.length === 2 && beside && Math.abs(beside.body.x - monthStrip.front.body.x - monthStrip.width) < 1,
+                        "the next month follows beside the month: " + shown.length + " panes, " + (beside ? beside.body.x : "none"))
+                  WheelInput.sendAt(p.x, p.y, 0, 0, 0, 0, Qt.ScrollEnd, true, 0, clock)
+                  clock += 1000
               } },
             { what: "a sideways swipe in the month goes to the next month",
               until: () => Qt.formatDate(week.viewDate, "yyyy-MM") !== test.before && !monthStrip.moving,

@@ -206,6 +206,7 @@ QtObject {
         readonly property int delayCardBody: 60
         readonly property int push: 200
         readonly property int pop: 160
+        readonly property int settle: 320
         readonly property int staggerEnter: 30
     }
     // Delays and lifetimes, in ms. Never multiplied by motionScale.

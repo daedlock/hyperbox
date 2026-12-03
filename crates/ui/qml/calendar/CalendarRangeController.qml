@@ -145,14 +145,14 @@ QtObject {
             showView(next, old, instant)
         } else if (next.mode === "month") {
             // The weeks run on one vertical track: a step of up to six weeks slides by rows (M1; a
-            // wheel notch over duration-base), a longer one or a sideways change ("across") is a
-            // push and fade from its side (M2).
+            // wheel notch over duration-base), a longer one is a push and fade from its side (M2).
+            // A sideways swipe slides the month beside into place itself, then adopts it.
             const weeks = Math.round(daysBetween(old.start, next.start) / 7)
             if (instant) month.show(next)
             else if (update && !weeks) { next.motion = req.kind; month.update(next) }
             else if (req.kind === "scope") month.fadeOver(next)
             else if (!weeks) month.update(next)
-            else if (req.kind === "across" || Math.abs(weeks) > 6) month.jump(next, Math.sign(weeks))
+            else if (Math.abs(weeks) > 6) month.jump(next, Math.sign(weeks))
             else { slides = true; month.slide(next, weeks * month.unit, req.kind === "notch" ? Theme.duration.base : Theme.duration.push) }
         } else {
             const shift = daysBetween(addDays(old.start, old.first), addDays(next.start, next.first))

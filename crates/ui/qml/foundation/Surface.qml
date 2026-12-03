@@ -17,9 +17,9 @@ Item {
 
     // CSS paints the first layer on top, so each list is drawn in reverse.
     Repeater {
-        // Shadows, rings and the highlight exist only while the surface shows: hidden popups
+        // Shadows, rings and the highlight exist once the surface shows (`shown`): hidden popups
         // (menus, the palette) hold surfaces from the start.
-        model: root.visible && root.level ? root.level.layers.slice().reverse() : []
+        model: root.shown && root.level ? root.level.layers.slice().reverse() : []
         delegate: BoxShadow {
             required property var modelData
             shadow: modelData
@@ -38,10 +38,15 @@ Item {
         color: root.color
     }
 
+    // Made the first time the surface shows, then kept, as Icon: a page that hides and shows again
+    // does not build its surfaces again.
+    property bool shown: false
+    onVisibleChanged: if (visible) shown = true
+    Component.onCompleted: if (visible) shown = true
     // inset 0 1px 0: the part of the shape that the shape moved down 1px does not cover.
     Loader {
         anchors.fill: parent
-        active: root.visible && root.level !== null && root.level.highlight.a > 0
+        active: root.shown && root.level !== null && root.level.highlight.a > 0
         sourceComponent: Shape {
             id: highlight
 

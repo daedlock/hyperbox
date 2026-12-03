@@ -169,10 +169,12 @@ T.Button {
     HoverHandler {
         id: parentHover
         parent: control.parent
-        enabled: control.visible && !control.enabled && control.tooltip !== ""
+        // `visible` last: most buttons are enabled, so the binding never reads it, and a page that
+        // hides does not run it on every button.
+        enabled: !control.enabled && control.tooltip !== "" && control.visible
     }
     readonly property bool pointerOver: hovered
-        || (control.visible && parentHover.hovered && control.contains(control.mapFromItem(control.parent, parentHover.point.position)))
+        || (parentHover.hovered && control.visible && control.contains(control.mapFromItem(control.parent, parentHover.point.position)))
 
     Tooltip {
         // Before `visible`: a tooltip shown from outside (tooltipShown) opens with no delay.

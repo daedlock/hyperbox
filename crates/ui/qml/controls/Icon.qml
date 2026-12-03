@@ -27,10 +27,15 @@ Item {
 
     onNameChanged: if (name !== "" && !(name in Icons.paths) && !(name in Icons.brands)) console.warn("Icon: no icon named " + name)
 
-    // The paths exist only while the icon shows: rows and buttons hold hidden icons (health,
-    // trailing chevrons) from the start, and each path is triangulated on the CPU.
+    // The paths are made the first time the icon shows, then kept: rows and buttons hold hidden
+    // icons (health, trailing chevrons) from the start, and each path is triangulated on the CPU.
+    // A page that hides and shows again (the compact list) must not triangulate every icon again:
+    // that cost about 100–450 ms for the thread list.
+    property bool shown: false
+    onVisibleChanged: if (visible) shown = true
+    Component.onCompleted: if (visible) shown = true
     Repeater {
-        model: root.visible ? root.brand ?? [] : []
+        model: root.shown ? root.brand ?? [] : []
         Shape {
             required property var modelData
             anchors.fill: parent
@@ -46,7 +51,7 @@ Item {
 
     Loader {
         anchors.fill: parent
-        active: root.visible && root.brand === null
+        active: root.shown && root.brand === null
         sourceComponent: Shape {
             preferredRendererType: Shape.CurveRenderer
             ShapePath {

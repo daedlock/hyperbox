@@ -12,9 +12,13 @@ Item {
 
     anchors.fill: parent
 
+    // Made the first time the rings show, then kept (as Icon): focus rings stay hidden until
+    // keyboard focus, and a page that hides and shows again does not build them again.
+    property bool shown: false
+    onVisibleChanged: if (visible) shown = true
+    Component.onCompleted: if (visible) shown = true
     Repeater {
-        // Only while it shows: focus rings stay hidden until keyboard focus.
-        model: root.visible ? root.rings.slice().reverse() : []
+        model: root.shown ? root.rings.slice().reverse() : []
         delegate: Rectangle {
             required property var modelData
             anchors.fill: parent

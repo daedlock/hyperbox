@@ -54,6 +54,11 @@ Item {
             }
         }
     }
+    // A day of the mini month on the screen.
+    function dayButton(d, m) {
+        const side = find(week, item => item.objectName === "calendarWeekSidebar")
+        return find(side, item => item.visible && item.dateValue?.getDate() === d && item.dateValue.getMonth() === m)
+    }
     function find(item, match) {
         if (!item) return null
         if (match(item)) return item
@@ -174,7 +179,7 @@ Item {
                   input.keyClick(Qt.Key_D, Qt.NoModifier, -1)
                   test.check(week.viewMode === "day", "D opens day")
                   const side = test.find(week, item => item.objectName === "calendarWeekSidebar")
-                  const dayButton = (d,m) => test.find(side, item => item.dateValue?.getDate() === d && item.dateValue.getMonth() === m)
+                  const dayButton = test.dayButton
                   test.check(dayButton(12,10)?.within && !dayButton(11,10)?.within, "Day highlights only the chosen date")
                   input.keyClick(Qt.Key_M, Qt.NoModifier, -1)
                   test.check(week.viewMode === "month", "M opens month")
@@ -182,7 +187,12 @@ Item {
                       && !dayButton(31,9)?.within && dayButton(22,10)?.count === 1 && dayButton(23,10)?.count === 1,
                       "Month follows November focus with scoped busy marks across the entire grid")
                   week.chooseScope("c:1")
-                  test.check(dayButton(22,10).count === 0, "mini month follows scoped event counts")
+              } },
+            // The mini month reads its marks once after a change (before the next frame).
+            { what: "mini month follows scoped event counts",
+              until: () => test.dayButton(22, 10)?.count === 0,
+              then: () => {
+                  const dayButton = test.dayButton
                   week.chooseScope("")
                   input.keyClick(Qt.Key_W, Qt.NoModifier, -1)
                   test.check(week.viewMode === "week" && dayButton(9,10)?.within && dayButton(15,10)?.within && !dayButton(16,10)?.within, "W highlights the seven-day week")

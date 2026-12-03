@@ -128,18 +128,27 @@ Item {
     function rowFor(group, week) {
         return rowsOf(group).find(r => r.week === week && r.stamp === revision && !r.pending) ?? null
     }
-    // The six weeks from `top` in `group` are given now (a show or a jump), the rows farthest
-    // from them first.
+    // A row that holds `week` with current data.
+    function current(r, week) { return r.week === week && r.stamp === revision && (!r.pending || r.seen === dataEpoch) }
+    // The row of `list` to give `week`: the one that holds it already (old data, in its place),
+    // else the one farthest from `centre`. Each week is then in one row only, so two rows never
+    // lie on the same place.
+    function spare(list, week, keep, centre) {
+        return list.find(r => r.week === week && !keep.includes(r))
+            ?? list.filter(r => !keep.includes(r)).sort((a, b) => Math.abs(b.week - centre) - Math.abs(a.week - centre))[0]
+            ?? null
+    }
+    // The six weeks from `top` in `group` are given now (a show or a jump).
     function fill(group, top, prefer = null) {
+        const all = rowsOf(group)
         const keep = []
         for (let w = top; w < top + 6; ++w) {
-            const have = rowsOf(group).find(r => r.week === w && r.stamp === revision && (!r.pending || r.seen === dataEpoch))
+            const have = all.find(r => current(r, w))
             if (have) keep.push(have)
         }
         for (let w = top; w < top + 6; ++w) {
             if (keep.some(r => r.week === w)) continue
-            const free = rowsOf(group).filter(r => !keep.includes(r))
-                .sort((a, b) => Math.abs(b.week - top - 2.5) - Math.abs(a.week - top - 2.5))[0]
+            const free = spare(all, w, keep, top + 2.5)
             if (!free) return
             assign(free, w, prefer)
             keep.push(free)
@@ -159,12 +168,12 @@ Item {
         if (!frame || moving || !visible) return
         const lo = anchor - margin, hi = anchor + 6 + margin
         const all = rowsOf(rows)
-        const kept = all.filter(r => r.week >= lo && r.week < hi && r.stamp === revision && (!r.pending || r.seen === dataEpoch))
+        const kept = all.filter(r => r.week >= lo && r.week < hi && current(r, r.week))
         const missing = []
         for (let w = lo; w < hi; ++w) if (!kept.some(r => r.week === w)) missing.push(w)
         missing.sort((a, b) => Math.abs(a - anchor - 2.5) - Math.abs(b - anchor - 2.5))
         if (missing.length) {
-            const free = all.find(r => !kept.includes(r))
+            const free = spare(all, missing[0], kept, anchor + 2.5)
             if (free) {
                 assign(free, missing[0])
                 prepareSoon.restart()
@@ -179,14 +188,13 @@ Item {
             if (group.anchor !== top || group.focusKey !== f.viewDate.getTime()) {
                 group.anchor = top
                 group.focusKey = f.viewDate.getTime()
-                const range = focusRange(f.viewDate)
-                group.focusFirst = range[0]
-                group.focusLast = range[1]
+                setFocus(group, focusRange(f.viewDate))
             }
             const groupRows = rowsOf(group)
+            const kept = groupRows.filter(r => r.week >= top && r.week < top + 6 && current(r, r.week))
             for (let w = top; w < top + 6; ++w) {
-                if (groupRows.some(r => r.week === w && r.stamp === revision && (!r.pending || r.seen === dataEpoch))) continue
-                const free = groupRows.find(r => r.week < top || r.week >= top + 6 || r.stamp !== revision || r.pending)
+                if (kept.some(r => r.week === w)) continue
+                const free = spare(groupRows, w, kept, top + 2.5)
                 if (!free) break
                 assign(free, w, f)
                 prepareSoon.restart()
@@ -198,10 +206,10 @@ Item {
     onVisibleChanged: if (visible) prepareSoon.restart()
 
     // The focus month the main rows show: it changes when a motion lands, not when it starts.
-    function showFocus(value) {
-        const range = focusRange(value)
-        rows.focusFirst = range[0]
-        rows.focusLast = range[1]
+    function showFocus(value) { setFocus(rows, focusRange(value)) }
+    // One value, set only when it changes: each row reads it once (`focusFrom`, `focusTo`).
+    function setFocus(group, range) {
+        if (group.focusDays[0] !== range[0] || group.focusDays[1] !== range[1]) group.focusDays = range
     }
 
     // --- The controller's motions ---
@@ -209,6 +217,7 @@ Item {
         finish()
         frame = f
         anchor = weekOf(f.start)
+        rows.anchor = anchor
         revision++
         showFocus(f.viewDate)
         fill(rows, anchor)
@@ -244,7 +253,7 @@ Item {
             return
         }
         const from = travelOnScreen()
-        travel.stop()
+        travelY.stop()
         across.stop()
         swipe.active = false
         if (Math.abs(target - anchor) > margin) {
@@ -269,9 +278,7 @@ Item {
         const top = weekOf(f.start)
         revision++
         next.anchor = top
-        const range = focusRange(f.viewDate)
-        next.focusFirst = range[0]
-        next.focusLast = range[1]
+        setFocus(next, focusRange(f.viewDate))
         next.focusKey = -1
         fill(next, top, f)
         frame = f
@@ -382,9 +389,7 @@ Item {
         const group = f ? groupFor(side) : null
         if (group && (group.anchor !== weekOf(f.start) || !rowFor(group, weekOf(f.start)))) {
             group.anchor = weekOf(f.start)
-            const range = focusRange(f.viewDate)
-            group.focusFirst = range[0]
-            group.focusLast = range[1]
+            setFocus(group, focusRange(f.viewDate))
             group.focusKey = f.viewDate.getTime()
             fill(group, group.anchor, f)
         }
@@ -460,8 +465,7 @@ Item {
             const group = month.groupFor(side)
             month.anchor = group.anchor
             month.fill(rows, month.anchor)
-            rows.focusFirst = group.focusFirst
-            rows.focusLast = group.focusLast
+            month.setFocus(rows, group.focusDays)
             month.acrossSettled(side)
             month.rest()
         }
@@ -471,8 +475,7 @@ Item {
         // The new weeks are on: the main rows take them, under the group, before it hides.
         month.anchor = next.anchor
         fill(rows, anchor)
-        rows.focusFirst = next.focusFirst
-        rows.focusLast = next.focusLast
+        setFocus(rows, next.focusDays)
         rows.opacity = 1
         next.visible = false
         next.opacity = 1
@@ -508,7 +511,9 @@ Item {
             id: track
             width: viewport.width
             height: viewport.height
-            Weeks { id: rows; month: month; anchor: month.anchor; count: 6 + 2 * month.margin; named: true }
+            // The rows lie at their week from a base week that only a show changes: a landing
+            // moves the group (one binding), not each row.
+            Weeks { id: rows; month: month; y: (anchor - month.anchor) * month.unit; count: 6 + 2 * month.margin; named: true }
         }
         Weeks { id: previous; month: month; count: 6; visible: false; x: -viewport.width }
         Weeks { id: next; month: month; count: 6; visible: false; x: viewport.width }
@@ -551,8 +556,8 @@ Item {
         required property Item month
         property int count: 6
         property int anchor: 0
-        property real focusFirst: 0
-        property real focusLast: -1
+        // The first and last day numbers of the focus month.
+        property var focusDays: [0, -1]
         property real focusKey: -1
         property bool named: false
         readonly property alias rows: repeater
@@ -573,6 +578,10 @@ Item {
                 property int stamp: -1
                 property int seen: -1
                 readonly property Item weeks: group
+                // The cells of the focus month, from `focusFrom` to before `focusTo`: a cell
+                // changes only when its row's part of the focus month changes.
+                readonly property int focusFrom: Math.max(0, Math.min(7, group.focusDays[0] - firstNumber))
+                readonly property int focusTo: Math.max(0, Math.min(7, group.focusDays[1] - firstNumber + 1))
                 x: 0
                 y: (week - group.anchor) * month.unit
                 width: group.width
@@ -592,13 +601,11 @@ Item {
                             readonly property real dayNumber: row.firstNumber + index
                             readonly property date date: new Date(row.start.getFullYear(), row.start.getMonth(), row.start.getDate() + index, 12)
                             readonly property var entries: row.days[index]
-                            // The day's place in the six weeks on the screen (0–41), for names.
-                            readonly property int day: (row.week - month.anchor) * 7 + index
                             readonly property int slots: Math.max(0, Math.floor((height - 30) / 21))
                             readonly property int shown: entries.length > slots ? Math.max(0, slots - 1) : entries.length
                             Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 1
                             clip: true
-                            color: dayNumber >= row.weeks.focusFirst && dayNumber <= row.weeks.focusLast ? Theme.pageGround : Theme.surface
+                            color: index >= row.focusFrom && index < row.focusTo ? Theme.pageGround : Theme.surface
                             MouseArea { anchors.fill: parent; onClicked: mouse => month.newEvent(cell.date, cell, Qt.point(mouse.x, mouse.y)) }
                             ColumnLayout {
                                 anchors { fill: parent; leftMargin: 3; rightMargin: 3; topMargin: 3 }
@@ -640,7 +647,7 @@ Item {
                                 }
                                 Button {
                                     id: more
-                                    objectName: row.weeks.named && cell.day >= 0 && cell.day < 42 ? "monthMore_" + cell.day : ""
+                                    objectName: row.weeks.named ? "monthMore_" + cell.dayNumber : ""
                                     visible: cell.entries.length > cell.shown
                                     size: "sm"; variant: "ghost"; text: qsTr("+%1 more").arg(cell.entries.length - cell.shown)
                                     tooltip: qsTr("Show all events for this day")

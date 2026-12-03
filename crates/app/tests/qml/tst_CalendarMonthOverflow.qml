@@ -44,7 +44,7 @@ Item {
         }
         return null
     }
-    function button() { return find(month, item => item.objectName === "monthMore_17") }
+    function button() { return find(month, item => item.objectName === "monthMore_" + Date.UTC(2026, 10, 12) / 86400000) }
     function card() { return find(month, item => item.item?.objectName === "calendarMonthOverflow")?.item }
     StepDriver {
         id: driver
@@ -87,7 +87,7 @@ Item {
                   const at = test.activatedAt
                   if (!at || test.selected.key !== "e:13" || Math.abs(at.x - test.expectedPoint.x) > 1 ||
                       Math.abs(at.y - test.expectedPoint.y) > 1) {driver.fail("month chip lost its pointer offset"); return}
-                  const blank = test.find(month, item => item.day === 4 && item.entries?.length === 0)
+                  const blank = test.find(month, item => item.dayNumber === Date.UTC(2026, 9, 30) / 86400000 && item.entries?.length === 0)
                   if (!blank) {driver.fail("empty month date is missing"); return}
                   test.expectedPoint = blank.mapToItem(test, 33, 53)
                   input.mouseClick(blank, 33, 53, Qt.LeftButton, Qt.NoModifier, -1)

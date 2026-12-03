@@ -136,7 +136,10 @@ QtObject {
         let text = ""
         if (data === null || typeof data === "string") {
             text = data ?? (model.weekJson || "")
-            try { data = JSON.parse(text || "{}") } catch (e) { data = {} }
+            // The month view has parsed this layout already (monthBlock): parsing it again cost up to 1 ms.
+            const hit = req.mode === "month" ? blocks[key(req.start)] : null
+            if (hit && text && hit.json === text) data = hit.data
+            else try { data = JSON.parse(text || "{}") } catch (e) { data = {} }
         }
         // An answer for another range is stale.
         if (data.startDate && data.startDate !== key(req.start)) return
@@ -146,8 +149,10 @@ QtObject {
         const update = isUpdate(req.kind)
         // The model's answer to a range that shows already, with the same text: nothing changed
         // (a step shows the layout made ahead, then the model answers with the same layout).
-        if (update && text && text === old.json && next.mode === old.mode && next.first === old.first
-                && utcDay(next.start) === utcDay(old.start)) return
+        // Navigation also keeps the same focus day.
+        if (text && text === old.json && next.mode === old.mode && next.first === old.first
+                && utcDay(next.start) === utcDay(old.start)
+                && (update || utcDay(next.viewDate) === utcDay(old.viewDate))) return
         const instant = req.immediate || !old.data.startDate || !active
         // The sidebar follows a slide when it lands, and anything else at once.
         let slides = false

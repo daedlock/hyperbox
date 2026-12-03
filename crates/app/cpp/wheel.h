@@ -25,3 +25,7 @@ bool hyperbox_app_move_pointer(double x, double y);
 
 // Tests only: press and release a mouse button in the capture window through Qt platform input.
 bool hyperbox_app_click_pointer(double x, double y, std::int32_t button);
+
+// Tests only: one mouse event in the capture window through Qt platform input, for a drag:
+// `kind` 0 presses `button`, 1 moves with it held, 2 releases it.
+bool hyperbox_app_mouse_pointer(double x, double y, std::int32_t button, std::int32_t kind);

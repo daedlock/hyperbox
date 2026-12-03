@@ -106,6 +106,9 @@ Item {
     function fadeOver(frame) { reserve(frame); strip.fadeOver(frame) }
     function adopt(frame) { strip.adopt(frame); settleLanes() }
     function prepareLater() { strip.prepareLater() }
+    // A drag that turned the range keeps its pane on the screen until it ends (S6: held at the
+    // edge); the strip hides it then.
+    function carryDrag(panel, on) { strip.pin(on ? panel : null) }
     function reserve(frame) { reservedLanes = Math.max(reservedLanes, lanesOf(frame)) }
     // M15: the lane takes its new height once; the grid moves from where the old lane ended.
     function settleLanes() {

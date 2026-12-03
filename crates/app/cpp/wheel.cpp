@@ -143,3 +143,18 @@ bool hyperbox_app_click_pointer(double x, double y, std::int32_t button)
     return QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
             window, local, global, Qt::NoButton, which, QEvent::MouseButtonRelease);
 }
+
+bool hyperbox_app_mouse_pointer(double x, double y, std::int32_t button, std::int32_t kind)
+{
+    QWindow *window = visibleWindow();
+    if (!window)
+        return false;
+    const QPointF local(x, y);
+    const auto which = static_cast<Qt::MouseButton>(button);
+    const QEvent::Type type = kind == 0 ? QEvent::MouseButtonPress
+                              : kind == 1 ? QEvent::MouseMove
+                                          : QEvent::MouseButtonRelease;
+    const Qt::MouseButtons held = kind == 2 ? Qt::NoButton : Qt::MouseButtons(which);
+    return QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(
+            window, local, window->mapToGlobal(local), held, kind == 1 ? Qt::NoButton : which, type);
+}

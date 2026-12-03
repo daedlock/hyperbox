@@ -537,6 +537,7 @@ T.Control {
             WheelScroller {
                 id: rowsScroller
                 flickable: rows
+                overscroll: true
             }
             RowSwipe {
                 id: rowSwipe

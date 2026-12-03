@@ -79,6 +79,8 @@ Item {
 
     // The page in the card, null until it is made or taken from the pool.
     property MailPage page: null
+    // The reader's text zoom: its pages, and the text that stands in for a page.
+    property real textZoom: 1
     // The page has loaded and has its height.
     readonly property bool ready: usingText ? (!reader || fallbackReady) : (page !== null && page.measured)
     // The height of the page as last measured here.
@@ -147,6 +149,8 @@ Item {
         active: root.usingText && root.ready
         sourceComponent: Label {
             style: Theme.text.body
+            font.pixelSize: Theme.text.body.font.pixelSize * root.textZoom
+            lineHeight: Theme.text.body.lineHeight * root.textZoom
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             text: root.fallbackText || qsTr("This message has no readable text.")
@@ -199,7 +203,7 @@ Item {
     Component.onCompleted: syncPage()
     Component {
         id: pageComponent
-        MailPage {}
+        MailPage { textZoom: root.textZoom }
     }
     property var incubator: null
     function syncPage() {

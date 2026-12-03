@@ -37,6 +37,9 @@ Item {
         check(GestureMotion.rubberBand(1e6, 100) < 100, "the rubber band never reaches the size")
         check(GestureMotion.rubberBand(-50, 100) === -GestureMotion.rubberBand(50, 100), "the rubber band keeps the sign")
         check(GestureMotion.rubberBand(50, 100) < GestureMotion.rubberBand(60, 100), "more overshoot, more offset")
+        check(near(GestureMotion.rubberBandFrom(GestureMotion.rubberBand(70, 100), 100), 70)
+              && near(GestureMotion.rubberBandFrom(GestureMotion.rubberBand(-40, 100), 100), -40),
+              "rubberBandFrom undoes rubberBand")
 
         check(near(GestureMotion.zoomSteps(Theme.gesture.zoomStep), 1), "one zoom step in")
         check(near(GestureMotion.zoomSteps(1 / Theme.gesture.zoomStep), -1), "one zoom step out")

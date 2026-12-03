@@ -229,6 +229,16 @@ QtObject {
         readonly property list<real> pulse: [0.4, 0, 0.6, 1, 1, 1]
         readonly property list<real> linear: [0, 0, 1, 1, 1, 1]
     }
+    // Gesture tuning: plain numbers (axisLock in px, flick in px/s), never scaled.
+    readonly property QtObject gesture: QtObject {
+        readonly property real axisLock: 8
+        readonly property real commit: 0.4
+        readonly property real flick: 500
+        readonly property real rubberBand: 0.55
+        readonly property real dim: 0.5
+        readonly property real zoomStep: 1.6
+        readonly property real thresholdScale: 1.08
+    }
     // A fade still runs at motion scale 0, capped at duration.exit.
     function fade(d) { return motionScale === 0 ? duration.exit : d * motionScale }
 

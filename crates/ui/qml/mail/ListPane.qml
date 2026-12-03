@@ -44,6 +44,10 @@ T.Control {
     signal rowRested(int index)
     // A plain click or Enter on a thread row: a compact window pushes the reader page.
     signal threadOpened(int index, int previousIndex)
+    // Two-finger swipes on the thread rows show their actions (RowSwipe): the owner runs the
+    // action ("archive", "delete" or "read") on the thread.
+    property bool swipeActions: false
+    signal rowSwipeAction(real thread, string action)
     // A compact window's list page: a back button before the title, named by `back`
     // ("Mailboxes"); `backIcon` changes its icon (design-system ListPane `back`, `backIcon`).
     property string back: ""
@@ -385,7 +389,19 @@ T.Control {
                 event.accepted = true
                 root.threadMenuRequested(row.model.threadId, row, row.leftInset, row.height, true)
             }
-            Keys.onPressed: event => keyboardMenu(event)
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Escape && rowSwipe.open) {
+                    event.accepted = true
+                    rowSwipe.close()
+                    return
+                }
+                keyboardMenu(event)
+            }
+            Gestures.swipe: root.swipeActions && !root.plainRows ? Qt.Horizontal : 0
+            Gestures.canSwipe: (dx, dy) => rowSwipe.canStart(rows.Gestures.startPosition)
+            Gestures.onSwipeBegan: (dx, dy) => rowSwipe.begin(dx)
+            Gestures.onSwipeMoved: (dx, dy) => rowSwipe.move(dx)
+            Gestures.onSwipeEnded: (vx, vy) => rowSwipe.end(vx)
             Layout.fillWidth: true
             Layout.fillHeight: true
             topMargin: 6
@@ -521,6 +537,11 @@ T.Control {
             WheelScroller {
                 id: rowsScroller
                 flickable: rows
+            }
+            RowSwipe {
+                id: rowSwipe
+                view: rows
+                onActionRequested: (row, action) => root.rowSwipeAction(row.model.threadId, action)
             }
             T.ScrollBar.vertical: ScrollBar {
                 scrolling: rowsScroller.scrolling
@@ -704,7 +725,10 @@ T.Control {
                 starred: model.starred ?? false
                 id: threadRow
                 property bool pooled: false
-                ListView.onPooled: pooled = true
+                ListView.onPooled: {
+                    pooled = true
+                    if (rowSwipe.row === threadRow) rowSwipe.release()
+                }
                 ListView.onReused: {
                     pooled = false
                     leave.stop()
@@ -803,6 +827,11 @@ T.Control {
                 // A click selects the row and moves the keyboard focus to the list (out of search).
                 // Ctrl click toggles one row; Shift click checks a range from the anchor.
                 onClicked: {
+                    // A click on the list while a row is aside closes it, and does nothing else.
+                    if (rowSwipe.busy) {
+                        rowSwipe.close()
+                        return
+                    }
                     if (!root.plainRows && pressInCheck && !(clickModifiers & (Qt.ControlModifier | Qt.ShiftModifier))) {
                         if (!checkDrag.dragged) root.toggleRequested(index)
                         ListView.view.forceActiveFocus()

@@ -44,24 +44,6 @@ qreal velocity(const QList<Sample> &samples, ulong end)
     return sum * 1000 / qreal(std::max(minSpan, end - first));
 }
 
-// The deepest visible, enabled item at `scenePos`, the topmost child first.
-QQuickItem *deepestAt(QQuickItem *item, QPointF scenePos)
-{
-    QList<QQuickItem *> children = item->childItems();
-    std::stable_sort(children.begin(), children.end(),
-                     [](QQuickItem *a, QQuickItem *b) { return a->z() < b->z(); });
-    for (auto it = children.crbegin(); it != children.crend(); ++it) {
-        QQuickItem *child = *it;
-        if (!child->isVisible() || !child->isEnabled() || child->opacity() <= 0)
-            continue;
-        if (!child->contains(child->mapFromScene(scenePos)))
-            continue;
-        QQuickItem *deeper = deepestAt(child, scenePos);
-        return deeper ? deeper : child;
-    }
-    return nullptr;
-}
-
 // Whether a Flickable can still move its content by `delta` (content pixels, positive right or
 // down) on `axis`. Read through properties: QQuickFlickable is private API.
 bool flickableMoves(QQuickItem *item, Qt::Orientation axis, qreal delta)
@@ -86,32 +68,76 @@ GesturesAttached *attachedTo(QQuickItem *item)
     return g && g->isEnabled() ? g : nullptr;
 }
 
-// The innermost item from `leaf` up that takes a swipe of `delta` on `axis`, or null when content
-// on the way scrolls that way first.
-GesturesAttached *swipeTarget(QQuickItem *leaf, Qt::Orientation axis, QPointF delta)
+// What the search under the pointer found: nothing yet, content that keeps the gesture, or the
+// item that takes it.
+struct Hit {
+    enum Kind { None, Blocked, Found } kind = None;
+    GesturesAttached *target = nullptr;
+};
+
+// Whether a visible child of `item` (an open popup, or a modal's dim) is under `scenePos`.
+bool childAt(QQuickItem *item, QPointF scenePos)
 {
-    const qreal along = axis == Qt::Horizontal ? delta.x() : delta.y();
-    for (QQuickItem *item = leaf; item; item = item->parentItem()) {
-        if (flickableMoves(item, axis, along))
-            return nullptr;
-        GesturesAttached *g = attachedTo(item);
-        if (!g)
-            continue;
-        if (g->scrollsFirst(delta))
-            return nullptr;
-        if (g->allowsSwipe(axis, delta))
-            return g;
-    }
-    return nullptr;
+    const QList<QQuickItem *> children = item->childItems();
+    return std::any_of(children.begin(), children.end(), [scenePos](QQuickItem *child) {
+        return child->isVisible() && child->contains(child->mapFromScene(scenePos));
+    });
 }
 
-GesturesAttached *zoomTarget(QQuickItem *leaf)
+// The items under `scenePos`, as Qt Quick offers a wheel event: the topmost first, an item's
+// children before the item itself, so the innermost item decides first. Items that take nothing
+// let the search go on to the items under them (a transparent layer over the list); `decide`
+// says what one item does with the gesture. An open popup layer under the pointer keeps it.
+template<typename Decide>
+Hit search(QQuickItem *item, QPointF scenePos, const Decide &decide)
 {
-    for (QQuickItem *item = leaf; item; item = item->parentItem()) {
-        if (GesturesAttached *g = attachedTo(item); g && g->zoom())
-            return g;
+    QList<QQuickItem *> children = item->childItems();
+    std::stable_sort(children.begin(), children.end(),
+                     [](QQuickItem *a, QQuickItem *b) { return a->z() < b->z(); });
+    for (auto it = children.crbegin(); it != children.crend(); ++it) {
+        QQuickItem *child = *it;
+        if (!child->isVisible() || !child->isEnabled() || child->opacity() <= 0)
+            continue;
+        if (!child->contains(child->mapFromScene(scenePos)))
+            continue;
+        if (const Hit hit = search(child, scenePos, decide); hit.kind != Hit::None)
+            return hit;
+        if (child->inherits("QQuickOverlay") && childAt(child, scenePos))
+            return {Hit::Blocked};
     }
-    return nullptr;
+    return decide(item);
+}
+
+// The item under `scenePos` that takes a swipe of `delta` on `axis`, or null when content under
+// the pointer scrolls that way first.
+GesturesAttached *swipeTarget(QQuickItem *root, QPointF scenePos, Qt::Orientation axis,
+                              QPointF delta)
+{
+    const qreal along = axis == Qt::Horizontal ? delta.x() : delta.y();
+    return search(root, scenePos, [&](QQuickItem *item) -> Hit {
+               if (flickableMoves(item, axis, along))
+                   return {Hit::Blocked};
+               GesturesAttached *g = attachedTo(item);
+               if (!g)
+                   return {};
+               if (g->scrollsFirst(delta))
+                   return {Hit::Blocked};
+               g->startAt(scenePos);
+               return g->allowsSwipe(axis, delta) ? Hit{Hit::Found, g} : Hit{};
+           })
+            .target;
+}
+
+GesturesAttached *zoomTarget(QQuickItem *root, QPointF scenePos)
+{
+    return search(root, scenePos, [&](QQuickItem *item) -> Hit {
+               GesturesAttached *g = attachedTo(item);
+               if (!g || !g->zoom())
+                   return {};
+               g->startAt(scenePos);
+               return {Hit::Found, g};
+           })
+            .target;
 }
 
 // Whole notches out of an accumulated angle; the rest stays in `accumulated`.
@@ -158,13 +184,6 @@ protected:
 
 private:
     enum class Scroll { Idle, Pending, Passed, Claimed };
-
-    QQuickItem *leafAt(QPointF scenePos) const
-    {
-        QQuickItem *root = m_window->contentItem();
-        QQuickItem *leaf = deepestAt(root, scenePos);
-        return leaf ? leaf : root;
-    }
 
     qreal axisLock() const
     {
@@ -228,7 +247,7 @@ private:
             m_axis = std::abs(m_travel.x()) > std::abs(m_travel.y()) ? Qt::Horizontal
                                                                      : Qt::Vertical;
             const QPointF along = onAxis(m_travel);
-            GesturesAttached *target = swipeTarget(leafAt(m_scenePos), m_axis, along);
+            GesturesAttached *target = swipeTarget(m_window->contentItem(), m_scenePos, m_axis, along);
             if (!target) {
                 m_scroll = Scroll::Passed;
                 return false;
@@ -283,8 +302,8 @@ private:
                                                                        : 0;
         if (dx == 0)
             return false;
-        GesturesAttached *target =
-                swipeTarget(leafAt(event->scenePosition()), Qt::Horizontal, QPointF(dx, 0));
+        const QPointF at = event->scenePosition();
+        GesturesAttached *target = swipeTarget(m_window->contentItem(), at, Qt::Horizontal, QPointF(dx, 0));
         if (!target)
             return false;
         if (target != m_notchTarget || (dx > 0) != (m_notches > 0))
@@ -299,7 +318,7 @@ private:
     bool zoomNotches(QWheelEvent *event)
     {
         const int dy = event->angleDelta().y();
-        GesturesAttached *target = zoomTarget(leafAt(event->scenePosition()));
+        GesturesAttached *target = zoomTarget(m_window->contentItem(), event->scenePosition());
         if (!target || dy == 0)
             return false;
         if (target != m_zoomNotchTarget || (dy > 0) != (m_zoomNotches > 0))
@@ -316,7 +335,7 @@ private:
         const ulong time = event->timestamp();
         switch (event->gestureType()) {
         case Qt::BeginNativeGesture:
-            m_pinch = zoomTarget(leafAt(event->scenePosition()));
+            m_pinch = zoomTarget(m_window->contentItem(), event->scenePosition());
             m_scale = 1;
             m_pinchSamples.clear();
             if (m_pinch)
@@ -416,6 +435,15 @@ void GesturesAttached::setContentScrolls(const QJSValue &function)
 {
     m_contentScrolls = function;
     Q_EMIT contentScrollsChanged();
+}
+
+void GesturesAttached::startAt(QPointF scenePos)
+{
+    const QPointF at = m_item ? m_item->mapFromScene(scenePos) : QPointF();
+    if (at == m_startPosition)
+        return;
+    m_startPosition = at;
+    Q_EMIT startPositionChanged();
 }
 
 bool GesturesAttached::allowsSwipe(Qt::Orientation axis, QPointF delta)

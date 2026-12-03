@@ -41,6 +41,8 @@ ThreadRowLayout {
     property bool focused: false
     // Every row is from one account: the dot keeps its space but hides.
     property bool oneAccount: false
+    // Moved aside by a swipe (RowSwipe): the row draws its fill, so the actions under it stay hidden.
+    property bool lifted: false
     // Draws a state without input, for the gallery and the state matrix: hover | active.
     property string forceState: ""
 
@@ -82,8 +84,8 @@ ThreadRowLayout {
 
     background: Rectangle {
         radius: Theme.radiusMd
-        color: row.showHover || row.showSelected || row.showActive ? row.rowFill : "transparent"
-        StateFade on color { instant: () => row.showHover || row.showActive || row.showSelected }
+        color: row.lifted || row.showHover || row.showSelected || row.showActive ? row.rowFill : "transparent"
+        StateFade on color { instant: () => row.lifted || row.showHover || row.showActive || row.showSelected }
     }
 
     // The dot and the checkbox crossfade over duration-fast, with no width change.

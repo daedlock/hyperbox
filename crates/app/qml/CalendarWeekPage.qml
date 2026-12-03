@@ -268,8 +268,7 @@ FocusScope {
         viewChangeAnimated = false
         if (ready) selectDate(viewDate, "view", !animated)
     }
-    // `kind` "across": a sideways swipe or wheel in the month, which pushes the month in from its
-    // side instead of sliding the weeks.
+    // `kind` "adopt": the month a sideways swipe or wheel already slid into place (no motion).
     function stepRange(step, immediate = false, kind = "range") {
         if (viewMode === "month") {
             const last = new Date(viewDate.getFullYear(), viewDate.getMonth()+step+1,0).getDate()
@@ -1288,22 +1287,22 @@ FocusScope {
                         neighbour: side => controller.neighbour(side)
                         onSnapped: steps => root.shiftWeeks(steps, "adopt")
 
-                        property bool across: false
+                        property bool sideways: false
                         property real swiped: 0
                         Gestures.swipe: Qt.Horizontal | Qt.Vertical
-                        Gestures.onSwipeBegan: (dx, dy) => { across = dx !== 0; swiped = 0; swipeTo(dx, dy) }
+                        Gestures.onSwipeBegan: (dx, dy) => { sideways = dx !== 0; swiped = 0; swipeTo(dx, dy) }
                         Gestures.onSwipeMoved: (dx, dy) => swipeTo(dx, dy)
                         Gestures.onSwipeEnded: (vx, vy) => {
-                            if (!across) { snap(vy); return }
-                            const side = Math.sign(swiped)
-                            if (side && GestureMotion.commits(Math.abs(swiped) / width, vx * side)) root.stepRange(-side, false, "across")
-                            else release(vx)
+                            if (sideways) settleAcross(vx)
+                            else snap(vy)
                         }
-                        Gestures.onWheelStepped: steps => root.stepRange(-steps, false, "across")
+                        Gestures.onWheelStepped: steps => slideAcross(steps < 0 ? 1 : -1)
+                        // Sideways: the next or previous month follows beside and slides into place.
+                        aside: side => controller.monthFrame(side)
+                        onAcrossSettled: side => root.stepRange(side, false, "adopt")
                         function swipeTo(dx, dy) {
-                            if (across) {
-                                swiped = dx
-                                nudge(dx)
+                            if (sideways) {
+                                followAcross(dx)
                             } else {
                                 follow(dy - swiped)
                                 swiped = dy

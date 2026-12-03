@@ -12,10 +12,10 @@ Item {
     Component.onCompleted: {
         const scale = Theme.motionScale
         Theme.motionScale = 1
-        const fast = Theme.duration.fast, pop = Theme.duration.pop
+        const fast = Theme.duration.fast, pop = Theme.duration.settle
 
-        check(GestureMotion.settleDuration(200, 0) === pop, "a release at rest settles over duration.pop")
-        check(GestureMotion.settleDuration(200, 50) === pop, "a slow release settles over duration.pop")
+        check(GestureMotion.settleDuration(200, 0) === pop, "a release at rest settles over duration.settle")
+        check(GestureMotion.settleDuration(200, 50) === pop, "a slow release settles over duration.settle")
         // ease-enter starts at 1 / 0.16 = 6.25 distances per duration: 200 px at 10000 px/s is 125 ms.
         check(near(GestureMotion.settleDuration(200, -10000), 125), "a flick settles at the finger speed: "
               + GestureMotion.settleDuration(200, -10000))

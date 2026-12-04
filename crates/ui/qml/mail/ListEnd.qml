@@ -41,16 +41,23 @@ ColumnLayout {
 
     spacing: 0
 
-    // The skeleton rows: 3, in the list's density, after delay-skeleton (made again for each
-    // load, so each waits its own delay). The rows that arrive take their place.
+    // The skeleton rows: 3, in the list's density, after delay-skeleton (each load waits its own
+    // delay). The rows that arrive take their place. Made at the first load, off the GUI thread's
+    // frame (they wait the delay anyway), and kept: made again for each page, they took ~100 ms
+    // of the GUI thread at every page of older mail while the list scrolled.
+    property bool skeletonMade: false
+    onLoadingChanged: if (loading) skeletonMade = true
+    Component.onCompleted: if (loading) skeletonMade = true
     Loader {
         objectName: "listEndSkeleton"
         Layout.fillWidth: true
         readonly property bool shown: item !== null && item.visible
         Layout.topMargin: shown ? 1 : 0 // the list's row spacing
         Layout.preferredHeight: shown ? item.implicitHeight : 0
-        active: root.loading
+        active: root.skeletonMade
+        asynchronous: true
         sourceComponent: ThreadRowSkeleton {
+            active: root.loading
             rows: 3
             density: root.density
             Accessible.name: qsTr("Loading older mail")

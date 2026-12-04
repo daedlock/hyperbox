@@ -18,8 +18,12 @@ ColumnLayout {
     // ThreadRowSkeleton: the bar widths of the name and the line column, in percent, row by row.
     readonly property var widths: [[64, 72], [52, 88], [70, 60], [58, 80], [66, 70], [48, 92]]
 
+    // False hides the rows; true shows them again after their own delay. A kept skeleton (the
+    // list end's) waits for each load as a new one does.
+    property bool active: true
+
     spacing: 1
-    visible: shown.done
+    visible: active && shown.done
     Accessible.role: Accessible.Indicator
     Accessible.name: qsTr("Loading mail")
 
@@ -27,9 +31,10 @@ ColumnLayout {
         id: shown
         property bool done: root.delay <= 0
         interval: root.delay
-        running: !done
+        running: root.active && !done
         onTriggered: done = true
     }
+    onActiveChanged: if (!active) shown.done = Qt.binding(() => root.delay <= 0)
 
     // A column cell with a pill bar `percent` of its width, left-aligned (CSS `width: 64%`). The
     // percentage is the bar's own size rule: Qt layouts have no percent size, and stretch factors do

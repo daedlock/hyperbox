@@ -355,10 +355,22 @@ Item {
     Timer {
         id: skeletonCheck
         property var late
+        property bool again: false
         interval: Theme.timing.delaySkeleton + 100
         onTriggered: {
+            if (again) {
+                check(late.visible, "a kept skeleton shows again after delay-skeleton")
+                late.destroy()
+                return
+            }
             check(late.visible, "a skeleton shows after delay-skeleton")
-            late.destroy()
+            // A kept skeleton (the list end's): off hides it at once; on waits the delay again.
+            late.active = false
+            check(!late.visible, "an inactive skeleton hides at once")
+            late.active = true
+            check(!late.visible, "a kept skeleton waits delay-skeleton again")
+            again = true
+            start()
         }
     }
 

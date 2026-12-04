@@ -155,13 +155,16 @@ Window {
         }
         return null
     }
-    // Down and up the open thread at about 1000 px/s, after the first page has loaded.
+    // Down and up the open thread at about 1000 px/s, after the first page has loaded. The page is
+    // found when the scenario starts: a binding to readerPage() walks the whole item tree again on
+    // every change of any `children` (each list row made), and stalled the other scenarios.
+    property Item readerFlickable: null
     SequentialAnimation {
         id: scrollReader
         loops: Animation.Infinite
         PauseAnimation { duration: 1000 }
-        NumberAnimation { target: root.readerPage(shell); property: "contentY"; to: 600; duration: 600 }
-        NumberAnimation { target: root.readerPage(shell); property: "contentY"; to: 0; duration: 600 }
+        NumberAnimation { target: root.readerFlickable; property: "contentY"; to: 600; duration: 600 }
+        NumberAnimation { target: root.readerFlickable; property: "contentY"; to: 0; duration: 600 }
     }
     SequentialAnimation {
         id: resizeList
@@ -197,7 +200,7 @@ Window {
         { name: "open-html", ms: 4000, every: 1000,
           tick: () => shell.listPane.currentIndex = shell.listPane.currentIndex === 4 ? 6 : 4 },
         { name: "scroll-html", ms: 4000,
-          start: () => { shell.listPane.currentIndex = 6; scrollReader.start() },
+          start: () => { shell.listPane.currentIndex = 6; root.readerFlickable = root.readerPage(shell); scrollReader.start() },
           stop: () => scrollReader.stop() },
         { name: "resize-list", ms: 3000, start: () => resizeList.start(),
           stop: () => { resizeList.stop(); shell.listPane.paneWidth = Theme.listWidth } },

@@ -59,21 +59,23 @@ Window {
         }
     }
 
-    // The calendar, for its gesture scenarios: made when the first of them starts.
+    // The calendar, for its gesture scenarios. As in Main.qml, the page is made in the background
+    // while mail shows and is kept hidden; the first open only shows it.
     Loader {
         id: calendar
         anchors.fill: parent
-        active: false
-        visible: active
+        asynchronous: true
+        visible: false
         sourceComponent: CalendarWeekPage {}
     }
     function showCalendar(mode) {
+        calendar.asynchronous = false // finishes a page still being made
         stage.visible = false
-        calendar.active = true
+        calendar.visible = true
         calendar.item.changeView(mode)
     }
     function hideCalendar() {
-        calendar.active = false
+        calendar.visible = false
         stage.visible = true
     }
     // Two-finger swipes through the platform path (WheelInput), as Wayland sends them: a begin,

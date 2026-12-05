@@ -229,6 +229,13 @@ Window {
         { name: "open-all", ms: 6000, every: 120,
           start: () => { view.positionViewAtBeginning(); shell.listPane.currentIndex = 0 },
           tick: () => root.select((shell.listPane.currentIndex + 1) % view.count) },
+        // Two minutes of reading: the next thread every 1.5 s, then two minutes at rest. Memory
+        // checks sample the processes during both (a heap or a page pool that grows shows here,
+        // not in a 6 s scenario; what the rest gives back shows whether the growth was cache).
+        { name: "read", ms: 120000, every: 1500,
+          start: () => { view.positionViewAtBeginning(); shell.listPane.currentIndex = 0 },
+          tick: () => root.select((shell.listPane.currentIndex + 1) % view.count) },
+        { name: "rest", ms: 120000 },
         // The thread with the most messages, all open, scrolled top to bottom at 2000 px/s.
         { name: "reader-scroll", ms: 4000,
           start: () => { root.select(root.longest()); readerScroll.restart() },

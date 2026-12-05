@@ -54,7 +54,10 @@ fn main() {
         hyperbox::set_identity(app);
     }
     let mut engine = QQmlApplicationEngine::new();
-    if let Some(engine) = engine.as_mut() {
+    if let Some(mut engine) = engine.as_mut() {
+        if hyperbox::qml_dev::from_source() {
+            hyperbox::qml_dev::load_qml_from_source(engine.as_mut());
+        }
         engine.load_data(
             &QByteArray::from(DRIVER),
             &QUrl::from("qrc:/hyperbox-bench/bench.qml"),

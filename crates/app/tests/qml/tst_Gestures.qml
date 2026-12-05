@@ -7,7 +7,9 @@ import "../../../ui/tests/support"
 // (WheelInput: QWindowSystemInterface, as the Wayland plugin sends it): a sideways touchpad swipe
 // goes to the item with a horizontal swipe, a vertical one still scrolls the list from the first
 // event, content that can scroll that way keeps the swipe, mouse tilt and Shift+wheel notches
-// step, Ctrl+wheel and a pinch zoom; an input-only overlay hides nothing.
+// step, Ctrl+wheel and a pinch zoom; an input-only overlay hides nothing. A mouse notch is a
+// mouse whatever phase the platform stamps on it, a scroll without a ScrollBegin still swipes,
+// and Shift+wheel over a swipe target without a wheelStepped handler scrolls the list under it.
 Item {
     id: test
     width: 800
@@ -79,8 +81,24 @@ Item {
             Rectangle { width: 900; height: 400; color: "#246" }
         }
     }
-    // Beside the area: no gestures.
-    Rectangle { x: 600; width: 200; height: 400; color: "#222" }
+    // Beside the area: a swipe target that handles no wheel notches, over a list (the thread
+    // list's row swipe), and below it nothing.
+    Item {
+        id: plain
+        x: 600
+        width: 200
+        height: 150
+        Gestures.swipe: Qt.Horizontal
+        Gestures.onSwipeBegan: (dx, dy) => test.log.push(["plainBegan", dx, dy])
+        ListView {
+            id: plainList
+            anchors.fill: parent
+            model: 100
+            delegate: Rectangle { width: 200; height: 40; color: index % 2 ? "#353" : "#464" }
+            WheelScroller { flickable: plainList }
+        }
+    }
+    Rectangle { x: 600; y: 150; width: 200; height: 250; color: "#222" }
     // An input-only overlay over everything (side buttons over the window, as NavRouter): the
     // gestures look past it to the list, the strip and the area.
     Item {
@@ -149,6 +167,40 @@ Item {
                   notch(150, 200, 0, -120, 0)
                   check(test.log.length === 0 && list.contentY > 0, "a plain wheel notch still scrolls the list")
                   list.contentY = 0
+
+                  // The Wayland plugin stamps ScrollUpdate on a mouse notch after a touchpad
+                  // scroll whose end the window never got.
+                  test.log = []
+                  clock += 50
+                  WheelInput.sendAt(150, 200, 0, 0, 120, 0, Qt.ScrollUpdate, false, 0, clock)
+                  check(JSON.stringify(test.log) === '[["step",1]]', "a tilt notch with a stale scroll phase still steps: "
+                        + JSON.stringify(test.log))
+                  test.log = []
+                  clock += 50
+                  WheelInput.sendAt(150, 200, 0, 0, 0, -120, Qt.ScrollUpdate, false, 0, clock)
+                  check(test.log.length === 0 && list.contentY > 0, "a plain notch with a stale scroll phase scrolls the list: "
+                        + list.contentY)
+                  list.contentY = 0
+
+                  // A touchpad scroll without its ScrollBegin (the same lost end) still swipes.
+                  test.log = []
+                  for (let i = 0; i < 6; i++) {
+                      clock += 10
+                      WheelInput.sendAt(150, 200, 4, 0, 48, 0, Qt.ScrollUpdate, true, 0, clock)
+                  }
+                  WheelInput.sendAt(150, 200, 0, 0, 0, 0, Qt.ScrollEnd, true, 0, clock)
+                  clock += 1000
+                  check(names() === "began moved moved moved moved moved ended" && list.contentY === 0,
+                        "a swipe with no ScrollBegin begins at its first move: " + names())
+
+                  // Shift+wheel over a swipe target that handles no notches: the list under the
+                  // mouse scrolls, as before the gestures.
+                  test.log = []
+                  notch(700, 100, 0, -120, test.shift)
+                  check(test.log.length === 0 && plainList.contentY > 0,
+                        "Shift+wheel over a target without wheelStepped scrolls the list under it: "
+                        + names() + ", contentY " + plainList.contentY)
+                  plainList.contentY = 0
 
                   test.log = []
                   notch(150, 200, 0, 120, test.ctrl)

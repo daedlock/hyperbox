@@ -1,6 +1,7 @@
 #include "gestures.h"
 
 #include <QtCore/QList>
+#include <QtCore/QMetaMethod>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtGui/QNativeGestureEvent>
@@ -112,16 +113,18 @@ Hit search(QQuickItem *item, QPointF scenePos, const Decide &decide)
 }
 
 // The item under `scenePos` that takes a swipe of `delta` on `axis`, or null when content under
-// the pointer scrolls that way first.
+// the pointer scrolls that way first. Wheel `notches` go only to an item that handles them: a
+// swipe target without a wheelStepped handler (the thread list's row swipe, a stack's swipe back)
+// took Shift+wheel and did nothing with it, and the list under the mouse no longer scrolled.
 GesturesAttached *swipeTarget(QQuickItem *root, QPointF scenePos, Qt::Orientation axis,
-                              QPointF delta)
+                              QPointF delta, bool notches = false)
 {
     const qreal along = axis == Qt::Horizontal ? delta.x() : delta.y();
     return search(root, scenePos, [&](QQuickItem *item) -> Hit {
                if (flickableMoves(item, axis, along))
                    return {Hit::Blocked};
                GesturesAttached *g = attachedTo(item);
-               if (!g)
+               if (!g || (notches && !g->takesNotches()))
                    return {};
                if (g->scrollsFirst(delta))
                    return {Hit::Blocked};
@@ -200,8 +203,14 @@ private:
     {
         if (event->modifiers() & Qt::ControlModifier)
             return zoomNotches(event);
-        const bool touchpad = !event->pixelDelta().isNull() || event->phase() != Qt::NoScrollPhase;
-        return touchpad ? touchpadScroll(event) : sidewaysNotches(event);
+        // A mouse notch is an angle with no pixel delta from a wheel device, whatever phase it
+        // carries: the Wayland plugin stamps ScrollUpdate on every event until an axis_stop it
+        // never got (the pointer left the window mid-scroll), and a notch read as a touchpad then
+        // stepped nothing. A ScrollBegin or ScrollEnd has no delta at all.
+        const bool notch = event->pixelDelta().isNull()
+                && event->source() == Qt::MouseEventNotSynthesized
+                && event->phase() != Qt::ScrollBegin && event->phase() != Qt::ScrollEnd;
+        return notch ? sidewaysNotches(event) : touchpadScroll(event);
     }
 
     bool touchpadScroll(QWheelEvent *event)
@@ -222,6 +231,9 @@ private:
             m_phaseless.start();
             break;
         case Qt::ScrollUpdate:
+            // A scroll whose begin the window never got (see wheel()) begins at its first move.
+            if (m_scroll == Scroll::Idle)
+                begin(event->scenePosition());
             break;
         }
         m_lastTime = time;
@@ -306,7 +318,8 @@ private:
         if (dx == 0)
             return false;
         const QPointF at = event->scenePosition();
-        GesturesAttached *target = swipeTarget(m_window->contentItem(), at, Qt::Horizontal, QPointF(dx, 0));
+        GesturesAttached *target =
+                swipeTarget(m_window->contentItem(), at, Qt::Horizontal, QPointF(dx, 0), true);
         if (!target)
             return false;
         if (target != m_notchTarget || (dx > 0) != (m_notches > 0))
@@ -461,6 +474,11 @@ bool GesturesAttached::allowsSwipe(Qt::Orientation axis, QPointF delta)
 bool GesturesAttached::scrollsFirst(QPointF delta)
 {
     return m_contentScrolls.isCallable() && m_contentScrolls.call({delta.x(), delta.y()}).toBool();
+}
+
+bool GesturesAttached::takesNotches() const
+{
+    return isSignalConnected(QMetaMethod::fromSignal(&GesturesAttached::wheelStepped));
 }
 
 GesturesAttached *Gestures::qmlAttachedProperties(QObject *object)

@@ -13,6 +13,11 @@ import Hyperbox.Ui
 //   (GestureMotion.rubberBand, a transform: contentY stays at the end, so the view lays out
 //   nothing), and it springs back when the fingers lift. A view that opts in keeps such a scroll
 //   (the item below no longer gets it), so only outer views set it. Not under reduced motion.
+//   A mouse never stretches, and the stretch never outlives the fingers: it also springs back on
+//   a wheel notch, a press, a pointer that moves (two fingers on a touchpad move no pointer) and,
+//   for a touchpad without scroll phases (no ScrollEnd ever comes), after a pause, as the gesture
+//   recognizer ends such a swipe. Without this, a ScrollEnd the window never got (the pointer
+//   left it, a continuous source) left the list past its top for good.
 // Qt's own Flickable wheel (a kinetic flick per notch, about 72 px) is replaced. The scroller lies
 // over the view, so it also takes the wheel over content that would keep it (an HTML mail view).
 // It is an Item with a WheelHandler only, so presses, clicks and hover go through (a MouseArea,
@@ -38,6 +43,8 @@ Item {
     readonly property bool scrolling: step.running || glide.running || home.running || recent.running
     // Finger travel past an end, in content px: positive past the start.
     property real stretch: 0
+    // Where the fingers hold the stretch (the last finger event's place in the view).
+    property point held: Qt.point(0, 0)
 
     parent: flickable // over the content, not inside it
     anchors.fill: parent
@@ -100,8 +107,10 @@ Item {
             return
         }
         const fingers = wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0
+        // A mouse notch (or a new scroll's begin) ends a stretch whose lift never came.
+        if (!fingers) springBack()
         const dy = fingers ? wheel.pixelDelta.y * touchpadFactor : wheel.angleDelta.y / 120 * notch()
-        if (fingers && overStretch(dy)) {
+        if (fingers && overStretch(dy, wheel)) {
             wheel.accepted = true
             return
         }
@@ -124,7 +133,7 @@ Item {
     }
 
     // Overscroll: the fingers move past an end, or back from it. True when it took `dy`.
-    function overStretch(dy) {
+    function overStretch(dy, wheel) {
         if (!overscroll || Theme.motionScale === 0 || dy === 0) return false
         if (bounce.running) {
             bounce.stop()
@@ -140,10 +149,13 @@ Item {
         if (stretch !== 0 && Math.sign(next) !== Math.sign(stretch)) {
             // Back past the end: the rest scrolls the content.
             setStretch(0)
+            quiet.stop()
             moveBy(next)
             return true
         }
         setStretch(next)
+        held = Qt.point(wheel.x ?? 0, wheel.y ?? 0)
+        if (wheel.phase === Qt.NoScrollPhase) quiet.restart()
         return true
     }
     function setStretch(value) {
@@ -152,6 +164,7 @@ Item {
     }
     // The fingers lifted: the content goes back from where it is on the screen.
     function springBack() {
+        quiet.stop()
         if (stretch === 0) return
         stretch = 0
         bounce.from = shift.y
@@ -171,6 +184,23 @@ Item {
         to: 0
         easing.type: Easing.BezierSpline
         easing.bezierCurve: Theme.easing.enter
+    }
+    // A touchpad without scroll phases sends no ScrollEnd: a pause ends its stretch, as the
+    // gesture recognizer ends such a swipe after the same time.
+    Timer {
+        id: quiet
+        interval: 150
+        onTriggered: root.springBack()
+    }
+    // A pointer that moves while the content is stretched is a mouse, or fingers whose lift the
+    // window never saw: two fingers that scroll a touchpad move no pointer. Enabled only while
+    // stretched, so hover costs nothing otherwise.
+    HoverHandler {
+        enabled: root.stretch !== 0
+        onPointChanged: {
+            if (enabled && Math.hypot(point.position.x - root.held.x, point.position.y - root.held.y) > 4)
+                root.springBack()
+        }
     }
 
     // An eased step of `dy` pixels (a wheel notch, a key), as one move with the rest of a running
@@ -311,10 +341,14 @@ Item {
         interval: 700
     }
 
-    // A press on the view stops a glide. A PointHandler only watches (a passive grab), so the
-    // press still reaches the row or button under it.
+    // A press on the view stops a glide and ends a stretch. A PointHandler only watches (a
+    // passive grab), so the press still reaches the row or button under it.
     PointHandler {
         acceptedButtons: Qt.AllButtons
-        onActiveChanged: if (active) root.stop()
+        onActiveChanged: {
+            if (!active) return
+            root.stop()
+            root.springBack()
+        }
     }
 }

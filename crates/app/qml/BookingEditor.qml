@@ -134,10 +134,20 @@ FocusScope {
                 onActivated: v => root.tab = v
             }
             Separator { Layout.fillWidth: true }
-            RowLayout {
+            // .ed__grid: the form (at most 520 px) and the preview in its own fixed column (ADR
+            // 0003: min = preferred = max, or a tab with wide rows pushed the preview narrower).
+            // On a page too narrow for a 280 px form beside it, the preview goes under the form
+            // (the compact artboards' one column). The grid keeps the page's width: with one
+            // column its parts cap it at 520 px, and `stacked` would then hold at any size.
+            GridLayout {
+                objectName: "bookingEditorGrid"
+                readonly property bool stacked: width < 280 + columnSpacing + 320
                 Layout.fillWidth: true
+                Layout.maximumWidth: Number.POSITIVE_INFINITY
                 Layout.topMargin: 24
-                spacing: 32
+                columns: stacked ? 1 : 2
+                columnSpacing: 32
+                rowSpacing: 28
                 Loader {
                     Layout.fillWidth: true
                     Layout.maximumWidth: 520
@@ -146,6 +156,7 @@ FocusScope {
                 }
                 ColumnLayout {
                     Layout.preferredWidth: 320
+                    Layout.minimumWidth: 320
                     Layout.maximumWidth: 320
                     Layout.alignment: Qt.AlignTop
                     spacing: 8

@@ -446,7 +446,7 @@ Item {
                     }
                 }
                 SettingRow {
-                    visible: generalPage.kind === "appimage"
+                    visible: generalPage.flow.appimage
                     title: qsTr("Install updates automatically")
                     description: qsTr("Hyperbox installs a new version when you quit.")
                     Switch {
@@ -1042,7 +1042,7 @@ Item {
 
         readonly property QtObject flow: root.updates
         readonly property string kind: flow.kind
-        readonly property string tag: kind === "appimage" ? "AppImage"
+        readonly property string tag: kind === "appimage" ? "AppImage" : kind === "bundle" ? qsTr("macOS app")
             : kind === "package" ? (flow.source.packageLabel !== "" ? flow.source.packageLabel : qsTr("distribution package"))
             : qsTr("source build")
         readonly property var notes: flow.installedNotes

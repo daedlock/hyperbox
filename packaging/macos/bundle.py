@@ -12,6 +12,7 @@ desktop entry does on Linux (crates/app/src/dev_launcher.rs)."""
 import argparse
 import pathlib
 import shutil
+import subprocess
 
 HERE = pathlib.Path(__file__).resolve().parent
 ICONS = HERE.parents[1] / 'crates' / 'desktop' / 'data' / 'icons' / 'macos'
@@ -36,6 +37,9 @@ def make(binary, app, version, dev=None):
     shutil.copy2(binary, contents / 'MacOS' / 'hyperbox')
     icon = ICONS / ('hyperbox.icns' if dev is None else 'hyperbox-dev.icns')
     shutil.copy2(icon, contents / 'Resources' / 'hyperbox.icns')
+    # An ad hoc seal: macOS gives notifications and the Keychain's app identity only to a signed
+    # bundle (the release build signs again after macdeployqt and vpk).
+    subprocess.run(['codesign', '--force', '--deep', '--sign', '-', str(app)], check=True)
     return app
 
 

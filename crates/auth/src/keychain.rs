@@ -92,6 +92,43 @@ impl Secrets for Keychain {
 mod tests {
     use super::*;
 
+    /// A round trip through the login keychain of this Mac, under the dev profile's app ID.
+    /// Ignored: it writes to the person's keychain. Run it once by hand on a Mac:
+    /// `cargo test -p hyperbox-auth keychain -- --ignored`.
+    #[test]
+    #[ignore]
+    fn a_secret_goes_in_and_comes_out_of_the_keychain() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let keychain = Keychain::connect().await.unwrap();
+            let account = AccountId(999_999);
+            let load = || keychain.load(account, SecretKind::Password);
+            keychain
+                .delete(account, SecretKind::Password)
+                .await
+                .unwrap();
+            assert_eq!(load().await.unwrap(), None);
+            keychain
+                .store(account, SecretKind::Password, "not-a-real-password")
+                .await
+                .unwrap();
+            keychain
+                .store(account, SecretKind::Password, "replaced")
+                .await
+                .unwrap();
+            assert_eq!(load().await.unwrap(), Some("replaced".into()));
+            keychain
+                .delete(account, SecretKind::Password)
+                .await
+                .unwrap();
+            keychain
+                .delete(account, SecretKind::Password)
+                .await
+                .unwrap();
+            assert_eq!(load().await.unwrap(), None);
+        });
+    }
+
     #[test]
     fn the_item_names_the_account_and_the_kind() {
         assert_eq!(

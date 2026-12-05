@@ -20,7 +20,7 @@ pub mod qobject {
         #[qobject]
         #[qml_element]
         #[qml_singleton]
-        // "appimage", "package" or "source".
+        // "appimage" (or "bundle", the macOS app), "package" or "source".
         #[qproperty(QString, kind, READ, CONSTANT)]
         #[qproperty(QString, state, READ, NOTIFY)]
         // The new version ("0.2.0"); empty when none is known.
@@ -146,6 +146,8 @@ impl Default for UpdatesRust {
     fn default() -> Self {
         let q = |s: &str| QString::from(s);
         let (kind_name, package) = match kind() {
+            // The DMG's bundle updates itself as the AppImage does; About names it a macOS app.
+            Kind::AppImage if cfg!(target_os = "macos") => ("bundle", None),
             Kind::AppImage => ("appimage", None),
             Kind::Package(p) => ("package", Some(p)),
             Kind::Source => ("source", None),

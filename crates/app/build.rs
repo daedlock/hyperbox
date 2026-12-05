@@ -32,6 +32,7 @@ fn main() {
             QmlModule::new("Hyperbox")
                 .qml_files([
                     "qml/Main.qml",
+                    "qml/MacMenuBar.qml",
                     "qml/AppShell.qml",
                     "qml/AddedCalendars.qml",
                     "qml/WorkspaceDockMotion.qml",

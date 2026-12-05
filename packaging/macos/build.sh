@@ -40,6 +40,13 @@ python3 packaging/macos/bundle.py "$target/release/hyperbox" "$app" --version "$
 # are not in the app, and the folders go below.
 "$macdeployqt" "$app" -qmldir=crates/app/qml -qmldir=crates/ui/qml
 rm -rf "$app/Contents/PlugIns/position" "$app/Contents/PlugIns/canbus" "$app/Contents/PlugIns/sqldrivers"
+# Qt's macOS builds are universal (arm64 and x86_64): keep this Mac's architecture only, which
+# halves the bundle (Qt WebEngine alone is 577 MB fat).
+find "$app" -type f \( -perm -u+x -o -name '*.dylib' \) | while read -r file; do
+  if [ "$(lipo -archs "$file" 2>/dev/null | wc -w)" -gt 1 ]; then
+    lipo -thin "$arch" "$file" -output "$file.thin" && mv -f "$file.thin" "$file"
+  fi
+done
 
 mkdir -p "$out"
 sign_args=()
@@ -80,7 +87,7 @@ tiffutil -cathidpicheck packaging/macos/dmg/background.png packaging/macos/dmg/b
 dmg="$out/Hyperbox-$channel.dmg"
 rm -f "$dmg"
 dmgbuild -s packaging/macos/dmg/settings.py -D app="$final" -D background="$work/background.tiff" \
-  "Hyperbox" "$dmg"
+  -D icon="$PWD/crates/desktop/data/icons/macos/hyperbox-volume.icns" "Hyperbox" "$dmg"
 if [ -n "$identity" ]; then
   codesign --force --sign "$identity" --timestamp "$dmg"
   if [ -n "$notary" ]; then

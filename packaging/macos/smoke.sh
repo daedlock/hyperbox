@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A smoke check of the DMG on the Mac that built it: the bundle's signature holds, every library
 # it loads is inside the bundle (nothing from Homebrew or the Qt install), the updater is in
-# place, and the app starts and stays up (the demo, on the offscreen platform).
+# place, and the app starts and stays up (the demo).
 #   packaging/macos/smoke.sh dist/macos/Hyperbox-macos-arm64.dmg
 set -euo pipefail
 dmg=$1
@@ -25,10 +25,11 @@ outside=$(find "$app" -type f \( -perm -u+x -o -name '*.dylib' \) -exec otool -L
 if [ -n "$outside" ]; then echo "libraries outside the bundle:"; echo "$outside"; exit 1; fi
 echo "libraries: all inside the bundle"
 
-# The app on a copy (the image is read-only): it must stay up for 8 s.
+# The app on a copy (the image is read-only), on the real platform (the bundle has no offscreen
+# plugin; a Mac runner has a window server): it must stay up for 8 s.
 work=$(mktemp -d)
 ditto "$app" "$work/Hyperbox.app"
-export QT_QPA_PLATFORM=offscreen HYPERBOX_HOME="$work/home" TMPDIR="$work"
+export HYPERBOX_HOME="$work/home" TMPDIR="$work"
 "$work/Hyperbox.app/Contents/MacOS/hyperbox" --demo >"$work/log" 2>&1 &
 pid=$!
 sleep 8

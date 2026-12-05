@@ -28,5 +28,5 @@ One platform choice per concern, behind the same Rust interfaces. Linux code kee
 
 ## Consequences
 - `crates/desktop` and `crates/auth` have platform-specific dependencies (`[target.'cfg(target_os = …)'.dependencies]`); a Linux build compiles no Objective-C bindings and a macOS build no D-Bus.
-- The ICU that `crates/ui` links (the relative time formatter) comes from Homebrew's `icu4c` on macOS; macdeployqt copies it into the bundle. Its bottle sets the oldest macOS the app runs on (docs/release.md).
+- The ICU that `crates/ui` links (the relative time formatter) comes from Homebrew's `icu4c` on macOS, linked statically. Its bottle sets the oldest macOS the app runs on (docs/release.md).
 - Windows gets the same treatment later: a `Platform`, a `Notifier`, `SystemSecrets` and the launcher glue.

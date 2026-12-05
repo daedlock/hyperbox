@@ -34,12 +34,12 @@ cargo build --release --locked -p hyperbox --bin hyperbox
 work=$(mktemp -d)
 app="$work/Hyperbox.app"
 python3 packaging/macos/bundle.py "$target/release/hyperbox" "$app" --version "$version"
-# Qt's frameworks (Qt WebEngine's holds its helper process), the plugins, the ICU dylibs and the
-# QML modules that the sources import, next to the binary, with their install names fixed.
+# Qt's frameworks (Qt WebEngine's holds its helper process), the plugins and the QML modules that
+# the sources import, next to the binary, with their install names fixed. It prints errors for
+# plugins whose libraries are not on this Mac (the SQL drivers, the serial position plugin): they
+# are not in the app, and the folders go below.
 "$macdeployqt" "$app" -qmldir=crates/app/qml -qmldir=crates/ui/qml
-# macdeployqt leaves Qt's own QML modules that nothing imports out; the plugins it copies include
-# the platform and the image formats. Nothing in Hyperbox uses the position or serial plugins.
-rm -rf "$app/Contents/PlugIns/position" "$app/Contents/PlugIns/canbus"
+rm -rf "$app/Contents/PlugIns/position" "$app/Contents/PlugIns/canbus" "$app/Contents/PlugIns/sqldrivers"
 
 mkdir -p "$out"
 sign_args=()
@@ -58,7 +58,8 @@ if [ -n "${PREVIOUS_RELEASES:-}" ]; then
 fi
 vpk pack --yes --skip-updates --packId Hyperbox --packTitle Hyperbox --packVersion "$version" \
   --channel "$channel" --packDir "$app" --mainExe hyperbox \
-  --icon crates/desktop/data/icons/macos/hyperbox.icns --noInst --outputDir "$out" "${sign_args[@]}"
+  --icon crates/desktop/data/icons/macos/hyperbox.icns --noInst --outputDir "$out" \
+  ${sign_args[@]+"${sign_args[@]}"}
 
 # The finished app (with the updater) comes out of the portable zip; the DMG holds it.
 rm -rf "$work/dmg"

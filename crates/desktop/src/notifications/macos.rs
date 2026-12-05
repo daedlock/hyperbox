@@ -19,11 +19,12 @@ use objc2::{AnyThread, define_class, msg_send};
 use objc2_foundation::{NSArray, NSBundle, NSError, NSObject, NSObjectProtocol, NSSet, NSString};
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 use objc2_user_notifications::{
-    UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationAction,
-    UNNotificationActionOptions, UNNotificationCategory, UNNotificationCategoryOptions,
-    UNNotificationDefaultActionIdentifier, UNNotificationDismissActionIdentifier,
-    UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
-    UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
+    UNNotificationAction, UNNotificationActionOptions, UNNotificationCategory,
+    UNNotificationCategoryOptions, UNNotificationDefaultActionIdentifier,
+    UNNotificationDismissActionIdentifier, UNNotificationPresentationOptions,
+    UNNotificationRequest, UNNotificationResponse, UNNotificationSettings, UNNotificationSound,
+    UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 use tokio::sync::mpsc;
 
@@ -122,6 +123,27 @@ impl Delegate {
 fn notice_id(identifier: &str) -> Option<NoticeId> {
     let number = identifier.strip_prefix(PREFIX)?.parse().ok()?;
     Some(NoticeId::new(SERVICE, number))
+}
+
+/// Whether macOS lets this app show notifications. The center accepts a request even when it will
+/// not show it (the person turned them off for the app), so a check of the setup asks this.
+pub fn allowed() -> bool {
+    let (done, result) = std::sync::mpsc::channel::<bool>();
+    let answered = RcBlock::new(move |settings: std::ptr::NonNull<UNNotificationSettings>| {
+        // SAFETY: the center passes valid settings.
+        let status = unsafe { settings.as_ref() }.authorizationStatus();
+        let _ = done.send(matches!(
+            status,
+            UNAuthorizationStatus::Authorized
+                | UNAuthorizationStatus::Provisional
+                | UNAuthorizationStatus::Ephemeral
+        ));
+    });
+    UNUserNotificationCenter::currentNotificationCenter()
+        .getNotificationSettingsWithCompletionHandler(&answered);
+    result
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap_or(false)
 }
 
 fn identifier(id: &NoticeId) -> Retained<NSString> {

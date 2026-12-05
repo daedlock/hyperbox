@@ -9,6 +9,7 @@ pub mod ffi {
         type QString = cxx_qt_lib::QString;
         include!("dock.h");
         fn hyperbox_app_set_dock_badge(label: &QString);
+        fn hyperbox_app_register_with_appkit();
     }
 }
 
@@ -20,4 +21,11 @@ pub fn set_badge(count: u32) {
         count.to_string()
     };
     ffi::hyperbox_app_set_dock_badge(&cxx_qt_lib::QString::from(&label));
+}
+
+/// Registers the process with AppKit (no Dock icon) for a run that has no Qt application, such as
+/// `--test-notification`: macOS answers a process it does not know as an application with
+/// "Notifications are not allowed" and never asks the person. Call on the main thread.
+pub fn register_with_appkit() {
+    ffi::hyperbox_app_register_with_appkit();
 }

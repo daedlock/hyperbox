@@ -115,9 +115,14 @@ impl Preferences {
 /// `hyperbox --test-notification`: one notification titled "Hyperbox test" through the
 /// same notifier as new mail, to check the desktop shows Hyperbox's notifications.
 pub fn send_test_notification() -> i32 {
+    #[cfg(target_os = "macos")]
+    crate::dock::register_with_appkit();
     match notify_once("Hyperbox test", "Desktop notifications work.") {
         Ok(sent) => {
             println!("Sent a test notification ({sent}).");
+            // macOS clears an app's notifications when it quits: stay long enough to see it.
+            #[cfg(target_os = "macos")]
+            std::thread::sleep(std::time::Duration::from_secs(4));
             0
         }
         Err(e) => {
@@ -145,10 +150,20 @@ pub fn notify_once(summary: &str, body: &str) -> Result<String, String> {
             category: Category::Mail,
             buttons: &[],
         };
-        match notifier.show(None, &notice).await {
-            Ok(id) => Ok(format!("{}, id {}", notifier.kind(), id.number())),
-            Err(e) => Err(format!("the notification failed: {e}")),
+        let id = notifier
+            .show(None, &notice)
+            .await
+            .map_err(|e| format!("the notification failed: {e}"))?;
+        // macOS accepts a request it will not show: say so when the person has not allowed them.
+        #[cfg(target_os = "macos")]
+        if !desktop::allowed() {
+            return Err(
+                "macOS does not show Hyperbox's notifications: turn on Allow notifications \
+                 for Hyperbox in System Settings › Notifications"
+                    .into(),
+            );
         }
+        Ok(format!("{}, id {}", notifier.kind(), id.number()))
     })
 }
 

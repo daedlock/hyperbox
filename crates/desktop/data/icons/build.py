@@ -82,10 +82,12 @@ def volume_icon_svg():
     # The drive: 700 wide, 820 tall, centred; its base is a 46 px darker band.
     w, h, r = 700, 820, 56
     x, y = (canvas - w) / 2, (canvas - h) / 2 - 10
-    # The box fills the face: its silhouette spans 100 of the 128 grid (14..114), drawn 560 wide.
+    # The box fills the face: its silhouette spans x 14..114 and y 14..125.74 of the 128 grid
+    # (make-icons.py: TOP, HW, RH, SIDE), drawn 560 wide, with the silhouette's centre on the
+    # face's centre, 6 px up for the soft shadow under it.
     scale = 560 / 100
-    size = 128 * scale
-    tx, ty = (canvas - size) / 2, y + (h - 46 - size) / 2 + 4
+    face_cx, face_cy = canvas / 2, y + (h - 46) / 2
+    tx, ty = face_cx - 64 * scale, face_cy - (14 + 125.74) / 2 * scale - 6
     return f"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 {canvas} {canvas}" width="{canvas}" height="{canvas}">
  <defs>
   <filter id="volshadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" {MAC_SHADOW}/></filter>

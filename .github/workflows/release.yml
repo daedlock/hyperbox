@@ -194,7 +194,7 @@ jobs:
       - name: Smoke check on Ubuntu 24.04
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/packaging:/p:ro" ubuntu:24.04 \
-            /p/appimage/smoke.sh /dist/appimage/Hyperbox-linux-${{ matrix.arch }}.AppImage
+            /p/appimage/smoke.sh "/dist/appimage/Hyperbox-$VERSION-linux-${{ matrix.arch }}.AppImage"
       # The release's files of this architecture: the AppImage, this version's update packages and
       # the feed (releases.linux-<arch>.json) that installed AppImages read (docs/adr/0017), and the
       # AUR tarball. The earlier release's full package (downloaded for the delta) stays out.
@@ -324,7 +324,7 @@ jobs:
           QMAKE: ${{ env.QT_ROOT_DIR }}/bin/qmake
         run: packaging/macos/build.sh && sccache --show-stats
       - name: Smoke check
-        run: packaging/macos/smoke.sh dist/macos/Hyperbox-macos-${{ matrix.arch }}.dmg
+        run: packaging/macos/smoke.sh "dist/macos/Hyperbox-$VERSION-macos-${{ matrix.arch }}.dmg"
       - name: The release files
         run: |
           mkdir files

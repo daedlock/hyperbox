@@ -255,6 +255,9 @@ Window {
     readonly property bool trayMailWaits: (shell.item?.newTotal ?? 0) > 0
     onTrayMailWaitsChanged: showTrayIcon()
     function showTrayIcon() { if (desktopStarted) Tray.setIcon(trayMailWaits, DesktopTheme.dark) }
+    // The same count on the Dock icon, where the platform has one (macOS).
+    readonly property int badgeCount: shell.item?.newTotal ?? 0
+    onBadgeCountChanged: if (desktopStarted) Tray.setBadge(badgeCount)
     Connections {
         target: DesktopTheme
         function onDarkChanged() { window.showTrayIcon() }
@@ -912,15 +915,38 @@ Window {
         }
     }
 
+    // Quit, after the question about unsent mail (the menu, Ctrl Q).
+    function requestQuit() {
+        if (!shell.item) return window.close()
+        window.settingsOpen = false
+        if (shell.item.compose.mayQuit()) shell.item.compose.quit()
+    }
     Shortcut {
         sequence: "Ctrl+Q"
         enabled: !shell.item || window.settingsOpen || window.calendarOpen
-        onActivated: {
-            if (!shell.item) return window.close()
-            window.settingsOpen = false
-            if (shell.item.compose.mayQuit()) shell.item.compose.quit()
-        }
+        onActivated: window.requestQuit()
     }
+    // The entry points of the native menu bar on macOS (MacMenuBar): what the rail, the keys and
+    // the palette do, from the menu.
+    function toggleSettings() {
+        if (window.settingsOpen) window.closeSettings()
+        else window.showSettings(Qt.TabFocusReason)
+    }
+    function showWorkspaceFromMenu(wantCalendar) {
+        window.settingsOpen = false
+        window.requestWorkspace(wantCalendar, Qt.TabFocusReason)
+    }
+    function openPalette() { if (commandCenter.keysEnabled) commandCenter.open() }
+    function openShortcuts() {
+        if (window.displayingCalendar) calendar.item.openShortcuts()
+        else shell.item?.openShortcutSheet()
+    }
+    function toggleNavigation() {
+        if (window.displayingCalendar) calendar.item.toggleNavigation(Qt.TabFocusReason)
+        else shell.item?.toggleSidebar(Qt.TabFocusReason)
+    }
+    // The native menu bar, on macOS only (the rail and the keys are the menu elsewhere).
+    Component { id: macMenuBar; MacMenuBar { host: window } }
 
     readonly property bool workspaceKeys: mailReady && !adding && !settingsOpen
         && (calendarPending || ((displayingCalendar ? calendar.item?.calendarKeys : shell.item?.mailKeys) ?? false))
@@ -932,10 +958,7 @@ Window {
     Shortcut {
         sequence: "Ctrl+,"
         enabled: window.mailReady && !window.adding
-        onActivated: {
-            if (window.settingsOpen) window.closeSettings()
-            else window.showSettings(Qt.TabFocusReason)
-        }
+        onActivated: window.toggleSettings()
     }
     // Return keyboard focus to the workspace that opened Settings.
     // Settings opened from the rail give the focus back to the rail's Settings button.
@@ -1038,6 +1061,7 @@ Window {
 
     // A fixed mode with a theme that needs nothing from the desktop: the first frame has it.
     Component.onCompleted: {
+        if (Qt.platform.os === "osx") macMenuBar.createObject(window)
         if (updateFlow.startToast === "") updateFlow.firstRun()
         appTheme.migrate()
         if (appearanceSettings.mode !== "system" && appearanceSettings.theme !== "desktop"
@@ -1056,6 +1080,7 @@ Window {
         if (desktop.liveProfile) desktop.requestBackground(notificationPrefs.login)
         notifyUpdate()
         showTrayIcon()
+        Tray.setBadge(badgeCount)
         Tray.start(qsTr("Hyperbox"), qsTr("Open Hyperbox"), qsTr("Compose"), qsTr("Quit Hyperbox"))
     }
 

@@ -7,7 +7,8 @@ fn main() {
     let app_dir =
         PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo manifest directory"));
     embed_logo_key(&app_dir);
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if target_os == "linux" {
         // Qt WebEngine's NSS and desktop contacts use the system SQLite. Keep our
         // bundled copy local so their database handles stay with the library that opened them.
         let script = app_dir.join("private-sqlite.map");
@@ -18,11 +19,10 @@ fn main() {
         );
     }
 
-    let (headers, version) = qt_headers();
+    let qt = QtHeaders::query();
     // X11-only Qt installations need no Wayland development module.
-    let wayland = headers
-        .join("QtWaylandClient")
-        .join(&version)
+    let wayland = qt
+        .private("QtWaylandClient")
         .join("QtWaylandClient/private/qwaylandwindow_p.h")
         .is_file();
 
@@ -32,6 +32,7 @@ fn main() {
             QmlModule::new("Hyperbox")
                 .qml_files([
                     "qml/Main.qml",
+                    "qml/MacMenuBar.qml",
                     "qml/AppShell.qml",
                     "qml/AddedCalendars.qml",
                     "qml/WorkspaceDockMotion.qml",
@@ -131,6 +132,12 @@ fn main() {
         } else {
             builder
         };
+        // The Dock badge: Objective-C++, macOS only.
+        let builder = if target_os == "macos" {
+            builder.file("src/dock.rs").cpp_file("cpp/dock.mm")
+        } else {
+            builder
+        };
         builder
             .qt_module("Quick")
             .qt_module("WebEngineQuick")
@@ -179,7 +186,7 @@ fn main() {
                     cc.define("HYPERBOX_QT_WAYLAND", None);
                 }
                 for module in ["QtCore", "QtGui", "QtWaylandClient", "QtWaylandGlobal"] {
-                    let private = headers.join(module).join(&version);
+                    let private = qt.private(module);
                     cc.include(private.join(module));
                     cc.include(private);
                 }
@@ -188,29 +195,54 @@ fn main() {
     }
 }
 
-/// Header root and version of the Qt used for this build (QMAKE, else qmake6, else qmake).
-fn qt_headers() -> (PathBuf, String) {
-    let query = |qmake: &str, key: &str| {
-        Command::new(qmake)
-            .args(["-query", key])
-            .output()
-            .ok()
-            .filter(|out| out.status.success())
-            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-    };
-    let qmake = std::env::var("QMAKE").ok();
-    let candidates = qmake
-        .as_deref()
-        .map_or(vec!["qmake6", "qmake"], |q| vec![q]);
-    for qmake in candidates {
-        if let (Some(headers), Some(version)) = (
-            query(qmake, "QT_INSTALL_HEADERS"),
-            query(qmake, "QT_VERSION"),
-        ) {
-            return (PathBuf::from(headers), version);
+/// Where the Qt of this build keeps its headers (QMAKE, else qmake6, else qmake).
+struct QtHeaders {
+    headers: PathBuf,
+    libs: PathBuf,
+    version: String,
+}
+
+impl QtHeaders {
+    fn query() -> Self {
+        let query = |qmake: &str, key: &str| {
+            Command::new(qmake)
+                .args(["-query", key])
+                .output()
+                .ok()
+                .filter(|out| out.status.success())
+                .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+        };
+        let qmake = std::env::var("QMAKE").ok();
+        let candidates = qmake
+            .as_deref()
+            .map_or(vec!["qmake6", "qmake"], |q| vec![q]);
+        for qmake in candidates {
+            if let (Some(headers), Some(libs), Some(version)) = (
+                query(qmake, "QT_INSTALL_HEADERS"),
+                query(qmake, "QT_INSTALL_LIBS"),
+                query(qmake, "QT_VERSION"),
+            ) {
+                return Self {
+                    headers: PathBuf::from(headers),
+                    libs: PathBuf::from(libs),
+                    version,
+                };
+            }
         }
+        panic!("qmake not found: set QMAKE")
     }
-    panic!("qmake not found: set QMAKE")
+
+    /// The private headers of `module` (`<module>/<version>/`): under the header root, or in the
+    /// module's framework on macOS.
+    fn private(&self, module: &str) -> PathBuf {
+        let plain = self.headers.join(module).join(&self.version);
+        if plain.is_dir() {
+            return plain;
+        }
+        self.libs
+            .join(format!("{module}.framework/Headers"))
+            .join(&self.version)
+    }
 }
 
 /// Only the publishable CDN key is distributed in the desktop executable.

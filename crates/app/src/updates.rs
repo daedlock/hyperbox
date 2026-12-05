@@ -20,7 +20,7 @@ pub mod qobject {
         #[qobject]
         #[qml_element]
         #[qml_singleton]
-        // "appimage", "package" or "source".
+        // "appimage" (or "bundle", the macOS app), "package" or "source".
         #[qproperty(QString, kind, READ, CONSTANT)]
         #[qproperty(QString, state, READ, NOTIFY)]
         // The new version ("0.2.0"); empty when none is known.
@@ -146,6 +146,8 @@ impl Default for UpdatesRust {
     fn default() -> Self {
         let q = |s: &str| QString::from(s);
         let (kind_name, package) = match kind() {
+            // The DMG's bundle updates itself as the AppImage does; About names it a macOS app.
+            Kind::AppImage if cfg!(target_os = "macos") => ("bundle", None),
             Kind::AppImage => ("appimage", None),
             Kind::Package(p) => ("package", Some(p)),
             Kind::Source => ("source", None),
@@ -354,6 +356,7 @@ pub fn after_quit() {
 
 /// The mail and the window come first: this thread gets the lowest CPU priority (nice 19) and the
 /// idle I/O class. Both apply to the calling thread only.
+#[cfg(target_os = "linux")]
 fn lower_priority() {
     // SAFETY: plain syscalls on this thread's own id.
     unsafe {
@@ -367,6 +370,15 @@ fn lower_priority() {
             tid as libc::c_long,
             IOPRIO_CLASS_IDLE << 13,
         );
+    }
+}
+
+/// The mail and the window come first: this thread joins the background class (CPU and I/O).
+#[cfg(target_os = "macos")]
+fn lower_priority() {
+    // SAFETY: a plain call for the calling thread.
+    unsafe {
+        libc::setpriority(libc::PRIO_DARWIN_THREAD, 0, libc::PRIO_DARWIN_BG);
     }
 }
 

@@ -15,6 +15,8 @@ app's bus name, and a second copy waited for it until its time limit (33 min los
 They read QML from crates/*/qml (HYPERBOX_QML_SOURCE=1, debug builds), so a QML edit needs
 no build: run the command again. They build the binary once if it is missing. Rust edits need
 `hb build`. Every cargo run is niced and uses 4 jobs, and prints its time.
+On macOS there is no bus, and `hb run` starts the binary inside its dev app bundle
+(target/debug/Hyperbox Devel.app), so notifications, the Keychain and the Dock work as installed.
 
 Every command first compares Qt's version with target/qt-version: after a Qt upgrade it cleans
 the packages that compile Qt's headers, so no build links C++ of two Qt versions.
@@ -22,6 +24,7 @@ the packages that compile Qt's headers, so no build links C++ of two Qt versions
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,6 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BINS = {"app": "hyperbox", "capture": "hyperbox-capture", "bench": "hyperbox-bench"}
 CARGO_ENV = {**os.environ, "CARGO_BUILD_JOBS": os.environ.get("CARGO_BUILD_JOBS", "4")}
+MACOS = sys.platform == "darwin"
 
 # Lines that are not test failures; the same lists as crates/app/tests/qml.rs.
 NOT_FAILURES = (
@@ -117,15 +121,44 @@ def binary(name, meta):
     path = Path(meta["target_directory"]) / "debug" / BINS[name]
     if not path.exists():
         cargo("build", "-p", "hyperbox", "--bin", BINS[name])
+    if MACOS and name == "app":
+        return mac_bundle(path)
     return path
+
+
+def profile_name():
+    """The build's dev profile (crates/core/build.rs): HYPERBOX_PROFILE, else the project's .env, else Devel."""
+    chosen = os.environ.get("HYPERBOX_PROFILE")
+    env_file = ROOT / ".env"
+    if chosen is None and env_file.exists():
+        for line in env_file.read_text().splitlines():
+            key, sep, value = line.partition("=")
+            if sep and key.strip() == "HYPERBOX_PROFILE":
+                chosen = value.strip().strip("'\"")
+    chosen = (chosen or "").strip()
+    return "" if chosen == "release" else chosen or "Devel"
+
+
+def mac_bundle(path):
+    """The debug binary in its own app bundle (packaging/macos/bundle.py): macOS gives notifications, the
+    Keychain's app name and the Dock icon only to a bundle. Made again when the binary changed."""
+    profile = profile_name()
+    app = path.parent / (f"Hyperbox {profile}.app" if profile else "Hyperbox.app")
+    exe = app / "Contents" / "MacOS" / "hyperbox"
+    if not exe.exists() or exe.stat().st_mtime < path.stat().st_mtime:
+        cmd = [sys.executable, ROOT / "packaging/macos/bundle.py", path, app, "--version", "0.0.0-dev"]
+        subprocess.run([*cmd, *(["--dev", profile] if profile else [])], check=True, stdout=subprocess.DEVNULL)
+    return exe
 
 
 PRIVATE_BUS = ["dbus-run-session", f"--config-file={ROOT / 'tools/dbus/session.conf'}", "--"]
 
 
 def run_private(cmd, env, stderr=None, timeout=None):
-    """Runs `cmd` on its own D-Bus session; on timeout kills it with the bus services it started."""
-    proc = subprocess.Popen([*PRIVATE_BUS, *cmd], env=env, stdout=subprocess.DEVNULL if stderr else None,
+    """Runs `cmd` on its own D-Bus session (Linux; macOS has no bus); on timeout kills it with the bus
+    services it started."""
+    bus = [] if MACOS else PRIVATE_BUS
+    proc = subprocess.Popen([*bus, *cmd], env=env, stdout=subprocess.DEVNULL if stderr else None,
                             stderr=stderr, start_new_session=True)
     try:
         return proc.wait(timeout=timeout)
@@ -147,8 +180,11 @@ def qml_env(extra=()):
 def run_fresh(meta):
     """The real app as on a new computer: its home folder, the desktop's folders and a GNOME
     keyring in a temp folder. The private bus has no keyring, and the desktop's keyring holds the
-    real accounts' passwords."""
+    real accounts' passwords. On macOS the Keychain is the system's: only the home folder is new."""
     home = Path(tempfile.mkdtemp(prefix="hyperbox-fresh-"))
+    if MACOS:
+        print(f"hb: fresh profile in {home} (delete it when done)", file=sys.stderr)
+        sys.exit(run_private([binary("app", meta)], qml_env({"HYPERBOX_HOME": str(home)})))
     for d in ("data", "config", "cache", "keyring"):
         (home / d).mkdir()
     print(f"hb: fresh profile in {home} (delete it when done)", file=sys.stderr)

@@ -129,15 +129,15 @@ impl cxx_qt::Initialize for qobject::DesktopTheme {
     fn initialize(self: Pin<&mut Self>) {
         let qt_thread = self.qt_thread();
         std::thread::spawn(move || {
+            let files = qt_thread.clone();
             let apply =
-                |reading: Reading| qt_thread.queue(move |theme| theme.apply(reading)).is_ok();
+                move |reading: Reading| qt_thread.queue(move |theme| theme.apply(reading)).is_ok();
             if !apply(read()) {
                 return;
             }
             // Theme tools write kdeglobals, qt6ct schemes, gtk.css and material.json: look at their
             // modification times every 2 s (a few stat calls), and read again 200 ms after a change,
             // when a tool that writes in steps is done.
-            let files = qt_thread.clone();
             std::thread::spawn(move || {
                 let mut last = stamps();
                 loop {
@@ -155,7 +155,7 @@ impl cxx_qt::Initialize for qobject::DesktopTheme {
             });
             // Follow the desktop: a new accent or light/dark choice applies at once. Ends when the
             // object is gone or there is no portal.
-            let _ = hyperbox_desktop::portal::watch(|| apply(read()));
+            hyperbox_desktop::watch(move || apply(read()));
         });
     }
 }

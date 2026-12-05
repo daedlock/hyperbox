@@ -1,20 +1,21 @@
-//! The system keyring, connected on first use. Hyperbox starts without one (likely on a tiling
-//! desktop with no GNOME Keyring); a saved Account then cannot sign in, and adding one shows
-//! the "no keyring" state (journey spec F12). Each use tries to connect again until it works.
+//! The system keyring (the Secret Service on Linux, the Keychain on macOS), connected on first
+//! use. Hyperbox starts without one (likely on a tiling desktop with no GNOME Keyring); a saved
+//! Account then cannot sign in, and adding one shows the "no keyring" state (journey spec F12).
+//! Each use tries to connect again until it works.
 
-use hyperbox_auth::{SecretKind, SecretService, Secrets};
+use hyperbox_auth::{SecretKind, Secrets, SystemSecrets};
 use hyperbox_core::contract::model::AccountId;
 use hyperbox_core::contract::{BoxFuture, Result};
 use tokio::sync::OnceCell;
 
 #[derive(Default)]
 pub struct Keyring {
-    service: OnceCell<SecretService>,
+    service: OnceCell<SystemSecrets>,
 }
 
 impl Keyring {
-    async fn service(&self) -> Result<&SecretService> {
-        self.service.get_or_try_init(SecretService::connect).await
+    async fn service(&self) -> Result<&SystemSecrets> {
+        self.service.get_or_try_init(SystemSecrets::connect).await
     }
 
     /// A keyring runs and is unlocked (it may ask the person to unlock it).

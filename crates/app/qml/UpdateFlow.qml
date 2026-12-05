@@ -19,7 +19,8 @@ QtObject {
     property bool restarting: false
 
     readonly property string kind: source.kind
-    readonly property bool appimage: kind === "appimage"
+    // The AppImage and the macOS app bundle update themselves (the same Velopack flow).
+    readonly property bool appimage: kind === "appimage" || kind === "bundle"
     readonly property bool packaged: kind === "package"
     readonly property string newVersion: source.newVersion
     // "What's new" for the running version: the notes the feed gave when it was found, kept in

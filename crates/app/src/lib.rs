@@ -4,6 +4,7 @@
 
 pub mod account_setup;
 pub mod app_info;
+#[cfg(target_os = "linux")]
 pub mod appimage;
 pub mod attachment_files;
 pub mod attachment_kind;
@@ -13,8 +14,11 @@ pub mod clock;
 pub mod compose;
 pub mod composer;
 pub mod desktop_theme;
+#[cfg(target_os = "linux")]
 pub mod dev_launcher;
 pub mod diagnostics;
+#[cfg(target_os = "macos")]
+pub mod dock;
 pub mod fold_rule;
 pub mod html;
 pub mod install;
@@ -34,6 +38,7 @@ pub use notifications::{notify_once, send_test_notification};
 pub mod plain;
 pub mod platform;
 pub mod qml_dev;
+#[cfg(target_os = "linux")]
 pub mod sandbox;
 pub mod sender_photo;
 pub mod service;

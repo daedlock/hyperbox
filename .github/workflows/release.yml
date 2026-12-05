@@ -1,8 +1,9 @@
-# Linux release (docs/adr/0017, docs/release.md). One run does all of it:
+# Release (docs/adr/0017, docs/release.md). One run does all of it:
 #   Actions → Release → Run workflow (on main): `prepare` takes the next version from the last
-#   tag, tags the commit and makes a draft release; `build` compiles once for each architecture on
-#   a native runner, makes the AppImage, its Velopack update files and the AUR tarball from that
-#   one build, and uploads them to the draft; `publish` adds SHA256SUMS and install.sh and
+#   tag, tags the commit and makes a draft release; `build` compiles once for each Linux
+#   architecture on a native runner, makes the AppImage, its Velopack update files and the AUR
+#   tarball from that one build, and uploads them to the draft; `build-macos` makes the DMG and
+#   the app's update files on a Mac runner; `publish` adds SHA256SUMS and install.sh and
 #   publishes the release; `aur` updates the AUR package hyperbox-bin.
 #   The version is the tag, not a line in Cargo.toml (which keeps a placeholder): the build gets it
 #   as HYPERBOX_VERSION, and only the app's main.rs reads it. A release with no code change then
@@ -66,7 +67,7 @@ jobs:
           draft() {
             gh release create "v$1" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
               --title "Hyperbox $1" --generate-notes \
-              --notes "Install: curl -fsSL https://hyperbox.email/install.sh | sh (or see https://github.com/$GITHUB_REPOSITORY#install). Check the files against SHA256SUMS. An installed AppImage updates itself."
+              --notes "Install: curl -fsSL https://hyperbox.email/install.sh | sh (or see https://github.com/$GITHUB_REPOSITORY#install). Linux: the AppImage; macOS (Apple silicon): the DMG. Check the files against SHA256SUMS. An installed app updates itself."
           }
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             version=${GITHUB_REF_NAME#v}
@@ -227,8 +228,132 @@ jobs:
           path: files/
           if-no-files-found: error
 
+  # The macOS build (docs/adr/0017, packaging/macos/build.sh): the DMG and the app's update
+  # packages for Apple silicon. Qt comes from Qt's own builds (the same 6.12.0 as Linux). Signing
+  # and notarization run when the "release" environment has the Apple secrets (docs/release.md);
+  # without them the app gets an ad hoc signature.
+  build-macos:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ${{ vars.RUNNER_MACOS_ARM64 || 'macos-15' }}
+    name: build (macos-${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    environment: ${{ needs.prepare.outputs.secrets == 'true' && 'release' || '' }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      HYPERBOX_GOOGLE_CLIENT_ID: ${{ secrets.HYPERBOX_GOOGLE_CLIENT_ID }}
+      HYPERBOX_GOOGLE_CLIENT_SECRET: ${{ secrets.HYPERBOX_GOOGLE_CLIENT_SECRET }}
+      HYPERBOX_MICROSOFT_CLIENT_ID: ${{ secrets.HYPERBOX_MICROSOFT_CLIENT_ID }}
+      HYPERBOX_LOGO_DEV_TOKEN: ${{ secrets.HYPERBOX_LOGO_DEV_TOKEN }}
+      SCCACHE_GHA_ENABLED: "true"
+      CARGO_BUILD_RUSTC_WRAPPER: sccache
+      RUSTC_WRAPPER: sccache
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-${{ matrix.arch }}
+          cache-targets: false
+      - uses: mozilla-actions/sccache-action@v0.0.11
+      - name: Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.0
+          host: mac
+          target: desktop
+          arch: clang_64
+          modules: qtwebengine qtpdf qtwebchannel qtpositioning qtmultimedia qtshadertools
+          cache: true
+      # vpk 1.2.161 runs on the .NET 10 runtime.
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Tools
+        run: |
+          brew install icu4c
+          python3 -m pip install --user dmgbuild
+          dotnet tool install -g vpk --version 1.2.161
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+          echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
+      # The Developer ID certificate (a base64 .p12) in a keychain of this run, and the notary
+      # credentials as a notarytool profile. Without the secrets, the build signs ad hoc.
+      - name: Apple signing
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE_P12" ]; then
+            echo "::warning::no Apple certificate: the app gets an ad hoc signature, and macOS asks people to allow it once"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 16)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$APPLE_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A \
+            -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain"
+          security list-keychain -d user -s "$keychain" login.keychain-db
+          identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -n1)
+          [ -n "$identity" ] || { echo "::error::the certificate is not a Developer ID Application certificate"; exit 1; }
+          echo "APPLE_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          if [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_APP_PASSWORD" ]; then
+            xcrun notarytool store-credentials hyperbox --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_PASSWORD" --keychain "$keychain"
+            echo "APPLE_NOTARY_PROFILE=hyperbox" >> "$GITHUB_ENV"
+          else
+            echo "::warning::no notary credentials: the app is signed but not notarized"
+          fi
+      - name: Build
+        env:
+          HYPERBOX_VERSION: ${{ needs.prepare.outputs.version }}
+          PREVIOUS_RELEASES: https://github.com/${{ github.repository }}
+          QMAKE: ${{ env.QT_ROOT_DIR }}/bin/qmake
+        run: packaging/macos/build.sh && sccache --show-stats
+      - name: Smoke check
+        run: packaging/macos/smoke.sh dist/macos/Hyperbox-macos-${{ matrix.arch }}.dmg
+      - name: The release files
+        run: |
+          mkdir files
+          for f in dist/macos/*; do
+            case "$(basename "$f")" in
+              *.nupkg) [[ "$(basename "$f")" == Hyperbox-"$VERSION"-* ]] || continue ;;
+            esac
+            cp "$f" files/
+          done
+          (cd files && shasum -a 256 -- * | tee "../dist/SHA256SUMS-macos-${{ matrix.arch }}")
+      - name: Upload to the draft release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v$VERSION" files/* --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sums-macos-${{ matrix.arch }}
+          path: dist/SHA256SUMS-macos-${{ matrix.arch }}
+          if-no-files-found: error
+      - if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: files/
+          if-no-files-found: error
+
   publish:
-    needs: [prepare, build]
+    needs: [prepare, build, build-macos]
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

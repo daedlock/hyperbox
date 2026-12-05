@@ -1,5 +1,8 @@
 //! One launcher owns each on-disk mail profile. Take the kernel lock before starting Qt
 //! or SQLite. A second launcher can queue activation even while the first loads its UI.
+//! On macOS, Launch Services opens a running app's bundle without a new process, and a
+//! `mailto:` link comes as a file-open event (`instance.cpp`); the lock and the socket still
+//! guard a second start from a terminal.
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
@@ -39,9 +42,24 @@ pub fn launch(token: &str, launch: &Launch) {
     );
 }
 
+/// A link the system opened with this running Hyperbox (macOS: a `mailto:` link through Launch
+/// Services, `instance.cpp`). A `mailto:` link starts a new message; another link shows the
+/// window.
+///
+/// # Safety
+/// `link` is a valid NUL-terminated string (`instance.cpp` passes a `QByteArray`'s data).
+#[cfg(target_os = "macos")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hyperbox_app_open_link(link: *const std::ffi::c_char) {
+    // SAFETY: the caller promises a valid NUL-terminated string.
+    let link = unsafe { std::ffi::CStr::from_ptr(link) }.to_string_lossy();
+    launch("", &Launch::of_links([link.as_ref()]));
+}
+
 /// Receives launches from the desktop: `org.freedesktop.Application` on the session bus, for the
 /// `DBusActivatable` desktop entry (docs/adr/0009). Call once, after the window loaded. It starts
 /// when the mail store is open; until then, a launch reaches this process through its socket.
+#[cfg(target_os = "linux")]
 pub fn serve_bus() {
     use hyperbox_desktop::application::serve;
     crate::service::when_started(|service| {
@@ -72,6 +90,23 @@ fn payload(launch: &Launch) -> Vec<u8> {
     }
 }
 
+/// The launcher socket's path. Unix socket paths are short (108 bytes on Linux, 104 on macOS).
+/// Linux addresses the already-open directory by its fd, so long XDG paths, symlinks and
+/// alternative spellings lead to the same endpoint; macOS has no `/proc`, and the profile's home
+/// folder (`~/.hyperbox`) is short.
+#[cfg(target_os = "linux")]
+fn endpoint(directory: &File, _data: &Path) -> PathBuf {
+    PathBuf::from(format!(
+        "/proc/self/fd/{}/launcher.sock",
+        directory.as_raw_fd()
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn endpoint(_directory: &File, data: &Path) -> PathBuf {
+    data.join("launcher.sock")
+}
+
 pub struct Instance {
     // Keep the locked directory open until the window, engine, and IPC endpoint are gone.
     _directory: File,
@@ -88,12 +123,7 @@ impl Instance {
             .mode(0o700)
             .create(data)?;
         let directory = File::open(data)?;
-        // Linux socket paths are short. Address the already-open directory by its fd, so
-        // long XDG paths, symlinks and alternative spellings lead to the same endpoint.
-        let endpoint = PathBuf::from(format!(
-            "/proc/self/fd/{}/launcher.sock",
-            directory.as_raw_fd()
-        ));
+        let endpoint = endpoint(&directory, data);
         let deadline = Instant::now() + Duration::from_secs(3);
         let token = std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default();
         let sender = UnixDatagram::unbound()?;

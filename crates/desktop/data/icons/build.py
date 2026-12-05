@@ -14,11 +14,18 @@ Hyperbox Brand artifact (page "Hyperbox brand (current)", hand-off 2026-11-28; i
 - dev/: the icon of a dev profile (a debug build): the app icon with a "DEV" pill, so the launcher and the
   taskbar tell it from the release app. The app installs it under the profile's app ID (dev_launcher.rs).
   It is not a brand file: the letters are strokes, so the icon needs no font.
+- macos/hyperbox.icns and macos/hyperbox-dev.icns: the macOS app icon, from the brand tile (the box on the
+  ink tile) on Apple's icon grid: the tile fills the 824 px square of the 1024 px canvas, with Apple's
+  shadow, so it sits in the Dock like every other icon. The ICNS holds the PNG of each size Apple reads.
+- macos/hyperbox-volume.icns: the DMG's volume icon, as macOS draws a disk image: the light drive with
+  the app tile on its face.
 The PNGs are rsvg-convert renders, as the brand's own hyperbox-<px>.png are.
 Run after the brand files change: python3 crates/desktop/data/icons/build.py"""
 import pathlib
 import shutil
+import struct
 import subprocess
+import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 BRAND = HERE / 'brand'
@@ -36,9 +43,82 @@ DEV_PILL = '''<g>
 '''
 
 
+# Apple's icon grid: the 824 px tile centred on the 1024 px canvas, and its shadow (black at 30 %, 10 px
+# down, 10 px blur). The ICNS types that macOS reads, by pixel size (a size at @2x shares the PNG).
+MAC_GRID = (824, 1024)
+MAC_SHADOW = 'dy="10" stdDeviation="10" flood-color="#000" flood-opacity=".3"'
+ICNS_TYPES = {16: ['icp4'], 32: ['icp5', 'ic11'], 64: ['icp6', 'ic12'], 128: ['ic07'], 256: ['ic08', 'ic13'],
+              512: ['ic09', 'ic14'], 1024: ['ic10']}
+
+
 def render(svg, px, out):
     out.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(['rsvg-convert', '-w', str(px), '-h', str(px), str(BRAND / svg), '-o', str(out)], check=True)
+
+
+def mac_icon_svg(dev):
+    """The tile on Apple's grid; the dev icon carries the DEV pill inside the tile's box."""
+    tile = (BRAND / 'hyperbox-tile.svg').read_text()
+    if dev:
+        tile = tile.replace('</g>\n</svg>', DEV_PILL + '</g>\n</svg>')
+    inner = tile.split('>', 1)[1].rsplit('</svg>', 1)[0]
+    size, canvas = MAC_GRID
+    scale = size / 120  # the tile's rounded rect spans 4..124 of its 128 grid
+    offset = (canvas - size) / 2 - 4 * scale
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 {canvas} {canvas}" width="{canvas}" height="{canvas}">
+ <defs><filter id="macshadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" {MAC_SHADOW}/></filter></defs>
+ <g filter="url(#macshadow)" transform="translate({offset:.3f} {offset:.3f}) scale({scale:.5f})">{inner}</g>
+</svg>
+"""
+
+
+def volume_icon_svg():
+    """The disk image on the desktop: a light drive (the system's disk icon shape, a tall rounded
+    slab with a darker base) with the app tile on its face, on Apple's grid with Apple's shadow."""
+    tile = (BRAND / 'hyperbox-tile.svg').read_text()
+    inner = tile.split('>', 1)[1].rsplit('</svg>', 1)[0]
+    canvas = 1024
+    # The drive: 700 wide, 820 tall, centred; its base is a 46 px darker band.
+    w, h, r = 700, 820, 56
+    x, y = (canvas - w) / 2, (canvas - h) / 2 - 10
+    # The tile at 60 % on the drive's face, a little above its middle.
+    size = 420
+    scale = size / 120
+    tx, ty = (canvas - size) / 2 - 4 * scale, y + (h - 46 - size) / 2 - 4 * scale + 8
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 {canvas} {canvas}" width="{canvas}" height="{canvas}">
+ <defs>
+  <filter id="volshadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" {MAC_SHADOW}/></filter>
+  <linearGradient id="volface" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f4f6"/><stop offset="1" stop-color="#dcdce1"/></linearGradient>
+  <linearGradient id="volbase" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9b9c1"/><stop offset="1" stop-color="#a3a3ad"/></linearGradient>
+  <clipPath id="volclip"><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}"/></clipPath>
+ </defs>
+ <g filter="url(#volshadow)">
+  <rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="url(#volbase)"/>
+  <g clip-path="url(#volclip)">
+   <rect x="{x}" y="{y}" width="{w}" height="{h - 46}" rx="{r}" fill="url(#volface)"/>
+   <rect x="{x}" y="{y + h - 46 - r}" width="{w}" height="{r}" fill="url(#volface)"/>
+   <rect x="{x + 1}" y="{y + 1}" width="{w - 2}" height="{h - 48}" rx="{r - 1}" fill="none" stroke="#ffffff" stroke-opacity=".7"/>
+  </g>
+  <rect x="{x + .5}" y="{y + .5}" width="{w - 1}" height="{h - 1}" rx="{r}" fill="none" stroke="#000" stroke-opacity=".12"/>
+ </g>
+ <g transform="translate({tx:.3f} {ty:.3f}) scale({scale:.5f})">{inner}</g>
+</svg>
+"""
+
+
+def write_icns(svg_text, out):
+    out.parent.mkdir(parents=True, exist_ok=True)
+    entries = b''
+    with tempfile.TemporaryDirectory() as scratch:
+        svg = pathlib.Path(scratch) / 'icon.svg'
+        svg.write_text(svg_text)
+        for px, types in ICNS_TYPES.items():
+            png = pathlib.Path(scratch) / f'{px}.png'
+            subprocess.run(['rsvg-convert', '-w', str(px), '-h', str(px), str(svg), '-o', str(png)], check=True)
+            data = png.read_bytes()
+            for kind in types:
+                entries += kind.encode() + struct.pack('>I', 8 + len(data)) + data
+    out.write_bytes(b'icns' + struct.pack('>I', 8 + len(entries)) + entries)
 
 
 def copy(svg, out):
@@ -65,7 +145,22 @@ def main():
     for px in DEV:
         subprocess.run(['rsvg-convert', '-w', str(px), '-h', str(px), str(dev), '-o', str(HERE / 'dev' / f'{px}.png')],
                        check=True)
+    write_icns(mac_icon_svg(dev=False), HERE / 'macos' / 'hyperbox.icns')
+    write_icns(mac_icon_svg(dev=True), HERE / 'macos' / 'hyperbox-dev.icns')
+    (HERE / 'macos' / 'hyperbox-1024.png').write_bytes(render_text(mac_icon_svg(dev=False), 1024))
+    write_icns(volume_icon_svg(), HERE / 'macos' / 'hyperbox-volume.icns')
+    (HERE / 'macos' / 'hyperbox-volume-512.png').write_bytes(render_text(volume_icon_svg(), 512))
     print('ok')
+
+
+def render_text(svg_text, px):
+    """A PNG of an SVG given as text (the DMG background shows the icon)."""
+    with tempfile.TemporaryDirectory() as scratch:
+        svg = pathlib.Path(scratch) / 'icon.svg'
+        svg.write_text(svg_text)
+        png = pathlib.Path(scratch) / 'icon.png'
+        subprocess.run(['rsvg-convert', '-w', str(px), '-h', str(px), str(svg), '-o', str(png)], check=True)
+        return png.read_bytes()
 
 
 if __name__ == '__main__':

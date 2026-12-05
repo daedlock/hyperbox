@@ -10,13 +10,45 @@
 #ifdef HYPERBOX_QT_WAYLAND
 #include <QtWaylandClient/private/qwaylandwindow_p.h>
 #endif
+#ifdef Q_OS_MACOS
+#include <QtGui/QFileOpenEvent>
+#endif
 #include <sys/socket.h>
 
 // Both entry points run on the GUI thread. QPointer clears when the engine releases its window.
 static QPointer<QWindow> mailWindow;
 
+#ifdef Q_OS_MACOS
+// instance.rs: a link the system opened with this app.
+extern "C" void hyperbox_app_open_link(const char *link);
+
+// Launch Services talks to the running app: a `mailto:` link (the bundle's URL type) comes as a
+// file-open event, and a click on the Dock icon activates the app. The window comes back when
+// the app is activated with no visible window (the person closed it; the app ran on).
+class LaunchServices : public QObject
+{
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::FileOpen) {
+            const auto url = static_cast<QFileOpenEvent *>(event)->url();
+            hyperbox_app_open_link(url.toString(QUrl::FullyEncoded).toUtf8().constData());
+            return true;
+        }
+        if (event->type() == QEvent::ApplicationActivate && mailWindow && !mailWindow->isVisible())
+            hyperbox_app_activate_window({});
+        return false;
+    }
+};
+#endif
+
 void hyperbox_app_activate_window(const QString &token)
 {
+    // The token matters on Wayland and X11 only.
+    Q_UNUSED(token);
     if (!mailWindow)
         return;
     auto *window = mailWindow.data();
@@ -47,6 +79,9 @@ void hyperbox_app_watch_launcher(QQmlApplicationEngine &engine, int socket)
     if (!window)
         return;
     mailWindow = window;
+#ifdef Q_OS_MACOS
+    qApp->installEventFilter(new LaunchServices(qApp));
+#endif
     auto *notifier = new QSocketNotifier(socket, QSocketNotifier::Read, window);
     QObject::connect(notifier, &QSocketNotifier::activated, window, [socket] {
         // "compose\n" (the desktop entry's Compose action) or "mailto\n" and a JSON line (a

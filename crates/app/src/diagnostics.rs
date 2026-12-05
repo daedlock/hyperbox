@@ -50,6 +50,7 @@ fn system() -> String {
     let install = match install() {
         Install::Package => "package",
         Install::AppImage => "AppImage",
+        Install::MacApp => "macOS app",
         Install::Source => "source build",
     };
     let (desktop, session) = desktop();
@@ -71,6 +72,7 @@ pub fn report_url() -> String {
     let install = match install() {
         Install::Package => "AUR (hyperbox-bin)",
         Install::AppImage => "AppImage (install script or download)",
+        Install::MacApp => "macOS DMG (install script or download)",
         Install::Source => "Source build",
     };
     let (desktop, session) = desktop();
@@ -99,17 +101,38 @@ pub fn logs_folder() -> String {
 enum Install {
     Package,
     AppImage,
+    /// The app bundle of the DMG, with its updater beside the binary.
+    MacApp,
     Source,
 }
 
 fn install() -> Install {
     if crate::install::is_package() {
         Install::Package
-    } else if crate::appimage::AppImage::from_env().is_some() {
-        Install::AppImage
+    } else if packaged_app() {
+        if cfg!(target_os = "macos") {
+            Install::MacApp
+        } else {
+            Install::AppImage
+        }
     } else {
         Install::Source
     }
+}
+
+/// The running program came from a release package that updates itself: the AppImage, or on
+/// macOS a bundle with the updater next to the binary (`packaging/macos/build.sh`).
+#[cfg(target_os = "linux")]
+fn packaged_app() -> bool {
+    crate::appimage::AppImage::from_env().is_some()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn packaged_app() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("UpdateMac").is_file()))
+        .unwrap_or(false)
 }
 
 /// The desktop's name and its session type (`wayland`, `x11`).
@@ -118,8 +141,20 @@ fn desktop() -> (String, String) {
     (var("XDG_CURRENT_DESKTOP"), var("XDG_SESSION_TYPE"))
 }
 
-/// `PRETTY_NAME` of os-release.
+/// `PRETTY_NAME` of os-release; on macOS the product name and version (`sw_vers`).
 fn os_name() -> String {
+    if cfg!(target_os = "macos") {
+        let version = std::process::Command::new("/usr/bin/sw_vers")
+            .arg("-productVersion")
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned());
+        return match version {
+            Some(version) => format!("macOS {version}"),
+            None => "macOS".into(),
+        };
+    }
     ["/etc/os-release", "/usr/lib/os-release"]
         .iter()
         .find_map(|path| std::fs::read_to_string(path).ok())

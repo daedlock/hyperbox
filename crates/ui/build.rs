@@ -15,8 +15,28 @@ fn main() {
     println!("cargo::rerun-if-changed=images");
     println!("cargo::rerun-if-changed=cpp");
 
-    println!("cargo::rustc-link-lib=icui18n");
-    println!("cargo::rustc-link-lib=icuuc");
+    // macOS has no ICU headers or linkable ICU: Homebrew's icu4c is keg-only, so name its paths,
+    // and link it statically, so the app bundle carries no ICU dylibs. Apple's linker takes a
+    // dylib before an archive of the same name, so the archives get a folder of their own.
+    let icu = (std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")).then(icu_prefix);
+    if let Some(icu) = &icu {
+        let archives =
+            PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("icu-static");
+        std::fs::create_dir_all(&archives).expect("make the ICU archive folder");
+        for lib in ["icui18n", "icuuc", "icudata"] {
+            let name = format!("lib{lib}.a");
+            let link = archives.join(&name);
+            if !link.exists() {
+                std::os::unix::fs::symlink(icu.join("lib").join(&name), &link)
+                    .expect("link the ICU archive");
+            }
+            println!("cargo::rustc-link-lib=static={lib}");
+        }
+        println!("cargo::rustc-link-search=native={}", archives.display());
+    } else {
+        println!("cargo::rustc-link-lib=icui18n");
+        println!("cargo::rustc-link-lib=icuuc");
+    }
 
     let mut module = QmlModule::new("Hyperbox.Ui");
     for path in qml_files(Path::new("qml")) {
@@ -40,6 +60,9 @@ fn main() {
                 // Avoid a temporary assembly file for each generated QML source.
                 cc.flag_if_supported("-pipe");
                 cc.include("cpp");
+                if let Some(icu) = &icu {
+                    cc.include(icu.join("include"));
+                }
             })
             .qrc_resources(
                 QResources::new()
@@ -151,6 +174,21 @@ fn fonts() -> QResource {
             .into_owned();
         resource.file(QResourceFile::new(&path).alias(format!("fonts/{name}")))
     })
+}
+
+/// Where ICU is on macOS: `ICU_ROOT`, else Homebrew's `icu4c` keg.
+fn icu_prefix() -> PathBuf {
+    println!("cargo::rerun-if-env-changed=ICU_ROOT");
+    if let Some(root) = std::env::var_os("ICU_ROOT").filter(|r| !r.is_empty()) {
+        return PathBuf::from(root);
+    }
+    let out = Command::new("brew")
+        .args(["--prefix", "icu4c"])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .unwrap_or_else(|| panic!("ICU not found: set ICU_ROOT or `brew install icu4c`"));
+    PathBuf::from(String::from_utf8_lossy(&out.stdout).trim())
 }
 
 /// A Qt host tool from the Qt that qmake reports (QMAKE, else qmake6, else qmake).

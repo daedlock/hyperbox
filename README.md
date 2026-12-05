@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-5a49f0?style=flat-square" alt="License: GPL-3.0-or-later"></a>
-  <img src="https://img.shields.io/badge/platform-Linux-5a49f0?style=flat-square&logo=linux&logoColor=white" alt="Platform: Linux">
+  <img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20macOS-5a49f0?style=flat-square&logo=linux&logoColor=white" alt="Platform: Linux and macOS">
   <img src="https://img.shields.io/badge/Rust-2024-5a49f0?style=flat-square&logo=rust&logoColor=white" alt="Rust 2024 edition">
   <img src="https://img.shields.io/badge/Qt-6%20%C2%B7%20QML-5a49f0?style=flat-square&logo=qt&logoColor=white" alt="Qt 6 and QML">
 </p>
@@ -32,7 +32,7 @@
 
 <br>
 
-**Hyperbox** is a native mail and calendar app for the Linux desktop. It shows every account in one calm window, keeps your mail on your computer, and works offline. The core is Rust. The interface is Qt Quick, drawn on the GPU at your display's refresh rate. There is no Electron, and there is no Hyperbox server between you and your mail.
+**Hyperbox** is a native mail and calendar app for the Linux desktop and the Mac. It shows every account in one calm window, keeps your mail on your computer, and works offline. The core is Rust. The interface is Qt Quick, drawn on the GPU at your display's refresh rate. There is no Electron, and there is no Hyperbox server between you and your mail.
 
 ## Features
 
@@ -111,19 +111,19 @@ Type your address, and Hyperbox finds the servers. For a custom domain, it reads
 
 ## Install
 
-Hyperbox runs on Linux (x86_64). Install it for your user with one line:
+Hyperbox runs on Linux (x86_64) and on macOS (Apple silicon). Install it for your user with one line:
 
 ```sh
 curl -fsSL https://hyperbox.email/install.sh | sh
 ```
 
-It downloads the AppImage of the latest release, checks it against the release's `SHA256SUMS`, adds Hyperbox to your launcher, and tells you each step your system needs (FUSE, the AppArmor profile on Ubuntu 23.10 and later, your `PATH`). The app then updates itself. Run it again to repair; `sh -s -- --uninstall` removes it.
+On Linux it downloads the AppImage of the latest release, checks it against the release's `SHA256SUMS`, adds Hyperbox to your launcher, and tells you each step your system needs (FUSE, the AppArmor profile on Ubuntu 23.10 and later, your `PATH`). On a Mac it downloads the DMG, checks it, and copies Hyperbox to Applications. The app then updates itself. Run it again to repair; `sh -s -- --uninstall` removes it.
 
 - **Arch Linux** and Arch-based systems: `yay -S hyperbox-bin` (AUR); pacman updates it.
-- **By hand:** the AppImage from the [releases page](https://github.com/daedlock/hyperbox/releases). Make it executable and start it once; it adds itself to your launcher.
+- **By hand:** the AppImage or the DMG from the [releases page](https://github.com/daedlock/hyperbox/releases). Make the AppImage executable and start it once; it adds itself to your launcher. Drag the DMG's Hyperbox to Applications.
 - **Tiling window managers** (Sway, Hyprland, i3): start a Secret Service keyring (gnome-keyring or KeePassXC) before you add an account.
 
-The steps for each system are in [docs/install.md](docs/install.md). Windows and macOS packages are planned ([ADR 0017](docs/adr/0017-distribution-and-updates.md)).
+The steps for each system are in [docs/install.md](docs/install.md). A Windows package is planned ([ADR 0017](docs/adr/0017-distribution-and-updates.md)).
 
 ## Build from source
 

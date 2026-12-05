@@ -1,6 +1,6 @@
 # Install
 
-Hyperbox runs on Linux (x86_64; aarch64 later). Each release is on the [releases page](https://github.com/daedlock/hyperbox/releases), with a `SHA256SUMS` file. The channels are in [ADR 0017](adr/0017-distribution-and-updates.md).
+Hyperbox runs on Linux (x86_64; aarch64 later) and on macOS (Apple silicon, macOS 15 and later; Intel Macs later). Each release is on the [releases page](https://github.com/daedlock/hyperbox/releases), with a `SHA256SUMS` file. The channels are in [ADR 0017](adr/0017-distribution-and-updates.md).
 
 ## One line (all systems)
 
@@ -10,7 +10,7 @@ curl -fsSL https://hyperbox.email/install.sh | sh
 
 The installer (`packaging/install.sh`, attached to each release; `hyperbox.email/install.sh` sends you to the latest one) does these steps for your user. It never uses `sudo` without asking you, and does not run as root.
 
-1. It finds your system and architecture. It stops with a clear message on aarch64 and macOS (not out yet) and on a system without glibc 2.35 (Ubuntu 22.04, Debian 12, Fedora 36 and later have it).
+1. It finds your system and architecture. On a Mac it installs the DMG's app (see **macOS**). It stops with a clear message on aarch64 Linux and Intel Macs (not out yet) and on a system without glibc 2.35 (Ubuntu 22.04, Debian 12, Fedora 36 and later have it).
 2. It downloads `Hyperbox-linux-x86_64.AppImage` and `SHA256SUMS` from the release, and stops if the checksum is wrong. A file that is installed and correct is not downloaded again.
 3. It installs the AppImage as `~/.local/share/hyperbox/Hyperbox.AppImage` (a folder you can write to, so the app updates itself there) and links `~/.local/bin/hyperbox` to it.
 4. It runs `Hyperbox.AppImage --register`, which writes the desktop entry, the D-Bus service file and the icons and exits, so Hyperbox is in your launcher before the first start. (The AppImages of 0.1.0 and 0.1.1 do not have `--register`; with them, the first start does this.)
@@ -32,7 +32,7 @@ Environment variables (all optional):
 | --- | --- |
 | `HYPERBOX_VERSION=X.Y.Z` | The same as `--version`. |
 | `HYPERBOX_RELEASE_BASE_URL` | A mirror of `https://github.com/daedlock/hyperbox/releases` with the same layout: `latest/download/<file>` and `download/vX.Y.Z/<file>`, each folder with its `SHA256SUMS`. A local folder works as `file:///path` (curl). |
-| `HYPERBOX_INSTALL_DIR` | The AppImage's folder (default `~/.local/share/hyperbox`). It must be a folder you can write to, or the app cannot update itself. |
+| `HYPERBOX_INSTALL_DIR` | The AppImage's folder (default `~/.local/share/hyperbox`). It must be a folder you can write to, or the app cannot update itself. On macOS: the folder of `Hyperbox.app` (default `/Applications`, or `~/Applications` when `/Applications` is not yours). |
 | `HYPERBOX_BIN_DIR` | Where the `hyperbox` link goes (default `~/.local/bin`). |
 | `NO_COLOR=1` | No colors and no animation. |
 
@@ -105,9 +105,24 @@ rm ~/.local/share/applications/email.hyperbox.Hyperbox.desktop ~/.local/share/db
 
 Your mail data and settings stay in `~/.hyperbox`.
 
-## Keyring (all systems)
+## macOS
 
-Hyperbox keeps account passwords and sign-in tokens in the Secret Service keyring. GNOME and KDE Plasma start one. On a tiling window manager (Sway, Hyprland, i3, niri) or another desktop without one, install and start a keyring before you add an account:
+Hyperbox for macOS is a disk image, `Hyperbox-macos-arm64.dmg`, with `Hyperbox.app` inside. It brings its own Qt and Qt WebEngine. It needs an Apple silicon Mac with macOS 15 or later.
+
+- **One line:** `curl -fsSL https://hyperbox.email/install.sh | sh` downloads the DMG, checks it against `SHA256SUMS`, copies `Hyperbox.app` to `/Applications` and links `~/.local/bin/hyperbox` to it. `sh -s -- --uninstall` removes both.
+- **By hand:** open the DMG from the [releases page](https://github.com/daedlock/hyperbox/releases) and drag Hyperbox to Applications.
+
+The first open: the current releases are not notarized by Apple (the Apple Developer Program is an open point in [ADR 0017](adr/0017-distribution-and-updates.md)), so macOS says it cannot verify the app. Open it once, then allow it in System Settings › Privacy & Security › Open Anyway, or right-click Hyperbox in the Applications folder and choose Open. This happens once; the app's own updates need no second allow.
+
+What works as on Linux: the account secrets go in the login keychain (Keychain Access shows them under `email.hyperbox.Hyperbox`); notifications come through Notification Center (macOS asks you to allow them at the first start; the app's banners and sounds are in System Settings › Notifications › Hyperbox); the Unified Inbox's new-mail count is the Dock badge; closing the window keeps Hyperbox running, and a click on the Dock icon brings it back; "Open at login" in Settings › Notifications adds Hyperbox to the login items; a `mailto:` link in the browser starts a new message when Hyperbox is the default mail app (System Settings › Desktop & Dock › Default email app, or Mail › Settings › General). The app follows the system appearance (light or dark) and the accent colour.
+
+Updates: the app looks for a new version at start and every 6 hours, downloads it in the background, and replaces `Hyperbox.app` when Hyperbox quits ([ADR 0017](adr/0017-distribution-and-updates.md)).
+
+To remove Hyperbox by hand: move `Hyperbox.app` to the Bin. Your mail and settings stay in `~/.hyperbox`; the secrets stay in the keychain.
+
+## Keyring (Linux)
+
+Hyperbox keeps account passwords and sign-in tokens in the Secret Service keyring (on macOS: the login keychain, with nothing to set up). GNOME and KDE Plasma start one. On a tiling window manager (Sway, Hyprland, i3, niri) or another desktop without one, install and start a keyring before you add an account:
 
 - `gnome-keyring`: start it with your session, for example `exec gnome-keyring-daemon --start --components=secrets` in your compositor's config, or through PAM (see your distribution's wiki);
 - or KeePassXC with "Secret Service integration" on.

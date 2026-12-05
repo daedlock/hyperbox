@@ -11,7 +11,6 @@ log = "0.4"
 hyperbox-core.workspace = true
 base64 = "0.22"
 getrandom = "0.3"
-oo7 = { version = "0.5", default-features = false, features = ["tokio", "native_crypto"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -19,6 +18,14 @@ sha2 = "0.10"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 url = "2"
 zeroize = "1"
+
+# The Secret Service keyring (GNOME Keyring, KWallet, KeePassXC).
+[target.'cfg(target_os = "linux")'.dependencies]
+oo7 = { version = "0.5", default-features = false, features = ["tokio", "native_crypto"] }
+
+# The macOS Keychain.
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
 
 [build-dependencies]
 dotenvy = "0.15"

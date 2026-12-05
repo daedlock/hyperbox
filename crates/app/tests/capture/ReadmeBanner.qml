@@ -4,7 +4,7 @@ import Hyperbox.Ui
 
 // The README banner, as the brand artboard "Hyperbox brand · hand-off" says (docs/brand/README.md):
 // the wordmark in Space Grotesk 700 at -4.5 %, the icon 1.6 x the font size, the gap 0.45 x;
-// the headline "Mail, unboxed." in Space Grotesk, the rest in Geist. Drawn at 2x for HiDPI:
+// the slogan in Space Grotesk, the rest in Geist. Drawn at 2x for HiDPI:
 //   hb capture crates/app/tests/capture/ReadmeBanner.qml $PWD/docs/images/banner-dark.png 2560 880 dark
 Rectangle {
     id: banner
@@ -56,14 +56,14 @@ Rectangle {
             spacing: 14 * banner.u
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "Mail, unboxed."
+                text: "Hyper fast email client for the modern human, written in Rust."
                 color: Theme.fg
-                font { family: grotesk.font.family; weight: 700; pixelSize: 40 * banner.u; letterSpacing: -0.03 * 40 * banner.u }
+                font { family: grotesk.font.family; weight: 700; pixelSize: 30 * banner.u; letterSpacing: -0.02 * 30 * banner.u }
                 renderType: Text.QtRendering
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "Open-source mail, calendar and booking for Linux and macOS."
+                text: "Free and open source. For Linux and macOS."
                 color: Theme.fgMuted
                 font { family: Theme.fontSans; weight: 400; pixelSize: 22 * banner.u }
                 renderType: Text.QtRendering

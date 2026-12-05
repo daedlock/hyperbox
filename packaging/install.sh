@@ -35,7 +35,7 @@ MARKER="X-Hyperbox-AppImage=true"
 
 usage() {
     cat <<EOF
-Install Hyperbox, mail and calendar for Linux and macOS.
+Install Hyperbox: hyper fast email client for the modern human, written in Rust.
 
   curl -fsSL https://hyperbox.email/install.sh | sh
   curl -fsSL https://hyperbox.email/install.sh | sh -s -- [options]

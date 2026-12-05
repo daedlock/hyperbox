@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/banner-light.png">
-    <img src="docs/images/banner-dark.png" alt="hyperbox. Mail, unboxed. Open-source mail, calendar and booking for Linux and macOS." width="880">
+    <img src="docs/images/banner-dark.png" alt="hyperbox. Hyper fast email client for the modern human, written in Rust. Free and open source. For Linux and macOS." width="880">
   </picture>
 </p>
 
@@ -32,7 +32,7 @@
 
 <br>
 
-**Hyperbox** is a native mail and calendar app for the Linux desktop and the Mac. It shows every account in one calm window, keeps your mail on your computer, and works offline. The core is Rust. The interface is Qt Quick, drawn on the GPU at your display's refresh rate. There is no Electron, and there is no Hyperbox server between you and your mail.
+**Hyperbox** is a hyper fast email client for the modern human, written in Rust. It runs on Linux and macOS, has a calendar and booking pages too, shows every account in one calm window, keeps your mail on your computer, and works offline. The interface is Qt Quick, drawn on the GPU at your display's refresh rate. There is no Electron, and there is no Hyperbox server between you and your mail.
 
 ## Features
 

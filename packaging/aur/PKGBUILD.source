@@ -5,7 +5,7 @@
 pkgname=hyperbox
 pkgver=0.1.0
 pkgrel=1
-pkgdesc='Open-source mail, calendar and booking for Linux'
+pkgdesc='Hyper fast email client for the modern human, written in Rust'
 arch=('x86_64' 'aarch64')
 url='https://hyperbox.email'
 license=('GPL-3.0-or-later')

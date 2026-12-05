@@ -2,7 +2,7 @@
 # The one Linux build of a release, for the architecture of this machine (x86_64 or aarch64): one
 # cargo build, one AppDir, and from that AppDir (docs/adr/0017):
 #   dist/hyperbox-<version>-<arch>.tar.gz   the AppDir in opt/hyperbox, for the AUR package
-#   dist/appimage/                          Hyperbox-linux-<arch>.AppImage, its Velopack update
+#   dist/appimage/                          Hyperbox-<version>-linux-<arch>.AppImage, its Velopack update
 #                                           packages and feed (made by vpk)
 # Runs in the image of the Dockerfile next to this file (packaging/appimage/docker.sh starts it on
 # a developer machine; the release workflow in CI).
@@ -70,7 +70,7 @@ tar -C "$(dirname "$appdir")" --transform "s,^$(basename "$appdir"),opt/hyperbox
 echo "built $tarball"
 
 # vpk adds its updater (usr/bin/UpdateNix) and the version file (usr/bin/sq.version), then makes
-# Hyperbox-linux-<arch>.AppImage, the full package, a delta from the last release when that
+# Hyperbox-linux-<arch>.AppImage (renamed below), the full package, a delta from the last release when that
 # release's full package is in the folder, and the feed releases.linux-<arch>.json. Each
 # architecture is its own channel, so an AppImage only gets packages of its own architecture.
 # The pack ID and the channels name the packages and the updater's folders: never change them.
@@ -89,4 +89,7 @@ if [ -n "${PREVIOUS_RELEASES:-}" ]; then
 fi
 vpk pack --yes --skip-updates --packId Hyperbox --packTitle Hyperbox --packVersion "$version" \
   --channel "$channel" --packDir "$appdir" --mainExe hyperbox --outputDir "$releases"
+# Every file people download names its version (owner, 2026-12-05). vpk names the AppImage
+# without it, and no feed or package refers to that name.
+mv "$releases/Hyperbox-$channel.AppImage" "$releases/Hyperbox-$version-$channel.AppImage"
 echo "built $releases"

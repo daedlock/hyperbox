@@ -613,6 +613,23 @@ version_ge() {
     printf '%s\n%s\n' "$2" "$1" | sort -t. -k1,1n -k2,2n -k3,3n -C
 }
 
+# find_asset PLATFORM EXT: the release's file for this system, from the names in its SHA256SUMS
+# ($tmp/SHA256SUMS), in $asset with its SHA-256 in $expected. Each file names its version,
+# Hyperbox-X.Y.Z-PLATFORM.EXT, so the latest release's file also names the version this installs
+# (in $label); the releases before that name it Hyperbox-PLATFORM.EXT.
+find_asset() {
+    asset=$(awk -v p="$1" -v e="$2" '{ f = $2; sub(/^\*/, "", f) }
+        f ~ ("^Hyperbox-[0-9]+\\.[0-9]+\\.[0-9]+-" p "\\." e "$") { print f; exit }' "$tmp/SHA256SUMS")
+    if [ -n "$asset" ]; then
+        found=${asset#Hyperbox-}
+        label="Hyperbox ${found%%-*}"
+    else
+        asset="Hyperbox-$1.$2"
+    fi
+    expected=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$tmp/SHA256SUMS")
+    [ -n "$expected" ] || err "The release has no Hyperbox-$1.$2." "Pick another version, or see https://github.com/$REPO/releases"
+}
+
 # --- main -------------------------------------------------------------------------------------
 
 main() {
@@ -695,7 +712,6 @@ macos_install() {
         base="$releases/latest/download"
         label="the latest Hyperbox"
     fi
-    asset="Hyperbox-macos-arm64.dmg"
     mkdir -p "$apps_dir" || err "Cannot make $apps_dir." "Check that you can write to its parent folder."
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/hyperbox-install.XXXXXX")
     mount_dir="$tmp/dmg"
@@ -709,8 +725,7 @@ macos_install() {
         fi
         err "Cannot reach GitHub to download Hyperbox." "Check your network, then run this again."
     fi
-    expected=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$tmp/SHA256SUMS")
-    [ -n "$expected" ] || err "The release has no $asset." "Pick another version, or see https://github.com/$REPO/releases"
+    find_asset macos-arm64 dmg
     download "$base/$asset" "$tmp/$asset" ||
         err "The download did not finish." "Check your network, then run this again: it starts from the beginning."
     if [ "$fancy" = yes ]; then
@@ -830,8 +845,6 @@ linux_install() {
         base="$releases/latest/download"
         label="the latest Hyperbox"
     fi
-    asset="Hyperbox-linux-$arch.AppImage"
-
     mkdir -p "$install_dir" || err "Cannot make $install_dir." "Check that you can write to its parent folder."
     # A folder next to the AppImage: the download goes in place with one rename, and a large
     # download does not fill /tmp.
@@ -847,8 +860,7 @@ linux_install() {
         fi
         err "Cannot reach GitHub to download Hyperbox." "Check your network, then run this again."
     fi
-    expected=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$tmp/SHA256SUMS")
-    [ -n "$expected" ] || err "The release has no $asset." "Pick another version, or see https://github.com/$REPO/releases"
+    find_asset "linux-$arch" AppImage
 
     [ ! -f "$app" ] || spin_start "Checking the installed copy"
     if [ -f "$app" ] && [ "$(sha256 "$app")" = "$expected" ]; then

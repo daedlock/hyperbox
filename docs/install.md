@@ -11,7 +11,7 @@ curl -fsSL https://hyperbox.email/install.sh | sh
 The installer (`packaging/install.sh`, attached to each release; `hyperbox.email/install.sh` sends you to the latest one) does these steps for your user. It never uses `sudo` without asking you, and does not run as root.
 
 1. It finds your system and architecture. On a Mac it installs the DMG's app (see **macOS**). It stops with a clear message on aarch64 Linux and Intel Macs (not out yet) and on a system without glibc 2.35 (Ubuntu 22.04, Debian 12, Fedora 36 and later have it).
-2. It downloads `Hyperbox-linux-x86_64.AppImage` and `SHA256SUMS` from the release, and stops if the checksum is wrong. A file that is installed and correct is not downloaded again.
+2. It downloads `SHA256SUMS` and the release's AppImage (`Hyperbox-X.Y.Z-linux-x86_64.AppImage`: each release file names its version, and the installer shows it), and stops if the checksum is wrong. A file that is installed and correct is not downloaded again.
 3. It installs the AppImage as `~/.local/share/hyperbox/Hyperbox.AppImage` (a folder you can write to, so the app updates itself there) and links `~/.local/bin/hyperbox` to it.
 4. It runs `Hyperbox.AppImage --register`, which writes the desktop entry, the D-Bus service file and the icons and exits, so Hyperbox is in your launcher before the first start. (The AppImages of 0.1.0 and 0.1.1 do not have `--register`; with them, the first start does this.)
 5. It checks what the AppImage needs from the system: FUSE (it shows the package for apt, dnf, zypper or pacman), the libraries (like `ldd`), and on Ubuntu 23.10 and later the AppArmor profile for the mail reader's sandbox. It shows the profile command and asks before it runs it with `sudo`; without a terminal, it only shows it.
@@ -65,15 +65,15 @@ The package holds the same files as the AppImage, with their own Qt and Qt WebEn
 
 ## AppImage by hand (Ubuntu, Debian, Fedora and others)
 
-1. Download `Hyperbox-linux-x86_64.AppImage` from the [releases page](https://github.com/daedlock/hyperbox/releases).
-2. Put it in a folder that stays, for example `~/Applications`, and make it executable:
+1. Download `Hyperbox-X.Y.Z-linux-x86_64.AppImage` from the [releases page](https://github.com/daedlock/hyperbox/releases). The file name gives the version.
+2. Put it in a folder that stays, for example `~/Applications`, as `Hyperbox.AppImage`, and make it executable. The app updates this file in place and keeps its name, so a name with a version would soon be wrong:
 
    ```sh
-   mkdir -p ~/Applications && mv ~/Downloads/Hyperbox-linux-x86_64.AppImage ~/Applications/
-   chmod +x ~/Applications/Hyperbox-linux-x86_64.AppImage
+   mkdir -p ~/Applications && mv ~/Downloads/Hyperbox-*-linux-x86_64.AppImage ~/Applications/Hyperbox.AppImage
+   chmod +x ~/Applications/Hyperbox.AppImage
    ```
 
-3. Start it once: `~/Applications/Hyperbox-linux-x86_64.AppImage`. The first start adds Hyperbox to your launcher: it writes the desktop entry, the D-Bus service file and the icons in `~/.local/share` with the AppImage's path. When you move the AppImage, start it once from its new place.
+3. Start it once: `~/Applications/Hyperbox.AppImage`. The first start adds Hyperbox to your launcher: it writes the desktop entry, the D-Bus service file and the icons in `~/.local/share` with the AppImage's path. When you move the AppImage, start it once from its new place.
 
 The AppImage brings its own Qt and Qt WebEngine. It needs FUSE to mount itself: Ubuntu 22.04 and later have it. If it does not start and says FUSE is missing, install `fuse3` (Ubuntu and Debian: `sudo apt install fuse3`; Fedora: `sudo dnf install fuse3`). It does not need `libfuse2`.
 
@@ -86,7 +86,7 @@ The AppImage updates itself. It looks for a new version at start and every 6 hou
 Hyperbox shows HTML mail in a sandbox (Chromium's, in Qt WebEngine), and the sandbox needs user namespaces. Ubuntu 23.10 and later (and distributions based on them) let a program use them only with an AppArmor profile. Hyperbox never turns the sandbox off. If your system blocks it, Hyperbox shows a notification and stops at start. Install its AppArmor profile once:
 
 ```sh
-app=~/Applications/Hyperbox-linux-x86_64.AppImage
+app=~/Applications/Hyperbox.AppImage
 "$app" --apparmor-profile | sudo tee /etc/apparmor.d/hyperbox >/dev/null
 sudo apparmor_parser -r /etc/apparmor.d/hyperbox
 ```
@@ -98,7 +98,7 @@ Do not use `--no-sandbox` or turn off `kernel.apparmor_restrict_unprivileged_use
 ### Remove the AppImage
 
 ```sh
-rm ~/Applications/Hyperbox-linux-x86_64.AppImage
+rm ~/Applications/Hyperbox.AppImage
 rm -rf /var/tmp/velopack/Hyperbox
 rm ~/.local/share/applications/email.hyperbox.Hyperbox.desktop ~/.local/share/dbus-1/services/email.hyperbox.Hyperbox.service
 ```
@@ -107,7 +107,7 @@ Your mail data and settings stay in `~/.hyperbox`.
 
 ## macOS
 
-Hyperbox for macOS is a disk image, `Hyperbox-macos-arm64.dmg`, with `Hyperbox.app` inside. It brings its own Qt and Qt WebEngine. It needs an Apple silicon Mac with macOS 15 or later.
+Hyperbox for macOS is a disk image, `Hyperbox-X.Y.Z-macos-arm64.dmg`, with `Hyperbox.app` inside. It brings its own Qt and Qt WebEngine. It needs an Apple silicon Mac with macOS 15 or later.
 
 - **One line:** `curl -fsSL https://hyperbox.email/install.sh | sh` downloads the DMG, checks it against `SHA256SUMS`, copies `Hyperbox.app` to `/Applications` and links `~/.local/bin/hyperbox` to it. `sh -s -- --uninstall` removes both.
 - **By hand:** open the DMG from the [releases page](https://github.com/daedlock/hyperbox/releases) and drag Hyperbox to Applications.

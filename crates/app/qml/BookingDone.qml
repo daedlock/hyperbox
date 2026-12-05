@@ -135,6 +135,7 @@ FocusScope {
         titleLineHeight: 18
         text: modelData.title
         meta: modelData.body
+        metaWraps: true
         onClicked: modelData.act()
         leading: [Rectangle {
             width: 32; height: 32; radius: Theme.radiusMd

@@ -15,6 +15,8 @@ T.AbstractButton {
     id: control
 
     property string meta
+    // The line under the title wraps (.bk-next__d) instead of eliding.
+    property bool metaWraps: false
     property bool chevron: true
     property bool selected: false
     property bool onCard: true
@@ -86,7 +88,8 @@ T.AbstractButton {
                 Layout.fillWidth: true
                 style: Theme.text.caption
                 color: Theme.fgMuted
-                elide: Text.ElideRight
+                wrapMode: control.metaWraps ? Text.WordWrap : Text.NoWrap
+                elide: control.metaWraps ? Text.ElideNone : Text.ElideRight
                 text: control.meta
             }
         }

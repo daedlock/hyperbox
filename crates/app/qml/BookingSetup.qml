@@ -249,12 +249,22 @@ FocusScope {
                     }
                 ]
             }
-            // .bk-suggest: free links, 10 px under the hint.
-            RowLayout {
+            // .bk-suggest: free links, 10 px under the hint, in a row that wraps (flex-wrap) in the
+            // form's width. A row that does not fill keeps its own width, and three long links
+            // then widened the whole form under the drawing.
+            Flow {
                 visible: root.slugState === "taken" && root.suggestions.length > 0
+                Layout.fillWidth: true
                 Layout.topMargin: 8
                 spacing: 6
-                Label { Layout.rightMargin: 2; style: Theme.text.caption; color: Theme.fgMuted; text: qsTr("Free links:") }
+                Label {
+                    // Centered on the chips' line, as the flex row centers its items.
+                    lineHeight: Theme.controlSm
+                    rightPadding: 2
+                    style: Theme.text.caption
+                    color: Theme.fgMuted
+                    text: qsTr("Free links:")
+                }
                 Repeater {
                     model: root.suggestions
                     delegate: Button {

@@ -12,7 +12,7 @@ hyperbox-core.workspace = true
 hyperbox-tokens.workspace = true
 serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png"] }
-tokio = { version = "1", features = ["macros", "sync"] }
+tokio = { version = "1", features = ["macros", "rt", "sync"] }
 
 # The Linux desktop: D-Bus (notifications, the portals, the application interface, the power
 # daemon) and the StatusNotifierItem tray.
@@ -25,7 +25,7 @@ ksni = "0.3.7"
 # macOS: the user defaults and distributed notifications (appearance), UserNotifications,
 # NSProcessInfo (Low Power Mode) and SMAppService (open at login), through objc2.
 [target.'cfg(target_os = "macos")'.dependencies]
-tokio = { version = "1", features = ["process", "rt"] }
+tokio = { version = "1", features = ["process"] }
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std", "block2", "NSArray", "NSBundle", "NSDictionary", "NSDistributedNotificationCenter",

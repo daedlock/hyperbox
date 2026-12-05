@@ -68,9 +68,13 @@ impl SqliteStore {
     }
 
     fn new(mut conn: Connection) -> Result<Self> {
-        // A 64 MiB page cache keeps a large mailbox's indexes in memory.
+        // An 8 MiB page cache. The app opens five connections, and a 64 MiB cache in each grew
+        // to about 350 MB of heap in a long session; opening a thread and the thread list were
+        // as fast with 8 MiB, as the system's file cache holds the pages. No `mmap_size`: each
+        // connection maps the file again, and a monitor then counts its pages once per
+        // connection (1.3 GB for five).
         conn.execute_batch(
-            "PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -65536;",
+            "PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -8192;",
         )
         .db()?;
         let version = schema::version(&conn).db()?;

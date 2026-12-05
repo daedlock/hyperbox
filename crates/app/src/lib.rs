@@ -29,6 +29,7 @@ pub mod mail_service;
 pub mod mail_theme;
 pub mod mailbox;
 pub mod mailboxes;
+pub mod memory;
 mod menu_actions;
 #[cfg(target_os = "macos")]
 pub mod menubar;

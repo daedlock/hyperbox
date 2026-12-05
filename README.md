@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/banner-light.png">
-    <img src="docs/images/banner-dark.png" alt="hyperbox. Mail, unboxed. Open-source mail, calendar and booking for Linux." width="880">
+    <img src="docs/images/banner-dark.png" alt="hyperbox. Mail, unboxed. Open-source mail, calendar and booking for Linux and macOS." width="880">
   </picture>
 </p>
 
@@ -237,7 +237,7 @@ The decisions behind the design are in [`docs/adr/`](docs/adr/), and the crate m
 | --- | --- |
 | [User guide](docs/guide.md) | Google Calendar, sender photos, notifications, the system theme. |
 | [Install](docs/install.md) | The installer, the AUR package, the AppImage, the keyring, and a source install. |
-| [Release](docs/release.md) | How a Linux release is built and published: the secrets, the tag, the AUR. |
+| [Release](docs/release.md) | How a release (Linux and macOS) is built and published: the secrets, the tag, the AUR. |
 | [Report a bug](docs/bug-report.md) | What to put in a bug report, where the log and crash files are, and what to remove first. |
 | [Contributing](CONTRIBUTING.md) | The crates, the dev tools, and the rules for a good change. |
 | [Decisions](docs/adr/) | Architecture decision records. |

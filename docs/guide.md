@@ -22,8 +22,8 @@ In **Settings → Accounts**, turn on **Company logos** to look up company domai
 
 ## Desktop notifications
 
-Hyperbox sends new-mail alerts to the Linux notification service. The desktop controls their look, sound and Do Not Disturb. Use **Settings → Notifications** to choose which accounts can send alerts. Notifications need the desktop entry: see [Install](install.md).
+Hyperbox sends new-mail alerts to the desktop notification service: the freedesktop notification service on Linux, Notification Center on macOS. The system controls their look, sound and Do Not Disturb. Use **Settings → Notifications** to choose which accounts can send alerts. On Linux, notifications need the desktop entry; on macOS, allow them at the first start. See [Install](install.md).
 
 ## Theme
 
-**Settings → Appearance → Theme → System** follows your desktop: light or dark, and its accent color. Hyperbox reads the XDG portal, KDE's `kdeglobals` and a [matugen](https://github.com/InioX/matugen) palette file; the template is in `crates/desktop/matugen/`. See [ADR 0005](adr/0005-system-theme-from-the-desktop.md).
+**Settings → Appearance → Theme → System** follows your desktop: light or dark, and its accent color. On macOS, Hyperbox reads the system appearance and accent color. On Linux, it reads the XDG portal, KDE's `kdeglobals` and a [matugen](https://github.com/InioX/matugen) palette file; the template is in `crates/desktop/matugen/`. See [ADR 0005](adr/0005-system-theme-from-the-desktop.md).

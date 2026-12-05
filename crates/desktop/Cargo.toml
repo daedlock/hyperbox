@@ -1,6 +1,6 @@
 [package]
 name = "hyperbox-desktop"
-description = "What the Linux desktop says about appearance: light or dark, accent, Material palette, reduced motion. No Qt."
+description = "What the desktop (Linux or macOS) says about appearance: light or dark, accent, Material palette, reduced motion. No Qt."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

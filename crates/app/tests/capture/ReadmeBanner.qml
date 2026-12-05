@@ -63,7 +63,7 @@ Rectangle {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "Open-source mail, calendar and booking for Linux."
+                text: "Open-source mail, calendar and booking for Linux and macOS."
                 color: Theme.fgMuted
                 font { family: Theme.fontSans; weight: 400; pixelSize: 22 * banner.u }
                 renderType: Text.QtRendering

@@ -25,7 +25,7 @@ pub use freedesktop::Freedesktop;
 #[cfg(target_os = "linux")]
 pub use linux::{System, connect, request_background};
 #[cfg(target_os = "macos")]
-pub use macos::{Mac, System, connect, request_background};
+pub use macos::{Mac, System, allowed, connect, request_background};
 #[cfg(target_os = "linux")]
 pub use portal::Portal;
 

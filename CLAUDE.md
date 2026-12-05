@@ -4,6 +4,8 @@ This file is the shared memory of the team. Every agent reads it at the start. `
 
 **The name** (owner, 2026-11-28): the product is Hyperbox. Write "Hyperbox" in sentences; the lowercase `hyperbox` is the logo only. The domain is `hyperbox.email` and the app ID `email.hyperbox.Hyperbox`. Only external names keep the old name: the project folder (`~/code/projects/hushbox`), the D1 database `hushbox-booking`, the site repo `daedlock/hushbox-site` and the git history. Do not add the old name anywhere else (owner, 2026-11-30).
 
+**The slogan** (owner, 2026-12-05): "Hyper fast email client for the modern human, written in Rust." It is the only slogan: use these words, unchanged, wherever a tagline goes (the README banner, the repo description, the landing page, package descriptions). Do not write other slogans ("Mail, unboxed." is not ours). The platforms (Linux and macOS) go in a separate line, not in the slogan.
+
 ## Communication
 - Write to the owner (Hossam) in ASD-STE100 Simplified Technical English, at least 80%. Task notes, ADRs and docs use it too.
 - Never do a destructive action without the owner's approval. This includes deleting files and published artifact files, and any git operation that loses work. One exception: disk cleanup with `tools/disk_clean.py` needs no approval (see **Disk**).

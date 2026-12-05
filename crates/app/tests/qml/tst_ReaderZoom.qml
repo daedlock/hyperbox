@@ -7,8 +7,9 @@ import "../../../ui/tests/support"
 // Run by crates/app/tests/qml.rs. Overscroll and reader zoom on the Inbox, input through Qt's
 // platform path (WheelInput): a touchpad past the top of the list stretches it (a transform,
 // contentY stays) and it springs back; back past the end, the rest scrolls; a mouse wheel at the
-// end does nothing. Ctrl+wheel, Ctrl+= / Ctrl+0 and a pinch over the reader change the text zoom of
-// its pages (MailPage.zoomFactor), in steps.
+// end does nothing. A stretch whose lift the window never got springs back on a mouse notch, a
+// press, a pointer that moves, or (phaseless events) after a pause. Ctrl+wheel, Ctrl+= / Ctrl+0
+// and a pinch over the reader change the text zoom of its pages (MailPage.zoomFactor), in steps.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -78,6 +79,46 @@ Item {
                   test.list.contentY = top
                   WheelInput.sendAt(p.x, p.y, 0, 0, 0, 120, Qt.NoScrollPhase, false, 0, test.clock)
                   check(test.stretch().y === 0 && test.list.contentY === top, "a mouse wheel at the top does nothing")
+                  // Fingers past the top whose lift the window never gets, then a mouse notch.
+                  test.begin(p)
+                  for (let i = 0; i < 4; i++) test.update(p, 4)
+                  check(test.stretch().y > 0, "the fingers stretch the list again")
+                  test.clock += 1000
+                  WheelInput.sendAt(p.x, p.y, 0, 0, 0, 120, Qt.NoScrollPhase, false, 0, test.clock)
+              } },
+            { what: "a mouse notch ends a stretch whose lift never came", until: () => test.stretch().y === 0,
+              then: () => {
+                  const p = test.center(test.list)
+                  check(test.list.contentY === test.list.originY - test.list.topMargin, "the list stays at its top: " + test.list.contentY)
+                  test.begin(p)
+                  for (let i = 0; i < 4; i++) test.update(p, 4)
+                  check(test.stretch().y > 0, "the fingers stretch the list")
+                  test.clock += 1000
+                  WheelInput.click(p.x, p.y, Qt.LeftButton)
+              } },
+            { what: "a press ends it too", until: () => test.stretch().y === 0,
+              then: () => {
+                  const p = test.center(test.list)
+                  test.begin(p)
+                  for (let i = 0; i < 4; i++) test.update(p, 4)
+                  check(test.stretch().y > 0, "the fingers stretch the list")
+                  test.clock += 1000
+                  WheelInput.movePointer(p.x + 40, p.y + 40)
+              } },
+            { what: "a pointer that moves ends it", until: () => test.stretch().y === 0,
+              then: () => {
+                  // A touchpad without scroll phases: pixel deltas, no phase, never an end.
+                  const p = test.center(test.list)
+                  WheelInput.movePointer(p.x, p.y)
+                  for (let i = 0; i < 4; i++) {
+                      test.clock += 10
+                      WheelInput.sendAt(p.x, p.y, 0, 4, 0, 48, Qt.NoScrollPhase, true, 0, test.clock)
+                  }
+                  check(test.stretch().y > 0, "phaseless finger events stretch the list: " + test.stretch().y)
+                  test.clock += 1000
+              } },
+            { what: "a pause ends a phaseless stretch", until: () => test.stretch().y === 0,
+              then: () => {
                   shell.listPane.currentIndex = test.row("Your weekly digest")
               } },
             { what: "the weekly digest shows in a web view", until: () => test.htmlBody() && test.htmlBody().ready && test.htmlBody().page,

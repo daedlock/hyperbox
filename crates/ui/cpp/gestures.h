@@ -15,7 +15,8 @@
 //   are content pixels (the finger travel times WheelScroller's touchpad factor), positive where a
 //   scroll moves the content (right, down); the velocity at the end is in px/s.
 // - Wheel step: a mouse notch sideways (a tilt wheel, or Shift+wheel) over an item with a
-//   horizontal `swipe`, in whole notches.
+//   horizontal `swipe` that handles `wheelStepped`, in whole notches; an item without the handler
+//   lets the notch go on to the content under the mouse.
 // - Zoom: a pinch, or Ctrl+wheel in whole notches, over an item with `zoom`. The velocity at the
 //   end is in natural-log scale per second.
 //     Item {
@@ -59,6 +60,8 @@ public:
 
     bool allowsSwipe(Qt::Orientation axis, QPointF delta);
     bool scrollsFirst(QPointF delta);
+    // Whether something handles `wheelStepped`.
+    bool takesNotches() const;
 
 Q_SIGNALS:
     void enabledChanged();

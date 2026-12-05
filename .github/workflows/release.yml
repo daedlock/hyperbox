@@ -272,6 +272,10 @@ jobs:
           arch: clang_64
           modules: qtwebengine qtpdf qtwebchannel qtpositioning qtmultimedia qtshadertools
           cache: true
+      # vpk 1.2.161 runs on the .NET 10 runtime.
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
       - name: Tools
         run: |
           brew install icu4c

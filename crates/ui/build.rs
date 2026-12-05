@@ -15,15 +15,27 @@ fn main() {
     println!("cargo::rerun-if-changed=images");
     println!("cargo::rerun-if-changed=cpp");
 
-    println!("cargo::rustc-link-lib=icui18n");
-    println!("cargo::rustc-link-lib=icuuc");
-    // macOS has no ICU headers or linkable ICU: Homebrew's icu4c is keg-only, so name its paths.
+    // macOS has no ICU headers or linkable ICU: Homebrew's icu4c is keg-only, so name its paths,
+    // and link it statically, so the app bundle carries no ICU dylibs. Apple's linker takes a
+    // dylib before an archive of the same name, so the archives get a folder of their own.
     let icu = (std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")).then(icu_prefix);
     if let Some(icu) = &icu {
-        println!(
-            "cargo::rustc-link-search=native={}",
-            icu.join("lib").display()
-        );
+        let archives =
+            PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("icu-static");
+        std::fs::create_dir_all(&archives).expect("make the ICU archive folder");
+        for lib in ["icui18n", "icuuc", "icudata"] {
+            let name = format!("lib{lib}.a");
+            let link = archives.join(&name);
+            if !link.exists() {
+                std::os::unix::fs::symlink(icu.join("lib").join(&name), &link)
+                    .expect("link the ICU archive");
+            }
+            println!("cargo::rustc-link-lib=static={lib}");
+        }
+        println!("cargo::rustc-link-search=native={}", archives.display());
+    } else {
+        println!("cargo::rustc-link-lib=icui18n");
+        println!("cargo::rustc-link-lib=icuuc");
     }
 
     let mut module = QmlModule::new("Hyperbox.Ui");

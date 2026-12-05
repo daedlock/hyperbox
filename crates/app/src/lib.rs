@@ -30,6 +30,8 @@ pub mod mail_theme;
 pub mod mailbox;
 pub mod mailboxes;
 mod menu_actions;
+#[cfg(target_os = "macos")]
+pub mod menubar;
 mod notifications;
 mod outbox;
 pub mod page_heights;

@@ -170,6 +170,8 @@ Window {
         // JSON: account key → that account's own choice; "Same as all accounts" has no entry.
         property string accountScopes: "{}"
         property bool login: false
+        // macOS: the menu bar item shows (Settings › General); Apple's guidelines let the person choose.
+        property bool menuBar: true
         property bool explainedBackground: false
         property bool explainedDenial: false
         // Version 1 moved the old notification switches (`people`, `muted`) to the choices above.
@@ -254,10 +256,30 @@ Window {
     // pixmaps only gets white on a dark desktop, black on a light one.
     readonly property bool trayMailWaits: (shell.item?.newTotal ?? 0) > 0
     onTrayMailWaitsChanged: showTrayIcon()
-    function showTrayIcon() { if (desktopStarted) Tray.setIcon(trayMailWaits, DesktopTheme.dark) }
+    function showTrayIcon() {
+        if (!desktopStarted) return
+        Tray.setIcon(trayMailWaits, DesktopTheme.dark)
+        Tray.setStatus(trayState, trayDescription)
+    }
+    // The menu's header on macOS, in title case as macOS menus are; VoiceOver says the state as a
+    // sentence after the app's name. "Unified Inbox" is the count's name only with two accounts or more.
+    readonly property bool trayUnified: (shell.item?.accounts.length ?? 0) > 1
+    readonly property string trayState: badgeCount === 0 ? qsTr("Inbox Clear")
+        : trayUnified ? qsTr("%Ln New in Unified Inbox", "", badgeCount)
+        : qsTr("%Ln New in Inbox", "", badgeCount)
+    // A dev build names its profile, so its item and the release app's are told apart.
+    readonly property string trayName: AppInfo.profile ? qsTr("Hyperbox %1").arg(AppInfo.profile) : qsTr("Hyperbox")
+    readonly property string trayDescription: badgeCount === 0 ? qsTr("%1, inbox clear").arg(trayName)
+        : trayUnified ? qsTr("%1, %Ln new in Unified Inbox", "", badgeCount).arg(trayName)
+        : qsTr("%1, %Ln new in Inbox", "", badgeCount).arg(trayName)
+    onTrayStateChanged: showTrayIcon()
     // The same count on the Dock icon, where the platform has one (macOS).
     readonly property int badgeCount: shell.item?.newTotal ?? 0
     onBadgeCountChanged: if (desktopStarted) Tray.setBadge(badgeCount)
+    Connections {
+        target: notificationPrefs
+        function onMenuBarChanged() { if (window.desktopStarted) Tray.setShown(notificationPrefs.menuBar) }
+    }
     Connections {
         target: DesktopTheme
         function onDarkChanged() { window.showTrayIcon() }
@@ -1081,7 +1103,10 @@ Window {
         notifyUpdate()
         showTrayIcon()
         Tray.setBadge(badgeCount)
-        Tray.start(qsTr("Hyperbox"), qsTr("Open Hyperbox"), qsTr("Compose"), qsTr("Quit Hyperbox"))
+        // macOS menus name the command as File › New Message does.
+        Tray.start(trayName, qsTr("Open %1").arg(trayName),
+                   Qt.platform.os === "osx" ? qsTr("New Message") : qsTr("Compose"), qsTr("Quit %1").arg(trayName))
+        Tray.setShown(notificationPrefs.menuBar)
     }
 
     Timer {

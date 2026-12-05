@@ -12,7 +12,8 @@ app="$mount/Hyperbox.app"
 [ -d "$app" ] || { echo "no Hyperbox.app in $dmg"; exit 1; }
 
 codesign --verify --deep --strict "$app"
-echo "signature: $(codesign -dv "$app" 2>&1 | sed -n 's/^Authority=//p' | head -n1 || echo "ad hoc")"
+authority=$(codesign -dv "$app" 2>&1 | sed -n 's/^Authority=//p' | head -n1)
+echo "signature: ${authority:-ad hoc}"
 
 # The Velopack install context: without it the app never updates (docs/adr/0017).
 for f in UpdateMac sq.version; do

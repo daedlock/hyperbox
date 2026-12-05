@@ -35,8 +35,12 @@ def make(binary, app, version, dev=None):
     (contents / 'Info.plist').write_text(plist)
     (contents / 'PkgInfo').write_text('APPL????')
     shutil.copy2(binary, contents / 'MacOS' / 'hyperbox')
-    icon = ICONS / ('hyperbox.icns' if dev is None else 'hyperbox-dev.icns')
-    shutil.copy2(icon, contents / 'Resources' / 'hyperbox.icns')
+    # The icon (crates/desktop/data/icons/macos/build.py): Assets.car for macOS 26 and later, which draw
+    # it with Liquid Glass and its dark, clear and tinted looks (CFBundleIconName), and the .icns for
+    # older macOS (CFBundleIconFile).
+    suffix = '' if dev is None else '-dev'
+    shutil.copy2(ICONS / f'Assets{suffix}.car', contents / 'Resources' / 'Assets.car')
+    shutil.copy2(ICONS / f'hyperbox{suffix}.icns', contents / 'Resources' / 'hyperbox.icns')
     # An ad hoc seal: macOS gives notifications and the Keychain's app identity only to a signed
     # bundle (the release build signs again after macdeployqt and vpk).
     subprocess.run(['codesign', '--force', '--deep', '--sign', '-', str(app)], check=True)

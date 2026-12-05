@@ -44,6 +44,8 @@ def worktrees(repo):
 
 def busy_paths():
     """Each path that a process has as its working directory or names in its command line."""
+    if not os.path.isdir("/proc"):
+        return busy_paths_ps()
     paths = []
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
@@ -55,6 +57,14 @@ def busy_paths():
         except OSError:
             continue
     return paths
+
+
+def busy_paths_ps():
+    """macOS has no /proc: the working directories come from lsof, the command lines from ps."""
+    cwd = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fn"], capture_output=True, text=True).stdout
+    paths = [line[1:] for line in cwd.splitlines() if line.startswith("n")]
+    cmd = subprocess.run(["ps", "-axww", "-o", "command="], capture_output=True, text=True).stdout
+    return paths + cmd.split()
 
 
 def is_busy(path, busy):

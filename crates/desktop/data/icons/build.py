@@ -18,7 +18,7 @@ Hyperbox Brand artifact (page "Hyperbox brand (current)", hand-off 2026-11-28; i
   ink tile) on Apple's icon grid: the tile fills the 824 px square of the 1024 px canvas, with Apple's
   shadow, so it sits in the Dock like every other icon. The ICNS holds the PNG of each size Apple reads.
 - macos/hyperbox-volume.icns: the DMG's volume icon, as macOS draws a disk image: the light drive with
-  the app tile on its face.
+  the box on its face (owner, 2026-12-05: the box alone, no tile).
 The PNGs are rsvg-convert renders, as the brand's own hyperbox-<px>.png are.
 Run after the brand files change: python3 crates/desktop/data/icons/build.py"""
 import pathlib
@@ -74,17 +74,20 @@ def mac_icon_svg(dev):
 
 def volume_icon_svg():
     """The disk image on the desktop: a light drive (the system's disk icon shape, a tall rounded
-    slab with a darker base) with the app tile on its face, on Apple's grid with Apple's shadow."""
-    tile = (BRAND / 'hyperbox-tile.svg').read_text()
-    inner = tile.split('>', 1)[1].rsplit('</svg>', 1)[0]
+    slab with a darker base) with the box itself on its face (no tile: the drive is the ground),
+    on Apple's grid with Apple's shadow."""
+    box = (BRAND / 'hyperbox.svg').read_text()
+    inner = box.split('>', 1)[1].rsplit('</svg>', 1)[0]
     canvas = 1024
     # The drive: 700 wide, 820 tall, centred; its base is a 46 px darker band.
     w, h, r = 700, 820, 56
     x, y = (canvas - w) / 2, (canvas - h) / 2 - 10
-    # The tile at 60 % on the drive's face, a little above its middle.
-    size = 420
-    scale = size / 120
-    tx, ty = (canvas - size) / 2 - 4 * scale, y + (h - 46 - size) / 2 - 4 * scale + 8
+    # The box fills the face: its silhouette spans x 14..114 and y 14..125.74 of the 128 grid
+    # (make-icons.py: TOP, HW, RH, SIDE), drawn 560 wide, with the silhouette's centre on the
+    # face's centre, 6 px up for the soft shadow under it.
+    scale = 560 / 100
+    face_cx, face_cy = canvas / 2, y + (h - 46) / 2
+    tx, ty = face_cx - 64 * scale, face_cy - (14 + 125.74) / 2 * scale - 6
     return f"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 {canvas} {canvas}" width="{canvas}" height="{canvas}">
  <defs>
   <filter id="volshadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" {MAC_SHADOW}/></filter>

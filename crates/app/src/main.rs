@@ -11,6 +11,8 @@ const VERSION: &str = match option_env!("HYPERBOX_VERSION") {
 };
 
 fn main() {
+    // SAFETY: no other thread exists yet.
+    unsafe { hyperbox::memory::configure_heap() };
     hyperbox_core::set_version(VERSION);
     // The log (stderr and the profile's log file; RUST_LOG changes the level) and crash reports.
     hyperbox::diagnostics::start();

@@ -2,9 +2,10 @@
 //! accent-color, reduced-motion) and GNOME's `org.gnome.desktop.interface` `enable-animations`,
 //! which the GNOME and GTK portal backends also serve.
 
+use futures_util::StreamExt;
 use hyperbox_tokens::system::Scheme;
-use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{OwnedValue, Value};
+use zbus::{Connection, Proxy};
 
 const APPEARANCE: &str = "org.freedesktop.appearance";
 const GNOME_INTERFACE: &str = "org.gnome.desktop.interface";
@@ -45,53 +46,78 @@ impl Settings {
     }
 }
 
-fn proxy(connection: &Connection) -> zbus::Result<Proxy<'_>> {
+async fn proxy() -> zbus::Result<Proxy<'static>> {
     Proxy::new(
-        connection,
+        &Connection::session().await?,
         "org.freedesktop.portal.Desktop",
         "/org/freedesktop/portal/desktop",
         "org.freedesktop.portal.Settings",
     )
+    .await
+}
+
+/// Runs `future` on a runtime of this thread. Not `zbus::blocking`: with zbus's `tokio` feature
+/// (which oo7 turns on), it starts a hidden runtime with one worker per CPU core, and each of
+/// those threads keeps its own malloc arena for the life of the app.
+fn block_on<T>(future: impl Future<Output = zbus::Result<T>>) -> zbus::Result<T> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(zbus::Error::from)?
+        .block_on(future)
 }
 
 /// Reads the settings. An error means no portal on the session bus.
 pub fn read() -> zbus::Result<Settings> {
-    let connection = Connection::session()?;
-    let proxy = proxy(&connection)?;
-    let get = |namespace: &str, key: &str| read_one(&proxy, namespace, key);
-    Ok(Settings {
-        color_scheme: get(APPEARANCE, "color-scheme").and_then(|v| u32::try_from(&v).ok()),
-        accent: get(APPEARANCE, "accent-color").and_then(|v| accent(&v)),
-        reduced_motion: get(APPEARANCE, "reduced-motion").and_then(|v| u32::try_from(&v).ok()),
-        gnome_animations: get(GNOME_INTERFACE, "enable-animations")
-            .and_then(|v| bool::try_from(&v).ok()),
+    block_on(async {
+        let proxy = proxy().await?;
+        let get = async |namespace: &str, key: &str| read_one(&proxy, namespace, key).await;
+        Ok(Settings {
+            color_scheme: get(APPEARANCE, "color-scheme")
+                .await
+                .and_then(|v| u32::try_from(&v).ok()),
+            accent: get(APPEARANCE, "accent-color")
+                .await
+                .and_then(|v| accent(&v)),
+            reduced_motion: get(APPEARANCE, "reduced-motion")
+                .await
+                .and_then(|v| u32::try_from(&v).ok()),
+            gnome_animations: get(GNOME_INTERFACE, "enable-animations")
+                .await
+                .and_then(|v| bool::try_from(&v).ok()),
+        })
     })
 }
 
 /// Calls `f` each time the portal reports a change to an appearance setting, until `f` returns
 /// false or the bus connection ends. Blocks: run it on its own thread.
 pub fn watch(mut f: impl FnMut() -> bool) -> zbus::Result<()> {
-    let connection = Connection::session()?;
-    let proxy = proxy(&connection)?;
-    for message in proxy.receive_signal("SettingChanged")? {
-        let namespace: Option<String> = message
-            .body()
-            .deserialize::<(String, String, OwnedValue)>()
-            .ok()
-            .map(|(namespace, _, _)| namespace);
-        if namespace.as_deref().is_some_and(Settings::watches) && !f() {
-            break;
+    block_on(async {
+        let proxy = proxy().await?;
+        let mut signals = proxy.receive_signal("SettingChanged").await?;
+        while let Some(message) = signals.next().await {
+            let namespace: Option<String> = message
+                .body()
+                .deserialize::<(String, String, OwnedValue)>()
+                .ok()
+                .map(|(namespace, _, _)| namespace);
+            if namespace.as_deref().is_some_and(Settings::watches) && !f() {
+                break;
+            }
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 /// `ReadOne` (portal version 2 and later), else the older `Read`, which wraps the value once more.
-fn read_one(proxy: &Proxy<'_>, namespace: &str, key: &str) -> Option<OwnedValue> {
-    if let Ok(value) = proxy.call::<_, _, OwnedValue>("ReadOne", &(namespace, key)) {
+async fn read_one(proxy: &Proxy<'_>, namespace: &str, key: &str) -> Option<OwnedValue> {
+    if let Ok(value) = proxy
+        .call::<_, _, OwnedValue>("ReadOne", &(namespace, key))
+        .await
+    {
         return Some(value);
     }
-    let value: OwnedValue = proxy.call("Read", &(namespace, key)).ok()?;
+    let value: OwnedValue = proxy.call("Read", &(namespace, key)).await.ok()?;
     match &*value {
         Value::Value(inner) => OwnedValue::try_from(&**inner).ok(),
         _ => Some(value),

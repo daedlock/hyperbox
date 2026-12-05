@@ -255,6 +255,9 @@ Window {
     readonly property bool trayMailWaits: (shell.item?.newTotal ?? 0) > 0
     onTrayMailWaitsChanged: showTrayIcon()
     function showTrayIcon() { if (desktopStarted) Tray.setIcon(trayMailWaits, DesktopTheme.dark) }
+    // The same count on the Dock icon, where the platform has one (macOS).
+    readonly property int badgeCount: shell.item?.newTotal ?? 0
+    onBadgeCountChanged: if (desktopStarted) Tray.setBadge(badgeCount)
     Connections {
         target: DesktopTheme
         function onDarkChanged() { window.showTrayIcon() }
@@ -1056,6 +1059,7 @@ Window {
         if (desktop.liveProfile) desktop.requestBackground(notificationPrefs.login)
         notifyUpdate()
         showTrayIcon()
+        Tray.setBadge(badgeCount)
         Tray.start(qsTr("Hyperbox"), qsTr("Open Hyperbox"), qsTr("Compose"), qsTr("Quit Hyperbox"))
     }
 

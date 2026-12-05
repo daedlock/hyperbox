@@ -43,14 +43,20 @@ The owner chose the channels and rejected Flatpak (2026-11-21).
 - Caches: the build image (Docker, GitHub Actions cache) and the Rust dependencies (rust-cache). Runner labels are repo variables (docs/release.md).
 - No update screen: the Hyperbox Screens canvas has no artboard for an update state, so the app shows nothing. A "Restart to update" item or an About line needs an artboard first.
 
+### macOS (2026-12-05)
+- `packaging/macos/build.sh` on a Mac runner: one cargo build, `bundle.py` makes `Hyperbox.app`, `macdeployqt` fills it, `vpk pack` adds the updater (channel `macos-arm64`, pack ID `Hyperbox`) and the finished app goes in the DMG that `dmgbuild` lays out on the brand background (`packaging/macos/dmg/`). The platform layer is docs/adr/0021.
+- The installer (`packaging/install.sh`) handles a Mac: the DMG, the checksum, `Hyperbox.app` to `/Applications`, `~/.local/bin/hyperbox`.
+- Signing and notarization run when the Apple secrets exist (docs/release.md); until the owner joins the Apple Developer Program the app is signed ad hoc, and macOS asks the person to allow it once.
+- Apple silicon only; the oldest macOS is the build machine's Homebrew ICU floor (macOS 15 on the `macos-15` runner).
+
 ## Open points (the owner decides)
 - **Source for GPL-3.0:** people who get a binary must be able to get its source. The repo, or a source archive for each release, must be public when the first binary ships, or the owner picks another license.
-- **Signing:** the Apple Developer Program (about $99 a year) and a Windows code-signing certificate (Azure Trusted Signing, about $10 a month). Without them, Windows SmartScreen warns and macOS refuses to open the app.
+- **Signing:** the Apple Developer Program (about $99 a year) and a Windows code-signing certificate (Azure Trusted Signing, about $10 a month). Without them, Windows SmartScreen warns and macOS asks the person to allow the app once (Open Anyway). The macOS job is ready for the certificate (docs/release.md).
 - **Where releases live:** the public repo `daedlock/hyperbox` hosts the release files and the Velopack feed (2026-11-29, docs/release.md).
 - **An update screen:** see above; it needs an artboard.
 - **Launch order** of the channels.
 
 ## Consequences
-- The desktop layer (`crates/desktop`, `crates/auth` secrets, the `Platform` trait in `crates/app/src/platform.rs`) gets a Windows and a macOS backend before those packages can work: secrets in Windows Credential Manager and the macOS Keychain, notifications, the accent color (0005), one running instance (0009).
-- `crates/ui/build.rs` links the system ICU; Windows and macOS builds need Qt's ICU or a bundled copy.
+- The desktop layer (`crates/desktop`, `crates/auth` secrets, the `Platform` trait in `crates/app/src/platform.rs`) gets a Windows backend before that package can work: secrets in Windows Credential Manager, notifications, the accent color (0005), one running instance (0009). The macOS backend is docs/adr/0021.
+- `crates/ui/build.rs` links the system ICU; the macOS build takes Homebrew's and bundles it; Windows needs Qt's ICU or a bundled copy.
 - Release builds need about 15–25 CI minutes per system; macOS minutes cost ten times Linux minutes.

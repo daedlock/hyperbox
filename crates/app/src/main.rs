@@ -25,22 +25,8 @@ fn main() {
     if std::env::args().any(|a| a == "--test-notification") {
         std::process::exit(hyperbox::send_test_notification());
     }
-    if std::env::args().any(|a| a == "--apparmor-profile") {
-        std::process::exit(print_apparmor_profile());
-    }
-    // The installer (packaging/install.sh): the AppImage's launcher files, then exit.
-    if std::env::args().any(|a| a == "--register") {
-        std::process::exit(register());
-    }
-    // Before any thread exists (it forks), and before Qt WebEngine: Chromium stops the whole app
-    // when its sandbox cannot start.
-    if let Some(text) = hyperbox::sandbox::check() {
-        log::error!("{text}");
-        if let Err(e) = hyperbox::notify_once("Hyperbox cannot start its mail reader", &text) {
-            log::error!("no notification of the sandbox: {e}");
-        }
-        std::process::exit(1);
-    }
+    #[cfg(target_os = "linux")]
+    linux_start();
     // SAFETY: no other thread exists yet.
     unsafe {
         hyperbox::configure_rendering();
@@ -59,12 +45,15 @@ fn main() {
             launch => launch,
         }
     };
-    let data_home = hyperbox::service::data_home();
     // An AppImage installs its launcher files, and so does a dev profile, with its dev icon.
-    if let Some(appimage) = hyperbox::appimage::AppImage::from_env() {
-        hyperbox::appimage::integrate(&appimage, &data_home);
-    } else {
-        hyperbox::dev_launcher::integrate(&data_home);
+    #[cfg(target_os = "linux")]
+    {
+        let data_home = hyperbox::service::data_home();
+        if let Some(appimage) = hyperbox::appimage::AppImage::from_env() {
+            hyperbox::appimage::integrate(&appimage, &data_home);
+        } else {
+            hyperbox::dev_launcher::integrate(&data_home);
+        }
     }
     let mode = if demo {
         hyperbox::service::Mode::Demo
@@ -110,6 +99,7 @@ fn main() {
         engine.as_mut().load(&QUrl::from(MAIN_QML));
         if let Some(primary) = &instance {
             primary.watch(engine);
+            #[cfg(target_os = "linux")]
             hyperbox::instance::serve_bus();
             if launch != hyperbox_desktop::application::Launch::Open {
                 hyperbox::instance::launch("", &launch);
@@ -126,8 +116,30 @@ fn main() {
     std::process::exit(code);
 }
 
+/// The Linux-only steps before Qt: the AppArmor and installer commands, then the sandbox check.
+#[cfg(target_os = "linux")]
+fn linux_start() {
+    if std::env::args().any(|a| a == "--apparmor-profile") {
+        std::process::exit(print_apparmor_profile());
+    }
+    // The installer (packaging/install.sh): the AppImage's launcher files, then exit.
+    if std::env::args().any(|a| a == "--register") {
+        std::process::exit(register());
+    }
+    // Before any thread exists (it forks), and before Qt WebEngine: Chromium stops the whole app
+    // when its sandbox cannot start.
+    if let Some(text) = hyperbox::sandbox::check() {
+        log::error!("{text}");
+        if let Err(e) = hyperbox::notify_once("Hyperbox cannot start its mail reader", &text) {
+            log::error!("no notification of the sandbox: {e}");
+        }
+        std::process::exit(1);
+    }
+}
+
 /// `--register`: 0 when the launcher files are right, 2 when another install's desktop entry
 /// stays, 1 on a failure.
+#[cfg(target_os = "linux")]
 fn register() -> i32 {
     use hyperbox::appimage::{AppImage, Integration, integrate};
     let Some(appimage) = AppImage::from_env() else {
@@ -149,6 +161,7 @@ fn register() -> i32 {
 }
 
 /// The AppArmor profile for this AppImage (or this binary), on stdout.
+#[cfg(target_os = "linux")]
 fn print_apparmor_profile() -> i32 {
     let path = std::env::var_os("APPIMAGE")
         .map(std::path::PathBuf::from)

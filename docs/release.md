@@ -1,6 +1,6 @@
-# Make a Linux release
+# Make a release
 
-The release workflow (`.github/workflows/release.yml`, [ADR 0017](adr/0017-distribution-and-updates.md)) makes a release in one run: it tags the next version, builds Hyperbox once for each architecture, each on a native runner (x86_64 now; aarch64 is ready but off, see below). Each build job runs **one** cargo build in an Ubuntu 22.04 container with Qt 6.12.0 from Qt's own builds (`packaging/appimage/build.sh`). linuxdeploy puts Qt and Qt WebEngine next to the binary in an AppDir, and the job makes all of the architecture's files from that one AppDir:
+The release workflow (`.github/workflows/release.yml`, [ADR 0017](adr/0017-distribution-and-updates.md)) makes a release in one run: it tags the next version, builds Hyperbox once for each architecture, each on a native runner (Linux x86_64 and macOS arm64 now; Linux aarch64 is ready but off, see below). Each build job runs **one** cargo build in an Ubuntu 22.04 container with Qt 6.12.0 from Qt's own builds (`packaging/appimage/build.sh`). linuxdeploy puts Qt and Qt WebEngine next to the binary in an AppDir, and the job makes all of the architecture's files from that one AppDir:
 
 | File | For |
 | --- | --- |
@@ -207,7 +207,27 @@ A deb or rpm package writes the same file with its own values (for example `{"ma
 
 `packaging/aur/PKGBUILD.source` is a draft of a source package `hyperbox` that builds against Arch's Qt 6 on the person's machine. It is not published.
 
+## macOS
+
+The job `build-macos` runs `packaging/macos/build.sh` on a Mac runner (`macos-15`, Apple silicon; the repo variable `RUNNER_MACOS_ARM64` names another). One cargo build, then:
+
+| File | For |
+| --- | --- |
+| `Hyperbox-macos-arm64.dmg` | The disk image people download: `Hyperbox.app` and a link to Applications on the brand background (`packaging/macos/dmg/`, drawn by `background.py`; `dmgbuild` lays the window out without Finder scripting, so it also works on a headless Mac). |
+| `Hyperbox-X.Y.Z-macos-arm64-full.nupkg`, `…-delta.nupkg`, `releases.macos-arm64.json`, `assets.macos-arm64.json` | The app's own updates (Velopack, channel `macos-arm64`): `UpdateMac` in the bundle replaces `Hyperbox.app` when the app quits. |
+
+Steps of `build.sh`: `bundle.py` makes `Hyperbox.app` (Info.plist, the icon, the binary); `macdeployqt` copies Qt, Qt WebEngine, the plugins, the ICU dylibs and the QML modules into it; `vpk pack` adds the updater and makes the packages; the finished app comes out of vpk's portable zip into the DMG. `smoke.sh` mounts the DMG, checks the signature, that no library points outside the bundle, that the updater is in place, and that the demo starts and runs for 8 s on the offscreen platform.
+
+**Signing.** With the secrets `APPLE_CERTIFICATE_P12` (a Developer ID Application certificate as base64 `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD` (an app-specific password) in the `release` environment, the job signs the bundle with the hardened runtime and `packaging/macos/entitlements.plist` (Qt WebEngine needs JIT and unsigned executable memory), notarizes it and the DMG, and staples the ticket. Without them, the bundle gets an ad hoc signature and macOS asks the person to allow the app once (docs/install.md). The Apple Developer Program is the owner's open point (ADR 0017).
+
+**The oldest macOS.** Qt 6.12 runs on macOS 12 and later, but the ICU dylibs come from Homebrew's `icu4c` bottle, which is built for the macOS of the build machine: the runner's `macos-15` gives macOS 15 and later (`MACOSX_DEPLOYMENT_TARGET` and `LSMinimumSystemVersion` say 15.0). A DMG built on a newer Mac runs only on that macOS and later.
+
+**On a Mac by hand** (the Mac mini, or a laptop): Rust, `brew install qt icu4c sccache dotnet`, `dotnet tool install -g vpk --version 1.2.161`, `python3 -m venv ~/.local/share/hyperbox-tools && ~/.local/share/hyperbox-tools/bin/pip install dmgbuild` and that venv's `bin` on `PATH`, then `QMAKE=/opt/homebrew/bin/qmake6 HYPERBOX_VERSION=0.0.0-dev packaging/macos/build.sh`. The DMG is in `dist/macos/`. A dev build runs without a DMG: `python3 tools/hb.py run` makes the dev app bundle (`target/debug/Hyperbox Devel.app`) and starts it.
+
+Intel Macs: the matrix takes a second entry (`arch: x86_64`, a `macos-15-intel` runner; the channel and the file names follow `uname -m`); off until there is a tester.
+
 ## Not in this release
 
 - A screen for updates (Settings › About, "Restart to update"): no artboard yet. The AppImage updates without asking.
-- Windows and macOS packages.
+- A Windows package.
+- Intel Macs.

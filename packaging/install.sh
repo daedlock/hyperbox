@@ -13,7 +13,8 @@
 #   HYPERBOX_VERSION=X.Y.Z      install this release, not the latest (the same as --version)
 #   HYPERBOX_RELEASE_BASE_URL   a mirror of https://github.com/daedlock/hyperbox/releases, with
 #                               the same layout: latest/download/<file>, download/vX.Y.Z/<file>
-#   HYPERBOX_INSTALL_DIR        the AppImage's folder (default ~/.local/share/hyperbox)
+#   HYPERBOX_INSTALL_DIR        the AppImage's folder (default ~/.local/share/hyperbox); on macOS
+#                               the folder of Hyperbox.app (default /Applications)
 #   HYPERBOX_BIN_DIR            where the `hyperbox` link goes (default ~/.local/bin)
 #   NO_COLOR=1                  no colors and no animation
 # Use the same HYPERBOX_INSTALL_DIR and HYPERBOX_BIN_DIR for --uninstall.
@@ -34,7 +35,7 @@ MARKER="X-Hyperbox-AppImage=true"
 
 usage() {
     cat <<EOF
-Install Hyperbox, mail and calendar for Linux.
+Install Hyperbox, mail and calendar for Linux and macOS.
 
   curl -fsSL https://hyperbox.email/install.sh | sh
   curl -fsSL https://hyperbox.email/install.sh | sh -s -- [options]
@@ -49,7 +50,8 @@ Environment:
   HYPERBOX_VERSION=X.Y.Z      the same as --version
   HYPERBOX_RELEASE_BASE_URL   a mirror of https://github.com/daedlock/hyperbox/releases
                               (latest/download/<file>, download/vX.Y.Z/<file>)
-  HYPERBOX_INSTALL_DIR        the AppImage's folder (default ~/.local/share/hyperbox)
+  HYPERBOX_INSTALL_DIR        the AppImage's folder (default ~/.local/share/hyperbox);
+                              on macOS the folder of Hyperbox.app (default /Applications)
   HYPERBOX_BIN_DIR            where the hyperbox link goes (default ~/.local/bin)
   NO_COLOR=1                  no colors and no animation
 Give --uninstall the same HYPERBOX_INSTALL_DIR and HYPERBOX_BIN_DIR.
@@ -638,12 +640,12 @@ main() {
     case "$(uname -s)" in
         Linux) os=linux ;;
         Darwin) os=macos ;;
-        *) err "Hyperbox does not run on $(uname -s)." "It runs on Linux; macOS comes later." ;;
+        *) err "Hyperbox does not run on $(uname -s)." "It runs on Linux and macOS." ;;
     esac
     case "$(uname -m)" in
         x86_64 | amd64) arch=x86_64 ;;
         aarch64 | arm64) arch=aarch64 ;;
-        *) err "Hyperbox has no build for $(uname -m)." "It runs on x86_64 Linux. Tell us what you use: https://github.com/$REPO/issues" ;;
+        *) err "Hyperbox has no build for $(uname -m)." "It runs on x86_64 Linux and Apple silicon Macs. Tell us what you use: https://github.com/$REPO/issues" ;;
     esac
     if [ "$(id -u)" = 0 ]; then
         err "Do not run this as root: Hyperbox installs for your user." \
@@ -663,11 +665,129 @@ main() {
     esac
 }
 
-# macOS: a later release brings a DMG. This function will download it like the AppImage (same
-# checksum step), copy Hyperbox.app to /Applications with ditto and link ~/.local/bin/hyperbox to
-# its binary.
+# macOS: the DMG of the release (Apple silicon), checked against SHA256SUMS, mounted, and its
+# Hyperbox.app copied to /Applications (or ~/Applications when /Applications is not yours), with
+# ~/.local/bin/hyperbox linked to the binary. The app then updates itself.
 macos_main() {
-    err "Hyperbox for macOS is coming soon." "Follow the releases: https://github.com/$REPO/releases"
+    if [ "$arch" != aarch64 ]; then
+        err "Hyperbox for Intel Macs is not out yet; it runs on Apple silicon." \
+            "Follow the releases: https://github.com/$REPO/releases"
+    fi
+    if [ -w /Applications ]; then apps_dir=/Applications; else apps_dir="$HOME/Applications"; fi
+    apps_dir=$(dir_path HYPERBOX_INSTALL_DIR "${HYPERBOX_INSTALL_DIR:-$apps_dir}") || exit 1
+    app="$apps_dir/Hyperbox.app"
+    bin_dir=$(dir_path HYPERBOX_BIN_DIR "${HYPERBOX_BIN_DIR:-$HOME/.local/bin}") || exit 1
+    link="$bin_dir/hyperbox"
+    case "$action" in
+        install) macos_install ;;
+        uninstall) macos_uninstall ;;
+    esac
+}
+
+macos_install() {
+    have curl || err "This installer needs curl." "macOS has it; check your PATH, then run it again."
+    releases="${HYPERBOX_RELEASE_BASE_URL:-https://github.com/$REPO/releases}"
+    while [ "${releases%/}" != "$releases" ]; do releases=${releases%/}; done
+    if [ -n "$version" ]; then
+        base="$releases/download/v$version"
+        label="Hyperbox $version"
+    else
+        base="$releases/latest/download"
+        label="the latest Hyperbox"
+    fi
+    asset="Hyperbox-macos-arm64.dmg"
+    mkdir -p "$apps_dir" || err "Cannot make $apps_dir." "Check that you can write to its parent folder."
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/hyperbox-install.XXXXXX")
+    mount_dir="$tmp/dmg"
+    trap 'stop_output; macos_unmount; rm -rf "$tmp"' EXIT
+    trap 'exit 130' INT TERM
+
+    spin_start "Finding $label"
+    if ! fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS" 2>"$tmp/error"; then
+        if [ -n "$version" ]; then
+            err "Cannot download Hyperbox $version." "Check the version on https://github.com/$REPO/releases and your network, then run this again."
+        fi
+        err "Cannot reach GitHub to download Hyperbox." "Check your network, then run this again."
+    fi
+    expected=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$tmp/SHA256SUMS")
+    [ -n "$expected" ] || err "The release has no $asset." "Pick another version, or see https://github.com/$REPO/releases"
+    download "$base/$asset" "$tmp/$asset" ||
+        err "The download did not finish." "Check your network, then run this again: it starts from the beginning."
+    if [ "$fancy" = yes ]; then
+        mb "$got"
+        ok "Downloaded $label ($mb in $took)."
+    fi
+    spin_start "Checking the SHA-256 of the download"
+    actual=$(sha256 "$tmp/$asset")
+    if [ "$actual" != "$expected" ]; then
+        err "The download is not the file of the release (SHA-256 is $actual, the release says $expected). Nothing was installed." \
+            "Run this again. If it happens again, tell us: https://github.com/$REPO/issues"
+    fi
+    ok "Checksum OK."
+
+    if have pgrep && pgrep -f -- "^$app/Contents/MacOS/hyperbox( |\$)" >/dev/null 2>&1; then
+        err "Hyperbox is running." "Quit it first (Hyperbox > Quit, or Cmd+Q), then run this again."
+    fi
+    spin_start "Installing $app"
+    mkdir -p "$mount_dir"
+    hdiutil attach -nobrowse -readonly -quiet -mountpoint "$mount_dir" "$tmp/$asset" ||
+        err "Cannot open the disk image." "Run this again. If it happens again, tell us: https://github.com/$REPO/issues"
+    [ -d "$mount_dir/Hyperbox.app" ] || err "The disk image has no Hyperbox.app." "Tell us: https://github.com/$REPO/issues"
+    rm -rf "$tmp/Hyperbox.app"
+    ditto "$mount_dir/Hyperbox.app" "$tmp/Hyperbox.app"
+    macos_unmount
+    rm -rf "$app"
+    mv "$tmp/Hyperbox.app" "$app"
+    ok "Installed $app"
+    install_link
+    path_help
+    printf '\n'
+    gatekeeper=no
+    spctl --assess --type execute "$app" >/dev/null 2>&1 || gatekeeper=yes
+    if [ "$fancy" = yes ]; then
+        ready_card "Hyperbox is installed." "Open it from Launchpad or the Applications folder, or run: hyperbox" \
+            "It updates itself. Run this installer again to repair it."
+    else
+        say "${bold}Hyperbox is installed.${reset} Open it from the Applications folder, or run: hyperbox"
+        note "It updates itself. Run this installer again to repair it."
+    fi
+    if [ "$gatekeeper" = yes ]; then
+        printf '\n'
+        warn "This build is not notarized by Apple, so the first open asks you to allow it:"
+        note "open Hyperbox once, then System Settings > Privacy & Security > Open Anyway (or right-click > Open)."
+    fi
+    printf '\n'
+}
+
+macos_unmount() {
+    [ -n "${mount_dir:-}" ] && [ -d "$mount_dir" ] || return 0
+    hdiutil detach -quiet "$mount_dir" 2>/dev/null || true
+}
+
+macos_uninstall() {
+    if have pgrep && pgrep -f -- "^$app/Contents/MacOS/hyperbox( |\$)" >/dev/null 2>&1; then
+        err "Hyperbox is running." "Quit it first (Hyperbox > Quit, or Cmd+Q), then run this again."
+    fi
+    removed=0
+    if [ -d "$app" ]; then
+        rm -rf "$app"
+        ok "Removed $app"
+        removed=1
+    fi
+    if [ -L "$link" ] && [ "$(readlink "$link")" = "$app/Contents/MacOS/hyperbox" ]; then
+        rm -f "$link"
+        ok "Removed $link"
+    fi
+    if [ "$removed" = 0 ]; then
+        say "Hyperbox was not installed in $apps_dir; nothing to remove."
+    else
+        printf '\n'
+        ok "${bold}Hyperbox is removed.${reset}"
+    fi
+    note "Your mail, settings and secrets stay. To remove them too (this cannot be undone):"
+    cmd "rm -rf ~/.hyperbox"
+    note "The secrets are in Keychain Access, under $APP_ID."
+    printf '\n'
 }
 
 linux_main() {
@@ -918,7 +1038,11 @@ install_link() {
         note "Remove it to use this one from a terminal: rm $link"
         return
     fi
-    ln -sfn "$app" "$link"
+    if [ "$os" = macos ]; then
+        ln -sfn "$app/Contents/MacOS/hyperbox" "$link"
+    else
+        ln -sfn "$app" "$link"
+    fi
 }
 
 # The AppImage runtime (static type2-runtime) needs /dev/fuse and fusermount3 or fusermount; it

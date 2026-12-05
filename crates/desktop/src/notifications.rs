@@ -2,18 +2,31 @@
 //! implementation and the app's rules (who, when, one per account) stay OS-independent
 //! (docs/adr/0010). On Linux: [`Freedesktop`] (org.freedesktop.Notifications, as Geary
 //! uses it) or, inside a Flatpak sandbox, [`Portal`] (org.freedesktop.portal.Notification).
-//! [`fake`] records calls for tests and stands in where an OS has no implementation.
-//! Also the XDG Background permission. The desktop owns presentation, expiry, Do Not
-//! Disturb and the token that activates the mail window after a click.
+//! On macOS: [`Mac`] (UserNotifications). [`fake`] records calls for tests.
+//! Also the permission to run in the background (the XDG Background portal; open at login on
+//! macOS). The desktop owns presentation, expiry, Do Not Disturb and the token that activates
+//! the mail window after a click.
 
 pub mod fake;
+#[cfg(target_os = "linux")]
 mod freedesktop;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "linux")]
 mod portal;
 
 use std::future::Future;
 use std::sync::LazyLock;
 
+#[cfg(target_os = "linux")]
 pub use freedesktop::Freedesktop;
+#[cfg(target_os = "linux")]
+pub use linux::{System, connect, request_background};
+#[cfg(target_os = "macos")]
+pub use macos::{Mac, System, connect, request_background};
+#[cfg(target_os = "linux")]
 pub use portal::Portal;
 
 /// The app ID: the desktop entry, the D-Bus name and the Wayland app ID. A dev profile has its
@@ -23,6 +36,7 @@ pub const APP_ID: &str = hyperbox_core::profile::APP_ID;
 pub const ICON_NAME: &str = "email.hyperbox.Hyperbox";
 /// The command-line flag for a start without a window, as start at login uses it.
 pub const BACKGROUND_FLAG: &str = "--background";
+#[cfg(target_os = "linux")]
 pub(crate) static ICON: LazyLock<image::RgbaImage> = LazyLock::new(|| {
     image::load_from_memory(include_bytes!("../../ui/images/hyperbox-icon@2x.png"))
         .expect("bundled app icon is a PNG")
@@ -125,19 +139,13 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-impl From<zbus::Error> for Error {
-    fn from(e: zbus::Error) -> Self {
-        Error(e.to_string())
-    }
-}
-
-impl From<ashpd::Error> for Error {
-    fn from(e: ashpd::Error) -> Self {
-        Error(e.to_string())
-    }
-}
-
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// What the desktop allows: running on with no window, and a start at login.
+pub struct BackgroundPermission {
+    pub background: bool,
+    pub autostart: bool,
+}
 
 /// A notification service of one OS. Show with `replaces` updates that notification in
 /// place when the service still has it, else adds a new one; the result is its id.
@@ -159,66 +167,6 @@ pub trait Notifier: Send {
     fn next_event(&mut self) -> impl Future<Output = Option<NoticeEvent>> + Send;
 }
 
-/// The notifier for this desktop: the portal inside a Flatpak sandbox (the session's
-/// notification service is not reachable there), else org.freedesktop.Notifications, which
-/// every Linux desktop's notification daemon serves.
-pub enum System {
-    Freedesktop(Box<Freedesktop>),
-    Portal(Portal),
-}
-
-pub async fn connect() -> Result<System> {
-    if std::path::Path::new("/.flatpak-info").exists() || std::env::var_os("FLATPAK_ID").is_some() {
-        Ok(System::Portal(Portal::connect().await?))
-    } else {
-        Ok(System::Freedesktop(Box::new(Freedesktop::connect().await?)))
-    }
-}
-
-impl Notifier for System {
-    fn kind(&self) -> &'static str {
-        match self {
-            System::Freedesktop(n) => n.kind(),
-            System::Portal(n) => n.kind(),
-        }
-    }
-
-    async fn capabilities(&mut self) -> Result<Capabilities> {
-        match self {
-            System::Freedesktop(n) => n.capabilities().await,
-            System::Portal(n) => n.capabilities().await,
-        }
-    }
-
-    async fn show(&mut self, replaces: Option<&NoticeId>, notice: &Notice<'_>) -> Result<NoticeId> {
-        match self {
-            System::Freedesktop(n) => n.show(replaces, notice).await,
-            System::Portal(n) => n.show(replaces, notice).await,
-        }
-    }
-
-    async fn close(&mut self, id: &NoticeId) -> Result<()> {
-        match self {
-            System::Freedesktop(n) => n.close(id).await,
-            System::Portal(n) => n.close(id).await,
-        }
-    }
-
-    async fn close_all(&mut self) {
-        match self {
-            System::Freedesktop(n) => n.close_all().await,
-            System::Portal(n) => n.close_all().await,
-        }
-    }
-
-    async fn next_event(&mut self) -> Option<NoticeEvent> {
-        match self {
-            System::Freedesktop(n) => n.next_event().await,
-            System::Portal(n) => n.next_event().await,
-        }
-    }
-}
-
 /// `HYPERBOX_DEBUG_NOTIFY=1` prints each notification decision on stderr: why one was not
 /// sent, or the id it got. Never mail content (no names, addresses or subjects).
 pub fn debug_enabled() -> bool {
@@ -232,33 +180,4 @@ pub fn debug(message: impl FnOnce() -> String) {
     if debug_enabled() {
         log::info!("{}", message());
     }
-}
-
-pub struct BackgroundPermission {
-    pub background: bool,
-    pub autostart: bool,
-}
-
-/// Request the desktop's actual decisions, including when the user declines autostart
-/// but permits background activity. Older desktops may lack the host registry.
-pub async fn request_background(autostart: bool) -> ashpd::Result<BackgroundPermission> {
-    let _ = ashpd::register_host_app(APP_ID.parse()?).await;
-    let mut request = ashpd::desktop::background::Background::request()
-        .reason("Keep getting mail and sending from the Outbox.")
-        .auto_start(autostart);
-    if autostart {
-        let executable = std::env::current_exe()?;
-        let command = executable.to_str().ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "the executable path is not UTF-8",
-            )
-        })?;
-        request = request.command([command, BACKGROUND_FLAG]);
-    }
-    let decision = request.send().await?.response()?;
-    Ok(BackgroundPermission {
-        background: decision.run_in_background(),
-        autostart: decision.auto_start(),
-    })
 }

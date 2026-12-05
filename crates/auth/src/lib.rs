@@ -13,7 +13,8 @@
 //!   registration ([`OAuthClient::registered`]); the client id lives in the mail service's
 //!   `discovered`.
 //! - [`Secrets`] keeps refresh tokens and IMAP passwords by Account and [`SecretKind`]:
-//!   [`SecretService`] in the desktop keyring, [`MemorySecrets`] in tests.
+//!   [`SystemSecrets`] in the system keyring (the Secret Service, the macOS Keychain),
+//!   [`MemorySecrets`] in tests.
 //!
 //! The OAuth client comes from configuration ([`OAuthClient::from_config_for`]: the
 //! environment, else a private client file), never from source code. No Qt, no store.
@@ -46,10 +47,14 @@ mod error;
 pub mod grants;
 mod id_token;
 mod issuers;
+#[cfg(target_os = "macos")]
+mod keychain;
 mod loopback;
 mod oauth;
 mod pkce;
 mod registration;
+#[cfg(target_os = "linux")]
+mod secret_service;
 mod secrets;
 mod tokens;
 
@@ -68,10 +73,21 @@ pub use issuers::{
     MICROSOFT_IMAP_SCOPE, MICROSOFT_MAIL, MICROSOFT_MAIL_SCOPE, MICROSOFT_SEND_SCOPE,
     MICROSOFT_SMTP_SCOPE, OAuthProfile, Resource,
 };
+#[cfg(target_os = "macos")]
+pub use keychain::Keychain;
 pub use loopback::{ADMIN_POLICY_ENFORCED, refusal_code};
 pub use oauth::{Grant, OAuth, SignIn, SignInFailure};
 pub use registration::forget as forget_registration;
-pub use secrets::{BOOKING_ACCOUNT, MemorySecrets, SecretKind, SecretService, Secrets};
+#[cfg(target_os = "linux")]
+pub use secret_service::SecretService;
+pub use secrets::{BOOKING_ACCOUNT, MemorySecrets, SecretKind, Secrets};
+
+/// The system's keyring: the Secret Service on Linux, the Keychain on macOS. Both connect with
+/// `connect()` and check with `ready()`.
+#[cfg(target_os = "linux")]
+pub type SystemSecrets = SecretService;
+#[cfg(target_os = "macos")]
+pub type SystemSecrets = Keychain;
 pub use tokens::Tokens;
 
 /// The old name of [`OAuth`], for the app until its sign-in moves to profiles.

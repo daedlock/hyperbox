@@ -10,8 +10,10 @@ pub trait Platform: Sync {
 }
 
 /// Linux desktops (KDE Plasma, GNOME, Hyprland, …).
+#[cfg(target_os = "linux")]
 struct Linux;
 
+#[cfg(target_os = "linux")]
 impl Platform for Linux {
     /// The portal theme: file dialogs come from xdg-desktop-portal, so they match the desktop.
     /// The `kde` theme loads about 30 KDE Frameworks libraries before the first frame (about
@@ -27,10 +29,26 @@ impl Platform for Linux {
     }
 }
 
-/// Systems that do not have their own choices yet (macOS and Windows: Qt's defaults).
-#[cfg_attr(target_os = "linux", allow(dead_code))]
+/// macOS: Qt's Cocoa theme (native dialogs and menus). No tray: the Dock shows the app and its
+/// unread badge (`dock.rs`), and a click on the Dock icon brings the window back.
+#[cfg(target_os = "macos")]
+struct MacOS;
+
+#[cfg(target_os = "macos")]
+impl Platform for MacOS {
+    fn qt_platform_theme(&self) -> Option<&'static str> {
+        None
+    }
+    fn has_tray(&self) -> bool {
+        false
+    }
+}
+
+/// Systems that do not have their own choices yet (Windows: Qt's defaults).
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 struct QtDefaults;
 
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 impl Platform for QtDefaults {
     fn qt_platform_theme(&self) -> Option<&'static str> {
         None
@@ -44,7 +62,9 @@ impl Platform for QtDefaults {
 pub fn current() -> &'static dyn Platform {
     #[cfg(target_os = "linux")]
     return &Linux;
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    return &MacOS;
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     return &QtDefaults;
 }
 

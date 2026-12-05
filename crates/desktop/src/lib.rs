@@ -10,19 +10,35 @@
 //!
 //! The light-or-dark preference comes from the portal first: it is the desktop's own setting.
 //! [`read`] does blocking I/O (D-Bus, files): call it off the GUI thread. No Qt.
+//! On macOS, [`read`] takes the appearance, the accent and Reduce Motion from the user defaults
+//! (`macos::appearance`), and [`watch`] follows the system's change notifications.
 
 pub mod application;
+#[cfg(target_os = "linux")]
 pub mod gtk;
+#[cfg(target_os = "linux")]
 pub mod kde;
+#[cfg(target_os = "macos")]
+pub mod macos;
 pub mod mailto;
+#[cfg(target_os = "linux")]
 pub mod material;
+#[cfg(target_os = "linux")]
 pub mod network;
 pub mod notifications;
+#[cfg(target_os = "linux")]
 pub mod open;
+#[cfg(target_os = "linux")]
 pub mod portal;
+#[cfg(target_os = "linux")]
 pub mod power;
+#[cfg(target_os = "linux")]
 pub mod qt6ct;
+#[cfg(target_os = "linux")]
 pub mod tray;
+
+#[cfg(target_os = "macos")]
+pub use macos::{network, open, power};
 
 use std::path::PathBuf;
 
@@ -69,6 +85,7 @@ impl Appearance {
 }
 
 /// What each source gave.
+#[cfg(target_os = "linux")]
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Sources {
     pub material: Option<material::Palette>,
@@ -79,6 +96,7 @@ pub struct Sources {
 }
 
 /// Reads every source. Blocking: D-Bus and files.
+#[cfg(target_os = "linux")]
 pub fn read() -> Appearance {
     merge(&Sources {
         material: material::path().and_then(|p| material::read(&p)),
@@ -91,6 +109,7 @@ pub fn read() -> Appearance {
 
 /// The files the sources read (and the qt6ct scheme it names), to watch for changes. The portal
 /// sends its own change signal.
+#[cfg(target_os = "linux")]
 pub fn watched_files() -> Vec<PathBuf> {
     let qt_config = qt6ct::config_path();
     let qt_scheme = qt_config.as_deref().and_then(qt6ct::read).map(|s| s.file);
@@ -106,7 +125,34 @@ pub fn watched_files() -> Vec<PathBuf> {
     .collect()
 }
 
+/// Calls `f` each time the desktop reports a change of its appearance, until `f` returns false.
+/// Blocks on Linux (the portal's signal stream): run it on its own thread.
+#[cfg(target_os = "linux")]
+pub fn watch(f: impl FnMut() -> bool + Send + Sync + 'static) {
+    let _ = portal::watch(f);
+}
+
+/// The macOS appearance, from the user defaults.
+#[cfg(target_os = "macos")]
+pub fn read() -> Appearance {
+    macos::appearance::read()
+}
+
+/// macOS reads no files: a change comes as a notification ([`watch`]).
+#[cfg(target_os = "macos")]
+pub fn watched_files() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+/// Calls `f` on the main thread each time the appearance or the accent changes, until `f`
+/// returns false. Returns at once.
+#[cfg(target_os = "macos")]
+pub fn watch(f: impl Fn() -> bool + Send + Sync + 'static) {
+    macos::appearance::watch(f);
+}
+
 /// Picks each value from the first source that has it.
+#[cfg(target_os = "linux")]
 pub fn merge(s: &Sources) -> Appearance {
     let mut out = Appearance::default();
     let kde = s.kde.as_ref();
@@ -191,6 +237,7 @@ pub fn merge(s: &Sources) -> Appearance {
 }
 
 /// `$XDG_CONFIG_HOME`, or `~/.config`.
+#[cfg(target_os = "linux")]
 fn config_dir() -> Option<PathBuf> {
     std::env::var_os("XDG_CONFIG_HOME")
         .filter(|d| !d.is_empty())
@@ -215,6 +262,7 @@ pub fn data_dirs() -> Vec<PathBuf> {
 }
 
 /// "r,g,b" (0..=255) or "#rrggbb" → sRGB in 0..=1.
+#[cfg(target_os = "linux")]
 fn parse_color(value: &str) -> Option<[f64; 3]> {
     let value = value.trim();
     if value.starts_with('#') {
@@ -228,7 +276,7 @@ fn parse_color(value: &str) -> Option<[f64; 3]> {
     parts.try_into().ok()
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 

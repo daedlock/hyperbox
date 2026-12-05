@@ -354,6 +354,7 @@ pub fn after_quit() {
 
 /// The mail and the window come first: this thread gets the lowest CPU priority (nice 19) and the
 /// idle I/O class. Both apply to the calling thread only.
+#[cfg(target_os = "linux")]
 fn lower_priority() {
     // SAFETY: plain syscalls on this thread's own id.
     unsafe {
@@ -367,6 +368,15 @@ fn lower_priority() {
             tid as libc::c_long,
             IOPRIO_CLASS_IDLE << 13,
         );
+    }
+}
+
+/// The mail and the window come first: this thread joins the background class (CPU and I/O).
+#[cfg(target_os = "macos")]
+fn lower_priority() {
+    // SAFETY: a plain call for the calling thread.
+    unsafe {
+        libc::setpriority(libc::PRIO_DARWIN_THREAD, 0, libc::PRIO_DARWIN_BG);
     }
 }
 

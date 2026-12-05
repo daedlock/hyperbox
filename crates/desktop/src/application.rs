@@ -5,15 +5,20 @@
 //! process starts. When it does not run, the bus starts it from `email.hyperbox.Hyperbox.service`
 //! (`hyperbox --background`) and then delivers it. No Qt.
 
+#[cfg(target_os = "linux")]
 use std::collections::HashMap;
 
+#[cfg(target_os = "linux")]
 use zbus::fdo::{RequestNameFlags, RequestNameReply};
+#[cfg(target_os = "linux")]
 use zbus::zvariant::OwnedValue;
 
 use crate::mailto::Mailto;
+#[cfg(target_os = "linux")]
 use crate::notifications::APP_ID;
 
 /// The object path for [`APP_ID`], as the Desktop Entry specification derives it.
+#[cfg(target_os = "linux")]
 const PATH: &str = hyperbox_core::profile::APP_PATH;
 
 /// What a launch asks for.
@@ -48,10 +53,12 @@ pub struct Request {
 /// The desktop entry's action names (`Actions=` in `email.hyperbox.Hyperbox.desktop`).
 pub const COMPOSE_ACTION: &str = "compose";
 
+#[cfg(target_os = "linux")]
 struct Application {
     on_request: Box<dyn Fn(Request) + Send + Sync>,
 }
 
+#[cfg(target_os = "linux")]
 #[zbus::interface(name = "org.freedesktop.Application")]
 impl Application {
     fn activate(&self, platform_data: HashMap<String, OwnedValue>) {
@@ -80,6 +87,7 @@ impl Application {
 }
 
 /// The activation token: Wayland's `activation-token`, else X11's `desktop-startup-id`.
+#[cfg(target_os = "linux")]
 fn request(launch: Launch, platform_data: &HashMap<String, OwnedValue>) -> Request {
     let token = ["activation-token", "desktop-startup-id"]
         .iter()
@@ -91,6 +99,7 @@ fn request(launch: Launch, platform_data: &HashMap<String, OwnedValue>) -> Reque
 /// Serves launches on the session bus. Returns the connection, which must stay alive, or `None`
 /// when another process already owns the name (another Hyperbox profile); that process then gets
 /// the launches.
+#[cfg(target_os = "linux")]
 pub async fn serve(
     on_request: impl Fn(Request) + Send + Sync + 'static,
 ) -> zbus::Result<Option<zbus::Connection>> {
@@ -98,6 +107,7 @@ pub async fn serve(
 }
 
 /// [`serve`] on the bus of `bus` (a test's private bus).
+#[cfg(target_os = "linux")]
 async fn serve_on(
     bus: zbus::connection::Builder<'_>,
     on_request: impl Fn(Request) + Send + Sync + 'static,
@@ -121,7 +131,7 @@ async fn serve_on(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use zbus::zvariant::Value;

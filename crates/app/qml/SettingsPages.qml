@@ -416,6 +416,19 @@ Item {
                         }
                     }
                 }
+                // macOS only: the menu bar item (Apple's guidelines let the person choose).
+                SettingRow {
+                    visible: Qt.platform.os === "osx"
+                    title: qsTr("Show Hyperbox in the menu bar")
+                    description: qsTr("The icon fills with paper when new mail waits and is empty when the inbox is clear.")
+                    Switch {
+                        objectName: "menuBarSwitch"
+                        text: qsTr("Show Hyperbox in the menu bar")
+                        hideLabel: true
+                        checked: root.notifications.menuBar
+                        onToggled: root.notifications.menuBar = checked
+                    }
+                }
             }
         }
         SettingGroup {

@@ -3,8 +3,9 @@
 //! starts a new message or quits. `available` is true while the desktop shows the icon; the
 //! window then hides on close, because the tray can always bring it back. `setIcon` sets the
 //! glyph: mail waits or inbox clear, white or black for a bar that takes pixmaps only.
-//! macOS has no tray: `available` stays false, and `setBadge` shows the new-mail count on the
-//! Dock icon instead (`dock.rs`).
+//! On macOS the tray is the menu bar item (`menubar.rs`): the same glyph as a template image, and a
+//! menu whose first line is the inbox state (`setStatus`); `setBadge` shows the new-mail count on
+//! the Dock icon (`dock.rs`).
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -35,6 +36,15 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setBadge"]
         fn set_badge(self: &Tray, count: i32);
+        /// The inbox state in words, for a platform whose item has a menu line and a spoken
+        /// description for it (macOS): "3 new in Unified Inbox", "Inbox clear".
+        #[qinvokable]
+        #[cxx_name = "setStatus"]
+        fn set_status(self: Pin<&mut Tray>, state: &QString, description: &QString);
+        /// Shows or hides the icon, for a platform where the person chooses (macOS).
+        #[qinvokable]
+        #[cxx_name = "setShown"]
+        fn set_shown(self: &Tray, shown: bool);
 
         /// A click on the icon.
         #[qsignal]
@@ -54,7 +64,7 @@ pub mod qobject {
 
 use std::pin::Pin;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 #[cfg(target_os = "linux")]
@@ -72,29 +82,90 @@ pub struct TrayRust {
     tray: Option<hyperbox_desktop::tray::Tray>,
 }
 
+/// The menu bar item's state: shown once it is made.
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+pub struct TrayRust {
+    available: bool,
+    mail_waits: bool,
+    state: QString,
+    description: QString,
+}
+
+#[cfg(target_os = "macos")]
+impl qobject::Tray {
+    fn start(
+        mut self: Pin<&mut Self>,
+        title: &QString,
+        open: &QString,
+        compose: &QString,
+        quit: &QString,
+    ) {
+        if self.available {
+            return;
+        }
+        crate::menubar::start(self.qt_thread(), title, open, compose, quit);
+        self.as_mut().show_menubar();
+        self.as_mut().rust_mut().available = true;
+        self.as_mut().available_changed();
+    }
+
+    fn set_icon(mut self: Pin<&mut Self>, mail_waits: bool, _dark: bool) {
+        self.as_mut().rust_mut().mail_waits = mail_waits;
+        self.show_menubar();
+    }
+
+    fn set_status(mut self: Pin<&mut Self>, state: &QString, description: &QString) {
+        self.as_mut().rust_mut().state = state.clone();
+        self.as_mut().rust_mut().description = description.clone();
+        self.show_menubar();
+    }
+
+    fn show_menubar(self: Pin<&mut Self>) {
+        if self.available {
+            crate::menubar::show(self.mail_waits, &self.state, &self.description);
+        }
+    }
+
+    fn set_badge(&self, count: i32) {
+        crate::dock::set_badge(count.max(0) as u32);
+    }
+
+    fn set_shown(&self, shown: bool) {
+        crate::menubar::set_visible(shown);
+    }
+}
+
 /// No tray on this platform: `available` stays false.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 #[derive(Default)]
 pub struct TrayRust {
     available: bool,
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 impl qobject::Tray {
     fn start(self: Pin<&mut Self>, _: &QString, _: &QString, _: &QString, _: &QString) {}
 
     fn set_icon(self: Pin<&mut Self>, _mail_waits: bool, _dark: bool) {}
 
-    fn set_badge(&self, count: i32) {
-        #[cfg(target_os = "macos")]
-        crate::dock::set_badge(count.max(0) as u32);
-    }
+    fn set_status(self: Pin<&mut Self>, _state: &QString, _description: &QString) {}
+
+    fn set_badge(&self, _count: i32) {}
+
+    fn set_shown(&self, _shown: bool) {}
 }
 
 #[cfg(target_os = "linux")]
 impl qobject::Tray {
     /// The tray glyph is the badge on Linux.
     fn set_badge(&self, _count: i32) {}
+
+    /// The tray menu has no state line on Linux: the glyph says it.
+    fn set_status(self: Pin<&mut Self>, _state: &QString, _description: &QString) {}
+
+    /// The desktop's panel decides on Linux.
+    fn set_shown(&self, _shown: bool) {}
 
     fn start(
         mut self: Pin<&mut Self>,

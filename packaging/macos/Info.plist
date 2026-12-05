@@ -10,6 +10,8 @@
   <string>hyperbox</string>
   <key>CFBundleIconFile</key>
   <string>hyperbox.icns</string>
+  <key>CFBundleIconName</key>
+  <string>Hyperbox</string>
   <key>CFBundleIdentifier</key>
   <string>@BUNDLE_ID@</string>
   <key>CFBundleInfoDictionaryVersion</key>

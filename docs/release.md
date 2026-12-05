@@ -4,10 +4,12 @@ The release workflow (`.github/workflows/release.yml`, [ADR 0017](adr/0017-distr
 
 | File | For |
 | --- | --- |
-| `Hyperbox-linux-<arch>.AppImage` | Ubuntu, Debian, Fedora, other Linux. Made by `vpk pack` (Velopack). |
+| `Hyperbox-X.Y.Z-linux-<arch>.AppImage` | Ubuntu, Debian, Fedora, other Linux. Made by `vpk pack` (Velopack). |
 | `Hyperbox-X.Y.Z-linux-<arch>-full.nupkg`, `…-delta.nupkg`, `releases.linux-<arch>.json`, `assets.linux-<arch>.json` | The AppImage's updates: the packages and the feed that installed AppImages read. |
 | `hyperbox-X.Y.Z-<arch>.tar.gz` | The AUR package `hyperbox-bin`: the same AppDir in `opt/hyperbox`. |
 | `install.sh` | The one-line installer (`packaging/install.sh` of the release commit). `https://hyperbox.email/install.sh` redirects to the latest release's copy (`_redirects` in `daedlock/hushbox-site`). |
+
+Every file that people download names its version (owner, 2026-12-05), so a download says what it installs. Only the files that must keep one name do not: `install.sh` (its stable URL), `SHA256SUMS` and the Velopack feed files (`releases.*.json`, `assets.*.json`, `RELEASES-*`), whose names the installed apps look for. vpk names the AppImage without the version, and `build.sh` renames it; nothing refers to its name. The installer finds the versioned file in `SHA256SUMS` and still installs the older releases, whose files have no version. The download page reads the latest version from GitHub's API to link the versioned files.
 
 It adds `SHA256SUMS` and publishes the GitHub release with all the files and notes made from the merged pull requests. Installed AppImages see the release when it is published, so they update at once.
 
@@ -25,7 +27,7 @@ The feed is the GitHub releases of `daedlock/hyperbox`: the app asks GitHub's AP
 `HYPERBOX_UPDATE_FEED` points the app at another feed: a folder or a URL. Pack two versions into one folder, start the older AppImage with the variable, and quit it:
 
 ```sh
-HYPERBOX_UPDATE_FEED=/path/to/feed ./Hyperbox-linux-x86_64.AppImage
+HYPERBOX_UPDATE_FEED=/path/to/feed ./Hyperbox-0.1.20-linux-x86_64.AppImage
 ```
 
 The workflow runs in the repo `daedlock/hyperbox`, where all work happens, so each binary is built from the source that people can see (GPL-3.0).
@@ -213,7 +215,7 @@ The job `build-macos` runs `packaging/macos/build.sh` on a Mac runner (`macos-15
 
 | File | For |
 | --- | --- |
-| `Hyperbox-macos-arm64.dmg` | The disk image people download: `Hyperbox.app` and a link to Applications, each in a well of the brand's paper background (`packaging/macos/dmg/`, drawn by `background.py`; the icon positions are in `settings.py`; `dmgbuild` lays the window out without Finder scripting, so it also works on a headless Mac). The mounted volume shows `hyperbox-volume.icns`. The icons come from `crates/desktop/data/icons/macos/build.py` (on a Mac with Xcode 26 or later; its outputs are committed). |
+| `Hyperbox-X.Y.Z-macos-arm64.dmg` | The disk image people download: `Hyperbox.app` and a link to Applications, each in a frosted well on the app icon's lilac background (`packaging/macos/dmg/`, drawn by `background.py`; the icon positions are in `settings.py`; `dmgbuild` lays the window out without Finder scripting, so it also works on a headless Mac). The mounted volume shows `hyperbox-volume.icns`. The icons come from `crates/desktop/data/icons/macos/build.py` (on a Mac with Xcode 26 or later; its outputs are committed). |
 | `Hyperbox-X.Y.Z-macos-arm64-full.nupkg`, `…-delta.nupkg`, `releases.macos-arm64.json`, `assets.macos-arm64.json` | The app's own updates (Velopack, channel `macos-arm64`): `UpdateMac` in the bundle replaces `Hyperbox.app` when the app quits. |
 
 Steps of `build.sh`: `bundle.py` makes `Hyperbox.app` (Info.plist, the icon, the binary); `macdeployqt` copies Qt, Qt WebEngine, the plugins and the QML modules into it; `vpk pack` adds the updater and makes the packages; the finished app comes out of vpk's portable zip into the DMG. `smoke.sh` mounts the DMG, checks the signature, that no library points outside the bundle, that the updater is in place, and that the demo starts and runs for 8 s on the offscreen platform.

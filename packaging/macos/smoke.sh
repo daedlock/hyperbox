@@ -2,7 +2,7 @@
 # A smoke check of the DMG on the Mac that built it: the bundle's signature holds, every library
 # it loads is inside the bundle (nothing from Homebrew or the Qt install), the updater is in
 # place, and the app starts and stays up (the demo).
-#   packaging/macos/smoke.sh dist/macos/Hyperbox-macos-arm64.dmg
+#   packaging/macos/smoke.sh dist/macos/Hyperbox-0.1.20-macos-arm64.dmg
 set -euo pipefail
 dmg=$1
 mount=$(mktemp -d)

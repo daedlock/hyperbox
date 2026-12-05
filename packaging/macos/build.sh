@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The macOS release build, for the architecture of this Mac (arm64 on Apple silicon): one cargo
 # build, one app bundle, and from that bundle (docs/adr/0017):
-#   dist/macos/Hyperbox-macos-<arch>.dmg      the disk image people download: Hyperbox.app and a
+#   dist/macos/Hyperbox-<version>-macos-<arch>.dmg
+#                                             the disk image people download: Hyperbox.app and a
 #                                             link to Applications on the brand background
 #   dist/macos/Hyperbox-*-macos-<arch>-full.nupkg, releases.macos-<arch>.json, assets.macos-<arch>.json
 #                                             the app's own updates (Velopack), as on Linux
@@ -84,7 +85,8 @@ rm -f "$out/Hyperbox-$channel-Portable.zip"
 # headless Mac and in CI. The background is a two-resolution TIFF for Retina displays.
 tiffutil -cathidpicheck packaging/macos/dmg/background.png packaging/macos/dmg/background@2x.png \
   -out "$work/background.tiff"
-dmg="$out/Hyperbox-$channel.dmg"
+# Every file people download names its version (owner, 2026-12-05).
+dmg="$out/Hyperbox-$version-$channel.dmg"
 rm -f "$dmg"
 dmgbuild -s packaging/macos/dmg/settings.py -D app="$final" -D background="$work/background.tiff" \
   -D icon="$PWD/crates/desktop/data/icons/macos/hyperbox-volume.icns" "Hyperbox" "$dmg"

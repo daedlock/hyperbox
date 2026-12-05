@@ -1,5 +1,6 @@
 import QtCore
 import QtQuick
+import QtQuick.Templates as T
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
@@ -14,6 +15,7 @@ import "../../../ui/tests/support"
 // booking+loading, booking+unreachable, booking+paused, booking+calError. Page "switch" records the change from the first section to
 // the second as frames in <dir>/<name>/fNNN-<ms>.png. The motion runs 8 times slower (the
 // offscreen clock runs ahead of the wall clock); <ms> is the time at normal speed.
+// Before it saves, the capture prints what LayoutAudit finds wrong in the layout ("layout: …" lines).
 Item {
     id: test
     readonly property bool busy: true
@@ -42,6 +44,8 @@ Item {
         sourceComponent: Main { width: test.windowWidth; height: test.windowHeight }
     }
     readonly property var main: mainLoader.item
+    Item { id: probe; parent: test.main ? test.main.contentItem : null; readonly property var overlay: T.Overlay.overlay }
+    LayoutAudit { id: audit }
 
     function find(item, test) {
         if (!item || !item.visible) return null
@@ -70,6 +74,7 @@ Item {
         }
     }
     function shoot() {
+        audit.run(main, probe.overlay)
         main.contentItem.grabToImage(result => {
             if (!result.saveToFile(test.out)) console.error("cannot write " + test.out)
             Qt.quit()

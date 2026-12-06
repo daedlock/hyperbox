@@ -192,9 +192,10 @@ litehtml::pixel_t litehtml::render_item_block_context::get_last_baseline()
 	return content_offset_top() + item->top() + item->get_last_baseline();
 }
 
-void litehtml::render_item_block_context::apply_vertical_align()
+void litehtml::render_item_block_context::apply_vertical_align(pixel_t own_height)
 {
-	pixel_t content_bottom = 0;
+	// Hyperbox: the floats count, through the cell's own height.
+	pixel_t content_bottom = own_height;
 	for (const auto& child : children())
 	{
 		if (child->skip() || child->src_el()->css().get_position() == element_position_absolute || child->src_el()->css().get_position() == element_position_fixed) continue;

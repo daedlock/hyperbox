@@ -229,7 +229,8 @@ litehtml::pixel_t litehtml::render_item_inline_context::new_box(const std::uniqu
 			line_ctx.left + first_line_margin + text_indent, line_ctx.right,
 			css().line_height(),
 			css().get_font_metrics(),
-			css().get_text_align()));
+			css().get_text_align(),
+			css().get_direction() == direction_rtl));
 
 	// Add items returned by finish_last_box function into the new line
 	for(auto& it : items)
@@ -347,12 +348,12 @@ void litehtml::render_item_inline_context::place_inline(std::unique_ptr<line_box
 	m_line_boxes.back()->add_item(std::move(item));
 }
 
-void litehtml::render_item_inline_context::apply_vertical_align()
+void litehtml::render_item_inline_context::apply_vertical_align(pixel_t own_height)
 {
     if(!m_line_boxes.empty())
     {
         pixel_t add = 0;
-        pixel_t content_height	= m_line_boxes.back()->bottom();
+        pixel_t content_height	= std::max(m_line_boxes.back()->bottom(), own_height);
 
         if(m_pos.height > content_height)
         {

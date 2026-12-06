@@ -31,6 +31,7 @@ namespace litehtml
 	private:
 		element_position		m_el_position;
 		text_align				m_text_align;
+		direction				m_direction;
 		overflow				m_overflow;
 		white_space				m_white_space;
 		style_display			m_display;
@@ -106,6 +107,7 @@ namespace litehtml
 		css_properties() :
 				m_el_position(element_position_static),
 				m_text_align(text_align_left),
+				m_direction(direction_ltr),
 				m_overflow(overflow_visible),
 				m_white_space(white_space_normal),
 				m_display(display_inline),
@@ -157,6 +159,8 @@ namespace litehtml
 		void set_position(element_position mElPosition);
 
 		text_align get_text_align() const;
+		direction get_direction() const { return m_direction; }
+		void set_direction(direction d) { m_direction = d; }
 		void set_text_align(text_align mTextAlign);
 
 		overflow get_overflow() const;

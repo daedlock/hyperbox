@@ -21,7 +21,7 @@ namespace litehtml
 
 		// Hyperbox: a table cell of blocks (a nested table) takes its vertical-align too; litehtml
 		// aligned only cells of lines.
-		void apply_vertical_align() override;
+		void apply_vertical_align(pixel_t own_height) override;
 
 		std::shared_ptr<render_item> clone() override
 		{

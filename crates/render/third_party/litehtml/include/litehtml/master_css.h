@@ -236,6 +236,16 @@ table[align=center] {
    margin-right: auto;
 }
 
+/* Hyperbox: the dir attribute sets the direction; a right-to-left block starts its lines at the right. */
+*[dir=rtl] {
+   direction: rtl;
+   text-align: right;
+}
+*[dir=ltr] {
+   direction: ltr;
+   text-align: left;
+}
+
 /* Hyperbox: the legacy `align=center` (and <center>) centers block children too, as browsers do
    with text-align: -webkit-center; mail centers its tables with `<td align="center">`. */
 center > table, center > div, *[align=center] > table, *[align=center] > div {
@@ -376,6 +386,54 @@ figure {
 
 figcaption {
 	display: block;
+}
+
+/* Hyperbox: Chromium's defaults for the rest of the phrasing elements mail uses. */
+small {
+	font-size: smaller;
+}
+
+big {
+	font-size: larger;
+}
+
+mark {
+	background-color: yellow;
+	color: black;
+}
+
+address, dfn, var {
+	font-style: italic;
+}
+
+abbr[title] {
+	text-decoration: underline dotted;
+}
+
+nobr {
+	white-space: nowrap;
+}
+
+fieldset {
+	display: block;
+	margin-left: 2px;
+	margin-right: 2px;
+	padding: 0.35em 0.75em 0.625em;
+	border: 2px groove #c0c0c0;
+}
+
+legend {
+	display: block;
+	padding-left: 2px;
+	padding-right: 2px;
+}
+
+q:before {
+	content: "\201C";
+}
+
+q:after {
+	content: "\201D";
 }
 
 )##"; }

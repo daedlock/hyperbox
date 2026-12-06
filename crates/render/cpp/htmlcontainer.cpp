@@ -1,10 +1,13 @@
 #include "htmlcontainer.h"
 
+#include <QtCore/QBuffer>
 #include <QtCore/QByteArray>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QStringList>
+#include <QtCore/QtMath>
 #include <QtGui/QFontDatabase>
 #include <QtGui/QFontInfo>
+#include <QtGui/QImageReader>
 
 #include <algorithm>
 #include <cstring>
@@ -51,32 +54,81 @@ void HtmlContainer::fill(const QRectF& r, const QColor& c, qreal radius)
 
 // Fonts
 
+namespace {
+
+// Fonts with the metrics of a font the mail names (fontconfig's metric aliases, as Chromium takes
+// them): the page keeps its line breaks when the named font is not installed.
+const QHash<QString, QStringList>& metricAliases()
+{
+    static const QHash<QString, QStringList> aliases = [] {
+        const QStringList sans{ "Liberation Sans", "Arimo", "Nimbus Sans", "TeX Gyre Heros", "Albany" };
+        const QStringList narrow{ "Liberation Sans Narrow", "Nimbus Sans Narrow" };
+        const QStringList serif{ "Liberation Serif", "Tinos", "Nimbus Roman", "TeX Gyre Termes", "Thorndale" };
+        const QStringList mono{ "Liberation Mono", "Cousine", "Nimbus Mono PS", "TeX Gyre Cursor", "Cumberland" };
+        return QHash<QString, QStringList>{
+            { "arial", sans }, { "helvetica", sans }, { "arial narrow", narrow }, { "helvetica narrow", narrow },
+            { "times new roman", serif }, { "times", serif }, { "courier new", mono }, { "courier", mono },
+            { "cambria", { "Caladea" } }, { "calibri", { "Carlito" } }, { "georgia", { "Gelasio" } },
+            { "palatino", { "TeX Gyre Pagella", "P052" } }, { "palatino linotype", { "TeX Gyre Pagella", "P052" } },
+            { "book antiqua", { "TeX Gyre Pagella", "P052" } }, { "bookman", { "URW Bookman", "TeX Gyre Bonum" } },
+            { "century schoolbook", { "C059", "TeX Gyre Schola" } }, { "avant garde", { "URW Gothic", "TeX Gyre Adventor" } },
+        };
+    }();
+    return aliases;
+}
+
+} // namespace
+
+// The font a CSS family list picks, as Chromium picks it: the first family that is installed (or
+// the app's own), or one with the same metrics; a generic family ends the list. Qt would take the
+// first name's nearest substitute instead (any sans for an uninstalled "Open Sans"), before a
+// later name that exists. No match keeps the page's default font.
+QString HtmlContainer::family(const QString& list)
+{
+    const auto known = m_families.constFind(list);
+    if (known != m_families.constEnd()) return *known;
+    QString chosen = defaultFont.family();
+    for (QString name : list.split(QLatin1Char(','))) {
+        name = name.trimmed();
+        if (name.startsWith(QLatin1Char('"')) || name.startsWith(QLatin1Char('\'')))
+            name = name.mid(1, name.length() - 2).trimmed();
+        if (name.isEmpty()) continue;
+        const QString lower = name.toLower();
+        if (lower == QLatin1String("monospace") || lower == QLatin1String("ui-monospace")) {
+            chosen = QFontDatabase::hasFamily(QStringLiteral("Geist Mono")) ? QStringLiteral("Geist Mono") : QStringLiteral("monospace");
+            break;
+        }
+        // A generic family is the system's, as a browser resolves it; the app's own font comes
+        // through the page's `--hb-font` only.
+        if (lower == QLatin1String("sans-serif") || lower == QLatin1String("system-ui") || lower == QLatin1String("ui-sans-serif")
+            || lower == QLatin1String("-apple-system") || lower == QLatin1String("blinkmacsystemfont")) {
+            chosen = QStringLiteral("sans-serif");
+            break;
+        }
+        if (lower == QLatin1String("serif") || lower == QLatin1String("ui-serif")) {
+            chosen = QStringLiteral("serif");
+            break;
+        }
+        if (QFontDatabase::hasFamily(name)) {
+            chosen = name;
+            break;
+        }
+        const QStringList substitutes = metricAliases().value(lower);
+        const auto found = std::find_if(substitutes.begin(), substitutes.end(), [](const QString& f) { return QFontDatabase::hasFamily(f); });
+        if (found != substitutes.end()) {
+            chosen = *found;
+            break;
+        }
+    }
+    m_families.insert(list, chosen);
+    return chosen;
+}
+
 litehtml::uint_ptr HtmlContainer::create_font(const litehtml::font_description& descr, const litehtml::document*,
                                               litehtml::font_metrics* fm)
 {
     QFont font = defaultFont;
-    QStringList families;
-    for (QString family : QString::fromStdString(descr.family).split(QLatin1Char(','))) {
-        family = family.trimmed();
-        if (family.startsWith(QLatin1Char('"')) || family.startsWith(QLatin1Char('\'')))
-            family = family.mid(1, family.length() - 2).trimmed();
-        if (family.isEmpty()) continue;
-        const QString lower = family.toLower();
-        // The generic families map to the app's own and the system's.
-        if (lower == QLatin1String("monospace") || lower == QLatin1String("ui-monospace"))
-            families << QStringLiteral("Geist Mono") << QStringLiteral("monospace");
-        // A generic family is the system's, as a browser resolves it; the app's own font comes
-        // through the page's `--hb-font` only.
-        else if (lower == QLatin1String("sans-serif") || lower == QLatin1String("system-ui")
-                 || lower == QLatin1String("ui-sans-serif"))
-            families << QStringLiteral("sans-serif");
-        else if (lower == QLatin1String("serif"))
-            families << QStringLiteral("serif");
-        else
-            families << family;
-    }
-    if (families.isEmpty()) families << defaultFont.family();
-    font.setFamilies(families);
+    font.setFamily(family(QString::fromStdString(descr.family)));
     font.setPixelSize(qMax(1, qRound(descr.size)));
     font.setWeight(QFont::Weight(qBound(100, descr.weight, 900)));
     font.setItalic(descr.style == litehtml::font_style_italic);
@@ -84,18 +136,20 @@ litehtml::uint_ptr HtmlContainer::create_font(const litehtml::font_description& 
     font.setStrikeOut((descr.decoration_line & litehtml::text_decoration_line_line_through) != 0);
     if (descr.letter_spacing != 0) font.setLetterSpacing(QFont::AbsoluteSpacing, descr.letter_spacing);
     Font entry{ font, QFontMetricsF(font) };
+    entry.scale = descr.size < 1 ? qMax<qreal>(0, descr.size) : 1;
     const QFontMetricsF& m = entry.metrics;
+    const qreal k = entry.scale;
     if (fm) {
         fm->font_size = descr.size;
-        fm->ascent = m.ascent();
-        fm->descent = m.descent();
-        fm->height = m.ascent() + m.descent();
-        fm->x_height = m.xHeight();
-        fm->ch_width = m.horizontalAdvance(QLatin1Char('0'));
+        fm->ascent = m.ascent() * k;
+        fm->descent = m.descent() * k;
+        fm->height = (m.ascent() + m.descent()) * k;
+        fm->x_height = m.xHeight() * k;
+        fm->ch_width = m.horizontalAdvance(QLatin1Char('0')) * k;
         // Spaces come as their own runs, so a line's words merge into one text run with them.
         fm->draw_spaces = true;
-        fm->sub_shift = m.descent() / 2;
-        fm->super_shift = -m.ascent() / 3;
+        fm->sub_shift = m.descent() / 2 * k;
+        fm->super_shift = -m.ascent() / 3 * k;
     }
     fonts.push_back(entry);
     return litehtml::uint_ptr(fonts.size()); // 1-based: 0 is litehtml's "no font"
@@ -112,7 +166,7 @@ litehtml::pixel_t HtmlContainer::text_width(const char* text, litehtml::uint_ptr
     if (known != font.widths.constEnd()) return *known;
     QElapsedTimer clock;
     clock.start();
-    const float width = float(font.metrics.horizontalAdvance(word));
+    const float width = float(font.metrics.horizontalAdvance(word) * font.scale);
     ++measures;
     measureNs += clock.nsecsElapsed();
     font.widths.insert(word, width);
@@ -120,22 +174,26 @@ litehtml::pixel_t HtmlContainer::text_width(const char* text, litehtml::uint_ptr
 }
 
 void HtmlContainer::draw_text(litehtml::uint_ptr, const char* text, litehtml::uint_ptr hFont,
-                              litehtml::web_color c, const litehtml::position& pos)
+                              litehtml::web_color c, const litehtml::position& pos, bool rtl)
 {
     if (hFont == 0 || hFont > fonts.size()) return;
     const QString run = QString::fromUtf8(text);
-    if (run.isEmpty()) return;
+    if (run.isEmpty() || fonts[hFont - 1].scale <= 0) return;
     const int font = int(hFont) - 1;
     const QColor fill = color(c);
-    // The words of a line come one by one, spaces included: contiguous runs in the same font and
-    // color join, so a line is one text layout, and its shaping crosses the words.
+    // The words of a line come one by one in reading order, spaces included: contiguous runs in
+    // the same font and color join, so a line is one text layout, and its shaping and its
+    // bidirectional order cross the words. In a right-to-left line each word sits left of the
+    // one before it.
     if (!ops.empty()) {
         DrawOp& last = ops.back();
         // litehtml places words on whole pixels, so a join may be off by one.
-        if (last.op == Op::Text && last.font == font && last.color == fill && qAbs(last.rect.top() - pos.y) < 0.5
-            && qAbs(last.rect.right() - pos.x) <= 1.5) {
+        const bool next = qAbs(last.rect.right() - pos.x) <= 1.5;
+        const bool before = qAbs(last.rect.left() - (pos.x + pos.width)) <= 1.5;
+        if (last.op == Op::Text && last.font == font && last.color == fill && last.rtl == rtl
+            && qAbs(last.rect.top() - pos.y) < 0.5 && (rtl ? before || next : next)) {
             last.text += run;
-            last.rect.setRight(pos.x + pos.width);
+            last.rect = last.rect.united(rect(pos));
             return;
         }
     }
@@ -145,6 +203,7 @@ void HtmlContainer::draw_text(litehtml::uint_ptr, const char* text, litehtml::ui
     op.color = fill;
     op.text = run;
     op.font = font;
+    op.rtl = rtl;
     ops.push_back(op);
 }
 
@@ -212,9 +271,9 @@ QString HtmlContainer::imageKey(const char* src, const char* baseurl) const
 void HtmlContainer::load_image(const char* src, const char* baseurl, bool)
 {
     const QString key = imageKey(src, baseurl);
-    if (key.isEmpty() || images.contains(key) || m_requested.contains(key)) return;
+    if (key.isEmpty() || sources.contains(key) || m_requested.contains(key)) return;
     if (key.startsWith(QLatin1String("data:"), Qt::CaseInsensitive)) {
-        images.insert(key, decoded(dataUrlBytes(key)));
+        sources.insert(key, dataUrlBytes(key));
         return;
     }
     const QUrl url(key);
@@ -225,33 +284,65 @@ void HtmlContainer::load_image(const char* src, const char* baseurl, bool)
     if (fetchImage) fetchImage(url);
 }
 
-// One premultiplied 32-bit format, whatever the file had (a palette PNG with transparency, a
-// grayscale one), so every texture draws with its alpha.
-QImage HtmlContainer::decoded(const QByteArray& bytes)
+QSize HtmlContainer::imageSize(const QString& key)
 {
-    const QImage image = QImage::fromData(bytes);
-    if (image.isNull()) return image;
-    return image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    const auto known = sizes.constFind(key);
+    if (known != sizes.constEnd()) return *known;
+    const auto bytes = sources.constFind(key);
+    if (bytes == sources.constEnd()) return {};
+    QBuffer header;
+    header.setData(*bytes);
+    QSize size = QImageReader(&header).size();
+    if (!size.isValid()) {
+        // A format that gives no size before it decodes.
+        QBuffer whole;
+        whole.setData(*bytes);
+        size = QImageReader(&whole).read().size();
+    }
+    sizes.insert(key, size);
+    return size;
+}
+
+void HtmlContainer::decodeDrawn(qreal scale)
+{
+    QHash<QString, QSizeF> shown;
+    for (const auto& op : ops) {
+        if (op.op != Op::Image) continue;
+        QSizeF& size = shown[op.image];
+        size = size.expandedTo(op.rect.size() * scale);
+    }
+    images.clear();
+    decodedKeys.clear();
+    for (auto it = shown.cbegin(); it != shown.cend(); ++it) {
+        const QSize natural = imageSize(it.key());
+        if (!natural.isValid() || it->isEmpty()) continue;
+        QBuffer buffer;
+        buffer.setData(sources.value(it.key()));
+        QImageReader reader(&buffer);
+        const qreal factor = qMin<qreal>(1, qMax(it->width() / natural.width(), it->height() / natural.height()));
+        if (factor < 1)
+            reader.setScaledSize(QSize(qMax(1, qCeil(natural.width() * factor)), qMax(1, qCeil(natural.height() * factor))));
+        QImage image = reader.read();
+        if (image.isNull()) continue;
+        // A palette PNG with transparency or a grayscale one draws with its alpha, as the rest.
+        image.convertTo(QImage::Format_ARGB32_Premultiplied);
+        images.insert(it.key(), image);
+        decodedKeys.insert(it.key());
+    }
 }
 
 void HtmlContainer::get_image_size(const char* src, const char* baseurl, litehtml::size& sz)
 {
-    const auto it = images.constFind(imageKey(src, baseurl));
-    if (it == images.constEnd() || it->isNull()) {
-        sz.width = 0;
-        sz.height = 0;
-        return;
-    }
-    sz.width = float(it->width());
-    sz.height = float(it->height());
+    const QSize size = imageSize(imageKey(src, baseurl));
+    sz.width = size.isValid() ? float(size.width()) : 0;
+    sz.height = size.isValid() ? float(size.height()) : 0;
 }
 
 void HtmlContainer::draw_image(litehtml::uint_ptr, const litehtml::background_layer& layer, const std::string& url,
                                const std::string& base_url)
 {
     const QString key = imageKey(url.c_str(), base_url.empty() ? nullptr : base_url.c_str());
-    const auto it = images.constFind(key);
-    if (it == images.constEnd() || it->isNull()) return;
+    if (!imageSize(key).isValid()) return;
     DrawOp op;
     op.op = Op::Image;
     op.image = key;

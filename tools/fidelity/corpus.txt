@@ -1,0 +1,27 @@
+# Public HTML mail templates for tools/fidelity/fetch.py: <name> <url>. Each file keeps its
+# own license (Cerberus: MIT; Mailchimp email-blueprints: CC BY-SA; sendwithus templates: Apache-2.0;
+# leemunroe: MIT). Downloaded into the work folder, never into the repo.
+cerberus-fluid https://raw.githubusercontent.com/emailmonday/Cerberus/main/cerberus-fluid.html
+cerberus-responsive https://raw.githubusercontent.com/emailmonday/Cerberus/main/cerberus-responsive.html
+cerberus-hybrid https://raw.githubusercontent.com/emailmonday/Cerberus/main/cerberus-hybrid.html
+leemunroe https://raw.githubusercontent.com/leemunroe/responsive-html-email-template/master/email.html
+mc-base_boxed_2column_query https://raw.githubusercontent.com/mailchimp/email-blueprints/master/responsive-templates/base_boxed_2column_query.html
+mc-base_boxed_3column_query https://raw.githubusercontent.com/mailchimp/email-blueprints/master/responsive-templates/base_boxed_3column_query.html
+mc-base_boxed_basic_query https://raw.githubusercontent.com/mailchimp/email-blueprints/master/responsive-templates/base_boxed_basic_query.html
+mc-base_boxed_body_image_2column_query https://raw.githubusercontent.com/mailchimp/email-blueprints/master/responsive-templates/base_boxed_body_image_2column_query.html
+mc-simple-basic https://raw.githubusercontent.com/mailchimp/email-blueprints/master/templates/simple-basic.html
+mc-2col-basic2column https://raw.githubusercontent.com/mailchimp/email-blueprints/master/templates/2col-basic2column.html
+mc-3col-basic3column https://raw.githubusercontent.com/mailchimp/email-blueprints/master/templates/3col-basic3column.html
+mc-gallery-basicgallery https://raw.githubusercontent.com/mailchimp/email-blueprints/master/templates/gallery-basicgallery.html
+mc-transactional_tabular https://raw.githubusercontent.com/mailchimp/email-blueprints/master/templates/transactional_tabular.html
+mc-fancy-variablelayout https://raw.githubusercontent.com/mailchimp/email-blueprints/master/templates/fancy-variablelayout.html
+mc-simple-letterhead-centerlogo https://raw.githubusercontent.com/mailchimp/email-blueprints/master/templates/simple-letterhead-centerlogo.html
+swu-airmail https://raw.githubusercontent.com/sendwithus/templates/master/templates/airmail/confirm.html
+swu-cleave https://raw.githubusercontent.com/sendwithus/templates/master/templates/cleave/index.html
+swu-goldstar https://raw.githubusercontent.com/sendwithus/templates/master/templates/goldstar/index.html
+swu-narrative https://raw.githubusercontent.com/sendwithus/templates/master/templates/narrative/index.html
+swu-neopolitan https://raw.githubusercontent.com/sendwithus/templates/master/templates/neopolitan/index.html
+swu-oxygen https://raw.githubusercontent.com/sendwithus/templates/master/templates/oxygen/index.html
+swu-skyline https://raw.githubusercontent.com/sendwithus/templates/master/templates/skyline/index.html
+swu-sunday https://raw.githubusercontent.com/sendwithus/templates/master/templates/sunday/index.html
+swu-zen-flat https://raw.githubusercontent.com/sendwithus/templates/master/templates/zen-flat/index.html

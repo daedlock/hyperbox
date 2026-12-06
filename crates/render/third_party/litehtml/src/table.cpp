@@ -1,4 +1,5 @@
 #include "html.h"
+#include <algorithm>
 #include "table.h"
 #include "element.h"
 #include "render_item.h"
@@ -243,10 +244,17 @@ void litehtml::table_grid::distribute_width( pixel_t width, int start, int end )
 
 		if(!distribute_columns.empty() || step == 2)
 		{
+			// Hyperbox: columns already at their widest share what is left in proportion to that
+			// width, as browsers do (a wide column takes more); below it, by the room they have.
+			const bool at_max = width > 0 && std::all_of(distribute_columns.begin(), distribute_columns.end(),
+				[](const table_column* column) { return column->width >= column->max_width; });
+			const auto weight = [at_max](const table_column* column) {
+				return at_max ? column->max_width : column->max_width - column->min_width;
+			};
 			pixel_t cols_width = 0;
 			for(const auto& column : distribute_columns)
 			{
-				cols_width += column->max_width - column->min_width;
+				cols_width += weight(column);
 			}
 
 			if(cols_width != 0)
@@ -254,7 +262,7 @@ void litehtml::table_grid::distribute_width( pixel_t width, int start, int end )
 				pixel_t add = width / (pixel_t) distribute_columns.size();
 				for(const auto& column : distribute_columns)
 				{
-					add = width * ((column->max_width - column->min_width) / cols_width);
+					add = width * (weight(column) / cols_width);
 					if(column->width + add >= column->min_width)
 					{
 						column->width	+= add;
@@ -313,7 +321,11 @@ litehtml::pixel_t litehtml::table_grid::calc_table_width(pixel_t block_width, bo
 
 		if(!m_columns[col].css_width.is_predefined())
 		{
-			m_columns[col].width = m_columns[col].css_width.calc_percent(block_width);
+			// Hyperbox: a fixed width is the cells' content box: their measured width (with
+			// their padding, render_table.cpp) is the column's, as in browsers.
+			m_columns[col].width = m_columns[col].css_width.units() == css_units_percentage
+				? m_columns[col].css_width.calc_percent(block_width)
+				: m_columns[col].max_width;
 			m_columns[col].width = std::max(m_columns[col].width, m_columns[col].min_width);
 		} else
 		{

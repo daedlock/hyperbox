@@ -122,11 +122,14 @@ pub(super) fn page(html: &str, look: &str) -> Page {
 /// The reader's scheme written into the mail's `prefers-color-scheme` queries (litehtml knows
 /// no such feature, and a web view asked the desktop); `look` names it (`--hb-scheme`).
 pub(super) fn pin_scheme(html: &str, look: &str) -> Option<String> {
-    let dark = look
-        .split(';')
+    pin_author_scheme(html, dark_look(look))
+}
+
+/// The reader's scheme is dark (`--hb-scheme` in `look`).
+pub(super) fn dark_look(look: &str) -> bool {
+    look.split(';')
         .filter_map(|p| p.split_once(':'))
-        .any(|(key, value)| key.trim() == "--hb-scheme" && value.trim() == "dark");
-    pin_author_scheme(html, dark)
+        .any(|(key, value)| key.trim() == "--hb-scheme" && value.trim() == "dark")
 }
 
 /// Every `prefers-color-scheme` query is pinned to the reader's scheme (`(min-width:0px)` for
@@ -812,7 +815,7 @@ mod tests {
             } else {
                 assert!(doc.ends_with(&source));
             }
-            assert!(doc.contains("html{color-scheme:var(--hb-scheme)}"));
+            assert!(doc.contains("html{color-scheme:var(--hb-scheme);color:#fff}"));
         }
         let label = "<table bgcolor='white'><style>p:before{content:'(prefers-color-scheme:dark)'}</style></table>";
         assert!(!document(label, false, DARK, true).ends_with(label));

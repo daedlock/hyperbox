@@ -6,7 +6,9 @@ import "../../../ui/tests/support"
 
 // HTML mail that sets no font (the demo's "Photos from the weekend") reads in the app's
 // Geist at the Theme body size, as Geary gives it the desktop's document font; mail with its own
-// font ("Lease renewal": Calibri, Arial) keeps it. Read back from the pages.
+// font ("Lease renewal": Calibri, Arial) keeps it, as Chromium resolves it: the first family
+// installed or a metric twin of it (Carlito for Calibri, Liberation Sans for Arial). Read back
+// from the pages.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -107,7 +109,8 @@ Item {
                   const none = test.results.none, own = test.results.own
                   test.check(none.family.startsWith("\"Geist\"") || none.family.startsWith("Geist"), "mail without a font uses Geist, got " + none.family)
                   test.check(none.size === body.font.pixelSize + "px", "mail without a size uses the body size, got " + none.size)
-                  test.check(own.family.startsWith("Calibri"), "mail with its own font keeps it, got " + own.family)
+                  const mailFonts = ["Calibri", "Carlito", "Arial", "Liberation Sans", "Arimo", "Nimbus Sans"]
+                  test.check(mailFonts.some(f => own.family.startsWith(f)), "mail with its own font keeps it, got " + own.family)
               } },
         ]
     }

@@ -5,13 +5,14 @@ import "../../../ui/tests/support"
 // A page that grows after its first layout (remote images that load late) grows in the reader too.
 // The body once kept the height of the first layout and cut the rest of the mail. Tests have no
 // network, so the test answers the page's image request itself, 600 ms after the page shows, with
-// a 10 × 5 image that the mail shows 700 px wide: the page grows by 350 px.
+// a 10 × 5 image that the mail shows 700 px wide: the page grows by 350 px. The image is a block:
+// an inline one would sit on its line's baseline, over a strut.
 Item {
     id: test
     width: 760
     height: 800
     readonly property bool busy: driver.busy
-    readonly property string page: "<!doctype html><style>img{max-width:100%;height:auto}</style><body style='margin:0;font:16px/22px sans-serif'>"
+    readonly property string page: "<!doctype html><style>img{display:block;max-width:100%;height:auto}</style><body style='margin:0;font:16px/22px sans-serif'>"
         + "<p>The text before the images.</p><img src='https://example.com/late.png' width='700'></body>"
     readonly property string image: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAFCAIAAADzBuo/AAAAEklEQVR4nGP4z8CAB+GTo7U0AEcnMc9o0FB3AAAAAElFTkSuQmCC"
     HtmlBody {

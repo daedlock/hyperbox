@@ -354,7 +354,11 @@ void litehtml::flex_item_column_direction::direction_specific_init(const litehtm
 
 	if (flex_basis_predefined)
 	{
-		if(predef == flex_basis_auto && el->css().get_height().is_predefined())
+		// Hyperbox: a percentage height of a container with no set height is auto too (a page's
+		// `height:100%` header in a flex column took the whole viewport).
+		const css_length& height = el->css().get_height();
+		if(predef == flex_basis_auto && (height.is_predefined() ||
+			(height.units() == css_units_percentage && self_size.height.type == containing_block_context::cbc_value_type_auto)))
 		{
 			predef = flex_basis_fit_content;
 		}

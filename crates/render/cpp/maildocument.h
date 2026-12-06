@@ -10,6 +10,7 @@
 #include <QtGui/QFont>
 #include <QtQml/qqmlregistration.h>
 #include <QtQuick/QQuickItem>
+#include <QtQuick/QSGTexture>
 
 #include <memory>
 
@@ -34,9 +35,10 @@ struct LayoutJob {
     QFont defaultFont;
     bool remoteImages = false;
     QSizeF screen;
-    // The images the page has: decoded, and fetched bytes not decoded yet.
-    QHash<QString, QImage> images;
-    QHash<QString, QByteArray> fetched;
+    // Device px per item px: the images decode at the size they show.
+    qreal devicePixelRatio = 1;
+    // The bytes of the remote images the host fetched.
+    QHash<QString, QByteArray> sources;
 };
 
 // What a layout made: the container with its drawing and the document for hit tests; a null
@@ -50,7 +52,6 @@ struct LayoutResult {
     qreal fit = 1;
     // Remote images the page wants and does not have.
     QList<QUrl> wanted;
-    bool rtl = false;
     // What the layout took, all and in its parts (the log).
     qint64 ms = 0;
     qint64 parseMs = 0;
@@ -182,9 +183,12 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void itemChange(ItemChange change, const ItemChangeData& value) override;
+    void releaseResources() override;
 
 private slots:
     void applyLayout(LayoutResultPtr result);
+    // The scene graph went (render thread): so did the textures.
+    void invalidateSceneGraph();
 
 private:
     struct Hit {
@@ -220,8 +224,6 @@ private:
     quint64 m_generation = 0;
     bool m_running = false;
     bool m_pending = false;
-    // The document reads right to left (`dir="rtl"`): the base direction of every text run.
-    bool m_rtl = false;
     // While the width moves, the page keeps its scale and the text its size; the scale is set
     // again once the width settles (`m_refit`).
     bool m_keepScale = false;
@@ -230,11 +232,15 @@ private:
     std::shared_ptr<HtmlContainer> m_container;
     std::shared_ptr<litehtml::document> m_document;
     QSet<int> m_openQuotes;
-    // The page's images by their key (a `data:` URL or the resolved URL): decoded, the fetched
-    // bytes the next layout decodes, and the URLs asked of the host (once each).
-    QHash<QString, QImage> m_pictures;
-    QHash<QString, QByteArray> m_fetched;
+    // The bytes of the remote images the host gave, by resolved URL, and the URLs asked of the
+    // host (once each).
+    QHash<QString, QByteArray> m_sources;
     QSet<QString> m_requested;
+    // The image textures of the current layout (render thread), by image and corner radius: a
+    // node rebuild (a selection) reuses them, and the layout's decoded images go once they are
+    // textures. A texture the scene graph lost comes from a new layout.
+    QHash<QString, QSGTexture*> m_textures;
+    bool m_texturesStale = false;
 
     // The selection: text run indexes into the container's ops and characters within them, in
     // document order (`m_selectionStart` first), -1 when none.

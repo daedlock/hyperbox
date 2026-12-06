@@ -35,6 +35,7 @@ std::map<string_id, string> style::m_valid_values =
 	{ _box_sizing_, box_sizing_strings },
 
 	{ _text_align_, text_align_strings },
+	{ _direction_, direction_strings },
 	{ _vertical_align_, vertical_align_strings },
 	{ _text_transform_, text_transform_strings },
 	{ _white_space_, white_space_strings },
@@ -207,6 +208,7 @@ void style::add_property(string_id name, const css_token_vector& value, const st
 	case _box_sizing_:
 	case _overflow_:
 
+	case _direction_:
 	case _text_align_:
 	case _vertical_align_:
 	case _text_transform_:

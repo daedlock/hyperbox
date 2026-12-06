@@ -438,7 +438,9 @@ namespace litehtml
         pixel_t calc_auto_margins(pixel_t parent_width);	// returns left margin
 
         virtual std::shared_ptr<render_item> init();
-        virtual void apply_vertical_align() {}
+        // Hyperbox: `own_height` is the cell's height from its own layout, its floats included
+        // (a table cell holds its floats), before the row stretched it.
+        virtual void apply_vertical_align(pixel_t /*own_height*/) {}
 		/**
 		 * Get first baseline position. Default position is element bottom without bottom margin.
 		 * @returns offset of the first baseline from element top

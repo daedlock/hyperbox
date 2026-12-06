@@ -5,6 +5,7 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QLoggingCategory>
+#include <QtCore/QRunnable>
 #include <QtCore/QThread>
 #include <QtCore/QVariantList>
 #include <QtGui/QClipboard>
@@ -118,8 +119,7 @@ void MailDocument::setHtml(const QString& html)
     if (m_html == html) return;
     m_html = html;
     m_openQuotes.clear();
-    m_pictures.clear();
-    m_fetched.clear();
+    m_sources.clear();
     m_requested.clear();
     clearSelection();
     emit htmlChanged();
@@ -200,9 +200,7 @@ void LayoutWorker::run(LayoutJobPtr job)
                                                           : qRound(job->defaultFont.pointSizeF() * 96 / 72);
     c.remoteImages = job->remoteImages;
     c.screen = job->screen;
-    c.images = job->images;
-    for (auto it = job->fetched.cbegin(); it != job->fetched.cend(); ++it)
-        c.images.insert(it.key(), HtmlContainer::decoded(it.value()));
+    c.sources = job->sources;
     c.fetchImage = [&result](const QUrl& url) { result->wanted.append(url); };
     // A page laid out at the item's width over the zoom: the zoom then scales it back up. A page
     // wider than that (a fixed-width newsletter) scales down to fit instead, so it is never cut.
@@ -259,11 +257,10 @@ void LayoutWorker::run(LayoutJobPtr job)
     }
     c.fetchImage = nullptr;
     if (document) {
-        const auto rtl = [](const litehtml::element::ptr& el) {
-            const char* dir = el ? el->get_attr("dir") : nullptr;
-            return dir && QLatin1String(dir).compare(QLatin1String("rtl"), Qt::CaseInsensitive) == 0;
-        };
-        result->rtl = rtl(document->root()) || rtl(document->root()->select_one("body"));
+        QElapsedTimer decode;
+        decode.start();
+        c.decodeDrawn(fit * job->devicePixelRatio);
+        result->drawMs += decode.elapsed();
         result->container = container;
         result->document = document;
         result->fit = fit;
@@ -296,6 +293,33 @@ void MailDocument::geometryChange(const QRectF& now, const QRectF& before)
         m_refit->start();
     }
     scheduleLayout();
+}
+
+namespace {
+// Deletes textures on the render thread, where they live.
+class TextureCleanup : public QRunnable {
+public:
+    explicit TextureCleanup(QList<QSGTexture*> textures) : m_textures(std::move(textures)) { }
+    void run() override { qDeleteAll(m_textures); }
+
+private:
+    QList<QSGTexture*> m_textures;
+};
+}
+
+void MailDocument::releaseResources()
+{
+    if (m_textures.isEmpty()) return;
+    window()->scheduleRenderJob(new TextureCleanup(m_textures.values()), QQuickWindow::BeforeSynchronizingStage);
+    m_textures.clear();
+    // Its images went with the layout's first nodes: a page that shows again lays out again.
+    m_texturesStale = true;
+}
+
+void MailDocument::invalidateSceneGraph()
+{
+    qDeleteAll(m_textures);
+    m_textures.clear();
 }
 
 void MailDocument::itemChange(ItemChange change, const ItemChangeData& value)
@@ -338,9 +362,9 @@ void MailDocument::layout()
     job->remoteImages = m_images;
     if (QQuickWindow* w = window()) {
         if (QScreen* s = w->screen()) job->screen = s->size();
+        job->devicePixelRatio = w->devicePixelRatio();
     }
-    job->images = m_pictures;
-    job->fetched = m_fetched;
+    job->sources = m_sources;
     m_running = true;
     m_pending = false;
     QMetaObject::invokeMethod(m_worker, [worker = m_worker, job] { worker->run(job); }, Qt::QueuedConnection);
@@ -358,17 +382,12 @@ void MailDocument::applyLayout(LayoutResultPtr result)
         QMetaObject::invokeMethod(m_worker, [old] {}, Qt::QueuedConnection);
         m_container = result->container;
         m_document = result->document;
-        m_rtl = result->rtl;
         m_container->anchorClicked = [this](const QUrl& url) { emit linkClicked(url); };
         m_container->quoteToggled = [this](int index) {
             m_openQuotes.insert(index);
             scheduleLayout();
         };
-        for (auto it = m_container->images.cbegin(); it != m_container->images.cend(); ++it) {
-            if (m_pictures.contains(it.key())) continue;
-            m_pictures.insert(it.key(), it.value());
-            m_fetched.remove(it.key());
-        }
+        m_texturesStale = true;
         for (const QUrl& url : result->wanted) {
             const QString key = url.toString();
             if (m_requested.contains(key)) continue;
@@ -425,10 +444,16 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
         root->removeChildNode(child);
         delete child;
     }
+    if (m_texturesStale) {
+        m_texturesStale = false;
+        qDeleteAll(m_textures);
+        m_textures.clear();
+    }
     QMatrix4x4 matrix;
     matrix.scale(float(m_fitScale));
     root->setMatrix(matrix);
     if (!m_container || !window()) return root;
+    bool texturesLost = false;
 
     std::vector<QSGNode*> parents{ root };
     // One text node per run of the same color (a node has one color), inside the current clip.
@@ -461,13 +486,25 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             break;
         }
         case HtmlContainer::Op::Image: {
-            const QImage image = rounded(m_container->images.value(op.image), op.radius, op.rect.size());
-            if (image.isNull()) break;
+            const QString key = op.radius > 0 ? QStringLiteral("%1@%2x%3 %4").arg(op.radius).arg(op.rect.width()).arg(op.rect.height()).arg(op.image)
+                                              : op.image;
+            QSGTexture* texture = m_textures.value(key);
+            if (!texture) {
+                const auto decoded = m_container->images.constFind(op.image);
+                if (decoded == m_container->images.constEnd()) {
+                    // Decoded for textures the scene graph has since lost (a hidden window): a
+                    // new layout decodes it again. One that did not decode stays away.
+                    texturesLost = texturesLost || m_container->decodedKeys.contains(op.image);
+                    break;
+                }
+                // A texture of its own, never in the atlas: an atlas texture has no mipmaps,
+                // and a mipmapped sampler then reads it as black.
+                texture = window()->createTextureFromImage(rounded(*decoded, op.radius, op.rect.size()));
+                m_textures.insert(key, texture);
+            }
             QSGImageNode* node = window()->createImageNode();
-            // A texture of its own, never in the atlas: an atlas texture has no mipmaps, and
-            // a mipmapped sampler then reads it as black.
-            node->setTexture(window()->createTextureFromImage(image));
-            node->setOwnsTexture(true);
+            node->setTexture(texture);
+            node->setOwnsTexture(false);
             node->setFiltering(QSGTexture::Linear);
             node->setMipmapFiltering(QSGTexture::Linear);
             node->setRect(op.rect);
@@ -488,10 +525,10 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             }
             QTextLayout layout(op.text, m_container->fonts[op.font].font);
             layout.setCacheEnabled(false);
-            // A line's words are one run: Qt orders its scripts by the document's direction, as
-            // a browser does; left to itself it would take the first word's.
+            // A line's words are one run: Qt orders its scripts by the block's direction, as a
+            // browser does; left to itself it would take the first word's.
             QTextOption option;
-            option.setTextDirection(m_rtl ? Qt::RightToLeft : Qt::LeftToRight);
+            option.setTextDirection(op.rtl ? Qt::RightToLeft : Qt::LeftToRight);
             layout.setTextOption(option);
             layout.beginLayout();
             QTextLine line = layout.createLine();
@@ -521,7 +558,10 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             break;
         }
     }
-    qCDebug(lcPage) << "nodes" << clock.elapsed() << "ms:" << ops.size() << "ops";
+    // Every drawn image is a texture now: its pixels leave the CPU.
+    if (!texturesLost) m_container->images.clear();
+    else QMetaObject::invokeMethod(this, &MailDocument::scheduleLayout, Qt::QueuedConnection);
+    qCDebug(lcPage) << "nodes" << clock.elapsed() << "ms:" << ops.size() << "ops," << m_textures.size() << "textures";
     return root;
 }
 
@@ -538,7 +578,7 @@ void MailDocument::supplyImage(const QUrl& url, const QByteArray& bytes)
         raw = bytes.left(qMax(comma, 0)).contains(";base64") ? QByteArray::fromBase64(body)
                                                               : QByteArray::fromPercentEncoding(body);
     }
-    m_fetched.insert(url.toString(), raw);
+    m_sources.insert(url.toString(), raw);
     scheduleLayout();
 }
 

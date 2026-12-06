@@ -21,7 +21,8 @@ void litehtml::css_properties::compute(const html_tag* el, const document::ptr& 
 	m_appearance	 = (appearance)			el->get_property<int>( _appearance_,		false,	appearance_none,			 offset(m_appearance));
 	m_box_sizing	 = (box_sizing)			el->get_property<int>( _box_sizing_,		false,	box_sizing_content_box,	 offset(m_box_sizing));
 	m_overflow		 = (overflow)			el->get_property<int>( _overflow_,		false,	overflow_visible,		 offset(m_overflow));
-	m_text_align	 = (text_align)			el->get_property<int>( _text_align_,		true,	text_align_left,			offset(m_text_align));
+	m_direction		 = (direction)			el->get_property<int>( _direction_,			true,	direction_ltr,				offset(m_direction));
+	m_text_align	 = (text_align)			el->get_property<int>( _text_align_,		true,	m_direction == direction_rtl ? text_align_right : text_align_left, offset(m_text_align));
 	// Hyperbox: the legacy centering (<center>, align=center) stops at a table, as browsers' -webkit-center does;
 	// a CSS text-align:center goes on into the cells.
 	if (m_text_align == text_align_legacy_center && m_display == display_table && el->get_property<int>(_text_align_, false, -1, offset(m_text_align)) == -1)
@@ -147,6 +148,22 @@ void litehtml::css_properties::compute(const html_tag* el, const document::ptr& 
 	doc->cvt_units(m_css_margins.right,	 m_font_metrics, 0);
 	doc->cvt_units(m_css_margins.top,	 m_font_metrics, 0);
 	doc->cvt_units(m_css_margins.bottom, m_font_metrics, 0);
+	// Hyperbox: margins do not apply to table cells, rows, columns and row groups (CSS 2.1 17.5);
+	// mail often gives a cell a margin-bottom that browsers ignore.
+	switch (m_display)
+	{
+	case display_table_cell:
+	case display_table_row:
+	case display_table_row_group:
+	case display_table_header_group:
+	case display_table_footer_group:
+	case display_table_column:
+	case display_table_column_group:
+		m_css_margins = css_margins();
+		break;
+	default:
+		break;
+	}
 
 	m_css_padding.left   = el->get_property<css_length>(_padding_left_,   false, 0, offset(m_css_padding.left));
 	m_css_padding.right  = el->get_property<css_length>(_padding_right_,  false, 0, offset(m_css_padding.right));
@@ -209,6 +226,12 @@ void litehtml::css_properties::compute(const html_tag* el, const document::ptr& 
 	doc->cvt_units( m_css_borders.radius.bottom_right_y,		m_font_metrics, 0);
 
 	m_border_collapse = (border_collapse) el->get_property<int>(_border_collapse_, true, border_collapse_separate, offset(m_border_collapse));
+	// Hyperbox: a table in the collapsing border model has no padding (CSS 2.1 17.6.2), as
+	// browsers draw it; mail resets often collapse every table that also sets a padding.
+	if (m_border_collapse == border_collapse_collapse && (m_display == display_table || m_display == display_inline_table))
+	{
+		m_css_padding = css_margins();
+	}
 
 	m_css_border_spacing_x = el->get_property<css_length>(__litehtml_border_spacing_x_, true, 0, offset(m_css_border_spacing_x));
 	m_css_border_spacing_y = el->get_property<css_length>(__litehtml_border_spacing_y_, true, 0, offset(m_css_border_spacing_y));

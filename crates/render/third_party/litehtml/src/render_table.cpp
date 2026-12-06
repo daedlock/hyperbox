@@ -53,6 +53,11 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
     {
         available_width = self_size.max_width.value;
     }
+    // And its min-width: a page's `width:85%; min-width:796px` table keeps the 796.
+    if (self_size.min_width.type != containing_block_context::cbc_value_type_none && available_width < self_size.min_width.value)
+    {
+        available_width = self_size.min_width.value;
+    }
 
     if (m_grid->cols_count() == 1 && self_size.width.type != containing_block_context::cbc_value_type_auto)
     {
@@ -78,10 +83,21 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
                 {
                     if (!m_grid->column(col).css_width.is_predefined() && m_grid->column(col).css_width.units() != css_units_percentage)
                     {
+                        // Hyperbox: a fixed width is the cell's preferred width, not its least:
+                        // the content's least width is, as in browsers, so a `<td width>` wider
+                        // than its table gives way (litehtml grew the table and the page).
+                        cell->min_width = cell->el->render(0, 0, self_size.new_width(cell->el->content_offset_width()), fmt_ctx);
                         pixel_t css_w = m_grid->column(col).css_width.calc_percent(self_size.width);
+                        // The width is the cell's content box, its padding and border beside it
+                        // (`<td width="190" >` in a cellpadding="10" table takes 210).
+                        if (cell->el->src_el()->css().get_box_sizing() != box_sizing_border_box)
+                        {
+                            css_w += cell->el->content_offset_width();
+                        }
                         pixel_t el_w = cell->el->render(0, 0, self_size.new_width(css_w),fmt_ctx);
-                        cell->min_width = cell->max_width = std::max(css_w, el_w);
-                        cell->el->pos().width = cell->min_width - cell->el->content_offset_left() -
+                        cell->max_width = std::max(css_w, el_w);
+                        cell->min_width = std::min(cell->min_width, cell->max_width);
+                        cell->el->pos().width = cell->max_width - cell->el->content_offset_left() -
 								cell->el->content_offset_right();
                     }
                     else
@@ -329,12 +345,13 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
                 {
                     span_row = m_grid->rows_count() - 1;
                 }
+                const pixel_t own_height = cell->el->pos().height;
                 cell->el->pos().y = m_grid->row(row).top + cell->el->content_offset_top();
                 cell->el->pos().height = m_grid->row(span_row).bottom - m_grid->row(row).top -
 						cell->el->content_offset_top() -
 										 cell->el->content_offset_bottom();
                 table_height = std::max(table_height, m_grid->row(span_row).bottom);
-                cell->el->apply_vertical_align();
+                cell->el->apply_vertical_align(own_height);
             }
         }
     }
@@ -525,4 +542,23 @@ void litehtml::render_item_table_row::get_inline_boxes( position::vector& boxes 
 			boxes.push_back(pos);
 		}
 	}
+}
+
+// Hyperbox: a table's baseline is the baseline of its first row (CSS 2.1 17.5.1), and a browser
+// takes it for the table's last line too: an inline-block column that holds a table lines up on
+// the table's top row, so the line's strut sits above the column, not below it.
+litehtml::pixel_t litehtml::render_item_table::get_first_baseline()
+{
+	if (m_grid && m_grid->rows_count() > 0)
+	{
+		for (int col = 0; col < m_grid->cols_count(); col++)
+		{
+			table_cell* cell = m_grid->cell(col, 0);
+			if (cell && cell->el)
+			{
+				return content_offset_top() + cell->el->top() + cell->el->get_first_baseline();
+			}
+		}
+	}
+	return render_item::get_first_baseline();
 }

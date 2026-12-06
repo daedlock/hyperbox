@@ -265,6 +265,7 @@ STRING_ID(
 
 	_white_space_,
 	_text_align_,
+	_direction_,
 	_vertical_align_,
 	_color_,
 	_width_,

@@ -19,8 +19,9 @@
 
 // What litehtml asks of its host while it lays out and draws a mail (docs/adr/0022). Fonts and
 // text metrics come from Qt's font engine, so the page measures as the rest of the app does;
-// images decode from `data:` URLs at once and come from the host for the rest (`supplyImage`);
-// drawing records a list of operations (`ops`) in document order, which MailDocument turns into
+// an image is its bytes (a `data:` URL's, or the host's for the rest: `sources`), measured from its
+// header and decoded only after a draw, at the size it shows (`decodeDrawn`); drawing records a
+// list of operations (`ops`) in document order, which MailDocument turns into
 // scene graph nodes. The container never paints by itself.
 class HtmlContainer : public litehtml::document_container {
 public:
@@ -30,6 +31,9 @@ public:
         // Each word's advance, measured once: litehtml asks for a word's width on every pass of
         // a layout (a table lays its cells out three times).
         QHash<QString, float> widths;
+        // A font under 1 px (`font-size: 0`, how mail closes the gaps between columns) measures
+        // at its own size: Qt has no font smaller than 1 px, so its metrics scale by this.
+        qreal scale = 1;
     };
     enum class Op { Text, Fill, Image, ClipPush, ClipPop };
     struct DrawOp {
@@ -43,10 +47,13 @@ public:
         bool vertical = true;
         qreal penWidth = 0;
         QColor penColor;
-        // Text: the run and its font (an index into `fonts`), `rect` is the run's box.
+        // Text: the run and its font (an index into `fonts`), `rect` is the run's box; `rtl`
+        // when its block reads right to left (the run's words then come in reading order,
+        // each placed left of the one before).
         QString text;
         int font = -1;
-        // Image: the key in `images`.
+        bool rtl = false;
+        // Image: the key in `sources` and `images`.
         QString image;
     };
 
@@ -61,7 +68,7 @@ public:
     QSizeF screen;
     // Remote images may load (`http:`, `https:`). Without this, only `data:` images exist.
     bool remoteImages = false;
-    // A remote image the page needs and `images` does not hold (once per URL in a layout).
+    // A remote image the page needs and `sources` does not hold (once per URL in a layout).
     std::function<void(const QUrl&)> fetchImage;
     // A link the user clicked.
     std::function<void(const QUrl&)> anchorClicked;
@@ -76,11 +83,22 @@ public:
     int measures = 0;
     qint64 measureNs = 0;
     std::vector<Font> fonts;
+    // The images by key (a `data:` URL or the resolved URL): their bytes, the size their file
+    // gives (invalid: no image), and after `decodeDrawn` the drawn ones decoded.
+    QHash<QString, QByteArray> sources;
+    QHash<QString, QSize> sizes;
     QHash<QString, QImage> images;
+    // The images `decodeDrawn` decoded (they stay listed when the page frees their pixels).
+    QSet<QString> decodedKeys;
 
-    // Decoded for the scene graph: one premultiplied 32-bit format, whatever the file had; null
-    // when the bytes are no image.
-    static QImage decoded(const QByteArray& bytes);
+    // The font family a CSS family list resolves to (see the .cpp), cached per list.
+    QString family(const QString& list);
+    // The size the image's file gives, read from its header once; invalid when it is no image.
+    QSize imageSize(const QString& key);
+    // Decodes each image the last draw used, at the size it shows at `scale` (device px per
+    // page px), never above its own: a 1200 px picture drawn at 600 holds a quarter of the
+    // memory. One premultiplied 32-bit format, whatever the file had.
+    void decodeDrawn(qreal scale);
     QString baseUrl() const { return QString::fromStdString(m_baseUrl); }
     QUrl resolve(const QString& src, const QString& base) const;
     // The link of an element or of its nearest ancestor anchor; empty when none.
@@ -92,7 +110,7 @@ public:
     void delete_font(litehtml::uint_ptr hFont) override;
     litehtml::pixel_t text_width(const char* text, litehtml::uint_ptr hFont) override;
     void draw_text(litehtml::uint_ptr hdc, const char* text, litehtml::uint_ptr hFont, litehtml::web_color color,
-                   const litehtml::position& pos) override;
+                   const litehtml::position& pos, bool rtl) override;
     litehtml::pixel_t pt_to_px(float pt) const override;
     litehtml::pixel_t get_default_font_size() const override;
     const char* get_default_font_name() const override;
@@ -140,5 +158,6 @@ private:
     std::string m_baseUrl;
     std::string m_defaultFamily;
     QSet<QString> m_requested;
+    QHash<QString, QString> m_families;
     int m_quoteClicks = 0;
 };

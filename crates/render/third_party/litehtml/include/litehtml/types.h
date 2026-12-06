@@ -641,6 +641,14 @@ namespace litehtml
 
 #define text_align_strings		"left;right;center;justify;-webkit-center"
 
+// Hyperbox: the direction property (dir="rtl"): lines mirror, text-align starts at the right.
+#define direction_strings		"ltr;rtl"
+	enum direction
+	{
+		direction_ltr,
+		direction_rtl
+	};
+
 	enum text_align
 	{
 		text_align_left,

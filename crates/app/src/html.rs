@@ -246,6 +246,11 @@ const THEMED: &str = "html,body:not([bgcolor]):not([background]){background-colo
     body:not([link]) a:link,body:not([vlink]) a:visited{color:var(--hb-link)}\
     table,td,th{border-color:var(--hb-quote)}";
 
+/// A mail with its own dark scheme, in a dark reader: the colors a browser gives a dark page
+/// (Chromium's CanvasText and link color), which litehtml does not know. Type selectors only,
+/// before the mail's styles: every rule of the mail wins, as over a browser's own sheet.
+const OWN_DARK: &str = "html{color-scheme:var(--hb-scheme);color:#fff}a{color:#9e9eff}";
+
 /// The head of every page: the content policy (a record of the rule the renderer follows: nothing
 /// but images loads, and those only when allowed), the theme (`look`: CSS custom properties
 /// `--hb-fg`, `--hb-muted`, `--hb-subtle`, `--hb-link`, `--hb-quote`, `--hb-hover`, `--hb-pressed`,
@@ -277,9 +282,9 @@ pub fn text_document(text: &str, look: &str) -> String {
     format!("<!DOCTYPE html>{}{body}", head(false, look, PLAIN))
 }
 
-/// The document a web view loads for HTML mail: the head ([`head`]), then the mail with its
-/// `<link>` tags made inert (preload and preconnect hints are not covered by the content policy)
-/// and its long quotes folded. The mail keeps its own fonts and sizes (Geary, Apple Mail);
+/// The page of an HTML mail: the head ([`head`]), then the mail with its long quotes folded.
+/// Its `<link>` tags stay as they are: the renderer loads no style sheet or hint through them
+/// (`HtmlContainer::link`). The mail keeps its own fonts and sizes (Geary, Apple Mail);
 /// `themed` maps its colors to the theme. `images`: remote images may load.
 pub fn document(html: &str, images: bool, look: &str, themed: bool) -> String {
     let page = if themed {
@@ -289,13 +294,14 @@ pub fn document(html: &str, images: bool, look: &str, themed: bool) -> String {
     };
     let (html, base_style) = match &page {
         theme::Page::Themed(mapped) => (mapped.as_str(), THEMED),
+        theme::Page::OwnScheme(author) if theme::dark_look(look) => (author.as_str(), OWN_DARK),
         theme::Page::OwnScheme(author) => (author.as_str(), "html{color-scheme:var(--hb-scheme)}"),
         theme::Page::Original => (html, ""),
     };
     // The mail's color-scheme queries take the reader's scheme, whatever the page kind.
     let pinned = theme::pin_scheme(html, look);
     let html = pinned.as_deref().unwrap_or(html);
-    let html = fold_quotes(&inert_link_tags(&fit_root(html)), false, &fold_label(look));
+    let html = fold_quotes(&fit_root(html), false, &fold_label(look));
     let head = head(images, look, base_style);
     // After a doctype, so the page keeps its standards mode.
     let start = html.trim_start_matches(['\u{feff}', ' ', '\t', '\r', '\n']);
@@ -475,30 +481,18 @@ fn is_link_tag(s: &str) -> bool {
             .is_none_or(|c| c.is_ascii_whitespace() || c == '/' || c == '>')
 }
 
-/// The HTML with each `<link` renamed to an element Chromium does not know, which loads
-/// nothing. Renamed in place, never removed: removing a tag joins the text on its two sides, and
-/// `<li<link>nk …>` would join into a new `<link …>`. The new name does not end in `link`, so no
-/// renamed tag can complete another one.
-fn inert_link_tags(html: &str) -> String {
-    let mut out = String::with_capacity(html.len());
-    let mut rest = html;
-    while let Some(at) = rest.find('<') {
-        out.push_str(&rest[..at]);
-        let tag = &rest[at..];
-        if is_link_tag(tag) {
-            out.push_str("<hyperbox-inert");
-            rest = &tag[5..];
-        } else {
-            out.push('<');
-            rest = &tag[1..];
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_mail_with_its_own_dark_scheme_gets_a_browsers_dark_text() {
+        let mail = "<style>@media (prefers-color-scheme:dark){li{color:#ccc}}</style><p>Hey</p>";
+        let dark = "--hb-scheme:dark;--hb-surface:#222;--hb-fg:#eee;--hb-link:#acf";
+        let light = "--hb-scheme:light;--hb-surface:#fff;--hb-fg:#111;--hb-link:#36c";
+        assert!(document(mail, false, dark, true).contains("color:#fff}a{color:#9e9eff}"));
+        let page = document(mail, false, light, true);
+        assert!(!page.contains("color:#fff"), "{page}");
+    }
+
     #[test]
     fn the_readers_scheme_is_pinned_into_every_pages_queries() {
         let mail = "<style>@media (prefers-color-scheme:dark) and (min-width:200px){.box{height:220px}}</style>\
@@ -786,36 +780,6 @@ mod tests {
         ] {
             assert_eq!(fold_quotes(html, false, ""), html);
         }
-    }
-
-    #[test]
-    fn link_tags_are_made_inert() {
-        let html = "<head><LINK rel=preconnect href=\"https://t.example.com\"><link\nrel=stylesheet href=a.css/>\
-                    <linkage>x</linkage><title>T</title></head><p>a < b</p><link";
-        let doc = document(html, false, "", false);
-        assert!(no_link_tag(&doc), "{doc}");
-        assert!(doc.ends_with(
-            "<head><hyperbox-inert rel=preconnect href=\"https://t.example.com\"><hyperbox-inert\nrel=stylesheet href=a.css/>\
-             <linkage>x</linkage><title>T</title></head><p>a < b</p><hyperbox-inert"
-        ));
-        // Taking a tag out would join its two sides into a new <link> (review B1).
-        for split in [
-            "<li<link>nk rel=\"preconnect\" href=\"https://t.example/\">",
-            "<<link>link rel=preconnect href=//t.example/>",
-            "<lin<link>k<link> href=//t.example/>",
-            "<LI<LINK/>NK rel=dns-prefetch href=//t.example/>",
-        ] {
-            let doc = document(split, false, "", false);
-            assert!(no_link_tag(&doc), "{split} became {doc}");
-            // Again over the output: nothing left to rename, nothing new formed.
-            assert_eq!(inert_link_tags(&doc), doc);
-        }
-    }
-
-    /// No `<link` that a browser would read as a tag, anywhere in the document.
-    fn no_link_tag(doc: &str) -> bool {
-        doc.match_indices('<')
-            .all(|(at, _)| !is_link_tag(&doc[at..]))
     }
 
     #[test]

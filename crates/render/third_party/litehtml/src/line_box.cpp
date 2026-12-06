@@ -1,5 +1,6 @@
 #include "html.h"
 #include "line_box.h"
+#include "document.h"
 #include "element.h"
 #include "render_item.h"
 #include "types.h"
@@ -367,9 +368,32 @@ std::list< std::unique_ptr<litehtml::line_box_item> > litehtml::line_box::finish
 	};
 
 	items_dimensions line_max_height;
+	// Hyperbox: each text's leading box (its font with half its line-height's leading above and
+	// below, CSS 2.1 10.8.1), starting from the line's strut. The line spans all of them: a
+	// smaller or a larger font on the line moves its baseline and grows it, as in a browser.
+	pixel_t leading_top = 0;
+	pixel_t leading_bottom = 0;
+	bool has_text = false;
 	items_dimensions top_aligned_max_height;
 	items_dimensions bottom_aligned_max_height;
 	items_dimensions inline_boxes_dims;
+
+	// Hyperbox: a right-to-left line mirrors its items within their span, so the first item
+	// (the first word, the first inline-block) sits at the right; the alignment shifts below
+	// move the whole span. A merged run of words then reads right to left through the host.
+	if (m_rtl && !m_items.empty())
+	{
+		pixel_t span_left = m_items.front()->pos().x, span_right = span_left;
+		for (const auto& lbi : m_items)
+		{
+			span_left = std::min(span_left, lbi->pos().x);
+			span_right = std::max(span_right, lbi->pos().x + lbi->pos().width);
+		}
+		for (auto& lbi : m_items)
+		{
+			lbi->pos().x = span_left + span_right - (lbi->pos().x + lbi->pos().width);
+		}
+	}
 
 	// First pass
 	// 1. Apply text-align-justify
@@ -389,7 +413,7 @@ std::list< std::unique_ptr<litehtml::line_box_item> > litehtml::line_box::finish
 			lbi->pos().x += (pixel_t) cixx;
 		}
 		counter++;
-		if ((m_text_align == text_align_right || spacing_x != 0) && counter == int(m_items.size()))
+		if ((m_text_align == text_align_right || spacing_x != 0) && counter == int(m_items.size()) && !m_rtl)
 		{
 			// Forcible justify the last element to the right side for text align right and justify;
 			lbi->pos().x = m_right - lbi->pos().width;
@@ -506,6 +530,24 @@ std::list< std::unique_ptr<litehtml::line_box_item> > litehtml::line_box::finish
 			if(!lbi->get_el()->src_el()->is_inline_box())
 			{
 				line_max_height.add_item(lbi.get());
+				const element::ptr& src = lbi->get_el()->src_el();
+				// A line break is the end of a line, not text on it: the strut stands for it.
+				if(src->is_text() && !src->is_white_space() && !src->is_break())
+				{
+					// The computed line-height: an inherited one keeps the parent's value ("normal" is
+					// the font's own height, no leading).
+					const pixel_t height = lbi->bottom() - lbi->top();
+					const pixel_t half = (lbi->get_el()->css().line_height().computed_value - height) / 2;
+					leading_top = std::min(leading_top, lbi->top() - half);
+					leading_bottom = std::max(leading_bottom, lbi->bottom() + half);
+					has_text = true;
+				} else if(src->is_replaced())
+				{
+					// An image or another replaced box: its own box, with no leading. (An inline
+					// element's start and end count through their text.)
+					leading_top = std::min(leading_top, lbi->top());
+					leading_bottom = std::max(leading_bottom, lbi->bottom());
+				}
 			} else
 			{
 				inline_boxes_dims.add_item(lbi.get());
@@ -533,42 +575,46 @@ std::list< std::unique_ptr<litehtml::line_box_item> > litehtml::line_box::finish
 		}
 	}
 
+	// Hyperbox: the strut, the block's font with half its leading around the baseline. In quirks
+	// and almost-standards mode (a mail's XHTML Transitional doctype) a line with no text has a
+	// strut of line-height 0 (the line height quirk): an image alone in a cell leaves no gap
+	// under it there, while a standards page keeps one.
+	if(!m_default_line_height.css_value.is_predefined())
+	{
+		const bool quirk = !has_text && !m_items.empty() &&
+			m_items.front()->get_el()->src_el()->get_document()->mode() != no_quirks_mode;
+		const pixel_t strut_line = quirk ? 0 : m_default_line_height.computed_value;
+		const pixel_t strut_half = (strut_line - m_font_metrics.height) / 2;
+		leading_top = std::min(leading_top, -(m_font_metrics.ascent + strut_half));
+		leading_bottom = std::max(leading_bottom, m_font_metrics.descent + strut_half);
+	}
+
 	pixel_t top_shift = 0;
 	if(line_height.has_value())
 	{
 		m_height = line_height.value();
 		if(line_max_height.count != 0)
 		{
-			// We have inline items
-			top_shift = std::abs(line_max_height.top);
-			const pixel_t top_shift_correction = (line_height.value() - line_max_height.height()) / 2;
-			// We have to calculate the baseline from the top of the line box due to possible round errors.
-			// The top_shift_correction is actually text offset from the top of the line box.
-			// The (top_shift_correction + line_max_height.height()): is the bottom of the text with shift (text_bottom).
-			// The line_max_height.bottom is the text baseline here.
-			// So the formula is:
-			// baseline = line_height - text_bottom + text_baseline
-			// The linebox baseline is the length from the bottom of the line box to the text baseline.
-			m_baseline = line_height.value() - (top_shift_correction + line_max_height.height()) + line_max_height.bottom;
-			top_shift += top_shift_correction;
+			// We have inline items: the line spans every leading box and inline box around the
+			// baseline (Hyperbox: litehtml centered the tallest text in the largest line-height).
+			pixel_t top = leading_top;
+			pixel_t bottom = leading_bottom;
 			if(inline_boxes_dims.count)
 			{
-				const pixel_t diff2 = std::abs(inline_boxes_dims.top) - std::abs(top_shift);
-				if(diff2 > 0)
-				{
-					m_height += diff2;
-					top_shift += diff2;
-					m_baseline += diff2;
-				}
-				const pixel_t diff1 = inline_boxes_dims.bottom - (line_max_height.bottom + top_shift_correction);
-				if(diff1 > 0)
-				{
-					m_height += diff1;
-				}
+				top = std::min(top, inline_boxes_dims.top);
+				bottom = std::max(bottom, inline_boxes_dims.bottom);
 			}
+			m_height = bottom - top;
+			top_shift = -top;
+			m_baseline = bottom;
 		} else if(inline_boxes_dims.count != 0)
 		{
 			// We have inline boxes only
+			// Hyperbox: the line keeps its strut (CSS 2.1 10.8.1). Mail columns are inline-blocks
+			// in a cell of `font-size: 0` and an inherited line-height, and a browser starts them
+			// half that line-height down.
+			inline_boxes_dims.top = std::min(inline_boxes_dims.top, leading_top);
+			inline_boxes_dims.bottom = std::max(inline_boxes_dims.bottom, leading_bottom);
 			m_height = inline_boxes_dims.height();
 			top_shift = std::abs(inline_boxes_dims.top);
 			m_baseline = inline_boxes_dims.bottom;
@@ -585,6 +631,11 @@ std::list< std::unique_ptr<litehtml::line_box_item> > litehtml::line_box::finish
 			if(bottom_aligned_max_height.count)
 			{
 				top_shift += bottom_aligned_max_height.height() - m_height;
+			} else
+			{
+				// Hyperbox: a top-aligned box grows the line downward; the baseline stays where
+				// the line's own content put it, under the top (m_baseline counts from the bottom).
+				m_baseline += top_down_height - m_height;
 			}
 			m_height = top_down_height;
 		}
@@ -600,7 +651,6 @@ std::list< std::unique_ptr<litehtml::line_box_item> > litehtml::line_box::finish
 		top_shift = -std::min(line_max_height.top, line_max_height.bottom - bottom_aligned_max_height.height());
 		m_baseline = line_max_height.bottom;
 	}
-
 	struct inline_item_box
 	{
 		std::shared_ptr<render_item> element;

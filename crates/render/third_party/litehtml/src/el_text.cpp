@@ -34,6 +34,8 @@ void litehtml::el_text::compute_styles(bool /*recursive*/)
 		css_w().set_font_metrics(el_parent->css().get_font_metrics());
 		css_w().set_white_space(el_parent->css().get_white_space());
 		css_w().set_text_transform(el_parent->css().get_text_transform());
+		// Hyperbox: the text reads in its block's direction (the host shapes and orders it so).
+		css_w().set_direction(el_parent->css().get_direction());
 	}
 	css_w().set_display(display_inline_text);
 	css_w().set_float(float_none);
@@ -125,7 +127,7 @@ void litehtml::el_text::draw(uint_ptr hdc, pixel_t x, pixel_t y, const position 
 			{
 				web_color color = el_parent->css().get_color();
 				doc->container()->draw_text(hdc, m_use_transformed ? m_transformed_text.c_str() : m_text.c_str(), font,
-											color, pos);
+											color, pos, css().get_direction() == direction_rtl);
 			}
 		}
 	}

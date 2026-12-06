@@ -188,12 +188,28 @@ pub fn renders(body: &MessageBody) -> bool {
     shows_html(body) || body.text.as_deref().is_some_and(|t| !t.trim().is_empty())
 }
 
-/// The document for a message: its HTML part, or else its text part (docs/adr/0015: one path).
-pub fn message_document(body: &MessageBody, images: bool, look: &str, themed: bool) -> String {
+/// A message's page. `designed`: the mail paints a ground of its own, so the reader can show it
+/// as sent or in the theme (`document`'s `themed`); a plain-text page or a mail with no ground
+/// reads in the theme either way, and the choice does nothing to it.
+pub struct Document {
+    pub html: String,
+    pub designed: bool,
+}
+
+/// The page for a message: its HTML part, or else its text part (docs/adr/0015: one path).
+pub fn message_page(body: &MessageBody, images: bool, look: &str, themed: bool) -> Document {
     match body.html.as_deref().filter(|_| shows_html(body)) {
-        Some(html) => document(html, images, look, themed),
-        None => text_document(body.text.as_deref().unwrap_or_default(), look),
+        Some(html) => page(html, images, look, themed),
+        None => Document {
+            html: text_document(body.text.as_deref().unwrap_or_default(), look),
+            designed: false,
+        },
     }
+}
+
+/// The document of `message_page`.
+pub fn message_document(body: &MessageBody, images: bool, look: &str, themed: bool) -> String {
+    message_page(body, images, look, themed).html
 }
 
 /// One stylesheet for every page, from Geary's (docs/adr/0015). Mail that sets no font reads in
@@ -295,7 +311,13 @@ pub fn text_document(text: &str, look: &str) -> String {
 /// its own white page. A mail with its own dark scheme keeps it either way. `images`: remote
 /// images may load.
 pub fn document(html: &str, images: bool, look: &str, themed: bool) -> String {
+    page(html, images, look, themed).html
+}
+
+/// `document` with the page's kind (`Document::designed`).
+fn page(html: &str, images: bool, look: &str, themed: bool) -> Document {
     let page = theme::page(html, look);
+    let designed = matches!(page, theme::Page::Themed { painted: true, .. });
     let (html, base_style) = match &page {
         theme::Page::Themed {
             html: mapped,
@@ -325,7 +347,10 @@ pub fn document(html: &str, images: bool, look: &str, themed: bool) -> String {
     out.push_str(&html[..at]);
     out.push_str(&head);
     out.push_str(&html[at..]);
-    out
+    Document {
+        html: out,
+        designed,
+    }
 }
 
 /// The HTML with no height in the `style` attribute of `<html>` and `<body>`: an inline
@@ -542,6 +567,37 @@ mod tests {
         }
         let mapped = document(mails[1], false, DARK, true);
         assert!(!mapped.contains("#0a2540"), "{mapped}");
+    }
+
+    #[test]
+    fn only_a_mail_that_paints_its_own_ground_is_designed() {
+        let personal = include_str!("../../demo/mail/dalia-photos.html");
+        let text = MessageBody {
+            text: Some("Just text.".into()),
+            html: None,
+            missing: false,
+        };
+        assert!(!message_page(&text, false, DARK, true).designed);
+        for mail in [
+            personal,
+            "<p style=\"color:#222\">Hi <font color=\"red\">there</font></p>",
+            "<body bgcolor=\"#ffffff\"><span style=\"background-color:transparent\">Hi</span></body>",
+            // Its own dark scheme keeps it either way.
+            "<style>@media (prefers-color-scheme:dark){li{color:#ccc}}</style><p>Hey</p>",
+        ] {
+            for themed in [false, true] {
+                assert!(!page(mail, false, DARK, themed).designed, "{mail}");
+            }
+        }
+        for mail in [
+            "<body bgcolor=\"#f4f5f8\"><table width=\"600\" style=\"background:#ffffff;color:#333\"><tr><td>News</td></tr></table></body>",
+            "<style>.hero{background-color:#0a2540;color:#fff}</style><div class=\"hero\">Sale</div>",
+            "<table background=\"https://example.com/bg.png\"><tr><td>Hero</td></tr></table>",
+        ] {
+            for themed in [false, true] {
+                assert!(page(mail, false, LIGHT, themed).designed, "{mail}");
+            }
+        }
     }
 
     #[test]

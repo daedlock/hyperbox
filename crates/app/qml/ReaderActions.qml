@@ -92,8 +92,9 @@ Item {
         if (m.sender.email) entries.push(fromSender(m.sender.name, m.sender.email))
         entries.push({separator:true},
                      action("details", stack.detailsVisible(m.id) ? qsTr("Hide details") : qsTr("Show details"), "info", "I"))
-        // Formatted mail only: a plain-text page always has the card's colors (docs/adr/0015).
-        if (m.html && !m.plain)
+        // Only a mail with a design of its own: a plain-text page always has the card's colors
+        // (docs/adr/0015), and a formatted mail that paints no ground reads in the theme too.
+        if (m.html && !m.plain && stack.reader?.hasDesign(m.id))
             entries.push(action("mailColors", stack.themedFor(m.id) ? qsTr("Show as sent") : qsTr("Match theme"), "image"))
         if (m.message_id) entries.push(action("copyId", qsTr("Copy message ID"), "copy"))
         return entries

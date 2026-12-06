@@ -312,7 +312,6 @@ void HtmlContainer::decodeDrawn(qreal scale)
         size = size.expandedTo(op.rect.size() * scale);
     }
     images.clear();
-    decodedKeys.clear();
     for (auto it = shown.cbegin(); it != shown.cend(); ++it) {
         const QSize natural = imageSize(it.key());
         if (!natural.isValid() || it->isEmpty()) continue;
@@ -327,7 +326,6 @@ void HtmlContainer::decodeDrawn(qreal scale)
         // A palette PNG with transparency or a grayscale one draws with its alpha, as the rest.
         image.convertTo(QImage::Format_ARGB32_Premultiplied);
         images.insert(it.key(), image);
-        decodedKeys.insert(it.key());
     }
 }
 

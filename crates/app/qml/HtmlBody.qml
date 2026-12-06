@@ -241,9 +241,12 @@ Item {
         function onImageReady(url, bytes) { if (root.page) root.page.supplyImage(url, bytes) }
     }
 
-    // Where a link goes, before the click (reading.md R6). A popup at the pointer.
+    // Where a link goes, before the click (reading.md R6). A popup at the pointer. The hand over a
+    // link is the handler's: a hover handler without a shape gives the body's arrow, over the
+    // page's own cursor.
     HoverHandler {
         id: pointer
+        cursorShape: root.hoveredLink.toString() !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
     }
     Tooltip {
         visible: pointer.hovered && root.hoveredLink.toString() !== ""

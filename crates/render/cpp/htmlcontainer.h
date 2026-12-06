@@ -88,8 +88,6 @@ public:
     QHash<QString, QByteArray> sources;
     QHash<QString, QSize> sizes;
     QHash<QString, QImage> images;
-    // The images `decodeDrawn` decoded (they stay listed when the page frees their pixels).
-    QSet<QString> decodedKeys;
 
     // The font family a CSS family list resolves to (see the .cpp), cached per list.
     QString family(const QString& list);

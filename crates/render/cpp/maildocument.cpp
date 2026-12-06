@@ -312,8 +312,6 @@ void MailDocument::releaseResources()
     if (m_textures.isEmpty()) return;
     window()->scheduleRenderJob(new TextureCleanup(m_textures.values()), QQuickWindow::BeforeSynchronizingStage);
     m_textures.clear();
-    // Its images went with the layout's first nodes: a page that shows again lays out again.
-    m_texturesStale = true;
 }
 
 void MailDocument::invalidateSceneGraph()
@@ -453,7 +451,6 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
     matrix.scale(float(m_fitScale));
     root->setMatrix(matrix);
     if (!m_container || !window()) return root;
-    bool texturesLost = false;
 
     std::vector<QSGNode*> parents{ root };
     // One text node per run of the same color (a node has one color), inside the current clip.
@@ -491,12 +488,7 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             QSGTexture* texture = m_textures.value(key);
             if (!texture) {
                 const auto decoded = m_container->images.constFind(op.image);
-                if (decoded == m_container->images.constEnd()) {
-                    // Decoded for textures the scene graph has since lost (a hidden window): a
-                    // new layout decodes it again. One that did not decode stays away.
-                    texturesLost = texturesLost || m_container->decodedKeys.contains(op.image);
-                    break;
-                }
+                if (decoded == m_container->images.constEnd()) break;
                 // A texture of its own, never in the atlas: an atlas texture has no mipmaps,
                 // and a mipmapped sampler then reads it as black.
                 texture = window()->createTextureFromImage(rounded(*decoded, op.radius, op.rect.size()));
@@ -558,9 +550,6 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             break;
         }
     }
-    // Every drawn image is a texture now: its pixels leave the CPU.
-    if (!texturesLost) m_container->images.clear();
-    else QMetaObject::invokeMethod(this, &MailDocument::scheduleLayout, Qt::QueuedConnection);
     qCDebug(lcPage) << "nodes" << clock.elapsed() << "ms:" << ops.size() << "ops," << m_textures.size() << "textures";
     return root;
 }

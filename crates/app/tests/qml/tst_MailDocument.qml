@@ -31,7 +31,7 @@ Item {
     // A table centered by align=center on its row (not its parent); a nested table whose cell asks
     // for more than its outer table has; a padded table whose max-width holds its border box.
     readonly property string legacyBody: "<table width='100%'><tr align='center'><td><table style='width:300px'><tr><td>Centered block</td></tr></table></td></tr></table>"
-        + "<table width='400'><tr><td><table><tr><td width='700'>Preferred width</td></tr></table></td></tr></table>"
+        + "<table width='400'><tr><td><table><tr><td width='700' style='background:#0000ff'>Preferred width</td></tr></table></td></tr></table>"
         + "<table width='100%' cellspacing='0' style='max-width:300px;padding:20px;background:#00ff00'><tr><td>Padded table</td></tr></table>"
     readonly property string quoteBody: "<p>The answer.</p><details class=\"hb-quote\" id=\"hb-quote-0\"><summary>… Show quoted text</summary><blockquote>The quoted line one.<br>The quoted line two.</blockquote></details>"
 
@@ -111,7 +111,8 @@ Item {
                 const block = page.probe("Centered block")
                 check(block.x >= 150 && block.x < 160, "a 300 px table under <tr align=center> starts near 150: " + block.x)
                 check(page.fitScale === 1, "a <td width=700> in a 400 px table does not widen the page: " + page.fitScale)
-                check(page.ops().every(o => o.op === "unclip" || (o.color && o.color.g > 0.9) || o.x + o.width <= 401), "the nested table stays inside 400 px")
+                const blue = page.ops().filter(o => o.op === "fill" && o.color.b > 0.9 && o.color.r < 0.1)
+                check(blue.length > 0 && blue.every(o => o.x + o.width <= 401), "the nested table stays inside 400 px: " + JSON.stringify(blue.map(o => o.x + o.width)))
                 const green = page.ops().filter(o => o.op === "fill" && o.color.g > 0.9 && o.color.r < 0.1)
                 check(green.length > 0 && green.every(o => Math.abs(o.width - 300) < 1), "a padded table's max-width is its border box: " + JSON.stringify(green.map(o => o.width)))
             } },

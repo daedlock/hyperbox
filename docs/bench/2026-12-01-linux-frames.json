@@ -1,0 +1,581 @@
+{
+ "label": "now-real-3",
+ "env": [],
+ "refresh_hz": 239.96899,
+ "budget_ms": 4.17,
+ "render_loop": "threaded",
+ "backend": "OpenGL",
+ "gpu": "NVIDIA GeForce RTX 5080/PCIe/SSE2",
+ "rows": 10000,
+ "window": "1600x1000",
+ "scenarios": [
+  {
+   "name": "idle",
+   "ticks": {
+    "frames": 481,
+    "fps": 240.0,
+    "median": 4.17,
+    "p95": 4.34,
+    "p99": 4.5,
+    "max": 6.18,
+    "missed": 0
+   },
+   "swaps": {
+    "frames": 481,
+    "fps": 240.0,
+    "median": 4.16,
+    "p95": 4.36,
+    "p99": 4.52,
+    "max": 6.19,
+    "missed": 0
+   },
+   "latency_ms": null,
+   "gui_cost_ms": {
+    "median": 0,
+    "p99": 0,
+    "max": 0
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 0,
+    "max": 0
+   }
+  },
+  {
+   "name": "scroll",
+   "ticks": {
+    "frames": 1139,
+    "fps": 203.1,
+    "median": 4.18,
+    "p95": 8.31,
+    "p99": 16.99,
+    "max": 74.41,
+    "missed": 72
+   },
+   "swaps": {
+    "frames": 1346,
+    "fps": 240.0,
+    "median": 4.08,
+    "p95": 6.76,
+    "p99": 15.46,
+    "max": 74.5,
+    "missed": 72
+   },
+   "latency_ms": null,
+   "gui_cost_ms": {
+    "median": 0,
+    "p99": 8,
+    "max": 52
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 1,
+    "max": 1
+   }
+  },
+  {
+   "name": "scroll-comfortable",
+   "ticks": {
+    "frames": 1201,
+    "fps": 236.0,
+    "median": 4.16,
+    "p95": 4.47,
+    "p99": 8.3,
+    "max": 12.69,
+    "missed": 15
+   },
+   "swaps": {
+    "frames": 1229,
+    "fps": 241.5,
+    "median": 4.16,
+    "p95": 4.87,
+    "p99": 7.49,
+    "max": 15.49,
+    "missed": 17
+   },
+   "latency_ms": null,
+   "gui_cost_ms": {
+    "median": 0,
+    "p99": 2,
+    "max": 11
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 1,
+    "max": 2
+   }
+  },
+  {
+   "name": "density",
+   "ticks": {
+    "frames": 721,
+    "fps": 236.3,
+    "median": 4.17,
+    "p95": 4.43,
+    "p99": 5.93,
+    "max": 18.16,
+    "missed": 6
+   },
+   "swaps": {
+    "frames": 852,
+    "fps": 279.2,
+    "median": 4.15,
+    "p95": 4.43,
+    "p99": 5.88,
+    "max": 18.16,
+    "missed": 6
+   },
+   "latency_ms": null,
+   "gui_cost_ms": {
+    "median": 0,
+    "p99": 0,
+    "max": 6
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 0,
+    "max": 2
+   }
+  },
+  {
+   "name": "flick",
+   "ticks": {
+    "frames": 1081,
+    "fps": 236.7,
+    "median": 4.17,
+    "p95": 4.8,
+    "p99": 6.5,
+    "max": 28.16,
+    "missed": 12
+   },
+   "swaps": {
+    "frames": 1084,
+    "fps": 237.3,
+    "median": 4.17,
+    "p95": 4.85,
+    "p99": 6.51,
+    "max": 28.12,
+    "missed": 13
+   },
+   "latency_ms": null,
+   "gui_cost_ms": {
+    "median": 0,
+    "p99": 0,
+    "max": 3
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 0,
+    "max": 2
+   }
+  },
+  {
+   "name": "jump",
+   "ticks": {
+    "frames": 721,
+    "fps": 183.2,
+    "median": 4.17,
+    "p95": 13.02,
+    "p99": 38.91,
+    "max": 176.49,
+    "missed": 62
+   },
+   "swaps": {
+    "frames": 923,
+    "fps": 234.6,
+    "median": 4.14,
+    "p95": 8.82,
+    "p99": 30.52,
+    "max": 176.52,
+    "missed": 59
+   },
+   "latency_ms": null,
+   "gui_cost_ms": {
+    "median": 0,
+    "p99": 13,
+    "max": 23
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 2,
+    "max": 3
+   }
+  },
+  {
+   "name": "open-thread",
+   "ticks": {
+    "frames": 938,
+    "fps": 206.9,
+    "median": 4.18,
+    "p95": 8.43,
+    "p99": 21.09,
+    "max": 46.11,
+    "missed": 78
+   },
+   "swaps": {
+    "frames": 1090,
+    "fps": 240.5,
+    "median": 4.15,
+    "p95": 6.3,
+    "p99": 21.65,
+    "max": 46.11,
+    "missed": 55
+   },
+   "latency_ms": null,
+   "gui_cost_ms": {
+    "median": 0,
+    "p99": 6,
+    "max": 12
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 2,
+    "max": 9
+   }
+  },
+  {
+   "name": "expand-message",
+   "ticks": {
+    "frames": 961,
+    "fps": 238.7,
+    "median": 4.17,
+    "p95": 4.48,
+    "p99": 5.77,
+    "max": 14.35,
+    "missed": 8
+   },
+   "swaps": {
+    "frames": 962,
+    "fps": 239.0,
+    "median": 4.17,
+    "p95": 4.49,
+    "p99": 5.79,
+    "max": 14.39,
+    "missed": 8
+   },
+   "latency_ms": null,
+   "gui_cost_ms": {
+    "median": 0,
+    "p99": 0,
+    "max": 0
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 0,
+    "max": 2
+   }
+  },
+  {
+   "name": "open-html",
+   "ticks": {
+    "frames": 958,
+    "fps": 229.6,
+    "median": 4.17,
+    "p95": 4.79,
+    "p99": 11.47,
+    "max": 26.01,
+    "missed": 29
+   },
+   "swaps": {
+    "frames": 989,
+    "fps": 237.0,
+    "median": 4.17,
+    "p95": 4.71,
+    "p99": 9.04,
+    "max": 26.64,
+    "missed": 23
+   },
+   "latency_ms": null,
+   "gui_cost_ms": {
+    "median": 0,
+    "p99": 1,
+    "max": 6
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 1,
+    "max": 2
+   }
+  },
+  {
+   "name": "scroll-html",
+   "ticks": {
+    "frames": 961,
+    "fps": 239.7,
+    "median": 4.17,
+    "p95": 4.32,
+    "p99": 5.16,
+    "max": 10.25,
+    "missed": 5
+   },
+   "swaps": {
+    "frames": 962,
+    "fps": 240.0,
+    "median": 4.16,
+    "p95": 4.35,
+    "p99": 5.17,
+    "max": 10.27,
+    "missed": 5
+   },
+   "latency_ms": null,
+   "gui_cost_ms": {
+    "median": 0,
+    "p99": 0,
+    "max": 0
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 0,
+    "max": 0
+   }
+  },
+  {
+   "name": "resize-list",
+   "ticks": {
+    "frames": 385,
+    "fps": 115.4,
+    "median": 8.09,
+    "p95": 9.14,
+    "p99": 12.93,
+    "max": 313.64,
+    "missed": 335
+   },
+   "swaps": {
+    "frames": 799,
+    "fps": 239.4,
+    "median": 0.41,
+    "p95": 8.93,
+    "p99": 11.42,
+    "max": 313.73,
+    "missed": 334
+   },
+   "latency_ms": null,
+   "gui_cost_ms": {
+    "median": 3,
+    "p99": 7,
+    "max": 308
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 2,
+    "max": 3
+   }
+  },
+  {
+   "name": "tooltip",
+   "ticks": {
+    "frames": 721,
+    "fps": 239.4,
+    "median": 4.17,
+    "p95": 4.4,
+    "p99": 5.42,
+    "max": 9.71,
+    "missed": 2
+   },
+   "swaps": {
+    "frames": 722,
+    "fps": 239.7,
+    "median": 4.17,
+    "p95": 4.42,
+    "p99": 5.57,
+    "max": 9.72,
+    "missed": 2
+   },
+   "latency_ms": null,
+   "gui_cost_ms": {
+    "median": 0,
+    "p99": 0,
+    "max": 1
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 0,
+    "max": 1
+   }
+  },
+  {
+   "name": "skeleton",
+   "ticks": {
+    "frames": 872,
+    "fps": 137.6,
+    "median": 4.18,
+    "p95": 12.37,
+    "p99": 24.41,
+    "max": 568.2,
+    "missed": 100
+   },
+   "swaps": {
+    "frames": 1590,
+    "fps": 250.9,
+    "median": 4.03,
+    "p95": 8.06,
+    "p99": 14.36,
+    "max": 575.49,
+    "missed": 92
+   },
+   "latency_ms": null,
+   "gui_cost_ms": {
+    "median": 0,
+    "p99": 10,
+    "max": 19
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 1,
+    "max": 2
+   }
+  },
+  {
+   "name": "theme",
+   "ticks": {
+    "frames": 647,
+    "fps": 171.2,
+    "median": 4.2,
+    "p95": 10.81,
+    "p99": 56.52,
+    "max": 122.71,
+    "missed": 79
+   },
+   "swaps": {
+    "frames": 786,
+    "fps": 208.0,
+    "median": 4.13,
+    "p95": 9.76,
+    "p99": 34.41,
+    "max": 158.6,
+    "missed": 73
+   },
+   "latency_ms": null,
+   "gui_cost_ms": {
+    "median": 0,
+    "p99": 4,
+    "max": 36
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 7,
+    "max": 24
+   }
+  },
+  {
+   "name": "open-all",
+   "ticks": {
+    "frames": 285,
+    "fps": 44.2,
+    "median": 11.06,
+    "p95": 84.47,
+    "p99": 130.83,
+    "max": 143.97,
+    "missed": 194
+   },
+   "swaps": {
+    "frames": 1217,
+    "fps": 188.5,
+    "median": 0.06,
+    "p95": 26.11,
+    "p99": 66.78,
+    "max": 175.4,
+    "missed": 251
+   },
+   "latency_ms": {
+    "frames": 46,
+    "fps": 18.9,
+    "median": 43.97,
+    "p95": 121.14,
+    "p99": 175.32,
+    "max": 175.32,
+    "missed": 46
+   },
+   "gui_cost_ms": {
+    "median": 0,
+    "p99": 51,
+    "max": 57
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 8,
+    "max": 42
+   }
+  },
+  {
+   "name": "reader-scroll",
+   "ticks": {
+    "frames": 897,
+    "fps": 210.4,
+    "median": 4.17,
+    "p95": 7.29,
+    "p99": 19.92,
+    "max": 107.54,
+    "missed": 58
+   },
+   "swaps": {
+    "frames": 996,
+    "fps": 233.6,
+    "median": 4.16,
+    "p95": 7.0,
+    "p99": 16.95,
+    "max": 89.2,
+    "missed": 56
+   },
+   "latency_ms": {
+    "frames": 1,
+    "fps": 4.6,
+    "median": 215.78,
+    "p95": 215.78,
+    "p99": 215.78,
+    "max": 215.78,
+    "missed": 1
+   },
+   "gui_cost_ms": {
+    "median": 0,
+    "p99": 9,
+    "max": 22
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 4,
+    "max": 23
+   }
+  },
+  {
+   "name": "archive",
+   "ticks": {
+    "frames": 961,
+    "fps": 220.8,
+    "median": 4.17,
+    "p95": 4.93,
+    "p99": 17.37,
+    "max": 35.29,
+    "missed": 43
+   },
+   "swaps": {
+    "frames": 1053,
+    "fps": 241.9,
+    "median": 4.15,
+    "p95": 4.86,
+    "p99": 12.34,
+    "max": 30.99,
+    "missed": 39
+   },
+   "latency_ms": {
+    "frames": 9,
+    "fps": 37.0,
+    "median": 25.86,
+    "p95": 34.99,
+    "p99": 34.99,
+    "max": 34.99,
+    "missed": 9
+   },
+   "gui_cost_ms": {
+    "median": 0,
+    "p99": 7,
+    "max": 26
+   },
+   "render_cost_ms": {
+    "median": 0,
+    "p99": 1,
+    "max": 3
+   }
+  }
+ ]
+}

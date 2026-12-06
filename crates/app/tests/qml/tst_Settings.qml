@@ -11,8 +11,10 @@ import "../../../ui/tests/support/reveal.js" as Scroll
 // layout, the density, the list and message switches, Undo send, the privacy switches, the notification
 // choices (all accounts, one account, booking), Copy version and the About links each do what they
 // say at once; an account row opens its page, its New mail row opens Notifications, and Remove
-// account opens the dialog, where Cancel keeps the account. Esc goes back to the mail; the mail's
-// one-key shortcuts stay off while Settings shows.
+// account opens the dialog, where Cancel keeps the account. Esc goes back to the mail and the focus
+// to the rail's Settings button; the mail's one-key shortcuts stay off while Settings shows. Main
+// keeps the Settings view between opens (hidden, so the next open costs no page creation): the
+// second open shows the same view, and Back to mail hides it with the focus back in the mail.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -59,6 +61,14 @@ Item {
     readonly property var pages: settings?.pages ?? null
     property int accounts: 0
     property var opened: []
+    // The Settings view of the first open: the next open must show the same one.
+    property var kept: null
+
+    // True when `item` is `root` or inside it.
+    function within(item, root) {
+        for (let i = item; i; i = i.parent) if (i === root) return true
+        return false
+    }
 
     StepDriver {
         id: driver
@@ -262,13 +272,21 @@ Item {
                   test.settings.appearance.density = "compact"
                   test.settings.appearance.layout = "classic"
                   main.requestActivate()
+                  test.kept = test.settings
                   events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1)
               } },
-            { what: "Esc goes back to the mail", until: () => test.shell.visible && test.settings === null,
-              then: () => test.shell.openAccountSettings(test.shell.accounts[0].id) },
+            // The fade out ends: the view is hidden and kept, the mail shows, and the focus is back
+            // on the rail's Settings button that opened it.
+            { what: "Esc goes back to the mail", until: () => test.shell.visible && !test.settings.visible,
+              then: () => {
+                  check(!main.settingsOpen && !test.settings.enabled, "Settings is closed and off")
+                  check(main.activeFocusItem?.objectName === "workspaceSettings", "the focus returns to the rail's Settings button, got " + main.activeFocusItem)
+                  test.shell.openAccountSettings(test.shell.accounts[0].id)
+              } },
             { what: "the sign-in shortcut opens the selected account",
               until: () => test.settings && test.settings.pages.accountPage.visible,
               then: () => {
+                  check(test.settings === test.kept, "the second open shows the kept Settings view, not a new one")
                   const page = test.settings.pages.accountPage
                   check(page.account.id === test.shell.accounts[0].id, "the account that needs sign-in")
                   check(page.signInButton.visible, "Google sign-in is available")
@@ -277,7 +295,8 @@ Item {
                   check(test.settings.pages.toast.message === previousToast, "add-account handles its own sign-in")
                   test.click(test.find(test.settings.nav, "Back to mail"))
               } },
-            { what: "Back to mail closes Settings", until: () => test.shell.visible && test.settings === null },
+            { what: "Back to mail closes Settings", until: () => test.shell.visible && !test.settings.visible,
+              then: () => check(test.within(main.activeFocusItem, test.shell), "the focus is back in the mail, got " + main.activeFocusItem) },
         ]
     }
 }

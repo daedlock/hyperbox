@@ -1,7 +1,8 @@
 //! `Updates`: a QML singleton with the update state for Settings › About, the rail's More dot,
 //! the More menu and the palette (artboard Updates). A worker
-//! thread does the checks and downloads: Velopack for an AppImage (`updater.rs`), one request to
-//! GitHub's latest release for a package install, nothing for a source build (`install.rs`).
+//! thread does the checks and downloads: Velopack for a release that updates itself
+//! (`updater.rs`), one request to GitHub's latest release for a package install, nothing for a
+//! source build (`install.rs`).
 //!
 //! `state` is one of: "unsupported" (source build), "idle", "checking" (the person asked),
 //! "downloading", "available" (found, not installing by itself), "ready" (downloaded, installs at
@@ -20,8 +21,7 @@ pub mod qobject {
         #[qobject]
         #[qml_element]
         #[qml_singleton]
-        // "appimage" (a release that updates itself: the AppImage, the macOS app), "package" or
-        // "source".
+        // "selfUpdating" (the AppImage, the macOS app), "package" or "source".
         #[qproperty(QString, kind, READ, CONSTANT)]
         // What About calls a release that updates itself: "AppImage", "macOS app".
         #[qproperty(QString, install_label, READ, CONSTANT, cxx_name = "installLabel")]
@@ -83,13 +83,13 @@ pub mod qobject {
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::QString;
 
-use crate::install::{self, Kind};
+use crate::install::{self, Kind, kind};
 use crate::platform;
 
 /// The release feed is one request; GitHub allows 60 an hour for each address.
@@ -126,32 +126,11 @@ pub struct UpdatesRust {
     commands: Mutex<Option<Sender<Command>>>,
 }
 
-fn kind() -> &'static Kind {
-    static KIND: OnceLock<Kind> = OnceLock::new();
-    KIND.get_or_init(|| {
-        let marker = install::read_marker();
-        install::decide(&install::Facts {
-            explanation: install::UPDATE_EXPLANATION,
-            marker: marker.as_deref(),
-            self_update: self_updating(),
-        })
-    })
-}
-
-#[cfg(feature = "updater")]
-fn self_updating() -> bool {
-    crate::updater::active()
-}
-#[cfg(not(feature = "updater"))]
-fn self_updating() -> bool {
-    false
-}
-
 impl Default for UpdatesRust {
     fn default() -> Self {
         let q = |s: &str| QString::from(s);
         let (kind_name, package) = match kind() {
-            Kind::AppImage => ("appimage", None),
+            Kind::SelfUpdating => ("selfUpdating", None),
             Kind::Package(p) => ("package", Some(p)),
             Kind::Source => ("source", None),
         };
@@ -281,7 +260,7 @@ impl qobject::Updates {
     fn prepare_restart(&self) {
         match kind() {
             #[cfg(feature = "updater")]
-            Kind::AppImage => crate::updater::set_on_quit(crate::updater::OnQuit::Restart),
+            Kind::SelfUpdating => crate::updater::set_on_quit(crate::updater::OnQuit::Restart),
             Kind::Package(_) => RESTART_SELF.store(true, Ordering::Relaxed),
             _ => {}
         }
@@ -373,7 +352,7 @@ struct Worker {
     install_automatically: bool,
     /// The person pressed "Update now": the update installs at quit whatever the switch says.
     asked_install: bool,
-    /// The update is on disk (AppImage).
+    /// The update is on disk (a release that updates itself).
     downloaded: bool,
     downloading: Arc<AtomicBool>,
     found: Option<String>,
@@ -434,7 +413,7 @@ impl Worker {
         }
     }
 
-    /// An AppImage that downloaded an update in an earlier run shows it as ready at once.
+    /// A release that downloaded an update in an earlier run shows it as ready at once.
     fn start(&mut self) {
         #[cfg(feature = "updater")]
         if let Some(version) = crate::updater::pending() {
@@ -457,7 +436,7 @@ impl Worker {
         if check_turned_on {
             *next = Instant::now();
         }
-        if !install_changed || !matches!(kind(), Kind::AppImage) {
+        if !install_changed || !matches!(kind(), Kind::SelfUpdating) {
             return;
         }
         self.set_on_quit();
@@ -503,7 +482,7 @@ impl Worker {
             });
         }
         let result = match kind() {
-            Kind::AppImage => check_appimage(),
+            Kind::SelfUpdating => check_self_update(),
             Kind::Package(_) => check_github(),
             Kind::Source => return,
         };
@@ -531,9 +510,9 @@ impl Worker {
                     last_check_failed: Some(false),
                     ..Report::default()
                 };
-                let appimage = matches!(kind(), Kind::AppImage);
-                let metered = appimage && metered();
-                if appimage && self.install_automatically && !metered {
+                let self_updating = matches!(kind(), Kind::SelfUpdating);
+                let metered = self_updating && metered();
+                if self_updating && self.install_automatically && !metered {
                     self.report(report);
                     self.download();
                 } else {
@@ -556,7 +535,7 @@ impl Worker {
 
     /// The download runs on its own thread, so the switches still answer while it runs.
     fn download(&mut self) {
-        if !matches!(kind(), Kind::AppImage) || self.downloading.load(Ordering::Relaxed) {
+        if !matches!(kind(), Kind::SelfUpdating) || self.downloading.load(Ordering::Relaxed) {
             return;
         }
         if self.downloaded {
@@ -579,7 +558,7 @@ impl Worker {
         let done = self.commands.clone();
         std::thread::spawn(move || {
             platform::current().lower_priority();
-            let result = download_appimage(qt);
+            let result = download_update(qt);
             downloading.store(false, Ordering::Relaxed);
             if let Err(e) = &result {
                 log::warn!("the download failed: {e}");
@@ -641,7 +620,7 @@ fn metered() -> bool {
 }
 
 #[cfg(feature = "updater")]
-fn check_appimage() -> Result<Option<Found>, String> {
+fn check_self_update() -> Result<Option<Found>, String> {
     Ok(crate::updater::check()?.map(|f| Found {
         version: f.version,
         size: f.size,
@@ -650,12 +629,12 @@ fn check_appimage() -> Result<Option<Found>, String> {
     }))
 }
 #[cfg(not(feature = "updater"))]
-fn check_appimage() -> Result<Option<Found>, String> {
+fn check_self_update() -> Result<Option<Found>, String> {
     Ok(None)
 }
 
 #[cfg(feature = "updater")]
-fn download_appimage(qt: CxxQtThread<qobject::Updates>) -> Result<(), String> {
+fn download_update(qt: CxxQtThread<qobject::Updates>) -> Result<(), String> {
     crate::updater::download(move |percent| {
         let progress = f64::from(percent.clamp(0, 100)) / 100.0;
         let _ = qt.queue(move |u| {
@@ -667,7 +646,7 @@ fn download_appimage(qt: CxxQtThread<qobject::Updates>) -> Result<(), String> {
     })
 }
 #[cfg(not(feature = "updater"))]
-fn download_appimage(_qt: CxxQtThread<qobject::Updates>) -> Result<(), String> {
+fn download_update(_qt: CxxQtThread<qobject::Updates>) -> Result<(), String> {
     Err("no updater".into())
 }
 

@@ -20,7 +20,7 @@ QtObject {
 
     readonly property string kind: source.kind
     // The AppImage and the macOS app bundle update themselves (the same Velopack flow).
-    readonly property bool appimage: kind === "appimage" || kind === "bundle"
+    readonly property bool selfUpdating: kind === "selfUpdating"
     readonly property bool packaged: kind === "package"
     readonly property string newVersion: source.newVersion
     // "What's new" for the running version: the notes the feed gave when it was found, kept in
@@ -48,9 +48,9 @@ QtObject {
     }
     // The More dot: Hyperbox can finish an update for you (the spec's dot rule).
     readonly property bool dot: status === "ready" || status === "installed" || status === "installFailed"
-        || status === "available" && appimage
+        || status === "available" && selfUpdating
     // More › "Update now" (U15) or "Restart to update" (U5, U11, P4); empty: no item.
-    readonly property string menuAction: status === "available" && appimage ? "update"
+    readonly property string menuAction: status === "available" && selfUpdating ? "update"
         : status === "ready" || status === "installed" || status === "installFailed" ? "restart" : ""
 
     // Raised for Settings › General (the palette's "Update now", "Details", the "What's new" toast):
@@ -61,7 +61,7 @@ QtObject {
 
     // The new version's call to action, for the toast and the desktop notification: "update"
     // (download it), "restart" (it is on disk), "details" (a package manager installs it), or "".
-    readonly property string offer: status === "available" ? (appimage ? "update" : "details")
+    readonly property string offer: status === "available" ? (selfUpdating ? "update" : "details")
         : status === "ready" || status === "installed" ? "restart" : ""
     readonly property string offerTitle: status === "available" ? qsTr("Hyperbox %1 is available").arg(newVersion)
         : status === "ready" ? qsTr("Hyperbox %1 is ready").arg(newVersion)

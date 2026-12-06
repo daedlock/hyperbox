@@ -47,11 +47,6 @@ pub trait Platform: Sync {
     /// What About and a report call a release install that updates itself.
     fn install_label(&self) -> &'static str;
 
-    /// The running program came from a release package that updates itself.
-    fn release_package(&self) -> bool {
-        false
-    }
-
     /// The path that starts Hyperbox from outside (the agents' command in Settings › AI). This
     /// binary unless the install has a better entry point; neither is on PATH for sure.
     fn executable(&self) -> String {

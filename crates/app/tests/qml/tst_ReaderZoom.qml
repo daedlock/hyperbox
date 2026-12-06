@@ -36,7 +36,10 @@ Item {
     }
 
     property real clock: 1000
+    property real startY: 0
     readonly property var list: shell.listPane.listView
+    // The WheelScroller's step for one notch.
+    function notch() { return Math.pow(Math.max(1, list.height), 2 / 3) * Qt.styleHints.wheelScrollLines / 3 }
     readonly property var reader: shell.readerPane.flickable
     // The list's overscroll transform (`transform` cannot be bound: read it each time).
     function stretch() { return list.contentItem.transform[0] ?? null }
@@ -79,6 +82,9 @@ Item {
                   test.list.contentY = top
                   WheelInput.sendAt(p.x, p.y, 0, 0, 0, 120, Qt.NoScrollPhase, false, 0, test.clock)
                   check(test.stretch().y === 0 && test.list.contentY === top, "a mouse wheel at the top does nothing")
+                  // macOS gives a mouse wheel a pixel delta too: still a wheel, by its source.
+                  WheelInput.sendAt(p.x, p.y, 0, 60, 0, 120, Qt.NoScrollPhase, false, 0, test.clock)
+                  check(test.stretch().y === 0 && test.list.contentY === top, "a mouse wheel with a pixel delta at the top does nothing")
                   // Fingers past the top whose lift the window never gets, then a mouse notch.
                   test.begin(p)
                   for (let i = 0; i < 4; i++) test.update(p, 4)
@@ -119,6 +125,19 @@ Item {
               } },
             { what: "a pause ends a phaseless stretch", until: () => test.stretch().y === 0,
               then: () => {
+                  const p = test.center(test.list)
+                  test.startY = test.list.contentY
+                  // A macOS mouse wheel: a pixel delta (the line width estimate) with the notch.
+                  WheelInput.sendAt(p.x, p.y, 0, -40, 0, -120, Qt.NoScrollPhase, false, 0, test.clock)
+                  check(test.stretch().y === 0, "a mouse wheel with a pixel delta never stretches")
+              } },
+            { what: "a mouse wheel with a pixel delta moves one notch, not its pixels", until: () => Math.abs(test.list.contentY - test.startY - test.notch()) < 0.5,
+              then: () => {
+                  const p = test.center(test.list)
+                  const end = test.list.originY + test.list.contentHeight + test.list.bottomMargin - test.list.height
+                  test.list.contentY = end
+                  WheelInput.sendAt(p.x, p.y, 0, -40, 0, -120, Qt.NoScrollPhase, false, 0, test.clock)
+                  check(test.stretch().y === 0 && test.list.contentY === end, "a mouse wheel at the end never scrolls past it: " + (test.list.contentY - end))
                   shell.listPane.currentIndex = test.row("Your weekly digest")
               } },
             { what: "the weekly digest shows in a web view", until: () => test.htmlBody() && test.htmlBody().ready && test.htmlBody().page,

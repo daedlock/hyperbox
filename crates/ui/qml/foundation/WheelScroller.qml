@@ -13,11 +13,14 @@ import Hyperbox.Ui
 //   (GestureMotion.rubberBand, a transform: contentY stays at the end, so the view lays out
 //   nothing), and it springs back when the fingers lift. A view that opts in keeps such a scroll
 //   (the item below no longer gets it), so only outer views set it. Not under reduced motion.
-//   A mouse never stretches, and the stretch never outlives the fingers: it also springs back on
-//   a wheel notch, a press, a pointer that moves (two fingers on a touchpad move no pointer) and,
-//   for a touchpad without scroll phases (no ScrollEnd ever comes), after a pause, as the gesture
-//   recognizer ends such a swipe. Without this, a ScrollEnd the window never got (the pointer
-//   left it, a continuous source) left the list past its top for good.
+//   A mouse never stretches and never scrolls past an end, as on macOS, where only a trackpad or a
+//   Magic Mouse is elastic. Fingers are known by the event's source (WheelSource), not by its
+//   deltas: macOS gives a mouse wheel a pixel delta too, and the wheel then stretched the list.
+//   The stretch never outlives the fingers: it also springs back on a wheel notch, a press, a
+//   pointer that moves (two fingers on a touchpad move no pointer) and, for a touchpad without
+//   scroll phases (no ScrollEnd ever comes), after a pause, as the gesture recognizer ends such a
+//   swipe. Without this, a ScrollEnd the window never got (the pointer left it, a continuous
+//   source) left the list past its top for good.
 // Qt's own Flickable wheel (a kinetic flick per notch, about 72 px) is replaced. The scroller lies
 // over the view, so it also takes the wheel over content that would keep it (an HTML mail view).
 // It is an Item with a WheelHandler only, so presses, clicks and hover go through (a MouseArea,
@@ -84,16 +87,21 @@ Item {
         recent.restart()
     }
 
+    // Reads each wheel event's source before the handler below gets it.
+    WheelSource { id: wheelSource; anchors.fill: parent }
+
     WheelHandler {
         target: null
         // WheelHandler takes only a mouse wheel by default: touchpad events (Wayland's finger
         // source) then went past it, to the list's Flickable or into Chromium's view.
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-        onWheel: event => root.handle(event)
+        onWheel: event => root.handle(event, wheelSource.fingers)
     }
 
-    // One wheel event: { angleDelta, pixelDelta, phase, modifiers, accepted }.
-    function handle(wheel) {
+    // One wheel event: { angleDelta, pixelDelta, phase, modifiers, accepted }, from `fingers` on a
+    // touchpad (or a Magic Mouse) or from a wheel. Fingers are known by the event's source, never
+    // by its deltas: macOS gives a mouse wheel a pixel delta too.
+    function handle(wheel, fingers) {
         if (wheel.modifiers & Qt.ControlModifier) {
             wheel.accepted = false
             return
@@ -106,7 +114,6 @@ Item {
             startGlide()
             return
         }
-        const fingers = wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0
         // A mouse notch (or a new scroll's begin) ends a stretch whose lift never came.
         if (!fingers) springBack()
         const dy = fingers ? wheel.pixelDelta.y * touchpadFactor : wheel.angleDelta.y / 120 * notch()

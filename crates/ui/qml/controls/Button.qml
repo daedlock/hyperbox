@@ -74,7 +74,7 @@ T.Button {
     // Set here so the contract holds and is testable; Qt fills these only while a screen reader runs.
     Accessible.role: Accessible.Button
     Accessible.name: text
-    Accessible.description: kbd
+    Accessible.description: KeyLabel.text(kbd)
 
     // A Row, not a RowLayout: the button's width comes from this sequence, and a layout rounds its
     // implicit width up (68.16 px of content reported as 69). A button wider than its content (a

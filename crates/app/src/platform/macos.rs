@@ -5,8 +5,13 @@ use super::Platform;
 use crate::system_setup::SystemChecks;
 
 pub mod dock;
+// The bridge file sits in `src/`: the cxx-qt build wants every bridge file in one folder.
+#[path = "../macos_ffi.rs"]
+mod macos_ffi;
 pub mod menubar;
 mod system;
+
+use macos_ffi::ffi;
 
 pub struct MacOS;
 

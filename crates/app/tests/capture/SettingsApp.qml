@@ -70,8 +70,36 @@ Item {
             if (page === "booking" && state !== "") Booking.useDemo(state)
             if (page === "privacy" && state === "blocked") Qt.callLater(() => pages().privacy.blockRemoteImages = true)
             if (state === "note") Qt.callLater(() => pages().windowChosen = "90")
+            if (state.startsWith("mac")) Qt.callLater(() => test.useMac(state))
             main.openSettingsSection(page.charAt(0).toUpperCase() + page.slice(1))
         }
+    }
+    // A system state on any desktop, as SystemSetup reads it on macOS:
+    // mac_<notifications>_<login>_<mail>[_nobadge], such as general+mac_off_approval_other or
+    // notifications+mac_on_on_hyperbox_nobadge. Notifications: on, off, quiet or unasked.
+    QtObject {
+        id: fakeSystem
+        property string defaultMail: "ok"
+        readonly property string mailHandler: "Mail"
+        property string login: "ok"
+        property string notifications: "ok"
+        property bool bannersOff: false
+        property string badge: "ok"
+        readonly property string tray: "unknown"
+        readonly property bool trayOptional: true
+        function refresh() {}
+        function askNotifications() {}
+        function makeDefaultMail() {}
+        function openSettings(check) {}
+    }
+    function useMac(state) {
+        const [, notifications, login, mail, badge] = state.split("_")
+        fakeSystem.notifications = { on: "ok", off: "needsYou", quiet: "needsYou", unasked: "unasked" }[notifications] ?? "ok"
+        fakeSystem.bannersOff = notifications === "quiet"
+        fakeSystem.login = login === "approval" ? "needsYou" : "ok"
+        fakeSystem.defaultMail = mail === "hyperbox" ? "ok" : "needsYou"
+        fakeSystem.badge = notifications !== "on" ? "unknown" : badge === "nobadge" ? "needsYou" : "ok"
+        pages().system = fakeSystem
     }
     function shoot() {
         audit.run(main, probe.overlay)

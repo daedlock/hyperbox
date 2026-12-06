@@ -3,10 +3,12 @@
 #include "rust/cxx.h"
 class QString;
 // The menu bar item (macOS): the brand's depth glyph as a template image, and a menu with the
-// inbox state, Open, New Message and Quit. `action` gets each choice by its number (menubar.rs).
-// Call on the GUI thread.
-void hyperbox_app_menubar_start(const QString &title, const QString &open, const QString &compose,
-                                const QString &quit, rust::Fn<void(std::uint8_t)> action);
+// inbox state, Open, New Message and Quit. `name` is the item's saved name in macOS. `action` gets
+// each choice by its number (menubar.rs), and the person's removal of the item. Call on the GUI
+// thread.
+void hyperbox_app_menubar_start(const QString &name, const QString &title, const QString &open,
+                                const QString &compose, const QString &quit,
+                                rust::Fn<void(std::uint8_t)> action);
 // The glyph (paper in the box while mail waits), the state line of the menu and the item's
 // accessibility description. The images are the 1x and 2x PNGs of that glyph.
 void hyperbox_app_menubar_show(rust::Slice<const std::uint8_t> image, rust::Slice<const std::uint8_t> image2x,

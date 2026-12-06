@@ -161,6 +161,7 @@ fn main() {
                 "src/mail_service.rs",
                 "src/invitation_card.rs",
                 "src/mailboxes.rs",
+                "src/system_setup.rs",
                 "src/page_heights.rs",
                 "src/desktop_theme.rs",
                 "src/themes.rs",

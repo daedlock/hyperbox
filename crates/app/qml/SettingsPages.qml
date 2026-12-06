@@ -28,6 +28,26 @@ Item {
     required property QtObject privacy
     required property QtObject notifications
     required property QtObject desktop
+    // What the desktop allows Hyperbox (SystemSetup, read again each time the app comes to the
+    // front): each check is ok, needsYou, unasked, unknown or unsupported, and a row shows only
+    // where its check is not unsupported.
+    property QtObject system: noSystem
+    QtObject {
+        id: noSystem
+        readonly property string defaultMail: "unsupported"
+        readonly property string login: "unsupported"
+        readonly property string notifications: "unsupported"
+        readonly property string badge: "unsupported"
+        readonly property string tray: "unsupported"
+        readonly property bool trayOptional: false
+        function refresh() {}
+    }
+    // A change of the login item can wait for the person's approval: read the system again.
+    Connections {
+        target: root.notifications
+        enabled: root.system.login !== "unsupported"
+        function onLoginChanged() { root.system.refresh() }
+    }
     // { preparedPages } (QtCore Settings in Main.qml; the reader reads it).
     required property QtObject advanced
     // { defaultReply: reply | replyAll } (QtCore Settings in Main.qml; the mail reads it).
@@ -394,11 +414,42 @@ Item {
         readonly property bool settling: flow.status === "checking" || flow.status === "restarting"
 
         SettingGroup {
+            visible: root.system.defaultMail !== "unsupported"
+            title: qsTr("Email links")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Default email app")
+                    description: root.system.defaultMail === "ok"
+                        ? qsTr("Email links open a new message in Hyperbox.")
+                        : qsTr("%1 opens email links now.").arg(root.system.mailHandler || qsTr("Another app"))
+                    Button {
+                        objectName: "systemDefaultMail"
+                        visible: root.system.defaultMail === "needsYou"
+                        text: qsTr("Use Hyperbox")
+                        onClicked: root.system.makeDefaultMail()
+                    }
+                }
+            }
+        }
+        SettingGroup {
             title: qsTr("Startup")
             SettingCard {
                 SettingRow {
+                    id: loginRow
+                    // macOS registers the login item at once, but runs it only after the person
+                    // allows it in System Settings › General › Login Items.
+                    readonly property bool waits: root.system.login === "needsYou"
                     title: qsTr("Start Hyperbox at login")
-                    description: qsTr("Hyperbox runs in the background after you log in.")
+                    status: waits ? "warning" : ""
+                    description: waits ? qsTr("macOS waits for your approval in Login Items.")
+                        : qsTr("Hyperbox runs in the background after you log in.")
+                    Button {
+                        objectName: "systemLoginItems"
+                        visible: loginRow.waits
+                        text: qsTr("Open Login Items")
+                        trailingIcon: "external"
+                        onClicked: root.system.openSettings("login")
+                    }
                     Switch {
                         id: loginSwitch
                         text: qsTr("Start Hyperbox at login")
@@ -416,11 +467,17 @@ Item {
                         }
                     }
                 }
-                // macOS only: the menu bar item (Apple's guidelines let the person choose).
+                // The macOS menu bar item: Apple's guidelines let the person choose.
                 SettingRow {
-                    visible: Qt.platform.os === "osx"
+                    visible: root.system.trayOptional
                     title: qsTr("Show Hyperbox in the menu bar")
                     description: qsTr("The icon fills with paper when new mail waits and is empty when the inbox is clear.")
+                    // macOS can hide the item (System Settings › Menu Bar) and does not tell the app.
+                    details: TextLink {
+                        visible: root.system.tray === "unknown"
+                        text: qsTr("Not in the menu bar? Open Menu Bar settings")
+                        onClicked: root.system.openSettings("tray")
+                    }
                     Switch {
                         objectName: "menuBarSwitch"
                         text: qsTr("Show Hyperbox in the menu bar")
@@ -855,6 +912,59 @@ Item {
         title: qsTr("Notifications")
         lede: qsTr("Hyperbox tells you about new mail and bookings.")
 
+        // What the system allows: Hyperbox can ask once; after that only the system's settings
+        // change it.
+        SettingGroup {
+            visible: root.system.notifications !== "unsupported"
+            title: qsTr("macOS")
+            SettingCard {
+                SettingRow {
+                    id: systemNotifyRow
+                    readonly property string state: root.system.notifications
+                    title: qsTr("Notifications")
+                    status: state === "needsYou" ? "warning" : ""
+                    // Only macOS reads this check so far; another platform brings its own words.
+                    description: state === "unasked" ? qsTr("macOS asks you once. Until then, new mail shows no banner.")
+                        : state === "ok" ? qsTr("macOS shows Hyperbox banners and plays their sound.")
+                        : state === "needsYou" && root.system.bannersOff ? qsTr("Allowed, but macOS shows no banners for Hyperbox.")
+                        : state === "needsYou" ? qsTr("Turned off in System Settings. New mail shows no banner.")
+                        : ""
+                    Button {
+                        objectName: "systemAllowNotifications"
+                        visible: systemNotifyRow.state === "unasked"
+                        variant: "primary"
+                        text: qsTr("Allow notifications")
+                        onClicked: root.system.askNotifications()
+                    }
+                    Button {
+                        objectName: "systemNotificationSettings"
+                        visible: systemNotifyRow.state !== "unasked"
+                        text: qsTr("Open System Settings")
+                        trailingIcon: "external"
+                        onClicked: root.system.openSettings("notifications")
+                    }
+                }
+                SettingRow {
+                    id: systemBadgeRow
+                    readonly property string state: root.system.badge
+                    // The badge depends on notifications: it waits until they are on.
+                    readonly property bool allowed: root.system.notifications === "ok"
+                    visible: state !== "unsupported"
+                    title: qsTr("Badge on the Dock icon")
+                    paused: !allowed
+                    status: allowed && state === "needsYou" ? "warning" : ""
+                    description: !allowed ? qsTr("Shows when notifications are on.")
+                        : state === "needsYou" ? qsTr("Turned off in System Settings.")
+                        : qsTr("The new-mail count shows on the Hyperbox icon.")
+                    Button {
+                        visible: systemBadgeRow.allowed && systemBadgeRow.state === "needsYou"
+                        text: qsTr("Open System Settings")
+                        trailingIcon: "external"
+                        onClicked: root.system.openSettings("notifications")
+                    }
+                }
+            }
+        }
         SettingGroup {
             title: qsTr("Mail")
             SettingCard {

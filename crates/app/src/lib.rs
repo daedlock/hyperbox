@@ -47,6 +47,7 @@ pub mod sender_photo;
 pub mod service;
 mod spelling;
 pub mod startup;
+pub mod system_setup;
 pub mod themes;
 pub mod thread_list_model;
 pub mod thread_reader;

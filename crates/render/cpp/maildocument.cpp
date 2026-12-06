@@ -269,6 +269,9 @@ void LayoutWorker::run(LayoutJobPtr job)
         }
     }
     c.fetchImage = nullptr;
+    // The words' widths served the layout; a page keeps nothing of them (about 1 MB for a long
+    // newsletter).
+    for (auto& font : c.fonts) font.widths.clear();
     if (document) {
         QElapsedTimer decode;
         decode.start();
@@ -470,6 +473,7 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
     if (!m_container || !window()) return root;
 
     std::vector<QSGNode*> parents{ root };
+    bool needsImages = false;
     // One text node per run of the same color (a node has one color), inside the current clip.
     QSGTextNode* text = nullptr;
     QColor textColor;
@@ -505,7 +509,12 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             QSGTexture* texture = m_textures.value(key);
             if (!texture) {
                 const auto decoded = m_container->images.constFind(op.image);
-                if (decoded == m_container->images.constEnd()) break;
+                if (decoded == m_container->images.constEnd()) {
+                    // Its texture went (the scene graph stopped while the page was on the shelf,
+                    // its decoded images gone with it): a layout decodes it again.
+                    if (m_sources.contains(op.image) && !needsImages) needsImages = true;
+                    break;
+                }
                 // A texture of its own, never in the atlas: an atlas texture has no mipmaps,
                 // and a mipmapped sampler then reads it as black.
                 texture = window()->createTextureFromImage(rounded(*decoded, op.radius, op.rect.size()));
@@ -567,6 +576,7 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             break;
         }
     }
+    if (needsImages) QMetaObject::invokeMethod(this, [this] { scheduleLayout("images"); }, Qt::QueuedConnection);
     qCDebug(lcPage) << "nodes" << clock.elapsed() << "ms:" << ops.size() << "ops," << m_textures.size() << "textures";
     return root;
 }
@@ -584,6 +594,16 @@ void MailDocument::listenForImages(bool listened)
     for (const QString& key : std::as_const(m_requested))
         if (!m_sources.contains(key)) m_wanted.insert(key);
     m_requested.clear();
+    // On the shelf, the page keeps its nodes and their textures, which draw it at once when a
+    // card takes it back; the decoded images only make textures again, so they go (a newsletter
+    // holds 20 MB of them at its drawn size) and come back from the bytes in a layout when a
+    // texture is missing (`updatePaintNode`).
+    if (m_container) m_container->images.clear();
+}
+
+int MailDocument::decodedImages() const
+{
+    return m_container ? int(m_container->images.size()) : 0;
 }
 
 void MailDocument::requestImages()

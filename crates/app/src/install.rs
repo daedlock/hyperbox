@@ -4,14 +4,16 @@
 //! 1. `HYPERBOX_UPDATE_EXPLANATION` set at build time: a package; About shows that text.
 //! 2. `/opt/hyperbox/package.json` while the running program is inside `/opt/hyperbox/`: a
 //!    package; About shows the marker's update command.
-//! 3. Velopack's install context (an AppImage that `vpk pack` made), and the updater compiled in
-//!    and not turned off with `HYPERBOX_DISABLE_AUTOUPDATE=1`: an AppImage that updates itself.
+//! 3. Velopack's install context (a release that `vpk pack` made: the AppImage, the macOS app
+//!    bundle), and the updater compiled in and not turned off with
+//!    `HYPERBOX_DISABLE_AUTOUPDATE=1`: a release that updates itself.
 //! 4. Anything else: a source build, with no checks.
 //!
 //! A package never downloads or replaces itself; it may check the release feed to say that a
 //! newer version exists.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::Deserialize;
 
@@ -26,8 +28,9 @@ const MARKER: &str = "package.json";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
-    /// The AppImage updates itself through Velopack.
-    AppImage,
+    /// The release updates itself through Velopack (the AppImage, the macOS app bundle). The
+    /// platform names it for the person (`Platform::install_label`).
+    SelfUpdating,
     /// A package manager updates Hyperbox.
     Package(Package),
     /// A source build: no checks.
@@ -91,10 +94,32 @@ pub fn decide(facts: &Facts) -> Kind {
         });
     }
     if facts.self_update {
-        Kind::AppImage
+        Kind::SelfUpdating
     } else {
         Kind::Source
     }
+}
+
+/// How this copy was installed, decided once from the facts of this process.
+pub fn kind() -> &'static Kind {
+    static KIND: OnceLock<Kind> = OnceLock::new();
+    KIND.get_or_init(|| {
+        let marker = read_marker();
+        decide(&Facts {
+            explanation: UPDATE_EXPLANATION,
+            marker: marker.as_deref(),
+            self_update: self_updating(),
+        })
+    })
+}
+
+#[cfg(feature = "updater")]
+fn self_updating() -> bool {
+    crate::updater::active()
+}
+#[cfg(not(feature = "updater"))]
+fn self_updating() -> bool {
+    false
 }
 
 /// The packager turned the updater off at build time.
@@ -208,7 +233,7 @@ mod tests {
 
     #[test]
     fn a_blank_explanation_counts_as_none() {
-        assert_eq!(decide(&facts(Some("  "), None, true)), Kind::AppImage);
+        assert_eq!(decide(&facts(Some("  "), None, true)), Kind::SelfUpdating);
     }
 
     #[test]
@@ -235,7 +260,7 @@ mod tests {
     fn an_appimage_and_a_source_build() {
         // An AppImage on a computer that also has the package: `read_marker` gives no text
         // because the program is not in /opt/hyperbox, so the AppImage stays an AppImage.
-        assert_eq!(decide(&facts(None, None, true)), Kind::AppImage);
+        assert_eq!(decide(&facts(None, None, true)), Kind::SelfUpdating);
         assert_eq!(decide(&facts(None, None, false)), Kind::Source);
     }
 
@@ -255,7 +280,7 @@ mod tests {
         assert_eq!(marker, None);
         assert_eq!(
             decide(&facts(None, marker.as_deref(), true)),
-            Kind::AppImage
+            Kind::SelfUpdating
         );
         // A folder whose name only starts with the package folder's name is not inside it.
         let sibling = root.path().join("opt/hyperbox-old/hyperbox");

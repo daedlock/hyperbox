@@ -1,10 +1,11 @@
-//! Updates of the AppImage through Velopack (docs/adr/0017). Only an AppImage that `vpk pack`
-//! made has an install context (`usr/bin/UpdateNix`, `usr/bin/sq.version`, `$APPIMAGE`); a
+//! Updates of a release through Velopack (docs/adr/0017): the AppImage on Linux, the app bundle
+//! on macOS. Only a release that `vpk pack` made has an install context (the AppImage's
+//! `usr/bin/UpdateNix`, `usr/bin/sq.version` and `$APPIMAGE`; the bundle's `UpdateMac`); a
 //! source build or a package has none, and then nothing here does anything.
 //!
 //! `updates.rs` drives it from its worker thread: a check, a download with progress, and the
 //! choice to apply the update when the app quits (with or without starting it again). The new
-//! AppImage replaces the old one after the process ends; if the app did not quit cleanly, the
+//! release replaces the old one after the process ends; if the app did not quit cleanly, the
 //! next start applies it first.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -29,9 +30,9 @@ static METERED: AtomicBool = AtomicBool::new(false);
 pub enum OnQuit {
     /// It waits ("Install updates automatically" off, and nobody asked).
     Keep = 0,
-    /// It replaces the AppImage; the app does not start again.
+    /// It replaces the release; the app does not start again.
     Apply = 1,
-    /// It replaces the AppImage and starts it ("Restart to update").
+    /// It replaces the release and starts it ("Restart to update").
     Restart = 2,
 }
 static ON_QUIT: AtomicU8 = AtomicU8::new(OnQuit::Apply as u8);
@@ -73,7 +74,7 @@ fn new_manager(source: impl UpdateSource + 'static) -> Option<UpdateManager> {
     UpdateManager::new(source, None, None).ok()
 }
 
-/// This AppImage can update itself.
+/// This release can update itself: Velopack found its install context.
 pub fn active() -> bool {
     MANAGER.get().is_some()
 }
@@ -129,9 +130,9 @@ pub fn set_on_quit(on_quit: OnQuit) {
     ON_QUIT.store(on_quit as u8, Ordering::Relaxed);
 }
 
-/// Called as the app quits: a downloaded version replaces the AppImage once this process ends,
+/// Called as the app quits: a downloaded version replaces the release once this process ends,
 /// unless it must wait ("Install updates automatically" off and nobody pressed "Restart to
-/// update"). With a restart, Velopack starts the new AppImage when it is done.
+/// update"). With a restart, Velopack starts the new release when it is done.
 pub fn apply_on_quit() {
     let Some(manager) = MANAGER.get() else {
         return;

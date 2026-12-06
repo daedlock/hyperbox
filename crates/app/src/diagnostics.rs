@@ -12,6 +12,7 @@ use std::ffi::{CStr, c_char};
 
 use hyperbox_core::profile;
 
+use crate::install::{self, Kind};
 use crate::platform;
 
 unsafe extern "C" {
@@ -49,10 +50,10 @@ fn system() -> String {
     } else {
         profile::NAME
     };
-    let install = match install() {
-        Install::Package => "package",
-        Install::SelfUpdating => platform::current().install_label(),
-        Install::Source => "source build",
+    let install = match install::kind() {
+        Kind::Package(_) => "package",
+        Kind::SelfUpdating => platform::current().install_label(),
+        Kind::Source => "source build",
     };
     let (desktop, session) = desktop();
     format!(
@@ -70,15 +71,15 @@ fn system() -> String {
 /// The bug report form on GitHub, with the version, the install type and the system filled in
 /// (`.github/ISSUE_TEMPLATE/bug_report.yml`: a field takes the query value of its id).
 pub fn report_url() -> String {
-    let install = match install() {
-        Install::Package => "AUR (hyperbox-bin)".to_owned(),
-        Install::SelfUpdating => {
+    let install = match install::kind() {
+        Kind::Package(_) => "AUR (hyperbox-bin)".to_owned(),
+        Kind::SelfUpdating => {
             format!(
                 "{} (install script or download)",
                 platform::current().install_label()
             )
         }
-        Install::Source => "Source build".to_owned(),
+        Kind::Source => "Source build".to_owned(),
     };
     let (desktop, session) = desktop();
     let mut url =
@@ -107,23 +108,6 @@ pub fn logs_folder() -> String {
                 .map(|rest| format!("~/{}", rest.display()))
         })
         .unwrap_or_else(|| logs.display().to_string())
-}
-
-enum Install {
-    Package,
-    /// A release package that updates itself: the AppImage, the DMG's app bundle.
-    SelfUpdating,
-    Source,
-}
-
-fn install() -> Install {
-    if crate::install::is_package() {
-        Install::Package
-    } else if platform::current().release_package() {
-        Install::SelfUpdating
-    } else {
-        Install::Source
-    }
 }
 
 /// The desktop's name and its session type (`wayland`, `x11`).

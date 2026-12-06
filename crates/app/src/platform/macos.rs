@@ -35,14 +35,6 @@ impl Platform for MacOS {
         "macOS app"
     }
 
-    /// The DMG's bundle, with its updater beside the binary (`packaging/macos/build.sh`).
-    fn release_package(&self) -> bool {
-        std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|dir| dir.join("UpdateMac").is_file()))
-            .unwrap_or(false)
-    }
-
     fn compose_word(&self) -> &'static str {
         "New Message"
     }

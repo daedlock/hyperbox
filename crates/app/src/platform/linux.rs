@@ -64,10 +64,6 @@ impl Platform for Linux {
         "AppImage"
     }
 
-    fn release_package(&self) -> bool {
-        AppImage::from_env().is_some()
-    }
-
     /// This AppImage, else this binary. `$APPIMAGE` alone is not enough: a Hyperbox started from
     /// another AppImage's terminal inherits that one's (`AppImage::from_env` checks).
     fn executable(&self) -> String {

@@ -19,7 +19,8 @@ use hyperbox_desktop::notifications::APP_ID;
 /// The line that says the AppImage wrote this desktop entry.
 const MARKER: &str = "X-Hyperbox-AppImage=true";
 
-const DESKTOP_ENTRY: &str = include_str!("../../desktop/data/email.hyperbox.Hyperbox.desktop");
+const DESKTOP_ENTRY: &str =
+    include_str!("../../../../desktop/data/email.hyperbox.Hyperbox.desktop");
 
 /// The AppImage's own path and its mount (`$APPIMAGE`, `$APPDIR`, set by the AppImage runtime).
 pub struct AppImage {

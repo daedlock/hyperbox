@@ -33,12 +33,16 @@ fn main() {
     if std::env::args().any(|a| a == "--test-notification") {
         std::process::exit(hyperbox::send_test_notification());
     }
-    #[cfg(target_os = "linux")]
-    linux_start();
+    let platform = hyperbox::platform::current();
+    // A command of this system that ends the process (the installer's `--register`).
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = platform.before_qt(&args) {
+        std::process::exit(code);
+    }
     // SAFETY: no other thread exists yet.
     unsafe {
         hyperbox::configure_rendering();
-        hyperbox::platform::configure_qt(hyperbox::platform::current());
+        hyperbox::platform::configure_qt(platform);
     }
     // Real mail by default; `--demo` shows the demo Accounts (never touching real data).
     let demo = std::env::args().any(|a| a == "--demo");
@@ -46,22 +50,13 @@ fn main() {
     // activation.
     let launch = {
         use hyperbox_desktop::application::Launch;
-        let args: Vec<String> = std::env::args().skip(1).collect();
         match Launch::of_links(args.iter().map(String::as_str)) {
             Launch::Open if args.iter().any(|a| a == "--compose") => Launch::Compose,
             launch => launch,
         }
     };
-    // An AppImage installs its launcher files, and so does a dev profile, with its dev icon.
-    #[cfg(target_os = "linux")]
-    {
-        let data_home = hyperbox::service::data_home();
-        if let Some(appimage) = hyperbox::appimage::AppImage::from_env() {
-            hyperbox::appimage::integrate(&appimage, &data_home);
-        } else {
-            hyperbox::dev_launcher::integrate(&data_home);
-        }
-    }
+    // The launcher files of this install (an AppImage, or a dev profile with its dev icon).
+    platform.integrate(&hyperbox::service::data_home());
     let mode = if demo {
         hyperbox::service::Mode::Demo
     } else {
@@ -106,8 +101,7 @@ fn main() {
         engine.as_mut().load(&QUrl::from(MAIN_QML));
         if let Some(primary) = &instance {
             primary.watch(engine);
-            #[cfg(target_os = "linux")]
-            hyperbox::instance::serve_bus();
+            platform.serve_launches();
             if launch != hyperbox_desktop::application::Launch::Open {
                 hyperbox::instance::launch("", &launch);
             }
@@ -121,36 +115,4 @@ fn main() {
     hyperbox::updater::apply_on_quit();
     hyperbox::updates::after_quit();
     std::process::exit(code);
-}
-
-/// The Linux-only steps before Qt: the installer command.
-#[cfg(target_os = "linux")]
-fn linux_start() {
-    // The installer (packaging/install.sh): the AppImage's launcher files, then exit.
-    if std::env::args().any(|a| a == "--register") {
-        std::process::exit(register());
-    }
-}
-
-/// `--register`: 0 when the launcher files are right, 2 when another install's desktop entry
-/// stays, 1 on a failure.
-#[cfg(target_os = "linux")]
-fn register() -> i32 {
-    use hyperbox::appimage::{AppImage, Integration, integrate};
-    let Some(appimage) = AppImage::from_env() else {
-        eprintln!("hyperbox: --register works only in the AppImage");
-        return 1;
-    };
-    let data_home = hyperbox::service::data_home();
-    match integrate(&appimage, &data_home) {
-        Integration::Done => 0,
-        Integration::OtherInstall => {
-            eprintln!(
-                "hyperbox: {} has the desktop entry of another install; it stays",
-                data_home.join("applications").display()
-            );
-            2
-        }
-        Integration::Failed => 1,
-    }
 }

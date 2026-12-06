@@ -20,8 +20,11 @@ pub mod qobject {
         #[qobject]
         #[qml_element]
         #[qml_singleton]
-        // "appimage" (or "bundle", the macOS app), "package" or "source".
+        // "appimage" (a release that updates itself: the AppImage, the macOS app), "package" or
+        // "source".
         #[qproperty(QString, kind, READ, CONSTANT)]
+        // What About calls a release that updates itself: "AppImage", "macOS app".
+        #[qproperty(QString, install_label, READ, CONSTANT, cxx_name = "installLabel")]
         #[qproperty(QString, state, READ, NOTIFY)]
         // The new version ("0.2.0"); empty when none is known.
         #[qproperty(QString, new_version, READ, NOTIFY, cxx_name = "newVersion")]
@@ -87,6 +90,7 @@ use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::QString;
 
 use crate::install::{self, Kind};
+use crate::platform;
 
 /// The release feed is one request; GitHub allows 60 an hour for each address.
 const INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
@@ -104,6 +108,7 @@ static RESTART_SELF: AtomicBool = AtomicBool::new(false);
 
 pub struct UpdatesRust {
     kind: QString,
+    install_label: QString,
     state: QString,
     new_version: QString,
     new_size: f64,
@@ -146,14 +151,13 @@ impl Default for UpdatesRust {
     fn default() -> Self {
         let q = |s: &str| QString::from(s);
         let (kind_name, package) = match kind() {
-            // The DMG's bundle updates itself as the AppImage does; About names it a macOS app.
-            Kind::AppImage if cfg!(target_os = "macos") => ("bundle", None),
             Kind::AppImage => ("appimage", None),
             Kind::Package(p) => ("package", Some(p)),
             Kind::Source => ("source", None),
         };
         Self {
             kind: q(kind_name),
+            install_label: q(platform::current().install_label()),
             state: q(if kind_name == "source" {
                 "unsupported"
             } else {
@@ -230,7 +234,7 @@ impl cxx_qt::Initialize for qobject::Updates {
         let spawned = std::thread::Builder::new()
             .name("updates".into())
             .spawn(move || {
-                lower_priority();
+                platform::current().lower_priority();
                 Worker::new(qt, tx).run(rx);
             });
         if let Err(e) = spawned {
@@ -351,34 +355,6 @@ pub fn after_quit() {
         .spawn();
     if let Err(e) = spawned {
         log::error!("cannot start Hyperbox again: {e}");
-    }
-}
-
-/// The mail and the window come first: this thread gets the lowest CPU priority (nice 19) and the
-/// idle I/O class. Both apply to the calling thread only.
-#[cfg(target_os = "linux")]
-fn lower_priority() {
-    // SAFETY: plain syscalls on this thread's own id.
-    unsafe {
-        let tid = libc::gettid() as libc::id_t;
-        libc::setpriority(libc::PRIO_PROCESS, tid, 19);
-        const IOPRIO_WHO_PROCESS: libc::c_long = 1;
-        const IOPRIO_CLASS_IDLE: libc::c_long = 3;
-        libc::syscall(
-            libc::SYS_ioprio_set,
-            IOPRIO_WHO_PROCESS,
-            tid as libc::c_long,
-            IOPRIO_CLASS_IDLE << 13,
-        );
-    }
-}
-
-/// The mail and the window come first: this thread joins the background class (CPU and I/O).
-#[cfg(target_os = "macos")]
-fn lower_priority() {
-    // SAFETY: a plain call for the calling thread.
-    unsafe {
-        libc::setpriority(libc::PRIO_DARWIN_THREAD, 0, libc::PRIO_DARWIN_BG);
     }
 }
 
@@ -602,7 +578,7 @@ impl Worker {
         let downloading = self.downloading.clone();
         let done = self.commands.clone();
         std::thread::spawn(move || {
-            lower_priority();
+            platform::current().lower_priority();
             let result = download_appimage(qt);
             downloading.store(false, Ordering::Relaxed);
             if let Err(e) = &result {

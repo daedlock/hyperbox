@@ -38,12 +38,12 @@ pub mod ffi {
 /// The glyphs (crates/desktop/data/icons/build.py): 18 px at 1x and 36 px at 2x, black and
 /// alpha, as a template image wants.
 const WAITS: (&[u8], &[u8]) = (
-    include_bytes!("../../desktop/data/icons/macos/menubar-waits.png"),
-    include_bytes!("../../desktop/data/icons/macos/menubar-waits@2x.png"),
+    include_bytes!("../../../../desktop/data/icons/macos/menubar-waits.png"),
+    include_bytes!("../../../../desktop/data/icons/macos/menubar-waits@2x.png"),
 );
 const CLEAR: (&[u8], &[u8]) = (
-    include_bytes!("../../desktop/data/icons/macos/menubar-clear.png"),
-    include_bytes!("../../desktop/data/icons/macos/menubar-clear@2x.png"),
+    include_bytes!("../../../../desktop/data/icons/macos/menubar-clear.png"),
+    include_bytes!("../../../../desktop/data/icons/macos/menubar-clear@2x.png"),
 );
 
 /// The item's choices, by the tag of their menu item (menubar.mm).

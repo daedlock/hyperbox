@@ -21,6 +21,7 @@ Item {
     }
     MailDocument { id: page; width: 600; images: true; defaultFont: Theme.text.body.font }
     property var asked: []
+    property int synced: 0
     Connections {
         target: page
         function onImageRequested(url) { test.asked.push(url.toString()) }
@@ -34,9 +35,12 @@ Item {
         steps: [
             { what: "the page asks for its images", then: () => { page.listenForImages(true); page.html = test.body() } },
             { what: "the images come", until: () => page.measured && test.asked.length === 3, then: () => {
+                test.synced = page.syncs
                 for (const url of test.asked) page.supplyImage(url, test.image)
             } },
-            { what: "the page draws its three images", until: () => drawn() === 3, then: () => {
+            // Once the sync has made their textures: a page shelved before that keeps its images
+            // until then (the textures are made from them), and drops them in that sync.
+            { what: "the page draws its three images", until: () => drawn() === 3 && page.syncs > test.synced, then: () => {
                 check(page.decodedImages() === 3, "the page holds its three decoded images, got " + page.decodedImages())
                 page.listenForImages(false)
                 check(page.decodedImages() === 0, "a page on the shelf holds no decoded image, got " + page.decodedImages())

@@ -1,7 +1,9 @@
 #pragma once
 
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QHash>
 #include <QtCore/QList>
+#include <QtCore/QMutex>
 #include <QtCore/QSet>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
@@ -25,6 +27,8 @@ class document;
 // One layout of a mail, as the page asks for it: everything the worker needs, no pointer back.
 struct LayoutJob {
     quint64 generation = 0;
+    // Since the page sent the job (the log: how long it waited for the worker and for the page).
+    QElapsedTimer sent;
     // What asked for this layout (the log): the inputs that changed since the last one.
     QByteArray why;
     // The document, with the opened quotes marked.
@@ -41,17 +45,38 @@ struct LayoutJob {
     QSizeF screen;
     // Device px per item px: the images decode at the size they show.
     qreal devicePixelRatio = 1;
-    // The bytes of the remote images the host fetched, and the images the last layout decoded
-    // (reused at the same size).
+    // The bytes of the remote images the host fetched, and what the last layout made that this
+    // one may reuse: the images it decoded (at the same size) and the runs it shaped.
     QHash<QString, QByteArray> sources;
     QHash<QString, QImage> decoded;
+    HtmlContainer::ShapedRuns shaped;
+    // The page's parsed document and its container, when only the width, the viewport or the
+    // zoom changed since they were parsed: the document lays out again as it is. Null: the
+    // worker parses. The document after its container: a document's destructor still calls its
+    // container, so the document must go first (members go in reverse order).
+    std::shared_ptr<HtmlContainer> container;
+    std::shared_ptr<litehtml::document> document;
+};
+using LayoutJobPtr = std::shared_ptr<LayoutJob>;
+
+// What a layout drew, apart from the document that drew it: the page reads it on the GUI thread
+// (hit tests) and in the scene graph's sync while the worker may lay the same document out again.
+struct Drawing {
+    std::vector<HtmlContainer::DrawOp> ops;
+    std::vector<HtmlContainer::Font> fonts;
+    QHash<QString, QImage> images;
+    HtmlContainer::ShapedRuns shaped;
 };
 
-// What a layout made: the container with its drawing and the document for hit tests; a null
-// container when the HTML gave no document.
+// What a layout made: the drawing, and the container with the document for hit tests and the
+// next layout; a null container when the HTML gave no document.
 struct LayoutResult {
     quint64 generation = 0;
     QByteArray why;
+    // The job, for its inputs: a late result still shows when they are the page's.
+    LayoutJobPtr job;
+    std::shared_ptr<Drawing> drawing;
+    // The document after its container (see LayoutJob).
     std::shared_ptr<HtmlContainer> container;
     std::shared_ptr<litehtml::document> document;
     // The page's height in item px, and its scale.
@@ -59,29 +84,43 @@ struct LayoutResult {
     qreal fit = 1;
     // Remote images the page wants and does not have.
     QList<QUrl> wanted;
-    // What the layout took, all and in its parts (the log).
+    // What the layout took, all and in its parts, and whether it parsed the document (the log).
     qint64 ms = 0;
     qint64 parseMs = 0;
     qint64 renderMs = 0;
     qint64 drawMs = 0;
     qint64 shapeMs = 0;
+    bool parsed = false;
+    int measures = 0;
+    qint64 measureNs = 0;
+    // How long the job waited in the layout thread's queue before it ran.
+    qint64 waitedMs = 0;
 };
-using LayoutJobPtr = std::shared_ptr<LayoutJob>;
 using LayoutResultPtr = std::shared_ptr<LayoutResult>;
 
 // Lays out mail pages off the GUI thread (docs/adr/0022): one worker per page, all in one
 // layout thread, so a long mail never holds a frame. Fonts and metrics are Qt's, made in the
-// thread; the result moves to the page whole.
+// thread; the result moves to the page whole. The page takes it (`take`) in its polish or when
+// `done` reaches it: while a window resizes, the threaded render loop waits for the render
+// thread most of each frame, and a result sent as an event reached the page frames later (up
+// to 450 ms behind, growing), while the polish runs on every frame of the resize.
 class LayoutWorker : public QObject {
     Q_OBJECT
 public:
     explicit LayoutWorker(QObject* parent = nullptr);
+    // The finished result, once; null when none waits.
+    LayoutResultPtr take();
 
 public slots:
     void run(LayoutJobPtr job);
 
 signals:
-    void done(LayoutResultPtr result);
+    // A result waits in `take`.
+    void done();
+
+private:
+    QMutex m_lock;
+    LayoutResultPtr m_ready;
 };
 
 // One mail's HTML, laid out by litehtml and drawn as scene graph nodes (docs/adr/0022): text in
@@ -110,8 +149,10 @@ class MailDocument : public QQuickItem {
     // thread shapes them: always 0).
     Q_PROPERTY(int syncs READ syncs NOTIFY syncsChanged)
     Q_PROPERTY(int shapedInSync READ shapedInSync NOTIFY syncsChanged)
-    // How many layouts this page applied (for tests: one per real change).
+    // How many layouts this page applied (for tests: one per real change), and the item width
+    // the current one was laid out for: while the width moves, at most one layout behind it.
     Q_PROPERTY(int layouts READ layouts NOTIFY layoutsChanged)
+    Q_PROPERTY(qreal layoutWidth READ layoutWidth NOTIFY layoutsChanged)
     Q_PROPERTY(QUrl hoveredLink READ hoveredLink NOTIFY hoveredLinkChanged)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged)
 
@@ -140,6 +181,7 @@ public:
     int syncs() const { return m_syncs; }
     int shapedInSync() const { return m_shapedInSync; }
     int layouts() const { return m_layouts; }
+    qreal layoutWidth() const { return m_layoutWidth; }
     QUrl hoveredLink() const { return m_hoveredLink; }
     bool hasSelection() const { return m_selectionStart >= 0 && m_selectionEnd >= 0; }
 
@@ -212,7 +254,8 @@ protected:
     void releaseResources() override;
 
 private slots:
-    void applyLayout(LayoutResultPtr result);
+    // Applies the worker's finished result, when one waits.
+    void takeResult();
     // The scene graph went (render thread): so did the textures.
     void invalidateSceneGraph();
 
@@ -222,6 +265,7 @@ private:
         int character = 0;
     };
     void layout();
+    void applyLayout(const LayoutResultPtr& result);
     // `why` names the input that changed (the log); one layout runs per polish for all of them.
     void scheduleLayout(const char* why);
     QString documentWithOpenQuotes() const;
@@ -231,6 +275,10 @@ private:
     QPointF toPage(const QPointF& point) const { return point / m_fitScale; }
     QRectF toItem(const QRectF& rect) const;
     void setHoveredLink(const QUrl& link);
+    // On the shelf: the decoded images and the fonts' word widths go (they come back in a layout).
+    void shelve();
+    // The screen the window is on and its device pixel ratio (the layout's inputs).
+    void windowMetrics(QSizeF& screen, qreal& devicePixelRatio) const;
 
     QString m_html;
     bool m_images = false;
@@ -247,6 +295,7 @@ private:
     int m_syncs = 0;
     int m_shapedInSync = 0;
     int m_layouts = 0;
+    qreal m_layoutWidth = 0;
     QUrl m_hoveredLink;
     bool m_layoutDue = false;
     QByteArray m_why;
@@ -265,6 +314,11 @@ private:
     // page out once together, not once each (`supplyImage`).
     QTimer* m_imagesSettle = nullptr;
 
+    // The current layout's drawing, and the document it drew with its container: the pointer
+    // asks the document for links and clicks. A layout of the same document at another width
+    // takes the document and its container to the worker and brings them back with its result;
+    // until then the page has no document, and its drawing still shows.
+    std::shared_ptr<Drawing> m_drawing;
     std::shared_ptr<HtmlContainer> m_container;
     std::shared_ptr<litehtml::document> m_document;
     QSet<int> m_openQuotes;

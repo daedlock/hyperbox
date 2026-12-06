@@ -23,6 +23,10 @@ impl Platform for Linux {
 
     /// A StatusNotifierItem (`hyperbox_desktop::tray`): KDE Plasma, most bars, and GNOME with
     /// the AppIndicator extension.
+    fn capture_rhi_backend(&self) -> Option<&'static str> {
+        Some("opengl")
+    }
+
     fn has_tray(&self) -> bool {
         true
     }

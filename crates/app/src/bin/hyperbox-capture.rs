@@ -15,9 +15,9 @@ fn main() {
     }
     // Engine warnings on stderr, as the app logs them; no log file.
     hyperbox::diagnostics::start_stderr();
-    // Same pixels on every machine: no desktop window, no scaling, no desktop theme. The offscreen
-    // platform falls back to the software renderer, which cannot draw shaders; force the GPU
-    // renderer that the app uses on Linux. Qt logs go to stderr, not the journal.
+    // Same pixels on every machine: no desktop window, no scaling, no desktop theme. The GPU
+    // renderer where the offscreen platform would fall back to software (the platform says
+    // which). Qt logs go to stderr, not the journal.
     // SAFETY: no other thread exists yet.
     unsafe {
         // `HYPERBOX_CAPTURE_PLATFORM=wayland` runs on a real compositor instead, such as a headless
@@ -26,7 +26,9 @@ fn main() {
             std::env::var("HYPERBOX_CAPTURE_PLATFORM").unwrap_or_else(|_| "offscreen".into());
         std::env::set_var("QT_QPA_PLATFORM", platform);
         std::env::set_var("QT_QUICK_BACKEND", "rhi");
-        std::env::set_var("QSG_RHI_BACKEND", "opengl");
+        if let Some(backend) = hyperbox::platform::current().capture_rhi_backend() {
+            std::env::set_var("QSG_RHI_BACKEND", backend);
+        }
         std::env::set_var("QT_FORCE_STDERR_LOGGING", "1");
         // `HYPERBOX_CAPTURE_SCALE=1.6` runs at a desktop scale: sizes in device px (a web view's
         // texture) differ from the logical ones only then.

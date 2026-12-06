@@ -272,6 +272,9 @@ void LayoutWorker::run(LayoutJobPtr job)
         }
     }
     c.fetchImage = nullptr;
+    // The words' widths served the layout; a page keeps nothing of them (about 1 MB for a long
+    // newsletter).
+    for (auto& font : c.fonts) font.widths.clear();
     if (document) {
         QElapsedTimer after;
         after.start();
@@ -402,6 +405,7 @@ void MailDocument::applyLayout(LayoutResultPtr result)
         QMetaObject::invokeMethod(m_worker, [old] {}, Qt::QueuedConnection);
         m_container = result->container;
         m_document = result->document;
+        m_imagesDropped = false;
         m_container->anchorClicked = [this](const QUrl& url) { emit linkClicked(url); };
         m_container->quoteToggled = [this](int index) {
             m_openQuotes.insert(index);
@@ -485,6 +489,7 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
     // fade-in. A new text node starts each frame; a node already drawn is not added to.
     const qreal refresh = window()->screen() ? window()->screen()->refreshRate() : 60;
     const qint64 budget = qint64(qBound<qreal>(2, 0.4 * 1000 / qMax<qreal>(1, refresh), 6)) * 1000000;
+    bool needsImages = false;
     QSGTextNode* text = nullptr;
     QColor textColor;
     const auto textType = m_nativeText && qFuzzyCompare(m_fitScale, 1) ? QSGTextNode::NativeRendering
@@ -522,7 +527,13 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             QSGTexture* texture = m_textures.value(key);
             if (!texture) {
                 const auto decoded = m_container->images.constFind(op.image);
-                if (decoded == m_container->images.constEnd()) break;
+                if (decoded == m_container->images.constEnd()) {
+                    // Its texture went (the scene graph stopped while the page was on the shelf,
+                    // its decoded images gone with it): a layout decodes it again. Not for an
+                    // image the layout could not decode: that one has no texture to lose.
+                    if (m_imagesDropped) needsImages = true;
+                    break;
+                }
                 // A texture of its own, never in the atlas: an atlas texture has no mipmaps,
                 // and a mipmapped sampler then reads it as black.
                 texture = window()->createTextureFromImage(rounded(*decoded, op.radius, op.rect.size()));
@@ -577,6 +588,7 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             break;
         }
     }
+    if (needsImages) QMetaObject::invokeMethod(this, [this] { scheduleLayout("images"); }, Qt::QueuedConnection);
     const bool done = m_buildAt >= total;
     if (done) {
         ++m_syncs;
@@ -604,6 +616,19 @@ void MailDocument::listenForImages(bool listened)
     for (const QString& key : std::as_const(m_requested))
         if (!m_sources.contains(key)) m_wanted.insert(key);
     m_requested.clear();
+    // On the shelf, the page keeps its nodes and their textures, which draw it at once when a
+    // card takes it back; the decoded images only make textures again, so they go (a newsletter
+    // holds 20 MB of them at its drawn size) and come back from the bytes in a layout when a
+    // texture is missing (`updatePaintNode`).
+    if (m_container && !m_container->images.isEmpty()) {
+        m_container->images.clear();
+        m_imagesDropped = true;
+    }
+}
+
+int MailDocument::decodedImages() const
+{
+    return m_container ? int(m_container->images.size()) : 0;
 }
 
 void MailDocument::requestImages()

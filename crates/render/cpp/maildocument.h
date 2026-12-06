@@ -165,6 +165,8 @@ public:
     Q_INVOKABLE QVariantMap probe(const QString& text) const;
     // For tests: how many text runs the page drew.
     Q_INVOKABLE int textRuns() const;
+    // For tests: how many decoded images the page holds (none on the shelf).
+    Q_INVOKABLE int decodedImages() const;
     // For tests and the fidelity harness: the render tree, one line per box, indented by depth:
     // `tag#id.class x,y wxh` in page px, a text node as `text: "…"`.
     Q_INVOKABLE QString tree() const;
@@ -279,6 +281,8 @@ private:
     // window) is made again from the layout's images, which stay decoded at their drawn size.
     QHash<QString, QSGTexture*> m_textures;
     bool m_texturesStale = false;
+    // The shelf dropped the decoded images of the current layout (`listenForImages`).
+    bool m_imagesDropped = false;
     // The node build in progress (render thread): the next op to build and the clip nodes open.
     size_t m_buildAt = 0;
     std::vector<QSGNode*> m_buildParents;

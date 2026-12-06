@@ -63,6 +63,11 @@ pub trait Platform: Sync {
             .unwrap_or_else(|_| "hyperbox".into())
     }
 
+    /// Whether the system draws the app's menu bar (macOS): Main then makes the native menus.
+    fn native_menu_bar(&self) -> bool {
+        false
+    }
+
     /// The menu word for a new message. macOS menus say "New Message", as Mail's File menu does.
     fn compose_word(&self) -> &'static str {
         "Compose"

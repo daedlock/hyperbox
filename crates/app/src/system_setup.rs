@@ -38,8 +38,6 @@ pub mod qobject {
         #[qproperty(QString, badge, READ, NOTIFY)]
         // The tray or menu bar icon shows.
         #[qproperty(QString, tray, READ, NOTIFY)]
-        // The person chooses whether the icon shows (the macOS menu bar).
-        #[qproperty(bool, tray_optional, READ, CONSTANT, cxx_name = "trayOptional")]
         type SystemSetup = super::SystemSetupRust;
 
         /// Reads every state again, off the GUI thread.
@@ -78,7 +76,6 @@ pub struct SystemSetupRust {
     banners_off: bool,
     badge: QString,
     tray: QString,
-    tray_optional: bool,
 }
 
 impl Default for SystemSetupRust {
@@ -93,7 +90,6 @@ impl Default for SystemSetupRust {
             banners_off: false,
             badge: unsupported.clone(),
             tray: unsupported,
-            tray_optional: crate::platform::current().tray_optional(),
         }
     }
 }

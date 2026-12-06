@@ -12,8 +12,9 @@ import Hyperbox.Ui
 //         value: account.syncDays
 //         onActivated: v => account.syncDays = v
 //     }
-// An option is a string or { value, label, hint, icon, account, color, disabled, reason } (Listbox):
-// `color` is the account mark's own color, as a calendar's.
+// An option is a string or { value, label, hint, detail, icon, account, color, disabled, reason }
+// (Listbox): `color` is the account mark's own color, as a calendar's; `detail` is a second line in
+// the list only (the trigger shows the label).
 // `activated(value)` fires on a choice; the owner sets `value`. Click, Space, Enter, Alt Down, Up or
 // Down open the list with the keyboard on the value; a choice or Esc gives focus back here.
 T.Control {
@@ -34,6 +35,8 @@ T.Control {
     property string tooltip
     // The list's width, at least the trigger's.
     property int listWidth: 280
+    // A wider list at the end of a row opens under the trigger's right edge.
+    property bool listAtEnd: false
     // Draws a state without input, for the gallery and the state matrix: hover | active | focus | open.
     property string forceState: ""
     readonly property alias trigger: trigger
@@ -213,7 +216,7 @@ T.Control {
         active: false
         sourceComponent: Listbox {
             parent: trigger
-            x: trigger.leftInset
+            x: root.listAtEnd ? trigger.width - width : trigger.leftInset
             y: trigger.height + Theme.space1
             width: Math.max(root.listWidth, trigger.width - trigger.leftInset)
             options: root.options

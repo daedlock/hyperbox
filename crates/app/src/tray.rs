@@ -58,6 +58,9 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "quitRequested"]
         fn quit_requested(self: Pin<&mut Tray>);
+        /// The person removed the icon from the bar themselves (macOS: a Command-drag out).
+        #[qsignal]
+        fn removed(self: Pin<&mut Tray>);
     }
     impl cxx_qt::Threading for Tray {}
 }

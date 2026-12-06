@@ -295,6 +295,8 @@ Window {
             window.bringToFront()
             window.composeFromLaunch()
         }
+        // The person dragged the menu bar item out (macOS): the Settings switch follows.
+        function onRemoved() { notificationPrefs.menuBar = false }
         function onQuitRequested() {
             if (!shell.item) return Qt.quit()
             window.settingsOpen = false
@@ -477,6 +479,31 @@ Window {
         location: AppInfo.settingsFile
         category: "booking"
         property bool notify: true
+    }
+    // An agent shows a thread, a draft or an event (open_in_hyperbox; docs/adr/0023), and Open in
+    // Settings › AI › Recent activity.
+    Connections {
+        target: window.mailOpen ? Agents : null
+        function onOpenRequested(kind, account, target) { window.openAgentTarget(kind, account, target) }
+    }
+    // An agent reads and changes settings through the same Settings objects (docs/adr/0023).
+    AgentSettings {
+        source: window.mailOpen ? Agents : null
+        stores: ({ appearance: appearanceSettings, compose: composeSettings, privacy: privacySettings,
+                   notifications: notificationPrefs, booking: bookingPrefs })
+        onWritten: (category, name, value) => {
+            if (category === "booking" && name === "notify") Booking.setNotify(value)
+            else if (category === "compose" && name === "undoSend") Composer.setUndoWindow(value)
+        }
+        onChanged: category => settingsView.item?.pages.reloadSettings(category)
+    }
+    function openAgentTarget(kind, account, target) {
+        if (!shell.item) return
+        bringToFront()
+        if (kind === "event") return openCalendarAt("e:" + target, "")
+        settingsOpen = false
+        if (kind === "thread") onMail(() => routeNotification("thread", account, Number(target)))
+        else if (kind === "draft") onMail(() => shell.item.compose.resumeDraft(target))
     }
     // A booking change while the window is active: a toast where the person looks (the Notifier
     // shows it while the window is not active).
@@ -856,6 +883,7 @@ Window {
             enabled: window.settingsOpen && !window.adding
             onLoaded: window.routeSettingsAccount()
             sourceComponent: SettingsView {
+                system: SystemSetup
                 appearance: appearanceSettings
                 updates: updateFlow
                 notifications: notificationPrefs

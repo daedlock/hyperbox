@@ -136,6 +136,16 @@ _Avoid_: Availability, hours
 The Hyperbox web service that shows Booking pages and makes Bookings, separate from the app.
 _Avoid_: Booking server, backend
 
+### Agents
+
+**Agent**:
+An AI program on this computer (Claude Code, Codex, Cursor) that uses Hyperbox through MCP with its own key, which Hyperbox shows once and can stop at any time (docs/adr/0023).
+_Avoid_: Bot, assistant, integration, client
+
+**Agent access**:
+What one Agent may do in each Account: separate actions for mail (search and read, mark, archive and move, delete, write drafts, change signatures, send) and calendar, set in Settings › AI; search and read (and see events) is the base of its group, and Later is what a new Account gets. The Hyperbox group holds the settings that are not an Account's (appearance and themes; compose, mail list and snippets; privacy and notifications), one box each.
+_Avoid_: Permissions, scopes, grants
+
 ### Appearance
 
 **Theme**:

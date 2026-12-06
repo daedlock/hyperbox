@@ -14,6 +14,12 @@ fn main() {
     // SAFETY: no other thread exists yet.
     unsafe { hyperbox::memory::configure_heap() };
     hyperbox_core::set_version(VERSION);
+    // `hyperbox mcp --key <key>`: an agent's MCP on stdio, relayed to the running Hyperbox. It
+    // writes nothing to stdout but MCP, so it runs before the log starts.
+    if std::env::args().nth(1).as_deref() == Some("mcp") {
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        std::process::exit(hyperbox::agents::relay(&args));
+    }
     // The log (stderr and the profile's log file; RUST_LOG changes the level) and crash reports.
     hyperbox::diagnostics::start();
     // Before anything else (docs/adr/0017): an install hook exits here, and an update that the
@@ -75,6 +81,7 @@ fn main() {
         hyperbox::service::Mode::Demo => None,
     };
     hyperbox::service::set_mode(mode);
+    hyperbox::agents::start();
     let qml_preview = hyperbox::qml_dev::requested();
     if qml_preview {
         hyperbox::qml_dev::enable_debugging();

@@ -5,6 +5,7 @@ import Hyperbox.Ui
 
 // The last row of a list card that adds an item ("Add account", "New event type"): a plus in the
 // card's 32 px leading slot and the label on the name edge, 44 px high, an inset line above.
+// `icon.name` takes another icon for a row that shows more ("Show all activity": clock).
 T.AbstractButton {
     id: root
 
@@ -38,7 +39,7 @@ T.AbstractButton {
             Layout.fillHeight: true
             Icon {
                 anchors.centerIn: parent
-                name: "plus"
+                name: root.icon.name !== "" ? root.icon.name : "plus"
                 size: 15
                 color: Theme.fgSubtle
             }

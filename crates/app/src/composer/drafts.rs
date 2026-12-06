@@ -103,6 +103,36 @@ fn snapshot(
     })
 }
 
+/// The editor state `state` (the composer's JSON) as a saved draft of its Account, with the
+/// Message it answers or forwards quoted: what the composer and an agent's draft both save.
+pub(crate) async fn prepare(
+    s: &Service,
+    key: String,
+    revision: i32,
+    state: Value,
+) -> Result<EditorDraft> {
+    let account = s
+        .account(AccountId(state["account"].as_i64().unwrap_or(-1)))
+        .ok_or_else(|| Error::Invalid("Choose an account for the draft.".into()))?;
+    let answered = match state["message"].as_i64() {
+        Some(message) if message >= 0 && state["kind"] != "new" => s
+            .engine
+            .read(move |store| store.message(MessageId(message)))
+            .await
+            .ok()
+            .map(|(_, meta, body)| (meta, body)),
+        _ => None,
+    };
+    let from = sender::from(&account, state["from"].as_str());
+    snapshot(
+        key,
+        revision,
+        state,
+        from,
+        answered.as_ref().map(|(meta, body)| (meta, body)),
+    )
+}
+
 pub(super) fn from_mime(account: AccountId, draft: &Draft) -> Result<EditorDraft> {
     let mut state = serde_json::to_value(DraftView::new(account, draft))
         .map_err(|_| Error::Invalid("Could not read the draft.".into()))?;
@@ -207,18 +237,12 @@ impl Worker {
                 let result = async {
                     let mut state: Value = serde_json::from_str(&json)
                         .map_err(|_| Error::Invalid("Could not read the draft.".into()))?;
-                    let account = s
+                    if s
                         .account(AccountId(state["account"].as_i64().unwrap_or(-1)))
-                        .ok_or_else(|| Error::Invalid("Choose an account for the draft.".into()))?;
-                    let answered = match state["message"].as_i64() {
-                        Some(message) if message >= 0 && state["kind"] != "new" => s
-                            .engine
-                            .read(move |store| store.message(MessageId(message)))
-                            .await
-                            .ok()
-                            .map(|(_, meta, body)| (meta, body)),
-                        _ => None,
-                    };
+                        .is_none()
+                    {
+                        return Err(Error::Invalid("Choose an account for the draft.".into()));
+                    }
                     let original = self
                         .discarded
                         .as_ref()
@@ -226,14 +250,7 @@ impl Worker {
                         .map(|(_, d)| d.clone());
                     let files =
                         draft_files::selection(s, &key, &mut state, original.as_ref()).await?;
-                    let from = sender::from(&account, state["from"].as_str());
-                    let draft = snapshot(
-                        key.clone(),
-                        revision,
-                        state,
-                        from,
-                        answered.as_ref().map(|(meta, body)| (meta, body)),
-                    )?;
+                    let draft = prepare(s, key.clone(), revision, state).await?;
                     if let Some(files) = files {
                         s.engine
                             .save_editor_files(draft, original, files.positions, files.additions)

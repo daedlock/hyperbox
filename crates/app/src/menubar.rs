@@ -1,7 +1,8 @@
 //! The menu bar item on macOS: the brand's depth glyph (paper in the box while mail waits, an
 //! empty box when the inbox is clear), the macOS form of the Linux tray (`hyperbox_desktop::tray`).
 //! Its menu shows the inbox state, then Open Hyperbox, New Message and Quit Hyperbox; the Dock menu
-//! offers New Message too. The person can hide the item in Settings.
+//! offers New Message too. The person can hide the item in Settings, or drag it out of the menu bar
+//! with the Command key, which turns that setting off.
 
 use std::sync::OnceLock;
 
@@ -17,6 +18,7 @@ pub mod ffi {
         type QString = cxx_qt_lib::QString;
         include!("menubar.h");
         fn hyperbox_app_menubar_start(
+            name: &QString,
             title: &QString,
             open: &QString,
             compose: &QString,
@@ -48,6 +50,8 @@ const CLEAR: (&[u8], &[u8]) = (
 const OPEN: u8 = 0;
 const COMPOSE: u8 = 1;
 const QUIT: u8 = 2;
+/// Not a menu item: the person dragged the item out of the menu bar (menubar.mm).
+const REMOVED: u8 = 3;
 
 static TRAY: OnceLock<CxxQtThread<Tray>> = OnceLock::new();
 
@@ -57,6 +61,7 @@ fn on_action(action: u8) {
         OPEN => tray.open_requested(),
         COMPOSE => tray.compose_requested(),
         QUIT => tray.quit_requested(),
+        REMOVED => tray.removed(),
         _ => {}
     });
 }
@@ -70,7 +75,8 @@ pub fn start(
     quit: &QString,
 ) {
     if TRAY.set(tray).is_ok() {
-        ffi::hyperbox_app_menubar_start(title, open, compose, quit, on_action);
+        let name = QString::from(format!("{}.menubar", hyperbox_core::profile::APP_ID).as_str());
+        ffi::hyperbox_app_menubar_start(&name, title, open, compose, quit, on_action);
     }
 }
 

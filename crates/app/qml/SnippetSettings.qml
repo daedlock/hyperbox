@@ -14,8 +14,10 @@ SettingGroup {
     id: root
 
     property var snippets: []
-    // Read once the settings file is set up: before that, Settings reads the default file.
-    Component.onCompleted: {
+    // Read once the settings file is set up: before that, Settings reads the default file. Read
+    // again when an agent changes the list.
+    Component.onCompleted: reload()
+    function reload() {
         try { snippets = JSON.parse(String(prefs.value("snippets", "[]"))) }
         catch (e) { snippets = [] }
     }

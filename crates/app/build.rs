@@ -32,6 +32,15 @@ fn main() {
             QmlModule::new("Hyperbox")
                 .qml_files([
                     "qml/Main.qml",
+                    "qml/AgentAccessTable.qml",
+                    "qml/AgentBulkNote.qml",
+                    "qml/AgentCommandPage.qml",
+                    "qml/AgentConnectPage.qml",
+                    "qml/AgentPage.qml",
+                    "qml/AgentSettings.qml",
+                    "qml/AgentTile.qml",
+                    "qml/AgentWords.qml",
+                    "qml/AiPage.qml",
                     "qml/MacMenuBar.qml",
                     "qml/AppShell.qml",
                     "qml/AddedCalendars.qml",
@@ -147,6 +156,7 @@ fn main() {
             .qt_module("Pdf")
             .files([
                 "src/account_setup.rs",
+                "src/agent_settings.rs",
                 "src/booking.rs",
                 "src/app_info.rs",
                 "src/updates.rs",
@@ -160,6 +170,7 @@ fn main() {
                 "src/mail_service.rs",
                 "src/invitation_card.rs",
                 "src/mailboxes.rs",
+                "src/system_setup.rs",
                 "src/page_heights.rs",
                 "src/desktop_theme.rs",
                 "src/themes.rs",

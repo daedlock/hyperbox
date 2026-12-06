@@ -28,6 +28,26 @@ Item {
     required property QtObject privacy
     required property QtObject notifications
     required property QtObject desktop
+    // What the desktop allows Hyperbox (SystemSetup, read again each time the app comes to the
+    // front): each check is ok, needsYou, unasked, unknown or unsupported, and a row shows only
+    // where its check is not unsupported.
+    property QtObject system: noSystem
+    QtObject {
+        id: noSystem
+        readonly property string defaultMail: "unsupported"
+        readonly property string login: "unsupported"
+        readonly property string notifications: "unsupported"
+        readonly property string badge: "unsupported"
+        readonly property string tray: "unsupported"
+        readonly property bool trayOptional: false
+        function refresh() {}
+    }
+    // A change of the login item can wait for the person's approval: read the system again.
+    Connections {
+        target: root.notifications
+        enabled: root.system.login !== "unsupported"
+        function onLoginChanged() { root.system.refresh() }
+    }
     // { preparedPages } (QtCore Settings in Main.qml; the reader reads it).
     required property QtObject advanced
     // { defaultReply: reply | replyAll } (QtCore Settings in Main.qml; the mail reads it).
@@ -44,16 +64,29 @@ Item {
     property real accountId: -1
     // The account whose Gmail addresses are read; -1 for none.
     property real importingFor: -1
+    // Settings › AI: the page over the section ("" | agent | new | command), its agent, and the
+    // command made for it ({ agent, name, kind, key }: the key lives only on this page).
+    property string aiView: ""
+    property real agentId: -1
+    property var agentCommand: null
+    readonly property var aiAgents: JSON.parse(Agents.agentsJson)
+    readonly property var aiColumns: {
+        const tones = {}
+        for (const a of accounts) tones[a.id] = a.tone
+        return JSON.parse(Agents.columnsJson).map(c => Object.assign({ tone: tones[c.id] ?? 1 }, c))
+    }
+    readonly property var agent: aiAgents.find(a => a.id === agentId) ?? null
 
     readonly property var sections: [qsTr("General"), qsTr("Appearance"), qsTr("Accounts"), qsTr("Notifications"),
-        qsTr("Privacy"), qsTr("Booking"), qsTr("Advanced"), qsTr("About")]
+        qsTr("Privacy"), qsTr("Booking"), qsTr("AI"), qsTr("Advanced"), qsTr("About")]
     readonly property var icons: ({ [qsTr("General")]: "sliders", [qsTr("Appearance")]: "droplet", [qsTr("Accounts")]: "people",
-        [qsTr("Notifications")]: "bell", [qsTr("Privacy")]: "shield", [qsTr("Booking")]: "link", [qsTr("Advanced")]: "settings",
+        [qsTr("Notifications")]: "bell", [qsTr("Privacy")]: "shield", [qsTr("Booking")]: "link", [qsTr("AI")]: "bot", [qsTr("Advanced")]: "settings",
         [qsTr("About")]: "info" })
     readonly property var summaries: ({ [qsTr("General")]: qsTr("Startup and updates"),
         [qsTr("Appearance")]: qsTr("Theme, layout, mail list and messages"), [qsTr("Accounts")]: qsTr("Your accounts and sync"),
         [qsTr("Notifications")]: qsTr("New mail and bookings"), [qsTr("Privacy")]: qsTr("Remote images and sender photos"),
-        [qsTr("Booking")]: qsTr("Link, event types and hours"), [qsTr("Advanced")]: qsTr("Speed and memory"),
+        [qsTr("Booking")]: qsTr("Link, event types and hours"), [qsTr("AI")]: qsTr("Agents that use your mail and calendar"),
+        [qsTr("Advanced")]: qsTr("Speed and memory"),
         [qsTr("About")]: qsTr("Version, what is new and source code") })
     readonly property var accounts: JSON.parse(MailService.accountsJson)
     readonly property var states: JSON.parse(MailService.accountStatesJson)
@@ -79,7 +112,8 @@ Item {
     // may change before the answer comes.
     property string fixing
     // Something here wants the keyboard: Esc and the mail's keys stay here.
-    readonly property bool busy: adding || removeDialog.visible || stack.currentItem === bookingPage && bookingPage.busy
+    readonly property bool busy: adding || removeDialog.visible || agentPage.removeDialog.visible
+        || stack.currentItem === bookingPage && bookingPage.busy
 
     // For the tests.
     readonly property alias themeControl: themeControl
@@ -98,8 +132,12 @@ Item {
     readonly property alias aboutPage: aboutPage
     readonly property alias updateStatus: updateStatus
     readonly property alias bookingPage: bookingPage
+    readonly property alias aiPage: aiPage
+    readonly property alias agentPage: agentPage
+    readonly property alias connectPage: connectPage
+    readonly property alias commandPage: commandPage
     readonly property alias snippetSettings: snippetSettings
-    readonly property var sectionPages: [generalPage, appearancePage, accountsPage, notificationsPage, privacyPage, bookingPage, advancedPage, aboutPage]
+    readonly property var sectionPages: [generalPage, appearancePage, accountsPage, notificationsPage, privacyPage, bookingPage, aiPage, advancedPage, aboutPage]
 
     // An account was added from Settings, with the calendars it connected.
     signal added(string name, var calendars)
@@ -127,6 +165,24 @@ Item {
         listOpen = false
         adding = false
         accountId = -1
+        closeAi()
+    }
+    function openAgent(id) {
+        agentPage.scrollTop()
+        agentPage.allActivity = false
+        agentId = id
+        aiView = "agent"
+        Agents.loadActivity(id, 4)
+    }
+    function connectAgent() {
+        connectPage.reset()
+        aiView = "new"
+    }
+    // Leaves the AI pages; a key that showed is gone with its page.
+    function closeAi() {
+        aiView = ""
+        agentId = -1
+        agentCommand = null
     }
     function showList() {
         accountId = -1
@@ -170,6 +226,10 @@ Item {
         const page = sectionPages[sections.indexOf(section)]
         const want = narrow ? (listOpen ? [listPage] : [listPage, page]) : [page]
         if (section === qsTr("Accounts") && account !== null && !(narrow && listOpen)) want.push(accountPage)
+        if (section === qsTr("AI") && !(narrow && listOpen)) {
+            const over = ({ agent: agent !== null ? agentPage : null, new: connectPage, command: agentCommand ? commandPage : null })[aiView]
+            if (over) want.push(over)
+        }
         const have = stack.pages
         const same = (a, b) => a.length === b.length && a.every((p, i) => p === b[i])
         if (same(want, have)) return
@@ -184,6 +244,8 @@ Item {
     onListOpenChanged: syncStack()
     onSectionChanged: syncStack()
     onAccountChanged: syncStack()
+    onAiViewChanged: syncStack()
+    onAgentChanged: syncStack()
     Component.onCompleted: syncStack()
 
     // FixBridgeCert: the certificates, whenever the card shows.
@@ -336,7 +398,8 @@ Item {
         visible: !root.adding
         // A swipe took the top page off: the state follows, so syncStack finds nothing to do.
         onSwipedBack: {
-            if (root.accountId >= 0 && !pages.includes(accountPage)) root.accountId = -1
+            if (root.aiView !== "" && ![agentPage, connectPage, commandPage].some(p => pages.includes(p))) root.closeAi()
+            else if (root.accountId >= 0 && !pages.includes(accountPage)) root.accountId = -1
             else if (root.narrow && currentItem === listPage) root.listOpen = true
         }
     }
@@ -394,11 +457,42 @@ Item {
         readonly property bool settling: flow.status === "checking" || flow.status === "restarting"
 
         SettingGroup {
+            visible: root.system.defaultMail !== "unsupported"
+            title: qsTr("Email links")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Default email app")
+                    description: root.system.defaultMail === "ok"
+                        ? qsTr("Email links open a new message in Hyperbox.")
+                        : qsTr("%1 opens email links now.").arg(root.system.mailHandler || qsTr("Another app"))
+                    Button {
+                        objectName: "systemDefaultMail"
+                        visible: root.system.defaultMail === "needsYou"
+                        text: qsTr("Use Hyperbox")
+                        onClicked: root.system.makeDefaultMail()
+                    }
+                }
+            }
+        }
+        SettingGroup {
             title: qsTr("Startup")
             SettingCard {
                 SettingRow {
+                    id: loginRow
+                    // macOS registers the login item at once, but runs it only after the person
+                    // allows it in System Settings › General › Login Items.
+                    readonly property bool waits: root.system.login === "needsYou"
                     title: qsTr("Start Hyperbox at login")
-                    description: qsTr("Hyperbox runs in the background after you log in.")
+                    status: waits ? "warning" : ""
+                    description: waits ? qsTr("macOS waits for your approval in Login Items.")
+                        : qsTr("Hyperbox runs in the background after you log in.")
+                    Button {
+                        objectName: "systemLoginItems"
+                        visible: loginRow.waits
+                        text: qsTr("Open Login Items")
+                        trailingIcon: "external"
+                        onClicked: root.system.openSettings("login")
+                    }
                     Switch {
                         id: loginSwitch
                         text: qsTr("Start Hyperbox at login")
@@ -416,11 +510,17 @@ Item {
                         }
                     }
                 }
-                // macOS only: the menu bar item (Apple's guidelines let the person choose).
+                // The macOS menu bar item: Apple's guidelines let the person choose.
                 SettingRow {
-                    visible: Qt.platform.os === "osx"
+                    visible: root.system.trayOptional
                     title: qsTr("Show Hyperbox in the menu bar")
                     description: qsTr("The icon fills with paper when new mail waits and is empty when the inbox is clear.")
+                    // macOS can hide the item (System Settings › Menu Bar) and does not tell the app.
+                    details: TextLink {
+                        visible: root.system.tray === "unknown"
+                        text: qsTr("Not in the menu bar? Open Menu Bar settings")
+                        onClicked: root.system.openSettings("tray")
+                    }
                     Switch {
                         objectName: "menuBarSwitch"
                         text: qsTr("Show Hyperbox in the menu bar")
@@ -855,6 +955,59 @@ Item {
         title: qsTr("Notifications")
         lede: qsTr("Hyperbox tells you about new mail and bookings.")
 
+        // What the system allows: Hyperbox can ask once; after that only the system's settings
+        // change it.
+        SettingGroup {
+            visible: root.system.notifications !== "unsupported"
+            title: qsTr("macOS")
+            SettingCard {
+                SettingRow {
+                    id: systemNotifyRow
+                    readonly property string state: root.system.notifications
+                    title: qsTr("Notifications")
+                    status: state === "needsYou" ? "warning" : ""
+                    // Only macOS reads this check so far; another platform brings its own words.
+                    description: state === "unasked" ? qsTr("macOS asks you once. Until then, new mail shows no banner.")
+                        : state === "ok" ? qsTr("macOS shows Hyperbox banners and plays their sound.")
+                        : state === "needsYou" && root.system.bannersOff ? qsTr("Allowed, but macOS shows no banners for Hyperbox.")
+                        : state === "needsYou" ? qsTr("Turned off in System Settings. New mail shows no banner.")
+                        : ""
+                    Button {
+                        objectName: "systemAllowNotifications"
+                        visible: systemNotifyRow.state === "unasked"
+                        variant: "primary"
+                        text: qsTr("Allow notifications")
+                        onClicked: root.system.askNotifications()
+                    }
+                    Button {
+                        objectName: "systemNotificationSettings"
+                        visible: systemNotifyRow.state !== "unasked"
+                        text: qsTr("Open System Settings")
+                        trailingIcon: "external"
+                        onClicked: root.system.openSettings("notifications")
+                    }
+                }
+                SettingRow {
+                    id: systemBadgeRow
+                    readonly property string state: root.system.badge
+                    // The badge depends on notifications: it waits until they are on.
+                    readonly property bool allowed: root.system.notifications === "ok"
+                    visible: state !== "unsupported"
+                    title: qsTr("Badge on the Dock icon")
+                    paused: !allowed
+                    status: allowed && state === "needsYou" ? "warning" : ""
+                    description: !allowed ? qsTr("Shows when notifications are on.")
+                        : state === "needsYou" ? qsTr("Turned off in System Settings.")
+                        : qsTr("The new-mail count shows on the Hyperbox icon.")
+                    Button {
+                        visible: systemBadgeRow.allowed && systemBadgeRow.state === "needsYou"
+                        text: qsTr("Open System Settings")
+                        trailingIcon: "external"
+                        onClicked: root.system.openSettings("notifications")
+                    }
+                }
+            }
+        }
         SettingGroup {
             title: qsTr("Mail")
             SettingCard {
@@ -961,6 +1114,16 @@ Item {
         category: "booking"
         property bool notify: true
     }
+    // An agent changed settings that this page keeps its own copy of (docs/adr/0023).
+    function reloadSettings(category) {
+        if (category === "compose") {
+            composePrefs.plainText = String(composePrefs.value("plainText", false)) === "true"
+            composePrefs.undoSend = Number(composePrefs.value("undoSend", 10))
+            snippetSettings.reload()
+        } else if (category === "booking") {
+            bookingPrefs.notify = String(bookingPrefs.value("notify", true)) === "true"
+        }
+    }
 
     Section {
         id: privacyPage
@@ -1016,6 +1179,104 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    // Settings › AI: agents over MCP (docs/adr/0023).
+    AiPage {
+        id: aiPage
+        visible: false
+        radius: root.island ? Theme.radiusMd : 0
+        back: root.narrow ? qsTr("Settings") : ""
+        onBackClicked: root.showList()
+        agents: root.aiAgents
+        columns: root.aiColumns
+        allowed: Agents.allowed
+        onAllowChanged: allowed => Agents.setAllowed(allowed)
+        onOpenAgent: id => root.openAgent(id)
+        onConnectClicked: root.connectAgent()
+    }
+    AgentPage {
+        id: agentPage
+        visible: false
+        radius: root.island ? Theme.radiusMd : 0
+        agent: root.agent ?? { id: -1, name: "", access: { accounts: {}, later: [] }, used: 0, made: 0, keyMade: 0, connected: false }
+        columns: root.aiColumns
+        allowed: Agents.allowed
+        onBackClicked: root.closeAi()
+        onAccessEdited: access => Agents.setAccess(root.agentId, JSON.stringify(access))
+        onAllowClicked: Agents.setAllowed(true)
+        onNewKeyClicked: Agents.newKey(root.agentId)
+        onRemoveConfirmed: {
+            const name = root.agent?.name ?? ""
+            Agents.remove(root.agentId)
+            root.closeAi()
+            root.showToast(qsTr("%1 removed").arg(name), false)
+        }
+        onUndoClicked: id => Agents.undo(id)
+        onOpenClicked: target => {
+            const kind = target.startsWith("drf_") ? "draft" : target.startsWith("evt_") ? "event" : ""
+            if (kind) Agents.openRequested(kind, -1, target.slice(4))
+        }
+        onMoreActivity: {
+            allActivity = true
+            Agents.loadActivity(root.agentId, 500)
+        }
+    }
+    AgentConnectPage {
+        id: connectPage
+        visible: false
+        radius: root.island ? Theme.radiusMd : 0
+        columns: root.aiColumns
+        onBackClicked: root.closeAi()
+        onCancelClicked: root.closeAi()
+        onMakeClicked: (name, kind, access) => {
+            root.pendingCommand = { name: name, kind: kind }
+            Agents.connectAgent(name, kind, JSON.stringify(access))
+        }
+    }
+    AgentCommandPage {
+        id: commandPage
+        visible: false
+        radius: root.island ? Theme.radiusMd : 0
+        name: root.agentCommand?.name ?? ""
+        kind: root.agentCommand?.kind ?? "claude"
+        command: root.agentCommand ? Agents.command(kind, root.agentCommand.key) : ""
+        json: root.agentCommand ? Agents.command("other", root.agentCommand.key) : ""
+        plain: root.agentCommand ? Agents.executable + " mcp --key " + root.agentCommand.key : ""
+        connected: root.agentCommand ? (root.aiAgents.find(a => a.id === root.agentCommand.agent)?.connected ?? false) : false
+        onBackClicked: root.closeAi()
+        onCloseClicked: root.closeAi()
+    }
+    // The agent and kind whose command is being made.
+    property var pendingCommand: null
+    Connections {
+        target: Agents
+        function onKeyMade(agent, key) {
+            // A new agent, or a new key on an agent's page: its command shows once.
+            const known = root.aiAgents.find(a => a.id === agent)
+            const named = root.pendingCommand ?? { name: known?.name ?? "", kind: known?.kind ?? "other" }
+            root.pendingCommand = null
+            root.agentCommand = { agent: agent, name: named.name, kind: named.kind, key: key }
+            root.aiView = "command"
+            root.agentId = -1
+            commandPage.oneCommand = false
+            commandPage.scrollTop()
+        }
+        function onActivityReady(agent, json) {
+            if (agent === root.agentId) agentPage.activity = JSON.parse(json)
+        }
+        function onUndone(activity, error) {
+            if (error !== "") root.showToast(error, true)
+        }
+        function onFailed(text) {
+            connectPage.making = false
+            root.showToast(text, true)
+        }
+        // New activity, a new last use: the open page reads its lines again.
+        function onAgentsJsonChanged() {
+            if (root.aiView === "agent" && root.agentId >= 0)
+                Agents.loadActivity(root.agentId, agentPage.allActivity ? 500 : 4)
         }
     }
 

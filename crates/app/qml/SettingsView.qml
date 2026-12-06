@@ -25,6 +25,15 @@ AppFrame {
     required property QtObject compose
     // UpdateFlow (Main.qml): Settings › General.
     required property QtObject updates
+    // SystemSetup (Main.qml): read again when Settings opens and each time the window comes to the
+    // front, so a row changes as soon as the person comes back from the system's settings.
+    property QtObject system: null
+    Binding { target: pages; property: "system"; value: root.system; when: root.system !== null }
+    Connections {
+        target: root.Window.window
+        enabled: root.system !== null
+        function onActiveChanged() { if (root.Window.window.active) root.system.refresh() }
+    }
     // The theme engine's state (Main.qml); null in tests that drive Settings alone.
     property ThemeState themeState: null
 
@@ -61,7 +70,10 @@ AppFrame {
 
     // The keyboard starts on the current section. The mail's one-key shortcuts (E, J, R…) stay in
     // the hidden mail: a Shortcut does not follow its item's visibility, so Settings takes them.
-    Component.onCompleted: if (!narrow) nav.focusCurrent()
+    Component.onCompleted: {
+        root.system?.refresh()
+        if (!narrow) nav.focusCurrent()
+    }
     Keys.onShortcutOverride: event => event.accepted = event.text >= " " && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
 
     // NavRouter's surface: Back goes one page back (an account to Accounts, a narrow section to the

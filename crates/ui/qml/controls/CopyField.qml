@@ -19,6 +19,8 @@ T.Control {
     // 32 px box at the value's own width, a 24 px button whose focus ring stays inside the box.
     property bool compact: false
     property string action: qsTr("Copy link")
+    // The box's height (a command under its own row title: 36 px).
+    property int boxHeight: compact ? 32 : 40
     // Where a long value is cut: at its end, or in the middle for a value whose both ends tell
     // it apart (a client ID: its number and its domain).
     property int elide: Text.ElideRight
@@ -68,7 +70,7 @@ T.Control {
         Rectangle {
             Layout.fillWidth: !root.compact
             implicitWidth: boxRow.implicitWidth + boxRow.anchors.leftMargin + boxRow.anchors.rightMargin
-            implicitHeight: root.compact ? 32 : 40
+            implicitHeight: root.boxHeight
             radius: Theme.radiusMd
             color: Theme.surface
             border.width: 1

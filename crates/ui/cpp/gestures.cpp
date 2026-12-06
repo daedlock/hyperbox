@@ -203,12 +203,12 @@ private:
     {
         if (event->modifiers() & Qt::ControlModifier)
             return zoomNotches(event);
-        // A mouse notch is an angle with no pixel delta from a wheel device, whatever phase it
-        // carries: the Wayland plugin stamps ScrollUpdate on every event until an axis_stop it
-        // never got (the pointer left the window mid-scroll), and a notch read as a touchpad then
-        // stepped nothing. A ScrollBegin or ScrollEnd has no delta at all.
-        const bool notch = event->pixelDelta().isNull()
-                && event->source() == Qt::MouseEventNotSynthesized
+        // A mouse notch is an event from a wheel device (source NotSynthesized), whatever phase
+        // or deltas it carries: the Wayland plugin stamps ScrollUpdate on every event until an
+        // axis_stop it never got (the pointer left the window mid-scroll), macOS gives a wheel a
+        // pixel delta (its line width estimate), and a notch read as a touchpad then stepped
+        // nothing. A ScrollBegin or ScrollEnd has no delta at all.
+        const bool notch = event->source() == Qt::MouseEventNotSynthesized
                 && event->phase() != Qt::ScrollBegin && event->phase() != Qt::ScrollEnd;
         return notch ? sidewaysNotches(event) : touchpadScroll(event);
     }

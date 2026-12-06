@@ -3,7 +3,7 @@
 //! engine (undo window), takes it back on Undo, and shows the Outbox as JSON with its events.
 
 mod draft_files;
-mod drafts;
+pub(crate) mod drafts;
 mod original_files;
 mod people;
 

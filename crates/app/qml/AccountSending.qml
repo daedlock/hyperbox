@@ -67,6 +67,9 @@ ColumnLayout {
     // is chosen, never while the person types in it.
     readonly property string loadedKey: account.id + ":" + current.address
     onLoadedKeyChanged: loadSignature()
+    // An agent changed the shown signature: show it, unless the person is typing in it.
+    readonly property string savedSignature: JSON.stringify(current.signature ?? null)
+    onSavedSignatureChanged: if (!signatureEditor.activeFocus && !saveTimer.running) loadSignature()
     Component.onCompleted: loadSignature()
     function loadSignature() {
         saveTimer.stop()

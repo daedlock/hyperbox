@@ -1,6 +1,6 @@
 //! What the system allows Hyperbox, for Settings › General and › Notifications: the default
 //! email app, the login item, notifications and the badge. Each system reads what it can
-//! (`system/linux.rs`, `system/macos.rs`) and leaves the rest `None`, which Settings does not
+//! (`linux::system`, `macos::system`) and leaves the rest `None`, which Settings does not
 //! show; for each check the system can open its own settings page, or ask the person.
 //!
 //! Every function blocks (D-Bus, processes, the notification center): call it off the GUI

@@ -51,7 +51,7 @@ impl Platform for Linux {
     /// (docs/adr/0009). It starts when the mail store is open; until then, a launch reaches this
     /// process through its socket.
     fn serve_launches(&self) {
-        use hyperbox_desktop::application::serve;
+        use hyperbox_desktop::linux::application::serve;
 
         use crate::instance::launch;
         crate::service::when_started(|service| {

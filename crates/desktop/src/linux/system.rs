@@ -97,7 +97,7 @@ fn notifications() -> Notifications {
     if crate::notifications::in_flatpak() {
         return Notifications::Unknown;
     }
-    let served = crate::portal::block_on(async {
+    let served = super::portal::block_on(async {
         let bus = zbus::Connection::session().await?;
         let dbus = zbus::fdo::DBusProxy::new(&bus).await?;
         let name = zbus::names::BusName::try_from(NOTIFICATIONS)?;

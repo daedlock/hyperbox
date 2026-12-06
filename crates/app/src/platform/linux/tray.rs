@@ -1,11 +1,11 @@
-//! The tray icon on Linux: a StatusNotifierItem over D-Bus (`hyperbox_desktop::tray`), on the
+//! The tray icon on Linux: a StatusNotifierItem over D-Bus (`hyperbox_desktop::linux::tray`), on the
 //! service runtime. The item registers with the desktop's watcher off the GUI thread, so it
 //! shows later than `start`; a glyph asked for while it started shows then.
 
 use std::sync::{Arc, Mutex};
 
 use cxx_qt::CxxQtThread;
-use hyperbox_desktop::tray::{self as sni, TrayAction, TrayIcon, TrayText};
+use hyperbox_desktop::linux::tray::{self as sni, TrayAction, TrayIcon, TrayText};
 
 use crate::service::service;
 use crate::tray::qobject::Tray;

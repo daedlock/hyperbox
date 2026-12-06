@@ -21,7 +21,7 @@ pub struct Scheme {
 /// The tool's own config file, when `QT_QPA_PLATFORMTHEME` names it.
 pub fn config_path() -> Option<PathBuf> {
     let tool = std::env::var("QT_QPA_PLATFORMTHEME").ok()?;
-    let dir = crate::config_dir()?;
+    let dir = crate::linux::appearance::config_dir()?;
     match tool.split(':').next()? {
         "qt6ct" => Some(dir.join("qt6ct/qt6ct.conf")),
         "qt5ct" => Some(dir.join("qt5ct/qt5ct.conf")),

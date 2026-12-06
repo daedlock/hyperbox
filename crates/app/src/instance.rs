@@ -13,7 +13,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use hyperbox_core::ipc::SocketPath;
-use hyperbox_desktop::application::Launch;
+use hyperbox_desktop::launch::Launch;
 
 /// The launcher socket's file name in the profile's data folder.
 const SOCKET: &str = "launcher.sock";

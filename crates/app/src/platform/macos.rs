@@ -22,7 +22,7 @@ pub struct MacOS;
 /// `link` is a valid NUL-terminated string (`instance.cpp` passes a `QByteArray`'s data).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hyperbox_app_open_link(link: *const std::ffi::c_char) {
-    use hyperbox_desktop::application::Launch;
+    use hyperbox_desktop::launch::Launch;
     // SAFETY: the caller promises a valid NUL-terminated string.
     let link = unsafe { std::ffi::CStr::from_ptr(link) }.to_string_lossy();
     crate::instance::launch("", &Launch::of_links([link.as_ref()]));
@@ -69,6 +69,17 @@ impl Platform for MacOS {
             Some(version) => format!("macOS {version}"),
             None => "macOS".into(),
         }
+    }
+
+    /// AppKit must know the process as an application, or the notification center answers
+    /// "Notifications are not allowed" and never asks the person (`dock`).
+    fn prepare_process(&self) {
+        dock::register_with_appkit();
+    }
+
+    /// macOS clears an app's notifications when it quits: stay long enough to see it.
+    fn notification_linger(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(4)
     }
 
     /// The background class (CPU and I/O), for the calling thread.

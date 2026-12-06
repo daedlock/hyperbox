@@ -12,8 +12,9 @@ import Hyperbox.Ui
 //         value: account.syncDays
 //         onActivated: v => account.syncDays = v
 //     }
-// An option is a string or { value, label, hint, icon, account, color, disabled, reason } (Listbox):
-// `color` is the account mark's own color, as a calendar's.
+// An option is a string or { value, label, hint, detail, icon, account, color, disabled, reason }
+// (Listbox): `color` is the account mark's own color, as a calendar's; `detail` is a second line in
+// the list only (the trigger shows the label).
 // `activated(value)` fires on a choice; the owner sets `value`. Click, Space, Enter, Alt Down, Up or
 // Down open the list with the keyboard on the value; a choice or Esc gives focus back here.
 T.Control {

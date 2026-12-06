@@ -141,6 +141,8 @@ pub(crate) fn is_ground(token: &str) -> bool {
             "line-strong",
             "control-off",
             "control-hover",
+            "control-locked",
+            "control-locked-fill",
             "cal-off-hours",
         ]
         .contains(&token)

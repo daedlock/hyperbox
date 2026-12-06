@@ -16,6 +16,8 @@ T.ItemDelegate {
 
     // Shown after the label in fg-subtle, 12 px.
     property string hint
+    // A second line under the label, 12/16 fg-subtle, that wraps: what the choice does.
+    property string detail
     property string address
     property string query
     // An icon name, or an account tone 1 … 8 (the account's mark) as the lead.
@@ -36,16 +38,17 @@ T.ItemDelegate {
 
     implicitWidth: Math.round(Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding))
     implicitHeight: Math.round(Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding))
-    // .hb-option: min-height 30px, padding 0 8px, gap 10px.
+    // .hb-option: min-height 30px, padding 0 8px, gap 10px; 7 px above and below a detail.
+    readonly property bool twoLines: detail !== "" && !person
     leftPadding: 8
     rightPadding: 8
-    topPadding: 0
-    bottomPadding: 0
+    topPadding: twoLines ? 7 : 0
+    bottomPadding: twoLines ? 7 : 0
     spacing: 10
     hoverEnabled: true
     focusPolicy: Qt.NoFocus
     Accessible.role: Accessible.ListItem
-    Accessible.name: [text, address || hint].filter(s => s !== "").join(", ")
+    Accessible.name: [text, address || hint || detail].filter(s => s !== "").join(", ")
     Accessible.description: disabled ? reason : ""
     Accessible.selected: checked
 
@@ -95,8 +98,29 @@ T.ItemDelegate {
             visible: control.person && control.account > 0
             tone: control.account
         }
+        // The label over its detail, gap 2px.
+        ColumnLayout {
+            visible: control.twoLines
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignTop
+            spacing: 2
+            Label {
+                Layout.fillWidth: true
+                style: Theme.text.control
+                color: control.foreground
+                elide: Text.ElideRight
+                text: control.text
+            }
+            Label {
+                Layout.fillWidth: true
+                style: Theme.text.caption
+                color: control.disabled ? Theme.fgDisabled : Theme.fgSubtle
+                wrapMode: Text.WordWrap
+                text: control.detail
+            }
+        }
         RowLayout {
-            visible: !control.person
+            visible: !control.person && !control.twoLines
             Layout.fillWidth: true
             spacing: 8
             Label {
@@ -121,6 +145,8 @@ T.ItemDelegate {
         // .hb-option__check: a 15 px column on every option of a list that has a value.
         Item {
             visible: control.showCheck
+            Layout.alignment: control.twoLines ? Qt.AlignTop : Qt.AlignVCenter
+            Layout.topMargin: control.twoLines ? 1 : 0
             implicitWidth: 15
             implicitHeight: 15
             Icon {

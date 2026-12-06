@@ -41,6 +41,8 @@ QtObject {
     readonly property color lineStrong: _palette.lineStrong
     readonly property color controlOff: _palette.controlOff
     readonly property color controlHover: _palette.controlHover
+    readonly property color controlLocked: _palette.controlLocked
+    readonly property color controlLockedFill: _palette.controlLockedFill
     readonly property color fg: _palette.fg
     readonly property color fgMuted: _palette.fgMuted
     readonly property color fgSubtle: _palette.fgSubtle
@@ -299,6 +301,8 @@ QtObject {
             lineStrong: "#3b3b3e",
             controlOff: "#78787e",
             controlHover: "#8b8c92",
+            controlLocked: "#747478",
+            controlLockedFill: "#3b3b3e",
             fg: "#f7f7f8",
             fgMuted: "#e0e0e2",
             fgSubtle: "#ccccd1",
@@ -417,6 +421,8 @@ QtObject {
             lineStrong: "#d1d1d3",
             controlOff: "#78787f",
             controlHover: "#64656b",
+            controlLocked: "#8c8c90",
+            controlLockedFill: "#dddee1",
             fg: "#0a0a0b",
             fgMuted: "#35353b",
             fgSubtle: "#424249",
@@ -535,6 +541,8 @@ QtObject {
             lineStrong: "#363d38",
             controlOff: "#737c76",
             controlHover: "#868f89",
+            controlLocked: "#6e7771",
+            controlLockedFill: "#363d38",
             fg: "#f1f4f2",
             fgMuted: "#dfe3e0",
             fgSubtle: "#cbcfcc",
@@ -653,6 +661,8 @@ QtObject {
             lineStrong: "#ccd3ce",
             controlOff: "#737b76",
             controlHover: "#606762",
+            controlLocked: "#878e89",
+            controlLockedFill: "#d9e0db",
             fg: "#181d19",
             fgMuted: "#313833",
             fgSubtle: "#3f4441",

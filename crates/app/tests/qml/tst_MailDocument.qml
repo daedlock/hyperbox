@@ -7,7 +7,7 @@ import "../../../ui/tests/support"
 // MailDocument, the app's own mail page (docs/adr/0022): a document lays out at the item's width
 // in the app's font and measures itself; a page wider than the item scales down to fit; a blocked
 // image draws nothing; a link hovers and clicks; text selects by the pointer and by text; a folded
-// quote opens on a click of its summary.
+// quote opens on a click of its summary; align=center and cell widths lay out as in browsers.
 Item {
     id: test
     width: 600
@@ -28,6 +28,11 @@ Item {
     readonly property string imageBody: "<p>Before.</p><img src='https://example.com/logo.png' width='120' height='40'><p>After.</p>"
     // A rule with var() and an inline declaration after it; a one-column table with a heading that wraps.
     readonly property string cascadeBody: "<style>td{border-color:var(--hb-hover)}</style><table width='100%' style='max-width:300px;border-collapse:collapse'><tr><td style='border:2px solid #ff0000;padding:4px;font-size:24px'>A long heading that wraps inside the table over several lines of text.</td></tr></table>"
+    // A table centered by align=center on its row (not its parent); a nested table whose cell asks
+    // for more than its outer table has; a padded table whose max-width holds its border box.
+    readonly property string legacyBody: "<table width='100%'><tr align='center'><td><table style='width:300px'><tr><td>Centered block</td></tr></table></td></tr></table>"
+        + "<table width='400'><tr><td><table><tr><td width='700'>Preferred width</td></tr></table></td></tr></table>"
+        + "<table width='100%' cellspacing='0' style='max-width:300px;padding:20px;background:#00ff00'><tr><td>Padded table</td></tr></table>"
     readonly property string quoteBody: "<p>The answer.</p><details class=\"hb-quote\" id=\"hb-quote-0\"><summary>… Show quoted text</summary><blockquote>The quoted line one.<br>The quoted line two.</blockquote></details>"
 
     MailDocument { id: page; width: 600; defaultFont: Theme.text.body.font }
@@ -99,6 +104,16 @@ Item {
                 const red = fills.filter(o => o.color.r > 0.9 && o.color.g < 0.1)
                 check(red.length > 0, "the inline red border draws, not the var() rule's gray")
                 check(red.every(o => o.width <= 301), "a table with a wrapped heading keeps its 300 px max-width: " + JSON.stringify(red.map(o => o.width)))
+            
+                page.html = test.doc(test.legacyBody)
+            } },
+            { what: "align=center centers a block below it; a cell's width gives way", until: () => page.measured && page.loaded === test.doc(test.legacyBody), then: () => {
+                const block = page.probe("Centered block")
+                check(block.x >= 150 && block.x < 160, "a 300 px table under <tr align=center> starts near 150: " + block.x)
+                check(page.fitScale === 1, "a <td width=700> in a 400 px table does not widen the page: " + page.fitScale)
+                check(page.ops().every(o => o.op === "unclip" || (o.color && o.color.g > 0.9) || o.x + o.width <= 401), "the nested table stays inside 400 px")
+                const green = page.ops().filter(o => o.op === "fill" && o.color.g > 0.9 && o.color.r < 0.1)
+                check(green.length > 0 && green.every(o => Math.abs(o.width - 300) < 1), "a padded table's max-width is its border box: " + JSON.stringify(green.map(o => o.width)))
             } },
         ]
     }

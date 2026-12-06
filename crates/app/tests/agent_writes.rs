@@ -25,7 +25,7 @@ fn runtime() -> tokio::runtime::Runtime {
 }
 
 async fn open(dir: &Path) -> Engine {
-    let store = SqliteStore::open(&dir.join("mail.sqlite")).unwrap();
+    let store = SqliteStore::open(dir.join("mail.sqlite")).unwrap();
     Engine::open(Box::new(store), dir.join("queue.sqlite"), UNDO)
         .await
         .unwrap()

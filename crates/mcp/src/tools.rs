@@ -49,9 +49,16 @@ pub fn all() -> Vec<Tool> {
             name: "hyperbox_status",
             title: "Hyperbox status",
             description: "The accounts you may use (their ids, names, addresses, sync state, \
-                identities and calendars), what you may do in each, and the time now with the \
-                person's time zone. Call it first.",
-            needs: &[Action::Read, Action::See],
+                identities and calendars), what you may do in each (`you_may`), the Hyperbox \
+                settings you may change (`hyperbox_may`), and the time now with the person's \
+                time zone. Call it first.",
+            needs: &[
+                Action::Read,
+                Action::See,
+                Action::Appearance,
+                Action::Compose,
+                Action::Privacy,
+            ],
             read_only: true,
             destructive: false,
             idempotent: true,
@@ -162,6 +169,10 @@ pub fn all() -> Vec<Tool> {
                 Action::Draft,
                 Action::Add,
                 Action::Change,
+                Action::Signatures,
+                Action::Appearance,
+                Action::Compose,
+                Action::Privacy,
             ],
             read_only: false,
             destructive: false,
@@ -362,6 +373,214 @@ pub fn all() -> Vec<Tool> {
             idempotent: true,
             schema: json!({"type": "object", "required": ["id"], "properties": {
                 "id": {"type": "string", "description": "thr_…, drf_… or evt_…"},
+            }}),
+        },
+    ]
+    .into_iter()
+    .chain(settings_tools())
+    .collect()
+}
+
+/// The tools of the Hyperbox group and of signatures: settings, themes, signatures, snippets.
+fn settings_tools() -> Vec<Tool> {
+    let boxes = &[Action::Appearance, Action::Compose, Action::Privacy][..];
+    let appearance = &[Action::Appearance][..];
+    let compose = &[Action::Compose][..];
+    let seed = json!({"type": "object", "properties": {
+        "accent": {"type": "string", "description": "oklch(L C H), such as oklch(0.62 0.19 275)"},
+        "neutral": {"type": "string", "description": "oklch(L C H): its hue and chroma tint the grounds, its lightness is the ground when the contrast rules allow it"},
+        "colors": {"type": "object", "additionalProperties": {"type": "string"},
+            "description": "Single colors by token name (fg, fg-muted, canvas, surface, accent, …), each oklch(L C H)"},
+    }});
+    let snippet = json!({
+        "subject": {"type": "string", "description": "For a message that has no subject"},
+        "text": {"type": "string", "description": "Plain text. Variables: {first_name}, {name}, {email}, {my_name}, {date}"},
+        "html": {"type": "string", "description": "Instead of text: simple HTML (b, i, u, s, a href http/https/mailto, ul, ol, li, blockquote, br, p). Hyperbox removes the rest"},
+    });
+    vec![
+        Tool {
+            name: "get_settings",
+            title: "Read settings",
+            description: "The Hyperbox settings you may change, each with its value now, the \
+                values it takes and what it does. Only the boxes the person allowed in Settings \
+                › AI: Appearance and themes, Compose, mail list and snippets, Privacy and \
+                notifications.",
+            needs: boxes,
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            schema: json!({"type": "object", "properties": {}}),
+        },
+        Tool {
+            name: "change_settings",
+            title: "Change settings",
+            description: "Changes one or more settings from get_settings, such as \
+                {\"density\": \"comfortable\", \"mode\": \"dark\"}. Hyperbox checks every key \
+                and value before the first change, and the window shows the change at once. \
+                The result has an `undo` id.",
+            needs: boxes,
+            read_only: false,
+            destructive: false,
+            idempotent: true,
+            schema: json!({"type": "object", "required": ["changes"], "properties": {
+                "changes": {"type": "object", "description": "Setting name → new value"},
+            }}),
+        },
+        Tool {
+            name: "list_themes",
+            title: "List themes",
+            description: "The themes (ids, names, kinds) and the one in use. Hyperbox's own, \
+                Desktop and the stock themes cannot change; the person's own themes \
+                (custom:…) show their seeds.",
+            needs: appearance,
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            schema: json!({"type": "object", "properties": {}}),
+        },
+        Tool {
+            name: "create_theme",
+            title: "Make a theme",
+            description: "Makes a theme with a dark and a light version. Hyperbox makes each \
+                palette from its accent and neutral; colors are OKLCH. Text must keep AAA \
+                contrast (7:1): a theme whose single colors break the rules is refused with the \
+                rules it breaks. It does not use the theme: call use_theme. The result has an \
+                `undo` id.",
+            needs: appearance,
+            read_only: false,
+            destructive: false,
+            idempotent: false,
+            schema: json!({"type": "object", "required": ["name", "dark", "light"], "properties": {
+                "name": {"type": "string", "maxLength": 60},
+                "dark": seed.clone(),
+                "light": seed.clone(),
+            }}),
+        },
+        Tool {
+            name: "update_theme",
+            title: "Change a theme",
+            description: "Changes one of the person's themes (custom:…): the name or a whole \
+                version you give; the rest stays. The same rules as create_theme. The result \
+                has an `undo` id.",
+            needs: appearance,
+            read_only: false,
+            destructive: false,
+            idempotent: true,
+            schema: json!({"type": "object", "required": ["theme"], "properties": {
+                "theme": {"type": "string", "description": "A theme id (custom:…)"},
+                "name": {"type": "string", "maxLength": 60},
+                "dark": seed.clone(),
+                "light": seed,
+            }}),
+        },
+        Tool {
+            name: "delete_theme",
+            title: "Delete a theme",
+            description: "Deletes one of the person's themes (custom:…). When it is in use, \
+                Hyperbox uses its own theme. The result has an `undo` id.",
+            needs: appearance,
+            read_only: false,
+            destructive: true,
+            idempotent: true,
+            schema: json!({"type": "object", "required": ["theme"], "properties": {
+                "theme": {"type": "string"},
+            }}),
+        },
+        Tool {
+            name: "use_theme",
+            title: "Use a theme",
+            description: "Puts a theme in use. `light_theme` sets another theme for the light \
+                version (empty: the same theme). The result has an `undo` id.",
+            needs: appearance,
+            read_only: false,
+            destructive: false,
+            idempotent: true,
+            schema: json!({"type": "object", "required": ["theme"], "properties": {
+                "theme": {"type": "string"},
+                "light_theme": {"type": "string"},
+            }}),
+        },
+        Tool {
+            name: "get_signatures",
+            title: "Read signatures",
+            description: "The signature of each address of an account: its text and HTML, and \
+                whether it goes in new mail, in replies and above the quote.",
+            needs: &[Action::Signatures],
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            schema: json!({"type": "object", "required": ["account"], "properties": {
+                "account": {"type": "string", "description": "An account id (acc_…)"},
+            }}),
+        },
+        Tool {
+            name: "set_signature",
+            title: "Change a signature",
+            description: "Sets the signature of one address of an account (its own address \
+                when `address` is left out). Give `text` (plain) or `html` (simple HTML: b, i, \
+                u, s, links to http, https or mailto, lists, quotes; Hyperbox removes the rest, \
+                images too). Empty text removes the signature. Hyperbox adds it to the mail the \
+                person writes. The result has an `undo` id.",
+            needs: &[Action::Signatures],
+            read_only: false,
+            destructive: false,
+            idempotent: true,
+            schema: json!({"type": "object", "required": ["account"], "properties": {
+                "account": {"type": "string"},
+                "address": {"type": "string"},
+                "text": {"type": "string"},
+                "html": {"type": "string"},
+                "for_new": {"type": "boolean"},
+                "for_replies": {"type": "boolean"},
+                "above_quote": {"type": "boolean", "description": "In a reply: above the quoted text"},
+            }}),
+        },
+        Tool {
+            name: "list_snippets",
+            title: "List snippets",
+            description: "The snippets: text the person puts in a message with ; in the \
+                composer, each with its name, subject and text.",
+            needs: compose,
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            schema: json!({"type": "object", "properties": {}}),
+        },
+        Tool {
+            name: "create_snippet",
+            title: "Add a snippet",
+            description: "Adds a snippet. Its name must be new: the composer finds it by name. \
+                The result has an `undo` id.",
+            needs: compose,
+            read_only: false,
+            destructive: false,
+            idempotent: false,
+            schema: json!({"type": "object", "required": ["name"],
+                "properties": merged(json!({"name": {"type": "string", "maxLength": 60}}), &snippet)}),
+        },
+        Tool {
+            name: "change_snippet",
+            title: "Change a snippet",
+            description: "Changes the snippet `name`: `new_name` and the fields you give; the \
+                rest stays. The result has an `undo` id.",
+            needs: compose,
+            read_only: false,
+            destructive: false,
+            idempotent: true,
+            schema: json!({"type": "object", "required": ["name"],
+                "properties": merged(json!({"name": {"type": "string"},
+                    "new_name": {"type": "string", "maxLength": 60}}), &snippet)}),
+        },
+        Tool {
+            name: "delete_snippet",
+            title: "Delete a snippet",
+            description: "Deletes the snippet `name`. The result has an `undo` id.",
+            needs: compose,
+            read_only: false,
+            destructive: true,
+            idempotent: true,
+            schema: json!({"type": "object", "required": ["name"], "properties": {
+                "name": {"type": "string"},
             }}),
         },
     ]

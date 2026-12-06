@@ -22,7 +22,7 @@ Item {
     TestEvent { id: events }
 
     property var access: ({
-        accounts: { "1": ["read", "flags", "move", "trash", "draft", "send", "see", "add"], "2": ["read", "flags", "move", "draft", "see"], "3": ["read", "draft"] },
+        accounts: { "1": ["read", "flags", "move", "trash", "draft", "signatures", "send", "see", "add"], "2": ["read", "flags", "move", "draft", "see"], "3": ["read", "draft"] },
         later: []
     })
     property var notes: []

@@ -11,12 +11,20 @@ use serde_json::{Map, Value, json};
 
 use crate::access::{Action, Column};
 use crate::agents::{Agent, Agents, Entry};
-use crate::host::{AccountInfo, DraftInput, EventEdit, EventInput, Host, Organize};
+use crate::host::{
+    AccountInfo, DraftInput, EventEdit, EventInput, Host, Organize, SignatureInput, SnippetChange,
+    SnippetInput, Stored, ThemeInput,
+};
 use crate::ids::Id;
+use crate::settings::{self, Kind};
 use crate::tools::{self, NO_APPROVAL, Tool};
 
 /// At most this many ids in one call.
 pub const MAX_BATCH: usize = 100;
+/// The longest snippet or signature an agent may give, in characters.
+const MAX_TEXT: usize = 20_000;
+/// The longest name of a snippet or a theme.
+const MAX_NAME: usize = 60;
 
 /// What the Agent reads as the tool's error: what happened and what to do next.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -300,6 +308,176 @@ impl<H: Host> Hub<H> {
                     None,
                 )
             }
+            "get_settings" => self.get_settings(&agent).await,
+            "change_settings" => self.change_settings(&agent, &a).await,
+            "list_themes" => {
+                self.allow_hyperbox(&agent, Action::Appearance)?;
+                let themes = self.host.list_themes().await?;
+                let in_use = self.read_keys(&["theme", "theme_light"]).await?;
+                Ok(json!({"themes": themes, "theme": in_use[0], "light_theme": in_use[1]}))
+            }
+            "create_theme" | "update_theme" => {
+                self.allow_hyperbox(&agent, Action::Appearance)?;
+                let id = if tool.name == "update_theme" {
+                    Some(self.own_theme(&a.str("theme")?.unwrap_or_default()).await?)
+                } else {
+                    None
+                };
+                let input = ThemeInput {
+                    name: a
+                        .text("name", MAX_NAME)?
+                        .filter(|n| !n.trim().is_empty())
+                        .map(|n| n.trim().to_owned()),
+                    dark: a.object("dark")?,
+                    light: a.object("light")?,
+                };
+                if id.is_none()
+                    && (input.name.is_none() || input.dark.is_none() || input.light.is_none())
+                {
+                    return refuse("Give name, dark and light: every theme has both versions.");
+                }
+                let written = self.host.save_theme(id.clone(), input).await?;
+                let title = written.title.clone().unwrap_or_default();
+                let text = match id {
+                    Some(_) => format!("Changed the theme “{title}”"),
+                    None => format!("Made the theme “{title}”"),
+                };
+                self.logged(&agent, written, "droplet", text, &[], None)
+            }
+            "delete_theme" => {
+                self.allow_hyperbox(&agent, Action::Appearance)?;
+                let id = self.own_theme(&a.str("theme")?.unwrap_or_default()).await?;
+                let written = self.host.delete_theme(id).await?;
+                let title = written.title.clone().unwrap_or_default();
+                self.logged(
+                    &agent,
+                    written,
+                    "trash",
+                    format!("Deleted the theme “{title}”"),
+                    &[],
+                    None,
+                )
+            }
+            "use_theme" => {
+                self.allow_hyperbox(&agent, Action::Appearance)?;
+                let themes = self.host.list_themes().await?;
+                let name_of = |id: &str| {
+                    themes
+                        .iter()
+                        .find(|t| t["id"] == id)
+                        .map(|t| t["name"].as_str().unwrap_or(id).to_owned())
+                };
+                let theme = a.str("theme")?.unwrap_or_default();
+                let Some(name) = name_of(&theme) else {
+                    return refuse(format!("{theme} is not a theme id from list_themes."));
+                };
+                let mut values = vec![(stored("theme"), json!(theme))];
+                if let Some(light) = a.str("light_theme")? {
+                    if !light.is_empty() && name_of(&light).is_none() {
+                        return refuse(format!("{light} is not a theme id from list_themes."));
+                    }
+                    values.push((stored("theme_light"), json!(light)));
+                }
+                let written = self.host.write_settings(values).await?;
+                self.logged(
+                    &agent,
+                    written,
+                    "droplet",
+                    format!("Put the theme “{name}” in use"),
+                    &[],
+                    None,
+                )
+            }
+            "get_signatures" => {
+                let account = self.account_arg(&a)?;
+                self.allow(&agent, account, Action::Signatures)?;
+                Ok(self.host.signatures(account).await?)
+            }
+            "set_signature" => {
+                let account = self.account_arg(&a)?;
+                self.allow(&agent, account, Action::Signatures)?;
+                let input = SignatureInput {
+                    address: a.text("address", 320)?,
+                    text: a.text("text", MAX_TEXT)?,
+                    html: a.text("html", 5 * MAX_TEXT)?,
+                    for_new: a.bool("for_new")?,
+                    for_replies: a.bool("for_replies")?,
+                    above_quote: a.bool("above_quote")?,
+                };
+                if input.text.is_some() == input.html.is_some()
+                    && (input.text.is_some()
+                        || [input.for_new, input.for_replies, input.above_quote]
+                            .iter()
+                            .all(Option::is_none))
+                {
+                    return refuse("Give text or html (not both), or only the switches.");
+                }
+                let written = self.host.set_signature(account, input).await?;
+                let title = written.title.clone().unwrap_or_default();
+                self.logged(
+                    &agent,
+                    written,
+                    "pencil",
+                    format!("Changed the signature of {title}"),
+                    &[account],
+                    None,
+                )
+            }
+            "list_snippets" => {
+                self.allow_hyperbox(&agent, Action::Compose)?;
+                Ok(self.host.snippets().await?)
+            }
+            "create_snippet" | "change_snippet" | "delete_snippet" => {
+                self.allow_hyperbox(&agent, Action::Compose)?;
+                let name = a
+                    .text("name", 200)?
+                    .map(|n| n.trim().to_owned())
+                    .filter(|n| !n.is_empty())
+                    .ok_or_else(|| Refusal("Give the snippet's name.".into()))?;
+                let input = || -> Result<SnippetInput, Refusal> {
+                    let input = SnippetInput {
+                        name: a
+                            .text(
+                                if tool.name == "create_snippet" {
+                                    "name"
+                                } else {
+                                    "new_name"
+                                },
+                                MAX_NAME,
+                            )?
+                            .map(|n| n.trim().to_owned()),
+                        subject: a.text("subject", 200)?,
+                        text: a.text("text", MAX_TEXT)?,
+                        html: a.text("html", 5 * MAX_TEXT)?,
+                    };
+                    if input.text.is_some() && input.html.is_some() {
+                        return refuse("Give text or html, not both.");
+                    }
+                    if input.name.as_deref() == Some("") {
+                        return refuse("A snippet needs a name: the composer finds it by name.");
+                    }
+                    Ok(input)
+                };
+                let (change, icon, text) = match tool.name {
+                    "create_snippet" => (
+                        SnippetChange::Create(input()?),
+                        "pencil",
+                        format!("Added the snippet “{name}”"),
+                    ),
+                    "change_snippet" => (
+                        SnippetChange::Change(name.clone(), input()?),
+                        "pencil",
+                        format!("Changed the snippet “{name}”"),
+                    ),
+                    _ => (
+                        SnippetChange::Delete(name.clone()),
+                        "trash",
+                        format!("Deleted the snippet “{name}”"),
+                    ),
+                };
+                let written = self.host.change_snippet(change).await?;
+                self.logged(&agent, written, icon, text, &[], None)
+            }
             "open_in_hyperbox" => {
                 let id = a.id("id", |id| {
                     matches!(id, Id::Thread(_) | Id::Draft(_) | Id::Event(_))
@@ -351,12 +529,192 @@ impl<H: Host> Hub<H> {
                 entry["you_may"] = json!(allowed);
             }
         }
+        let boxes: Vec<&str> = Action::HYPERBOX
+            .into_iter()
+            .filter(|&b| agent.access.allows_hyperbox(b))
+            .map(Action::key)
+            .collect();
+        status["hyperbox_may"] = json!(boxes);
+        if !boxes.is_empty() {
+            status["settings"] = json!(
+                "get_settings lists the settings you may change. Settings › AI, the accounts, \
+                 sync, General and Advanced stay with the person."
+            );
+        }
         status["outward_actions"] = json!(
             "Sending, answering invitations, inviting people and changing events that have \
              guests need the person's approval, which this version cannot ask for: those \
              calls are refused."
         );
         Ok(status)
+    }
+
+    /// The settings of the boxes the Agent has, with their values now.
+    async fn get_settings(&self, agent: &Agent) -> Outcome {
+        let keys: Vec<&settings::Key> = settings::KEYS
+            .iter()
+            .filter(|k| agent.access.allows_hyperbox(k.needs))
+            .collect();
+        if keys.is_empty() {
+            return refuse(no_access_anywhere(agent, &Action::HYPERBOX));
+        }
+        let values = self
+            .host
+            .read_settings(keys.iter().map(|k| stored(k.name)).collect())
+            .await?;
+        let mut out = Map::new();
+        for (key, value) in keys.iter().zip(values) {
+            let value = match key.kind {
+                Kind::ByAccount(_) => self.by_account_shown(key, &value),
+                _ => key.shown(&value),
+            };
+            out.insert(
+                key.name.into(),
+                json!({"value": value, "allowed": key.allowed(), "about": key.about}),
+            );
+        }
+        Ok(json!({"settings": out}))
+    }
+
+    /// `{ "acc_…": choice | "same" }` for each Account now.
+    fn by_account_shown(&self, key: &settings::Key, stored: &Value) -> Value {
+        let map: Map<String, Value> = key
+            .shown(stored)
+            .as_str()
+            .and_then(|t| serde_json::from_str::<Value>(t).ok())
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        let Kind::ByAccount(list) = key.kind else {
+            return Value::Null;
+        };
+        let accounts: Map<String, Value> = self
+            .host
+            .accounts()
+            .iter()
+            .map(|a| {
+                let choice = map
+                    .get(&settings::account_key(a.id.0, &a.address))
+                    .and_then(Value::as_str)
+                    .and_then(|s| list.iter().find(|(_, st)| *st == s).map(|(t, _)| *t))
+                    .unwrap_or("same");
+                (Id::Account(a.id.0).to_string(), json!(choice))
+            })
+            .collect();
+        Value::Object(accounts)
+    }
+
+    async fn change_settings(&self, agent: &Agent, a: &Args<'_>) -> Outcome {
+        let Some(changes) = a.0.get("changes").and_then(Value::as_object) else {
+            return refuse("Give changes: an object of setting names and values.");
+        };
+        if changes.is_empty() || changes.len() > settings::KEYS.len() {
+            return refuse("Give 1 or more settings from get_settings in changes.");
+        }
+        // Every check before the first change: a refusal changes nothing.
+        let mut keys = Vec::with_capacity(changes.len());
+        for (name, value) in changes {
+            let Some(key) = settings::key(name) else {
+                return refuse(format!(
+                    "There is no setting named {}. get_settings lists the settings you may \
+                     change; Settings › AI, the accounts, sync, General and Advanced stay with \
+                     the person.",
+                    name.chars().take(60).collect::<String>()
+                ));
+            };
+            self.allow_hyperbox(agent, key.needs)?;
+            keys.push((key, value));
+        }
+        let mut themes: Option<Vec<Value>> = None;
+        let mut values = Vec::with_capacity(keys.len());
+        for (key, value) in &keys {
+            let new = match key.kind {
+                Kind::ByAccount(_) => {
+                    let now = self.host.read_settings(vec![stored(key.name)]).await?;
+                    let accounts = self.host.accounts();
+                    key.by_account(&now[0], value, |id| match Id::parse(id) {
+                        Some(Id::Account(n)) => accounts
+                            .iter()
+                            .find(|a| a.id.0 == n)
+                            .map(|a| settings::account_key(n, &a.address)),
+                        _ => None,
+                    })
+                }
+                _ => key.parse(value),
+            }
+            .map_err(Refusal)?;
+            if let (Kind::Theme { .. }, Some(id)) = (key.kind, new.as_str())
+                && !id.is_empty()
+            {
+                if themes.is_none() {
+                    themes = Some(self.host.list_themes().await?);
+                }
+                if !themes.iter().flatten().any(|t| t["id"] == id) {
+                    return refuse(format!("{id} is not a theme id from list_themes."));
+                }
+            }
+            values.push((stored(key.name), new));
+        }
+        let names: Vec<&str> = keys.iter().map(|(k, _)| k.name).collect();
+        let written = self.host.write_settings(values).await?;
+        let text = match names.as_slice() {
+            [one] => format!("Changed the setting {one}"),
+            many => format!("Changed {} settings: {}", many.len(), many.join(", ")),
+        };
+        let mut written = written;
+        written.result = json!({"changed": names});
+        self.logged(agent, written, "sliders", text, &[], None)
+    }
+
+    /// The shown values of `names`, in order.
+    async fn read_keys(&self, names: &[&str]) -> Result<Vec<Value>, Refusal> {
+        let values = self
+            .host
+            .read_settings(names.iter().map(|n| stored(n)).collect())
+            .await?;
+        Ok(names
+            .iter()
+            .zip(values)
+            .map(|(n, v)| settings::key(n).map_or(Value::Null, |k| k.shown(&v)))
+            .collect())
+    }
+
+    /// `id` when it is one of the person's themes.
+    async fn own_theme(&self, id: &str) -> Result<String, Refusal> {
+        let themes = self.host.list_themes().await?;
+        match themes.iter().find(|t| t["id"] == id) {
+            Some(t) if t["kind"] == "custom" => Ok(id.to_owned()),
+            Some(_) => refuse(
+                "Hyperbox's own theme, Desktop and the stock themes cannot change. Make a \
+                 theme with create_theme instead.",
+            ),
+            None => refuse(format!(
+                "{} is not a theme id from list_themes.",
+                id.chars().take(120).collect::<String>()
+            )),
+        }
+    }
+
+    /// The `account` argument: an Account now.
+    fn account_arg(&self, a: &Args<'_>) -> Result<AccountId, Refusal> {
+        let id = a.id("account", |id| matches!(id, Id::Account(_)))?;
+        let Id::Account(n) = id else { unreachable!() };
+        if !self.host.accounts().iter().any(|a| a.id.0 == n) {
+            return refuse(format!("{id} is not an account id from hyperbox_status."));
+        }
+        Ok(AccountId(n))
+    }
+
+    fn allow_hyperbox(&self, agent: &Agent, action: Action) -> Result<(), Refusal> {
+        if agent.access.allows_hyperbox(action) {
+            return Ok(());
+        }
+        refuse(format!(
+            "No access: {} may not do this. The person can allow it in Hyperbox › Settings › \
+             AI › {} (the box “{}” in the Hyperbox group). Do not retry before that.",
+            agent.name,
+            agent.name,
+            action.label()
+        ))
     }
 
     async fn organize(&self, agent: &Agent, a: &Args<'_>) -> Outcome {
@@ -629,11 +987,28 @@ fn organize_text(action: Organize, n: usize) -> String {
     }
 }
 
+/// Where the key `name` of [`settings::KEYS`] is stored.
+fn stored(name: &str) -> Stored {
+    let key = settings::key(name).expect("a key of settings::KEYS");
+    Stored {
+        category: key.category.into(),
+        name: key.stored.into(),
+    }
+}
+
 fn no_access_anywhere(agent: &Agent, needs: &[Action]) -> String {
     let boxes: Vec<String> = needs.iter().map(|a| format!("“{}”", a.label())).collect();
+    let (scope, group) = if needs
+        .iter()
+        .all(|a| a.group() == crate::access::Group::Hyperbox)
+    {
+        ("", " in the Hyperbox group")
+    } else {
+        (" in any account", "")
+    };
     format!(
-        "No access: {} may not use this tool in any account. The person can allow it in \
-         Hyperbox › Settings › AI › {} (the box {}).",
+        "No access: {} may not use this tool{scope}. The person can allow it in Hyperbox › \
+         Settings › AI › {} (the box {}{group}).",
         agent.name,
         agent.name,
         boxes.join(" or ")
@@ -649,6 +1024,24 @@ impl Args<'_> {
             None | Some(Value::Null) => Ok(None),
             Some(Value::String(s)) => Ok(Some(s.clone())),
             Some(_) => refuse(format!("{key} must be text.")),
+        }
+    }
+
+    /// Text of at most `max` characters.
+    fn text(&self, key: &str, max: usize) -> Result<Option<String>, Refusal> {
+        match self.str(key)? {
+            Some(text) if text.chars().count() > max => {
+                refuse(format!("{key} is longer than {max} characters."))
+            }
+            other => Ok(other),
+        }
+    }
+
+    fn object(&self, key: &str) -> Result<Option<Value>, Refusal> {
+        match self.0.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(v @ Value::Object(_)) => Ok(Some(v.clone())),
+            Some(_) => refuse(format!("{key} must be an object.")),
         }
     }
 

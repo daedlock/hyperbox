@@ -1114,6 +1114,16 @@ Item {
         category: "booking"
         property bool notify: true
     }
+    // An agent changed settings that this page keeps its own copy of (docs/adr/0023).
+    function reloadSettings(category) {
+        if (category === "compose") {
+            composePrefs.plainText = String(composePrefs.value("plainText", false)) === "true"
+            composePrefs.undoSend = Number(composePrefs.value("undoSend", 10))
+            snippetSettings.reload()
+        } else if (category === "booking") {
+            bookingPrefs.notify = String(bookingPrefs.value("notify", true)) === "true"
+        }
+    }
 
     Section {
         id: privacyPage

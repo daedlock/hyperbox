@@ -1,19 +1,30 @@
 //! A fake Hyperbox for the tool tests: two Accounts with calendars, and a log of what the tools
 //! asked for.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use hyperbox_core::contract::model::AccountId;
 use hyperbox_core::contract::{Error, Result};
 use hyperbox_mcp::Id;
-use hyperbox_mcp::host::{AccountInfo, DraftInput, EventEdit, EventInput, Host, Organize, Written};
+use hyperbox_mcp::host::{
+    AccountInfo, DraftInput, EventEdit, EventInput, Host, Organize, SignatureInput, SnippetChange,
+    Stored, ThemeInput, Written,
+};
 use serde_json::{Value, json};
 
 /// Two Accounts with calendars. An id's last digit is its Account (`thr_11` is in 1); an
 /// Event whose number starts with 2 has guests.
+/// Settings are a map of `category/name` → stored value; the themes are Hyperbox's own and the
+/// person's `custom:moss`.
 #[derive(Default)]
 pub struct FakeHost {
     pub calls: Mutex<Vec<String>>,
+    pub settings: Mutex<HashMap<String, Value>>,
+}
+
+fn path(key: &Stored) -> String {
+    format!("{}/{}", key.category, key.name)
 }
 
 impl FakeHost {
@@ -23,6 +34,16 @@ impl FakeHost {
 
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
+    }
+
+    #[allow(dead_code)]
+    pub fn setting(&self, path: &str) -> Value {
+        self.settings
+            .lock()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .unwrap_or(Value::Null)
     }
 }
 
@@ -173,5 +194,70 @@ impl Host for FakeHost {
     async fn open(&self, id: Id) -> Result<()> {
         self.record(format!("open {id}"));
         Ok(())
+    }
+
+    async fn read_settings(&self, keys: Vec<Stored>) -> Result<Vec<Value>> {
+        let map = self.settings.lock().unwrap();
+        Ok(keys
+            .iter()
+            .map(|k| map.get(&path(k)).cloned().unwrap_or(Value::Null))
+            .collect())
+    }
+
+    async fn write_settings(&self, values: Vec<(Stored, Value)>) -> Result<Written> {
+        let mut map = self.settings.lock().unwrap();
+        let mut before = Vec::new();
+        for (key, value) in values {
+            self.record(format!("set {} {value}", path(&key)));
+            before.push(json!([
+                path(&key),
+                map.get(&path(&key)).cloned().unwrap_or(Value::Null)
+            ]));
+            map.insert(path(&key), value);
+        }
+        Ok(Written {
+            result: json!({}),
+            undo: Some(json!([{"settings": before}])),
+            title: None,
+        })
+    }
+
+    async fn list_themes(&self) -> Result<Vec<Value>> {
+        Ok(vec![
+            json!({"id": "hyperbox", "kind": "builtin", "name": "Hyperbox"}),
+            json!({"id": "custom:moss", "kind": "custom", "name": "Moss"}),
+        ])
+    }
+
+    async fn save_theme(&self, id: Option<String>, input: ThemeInput) -> Result<Written> {
+        self.record(format!("save_theme {id:?} {:?}", input.name));
+        Ok(written(
+            json!({"theme": id.unwrap_or_else(|| "custom:new".into())}),
+        ))
+    }
+
+    async fn delete_theme(&self, id: String) -> Result<Written> {
+        self.record(format!("delete_theme {id}"));
+        Ok(written(json!({})))
+    }
+
+    async fn signatures(&self, account: AccountId) -> Result<Value> {
+        self.record(format!("signatures {}", account.0));
+        Ok(json!({"addresses": []}))
+    }
+
+    async fn set_signature(&self, account: AccountId, input: SignatureInput) -> Result<Written> {
+        self.record(format!("set_signature {} {:?}", account.0, input.text));
+        Ok(written(json!({})))
+    }
+
+    async fn snippets(&self) -> Result<Value> {
+        self.record("snippets");
+        Ok(json!({"snippets": []}))
+    }
+
+    async fn change_snippet(&self, change: SnippetChange) -> Result<Written> {
+        self.record(format!("snippet {change:?}"));
+        Ok(written(json!({})))
     }
 }

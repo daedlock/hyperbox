@@ -143,7 +143,7 @@ An AI program on this computer (Claude Code, Codex, Cursor) that uses Hyperbox t
 _Avoid_: Bot, assistant, integration, client
 
 **Agent access**:
-What one Agent may do in each Account: separate actions for mail (search and read, mark, archive and move, delete, write drafts, send) and calendar, set in Settings › AI; search and read (and see events) is the base of its group, and Later is what a new Account gets.
+What one Agent may do in each Account: separate actions for mail (search and read, mark, archive and move, delete, write drafts, change signatures, send) and calendar, set in Settings › AI; search and read (and see events) is the base of its group, and Later is what a new Account gets. The Hyperbox group holds the settings that are not an Account's (appearance and themes; compose, mail list and snippets; privacy and notifications), one box each.
 _Avoid_: Permissions, scopes, grants
 
 ### Appearance

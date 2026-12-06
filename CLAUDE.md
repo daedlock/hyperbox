@@ -127,6 +127,7 @@ The design is not in this repo. It lives in claude.ai artifacts on the owner's p
 - **Layouts, not geometry.** RowLayout/ColumnLayout/GridLayout, anchors, padding and spacing. No hand-computed `x`, `y`, `width`, `height`, except in a modal or a case the ADR names (docs/adr/0003).
 - **GPU and frame rate.** Everything renders on the GPU through RHI with the threaded render loop; every frame fits the display refresh (240 Hz on the dev machine: 4.17 ms). docs/adr/0002, 0004.
 - **UI work:** look at the running app in the states you touched. Visual checks and speed runs (`tools/bench.py`) run when the owner asks.
+- **Baselines:** `docs/bench/README.md` holds the latest frame-time and memory numbers (Linux and macOS, Geary and Thunderbird). Compare a bench run against it; a run that becomes the new baseline updates it in the same PR.
 - **Rust checks** run locally (see **No GitHub CI**).
 - **No real accounts, passwords, tokens or mail** in code, tests or tool runs. Tests use fakes (fake HTTP/IMAP servers, written fixtures with example.com addresses).
 

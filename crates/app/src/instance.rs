@@ -1,18 +1,22 @@
 //! One launcher owns each on-disk mail profile. Take the kernel lock before starting Qt
 //! or SQLite. A second launcher can queue activation even while the first loads its UI.
 //! On macOS, Launch Services opens a running app's bundle without a new process, and a
-//! `mailto:` link comes as a file-open event (`instance.cpp`); the lock and the socket still
-//! guard a second start from a terminal.
+//! `mailto:` link comes as a file-open event (`instance.cpp`, `platform::macos::open_link`);
+//! the lock and the socket still guard a second start from a terminal.
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
 use std::os::unix::net::UnixDatagram;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
+use hyperbox_core::ipc::SocketPath;
 use hyperbox_desktop::application::Launch;
+
+/// The launcher socket's file name in the profile's data folder.
+const SOCKET: &str = "launcher.sock";
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -42,20 +46,6 @@ pub fn launch(token: &str, launch: &Launch) {
     );
 }
 
-/// A link the system opened with this running Hyperbox (macOS: a `mailto:` link through Launch
-/// Services, `instance.cpp`). A `mailto:` link starts a new message; another link shows the
-/// window.
-///
-/// # Safety
-/// `link` is a valid NUL-terminated string (`instance.cpp` passes a `QByteArray`'s data).
-#[cfg(target_os = "macos")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn hyperbox_app_open_link(link: *const std::ffi::c_char) {
-    // SAFETY: the caller promises a valid NUL-terminated string.
-    let link = unsafe { std::ffi::CStr::from_ptr(link) }.to_string_lossy();
-    launch("", &Launch::of_links([link.as_ref()]));
-}
-
 /// Raises the main window for a desktop notification click. Call on the GUI thread.
 pub(crate) fn activate_window(token: &cxx_qt_lib::QString) {
     ffi::hyperbox_app_activate_window(token);
@@ -73,28 +63,11 @@ fn payload(launch: &Launch) -> Vec<u8> {
     }
 }
 
-/// The launcher socket's path. Unix socket paths are short (108 bytes on Linux, 104 on macOS).
-/// Linux addresses the already-open directory by its fd, so long XDG paths, symlinks and
-/// alternative spellings lead to the same endpoint; macOS has no `/proc`, and the profile's home
-/// folder (`~/.hyperbox`) is short.
-#[cfg(target_os = "linux")]
-fn endpoint(directory: &File, _data: &Path) -> PathBuf {
-    PathBuf::from(format!(
-        "/proc/self/fd/{}/launcher.sock",
-        directory.as_raw_fd()
-    ))
-}
-
-#[cfg(not(target_os = "linux"))]
-fn endpoint(_directory: &File, data: &Path) -> PathBuf {
-    data.join("launcher.sock")
-}
-
 pub struct Instance {
     // Keep the locked directory open until the window, engine, and IPC endpoint are gone.
     _directory: File,
     socket: UnixDatagram,
-    endpoint: PathBuf,
+    endpoint: SocketPath,
 }
 
 impl Instance {
@@ -106,7 +79,7 @@ impl Instance {
             .mode(0o700)
             .create(data)?;
         let directory = File::open(data)?;
-        let endpoint = endpoint(&directory, data);
+        let endpoint = SocketPath::new(data, SOCKET)?;
         let deadline = Instant::now() + Duration::from_secs(3);
         let token = std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default();
         let sender = UnixDatagram::unbound()?;
@@ -115,14 +88,16 @@ impl Instance {
             match directory.try_lock() {
                 Ok(()) => {
                     // A process that was killed leaves its socket name, but loses its lock.
-                    match fs::symlink_metadata(&endpoint) {
-                        Ok(meta) if meta.file_type().is_socket() => fs::remove_file(&endpoint)?,
-                        Ok(_) => return Err(io::Error::other("launcher.sock is not a socket")),
+                    match fs::symlink_metadata(&endpoint.path) {
+                        Ok(meta) if meta.file_type().is_socket() => {
+                            fs::remove_file(&endpoint.path)?
+                        }
+                        Ok(_) => return Err(io::Error::other(format!("{SOCKET} is not a socket"))),
                         Err(e) if e.kind() == ErrorKind::NotFound => {}
                         Err(e) => return Err(e),
                     }
-                    let socket = UnixDatagram::bind(&endpoint)?;
-                    fs::set_permissions(&endpoint, fs::Permissions::from_mode(0o600))?;
+                    let socket = UnixDatagram::bind(&endpoint.path)?;
+                    fs::set_permissions(&endpoint.path, fs::Permissions::from_mode(0o600))?;
                     return Ok(Some(Self {
                         _directory: directory,
                         socket,
@@ -136,7 +111,7 @@ impl Instance {
             if token.len() <= 4096 {
                 payload.extend_from_slice(token.as_bytes());
             }
-            match sender.send_to(&payload, &endpoint) {
+            match sender.send_to(&payload, &endpoint.path) {
                 Ok(_) => return Ok(None),
                 Err(e)
                     if matches!(
@@ -161,7 +136,7 @@ impl Instance {
     /// Stop accepting launches after the windows close. The lock stays held until process exit,
     /// alongside the mail service and its SQLite connections.
     pub fn stop_accepting(&self) {
-        if let Err(e) = fs::remove_file(&self.endpoint) {
+        if let Err(e) = fs::remove_file(&self.endpoint.path) {
             log::warn!("could not remove the launcher socket: {e}");
         }
     }
@@ -190,6 +165,44 @@ mod tests {
         assert_eq!(json, link.to_json());
         let fields: serde_json::Value = serde_json::from_str(json).unwrap();
         assert_eq!(fields["body"], "See\nyou");
+    }
+
+    /// A second start that comes while the first still binds waits for the socket. A start that
+    /// was killed leaves its socket file and loses its lock: the next start replaces the file.
+    #[test]
+    fn a_second_start_waits_for_the_bind_and_a_stale_socket_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SOCKET);
+        // The first start holds the lock but has not bound its socket yet.
+        let locked = File::open(dir.path()).unwrap();
+        locked.try_lock().unwrap();
+        let data = dir.path().to_path_buf();
+        let second = std::thread::spawn(move || Instance::acquire(&data, &Launch::Compose));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!second.is_finished(), "the second start waits");
+        let socket = UnixDatagram::bind(&path).unwrap();
+        assert!(
+            second.join().unwrap().unwrap().is_none(),
+            "the second start handed over"
+        );
+        let mut buffer = [0; 64];
+        let n = socket.recv(&mut buffer).unwrap();
+        assert!(buffer[..n].starts_with(b"compose\n"));
+
+        // The first start is killed: its socket file stays, its lock goes.
+        drop(socket);
+        drop(locked);
+        assert!(fs::symlink_metadata(&path).unwrap().file_type().is_socket());
+        let owner = Instance::acquire(dir.path(), &Launch::Open)
+            .unwrap()
+            .expect("the stale socket file does not stop the next start");
+        assert!(
+            Instance::acquire(dir.path(), &Launch::Open)
+                .unwrap()
+                .is_none(),
+            "the new owner holds the profile"
+        );
+        drop(owner);
     }
 
     /// The longest link fits the owner's buffer (`instance.cpp`: 64 KiB with the token).

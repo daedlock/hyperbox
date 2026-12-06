@@ -41,6 +41,11 @@ fn srgb(rgb: [u8; 3]) -> [f64; 3] {
 }
 
 /// The appearance now.
+/// macOS reads no files: a change comes as a notification ([`watch`]).
+pub fn watched_files() -> Vec<std::path::PathBuf> {
+    Vec::new()
+}
+
 pub fn read() -> Appearance {
     let defaults = NSUserDefaults::standardUserDefaults();
     let dark = defaults

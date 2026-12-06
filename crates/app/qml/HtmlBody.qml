@@ -24,12 +24,25 @@ Item {
     property bool renderFailed: false
     readonly property var request: reader && messageId >= 0 && near
         ? [messageId, reader.htmlRevision, images, pageLook, themed] : null
-    onRequestChanged: {
+    // The page's inputs follow the request while there is one. With none (the card went far, or
+    // its message went as the thread changed), the page keeps its document and its images on its
+    // way to the shelf: a page that lost them there was of no use, and the next thread's read-ahead
+    // laid the same document out again in a page of its own.
+    readonly property bool pageImages: reader ? requestedImages : images
+    property bool requestedImages: false
+    // After the bindings of this turn: as the card's message goes, `images` and `messageId` change
+    // one after the other, and the request between them would fetch the document with the wrong
+    // policy. A timer, not `Qt.callLater`: a body that goes in the same turn takes it along.
+    onRequestChanged: requestSettled.restart()
+    Timer { id: requestSettled; interval: 0; onTriggered: root.applyRequest() }
+    function applyRequest() {
+        if (!request) return
+        requestedImages = images
         renderFailed = false
         fallbackReady = false
         fallbackText = ""
         // Drop the previous document immediately when image permission changes.
-        rendered = request ? reader.html(messageId, images, pageLook, themed) : ""
+        rendered = reader.html(messageId, images, pageLook, themed)
         requestFallback()
     }
     // Read the native plain-text alternative only when preparing or loading the page fails.
@@ -167,7 +180,9 @@ Item {
         target: root.placed ? null : root.Window.window
         function onFrameSwapped() { root.placed = true }
     }
-    readonly property bool wantsPage: placed && near && width > 0 && html.length > 0
+    // With a reader, the page goes with the request (the card's message went); a body given its
+    // document directly follows `near`.
+    readonly property bool wantsPage: placed && near && (!reader || request !== null) && width > 0 && html.length > 0
     onWantsPageChanged: Qt.callLater(syncPage)
     Component.onCompleted: syncPage()
     Component {
@@ -197,7 +212,7 @@ Item {
         made.parent = holder
         made.width = Qt.binding(() => holder.width)
         made.html = Qt.binding(() => root.html)
-        made.images = Qt.binding(() => root.images)
+        made.images = Qt.binding(() => root.pageImages)
         made.instant = Qt.binding(() => root.instant)
         made.knownHeight = Qt.binding(() => root.knownHeight)
         page = made

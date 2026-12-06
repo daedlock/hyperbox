@@ -1,6 +1,8 @@
 //! `Startup`: a QML singleton that opens the mail store off the GUI thread (docs/adr/0008).
 //! `Main.qml` makes the objects that use the mail service only when `ready` is true. When the
-//! store does not open, `problem` says why, and the person can try again.
+//! store does not open, `problem` says why, and the person can try again. The demo opens the
+//! same way: its sync of the demo Accounts into memory took seconds on a loaded machine, and on
+//! the GUI thread it held the first frame back and tripped the hang watch.
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -55,8 +57,7 @@ pub struct StartupRust {
 
 impl cxx_qt::Initialize for qobject::Startup {
     fn initialize(mut self: Pin<&mut Self>) {
-        if service::started().is_some() || service::starts_at_once() {
-            service::service();
+        if service::started().is_some() {
             self.as_mut().rust_mut().ready = true;
         } else {
             self.open();

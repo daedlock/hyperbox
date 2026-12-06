@@ -11,6 +11,8 @@ namespace litehtml
 	class el_image : public html_tag
 	{
 		string	m_src;
+		// Hyperbox: the image is not to be had, and its alt text stands in its place (an inline).
+		bool	m_alt_shown = false;
 	public:
 		el_image(const document::ptr& doc);
 

@@ -1,5 +1,8 @@
 #include "maildocument.h"
 
+#include <litehtml/el_text.h>
+#include <litehtml/html.h>
+#include <litehtml/render_inline.h>
 #include <litehtml/render_item.h>
 
 #include <QtCore/QCoreApplication>
@@ -37,6 +40,11 @@ Q_LOGGING_CATEGORY(lcPage, "hyperbox.page", QtWarningMsg)
 // The smallest scale for a page wider than the item: a 900 px newsletter in a 384 px card shows
 // at 0.43 (owner: a wide page is never cut).
 constexpr qreal MIN_FIT = 0.25;
+
+// How long the page waits for the rest of its images after one answers (ms), and how long after
+// the last of them.
+constexpr int IMAGES_WAIT = 500;
+constexpr int IMAGES_SETTLE = 100;
 
 // The image with its corners rounded by `radius` (an avatar, a card's picture).
 QImage rounded(const QImage& image, qreal radius, const QSizeF& shown)
@@ -98,12 +106,11 @@ MailDocument::MailDocument(QQuickItem* parent) : QQuickItem(parent)
     m_refit->setInterval(150);
     connect(m_refit, &QTimer::timeout, this, [this] {
         m_keepScale = false;
-        scheduleLayout();
+        scheduleLayout("refit");
     });
     m_imagesSettle = new QTimer(this);
     m_imagesSettle->setSingleShot(true);
-    m_imagesSettle->setInterval(100);
-    connect(m_imagesSettle, &QTimer::timeout, this, &MailDocument::scheduleLayout);
+    connect(m_imagesSettle, &QTimer::timeout, this, [this] { scheduleLayout("images"); });
     qRegisterMetaType<LayoutResultPtr>();
     m_worker = new LayoutWorker;
     m_worker->moveToThread(layoutThread());
@@ -128,7 +135,7 @@ void MailDocument::setHtml(const QString& html)
     m_wanted.clear();
     clearSelection();
     emit htmlChanged();
-    scheduleLayout();
+    scheduleLayout(html.isEmpty() ? "html-empty" : "html");
 }
 
 void MailDocument::setImages(bool images)
@@ -136,7 +143,7 @@ void MailDocument::setImages(bool images)
     if (m_images == images) return;
     m_images = images;
     emit imagesChanged();
-    scheduleLayout();
+    scheduleLayout("remote");
 }
 
 void MailDocument::setDefaultFont(const QFont& font)
@@ -144,7 +151,7 @@ void MailDocument::setDefaultFont(const QFont& font)
     if (m_defaultFont == font) return;
     m_defaultFont = font;
     emit defaultFontChanged();
-    scheduleLayout();
+    scheduleLayout("font");
 }
 
 void MailDocument::setTextZoom(qreal zoom)
@@ -152,7 +159,7 @@ void MailDocument::setTextZoom(qreal zoom)
     if (qFuzzyCompare(m_textZoom, zoom)) return;
     m_textZoom = zoom;
     emit textZoomChanged();
-    scheduleLayout();
+    scheduleLayout("zoom");
 }
 
 void MailDocument::setViewportHeight(qreal height)
@@ -196,6 +203,7 @@ void LayoutWorker::run(LayoutJobPtr job)
 {
     auto result = std::make_shared<LayoutResult>();
     result->generation = job->generation;
+    result->why = job->why;
     QElapsedTimer clock;
     clock.start();
     auto container = std::make_shared<HtmlContainer>();
@@ -280,10 +288,12 @@ void LayoutWorker::run(LayoutJobPtr job)
     emit done(result);
 }
 
-void MailDocument::scheduleLayout()
+void MailDocument::scheduleLayout(const char* why)
 {
     ++m_generation;
     m_layoutDue = true;
+    if (!m_why.isEmpty()) m_why += '+';
+    m_why += why;
     polish();
 }
 
@@ -302,7 +312,7 @@ void MailDocument::geometryChange(const QRectF& now, const QRectF& before)
         m_keepScale = true;
         m_refit->start();
     }
-    scheduleLayout();
+    scheduleLayout("width");
 }
 
 namespace {
@@ -360,6 +370,7 @@ void MailDocument::layout()
     }
     auto job = std::make_shared<LayoutJob>();
     job->generation = m_generation;
+    job->why = std::exchange(m_why, {});
     job->html = documentWithOpenQuotes();
     job->width = width;
     job->viewportHeight = m_viewportHeight;
@@ -394,7 +405,7 @@ void MailDocument::applyLayout(LayoutResultPtr result)
         m_container->anchorClicked = [this](const QUrl& url) { emit linkClicked(url); };
         m_container->quoteToggled = [this](int index) {
             m_openQuotes.insert(index);
-            scheduleLayout();
+            scheduleLayout("quote");
         };
         m_texturesStale = true;
         for (const QUrl& url : result->wanted) m_wanted.insert(url.toString());
@@ -415,8 +426,12 @@ void MailDocument::applyLayout(LayoutResultPtr result)
             emit measuredChanged();
         }
         if (hasSelection()) clearSelection();
+        ++m_layouts;
+        emit layoutsChanged();
         emit pageMeasured(result->height);
-        qCDebug(lcPage).nospace() << "layout " << result->ms << " ms (parse " << result->parseMs << ", render "
+        qCDebug(lcPage).nospace() << "layout " << result->ms << " ms [" << result->why.constData() << ", page "
+                                  << static_cast<const void*>(this) << ", " << m_sources.size() << " images] (parse "
+                                  << result->parseMs << ", render "
                                   << result->renderMs << ", draw " << result->drawMs << ", shape " << result->shapeMs << "; " << m_container->measures
                                   << " text measures " << m_container->measureNs / 1000000 << " ms): " << m_html.size()
                                   << " chars, " << m_container->ops.size() << " ops, " << width() << " px wide, "
@@ -424,7 +439,7 @@ void MailDocument::applyLayout(LayoutResultPtr result)
         m_nodesDirty = true;
         update();
     }
-    if (m_pending || !current) scheduleLayout();
+    if (m_pending || !current) scheduleLayout(current ? "pending" : "stale");
 }
 
 // Drawing
@@ -618,7 +633,23 @@ void MailDocument::supplyImage(const QUrl& url, const QByteArray& bytes)
                                                               : QByteArray::fromPercentEncoding(body);
     }
     m_sources.insert(key, raw);
-    m_imagesSettle->start();
+    // The page lays out once for the images that come together. Images answer one by one over the
+    // network, and each layout of a long newsletter holds the layout thread for 100 ms or more:
+    // while some are still on their way, the layout waits for them up to `IMAGES_WAIT` after the
+    // first answer; once all have answered, it runs after a short settle.
+    const bool outstanding = std::any_of(m_requested.cbegin(), m_requested.cend(),
+                                         [this](const QString& asked) { return !m_sources.contains(asked); });
+    if (raw.isEmpty()) {
+        // An image that could not be fetched draws nothing: no layout for it alone, and a layout
+        // that waits for the others comes sooner when it was the last one on its way.
+        if (!outstanding && m_imagesSettle->isActive()) m_imagesSettle->start(IMAGES_SETTLE);
+        return;
+    }
+    if (!outstanding) {
+        m_imagesSettle->start(IMAGES_SETTLE);
+    } else if (!m_imagesSettle->isActive()) {
+        m_imagesSettle->start(IMAGES_WAIT);
+    }
 }
 
 // Links and the pointer
@@ -886,6 +917,11 @@ void walkTree(const std::shared_ptr<litehtml::render_item>& item, int depth, QSt
     const auto el = item->src_el();
     const litehtml::position pos = item->get_placement();
     QString name = QString::fromStdString(el->dump_get_name());
+    // A part of a word that broke inside shows its own letters.
+    if (const auto part = std::dynamic_pointer_cast<litehtml::render_item_text>(item); part && part->is_part()) {
+        const auto* text = static_cast<litehtml::el_text*>(el.get());
+        name = QStringLiteral("text: \"") + QString::fromStdString(litehtml::get_escaped_string(text->part(part->part_from(), part->part_count()))) + QLatin1Char('"');
+    }
     if (name.length() > 48) name = name.left(48) + QStringLiteral("…");
     if (const char* id = el->get_attr("id")) name += QLatin1Char('#') + QString::fromUtf8(id);
     if (const char* cls = el->get_attr("class"))

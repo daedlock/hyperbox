@@ -1,6 +1,6 @@
 //! Runs each tst_*.qml in crates/ui/tests (the kit) and crates/app/tests/qml (the app) in hyperbox-capture. A test passes when it loads and
 //! prints nothing: a failed check, a QML error and a QML warning all print to stderr.
-//! A test whose first line is `// env: KEY=VALUE` runs with that variable, such as
+//! A test whose first lines are `// env: KEY=VALUE` runs with those variables, such as
 //! `HYPERBOX_DEMO_STATE=busy` for the demo in one sync state.
 
 use std::fs::File;
@@ -14,8 +14,12 @@ use std::time::{Duration, Instant};
 const TEST_LIMIT: Duration = Duration::from_secs(90);
 
 /// Lines the test environment causes, not the test: the offscreen platform cannot raise a window
-/// (AddAccount asks when Google answers).
-const ENVIRONMENT: [&str; 1] = ["This plugin does not support raise()"];
+/// (AddAccount asks when Google answers), nor pass on size hints (Main's minimum width changes
+/// when the shell loads, after the window shows: the store opens on the worker).
+const ENVIRONMENT: [&str; 2] = [
+    "This plugin does not support raise()",
+    "This plugin does not support propagateSizeHints()",
+];
 
 #[test]
 fn qml_tests() {
@@ -39,11 +43,11 @@ fn qml_tests() {
     let mut failures = Vec::new();
     for test in &tests {
         let source = std::fs::read_to_string(test).expect("readable test");
-        let env = source
+        let env: Vec<(&str, &str)> = source
             .lines()
-            .next()
-            .and_then(|l| l.strip_prefix("// env: "))
-            .and_then(|kv| kv.trim().split_once('='));
+            .map_while(|l| l.strip_prefix("// env: "))
+            .filter_map(|kv| kv.trim().split_once('='))
+            .collect();
         // Window restore and appearance tests write settings and must start with a fresh profile.
         let scratch = tempfile::tempdir().expect("isolated capture profile");
         // To a file, not a pipe: nothing reads it while the test runs, and a full pipe would block it.

@@ -12,7 +12,7 @@ pub struct Colors {
 }
 
 pub fn path() -> Option<PathBuf> {
-    crate::config_dir().map(|d| d.join("gtk-4.0/gtk.css"))
+    crate::linux::appearance::config_dir().map(|d| d.join("gtk-4.0/gtk.css"))
 }
 
 pub fn read(path: &Path) -> Option<Colors> {

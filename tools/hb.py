@@ -22,6 +22,7 @@ Every command first compares Qt's version with target/qt-version: after a Qt upg
 the packages that compile Qt's headers, so no build links C++ of two Qt versions.
 """
 
+import itertools
 import json
 import os
 import shutil
@@ -45,6 +46,9 @@ NOT_FAILURES = (
     "GLX: No XCB Connection.",
     # The offscreen platform cannot raise a window (AddAccount asks when Google answers).
     "This plugin does not support raise()",
+    # Nor pass on size hints: Main's minimum width changes when the shell loads, after the window
+    # shows (the store opens on the worker).
+    "This plugin does not support propagateSizeHints()",
     "Sandboxing disabled by user.",
     # A web view removed while Chromium still hands it a frame (HtmlBody's view leaves a card that
     # goes far): the frame was for a view that is gone.
@@ -212,8 +216,9 @@ def qmltest(names, meta):
     failed = 0
     for name in names:
         test = find_test(name)
-        first = test.read_text().splitlines()[0] if test.stat().st_size else ""
-        env = [first.removeprefix("// env: ").strip().split("=", 1)] if first.startswith("// env: ") else []
+        # Each leading `// env: KEY=VALUE` line sets a variable for the run (crates/app/tests/qml.rs).
+        env = [l.removeprefix("// env: ").strip().split("=", 1)
+               for l in itertools.takewhile(lambda l: l.startswith("// env: "), test.read_text().splitlines())]
         with tempfile.TemporaryDirectory() as scratch:
             start = time.monotonic()
             log = Path(scratch) / "stderr.log"  # a file, not a pipe: bus services keep a pipe open
@@ -229,7 +234,9 @@ def qmltest(names, meta):
         lines = [l for l in stderr.splitlines() if l.strip() and not any(n in l for n in NOT_FAILURES)]
         ok = code == 0 and not lines
         failed += not ok
-        print(f"{'pass' if ok else 'FAIL'}  {test.name}  {time.monotonic() - start:.1f} s")
+        # A test that exits 0 fails on what it printed: a QML warning is a bug (crates/app/tests/qml.rs).
+        why = "" if ok else f"  ({'killed' if code == -1 else f'exit {code}'}, {len(lines)} stderr line{'s'[:len(lines) != 1]}; a warning is a failure)"
+        print(f"{'pass' if ok else 'FAIL'}  {test.name}  {time.monotonic() - start:.1f} s{why}")
         for line in lines:
             print(f"      {line}")
     sys.exit(1 if failed else 0)

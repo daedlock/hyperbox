@@ -12,17 +12,11 @@ const APP_ALLOWED: &[&str] = &[
     "platform/",
     // glibc's `mallopt` has no platform abstraction to hide behind: the heap tuning is glibc's.
     "memory.rs",
-    // Temporary: a later refactor moves the Tray's forms (the StatusNotifierItem, the menu bar
-    // item), the test notification's AppKit steps and the launcher socket's path behind the
-    // platform too, and removes them here.
-    "instance.rs",
-    "notifications.rs",
-    "tray.rs",
 ];
 
-/// Where a `target_os` cfg may be in `crates/desktop/src`: the module list, the two modules
-/// whose whole purpose is one desktop's protocol (D-Bus notifications and D-Bus activation).
-const DESKTOP_ALLOWED: &[&str] = &["lib.rs", "notifications.rs", "application.rs"];
+/// Where a `target_os` cfg may be in `crates/desktop/src`: the module list, and the module that
+/// picks each desktop's notifier.
+const DESKTOP_ALLOWED: &[&str] = &["lib.rs", "notifications.rs"];
 
 #[test]
 fn target_os_cfgs_are_in_platform_modules() {

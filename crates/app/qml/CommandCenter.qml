@@ -24,7 +24,8 @@ Item {
     // of the lowest rank keeps it, whether or not it matches.
     function collect(sources, query) {
         const text = query.trim().toLocaleLowerCase()
-        const matches = item => (item.label + " " + (item.hint ?? "")).toLocaleLowerCase().includes(text)
+        // `keywords`: words the item answers to but does not show (a Settings section's summary).
+        const matches = item => (item.label + " " + (item.hint ?? "") + " " + (item.keywords ?? "")).toLocaleLowerCase().includes(text)
         const taken = new Set()
         const result = []
         for (const source of sources) {

@@ -25,6 +25,8 @@ class document;
 // One layout of a mail, as the page asks for it: everything the worker needs, no pointer back.
 struct LayoutJob {
     quint64 generation = 0;
+    // What asked for this layout (the log): the inputs that changed since the last one.
+    QByteArray why;
     // The document, with the opened quotes marked.
     QString html;
     // The item's width and the viewport the media queries see.
@@ -49,6 +51,7 @@ struct LayoutJob {
 // container when the HTML gave no document.
 struct LayoutResult {
     quint64 generation = 0;
+    QByteArray why;
     std::shared_ptr<HtmlContainer> container;
     std::shared_ptr<litehtml::document> document;
     // The page's height in item px, and its scale.
@@ -107,6 +110,8 @@ class MailDocument : public QQuickItem {
     // thread shapes them: always 0).
     Q_PROPERTY(int syncs READ syncs NOTIFY syncsChanged)
     Q_PROPERTY(int shapedInSync READ shapedInSync NOTIFY syncsChanged)
+    // How many layouts this page applied (for tests: one per real change).
+    Q_PROPERTY(int layouts READ layouts NOTIFY layoutsChanged)
     Q_PROPERTY(QUrl hoveredLink READ hoveredLink NOTIFY hoveredLinkChanged)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged)
 
@@ -134,6 +139,7 @@ public:
     QString loaded() const { return m_loaded; }
     int syncs() const { return m_syncs; }
     int shapedInSync() const { return m_shapedInSync; }
+    int layouts() const { return m_layouts; }
     QUrl hoveredLink() const { return m_hoveredLink; }
     bool hasSelection() const { return m_selectionStart >= 0 && m_selectionEnd >= 0; }
 
@@ -179,6 +185,7 @@ signals:
     void measuredChanged();
     void loadedChanged();
     void syncsChanged();
+    void layoutsChanged();
     void hoveredLinkChanged();
     void selectionChanged();
     // The page has its height (after each layout at a new width or zoom too).
@@ -213,7 +220,8 @@ private:
         int character = 0;
     };
     void layout();
-    void scheduleLayout();
+    // `why` names the input that changed (the log); one layout runs per polish for all of them.
+    void scheduleLayout(const char* why);
     QString documentWithOpenQuotes() const;
     // The text under a page point; `pressed` for the press that starts a selection.
     Hit hitText(const QPointF& point, bool pressed = false) const;
@@ -236,8 +244,10 @@ private:
     // Written on the render thread during the sync (the GUI thread waits), read by tests after.
     int m_syncs = 0;
     int m_shapedInSync = 0;
+    int m_layouts = 0;
     QUrl m_hoveredLink;
     bool m_layoutDue = false;
+    QByteArray m_why;
     bool m_nodesDirty = false;
     // The layout runs in the worker; a result counts only when nothing changed since it was
     // asked for (its generation), and one more runs after it when something did (`m_pending`).
@@ -250,7 +260,7 @@ private:
     bool m_keepScale = false;
     QTimer* m_refit = nullptr;
     // Images that come one after the other (a newsletter's, as the network answers) lay the
-    // page out once together, not once each.
+    // page out once together, not once each (`supplyImage`).
     QTimer* m_imagesSettle = nullptr;
 
     std::shared_ptr<HtmlContainer> m_container;

@@ -23,9 +23,11 @@ use std::sync::LazyLock;
 #[cfg(target_os = "linux")]
 pub use freedesktop::Freedesktop;
 #[cfg(target_os = "linux")]
-pub use linux::{System, connect, request_background};
+pub(crate) use linux::in_flatpak;
+#[cfg(target_os = "linux")]
+pub use linux::{System, allowed, connect, read_background, request_background};
 #[cfg(target_os = "macos")]
-pub use macos::{Mac, System, allowed, background, connect, request_background};
+pub use macos::{Mac, System, allowed, connect, read_background, request_background};
 #[cfg(target_os = "linux")]
 pub use portal::Portal;
 

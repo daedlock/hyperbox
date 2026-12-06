@@ -25,8 +25,20 @@ pub enum System {
     Portal(Portal),
 }
 
+/// Whether this process runs inside a Flatpak sandbox, where the session's services are
+/// reachable only through the portals.
+pub(crate) fn in_flatpak() -> bool {
+    std::path::Path::new("/.flatpak-info").exists() || std::env::var_os("FLATPAK_ID").is_some()
+}
+
+/// Whether the desktop shows this app's notifications. Linux desktops have no permission for an
+/// app: a notification service that runs shows them.
+pub fn allowed() -> bool {
+    true
+}
+
 pub async fn connect() -> Result<System> {
-    if std::path::Path::new("/.flatpak-info").exists() || std::env::var_os("FLATPAK_ID").is_some() {
+    if in_flatpak() {
         Ok(System::Portal(Portal::connect().await?))
     } else {
         Ok(System::Freedesktop(Box::new(Freedesktop::connect().await?)))
@@ -75,6 +87,12 @@ impl Notifier for System {
             System::Portal(n) => n.next_event().await,
         }
     }
+}
+
+/// The desktop's decisions as they are now. The portal cannot be read without a request: this
+/// asks again with `autostart`, which the desktop answers without a prompt once it has decided.
+pub async fn read_background(autostart: bool) -> ashpd::Result<BackgroundPermission> {
+    request_background(autostart).await
 }
 
 /// Request the desktop's actual decisions, including when the user declines autostart

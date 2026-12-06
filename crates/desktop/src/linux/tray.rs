@@ -111,26 +111,26 @@ fn installed(data_dirs: &[PathBuf]) -> bool {
 /// installed, or the bar takes pixmaps only); `crates/desktop/data/icons/build.py` makes them
 /// from the brand files: the flat glyph below 20 px, the depth glyph from 20 px.
 const WAITS: [&[u8]; 9] = [
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-16.png"),
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-20.png"),
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-22.png"),
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-24.png"),
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-32.png"),
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-40.png"),
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-44.png"),
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-48.png"),
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-64.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-16.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-20.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-22.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-24.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-32.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-40.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-44.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-48.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-waits-64.png"),
 ];
 const CLEAR: [&[u8]; 9] = [
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-16.png"),
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-20.png"),
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-22.png"),
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-24.png"),
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-32.png"),
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-40.png"),
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-44.png"),
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-48.png"),
-    include_bytes!("../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-64.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-16.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-20.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-22.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-24.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-32.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-40.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-44.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-48.png"),
+    include_bytes!("../../../ui/images/tray/email.hyperbox.Hyperbox-tray-clear-64.png"),
 ];
 
 fn pixmaps(icon: TrayIcon) -> Vec<ksni::Icon> {

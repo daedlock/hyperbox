@@ -1,5 +1,5 @@
 //! The Dock badge on macOS: the Unified Inbox's new-mail count on the app icon, as Mail shows
-//! its unread count. It stands in for the tray glyph (`hyperbox_desktop::tray`), which macOS does
+//! its unread count. It stands in for the tray glyph (`hyperbox_desktop::linux::tray`), which macOS does
 //! not have.
 
 /// Shows `count` on the Dock icon; 0 removes the badge. Call on the GUI thread.

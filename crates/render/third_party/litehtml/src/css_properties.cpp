@@ -34,6 +34,15 @@ void litehtml::css_properties::compute(const html_tag* el, const document::ptr& 
 	m_vertical_align = (vertical_align)		el->get_property<int>( _vertical_align_,	false,	va_baseline,				 offset(m_vertical_align));
 	m_text_transform = (text_transform)		el->get_property<int>( _text_transform_,	true,	text_transform_none,		 offset(m_text_transform));
 	m_white_space	 = (white_space)		el->get_property<int>( _white_space_,		true,	white_space_normal,		 offset(m_white_space));
+	// Hyperbox: overflow-wrap (word-wrap is its old name) and word-break are inherited; the legacy
+	// word-break: break-word is overflow-wrap: anywhere (CSS Text 3, 5.2).
+	m_overflow_wrap	 = (overflow_wrap)		el->get_property<int>( _overflow_wrap_,		true,	overflow_wrap_normal,	 offset(m_overflow_wrap));
+	m_word_break	 = (word_break)			el->get_property<int>( _word_break_,		true,	word_break_normal,		 offset(m_word_break));
+	if (m_word_break == word_break_break_word)
+	{
+		m_word_break = word_break_normal;
+		m_overflow_wrap = overflow_wrap_anywhere;
+	}
 	m_caption_side	 = (caption_side)		el->get_property<int>( _caption_side_,	true,	caption_side_top,		 offset(m_caption_side));
 
 	// https://www.w3.org/TR/CSS22/visuren.html#dis-pos-flo
@@ -171,6 +180,18 @@ void litehtml::css_properties::compute(const html_tag* el, const document::ptr& 
 	m_css_padding.right  = el->get_property<css_length>(_padding_right_,  false, 0, offset(m_css_padding.right));
 	m_css_padding.top    = el->get_property<css_length>(_padding_top_,    false, 0, offset(m_css_padding.top));
 	m_css_padding.bottom = el->get_property<css_length>(_padding_bottom_, false, 0, offset(m_css_padding.bottom));
+	// Hyperbox: padding-inline-start and -end are the left and right padding of the element's own
+	// direction (CSS Logical 1), so a list's indent (the UA sheet) sits at the right in a
+	// right-to-left list. An unset one leaves the physical padding as it is.
+	{
+		const css_length unset = css_length::predef_value(-1);
+		const css_length& start = el->get_property<css_length>(_padding_inline_start_, false, unset, offset(m_css_padding.left));
+		const css_length& end = el->get_property<css_length>(_padding_inline_end_, false, unset, offset(m_css_padding.right));
+		css_length& left_side = m_direction == direction_rtl ? m_css_padding.right : m_css_padding.left;
+		css_length& right_side = m_direction == direction_rtl ? m_css_padding.left : m_css_padding.right;
+		if (!start.is_predefined()) left_side = start;
+		if (!end.is_predefined()) right_side = end;
+	}
 
 	doc->cvt_units(m_css_padding.left,	 m_font_metrics, 0);
 	doc->cvt_units(m_css_padding.right,	 m_font_metrics, 0);
@@ -565,6 +586,8 @@ std::vector<std::tuple<litehtml::string, litehtml::string>> litehtml::css_proper
 	ret.emplace_back("font_size", m_font_size.to_string());
 	ret.emplace_back("overflow", index_value(m_overflow, overflow_strings));
 	ret.emplace_back("white_space", index_value(m_white_space, white_space_strings));
+	ret.emplace_back("overflow_wrap", index_value(m_overflow_wrap, overflow_wrap_strings));
+	ret.emplace_back("word_break", index_value(m_word_break, word_break_strings));
 	ret.emplace_back("visibility", index_value(m_visibility, visibility_strings));
 	ret.emplace_back("appearance", index_value(m_appearance, appearance_strings));
 	ret.emplace_back("box_sizing", index_value(m_box_sizing, box_sizing_strings));

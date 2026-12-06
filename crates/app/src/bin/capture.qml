@@ -42,6 +42,9 @@ Window {
     // Overlays still fade at motion scale 0 (capped at duration.exit), so wait for them to settle.
     // A test that waits for async work (the mail engine, a web view's first start) holds the
     // capture with `busy: true`, for at most 15 s; it then fails itself if it did not finish.
+    // A driver that is still busy then gets no grab: a driver that saves its own picture keeps
+    // `busy` and ends with Qt.quit(), which a Main that runs in the background (the macOS menu
+    // bar item) refuses, and the host's grab of its own empty window wrote over that picture.
     Timer {
         property int waited: 0
         running: target.status === Loader.Ready
@@ -50,6 +53,9 @@ Window {
             if (target.item && target.item.busy === true && waited < 15000) {
                 waited += interval
                 restart()
+            } else if (target.item && target.item.busy === true) {
+                console.warn("hyperbox-capture: the driver was still busy after 15 s: ended without a grab")
+                root.finish()
             } else {
                 root.grab()
             }

@@ -63,7 +63,7 @@ Item {
         + "<table style='width:300px' cellpadding='0' cellspacing='0'><tr><td style='background:#ff0000'>" + "_".repeat(60) + "</td></tr></table>"
         + "<ul dir='rtl' style='width:300px'><li>واحد</li></ul>"
         + "<p>Before <img src='cid:logo@example.com' alt='Company logo' width='120' height='40'> after.</p>"
-        + "<p style=\"font-family:'Open Sans', Verdana\">Standard font</p>"
+        + "<p style=\"font-family:'Open Sans', 'Hyperbox No Such Font'\">Standard font</p>"
     readonly property string quoteBody: "<p>The answer.</p><details class=\"hb-quote\" id=\"hb-quote-0\"><summary>… Show quoted text</summary><blockquote>The quoted line one.<br>The quoted line two.</blockquote></details>"
 
     MailDocument { id: page; width: 600; defaultFont: Theme.text.body.font }

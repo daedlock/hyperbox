@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use crate::system_setup::SystemChecks;
+use crate::tray::{NoTray, TrayBackend};
 
 #[cfg(target_os = "linux")]
 pub mod linux;
@@ -21,8 +22,11 @@ pub trait Platform: Sync {
     /// The Qt platform theme plugin to load, or `None` for Qt's own choice.
     fn qt_platform_theme(&self) -> Option<&'static str>;
 
-    /// Whether Hyperbox can show a tray icon here.
-    fn has_tray(&self) -> bool;
+    /// The tray icon's form here (`crate::tray`): a StatusNotifierItem, the menu bar item, or
+    /// none.
+    fn tray(&self) -> Box<dyn TrayBackend> {
+        Box::new(NoTray)
+    }
 
     /// Whether the person can hide the tray item (the macOS menu bar). Elsewhere the desktop's
     /// panel decides.

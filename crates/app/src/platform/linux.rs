@@ -4,9 +4,11 @@
 use std::path::Path;
 
 use super::Platform;
+use crate::tray::TrayBackend;
 
 pub mod appimage;
 pub mod dev_launcher;
+pub mod tray;
 
 use appimage::{AppImage, Integration};
 
@@ -21,10 +23,9 @@ impl Platform for Linux {
         Some("xdgdesktopportal")
     }
 
-    /// A StatusNotifierItem (`hyperbox_desktop::tray`): KDE Plasma, most bars, and GNOME with
-    /// the AppIndicator extension.
-    fn has_tray(&self) -> bool {
-        true
+    /// A StatusNotifierItem: KDE Plasma, most bars, and GNOME with the AppIndicator extension.
+    fn tray(&self) -> Box<dyn TrayBackend> {
+        Box::new(tray::StatusNotifier::default())
     }
 
     /// The installer (packaging/install.sh) runs `--register`: the AppImage's launcher files,

@@ -3,6 +3,7 @@
 
 use super::Platform;
 use crate::system_setup::SystemChecks;
+use crate::tray::TrayBackend;
 
 pub mod dock;
 // The bridge file sits in `src/`: the cxx-qt build wants every bridge file in one folder.
@@ -20,10 +21,10 @@ impl Platform for MacOS {
         None
     }
 
-    /// No tray: the Dock shows the app and its unread badge (`dock`), and a click on the Dock
-    /// icon brings the window back. The menu bar item (`menubar`) is the Tray object's form here.
-    fn has_tray(&self) -> bool {
-        false
+    /// The menu bar item (`menubar`), with the new-mail count on the Dock icon (`dock`); a
+    /// click on the Dock icon brings the window back.
+    fn tray(&self) -> Box<dyn TrayBackend> {
+        Box::new(menubar::MenuBarItem::default())
     }
 
     /// Settings › General › Show Hyperbox in the menu bar.

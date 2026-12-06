@@ -10,10 +10,6 @@ impl Platform for QtDefaults {
         None
     }
 
-    fn has_tray(&self) -> bool {
-        false
-    }
-
     /// No release package updates itself here yet; About never shows this word.
     fn install_label(&self) -> &'static str {
         "self-updating app"

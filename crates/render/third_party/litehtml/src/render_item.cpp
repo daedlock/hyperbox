@@ -75,7 +75,7 @@ void litehtml::render_item::calc_outlines( pixel_t parent_width )
     m_padding.bottom	= m_element->css().get_padding().bottom.calc_percent(parent_width);
 }
 
-litehtml::pixel_t litehtml::render_item::calc_auto_margins(pixel_t parent_width)
+litehtml::pixel_t litehtml::render_item::calc_auto_margins(pixel_t parent_width, bool legacy_center)
 {
     if ((src_el()->css().get_display() == display_block || src_el()->css().get_display() == display_table) &&
             src_el()->css().get_position() != element_position_absolute &&
@@ -108,6 +108,20 @@ litehtml::pixel_t litehtml::render_item::calc_auto_margins(pixel_t parent_width)
             pixel_t el_width = m_pos.width + m_borders.left + m_borders.right + m_padding.left + m_padding.right + m_margins.left;
             m_margins.right = parent_width - el_width;
             if (m_margins.right < 0) m_margins.right = 0;
+        }
+        else if (legacy_center)
+        {
+            // Hyperbox: in a -webkit-center block (align=center at any level above, through the cells
+            // of a row), browsers center the margin box of a block with set margins; the margins
+            // keep their values and the free width goes equally to both sides.
+            pixel_t free_width = parent_width - (m_pos.width + m_borders.left + m_borders.right + m_padding.left + m_padding.right + m_margins.left + m_margins.right);
+            if (free_width > 0)
+            {
+                pixel_t shift = free_width / 2;
+                m_margins.left += shift;
+                m_margins.right += free_width - shift;
+                return shift;
+            }
         }
     }
 	return 0;
@@ -1383,11 +1397,13 @@ litehtml::containing_block_context litehtml::render_item::calculate_containing_b
 				calc_cb_length(*height, cb_context.height, ret.height);
 			}
 		}
-		if (ret.width.type != containing_block_context::cbc_value_type_auto && (src_el()->css().get_display() == display_table || src_el()->is_root()))
+		// Hyperbox: a table's width and height go through box-sizing (its UA style is border-box);
+		// litehtml took a table's padding and border off here and again in render_table.cpp.
+		if (ret.width.type != containing_block_context::cbc_value_type_auto && src_el()->is_root())
 		{
 			ret.width.value -= content_offset_width();
 		}
-		if (ret.height.type != containing_block_context::cbc_value_type_auto && (src_el()->css().get_display() == display_table || src_el()->is_root()))
+		if (ret.height.type != containing_block_context::cbc_value_type_auto && src_el()->is_root())
 		{
 			ret.height.value -= content_offset_height();
 		}

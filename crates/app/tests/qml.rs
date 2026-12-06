@@ -14,8 +14,12 @@ use std::time::{Duration, Instant};
 const TEST_LIMIT: Duration = Duration::from_secs(90);
 
 /// Lines the test environment causes, not the test: the offscreen platform cannot raise a window
-/// (AddAccount asks when Google answers).
-const ENVIRONMENT: [&str; 1] = ["This plugin does not support raise()"];
+/// (AddAccount asks when Google answers), nor pass on size hints (Main's minimum width changes
+/// when the shell loads, after the window shows: the store opens on the worker).
+const ENVIRONMENT: [&str; 2] = [
+    "This plugin does not support raise()",
+    "This plugin does not support propagateSizeHints()",
+];
 
 #[test]
 fn qml_tests() {

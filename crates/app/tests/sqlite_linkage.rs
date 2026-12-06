@@ -1,5 +1,7 @@
-//! NSS opens its certificate database with the system SQLite. If even part of the bundled
-//! SQLite API is exported by the process, the dynamic loader can mix the two implementations.
+//! The desktop contacts (libebook from Evolution Data Server, `crates/avatars/src/contacts.c`)
+//! open their address books with the system SQLite. If even part of the bundled SQLite API is
+//! exported by the process, the dynamic loader can mix the two implementations. The version
+//! script `private-sqlite.map` (`build.rs`) keeps the bundled copy local; this test checks it.
 #![cfg(target_os = "linux")]
 
 #[test]

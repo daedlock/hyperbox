@@ -4,6 +4,7 @@ pub mod contract;
 pub mod debug_fetch;
 pub mod demo;
 pub mod gmail_search;
+pub mod ipc;
 pub mod mail;
 pub mod profile;
 

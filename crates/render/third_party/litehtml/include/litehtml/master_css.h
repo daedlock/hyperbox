@@ -267,6 +267,7 @@ pre, xmp, plaintext, listing {
 }
 
 /***************** LISTS ********************/
+/* Hyperbox: the indent is at the line start (the right of a right-to-left list), as Chromium's padding-inline-start. */
 
 ul, menu, dir {
 	display: block;
@@ -275,7 +276,7 @@ ul, menu, dir {
 	margin-bottom: 1em;
 	margin-left: 0;
 	margin-right: 0;
-	padding-left: 40px
+	padding-inline-start: 40px
 }
 
 ol {
@@ -285,7 +286,7 @@ ol {
 	margin-bottom: 1em;
 	margin-left: 0;
 	margin-right: 0;
-	padding-left: 40px
+	padding-inline-start: 40px
 }
 
 li {

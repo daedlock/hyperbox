@@ -39,6 +39,9 @@ std::map<string_id, string> style::m_valid_values =
 	{ _vertical_align_, vertical_align_strings },
 	{ _text_transform_, text_transform_strings },
 	{ _white_space_, white_space_strings },
+	{ _overflow_wrap_, overflow_wrap_strings },
+	{ _word_wrap_, overflow_wrap_strings },
+	{ _word_break_, word_break_strings },
 
 	{ _font_style_, font_style_strings },
 	{ _font_variant_, font_variant_strings },
@@ -213,6 +216,8 @@ void style::add_property(string_id name, const css_token_vector& value, const st
 	case _vertical_align_:
 	case _text_transform_:
 	case _white_space_:
+	case _overflow_wrap_:
+	case _word_break_:
 
 	case _font_style_:
 	case _font_variant_:
@@ -238,6 +243,12 @@ void style::add_property(string_id name, const css_token_vector& value, const st
 			add_parsed_property(name, property_value(index, important));
 		break;
 
+	// Hyperbox: word-wrap is the old name of overflow-wrap (CSS Text 3, 5.5).
+	case _word_wrap_:
+		if (int index = value_index(ident, m_valid_values[name]); index >= 0)
+			add_parsed_property(_overflow_wrap_, property_value(index, important));
+		break;
+
 	//  =============================  LENGTH  =============================
 
 	// auto | <integer>  https://developer.mozilla.org/en-US/docs/Web/CSS/z-index#formal_syntax
@@ -257,6 +268,9 @@ void style::add_property(string_id name, const css_token_vector& value, const st
 	case _padding_right_:
 	case _padding_top_:
 	case _padding_bottom_:
+	// Hyperbox: the logical paddings (resolved by direction in css_properties).
+	case _padding_inline_start_:
+	case _padding_inline_end_:
 		return add_length_property(name, val, "", f_length_percentage|f_positive, important);
 
 	// auto | <length-percentage>  https://developer.mozilla.org/en-US/docs/Web/CSS/left

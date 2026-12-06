@@ -117,6 +117,7 @@ public:
     void draw_list_marker(litehtml::uint_ptr hdc, const litehtml::list_marker& marker) override;
     void load_image(const char* src, const char* baseurl, bool redraw_on_ready) override;
     void get_image_size(const char* src, const char* baseurl, litehtml::size& sz) override;
+    bool image_missing(const char* src, const char* baseurl) override;
     void draw_image(litehtml::uint_ptr hdc, const litehtml::background_layer& layer, const std::string& url,
                     const std::string& base_url) override;
     void draw_solid_fill(litehtml::uint_ptr hdc, const litehtml::background_layer& layer,
@@ -145,8 +146,6 @@ public:
                                           const std::shared_ptr<litehtml::document>& doc) override;
     void get_media_features(litehtml::media_features& media) const override;
     void get_language(litehtml::string& language, litehtml::string& culture) const override;
-    void split_text(const char* text, const std::function<void(const char*)>& on_word,
-                    const std::function<void(const char*)>& on_space) override;
 
 private:
     static QColor color(const litehtml::web_color& c);
@@ -154,6 +153,9 @@ private:
     void fill(const QRectF& r, const QColor& c, qreal radius);
     static qreal radiusOf(const litehtml::border_radiuses& r);
     QString imageKey(const char* src, const char* baseurl) const;
+    static QString metricTwin(const QString& lower);
+    static QString standardFont();
+    static QString sansFont();
 
     std::string m_baseUrl;
     std::string m_defaultFamily;

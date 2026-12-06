@@ -685,6 +685,27 @@ namespace litehtml
 		white_space_pre_wrap
 	};
 
+// Hyperbox: overflow-wrap (word-wrap) and word-break (CSS Text 3, 5.5 and 5.2): a word wider than
+// its line breaks inside, where its last letter fits.
+#define overflow_wrap_strings		"normal;break-word;anywhere"
+
+	enum overflow_wrap
+	{
+		overflow_wrap_normal,
+		overflow_wrap_break_word,
+		overflow_wrap_anywhere
+	};
+
+#define word_break_strings		"normal;break-all;keep-all;break-word"
+
+	enum word_break
+	{
+		word_break_normal,
+		word_break_break_all,
+		word_break_keep_all,
+		word_break_break_word
+	};
+
 #define overflow_strings		"visible;hidden;scroll;auto;no-display;no-content"
 
 	enum overflow

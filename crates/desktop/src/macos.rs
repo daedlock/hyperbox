@@ -7,4 +7,3 @@ pub mod appearance;
 pub mod network;
 pub mod open;
 pub mod power;
-pub mod system;

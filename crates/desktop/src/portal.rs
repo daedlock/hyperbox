@@ -59,7 +59,7 @@ async fn proxy() -> zbus::Result<Proxy<'static>> {
 /// Runs `future` on a runtime of this thread. Not `zbus::blocking`: with zbus's `tokio` feature
 /// (which oo7 turns on), it starts a hidden runtime with one worker per CPU core, and each of
 /// those threads keeps its own malloc arena for the life of the app.
-fn block_on<T>(future: impl Future<Output = zbus::Result<T>>) -> zbus::Result<T> {
+pub(crate) fn block_on<T>(future: impl Future<Output = zbus::Result<T>>) -> zbus::Result<T> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

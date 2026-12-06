@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use crate::system_setup::SystemChecks;
+use crate::tray::{NoTray, TrayBackend};
 
 #[cfg(target_os = "linux")]
 pub mod linux;
@@ -29,8 +29,11 @@ pub trait Platform: Sync {
         None
     }
 
-    /// Whether Hyperbox can show a tray icon here.
-    fn has_tray(&self) -> bool;
+    /// The tray icon's form here (`crate::tray`): a StatusNotifierItem, the menu bar item, or
+    /// none.
+    fn tray(&self) -> Box<dyn TrayBackend> {
+        Box::new(NoTray)
+    }
 
     /// Whether the person can hide the tray item (the macOS menu bar). Elsewhere the desktop's
     /// panel decides.
@@ -81,12 +84,6 @@ pub trait Platform: Sync {
     /// Gives the calling thread the lowest priority for CPU and I/O: the mail and the window
     /// come first.
     fn lower_priority(&self) {}
-
-    /// The system checks of Settings › General (the default email app, the login item,
-    /// notifications, the badge, the tray): `None` where the system has no such checks yet.
-    fn system_checks(&self) -> Option<&'static dyn SystemChecks> {
-        None
-    }
 }
 
 /// The platform this build runs on.

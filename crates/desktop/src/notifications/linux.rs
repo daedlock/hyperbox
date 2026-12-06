@@ -25,8 +25,14 @@ pub enum System {
     Portal(Portal),
 }
 
+/// Whether this process runs inside a Flatpak sandbox, where the session's services are
+/// reachable only through the portals.
+pub(crate) fn in_flatpak() -> bool {
+    std::path::Path::new("/.flatpak-info").exists() || std::env::var_os("FLATPAK_ID").is_some()
+}
+
 pub async fn connect() -> Result<System> {
-    if std::path::Path::new("/.flatpak-info").exists() || std::env::var_os("FLATPAK_ID").is_some() {
+    if in_flatpak() {
         Ok(System::Portal(Portal::connect().await?))
     } else {
         Ok(System::Freedesktop(Box::new(Freedesktop::connect().await?)))

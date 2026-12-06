@@ -293,6 +293,9 @@ AppFrame {
     function openMessage(id) {
         reading.setChoice("open", id, true)
     }
+    function collapseMessage(id) {
+        reading.setChoice("open", id, false)
+    }
     // A background delivery can populate an empty list and select its first row.
     // Give the reader its normal read delay only while the person can see it.
     onReaderOnScreenChanged: readSoon()
@@ -2065,7 +2068,7 @@ AppFrame {
             flickable: pane.flickable
             // The person chose a message: the page stays where they are.
             onExpandClicked: id => { pane.stay(); root.openMessage(id) }
-            onCollapseClicked: id => { pane.stay(); reading.setChoice("open", id, false) }
+            onCollapseClicked: id => { pane.stay(); root.collapseMessage(id) }
             onCopied: text => compose.showToast({ message: text })
             onNotice: text => compose.notify(text)
             onToast: (options, action) => compose.showToast(options, action)

@@ -1,7 +1,6 @@
-//! Qt's messages in the app's log: Qt, QML (binding errors, TypeErrors), Qt WebEngine and
-//! Chromium warnings. Without this they went only to the journal, and the log file had nothing
-//! about a broken page or a frozen web view. The target is `qt`, so `RUST_LOG=qt=debug` shows
-//! Qt's debug lines.
+//! Qt's messages in the app's log: Qt and QML (binding errors, TypeErrors) warnings. Without this
+//! they went only to the journal, and the log file had nothing about a broken page. The target is
+//! `qt`, so `RUST_LOG=qt=debug` shows Qt's debug lines.
 
 use std::ffi::{CStr, c_char, c_int};
 

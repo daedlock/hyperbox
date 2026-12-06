@@ -54,11 +54,6 @@ jobs:
       QT_QPA_PLATFORM: xcb
       QSG_RHI_BACKEND: opengl
       LIBGL_ALWAYS_SOFTWARE: "1"
-      # The container runs as root; Chromium (WebEngine) refuses root without this.
-      QTWEBENGINE_DISABLE_SANDBOX: "1"
-      # The runner has no GPU: Chromium's GPU process fails to make command buffers and prints
-      # errors. Chromium then renders in software, which it does here anyway.
-      QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
     steps:
       - name: Free disk
         run: rm -rf /host/dotnet/* /host/android/* /host/ghc/* /host/codeql/* && df -h /
@@ -67,7 +62,7 @@ jobs:
         # it Main, AppShell and ComposeFlow do not load, and every test of the whole app fails.
         run: |
           pacman -Syu --noconfirm --needed base-devel git clang mold rustup \
-            qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-webengine qt6-multimedia \
+            qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-multimedia \
             xorg-server-xvfb mesa ttf-dejavu sqlite dbus
           rustup default stable
           rustup component add clippy
@@ -77,10 +72,8 @@ jobs:
       - name: clippy
         run: cargo clippy -p hyperbox -p hyperbox-ui --all-targets -- -D warnings
       - name: tests
-        # The single-instance tests need a session bus. Chromium (WebEngine) also connects to the
-        # system bus, which every desktop has and the container does not start.
+        # The single-instance tests need a session bus.
         run: |
-          mkdir -p /run/dbus && dbus-daemon --system --fork
           dbus-run-session -- xvfb-run -a cargo test -p hyperbox -p hyperbox-ui --no-fail-fast
       - name: Time spent
         if: always()

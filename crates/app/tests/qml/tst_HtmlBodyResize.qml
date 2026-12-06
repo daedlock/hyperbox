@@ -1,5 +1,4 @@
 import QtQuick
-import QtWebEngine
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
@@ -20,15 +19,13 @@ Item {
         + "<tr><td style='padding:16px 0;color:#57606a'>Reply to this email directly or view it on GitHub.</td></tr>"
         + "</table></td></tr></table></body>"
 
-    Component { id: profileFactory; WebEngineProfilePrototype {} }
     HtmlBody {
         id: body
         width: 900
-        profile: profileFactory.createObject(test).instance()
         html: test.page
     }
 
-    readonly property var web: find(body, i => i.contentsSize !== undefined)
+    readonly property var web: find(body, i => i.fitScale !== undefined)
     readonly property var still: find(body, i => i.objectName === "htmlStill")
     property int loads: 0
     property real lowestOpacity: 1
@@ -36,7 +33,7 @@ Item {
     property string bare: ""
     Connections {
         target: test.web
-        function onLoadingChanged(info) { if (info.status === WebEngineView.LoadStartedStatus) test.loads++ }
+        function onLoadedChanged() { test.loads++ }
     }
     // Every frame once the page has its height: the page shows at full opacity, and the view
     // is as tall as the body, or the still covers it.

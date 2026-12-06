@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import QtWebEngine
 import Hyperbox
 import Hyperbox.Ui
 
@@ -98,7 +97,6 @@ Rectangle {
                     onMeasured: test.gmailMeasured = true
                     html: test.gmail.replace("%LOOK%", openStack.look)
                     plain: false
-                    profile: designedStack.mailProfile ? designedStack.mailProfile.instance() : null
                 }
             }
         }

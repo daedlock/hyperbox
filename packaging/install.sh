@@ -28,8 +28,6 @@ APP_ID="email.hyperbox.Hyperbox"
 REGISTER_SINCE="0.1.2"
 # The AppImage is built on Ubuntu 22.04.
 GLIBC_MIN="2.35"
-USERNS_SYSCTL="/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
-APPARMOR_PROFILE="/etc/apparmor.d/hyperbox"
 # The line that the app writes in a desktop entry it owns (crates/app/src/appimage.rs).
 MARKER="X-Hyperbox-AppImage=true"
 
@@ -593,7 +591,7 @@ sha256() {
 
 # dir_path NAME VALUE: VALUE without trailing slashes and absolute (from the current folder), so
 # the paths that the installer writes and compares have no `//`. The AppImage's path goes into a
-# desktop entry and an AppArmor profile, which cannot hold some characters.
+# desktop entry, which cannot hold some characters.
 dir_path() {
     p=$2
     while [ "${p%/}" != "$p" ] && [ "$p" != / ]; do p=${p%/}; done
@@ -889,7 +887,6 @@ linux_install() {
     if fuse_ok; then
         inspect
         register
-        check_sandbox
     else
         fuse_help
     fi
@@ -1077,8 +1074,8 @@ fuse_help() {
         else cmd "the package \"fuse3\" (it gives fusermount3)"
         fi
     fi
-    note "Then run this installer again: it checks the libraries, adds Hyperbox to your launcher"
-    note "and checks the mail reader's sandbox. Without FUSE (slower start):"
+    note "Then run this installer again: it checks the libraries and adds Hyperbox to your"
+    note "launcher. Without FUSE (slower start):"
     note "APPIMAGE_EXTRACT_AND_RUN=1 hyperbox"
 }
 
@@ -1098,8 +1095,7 @@ inspect() {
     if [ -n "$dir" ] && [ -d "$dir/usr" ]; then
         app_version=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' "$dir/usr/bin/sq.version" 2>/dev/null) || true
         if have ldd; then
-            missing=$(for f in "$dir/usr/bin/hyperbox" "$dir/usr/libexec/QtWebEngineProcess" \
-                "$dir"/usr/plugins/platforms/*.so; do
+            missing=$(for f in "$dir/usr/bin/hyperbox" "$dir"/usr/plugins/platforms/*.so; do
                 [ -f "$f" ] && ldd "$f" 2>/dev/null
             done | sed -n 's/^[[:space:]]*\(.*\) => not found$/\1/p' | sort -u)
             if [ -n "$missing" ]; then
@@ -1159,42 +1155,6 @@ register() {
             note "The first start tries again."
             ;;
     esac
-}
-
-# Ubuntu 23.10 and later: the mail reader's sandbox (Chromium's) needs user namespaces, and
-# AppArmor allows them only with a profile. The app has the profile (`--apparmor-profile`) and
-# shows the same command (crates/app/src/sandbox.rs).
-check_sandbox() {
-    [ -r "$USERNS_SYSCTL" ] && [ "$(cat "$USERNS_SYSCTL")" = 1 ] || return 0
-    profile=$("$app" --apparmor-profile 2>"$tmp/apparmor") || {
-        warn "Cannot make the AppArmor profile for $app:"
-        head -n 3 "$tmp/apparmor" | sed 's/^/      /'
-        note "Hyperbox shows the command at its first start."
-        return 0
-    }
-    if [ -r "$APPARMOR_PROFILE" ] && [ "$(cat "$APPARMOR_PROFILE")" = "$profile" ]; then
-        ok "AppArmor profile: in place."
-        return 0
-    fi
-    # Another rule may allow it already: test as Chromium does (a user namespace, then a mount
-    # namespace in it).
-    if have unshare && unshare --user --map-root-user unshare --mount true 2>/dev/null; then
-        return 0
-    fi
-    warn "This system (AppArmor) blocks the sandbox of Hyperbox's mail reader. Allow it once"
-    note "with an AppArmor profile for the AppImage (it adds no other rule):"
-    apparmor_cmd="\"$app\" --apparmor-profile | sudo tee $APPARMOR_PROFILE >/dev/null && sudo apparmor_parser -r $APPARMOR_PROFILE"
-    cmd "$apparmor_cmd"
-    if have sudo && ask "Run it now with sudo?"; then
-        if printf '%s\n' "$profile" | sudo tee "$APPARMOR_PROFILE" >/dev/null &&
-            sudo apparmor_parser -r "$APPARMOR_PROFILE"; then
-            ok "AppArmor profile installed."
-            return 0
-        fi
-        warn "The command did not finish; run it yourself."
-    else
-        note "Run it before the first start; Hyperbox does not start its mail reader without it."
-    fi
 }
 
 # AppImageLauncher added its own entry for an AppImage before 0.1.2, which says
@@ -1298,15 +1258,6 @@ linux_uninstall() {
         rm -rf /var/tmp/velopack/Hyperbox
         ok "Removed the waiting updates in /var/tmp/velopack/Hyperbox"
     fi
-    if [ -f "$APPARMOR_PROFILE" ] && grep -qF "\"$app\"" "$APPARMOR_PROFILE"; then
-        warn "The AppArmor profile for Hyperbox is still installed. To remove it:"
-        cmd "sudo apparmor_parser -R $APPARMOR_PROFILE && sudo rm $APPARMOR_PROFILE"
-        if have sudo && ask "Run it now with sudo?"; then
-            sudo apparmor_parser -R "$APPARMOR_PROFILE" && sudo rm -f "$APPARMOR_PROFILE" &&
-                ok "Removed the AppArmor profile."
-        fi
-    fi
-
     if [ "$removed" = 0 ]; then
         say "Hyperbox was not installed by this installer; nothing to remove."
     else

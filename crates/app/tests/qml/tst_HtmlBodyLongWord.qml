@@ -1,5 +1,4 @@
 import QtQuick
-import QtWebEngine
 import Hyperbox
 import "../../../ui/tests/support"
 
@@ -14,11 +13,9 @@ Item {
         + "overflow-wrap:break-word!important;font:16px sans-serif}</style><p>Open https://example.com/"
         + "a".repeat(300) + " to confirm.</p>"
 
-    Component { id: profileFactory; WebEngineProfilePrototype {} }
     HtmlBody {
         id: body
         width: 500
-        profile: profileFactory.createObject(test).instance()
         html: test.page
     }
     function find(item, match) {
@@ -35,8 +32,8 @@ Item {
         timeout: 8000
         steps: [
             { what: "the page shows", until: () => body.ready, then: () => {
-                  const web = find(body, i => i.contentsSize !== undefined)
-                  if (web.zoomFactor !== 1) console.error("FAIL: a page with a long link is scaled to " + web.zoomFactor)
+                  const web = find(body, i => i.fitScale !== undefined)
+                  if (web.fitScale !== 1) console.error("FAIL: a page with a long link is scaled to " + web.fitScale)
               } },
         ]
     }

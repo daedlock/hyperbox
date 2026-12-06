@@ -1656,6 +1656,7 @@ dependencies = [
  "hyperbox-mcp",
  "hyperbox-mime",
  "hyperbox-providers",
+ "hyperbox-render",
  "hyperbox-spell",
  "hyperbox-store",
  "hyperbox-sync",
@@ -1997,6 +1998,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hyperbox-render"
+version = "0.0.0-dev"
+dependencies = [
+ "cc",
+ "cxx",
+ "cxx-qt",
+ "cxx-qt-build",
+]
+
+[[package]]
 name = "hyperbox-spell"
 version = "0.0.0-dev"
 dependencies = [
@@ -2056,6 +2067,7 @@ dependencies = [
 name = "hyperbox-ui"
 version = "0.0.0-dev"
 dependencies = [
+ "cc",
  "cxx",
  "cxx-qt",
  "cxx-qt-build",

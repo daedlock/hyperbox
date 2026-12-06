@@ -12,5 +12,6 @@ cxx.workspace = true
 cxx-qt.workspace = true
 
 [build-dependencies]
+cc = "1"
 cxx-qt-build.workspace = true
 qt-build-utils = "0.10"

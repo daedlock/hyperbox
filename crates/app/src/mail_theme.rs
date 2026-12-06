@@ -47,6 +47,19 @@ fn channels(color: Oklch) -> [u64; 4] {
     [color.l, color.c, color.h, color.alpha].map(f64::to_bits)
 }
 
+/// A color as the mail's renderer reads it: `#rrggbb`, or `rgba()` when it is not opaque. The
+/// renderer (litehtml, docs/adr/0022) does not parse `oklch()`.
+pub(crate) fn legacy_css(color: Oklch) -> String {
+    let [r, g, b] = color
+        .srgb()
+        .map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+    if color.alpha < 0.999 {
+        format!("rgba({r},{g},{b},{:.3})", color.alpha.clamp(0.0, 1.0))
+    } else {
+        format!("#{r:02x}{g:02x}{b:02x}")
+    }
+}
+
 impl MailTheme {
     pub fn new(poles: Poles) -> Self {
         Self {
@@ -388,7 +401,7 @@ impl MailTheme {
                 mapped
             };
             result.push_str(&value[copied..start]);
-            result.push_str(&color.to_string());
+            result.push_str(&legacy_css(color));
             copied = end;
         })?;
         if copied == 0 {
@@ -903,8 +916,8 @@ mod tests {
     #[test]
     fn declaration_roles_and_opaque_functions() {
         let mut t = themes().remove(0);
-        let bg = t.map(color("red"), Role::Background);
-        let border = t.map(color("red"), Role::Border);
+        let bg = legacy_css(t.map(color("red"), Role::Background));
+        let border = legacy_css(t.map(color("red"), Role::Border));
         let shadow = t
             .css_value("box-shadow", "1px 0 red, inset 0 0 #fff")
             .unwrap();

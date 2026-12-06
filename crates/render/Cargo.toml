@@ -1,0 +1,16 @@
+[package]
+name = "hyperbox-render"
+description = "The mail renderer QML module (Hyperbox.Render): litehtml layout drawn by the scene graph."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+links = "hyperbox_render"
+
+[dependencies]
+cxx.workspace = true
+cxx-qt.workspace = true
+
+[build-dependencies]
+cc = "1"
+cxx-qt-build.workspace = true

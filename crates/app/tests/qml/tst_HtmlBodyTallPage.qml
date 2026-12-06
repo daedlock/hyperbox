@@ -1,12 +1,11 @@
 // env: HYPERBOX_CAPTURE_SCALE=1.6
 import QtQuick
-import QtWebEngine
 import Hyperbox
 import "../../../ui/tests/support"
 
-// A page taller than the GPU's largest texture is cut at that size in device px. The cut was in
-// logical px: at a desktop scale of 1.6, a long mail asked Chromium for a texture of 26215 px, and
-// the app ended when its window changed width. This test runs at a scale of 1.6.
+// A very long mail is never cut: the page is scene graph nodes, not one texture, so no GPU limit
+// applies (a web view once cut it at 16384 device px, and at a desktop scale of 1.6 the app ended
+// when its window changed width). This test runs at a scale of 1.6.
 Item {
     id: test
     width: 760
@@ -15,14 +14,12 @@ Item {
     readonly property string page: "<!doctype html><body style='margin:0'>"
         + "<div style='height:40000px'>A very long mail.</div></body>"
 
-    Component { id: profileFactory; WebEngineProfilePrototype {} }
     HtmlBody {
         id: body
         width: 700
-        profile: profileFactory.createObject(test).instance()
         html: test.page
     }
-    readonly property var web: find(body, i => i.contentsSize !== undefined)
+    readonly property var web: find(body, i => i.fitScale !== undefined)
 
     function check(ok, message) { if (!ok) console.error("FAIL: " + message) }
     function find(item, match) {
@@ -40,11 +37,9 @@ Item {
         timeout: 8000
         steps: [
             { what: "the page shows", until: () => body.ready, then: () => {
-                  const ratio = test.web.pixelRatio
-                  const device = Math.ceil(test.web.height * ratio)
+                  const ratio = test.web.Window.window?.devicePixelRatio ?? 1
                   test.check(ratio > 1.5, "the test runs at a scale of 1.6, not " + ratio)
-                  test.check(device <= 16384, "the view asks for a texture of " + device + " px")
-                  test.check(device > 16384 - 4, "the page is cut at the limit, not before: " + device + " px")
+                  test.check(body.pageHeight >= 40000, "the page is not cut: " + body.pageHeight + " px")
                   test.check(body.pageHeight === test.web.height, "the body is as tall as the view: "
                              + body.pageHeight + " of " + test.web.height)
               } },

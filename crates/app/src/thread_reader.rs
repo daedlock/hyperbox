@@ -8,6 +8,10 @@ pub mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qurl.h");
+        type QUrl = cxx_qt_lib::QUrl;
+        include!("cxx-qt-lib/qbytearray.h");
+        type QByteArray = cxx_qt_lib::QByteArray;
     }
 
     extern "RustQt" {
@@ -97,6 +101,18 @@ pub mod qobject {
             themed: bool,
         ) -> QString;
 
+        /// Fetches a remote image a page shows (the user allowed remote images for its sender):
+        /// `imageReady` brings the bytes. One request per URL and page; nothing but `http:` and
+        /// `https:`, at most 5 redirects, at most 8 MiB.
+        #[qinvokable]
+        #[cxx_name = "fetchImage"]
+        fn fetch_image(self: Pin<&mut ThreadReader>, url: &QUrl);
+
+        /// The bytes of an image `fetchImage` asked for (empty when it could not be fetched).
+        #[qsignal]
+        #[cxx_name = "imageReady"]
+        fn image_ready(self: Pin<&mut ThreadReader>, url: QUrl, bytes: QByteArray);
+
         /// A cold page returns through this signal. A cache hit returns directly from html().
         #[qsignal]
         #[cxx_name = "htmlReady"]
@@ -123,13 +139,62 @@ use std::pin::Pin;
 use std::sync::{Arc, Weak};
 
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::QString;
+use cxx_qt_lib::{QByteArray, QString, QUrl};
 use hyperbox_core::contract::Error;
 use hyperbox_core::contract::model::{AccountId, MessageBody, MessageId, ThreadId};
 use hyperbox_core::debug_fetch;
 use hyperbox_sync::Event;
 use serde_json::json;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
+
+/// The runtime that fetches images: its own, so a page needs no mail store to show one (a reader
+/// in a test or a capture has none), one thread.
+fn image_runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("images")
+            .enable_all()
+            .build()
+            .expect("the image runtime starts")
+    })
+}
+
+/// The bytes of a remote image, or none: a plain GET with the app's own client (rustls, at
+/// most 5 redirects, 15 s), capped at 8 MiB. The URL never reaches the log.
+async fn remote_image(url: &str) -> Option<Vec<u8>> {
+    use std::sync::OnceLock;
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    let client = CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            // Image hosts redirect (an `http:` link to its `https:` home, a gallery to its CDN);
+            // a few hops are followed, to `http:` and `https:` only.
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                let scheme = attempt.url().scheme();
+                if attempt.previous().len() >= 5 || !(scheme == "https" || scheme == "http") {
+                    attempt.stop()
+                } else {
+                    attempt.follow()
+                }
+            }))
+            .timeout(std::time::Duration::from_secs(15))
+            .build()
+            .expect("the image client builds with its defaults")
+    });
+    const MOST: u64 = 8 * 1024 * 1024;
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .inspect_err(|e| log::debug!("an image did not load: {e}"))
+        .ok()?;
+    if !response.status().is_success() || response.content_length().is_some_and(|n| n > MOST) {
+        return None;
+    }
+    let bytes = response.bytes().await.ok()?;
+    (bytes.len() as u64 <= MOST).then(|| bytes.to_vec())
+}
 
 use crate::mail_service::account_state::body_failure;
 use crate::mail_service::now_ms;
@@ -246,6 +311,21 @@ impl cxx_qt::Initialize for qobject::ThreadReader {
 }
 
 impl qobject::ThreadReader {
+    /// `fetchImage`: see the bridge.
+    pub fn fetch_image(self: Pin<&mut Self>, url: &QUrl) {
+        let url = url.clone();
+        let qt = self.qt_thread();
+        let target = url.to_string();
+        if !(target.starts_with("https://") || target.starts_with("http://")) {
+            return;
+        }
+        image_runtime().spawn(async move {
+            let bytes = remote_image(&target).await.unwrap_or_default();
+            let _ =
+                qt.queue(move |reader| reader.image_ready(url, QByteArray::from(bytes.as_slice())));
+        });
+    }
+
     fn open(mut self: Pin<&mut Self>, thread: f64) {
         let id = (thread >= 0.0).then_some(ThreadId(thread as i64));
         if self.thread == id {

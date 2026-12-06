@@ -198,8 +198,7 @@ pub fn message_document(body: &MessageBody, images: bool, look: &str, themed: bo
 
 /// One stylesheet for every page, from Geary's (docs/adr/0015). Mail that sets no font reads in
 /// the app's Geist at the Theme body size, as Geary gives it the desktop's document font; the
-/// default has no specificity, so mail with its own fonts and sizes keeps them. Chromium does not
-/// see the fonts Qt registers, so every page carries them (`app_fonts`). The page is as wide as the view
+/// default has no specificity, so mail with its own fonts and sizes keeps them. The page is as wide as the view
 /// and exactly as tall as its content, so the reader measures it and the page never scrolls
 /// itself. The root and body heights win over the sender's style sheets (the `:root` selectors
 /// outrank `html` and `body`, even with `!important`); inline ones are removed (`fit_root`): a
@@ -209,21 +208,20 @@ pub fn message_document(body: &MessageBody, images: bool, look: &str, themed: bo
 /// whole page (Thunderbird). Quotes have one bar per level; a long quote folds behind the kit's
 /// "… Show quoted text" pill (`.hb-quoted`); once open it stays open (with JavaScript off, a page
 /// that shrinks cannot tell the reader).
-const PAGE: &str = ":where(html){font:var(--hb-size)/var(--hb-line) var(--hb-font)}\
-    :where(pre,code,kbd,samp,tt){font-family:\"Geist Mono\",ui-monospace,monospace}\
-    html{width:100vw!important;height:max-content!important;\
+const PAGE: &str = "html{font:var(--hb-size)/var(--hb-line) var(--hb-font)}\
+    pre,code,kbd,samp,tt{font-family:\"Geist Mono\",ui-monospace,monospace}\
+    html{width:100%!important;height:max-content!important;\
     box-sizing:border-box!important;margin:0!important;border-width:0!important}\
     body{margin:0;border:0;padding:0;overflow-wrap:break-word!important;height:auto!important}\
     html:root:root:root{height:max-content!important;min-height:0!important}\
     html:root:root:root>body{height:auto!important;min-height:0!important}\
-    table{font-size:inherit}pre{white-space:break-spaces}img{max-width:100%;height:auto}\
+    table{font-size:inherit}pre{white-space:pre-wrap}img{max-width:100%;height:auto}\
     blockquote{margin:0.3em 0;border:0;border-left:2px solid var(--hb-quote);padding:0 0 0 12px}\
-    details.hb-quote>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;\
+    details{display:block}details.hb-quote>summary{cursor:pointer;display:inline-block;\
     height:20px;padding:0 8px;margin:4px 0;border-radius:9999px;background:var(--hb-hover);\
-    color:var(--hb-muted);font:500 12px/16px var(--hb-font)}\
+    color:var(--hb-muted);font:500 12px/20px var(--hb-font)}\
     details.hb-quote>summary:hover{background:var(--hb-pressed)}\
-    details.hb-quote>summary::-webkit-details-marker{display:none}\
-    details.hb-quote>summary::before{content:var(--hb-show)}\
+    details.hb-quote:not([open])>*:not(summary){display:none}\
     details.hb-quote[open]>summary{display:none}";
 
 /// Plain text as Geary shows it: the sender's lines kept (`break-spaces`), long words broken,
@@ -231,8 +229,8 @@ const PAGE: &str = ":where(html){font:var(--hb-size)/var(--hb-line) var(--hb-fon
 /// dimmed, and a unified diff does not wrap (Roundcube): it scrolls in its own box. The view runs
 /// `--hb-bleed` into the card's padding: the text stops before it, the diff box runs to the card
 /// edge (`.hb-plain__diff`).
-const PLAIN: &str = "html{color-scheme:var(--hb-scheme);background:transparent;color:var(--hb-fg)}\
-    .plaintext{white-space:break-spaces;overflow-wrap:break-word;\
+const PLAIN: &str = "html{background:transparent;color:var(--hb-fg)}\
+    .plaintext{white-space:pre-wrap;overflow-wrap:break-word;\
     font:var(--hb-size)/var(--hb-line) var(--hb-font);padding-inline-end:var(--hb-bleed,0px)}\
     .plaintext blockquote{color:var(--hb-muted)}.hb-signature{color:var(--hb-subtle)}\
     .hb-diff{white-space:pre;overflow-x:auto;font-family:\"Geist Mono\",ui-monospace,monospace;\
@@ -243,19 +241,23 @@ const PLAIN: &str = "html{color-scheme:var(--hb-scheme);background:transparent;c
 // a dead link, blocked) shows neither Chromium's broken-image glyph nor its alt text: only a broken
 // image draws `::after`, and it covers the image in the card's color; the alt text stays for
 // screen readers.
-const THEMED: &str = ":where(html,body:not([bgcolor]):not([background])){background-color:var(--hb-surface)}\
-    :where(html,body:not([text])){color:var(--hb-fg)}:where(html){\
-    color-scheme:var(--hb-scheme)}:where(body:not([link]) a:link,body:not([vlink]) a:visited){color:var(--hb-link)}\
-    :where(table,td,th){border-color:var(--hb-quote)}\
-    :where(img){position:relative;color:transparent}\
-    :where(img)::after{content:\"\";position:absolute;inset:0;background:var(--hb-surface)}";
+const THEMED: &str = "html,body:not([bgcolor]):not([background]){background-color:var(--hb-surface)}\
+    html,body:not([text]){color:var(--hb-fg)}\
+    body:not([link]) a:link,body:not([vlink]) a:visited{color:var(--hb-link)}\
+    table,td,th{border-color:var(--hb-quote)}";
 
-/// The head of every page: the content policy, the app's fonts (`fonts`, may be empty), the
-/// theme (`look`: CSS custom properties `--hb-fg`, `--hb-muted`, `--hb-subtle`, `--hb-link`,
-/// `--hb-quote`, `--hb-hover`, `--hb-pressed`, `--hb-surface`, `--hb-font`, `--hb-size`,
-/// `--hb-line`, `--hb-scheme`, `--hb-bleed` and the label `--hb-show`; one that could leave its
-/// rule is left out), [`PAGE`] and the page's own base style.
-fn head(images: bool, fonts: &str, look: &str, base_style: &str) -> String {
+/// A mail with its own dark scheme, in a dark reader: the colors a browser gives a dark page
+/// (Chromium's CanvasText and link color), which litehtml does not know. Type selectors only,
+/// before the mail's styles: every rule of the mail wins, as over a browser's own sheet.
+const OWN_DARK: &str = "html{color-scheme:var(--hb-scheme);color:#fff}a{color:#9e9eff}";
+
+/// The head of every page: the content policy (a record of the rule the renderer follows: nothing
+/// but images loads, and those only when allowed), the theme (`look`: CSS custom properties
+/// `--hb-fg`, `--hb-muted`, `--hb-subtle`, `--hb-link`, `--hb-quote`, `--hb-hover`, `--hb-pressed`,
+/// `--hb-surface`, `--hb-font`, `--hb-size`, `--hb-line`, `--hb-scheme`, `--hb-bleed` and the
+/// label `--hb-show`; one that could leave its rule is left out), [`PAGE`] and the page's own base
+/// style.
+fn head(images: bool, look: &str, base_style: &str) -> String {
     let img = if images {
         "data: http: https:"
     } else {
@@ -270,22 +272,19 @@ fn head(images: bool, fonts: &str, look: &str, base_style: &str) -> String {
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; \
          style-src 'unsafe-inline'; img-src {img}; font-src data:; form-action 'none'; \
          base-uri 'none'\"><meta name=\"referrer\" content=\"no-referrer\">\
-         <style>{fonts}:root{{{look}}}{PAGE}{base_style}</style>"
+         <style>:root{{{look}}}{PAGE}{base_style}</style>"
     )
 }
 
 /// The page of a plain-text body (`plain::html`), its long quotes folded. No network at all.
 pub fn text_document(text: &str, look: &str) -> String {
-    let body = fold_quotes(&crate::plain::html(text), true);
-    format!(
-        "<!DOCTYPE html>{}{body}",
-        head(false, &app_fonts(Fonts::Plain), look, PLAIN)
-    )
+    let body = fold_quotes(&crate::plain::html(text), true, &fold_label(look));
+    format!("<!DOCTYPE html>{}{body}", head(false, look, PLAIN))
 }
 
-/// The document a web view loads for HTML mail: the head ([`head`]), then the mail with its
-/// `<link>` tags made inert (preload and preconnect hints are not covered by the content policy)
-/// and its long quotes folded. The mail keeps its own fonts and sizes (Geary, Apple Mail);
+/// The page of an HTML mail: the head ([`head`]), then the mail with its long quotes folded.
+/// Its `<link>` tags stay as they are: the renderer loads no style sheet or hint through them
+/// (`HtmlContainer::link`). The mail keeps its own fonts and sizes (Geary, Apple Mail);
 /// `themed` maps its colors to the theme. `images`: remote images may load.
 pub fn document(html: &str, images: bool, look: &str, themed: bool) -> String {
     let page = if themed {
@@ -295,18 +294,15 @@ pub fn document(html: &str, images: bool, look: &str, themed: bool) -> String {
     };
     let (html, base_style) = match &page {
         theme::Page::Themed(mapped) => (mapped.as_str(), THEMED),
+        theme::Page::OwnScheme(author) if theme::dark_look(look) => (author.as_str(), OWN_DARK),
         theme::Page::OwnScheme(author) => (author.as_str(), "html{color-scheme:var(--hb-scheme)}"),
         theme::Page::Original => (html, ""),
     };
-    let html = fold_quotes(&inert_link_tags(&fit_root(html)), false);
-    let head = head(
-        images,
-        &app_fonts(Fonts::Html {
-            code: has_code(&html),
-        }),
-        look,
-        base_style,
-    );
+    // The mail's color-scheme queries take the reader's scheme, whatever the page kind.
+    let pinned = theme::pin_scheme(html, look);
+    let html = pinned.as_deref().unwrap_or(html);
+    let html = fold_quotes(&fit_root(html), false, &fold_label(look));
+    let head = head(images, look, base_style);
     // After a doctype, so the page keeps its standards mode.
     let start = html.trim_start_matches(['\u{feff}', ' ', '\t', '\r', '\n']);
     let at = html.len() - start.len();
@@ -323,77 +319,6 @@ pub fn document(html: &str, images: bool, look: &str, themed: bool) -> String {
     out.push_str(&head);
     out.push_str(&html[at..]);
     out
-}
-
-/// Which of the app's fonts a page carries.
-#[derive(Clone, Copy)]
-enum Fonts {
-    /// Plain text: Geist regular and semibold, and Geist Mono for a diff.
-    Plain,
-    /// HTML mail: Geist regular for text that sets no font (Chromium makes bold from it), and
-    /// Geist Mono only when the mail has code. Each face is about 170 KB in the page.
-    Html { code: bool },
-}
-
-/// The app's fonts as `@font-face` rules with data URLs: Chromium does not see the fonts Qt
-/// registers, and the content policy loads fonts only from `data:`. Each face is made once.
-fn app_fonts(fonts: Fonts) -> String {
-    use base64::Engine;
-    use std::sync::OnceLock;
-    fn face(
-        cell: &'static OnceLock<String>,
-        family: &str,
-        weight: &str,
-        bytes: &[u8],
-    ) -> &'static str {
-        cell.get_or_init(|| {
-            let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-            format!(
-                "@font-face{{font-family:\"{family}\";font-weight:{weight};\
-                 src:url(data:font/ttf;base64,{data}) format(\"truetype\")}}"
-            )
-        })
-    }
-    static REGULAR: OnceLock<String> = OnceLock::new();
-    static SEMIBOLD: OnceLock<String> = OnceLock::new();
-    static MONO: OnceLock<String> = OnceLock::new();
-    let regular = || {
-        face(
-            &REGULAR,
-            "Geist",
-            "400",
-            include_bytes!("../../ui/fonts/Geist-Regular.ttf"),
-        )
-    };
-    let semibold = || {
-        face(
-            &SEMIBOLD,
-            "Geist",
-            "600",
-            include_bytes!("../../ui/fonts/Geist-SemiBold.ttf"),
-        )
-    };
-    let mono = || {
-        face(
-            &MONO,
-            "Geist Mono",
-            "400",
-            include_bytes!("../../ui/fonts/GeistMono-Regular.ttf"),
-        )
-    };
-    match fonts {
-        Fonts::Plain => [regular(), semibold(), mono()].concat(),
-        Fonts::Html { code: true } => [regular(), mono()].concat(),
-        Fonts::Html { code: false } => regular().to_owned(),
-    }
-}
-
-/// Whether the HTML has preformatted or code text, which reads in Geist Mono.
-fn has_code(html: &str) -> bool {
-    let lower = html.to_ascii_lowercase();
-    ["<pre", "<code", "<kbd", "<samp", "<tt"]
-        .iter()
-        .any(|tag| lower.contains(tag))
 }
 
 /// The HTML with no height in the `style` attribute of `<html>` and `<body>`: an inline
@@ -424,10 +349,25 @@ const FOLD_CHARS: usize = 480;
 
 /// The HTML with each long outer quote (`<blockquote>`, Gmail's `div.gmail_quote`) inside a
 /// closed `<details class="hb-quote">`. Quotes inside a quote fold with it.
-fn fold_quotes(html: &str, text_lines: bool) -> String {
+/// The quote fold's label from the look (`--hb-show:"… Show quoted text"`), escaped for the page.
+fn fold_label(look: &str) -> String {
+    let Some(at) = look.find("--hb-show:") else {
+        return String::new();
+    };
+    let value = look[at + 10..].trim_start();
+    let value = value.split(';').next().unwrap_or_default().trim();
+    let label = value.trim_matches('"').trim_matches('\'');
+    label
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn fold_quotes(html: &str, text_lines: bool, label: &str) -> String {
     let lower = html.to_ascii_lowercase();
     let mut out = String::with_capacity(html.len() + 64);
     let mut done = 0;
+    let mut folds = 0;
     for range in quote_ranges(&lower) {
         let quote = &html[range.clone()];
         let text = hyperbox_store::html_to_plain(quote);
@@ -440,7 +380,10 @@ fn fold_quotes(html: &str, text_lines: bool) -> String {
             .max(source);
         if lines > FOLD_LINES || text.trim().chars().count() > FOLD_CHARS {
             out.push_str(&html[done..range.start]);
-            out.push_str("<details class=\"hb-quote\"><summary></summary>");
+            out.push_str(&format!(
+                "<details class=\"hb-quote\" id=\"hb-quote-{folds}\"><summary>{label}</summary>"
+            ));
+            folds += 1;
             out.push_str(quote);
             out.push_str("</details>");
             done = range.end;
@@ -538,30 +481,46 @@ fn is_link_tag(s: &str) -> bool {
             .is_none_or(|c| c.is_ascii_whitespace() || c == '/' || c == '>')
 }
 
-/// The HTML with each `<link` renamed to an element Chromium does not know, which loads
-/// nothing. Renamed in place, never removed: removing a tag joins the text on its two sides, and
-/// `<li<link>nk …>` would join into a new `<link …>`. The new name does not end in `link`, so no
-/// renamed tag can complete another one.
-fn inert_link_tags(html: &str) -> String {
-    let mut out = String::with_capacity(html.len());
-    let mut rest = html;
-    while let Some(at) = rest.find('<') {
-        out.push_str(&rest[..at]);
-        let tag = &rest[at..];
-        if is_link_tag(tag) {
-            out.push_str("<hyperbox-inert");
-            rest = &tag[5..];
-        } else {
-            out.push('<');
-            rest = &tag[1..];
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_mail_with_its_own_dark_scheme_gets_a_browsers_dark_text() {
+        let mail = "<style>@media (prefers-color-scheme:dark){li{color:#ccc}}</style><p>Hey</p>";
+        let dark = "--hb-scheme:dark;--hb-surface:#222;--hb-fg:#eee;--hb-link:#acf";
+        let light = "--hb-scheme:light;--hb-surface:#fff;--hb-fg:#111;--hb-link:#36c";
+        assert!(document(mail, false, dark, true).contains("color:#fff}a{color:#9e9eff}"));
+        let page = document(mail, false, light, true);
+        assert!(!page.contains("color:#fff"), "{page}");
+    }
+
+    #[test]
+    fn the_readers_scheme_is_pinned_into_every_pages_queries() {
+        let mail = "<style>@media (prefers-color-scheme:dark) and (min-width:200px){.box{height:220px}}</style>\
+                    <style media=\"(prefers-color-scheme:light)\">.box{height:90px}</style><div class=\"box\">Mail</div>";
+        let dark = "--hb-scheme:dark;--hb-surface:#222;--hb-fg:#eee;--hb-link:#acf";
+        let light = "--hb-scheme:light;--hb-surface:#fff;--hb-fg:#111;--hb-link:#36c";
+        for themed in [true, false] {
+            let page = document(mail, false, dark, themed);
+            assert!(
+                page.contains("@media (min-width:0px) and (min-width:200px)"),
+                "{page}"
+            );
+            assert!(
+                page.contains("<style>@media (min-width:99999px){.box{height:90px}}</style>"),
+                "{page}"
+            );
+            let page = document(mail, false, light, themed);
+            assert!(
+                page.contains("@media (min-width:99999px) and (min-width:200px)"),
+                "{page}"
+            );
+            assert!(
+                page.contains("<style>@media (min-width:0px){.box{height:90px}}</style>"),
+                "{page}"
+            );
+        }
+    }
+
     use super::*;
 
     fn body(text: Option<&str>, html: Option<&str>) -> MessageBody {
@@ -665,7 +624,7 @@ mod tests {
         ] {
             assert!(
                 document(html, false, "", false)
-                    .contains("html{width:100vw!important;height:max-content!important;"),
+                    .contains("html{width:100%!important;height:max-content!important;"),
                 "{html}"
             );
         }
@@ -712,12 +671,10 @@ mod tests {
             assert!(doc.contains(&format!(":root{{{look}}}")), "{doc}");
             assert!(doc.contains(PAGE));
             assert!(!doc.contains("font-family:inherit!important") && !doc.contains(".plaintext{"));
-            // Mail without a font of its own reads in the app's Geist; the default has no
-            // specificity, so the mail's own fonts win.
-            assert!(doc.contains("@font-face{font-family:\"Geist\";font-weight:400;"));
-            assert!(
-                doc.contains(":where(html){font:var(--hb-size)/var(--hb-line) var(--hb-font)}")
-            );
+            // Mail without a font of its own reads in the app's Geist (the renderer draws with
+            // Qt's fonts, so no page embeds one); the mail's own fonts come later and win.
+            assert!(!doc.contains("@font-face"));
+            assert!(doc.contains("html{font:var(--hb-size)/var(--hb-line) var(--hb-font)}"));
             assert!(!doc.contains("html{font-family:sans-serif}"));
         }
         let doc = document("<p>Hi</p>", false, "", false);
@@ -725,7 +682,7 @@ mod tests {
         // scales down on its own (Thunderbird).
         for rule in [
             "table{font-size:inherit}",
-            "pre{white-space:break-spaces}",
+            "pre{white-space:pre-wrap}",
             "img{max-width:100%;height:auto}",
             "body{margin:0;border:0;padding:0;overflow-wrap:break-word!important;",
         ] {
@@ -748,22 +705,16 @@ mod tests {
         let doc = text_document(text, "--hb-size:14px");
         assert!(doc.starts_with("<!DOCTYPE html><meta http-equiv=\"Content-Security-Policy\""));
         assert!(doc.contains("img-src data:;"), "plain text loads nothing");
-        assert!(doc.contains(".plaintext{white-space:break-spaces;overflow-wrap:break-word;"));
-        for face in [
-            "\"Geist\";font-weight:400",
-            "\"Geist Mono\";font-weight:400",
-        ] {
-            assert!(
-                doc.contains(&format!(
-                    "@font-face{{font-family:{face};src:url(data:font/ttf;base64,"
-                )),
-                "{face}"
-            );
-        }
+        assert!(doc.contains(".plaintext{white-space:pre-wrap;overflow-wrap:break-word;"));
+        assert!(!doc.contains("@font-face"));
         // The 72-column lines stay as sent.
         assert!(doc.contains("I went through the budget for the\ntrail repairs again"));
         // Its quote of 9 lines folds behind the pill.
-        assert_eq!(doc.matches("<details class=\"hb-quote\">").count(), 1);
+        assert_eq!(
+            doc.matches("<details class=\"hb-quote\" id=\"hb-quote-0\">")
+                .count(),
+            1
+        );
         let body = MessageBody {
             text: Some(text.into()),
             html: None,
@@ -782,7 +733,11 @@ mod tests {
     fn the_gmail_reply_fixture_is_text_with_a_folded_quote() {
         let html = include_str!("../tests/fixtures/mail/gmail-reply.html");
         let doc = document(html, false, "", false);
-        assert_eq!(doc.matches("<details class=\"hb-quote\">").count(), 1);
+        assert_eq!(
+            doc.matches("<details class=\"hb-quote\" id=\"hb-quote-0\">")
+                .count(),
+            1
+        );
         let reply = &doc[..doc.find("<details").unwrap()];
         assert!(reply.contains("See you Friday!") && !reply.contains("Is 9 good?"));
     }
@@ -796,11 +751,11 @@ mod tests {
              <blockquote class=\"gmail_quote\" style=\"margin:0px\"><div>{long_quote}</div>\
              <blockquote>older</blockquote></blockquote></div><div>After</div>"
         );
-        let doc = fold_quotes(&gmail, false);
+        let doc = fold_quotes(&gmail, false, "");
         assert_eq!(doc.matches("<details").count(), 1, "{doc}");
         assert!(
             doc.contains(
-                "<br><details class=\"hb-quote\"><summary></summary><div class=\"gmail_quote gmail_quote_container\">"
+                "<br><details class=\"hb-quote\" id=\"hb-quote-0\"><summary></summary><div class=\"gmail_quote gmail_quote_container\">"
             ),
             "{doc}"
         );
@@ -813,8 +768,8 @@ mod tests {
             "<div>Ok</div><blockquote type=\"cite\"><div>{}</div></blockquote>",
             "word ".repeat(120)
         );
-        assert!(fold_quotes(&apple, false).contains(
-            "<div>Ok</div><details class=\"hb-quote\"><summary></summary><blockquote type=\"cite\">"
+        assert!(fold_quotes(&apple, false, "").contains(
+            "<div>Ok</div><details class=\"hb-quote\" id=\"hb-quote-0\"><summary></summary><blockquote type=\"cite\">"
         ));
         // Short quotes, `<blockquotes>` and `<divider>` are not folded.
         for html in [
@@ -823,38 +778,8 @@ mod tests {
             "<div class=\"gmail_quote\">short</div>",
             "<blockquote>never closes",
         ] {
-            assert_eq!(fold_quotes(html, false), html);
+            assert_eq!(fold_quotes(html, false, ""), html);
         }
-    }
-
-    #[test]
-    fn link_tags_are_made_inert() {
-        let html = "<head><LINK rel=preconnect href=\"https://t.example.com\"><link\nrel=stylesheet href=a.css/>\
-                    <linkage>x</linkage><title>T</title></head><p>a < b</p><link";
-        let doc = document(html, false, "", false);
-        assert!(no_link_tag(&doc), "{doc}");
-        assert!(doc.ends_with(
-            "<head><hyperbox-inert rel=preconnect href=\"https://t.example.com\"><hyperbox-inert\nrel=stylesheet href=a.css/>\
-             <linkage>x</linkage><title>T</title></head><p>a < b</p><hyperbox-inert"
-        ));
-        // Taking a tag out would join its two sides into a new <link> (review B1).
-        for split in [
-            "<li<link>nk rel=\"preconnect\" href=\"https://t.example/\">",
-            "<<link>link rel=preconnect href=//t.example/>",
-            "<lin<link>k<link> href=//t.example/>",
-            "<LI<LINK/>NK rel=dns-prefetch href=//t.example/>",
-        ] {
-            let doc = document(split, false, "", false);
-            assert!(no_link_tag(&doc), "{split} became {doc}");
-            // Again over the output: nothing left to rename, nothing new formed.
-            assert_eq!(inert_link_tags(&doc), doc);
-        }
-    }
-
-    /// No `<link` that a browser would read as a tag, anywhere in the document.
-    fn no_link_tag(doc: &str) -> bool {
-        doc.match_indices('<')
-            .all(|(at, _)| !is_link_tag(&doc[at..]))
     }
 
     #[test]

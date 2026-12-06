@@ -13,24 +13,9 @@ use std::time::{Duration, Instant};
 /// process then ran for 31 minutes in CI. The slowest test takes 17 s alone on CI's 2 CPUs.
 const TEST_LIMIT: Duration = Duration::from_secs(90);
 
-/// Lines Qt WebEngine prints when its first view starts on the offscreen platform, which has no
-/// GPU (tst_Reader): they say how it renders, not that a test failed. On Xvfb (CI) its GPU device
-/// probe finds no DRI3 device and prints the GLX line.
-const WEBENGINE_START: [&str; 5] = [
-    "This plugin does not support createPlatformVulkanInstance",
-    "QVulkanInstance: Failed to initialize Vulkan",
-    "GBM is not supported with the current configuration and Vulkan is not available. Fallback to software rendering.",
-    "GPUInfo not initialized on GpuInfoUpdate",
-    "GLX: No XCB Connection.",
-];
-
-/// Lines the test environment causes, not the test: Chromium as root in CI's container
-/// (QTWEBENGINE_DISABLE_SANDBOX), and the offscreen platform, which cannot raise a window
+/// Lines the test environment causes, not the test: the offscreen platform cannot raise a window
 /// (AddAccount asks when Google answers).
-const ENVIRONMENT: [&str; 2] = [
-    "Sandboxing disabled by user.",
-    "This plugin does not support raise()",
-];
+const ENVIRONMENT: [&str; 1] = ["This plugin does not support raise()"];
 
 #[test]
 fn qml_tests() {
@@ -99,9 +84,7 @@ fn qml_tests() {
             .lines()
             .filter(|l| {
                 let l = l.trim();
-                !l.is_empty()
-                    && !WEBENGINE_START.contains(&l)
-                    && !ENVIRONMENT.iter().any(|e| l.contains(e))
+                !l.is_empty() && !ENVIRONMENT.iter().any(|e| l.contains(e))
             })
             .map(String::from)
             .collect();

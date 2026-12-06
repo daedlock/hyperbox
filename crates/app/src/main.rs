@@ -38,7 +38,6 @@ fn main() {
     // SAFETY: no other thread exists yet.
     unsafe {
         hyperbox::configure_rendering();
-        hyperbox::webengine::configure_chromium();
         hyperbox::platform::configure_qt(hyperbox::platform::current());
     }
     // Real mail by default; `--demo` shows the demo Accounts (never touching real data).
@@ -87,7 +86,6 @@ fn main() {
     if qml_preview {
         hyperbox::qml_dev::enable_debugging();
     }
-    hyperbox::init_webengine();
     // Files that Open wrote in an earlier run, before this run opens any.
     hyperbox::attachment_files::clear_opened_files();
     hyperbox::init();
@@ -125,24 +123,12 @@ fn main() {
     std::process::exit(code);
 }
 
-/// The Linux-only steps before Qt: the AppArmor and installer commands, then the sandbox check.
+/// The Linux-only steps before Qt: the installer command.
 #[cfg(target_os = "linux")]
 fn linux_start() {
-    if std::env::args().any(|a| a == "--apparmor-profile") {
-        std::process::exit(print_apparmor_profile());
-    }
     // The installer (packaging/install.sh): the AppImage's launcher files, then exit.
     if std::env::args().any(|a| a == "--register") {
         std::process::exit(register());
-    }
-    // Before any thread exists (it forks), and before Qt WebEngine: Chromium stops the whole app
-    // when its sandbox cannot start.
-    if let Some(text) = hyperbox::sandbox::check() {
-        log::error!("{text}");
-        if let Err(e) = hyperbox::notify_once("Hyperbox cannot start its mail reader", &text) {
-            log::error!("no notification of the sandbox: {e}");
-        }
-        std::process::exit(1);
     }
 }
 
@@ -166,27 +152,5 @@ fn register() -> i32 {
             2
         }
         Integration::Failed => 1,
-    }
-}
-
-/// The AppArmor profile for this AppImage (or this binary), on stdout.
-#[cfg(target_os = "linux")]
-fn print_apparmor_profile() -> i32 {
-    let path = std::env::var_os("APPIMAGE")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::current_exe().ok());
-    match path
-        .as_deref()
-        .and_then(|p| p.to_str())
-        .and_then(hyperbox::sandbox::apparmor_profile)
-    {
-        Some(profile) => {
-            print!("{profile}");
-            0
-        }
-        None => {
-            eprintln!("hyperbox: move Hyperbox to a path without \" * ? [ ] {{ }} ^ \\ first");
-            1
-        }
     }
 }

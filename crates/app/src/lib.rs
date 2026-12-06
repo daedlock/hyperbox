@@ -45,7 +45,6 @@ pub mod plain;
 pub mod platform;
 pub mod qml_dev;
 #[cfg(target_os = "linux")]
-pub mod sandbox;
 pub mod sender_photo;
 pub mod service;
 mod spelling;
@@ -59,7 +58,6 @@ pub mod tray;
 pub mod updater;
 pub mod updates;
 pub mod view;
-pub mod webengine;
 pub mod wheel;
 
 /// Names the app for Qt. The settings do not depend on it: every QtCore `Settings` uses the
@@ -98,12 +96,6 @@ pub unsafe fn configure_rendering() {
     }
 }
 
-/// Sets up Qt WebEngine for the reader's HTML mail (docs/adr/0007). Call before the
-/// QGuiApplication exists; the web processes start only when the first HTML message opens.
-pub fn init_webengine() {
-    webengine::ffi::hyperbox_app_init_webengine();
-}
-
 /// Logs wheel events when HYPERBOX_DEBUG_WHEEL is set (docs/adr/0008). Call after the
 /// QGuiApplication exists.
 pub fn install_wheel_debug() {
@@ -127,6 +119,7 @@ pub fn exec(
 /// Registers this crate's QML module with Qt. Call once, before a QML engine loads anything.
 pub fn init() {
     hyperbox_ui::init();
+    hyperbox_render::init();
     cxx_qt::init_crate!(hyperbox);
     cxx_qt::init_qml_module!("Hyperbox");
 }

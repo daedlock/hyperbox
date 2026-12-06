@@ -56,14 +56,14 @@ fn connections_while_showing(images: bool) -> usize {
     let document = hyperbox::html::document(&mail(&base), images, palette, true);
     let driver = format!(
         r#"import QtQuick
-import QtWebEngine
 import Hyperbox
 Item {{
     id: test
     property bool busy: true
     width: 800; height: 600
-    WebEngineProfilePrototype {{ id: offTheRecord }}
-    // Made after the profile is complete: before that, `instance()` has no profile.
+    // The reader fetches the images the page may show (its id is not `reader`: inside the body,
+    // that name is the body's own property).
+    ThreadReader {{ id: fetcher }}
     Loader {{
         id: later
         active: false
@@ -71,7 +71,7 @@ Item {{
             width: 800
             html: {html}
             images: {images}
-            profile: offTheRecord.instance()
+            reader: fetcher
             onReadyChanged: if (ready) done.start()
         }}
     }}
@@ -124,23 +124,21 @@ async fn html_text_is_visible_while_an_allowed_image_is_still_loading() {
         serde_json::to_string(&hyperbox::html::document(&html, true, "", false)).unwrap();
     let driver = format!(
         r#"import QtQuick
-import QtWebEngine
 import Hyperbox
 Item {{
     property bool busy: !later.item || !later.item.ready || later.item.pageHeight < 120
-    WebEngineProfilePrototype {{ id: profile }}
+    ThreadReader {{ id: fetcher }}
     Loader {{
         id: later
         active: false
         sourceComponent: HtmlBody {{
             width: 800
             images: true
-            profile: profileForMail
+            reader: fetcher
             html: {document}
         }}
     }}
-    property var profileForMail
-    Component.onCompleted: {{ profileForMail = profile.instance(); later.active = true }}
+    Component.onCompleted: later.active = true
     Component.onDestruction: if (busy) console.error("FAIL: the available text stayed hidden")
 }}
 "#
@@ -157,7 +155,7 @@ Item {{
         .unwrap();
 }
 
-/// Chromium's desktop preference can differ from the explicit Hyperbox appearance.
+/// A sender's color-scheme queries follow the reader's scheme, not the desktop's.
 /// Measure the rendered box so the test catches a native query taking the host branch.
 #[test]
 fn senders_native_media_queries_follow_the_reader_scheme() {
@@ -172,19 +170,14 @@ fn senders_native_media_queries_follow_the_reader_scheme() {
     };
     capture(&format!(
         r#"import QtQuick
-import QtWebEngine
 import Hyperbox
 Item {{
     id: test
     property bool busy: true
     property bool dark: true
-    property var sharedProfile
-    WebEngineProfilePrototype {{ id: profile }}
-    Component.onCompleted: sharedProfile = profile.instance()
     HtmlBody {{
         id: body
         width: 800
-        profile: test.sharedProfile ?? null
         html: test.dark ? {dark} : {light}
     }}
     Timer {{

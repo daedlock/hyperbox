@@ -1,5 +1,4 @@
 import QtQuick
-import QtWebEngine
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
@@ -22,11 +21,9 @@ Item {
     ]
     property int page: 0
 
-    Component { id: profileFactory; WebEngineProfilePrototype {} }
     HtmlBody {
         id: body
         width: 600
-        profile: profileFactory.createObject(test).instance()
         html: test.pages[test.page] ?? ""
         onMeasured: test.reports++
     }

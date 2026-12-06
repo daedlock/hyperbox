@@ -39,18 +39,11 @@ install -Dm644 LICENSE "$appdir/usr/share/licenses/hyperbox/LICENSE"
 export QML_SOURCES_PATHS="$PWD/crates/app/qml:$PWD/crates/ui/qml"
 export EXTRA_PLATFORM_PLUGINS="libqwayland.so"
 export EXTRA_QT_MODULES="waylandclient"
-# NSS (Qt WebEngine's TLS keys and certificates) loads its modules at run time from the folder of
-# libnss3 (Debian's build also from its nss/ subfolder), so linuxdeploy cannot find them itself.
-nss=/usr/lib/$arch-linux-gnu/nss
-nss_modules=()
-for lib in "$nss"/*.so; do nss_modules+=(--library "$lib"); done
 linuxdeploy --appdir "$appdir" \
   --executable "$appdir/usr/bin/hyperbox" \
-  "${nss_modules[@]}" \
   --desktop-file "$appdir/usr/share/applications/email.hyperbox.Hyperbox.desktop" \
   --plugin qt
 
-cp "$nss"/*.chk "$appdir/usr/lib/"
 # Qt's Wayland platform loads these plugin folders by name; linuxdeploy-plugin-qt does not deploy
 # them, and without wayland-egl a Wayland session has no OpenGL (the app aborts).
 for dir in wayland-graphics-integration-client wayland-shell-integration wayland-decoration-client; do
@@ -59,7 +52,6 @@ done
 linuxdeploy --appdir "$appdir" --deploy-deps-only "$appdir/usr/plugins/wayland-graphics-integration-client" \
   --deploy-deps-only "$appdir/usr/plugins/wayland-shell-integration" \
   --deploy-deps-only "$appdir/usr/plugins/wayland-decoration-client"
-ln -s . "$appdir/usr/lib/nss"
 
 mkdir -p "$out"
 # The AUR package installs the same files in /opt/hyperbox. vpk below works on a copy of the

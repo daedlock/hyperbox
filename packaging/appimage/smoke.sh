@@ -10,7 +10,7 @@ apt-get install -y -qq --no-install-recommends libgl1 libegl1 libx11-6 libx11-xc
   libfontconfig1 libfreetype6 libasound2t64 libexpat1 libgbm1 libwayland-client0 libxcb-dri3-0 >/dev/null
 cd "$(mktemp -d)"
 "$appimage" --appimage-extract >/dev/null
-missing=$(find squashfs-root \( -name '*.so*' -o -path '*/usr/bin/hyperbox' -o -name QtWebEngineProcess \) -type f \
+missing=$(find squashfs-root \( -name '*.so*' -o -path '*/usr/bin/hyperbox' \) -type f \
   -exec ldd {} + 2>/dev/null | grep 'not found' | sort -u || true)
 if [ -n "$missing" ]; then echo "missing libraries:"; echo "$missing"; exit 1; fi
 echo "libraries: all found"
@@ -19,4 +19,3 @@ for f in UpdateNix sq.version; do
   [ -f "squashfs-root/usr/bin/$f" ] || { echo "missing usr/bin/$f: not packed by vpk"; exit 1; }
 done
 echo "updater: present"
-APPIMAGE=$appimage squashfs-root/AppRun --apparmor-profile

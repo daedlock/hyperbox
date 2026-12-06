@@ -1,6 +1,5 @@
 import QtQuick
 import QtTest
-import QtWebEngine
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
@@ -37,23 +36,17 @@ Item {
         const b = card?.bodyItem ?? null
         return b && b.ready && b.page ? b : null
     }
-    // Selects up to 30 characters of the page's first text (a word start to a word end).
+    // Selects three words of the page's first text run that has them.
     function select() {
-        body().page.runJavaScript(`(() => {
-            const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-            let node
-            while ((node = walk.nextNode()) && node.textContent.trim().split(/\\s+/).length < 4) {}
-            const words = node.textContent.match(/\\S+\\s+\\S+\\s+\\S+/)
-            const range = document.createRange()
-            range.setStart(node, words.index)
-            range.setEnd(node, words.index + words[0].length)
-            getSelection().removeAllRanges()
-            getSelection().addRange(range)
-            return String(getSelection())
-        })()`, WebEngineScript.ApplicationWorld, text => test.selected = String(text ?? ""))
+        const page = body().page
+        const run = page.ops().find(o => o.op === "text" && o.text.trim().split(/\s+/).length >= 4)
+        const words = run.text.match(/\S+\s+\S+\s+\S+/)
+        page.selectText(words[0])
+        test.selected = page.selection()
     }
     function clear() {
-        body().page.runJavaScript("getSelection().removeAllRanges(); true", WebEngineScript.ApplicationWorld, () => test.cleared = true)
+        body().page.clearSelection()
+        test.cleared = true
     }
     function receiptRow() {
         for (let i = 0; i < shell.threads.threadCount; i++)

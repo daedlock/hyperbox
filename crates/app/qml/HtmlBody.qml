@@ -1,10 +1,9 @@
 import QtQuick
-import QtWebEngine
 import Hyperbox.Ui
 
-// The HTML body of one open message (docs/adr/0007): a locked-down web view as tall as its page.
-// The reader scrolls; the page never does. The view exists only while the card is near the
-// screen (`near`); otherwise the body keeps its last measured height (`knownHeight`), so the
+// The HTML body of one open message (docs/adr/0007, 0022): the app's own page, as tall as its
+// content. The reader scrolls; the page never does. The page exists only while the card is near
+// the screen (`near`); otherwise the body keeps its last measured height (`knownHeight`), so the
 // reader never changes size while it scrolls.
 Item {
     id: root
@@ -70,8 +69,6 @@ Item {
     // The page is the plain text (view::MessageView plain): it sits on the card, in its colors.
     // HTML mail has its own background (docs/adr/0015).
     property bool plain: false
-    // One profile for every view: off the record, so nothing reaches the disk.
-    property WebEngineProfile profile
     // The page pool (MessageStack: `takePage`, `givePage`): a page made before the click for this
     // exact document (prepared, or kept from the thread before) shows at once; this body's page
     // goes back to it when the card goes, so the next open of this message is instant too.
@@ -91,25 +88,9 @@ Item {
 
     signal measured(real height)
     // The text selected in the page, to `done` ("" when nothing is, or the page is not shown).
-    // The page answers later; a page that does not answer in time counts as no selection.
     function selection(done) {
-        if (!page || usingText || !page.measured) {
-            done("")
-            return
-        }
-        selectionWaits.push(done)
-        selectionDeadline.restart()
-        page.runJavaScript("String(window.getSelection())", WebEngineScript.ApplicationWorld,
-            text => root.answerSelection(String(text ?? "")))
+        done(page && !usingText && page.measured ? page.selection() : "")
     }
-    property var selectionWaits: []
-    function answerSelection(text) {
-        const waits = selectionWaits
-        selectionWaits = []
-        selectionDeadline.stop()
-        for (const done of waits) done(text)
-    }
-    Timer { id: selectionDeadline; interval: 250; onTriggered: root.answerSelection("") }
     // `page`: the page's part of the menu, { text: the selection, link: the link under the pointer,
     // selectAll() }.
     signal contextRequested(Item anchor, real x, real y, var page)
@@ -172,20 +153,8 @@ Item {
             id: holder
             anchors { left: parent.left; right: parent.right; top: parent.top }
             height: root.page?.height ?? 0
-            // Chromium gives the keys it does not use to the view's parent.
+            // The page takes no keys: Space, PageDown and the rest go to the reader.
             Keys.onPressed: event => root.readingKey(event)
-            // Qt WebEngine frees the page's texture when the window's scene graph stops (the window
-            // is hidden or covered), and a still page sends no new frame: the next draw of the card
-            // was black (owner, 2026-11-21). Hiding and showing the page makes Chromium draw it again.
-            Connections {
-                target: root.page ? root.Window.window : null
-                function onSceneGraphAboutToStop() { holder.redraw() }
-                function onSceneGraphInvalidated() { holder.redraw() }
-            }
-            function redraw() {
-                visible = false
-                visible = true
-            }
         }
     }
 
@@ -198,7 +167,7 @@ Item {
         target: root.placed ? null : root.Window.window
         function onFrameSwapped() { root.placed = true }
     }
-    readonly property bool wantsPage: placed && near && width > 0 && html.length > 0 && profile !== null
+    readonly property bool wantsPage: placed && near && width > 0 && html.length > 0
     onWantsPageChanged: Qt.callLater(syncPage)
     Component.onCompleted: syncPage()
     Component {
@@ -214,11 +183,11 @@ Item {
         const kept = pool?.takePage(messageId, html) ?? null
         if (kept) return adopt(kept)
         if (incubator) return
-        // A web view is heavy to make: never in the same frame as the card. With a pool, the page
-        // is the pool's object (its context and its QObject parent) and only shows in this body,
-        // so it outlives the card and goes back to the shelf.
+        // Never in the same frame as the card. With a pool, the page is the pool's object (its
+        // context and its QObject parent) and only shows in this body, so it outlives the card and
+        // goes back to the shelf.
         const component = pool?.pageComponent ?? pageComponent
-        const made = component.incubateObject(pool?.pageShelf ?? holder, { profile, html, knownHeight }, Qt.Asynchronous)
+        const made = component.incubateObject(pool?.pageShelf ?? holder, { html, knownHeight }, Qt.Asynchronous)
         incubator = made
         if (made.status === Component.Ready) adopt(made.object)
         else made.onStatusChanged = status => { if (status === Component.Ready && incubator === made) adopt(made.object) }
@@ -261,8 +230,15 @@ Item {
         function onPageHeightChanged() { root.pageHeight = root.page.pageHeight }
         function onPageMeasured(height) { root.measured(height) }
         function onLinkClicked(link) { root.linkActivated(link) }
-        function onMenuRequested(x, y, menu) { root.contextRequested(root.page, x, y, menu) }
+        function onContextMenu(x, y, menu) { root.contextRequested(root.page, x, y, menu) }
         function onHoveredLinkChanged() { root.hoveredLink = root.page.hoveredLink }
+        // A remote image the page may show (`images`): the reader fetches it, and the page draws it
+        // when the bytes come (ThreadReader.imageReady).
+        function onImageRequested(url) { if (root.reader) root.reader.fetchImage(url) }
+    }
+    Connections {
+        target: root.reader
+        function onImageReady(url, bytes) { if (root.page) root.page.supplyImage(url, bytes) }
     }
 
     // Where a link goes, before the click (reading.md R6). A popup at the pointer.

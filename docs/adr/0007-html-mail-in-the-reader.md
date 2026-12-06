@@ -1,6 +1,6 @@
 # 0007: HTML mail in the stacked reader
 
-Date: 2026-11-11. Status: accepted. Task: HB-019.
+Date: 2026-11-11. Status: superseded by 0022 (the reader draws mail itself; no Qt WebEngine). Task: HB-019.
 
 ## Decision
 - **One WebEngineView per open HTML message card**, as tall as its content. The QML reader scrolls; the page never scrolls itself. Collapsed cards have no view (the reader opens only the newest message by default).

@@ -1,5 +1,4 @@
 import QtQuick
-import QtWebEngine
 import Hyperbox
 import "../../../ui/tests/support"
 
@@ -16,28 +15,27 @@ Item {
         + "<td width=300 style='padding:24px;font:16px/24px sans-serif'>Example Weekly</td>"
         + "<td width=300 style='padding:24px;font:16px/24px sans-serif'>Three new trails opened.</td>"
         + "<td width=300 style='padding:24px;font:16px/24px sans-serif'>Read more</td></tr></table>"
-    Component { id: profileFactory; WebEngineProfilePrototype {} }
-    readonly property var profile: profileFactory.createObject(test).instance()
 
     HtmlBody {
         id: body
         width: 600
-        profile: test.profile
         html: test.page
     }
     function webView(item) {
-        if (item.contentsSize !== undefined) return item
+        if (item.fitScale !== undefined) return item
         for (const child of item.children) {
             const web = webView(child)
             if (web) return web
         }
         return null
     }
+    // The right edge of the widest box the page drew, in the body's coordinates.
+    function widest(web) { return web.ops().reduce((most, o) => o.op === "unclip" ? most : Math.max(most, o.x + o.width), 0) }
     function fitted(web, when) {
-        if (web.contentsSize.width > body.width + 1)
-            console.error("FAIL:", when, "a 900 px page is cut in a 600 px reader:", web.contentsSize.width, "px wide")
-        if (Math.abs(web.zoomFactor - 600 / 900) > 0.02)
-            console.error("FAIL:", when, "the page scale is", web.zoomFactor, "not", 600 / 900)
+        if (test.widest(web) > body.width + 1)
+            console.error("FAIL:", when, "a 900 px page is cut in a 600 px reader:", test.widest(web), "px wide")
+        if (Math.abs(web.fitScale - 600 / 900) > 0.02)
+            console.error("FAIL:", when, "the page scale is", web.fitScale, "not", 600 / 900)
         if (body.pageHeight <= 1 || body.pageHeight > 200)
             console.error("FAIL:", when, "the scaled page measured", body.pageHeight, "px tall")
     }
@@ -79,10 +77,10 @@ Item {
             { what: "a 1000 px reader", until: () => body.ready,
               then: () => {
                   const web = test.webView(body)
-                  if (web.zoomFactor !== 1)
-                      console.error("FAIL: in a 1000 px reader the page keeps the scale", web.zoomFactor)
-                  if (web.contentsSize.width > body.width + 1)
-                      console.error("FAIL: the page is cut at 1000 px:", web.contentsSize.width)
+                  if (web.fitScale !== 1)
+                      console.error("FAIL: in a 1000 px reader the page keeps the scale", web.fitScale)
+                  if (test.widest(web) > body.width + 1)
+                      console.error("FAIL: the page is cut at 1000 px:", test.widest(web))
               } },
         ]
     }

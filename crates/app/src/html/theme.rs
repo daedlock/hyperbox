@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use hyperbox_tokens::color::{Oklch, contrast};
-use lol_html::html_content::Element;
+use lol_html::html_content::{ContentType, Element};
 use lol_html::{RewriteStrSettings, element, rewrite_str, text};
 
 use crate::mail_theme::{MailTheme, Poles, Role, TEXT_CONTRAST, composite, parse_color};
@@ -119,8 +119,22 @@ pub(super) fn page(html: &str, look: &str) -> Page {
     }
 }
 
-/// Chromium uses its desktop preference for these media queries even when the reader
-/// has a local theme override. Keep every other authored feature, breakpoint and color.
+/// The reader's scheme written into the mail's `prefers-color-scheme` queries (litehtml knows
+/// no such feature, and a web view asked the desktop); `look` names it (`--hb-scheme`).
+pub(super) fn pin_scheme(html: &str, look: &str) -> Option<String> {
+    pin_author_scheme(html, dark_look(look))
+}
+
+/// The reader's scheme is dark (`--hb-scheme` in `look`).
+pub(super) fn dark_look(look: &str) -> bool {
+    look.split(';')
+        .filter_map(|p| p.split_once(':'))
+        .any(|(key, value)| key.trim() == "--hb-scheme" && value.trim() == "dark")
+}
+
+/// Every `prefers-color-scheme` query is pinned to the reader's scheme (`(min-width:0px)` for
+/// a match, `(min-width:99999px)` for the other). Keep every other authored feature, breakpoint
+/// and color.
 fn pin_author_scheme(html: &str, dark: bool) -> Option<String> {
     let mut css = String::new();
     let html_style = Cell::new(false);
@@ -131,11 +145,15 @@ fn pin_author_scheme(html: &str, dark: bool) -> Option<String> {
                 element!("style", |el| {
                     let html = el.namespace_uri() == "http://www.w3.org/1999/xhtml";
                     html_style.set(html);
+                    // litehtml reads no `media` attribute on a style element: its sheet goes
+                    // inside an `@media` block of the same query.
                     if html && let Some(media) = el.get_attribute("media") {
-                        let pinned = pin_query(&media, dark);
-                        if pinned != media {
-                            el.set_attribute("media", &pinned)?;
-                        }
+                        el.remove_attribute("media");
+                        el.prepend(
+                            &format!("@media {}{{", pin_query(&media, dark)),
+                            ContentType::Text,
+                        );
+                        el.append("}", ContentType::Text);
                     }
                     Ok(())
                 }),
@@ -259,7 +277,7 @@ fn pin_query(media: &str, dark: bool) -> String {
         out.push_str(if wants_dark == dark {
             "(min-width:0px)"
         } else {
-            "(max-width:-1px)"
+            "(min-width:99999px)"
         });
         end = next;
     });
@@ -685,17 +703,17 @@ mod tests {
         let result = document(input, false, DARK, true);
         assert!(result.starts_with("<meta http-equiv=\"Content-Security-Policy\""));
         assert!(result.contains("img-src data:;"));
-        assert!(result.contains(".blue:hover{color: oklch("), "{result}");
+        assert!(result.contains(".blue:hover{color: #"), "{result}");
         assert!(
-            result.contains("!important;background-color: oklch("),
+            result.contains("!important;background-color: #"),
             "{result}"
         );
         assert!(
-            result.contains("linear-gradient(oklch(")
+            result.contains("linear-gradient(#")
                 && result.contains("url('https://example.test/white;blue.svg')")
         );
         assert!(
-            result.contains("content:'blue;{white}';color: oklch("),
+            result.contains("content:'blue;{white}';color: #"),
             "{result}"
         );
         assert!(result.contains(
@@ -792,12 +810,12 @@ mod tests {
                 assert!(doc.contains("(min-width:0px)"), "{doc}");
                 assert!(
                     document(&source, false, &DARK.replace(":dark", ":light"), true)
-                        .contains("(max-width:-1px)")
+                        .contains("(min-width:99999px)")
                 );
             } else {
                 assert!(doc.ends_with(&source));
             }
-            assert!(doc.contains("html{color-scheme:var(--hb-scheme)}"));
+            assert!(doc.contains("html{color-scheme:var(--hb-scheme);color:#fff}"));
         }
         let label = "<table bgcolor='white'><style>p:before{content:'(prefers-color-scheme:dark)'}</style></table>";
         assert!(!document(label, false, DARK, true).ends_with(label));
@@ -859,7 +877,7 @@ mod tests {
                             };
                             let ink = value("color");
                             let fill = value(background);
-                            assert!(ink.starts_with("oklch(") && fill.starts_with("oklch("));
+                            assert!(ink.starts_with('#') && fill.starts_with('#'));
                             ratio(ink, fill);
                             hits += 1;
                             Ok(())
@@ -879,7 +897,7 @@ mod tests {
             let (query, text, main) = if dark {
                 ("(min-width:0px)", "#edf4fb", "#1b3042")
             } else {
-                ("(max-width:-1px)", "#1b2633", "white")
+                ("(min-width:99999px)", "#1b2633", "white")
             };
             assert!(native.contains(query) && native.contains(text) && native.contains(main));
             ratio(text, main);
@@ -939,7 +957,7 @@ mod tests {
         let source = format!("<table>{}</table>", row.repeat(500_000 / row.len() + 1));
         let start = Instant::now();
         let document = document(&source, false, DARK, true);
-        assert!(document.contains("background-color:oklch("));
+        assert!(document.contains("background-color:#"));
         eprintln!(
             "{} byte newsletter rendered in {:?}",
             source.len(),

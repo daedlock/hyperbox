@@ -56,12 +56,16 @@ Window {
         }
     }
 
+    // The host ends its process with exit(), not quit(): quit() first closes every window as a
+    // person would, and a Main that runs in the background (the macOS menu bar item, a tray)
+    // refuses its close and cancels the quit, so a test that hosts Main never ended on macOS.
+    // The app's own quit flow (ComposeFlow.quit) is not changed by this.
     function grab() {
         if (saved) return
         saved = true
         root.contentItem.grabToImage(result => { // includes the popup overlay
             if (!result.saveToFile(root.args[2])) root.fail("cannot write " + root.args[2])
-            else Qt.quit()
+            else Qt.exit(0)
         })
     }
 }

@@ -19,6 +19,8 @@ QtObject {
     property bool restarting: false
 
     readonly property string kind: source.kind
+    // What About calls a release that updates itself ("AppImage", "macOS app").
+    readonly property string installLabel: source.installLabel
     // The AppImage and the macOS app bundle update themselves (the same Velopack flow).
     readonly property bool appimage: kind === "appimage" || kind === "bundle"
     readonly property bool packaged: kind === "package"

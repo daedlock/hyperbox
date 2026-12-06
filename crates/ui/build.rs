@@ -54,6 +54,7 @@ fn main() {
             .cpp_files(["cpp/calendargridlines.h", "cpp/calendargridlines.cpp"])
             .cpp_files(["cpp/gestures.h", "cpp/gestures.cpp"])
             .cpp_files(["cpp/gesturesink.h", "cpp/gesturesink.cpp"])
+            .cpp_files(["cpp/keylabel.h", "cpp/keylabel.cpp"])
             .cpp_files(["cpp/relativetime.h", "cpp/relativetime.cpp"])
             .cpp_files(["cpp/richtextformatter.h", "cpp/richtextformatter.cpp"])
             .cpp_files(["cpp/wheelsource.h", "cpp/wheelsource.cpp"])

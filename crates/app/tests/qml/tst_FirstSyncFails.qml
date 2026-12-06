@@ -20,7 +20,7 @@ Item {
     function signIn(flow, address) {
         flow.browserIssuer = "google"
         flow.step = "google"
-        MailService.googleSignIn(-1, "done", address + " added.", "", "")
+        MailService.googleSignIn(-1, "done", address + " added", "", "")
     }
 
     AddAccount {

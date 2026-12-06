@@ -346,7 +346,7 @@ Item {
             removeDialog.close()
             root.removing = null
             if (error === "" && root.accountId === account) root.accountId = -1
-            root.showToast(error === "" ? qsTr("%1 removed.").arg(name) : error, error !== "")
+            root.showToast(error === "" ? qsTr("%1 removed").arg(name) : error, error !== "")
             // The last account: first-run setup (Welcome) takes over in Main.qml.
             if (error === "") AccountSetup.refresh()
         }
@@ -371,7 +371,7 @@ Item {
                 accountPage.fixAnswered(state)
             }
             if (state === "done")
-                root.showToast((root.fixing === "adminConsent" ? qsTr("%1 mail is syncing again.") : qsTr("%1 is syncing again.")).arg(name), false)
+                root.showToast((root.fixing === "adminConsent" ? qsTr("%1 mail is syncing again") : qsTr("%1 is syncing again")).arg(name), false)
             root.fixing = ""
         }
         function onBridgeCertificatesFound(account, json) {
@@ -401,7 +401,7 @@ Item {
             onAdded: (name, calendars) => {
                 root.adding = false
                 root.added(name, calendars)
-                root.showToast(qsTr("%1 added.").arg(name), false)
+                root.showToast(qsTr("%1 added").arg(name), false)
             }
         }
     }
@@ -760,7 +760,7 @@ Item {
                 }
                 SettingRow {
                     title: qsTr("Default reply")
-                    description: qsTr("What R and the reply button do. Shift R does the other.")
+                    description: qsTr("What R and the reply button do. %1 does the other.").arg(KeyLabel.text("Shift R"))
                     Segmented {
                         objectName: "defaultReplyControl"
                         Layout.preferredWidth: 240

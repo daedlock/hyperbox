@@ -197,7 +197,7 @@ AppFrame {
     onAddedAccountChanged: announceAdded()
     function announceAdded() {
         if (addedAccount === "") return
-        compose.showToast({ message: qsTr("%1 added.").arg(addedAccount) })
+        compose.showToast({ message: qsTr("%1 added").arg(addedAccount) })
     }
 
     // The demo shows its mail at the demo's "now", as the approved screens do.

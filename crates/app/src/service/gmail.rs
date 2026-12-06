@@ -621,7 +621,7 @@ pub(super) mod tests {
         assert_eq!(s.account(account.id), Some(account.clone()));
         assert_eq!(s.accounts().len(), 2);
         assert_eq!(test.refresh_token(account.id).as_deref(), Some("refresh-1"));
-        assert_eq!(done_text(&account, false), format!("{ADDRESS} added."));
+        assert_eq!(done_text(&account, false), format!("{ADDRESS} added"));
         test.wait_for(account.id, |s| *s == AccountState::SignInNeeded);
         assert_eq!(test.token_requests(), 2);
         assert!(
@@ -772,7 +772,7 @@ pub(super) mod tests {
             .block_on(async { tokio::join!(s.reconnect(id, open), browser(opened, "code=fake")) });
         let account = again.unwrap();
 
-        assert_eq!(done_text(&account, true), "Gmail is signed in again.");
+        assert_eq!(done_text(&account, true), "Gmail is signed in again");
         assert_eq!(test.refresh_token(id).as_deref(), Some("new"));
         test.wait_for(id, |s| *s == AccountState::Idle);
         // The old grant was tried once and the code traded once; the new grant needed no

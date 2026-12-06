@@ -108,7 +108,7 @@ Item {
             Accessible.name: root.partial
                 ? qsTr("Show %1 of %2, from %3").arg(root.step).arg(root.countText.replace("\u00a0", " ")).arg(root.names(root.senders, false))
                 : qsTr("Show %1, from %2").arg(root.countText.replace("\u00a0", " ")).arg(root.names(root.senders, false))
-            Accessible.description: root.partial ? "Enter, Shift+Enter" : "Enter"
+            Accessible.description: root.partial ? KeyLabel.text("Enter") + ", " + KeyLabel.text("Shift Enter") : KeyLabel.text("Enter")
 
             onClicked: root.unfold()
             Keys.onPressed: event => {

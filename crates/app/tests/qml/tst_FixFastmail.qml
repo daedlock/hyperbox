@@ -11,7 +11,7 @@ import "../../../ui/tests/support"
 // the banner's Fix, Open Fastmail plans, Sign in again, Sign in (twice) and Cancel, on the real
 // MailService: the banner names the cause, the page shows the card with every service paused,
 // the plans page from the profile opens, a refused password says so in the field, and a working
-// one syncs ("Fastmail is syncing again.").
+// one syncs ("Fastmail is syncing again").
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -103,7 +103,7 @@ Item {
                   check(test.page.passwordField.error === "", "typing clears the error")
                   test.click(test.card.actionButton(0))
               } },
-            { what: "the new password syncs", until: () => test.pages.toast.message === "Fastmail is syncing again." && test.fastmail() === null,
+            { what: "the new password syncs", until: () => test.pages.toast.message === "Fastmail is syncing again" && test.fastmail() === null,
               then: () => {
                   check(!test.card.visible, "the card goes")
                   check(test.pages.health(test.page.account.id)[0] !== "error", "the account row is not an error")

@@ -258,7 +258,7 @@ Item {
                   check(flow.step === "google" && !flow.cancelButton.enabled, "still waiting, Cancel is off")
                   flow.syncWaitMax = 0
                   // The save had started: the sign-in ends with `done`, not `cancelled`.
-                  MailService.googleSignIn(-1, "done", "Gmail added.", "", "")
+                  MailService.googleSignIn(-1, "done", "Gmail added", "", "")
               } },
             { what: "a sign-in that ends after Cancel still adds the account: the first sync", until: () => flow.settled && flow.view === "done" },
             { what: "then the inbox", until: () => flow.settled && test.addedName === "Gmail",

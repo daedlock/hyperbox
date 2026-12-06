@@ -879,9 +879,16 @@ Window {
         Loader {
             id: settingsView
             anchors { fill: parent; leftMargin: stage.pageLeft }
-            active: !window.shuttingDown && (window.settingsOpen || settingsFade.progress > 0) && window.mailReady
+            // Settings is made on its first open and kept: every page is in it, and making them
+            // all again took about 300 ms on each open (a debug build). Hidden, it costs no frame.
+            property bool made: false
+            active: !window.shuttingDown && window.mailReady && (window.settingsOpen || made)
+            visible: window.settingsOpen || settingsFade.progress > 0
             enabled: window.settingsOpen && !window.adding
-            onLoaded: window.routeSettingsAccount()
+            onLoaded: {
+                made = true
+                window.routeSettingsAccount()
+            }
             sourceComponent: SettingsView {
                 system: SystemSetup
                 appearance: appearanceSettings

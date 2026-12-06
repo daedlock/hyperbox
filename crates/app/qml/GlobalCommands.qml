@@ -20,7 +20,7 @@ Item {
     // The toast where the person looks: Calendar has its own, the mail shell's shows elsewhere.
     function copied(title) {
         if (onCalendar && calendarPage) calendarPage.bookingCopied(title)
-        else mailShell?.compose.showToast({ message: qsTr("Copied the link to %1.").arg(title) })
+        else mailShell?.compose.showToast({ message: qsTr("Copied the link to %1").arg(title) })
     }
     // updates.md, the palette: one of "Restart to update", "Update now", "Check for updates".
     function updateItems() {

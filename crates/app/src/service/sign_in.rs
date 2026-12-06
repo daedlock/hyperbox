@@ -38,9 +38,9 @@ pub const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// The toast after a sign-in: a new Account, or one signed in again.
 pub fn done_text(account: &Account, again: bool) -> String {
     if again {
-        format!("{} is signed in again.", account.name)
+        format!("{} is signed in again", account.name)
     } else {
-        format!("{} added.", account.name)
+        format!("{} added", account.name)
     }
 }
 

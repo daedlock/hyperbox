@@ -198,8 +198,6 @@ Item {
         made.width = Qt.binding(() => holder.width)
         made.html = Qt.binding(() => root.html)
         made.images = Qt.binding(() => root.images)
-        made.themed = Qt.binding(() => root.themed)
-        made.plain = Qt.binding(() => root.plain)
         made.instant = Qt.binding(() => root.instant)
         made.knownHeight = Qt.binding(() => root.knownHeight)
         page = made

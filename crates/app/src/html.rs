@@ -246,6 +246,10 @@ const THEMED: &str = "html,body:not([bgcolor]):not([background]){background-colo
     body:not([link]) a:link,body:not([vlink]) a:visited{color:var(--hb-link)}\
     table,td,th{border-color:var(--hb-quote)}";
 
+/// A designed mail shown as sent: on a white page with black text, as a browser shows a page that
+/// sets neither. Type selectors only, before the mail's styles: every rule of the mail wins.
+const AS_SENT: &str = "html{background-color:#fff;color:#000}";
+
 /// A mail with its own dark scheme, in a dark reader: the colors a browser gives a dark page
 /// (Chromium's CanvasText and link color), which litehtml does not know. Type selectors only,
 /// before the mail's styles: every rule of the mail wins, as over a browser's own sheet.
@@ -284,19 +288,22 @@ pub fn text_document(text: &str, look: &str) -> String {
 
 /// The page of an HTML mail: the head ([`head`]), then the mail with its long quotes folded.
 /// Its `<link>` tags stay as they are: the renderer loads no style sheet or hint through them
-/// (`HtmlContainer::link`). The mail keeps its own fonts and sizes (Geary, Apple Mail);
-/// `themed` maps its colors to the theme. `images`: remote images may load.
+/// (`HtmlContainer::link`). The mail keeps its own fonts and sizes (Geary, Apple Mail).
+/// A mail that paints no ground of its own (a personal mail: text, links, maybe a colored word)
+/// always reads in the theme, as plain text does. `themed` is for a designed mail (a newsletter
+/// with its own backgrounds): its colors are mapped to the theme, or else it shows as sent, on
+/// its own white page. A mail with its own dark scheme keeps it either way. `images`: remote
+/// images may load.
 pub fn document(html: &str, images: bool, look: &str, themed: bool) -> String {
-    let page = if themed {
-        theme::page(html, look)
-    } else {
-        theme::Page::Original
-    };
+    let page = theme::page(html, look);
     let (html, base_style) = match &page {
-        theme::Page::Themed(mapped) => (mapped.as_str(), THEMED),
+        theme::Page::Themed {
+            html: mapped,
+            painted,
+        } if themed || !painted => (mapped.as_str(), THEMED),
         theme::Page::OwnScheme(author) if theme::dark_look(look) => (author.as_str(), OWN_DARK),
         theme::Page::OwnScheme(author) => (author.as_str(), "html{color-scheme:var(--hb-scheme)}"),
-        theme::Page::Original => (html, ""),
+        theme::Page::Themed { .. } | theme::Page::Original => (html, AS_SENT),
     };
     // The mail's color-scheme queries take the reader's scheme, whatever the page kind.
     let pinned = theme::pin_scheme(html, look);
@@ -483,6 +490,60 @@ fn is_link_tag(s: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    const DARK: &str = "--hb-scheme:dark;--hb-surface:#1b1b1e;--hb-fg:#f7f7f8;--hb-link:#c4caff";
+    const LIGHT: &str = "--hb-scheme:light;--hb-surface:#ffffff;--hb-fg:#16161a;--hb-link:#3d2fd6";
+
+    #[test]
+    fn a_mail_with_no_ground_of_its_own_reads_in_the_theme_with_the_setting_off() {
+        let personal = include_str!("../../demo/mail/dalia-photos.html");
+        let mails = [
+            personal,
+            // Text colors only: they are made readable on the card.
+            "<p style=\"color:#222\">Hi <font color=\"red\">there</font></p>",
+            // Google Docs paste, and a page-level white as some clients write it.
+            "<body bgcolor=\"#ffffff\"><span style=\"background-color:transparent\">Hi</span></body>",
+        ];
+        for look in [DARK, LIGHT] {
+            for mail in mails {
+                for themed in [false, true] {
+                    let page = document(mail, false, look, themed);
+                    assert!(
+                        page.contains(THEMED) && !page.contains(AS_SENT),
+                        "{look} {themed}: {page}"
+                    );
+                }
+            }
+        }
+        let dark = document(mails[1], false, DARK, false);
+        assert!(
+            !dark.contains("color:#222") && !dark.contains("color=\"red\""),
+            "{dark}"
+        );
+    }
+
+    #[test]
+    fn a_designed_mail_shows_as_sent_on_white_unless_the_setting_maps_it() {
+        let mails = [
+            "<body bgcolor=\"#f4f5f8\"><table width=\"600\" style=\"background:#ffffff;color:#333\"><tr><td>News</td></tr></table></body>",
+            "<style>.hero{background-color:#0a2540;color:#fff}</style><div class=\"hero\">Sale</div>",
+            "<table><tr><td style=\"background:url(https://example.com/bg.png);color:#fff\">Hero</td></tr></table>",
+            "<table background=\"https://example.com/bg.png\"><tr><td>Hero</td></tr></table>",
+        ];
+        for look in [DARK, LIGHT] {
+            for mail in mails {
+                let sent = document(mail, false, look, false);
+                assert!(sent.contains(AS_SENT) && sent.ends_with(mail), "{sent}");
+                let mapped = document(mail, false, look, true);
+                assert!(
+                    mapped.contains(THEMED) && !mapped.contains(AS_SENT),
+                    "{mapped}"
+                );
+            }
+        }
+        let mapped = document(mails[1], false, DARK, true);
+        assert!(!mapped.contains("#0a2540"), "{mapped}");
+    }
+
     #[test]
     fn a_mail_with_its_own_dark_scheme_gets_a_browsers_dark_text() {
         let mail = "<style>@media (prefers-color-scheme:dark){li{color:#ccc}}</style><p>Hey</p>";

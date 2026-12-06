@@ -11,9 +11,9 @@ MailDocument {
 
     // The document (ThreadReader.html): the mail behind its content policy.
     // `images`: remote images may load; the document's policy must allow them too.
-    property bool themed: false
-    // The plain-text page sits on the card in its colors; HTML mail has its own background.
-    property bool plain: false
+    // Each page paints its own ground (`html::document`): the theme's, or white for a mail shown
+    // as sent; plain text and a mail with its own scheme sit on the card.
+
     // No fade-in: in a compact window the page push is the only motion.
     property bool instant: false
     // The page's last known height, 0 when not known yet: the item's height until the page is
@@ -41,14 +41,5 @@ MailDocument {
             easing.bezierCurve: Theme.easing.standard
         }
     }
-    // HTML mail has its own background, white when the mail sets none (as Geary and Apple Mail
-    // show it); a themed page takes the card's color; plain text sits on the card.
-    Rectangle {
-        z: -1
-        anchors.fill: parent
-        visible: !page.plain
-        color: page.themed ? Theme.surfaceCard : "white"
-    }
-
     onMenuRequested: (x, y, text, link) => contextMenu(x, y, { text, link, selectAll: () => page.selectAll() })
 }

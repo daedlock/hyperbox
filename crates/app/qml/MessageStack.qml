@@ -276,7 +276,7 @@ ColumnLayout {
     function givePage(message, page, prepared) {
         if (preparedPages <= 0 || page.failed) return page.destroy()
         // Off its card: its inputs no longer follow the body that showed it.
-        for (const name of ["html", "images", "themed", "plain", "instant", "knownHeight"]) page[name] = page[name]
+        for (const name of ["html", "images", "instant", "knownHeight"]) page[name] = page[name]
         // No body fetches for a page on the shelf: its image requests wait for the next one.
         page.listenForImages(false)
         page.parent = shelf
@@ -319,7 +319,7 @@ ColumnLayout {
         const width = pageWidth + (request.plain ? cardInset() : 0)
         // Over several frames, never in one with the reader's motion.
         const made = pageComponent.incubateObject(shelf, { html: document, width,
-            images: request.images, themed: request.themed, plain: request.plain,
+            images: request.images,
             knownHeight: PageHeights.height(request.message + "/" + Math.round(pageWidth) + (request.images ? "/images" : "")) },
             Qt.Asynchronous)
         const shelveMade = () => givePage(request.message, made.object, true)

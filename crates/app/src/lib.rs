@@ -6,8 +6,6 @@ pub mod account_setup;
 mod agent_settings;
 pub mod agents;
 pub mod app_info;
-#[cfg(target_os = "linux")]
-pub mod appimage;
 pub mod attachment_files;
 pub mod attachment_kind;
 mod booking;
@@ -17,11 +15,7 @@ pub mod commands;
 pub mod compose;
 pub mod composer;
 pub mod desktop_theme;
-#[cfg(target_os = "linux")]
-pub mod dev_launcher;
 pub mod diagnostics;
-#[cfg(target_os = "macos")]
-pub mod dock;
 pub mod fold_rule;
 pub mod html;
 pub mod install;
@@ -34,8 +28,6 @@ pub mod mailbox;
 pub mod mailboxes;
 pub mod memory;
 mod menu_actions;
-#[cfg(target_os = "macos")]
-pub mod menubar;
 mod notifications;
 mod outbox;
 pub mod page_heights;

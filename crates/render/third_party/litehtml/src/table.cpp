@@ -426,8 +426,10 @@ litehtml::pixel_t litehtml::table_grid::calc_table_width(pixel_t block_width, bo
 		}
 		// Hyperbox: columns with fixed widths wider than the table shrink too (`<td width="1456">`
 		// in a 100% table), in proportion, down to their least width; litehtml let the table grow
-		// past its box, and the page with it.
-		if(cur_width > block_width && !is_auto)
+		// past its box, and the page with it. An auto-width table does the same (its used width is
+		// its containing block when MAX is wider, CSS 2.1 17.5.2.2), so a nested table's least
+		// width is its content's, not its cells' set widths.
+		if(cur_width > block_width)
 		{
 			pixel_t room = 0;
 			for(int col = 0; col < m_cols_count; col++)

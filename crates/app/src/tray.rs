@@ -73,6 +73,8 @@ use cxx_qt_lib::QString;
 #[cfg(target_os = "linux")]
 use hyperbox_desktop::tray::{TrayAction, TrayIcon, TrayText};
 
+#[cfg(target_os = "macos")]
+use crate::platform::macos::{dock, menubar};
 #[cfg(target_os = "linux")]
 use crate::service::service;
 
@@ -107,7 +109,7 @@ impl qobject::Tray {
         if self.available {
             return;
         }
-        crate::menubar::start(self.qt_thread(), title, open, compose, quit);
+        menubar::start(self.qt_thread(), title, open, compose, quit);
         self.as_mut().show_menubar();
         self.as_mut().rust_mut().available = true;
         self.as_mut().available_changed();
@@ -126,16 +128,16 @@ impl qobject::Tray {
 
     fn show_menubar(self: Pin<&mut Self>) {
         if self.available {
-            crate::menubar::show(self.mail_waits, &self.state, &self.description);
+            menubar::show(self.mail_waits, &self.state, &self.description);
         }
     }
 
     fn set_badge(&self, count: i32) {
-        crate::dock::set_badge(count.max(0) as u32);
+        dock::set_badge(count.max(0) as u32);
     }
 
     fn set_shown(&self, shown: bool) {
-        crate::menubar::set_visible(shown);
+        menubar::set_visible(shown);
     }
 }
 

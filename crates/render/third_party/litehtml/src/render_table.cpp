@@ -181,6 +181,14 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
         table_width = m_grid->calc_table_width(available_width - table_width_spacing, self_size.width.type == containing_block_context::cbc_value_type_auto, min_table_width, max_table_width);
     }
 
+    // Hyperbox: an auto-width table narrower than its min-width lays its columns out to it.
+    if (self_size.width.type == containing_block_context::cbc_value_type_auto &&
+        self_size.min_width.type != containing_block_context::cbc_value_type_none &&
+        table_width + table_width_spacing < self_size.min_width.value)
+    {
+        table_width = m_grid->calc_table_width(self_size.min_width.value - table_width_spacing, false, min_table_width, max_table_width);
+    }
+
     min_table_width += table_width_spacing;
     max_table_width += table_width_spacing;
     table_width += table_width_spacing;
@@ -311,7 +319,7 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
     pixel_t block_height = 0;
 	if(self_size.height.type != containing_block_context::cbc_value_type_auto && self_size.height > 0)
 	{
-		block_height = self_size.height - (m_padding.height() + m_borders.height());
+		block_height = self_size.height - box_sizing_height();
 	}
 
     // calculate minimum height from m_css.get_min_height()
@@ -421,7 +429,13 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
 
 	if(self_size.width.type != containing_block_context::cbc_value_type_absolute)
 	{
-		return std::min(table_width, max_table_width) + content_offset_width();
+		// Hyperbox: an auto-width table shrinks to its columns but not below its min-width.
+		pixel_t shrunk = std::min(table_width, max_table_width);
+		if(self_size.min_width.type != containing_block_context::cbc_value_type_none)
+		{
+			shrunk = std::max(shrunk, self_size.min_width.value);
+		}
+		return shrunk + content_offset_width();
 	}
 	return table_width + content_offset_width();
 }

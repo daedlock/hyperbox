@@ -122,7 +122,7 @@ impl Preferences {
 /// same notifier as new mail, to check the desktop shows Hyperbox's notifications.
 pub fn send_test_notification() -> i32 {
     #[cfg(target_os = "macos")]
-    crate::dock::register_with_appkit();
+    crate::platform::macos::dock::register_with_appkit();
     match notify_once("Hyperbox test", "Desktop notifications work.") {
         Ok(sent) => {
             println!("Sent a test notification ({sent}).");

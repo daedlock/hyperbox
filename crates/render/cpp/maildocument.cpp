@@ -38,6 +38,11 @@ Q_LOGGING_CATEGORY(lcPage, "hyperbox.page", QtWarningMsg)
 // at 0.43 (owner: a wide page is never cut).
 constexpr qreal MIN_FIT = 0.25;
 
+// How long the page waits for the rest of its images after one answers (ms), and how long after
+// the last of them.
+constexpr int IMAGES_WAIT = 500;
+constexpr int IMAGES_SETTLE = 100;
+
 // The image with its corners rounded by `radius` (an avatar, a card's picture).
 QImage rounded(const QImage& image, qreal radius, const QSizeF& shown)
 {
@@ -102,7 +107,6 @@ MailDocument::MailDocument(QQuickItem* parent) : QQuickItem(parent)
     });
     m_imagesSettle = new QTimer(this);
     m_imagesSettle->setSingleShot(true);
-    m_imagesSettle->setInterval(100);
     connect(m_imagesSettle, &QTimer::timeout, this, [this] { scheduleLayout("images"); });
     qRegisterMetaType<LayoutResultPtr>();
     m_worker = new LayoutWorker;
@@ -609,7 +613,23 @@ void MailDocument::supplyImage(const QUrl& url, const QByteArray& bytes)
                                                               : QByteArray::fromPercentEncoding(body);
     }
     m_sources.insert(key, raw);
-    m_imagesSettle->start();
+    // The page lays out once for the images that come together. Images answer one by one over the
+    // network, and each layout of a long newsletter holds the layout thread for 100 ms or more:
+    // while some are still on their way, the layout waits for them up to `IMAGES_WAIT` after the
+    // first answer; once all have answered, it runs after a short settle.
+    const bool outstanding = std::any_of(m_requested.cbegin(), m_requested.cend(),
+                                         [this](const QString& asked) { return !m_sources.contains(asked); });
+    if (raw.isEmpty()) {
+        // An image that could not be fetched draws nothing: no layout for it alone, and a layout
+        // that waits for the others comes sooner when it was the last one on its way.
+        if (!outstanding && m_imagesSettle->isActive()) m_imagesSettle->start(IMAGES_SETTLE);
+        return;
+    }
+    if (!outstanding) {
+        m_imagesSettle->start(IMAGES_SETTLE);
+    } else if (!m_imagesSettle->isActive()) {
+        m_imagesSettle->start(IMAGES_WAIT);
+    }
 }
 
 // Links and the pointer

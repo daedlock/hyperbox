@@ -246,7 +246,7 @@ private:
     bool m_keepScale = false;
     QTimer* m_refit = nullptr;
     // Images that come one after the other (a newsletter's, as the network answers) lay the
-    // page out once together, not once each.
+    // page out once together, not once each (`supplyImage`).
     QTimer* m_imagesSettle = nullptr;
 
     std::shared_ptr<HtmlContainer> m_container;

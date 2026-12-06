@@ -242,7 +242,7 @@ fn microsoft_sign_in_waits_for_add_then_saves_a_graph_account() {
         test.refresh_token(account.id).as_deref(),
         Some("ms-refresh-1")
     );
-    assert_eq!(done_text(&account, false), "Microsoft 365 added.");
+    assert_eq!(done_text(&account, false), "Microsoft 365 added");
     // The mail and calendar loops ask for one Graph token (with `Mail.ReadWrite`, never the
     // IMAP and SMTP one) with the saved refresh token. Microsoft refuses the first refresh, so
     // both need sign-in and nothing asks again (one secret, one pause): no Graph connection.
@@ -345,7 +345,7 @@ fn sign_in_again_works_for_microsoft() {
     let account = again.unwrap();
     assert_eq!(
         done_text(&account, true),
-        "Microsoft 365 is signed in again."
+        "Microsoft 365 is signed in again"
     );
     assert_eq!(test.refresh_token(id).as_deref(), Some("ms-new"));
     // The running loop took the new grant: its next token request sends the new refresh token.

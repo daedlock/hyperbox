@@ -107,7 +107,7 @@ Item {
               } },
             { what: "the sign-in ends", until: () => !test.card.actionButton(1).loading,
               then: () => test.click(test.card.actionButton(0)) },
-            { what: "the approved mail syncs", until: () => test.pages.toast.message === "Work mail is syncing again." && test.work()?.fix === "",
+            { what: "the approved mail syncs", until: () => test.pages.toast.message === "Work mail is syncing again" && test.work()?.fix === "",
               then: () => check(!test.card.visible, "the card goes") },
         ]
     }

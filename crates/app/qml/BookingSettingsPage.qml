@@ -146,7 +146,7 @@ Rectangle {
             onBack: root.open("hub")
             onSave: {
                 Booking.edit(JSON.stringify({ op: "putSchedule", schedule: hours.schedule }))
-                root.toast(qsTr("Saved. Your page shows the change now."), "check")
+                root.toast(qsTr("Saved. Your page shows the change now"), "check")
                 root.open("hub")
             }
             // The setup's Hours step (artboard BookAppSetupHours) for one schedule.
@@ -239,7 +239,7 @@ Rectangle {
             onSave: saveCall.run("setCalendars", { calendars: change.choices.filter(c => c.checkBusy || c.target) })
             BookingCall {
                 id: saveCall
-                onDone: { root.toast(qsTr("Saved. Your page shows the change now."), "check"); root.open("hub") }
+                onDone: { root.toast(qsTr("Saved. Your page shows the change now"), "check"); root.open("hub") }
                 onFailed: (text, field, code) => { if (code !== "cancelled") root.toast(text, "alert") }
             }
             // The setup's Calendars step (artboard BookAppSetupCalendars).
@@ -272,7 +272,7 @@ Rectangle {
             onBack: root.open("hub")
             onSave: {
                 Booking.edit(JSON.stringify({ op: "patchHost", patch: profile.fields }))
-                root.toast(qsTr("Saved. Your page shows the change now."), "check")
+                root.toast(qsTr("Saved. Your page shows the change now"), "check")
                 root.open("hub")
             }
             BookingCall {
@@ -332,7 +332,7 @@ Rectangle {
     // J5: what turning off does, and what stays.
     BookingCall {
         id: turnOffCall
-        onDone: { turnOff.item.busy = false; turnOff.item.close(); root.open("auto"); root.toast(qsTr("Booking is off. Your link no longer works."), "check") }
+        onDone: { turnOff.item.busy = false; turnOff.item.close(); root.open("auto"); root.toast(qsTr("Booking is off. Your link no longer works"), "check") }
         onFailed: text => { turnOff.item.busy = false; turnOff.item.close(); root.toast(text, "alert") }
     }
     // J5 and the toasts are made when they first show: a popup makes its content when it is

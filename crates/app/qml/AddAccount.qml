@@ -1224,7 +1224,7 @@ Rectangle {
     }
 
     // The browser sign-in for "Continue with Google" (`account` -1 is a new account, or the
-    // own app's account that signs in again). `done` says "<name> added."; any other end shows
+    // own app's account that signs in again). `done` says "<name> added"; any other end shows
     // its page with the next step.
     Connections {
         target: MailService
@@ -1247,7 +1247,7 @@ Rectangle {
         }
 
         // "Continue with Microsoft" (`account` -1 is a new account). `signedIn` shows
-        // "Add this account?"; `done` (after "Add account") says "<name> added."; any other end
+        // "Add this account?"; `done` (after "Add account") says "<name> added"; any other end
         // shows Microsoft's words on the waiting card.
         function onMicrosoftSignIn(account, state, json) {
             if (account !== -1 || (root.step !== "microsoft" && root.step !== "microsoftConfirm")) return
@@ -1263,7 +1263,7 @@ Rectangle {
                 root.microsoftSignedIn = step
                 root.step = "microsoftConfirm"
             } else if (state === "done") {
-                const name = step.text.endsWith(" added.") ? step.text.slice(0, -" added.".length) : "Microsoft"
+                const name = step.text.endsWith(" added") ? step.text.slice(0, -" added".length) : "Microsoft"
                 if (root.onboarding) root.holdFirstSync(name, root.microsoftSignedIn ? root.microsoftSignedIn.address : name)
                 else root.added(name, [])
                 AccountSetup.refresh()
@@ -1284,8 +1284,8 @@ Rectangle {
         if (state === "done") {
             // Saved first, as on the IMAP path: refresh() can close this screen. A Gmail
             // account's name is its address.
-            const name = text.endsWith(" added.") ? text.slice(0, -" added.".length)
-                : text.endsWith(" is signed in again.") ? text.slice(0, -" is signed in again.".length) : "Gmail"
+            const name = text.endsWith(" added") ? text.slice(0, -" added".length)
+                : text.endsWith(" is signed in again") ? text.slice(0, -" is signed in again".length) : "Gmail"
             const signedIn = details !== "" ? JSON.parse(details) : { id: -1, ends: null }
             if (googleFrom !== "ownAppTesting") AccountSetup.refresh()
             // An own app in Testing: Google ends this sign-in in 7 days.

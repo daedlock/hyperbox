@@ -60,9 +60,9 @@ Item {
               } },
             { what: "undo puts mine back and keeps it", until: () => !page.weekModel.loading && sync()?.location === "Garden room" && sync().pending,
               then: () => check(!sync().conflict, "the kept copy waits to be sent, not as a conflict") },
-            { what: "the toast says it is kept", until: () => find(scene, i => i.text === "Kept your version of “Product sync”."),
+            { what: "the toast says it is kept", until: () => find(scene, i => i.text === "Kept your version of “Product sync”"),
               then: () => { if (card()) card().close() } },
-            { what: "the toast and the card close", timeout: 9000, until: () => !card() && !find(scene, i => i.text === "Kept your version of “Product sync”.") },
+            { what: "the toast and the card close", timeout: 9000, until: () => !card() && !find(scene, i => i.text === "Kept your version of “Product sync”") },
         ]
     }
 }

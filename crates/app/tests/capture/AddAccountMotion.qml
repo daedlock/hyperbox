@@ -100,7 +100,7 @@ Item {
         case "T7": AccountSetup.checked(JSON.stringify({ ok: true, can_move: true, has_archive: true, settings: flow.settings() })); break
         case "T1w": flow.primary(); break
         case "T8": flow.back(); break
-        case "G1": MailService.googleSignIn(-1, "done", "sam@example.com added.", "", ""); break
+        case "G1": MailService.googleSignIn(-1, "done", "sam@example.com added", "", ""); break
         }
     }
     // Later answers: Google before delay-spinner; the calendar check and the save end.

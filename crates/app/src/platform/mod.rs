@@ -89,6 +89,21 @@ pub trait Platform: Sync {
     fn notification_linger(&self) -> std::time::Duration {
         std::time::Duration::ZERO
     }
+
+    /// Ends the app at the end of the quit flow (Main's `quitApp`, `Platform.quit` in QML):
+    /// the windows close, the event loop ends and `main` does its last steps. Qt's own quit,
+    /// unless the system brings that back as a new request (macOS).
+    fn quit(&self) {
+        crate::platform_qml::qobject::hyperbox_app_qt_quit();
+    }
+
+    /// The person kept working at the quit flow's question (or a draft could not be saved): a
+    /// quit from the system that waits for the flow gets its answer, no.
+    fn cancel_quit(&self) {}
+
+    /// The event loop ended and the app's last steps ran; the process ends next. A quit from the
+    /// system that waited for the flow gets its answer, yes.
+    fn ended(&self) {}
 }
 
 /// The platform this build runs on.

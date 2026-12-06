@@ -5,7 +5,7 @@
 //! hide the item in Settings, or drag it out of the menu bar with the Command key, which turns
 //! that setting off. A quit from the system (the Dock menu's Quit, AppleScript, a logout) comes
 //! as the Quit choice too, so it runs the app's quit flow and ends the app while it runs in the
-//! background (menubar.mm).
+//! background; the system waits for the flow's answer (menubar.mm, `Platform::ended`).
 
 use std::sync::OnceLock;
 

@@ -8,6 +8,9 @@ pub mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("quit.h");
+        /// Qt's own quit: what `Qt.quit()` does.
+        pub fn hyperbox_app_qt_quit();
     }
 
     extern "RustQt" {
@@ -26,6 +29,17 @@ pub mod qobject {
         /// The person chooses whether the tray item shows (the macOS menu bar).
         #[qproperty(bool, tray_optional, READ, CONSTANT, cxx_name = "trayOptional")]
         type Platform = super::PlatformRust;
+
+        /// Ends the app at the end of the quit flow (Main's `quitApp`). In place of `Qt.quit()`:
+        /// on macOS that goes through the system, which asks Hyperbox to quit again while it
+        /// waits for the flow's answer, and the app never ended from a hidden start.
+        #[qinvokable]
+        fn quit(self: &Platform);
+        /// The quit flow did not end the app (the person kept working at its question): a quit
+        /// from the system that waits for the flow gets its answer, no.
+        #[qinvokable]
+        #[cxx_name = "cancelQuit"]
+        fn cancel_quit(self: &Platform);
     }
 }
 
@@ -37,6 +51,16 @@ pub struct PlatformRust {
     system_name: QString,
     install_label: QString,
     tray_optional: bool,
+}
+
+impl qobject::Platform {
+    fn quit(&self) {
+        crate::platform::current().quit();
+    }
+
+    fn cancel_quit(&self) {
+        crate::platform::current().cancel_quit();
+    }
 }
 
 impl Default for PlatformRust {

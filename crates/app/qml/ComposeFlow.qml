@@ -362,6 +362,9 @@ Item {
     property bool quitAfterDialog: false
     // The app must end: Main.qml quits; a test counts it.
     signal quitRequested()
+    // The quit did not happen: the person kept working at the question, or a draft could not be
+    // saved. Main tells the platform, so a quit the system waits for gets its answer.
+    signal quitCancelled()
 
     // A new message sends from the Account used last (owner decision).
     Settings {
@@ -1423,7 +1426,10 @@ Item {
     // Persist both editors before the window can go away.
     function mayQuit() {
         if (quitting) return true
-        if (!flushDrafts()) return false
+        if (!flushDrafts()) {
+            quitCancelled()
+            return false
+        }
         if (outbox.length === 0) return true
         quitDialog.open()
         return false
@@ -1434,9 +1440,9 @@ Item {
         quitting = true
         window.close()
         // Closing ends the app only when the window shows. Hidden in the background (the tray),
-        // the window closes without ending it, so the host window ends the app. An open
-        // warning closes first: Qt crashes when it deletes a window while a dialog that had focus
-        // is still in its exit transition.
+        // or never shown (a start at login), the window closes without ending it, so the host
+        // window ends the app. An open warning closes first: Qt crashes when it deletes a window
+        // while a dialog that had focus is still in its exit transition.
         if (!quitDialog.visible)
             quitRequested()
         else {
@@ -2242,6 +2248,7 @@ Item {
         onRejected: {
             flow.restarting = false
             flow.stopQuit()
+            flow.quitCancelled()
         }
         onClosed: if (flow.quitAfterDialog) {
             flow.quitAfterDialog = false

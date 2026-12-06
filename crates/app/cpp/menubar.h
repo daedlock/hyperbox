@@ -17,3 +17,13 @@ void hyperbox_app_menubar_show(rust::Slice<const std::uint8_t> image, rust::Slic
 // Shows or hides the item: the person's choice in Settings (Apple's guidelines: people, not the
 // app, decide whether a menu bar extra shows).
 void hyperbox_app_menubar_set_visible(bool visible);
+// Ends the app at the end of the quit flow: Qt's Quit event closes the windows and ends the event
+// loop, and main() does its last steps. Never through [NSApp terminate:], which comes back as a
+// new request.
+void hyperbox_app_quit();
+// The person kept working at the quit flow's question: a quit Apple event that waits for the
+// flow (the Dock menu's Quit, AppleScript, a logout) gets its answer, no.
+void hyperbox_app_cancel_quit();
+// The event loop ended and the app's last steps ran: a waiting quit Apple event gets its answer,
+// yes, before the process ends.
+void hyperbox_app_answer_quit();

@@ -237,11 +237,16 @@ Window {
             window.openNotification(kind, account, target, detail)
         }
     }
-    // Ends the app. A seam for tests that walk a quit (tst_Updates: "Restart to update").
-    property var quitApp: () => Qt.quit()
+    // Ends the app, the platform's way: Qt's quit, except where the system's quit comes back
+    // as a new request while it waits for the flow (macOS). A seam for tests that walk a quit
+    // (tst_Updates: "Restart to update").
+    property var quitApp: () => Platform.quit()
     Connections {
         target: shell.item?.compose ?? null
         function onQuitRequested() { window.quitApp() }
+        // The person kept working at the quit's question: a quit from the system that waits
+        // for the answer (macOS) gets it.
+        function onQuitCancelled() { Platform.cancelQuit() }
         // The main window was closed while compose windows stayed: the last of them quits as the
         // main window would have, and a question about unsent mail shows the window again.
         function onWindowClosed() {
@@ -649,7 +654,7 @@ Window {
     onClosing: close => {
         savePlacement()
         // An explicit quit (`requestQuit`) runs the quit flow, which sets `quitting`: the window
-        // goes, and Qt.quit() ends the app. A close with no quit flow (the window's close button,
+        // goes, and `quitApp` ends the app. A close with no quit flow (the window's close button,
         // or a Qt.quit() from a host) keeps Hyperbox running in the background.
         if (shell.item?.compose.quitting) return
         if (shell.item && runsInBackground()) {
@@ -975,7 +980,8 @@ Window {
     // ends the app (`compose.quit`, which sets `quitting`): the window lets its close through
     // while `quitting` is set, where a close of the window alone only hides it when Hyperbox
     // runs in the background (`onClosing`). The question shows in the window, which may be
-    // hidden (a quit from the Dock or the tray).
+    // hidden (a quit from the Dock or the tray). The flow ends the app through `quitApp`,
+    // whether the window shows, hid or never showed (a start at login).
     function requestQuit() {
         if (!shell.item) return window.quitApp()
         window.settingsOpen = false

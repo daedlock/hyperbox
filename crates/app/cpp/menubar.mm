@@ -4,6 +4,7 @@
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDebug>
+#include <QtCore/QEvent>
 #include <QtCore/QString>
 
 #import <AppKit/AppKit.h>
@@ -37,12 +38,61 @@ constexpr std::uint8_t removedChoice = 3;
 bool settingVisible = false;
 } // namespace
 
-// AppKit's request to end the app: the Dock menu's Quit, `tell application … to quit`, a logout.
-// Qt's delegate forwards it here and, without this, would call QCoreApplication::quit(), which
-// the main window refuses while Hyperbox runs in the background (the menu bar item): the window
-// hid and the app stayed. The request is the Quit choice instead, so Hyperbox runs its own quit
-// (the question about unsent mail, the drafts, then the end), and AppKit is told to wait: the
-// app ends by itself.
+// A quit from the system. `tell application … to quit`, the Dock menu's Quit and a logout send
+// the quit Apple event; AppKit's own handler would call terminate:, and Qt's delegate would then
+// send Qt's Quit event, which the main window refuses while Hyperbox runs in the background (the
+// menu bar item): the window hid and the app stayed. Hyperbox takes the event itself: it suspends
+// the event, runs its own quit flow as the Quit choice (the question about unsent mail, the
+// drafts, then the end), and resumes the event with the answer: yes when the process ends
+// (hyperbox_app_answer_quit, after Qt's event loop and the app's last steps), no when the person
+// keeps working (hyperbox_app_cancel_quit). AppleScript and a logout then get a clean answer, not
+// "User canceled (-128)". Not NSTerminateLater: AppKit then runs a modal loop inside terminate:
+// until replyToApplicationShouldTerminate:, which Qt's event loop cannot leave, and the app
+// never ended (2026-12-06).
+@interface HyperboxQuitEvents : NSObject
+- (void)handleQuit:(NSAppleEventDescriptor *)event withReplyEvent:(NSAppleEventDescriptor *)reply;
+@end
+
+namespace {
+// The quit Apple event that waits for the flow's answer.
+NSAppleEventManagerSuspensionID suspendedQuit = nullptr;
+
+void answerQuit(bool yes)
+{
+    if (!suspendedQuit)
+        return;
+    NSAppleEventManager *events = [NSAppleEventManager sharedAppleEventManager];
+    if (!yes) {
+        NSAppleEventDescriptor *reply = [events replyAppleEventForSuspensionID:suspendedQuit];
+        [reply setParamDescriptor:[NSAppleEventDescriptor descriptorWithInt32:userCanceledErr]
+                       forKeyword:keyErrorNumber];
+    }
+    [events resumeWithSuspensionID:suspendedQuit];
+    suspendedQuit = nullptr;
+}
+} // namespace
+
+@implementation HyperboxQuitEvents
+- (void)handleQuit:(NSAppleEventDescriptor *)event withReplyEvent:(NSAppleEventDescriptor *)reply
+{
+    if (!onAction) {
+        hyperbox_app_quit();
+        return;
+    }
+    // The choice runs the flow; a second request while the first waits (the Dock's Quit twice)
+    // brings the question to the front again and is answered at once.
+    (*onAction)(quitChoice);
+    if (!suspendedQuit)
+        suspendedQuit = [[NSAppleEventManager sharedAppleEventManager] suspendCurrentAppleEvent];
+}
+@end
+
+// AppKit's terminate: with no Apple event: a host's Qt.quit() (QCocoaIntegration::quit goes
+// through terminate:). Qt's delegate forwards it here; the request is the Quit choice, so the
+// flow ends the app while it runs in the background, and the answer is Qt's: cancel, and the
+// app ends by itself. The flow's end never comes back here (hyperbox_app_quit sends Qt's Quit
+// event itself): before, the flow ended with Qt.quit(), which AppKit brought back as a new
+// request, and the app never ended when no window was on show to end it (a start at login).
 @interface HyperboxTerminateDelegate : NSObject <NSApplicationDelegate>
 @end
 
@@ -52,10 +102,29 @@ bool settingVisible = false;
     if (onAction)
         (*onAction)(quitChoice);
     else
-        QCoreApplication::quit();
+        hyperbox_app_quit();
     return NSTerminateCancel;
 }
 @end
+
+// Queued, as Qt.quit() is (quit.cpp): the quit runs after the handler that asked for it returns.
+void hyperbox_app_quit()
+{
+    QMetaObject::invokeMethod(QCoreApplication::instance(), [] {
+        QEvent quit(QEvent::Quit);
+        QCoreApplication::sendEvent(QCoreApplication::instance(), &quit);
+    }, Qt::QueuedConnection);
+}
+
+void hyperbox_app_cancel_quit()
+{
+    answerQuit(false);
+}
+
+void hyperbox_app_answer_quit()
+{
+    answerQuit(true);
+}
 
 // The menu's target: each item reports its tag (the choice's number in menubar.rs) to Rust. It
 // also watches the item's `visible`, which macOS sets to NO when the person drags the item out
@@ -84,6 +153,7 @@ NSStatusItem *statusItem = nil;
 NSMenuItem *stateItem = nil;
 HyperboxMenuBarTarget *target = nil;
 HyperboxTerminateDelegate *terminateDelegate = nil;
+HyperboxQuitEvents *quitEvents = nil;
 
 NSMenuItem *menuItem(const QString &title, NSInteger tag, NSString *key)
 {
@@ -139,13 +209,18 @@ void hyperbox_app_menubar_start(const QString &name, const QString &title, const
         [(id<HyperboxQtDelegate>)delegate setDockMenu:dock];
     else
         qWarning("no Dock menu: Qt's application delegate has no setDockMenu:");
-    // The Dock menu's own Quit (and every other quit from the system) ends the app through
-    // Hyperbox's quit flow.
+    // Every quit from the system (the Dock menu's Quit, AppleScript, a logout) and a host's
+    // Qt.quit() end the app through Hyperbox's quit flow.
+    quitEvents = [HyperboxQuitEvents new];
+    [[NSAppleEventManager sharedAppleEventManager] setEventHandler:quitEvents
+                                                      andSelector:@selector(handleQuit:withReplyEvent:)
+                                                    forEventClass:kCoreEventClass
+                                                       andEventID:kAEQuitApplication];
     terminateDelegate = [HyperboxTerminateDelegate new];
     if ([delegate respondsToSelector:@selector(setReflectionDelegate:)])
         [(id<HyperboxQtDelegate>)delegate setReflectionDelegate:terminateDelegate];
     else
-        qWarning("a quit from the Dock only hides the window: Qt's application delegate has no setReflectionDelegate:");
+        qWarning("a Qt.quit() only hides the window: Qt's application delegate has no setReflectionDelegate:");
 }
 
 void hyperbox_app_menubar_set_visible(bool visible)

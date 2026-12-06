@@ -1573,11 +1573,30 @@ void style::remove_property( string_id name, bool important )
 	}
 }
 
-void style::combine(const style& src)
+void subst_vars_(string_id name, css_token_vector& tokens, const html_tag* el);
+
+void style::combine(const style& src, const html_tag* el)
 {
+	// Hyperbox: a declaration with var() joins the cascade in its place. litehtml kept it as
+	// tokens and expanded it at the end (`subst_vars`), after the inline style, so a shorthand
+	// such as `td{border-color:var(--x)}` then replaced the longhands of an inline
+	// `border-color` set after it. The custom properties and plain declarations go first, so a
+	// rule's own `--x` serves its var(); a var() that does not resolve yet stays for the end.
 	for (const auto& property : src.m_properties)
 	{
-		add_parsed_property(property.first, property.second);
+		if (!property.second.m_has_var || !el || _s(property.first).substr(0, 2) == "--")
+			add_parsed_property(property.first, property.second);
+	}
+	if (!el) return;
+	for (const auto& property : src.m_properties)
+	{
+		if (!property.second.m_has_var || _s(property.first).substr(0, 2) == "--") continue;
+		css_token_vector value = property.second.get<css_token_vector>();
+		subst_vars_(property.first, value, el);
+		if (has_var(value))
+			add_parsed_property(property.first, property.second);
+		else
+			add_property(property.first, value, "", property.second.m_important, el->get_document()->container());
 	}
 }
 

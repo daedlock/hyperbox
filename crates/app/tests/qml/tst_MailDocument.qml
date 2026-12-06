@@ -25,6 +25,8 @@ Item {
     readonly property string plainBody: "<p>The first paragraph of the message, with a <a href='https://example.com/go'>link to follow</a>.</p><p>A second paragraph.</p>"
     readonly property string wideBody: "<table width='900' style='width:900px'><tr><td style='width:900px;background:#333'>A wide table of 900 px.</td></tr></table>"
     readonly property string imageBody: "<p>Before.</p><img src='https://example.com/logo.png' width='120' height='40'><p>After.</p>"
+    // A rule with var() and an inline declaration after it; a one-column table with a heading that wraps.
+    readonly property string cascadeBody: "<style>td{border-color:var(--hb-hover)}</style><table width='100%' style='max-width:300px;border-collapse:collapse'><tr><td style='border:2px solid #ff0000;padding:4px;font-size:24px'>A long heading that wraps inside the table over several lines of text.</td></tr></table>"
     readonly property string quoteBody: "<p>The answer.</p><details class=\"hb-quote\" id=\"hb-quote-0\"><summary>… Show quoted text</summary><blockquote>The quoted line one.<br>The quoted line two.</blockquote></details>"
 
     MailDocument { id: page; width: 600; defaultFont: Theme.text.body.font }
@@ -89,6 +91,13 @@ Item {
             } },
             { what: "the quote opens", until: () => page.probe("quoted line one").text !== undefined, then: () => {
                 check(page.probe("Show quoted text").text === undefined, "the summary goes once open")
+                page.html = test.doc(test.cascadeBody)
+            } },
+            { what: "the cascade keeps its order and a table its max-width", until: () => page.measured && page.loaded === test.doc(test.cascadeBody), then: () => {
+                const fills = page.ops().filter(o => o.op === "fill")
+                const red = fills.filter(o => o.color.r > 0.9 && o.color.g < 0.1)
+                check(red.length > 0, "the inline red border draws, not the var() rule's gray")
+                check(red.every(o => o.width <= 301), "a table with a wrapped heading keeps its 300 px max-width: " + JSON.stringify(red.map(o => o.width)))
             } },
         ]
     }

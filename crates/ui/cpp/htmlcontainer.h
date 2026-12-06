@@ -8,6 +8,7 @@
 #include <QtGui/QColor>
 #include <QtGui/QFont>
 #include <QtGui/QFontMetricsF>
+#include <QtGui/QGradient>
 #include <QtGui/QImage>
 
 #include <litehtml.h>
@@ -26,6 +27,9 @@ public:
     struct Font {
         QFont font;
         QFontMetricsF metrics;
+        // Each word's advance, measured once: litehtml asks for a word's width on every pass of
+        // a layout (a table lays its cells out three times).
+        QHash<QString, float> widths;
     };
     enum class Op { Text, Fill, Image, ClipPush, ClipPop };
     struct DrawOp {
@@ -33,6 +37,12 @@ public:
         QRectF rect;
         QColor color;
         qreal radius = 0;
+        // Fill: a gradient over the box in place of the color (empty: the color), and a pen (a
+        // border of one width and color on all sides, 0: none).
+        QGradientStops stops;
+        bool vertical = true;
+        qreal penWidth = 0;
+        QColor penColor;
         // Text: the run and its font (an index into `fonts`), `rect` is the run's box.
         QString text;
         int font = -1;
@@ -51,23 +61,26 @@ public:
     QSizeF screen;
     // Remote images may load (`http:`, `https:`). Without this, only `data:` images exist.
     bool remoteImages = false;
-    // The host fetches a remote image (once per URL) and answers through `supplyImage`.
+    // A remote image the page needs and `images` does not hold (once per URL in a layout).
     std::function<void(const QUrl&)> fetchImage;
-    // Something changed that needs a draw (an image that came in).
-    std::function<void()> redraw;
     // A link the user clicked.
     std::function<void(const QUrl&)> anchorClicked;
     // The user clicked a quote fold's summary (the n-th `details.hb-quote` of the document).
     std::function<void(int)> quoteToggled;
 
+    // The document's direction (`dir="rtl"` on html or body): the lines' base direction.
+    bool rtl = false;
     // The recorded drawing of the last `draw`.
     std::vector<DrawOp> ops;
+    // How often litehtml measured text, and how long that took (the layout log).
+    int measures = 0;
+    qint64 measureNs = 0;
     std::vector<Font> fonts;
     QHash<QString, QImage> images;
 
-    // Decodes or stores an image the host fetched; a failed decode keeps the key, so it is not
-    // asked again.
-    void supplyImage(const QUrl& url, const QByteArray& bytes);
+    // Decoded for the scene graph: one premultiplied 32-bit format, whatever the file had; null
+    // when the bytes are no image.
+    static QImage decoded(const QByteArray& bytes);
     QString baseUrl() const { return QString::fromStdString(m_baseUrl); }
     QUrl resolve(const QString& src, const QString& base) const;
     // The link of an element or of its nearest ancestor anchor; empty when none.
@@ -121,6 +134,7 @@ private:
     static QColor color(const litehtml::web_color& c);
     static QRectF rect(const litehtml::position& p);
     void fill(const QRectF& r, const QColor& c, qreal radius);
+    static qreal radiusOf(const litehtml::border_radiuses& r);
     QString imageKey(const char* src, const char* baseurl) const;
 
     std::string m_baseUrl;

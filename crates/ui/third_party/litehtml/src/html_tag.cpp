@@ -1422,7 +1422,7 @@ void litehtml::html_tag::handle_counter_properties()
 
 void litehtml::html_tag::add_style(const style& style)
 {
-	m_style.combine(style);
+	m_style.combine(style, this);
 	handle_counter_properties();
 }
 

@@ -685,17 +685,17 @@ mod tests {
         let result = document(input, false, DARK, true);
         assert!(result.starts_with("<meta http-equiv=\"Content-Security-Policy\""));
         assert!(result.contains("img-src data:;"));
-        assert!(result.contains(".blue:hover{color: oklch("), "{result}");
+        assert!(result.contains(".blue:hover{color: #"), "{result}");
         assert!(
-            result.contains("!important;background-color: oklch("),
+            result.contains("!important;background-color: #"),
             "{result}"
         );
         assert!(
-            result.contains("linear-gradient(oklch(")
+            result.contains("linear-gradient(#")
                 && result.contains("url('https://example.test/white;blue.svg')")
         );
         assert!(
-            result.contains("content:'blue;{white}';color: oklch("),
+            result.contains("content:'blue;{white}';color: #"),
             "{result}"
         );
         assert!(result.contains(
@@ -859,7 +859,7 @@ mod tests {
                             };
                             let ink = value("color");
                             let fill = value(background);
-                            assert!(ink.starts_with("oklch(") && fill.starts_with("oklch("));
+                            assert!(ink.starts_with('#') && fill.starts_with('#'));
                             ratio(ink, fill);
                             hits += 1;
                             Ok(())
@@ -939,7 +939,7 @@ mod tests {
         let source = format!("<table>{}</table>", row.repeat(500_000 / row.len() + 1));
         let start = Instant::now();
         let document = document(&source, false, DARK, true);
-        assert!(document.contains("background-color:oklch("));
+        assert!(document.contains("background-color:#"));
         eprintln!(
             "{} byte newsletter rendered in {:?}",
             source.len(),

@@ -1,6 +1,7 @@
 #include "htmlcontainer.h"
 
 #include <QtCore/QByteArray>
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QStringList>
 #include <QtGui/QFontDatabase>
 #include <QtGui/QFontInfo>
@@ -102,7 +103,17 @@ void HtmlContainer::delete_font(litehtml::uint_ptr) {}
 litehtml::pixel_t HtmlContainer::text_width(const char* text, litehtml::uint_ptr hFont)
 {
     if (hFont == 0 || hFont > fonts.size()) return 0;
-    return float(fonts[hFont - 1].metrics.horizontalAdvance(QString::fromUtf8(text)));
+    Font& font = fonts[hFont - 1];
+    const QString word = QString::fromUtf8(text);
+    const auto known = font.widths.constFind(word);
+    if (known != font.widths.constEnd()) return *known;
+    QElapsedTimer clock;
+    clock.start();
+    const float width = float(font.metrics.horizontalAdvance(word));
+    ++measures;
+    measureNs += clock.nsecsElapsed();
+    font.widths.insert(word, width);
+    return width;
 }
 
 void HtmlContainer::draw_text(litehtml::uint_ptr, const char* text, litehtml::uint_ptr hFont,
@@ -200,7 +211,7 @@ void HtmlContainer::load_image(const char* src, const char* baseurl, bool)
     const QString key = imageKey(src, baseurl);
     if (key.isEmpty() || images.contains(key) || m_requested.contains(key)) return;
     if (key.startsWith(QLatin1String("data:"), Qt::CaseInsensitive)) {
-        images.insert(key, QImage::fromData(dataUrlBytes(key)));
+        images.insert(key, decoded(dataUrlBytes(key)));
         return;
     }
     const QUrl url(key);
@@ -211,10 +222,13 @@ void HtmlContainer::load_image(const char* src, const char* baseurl, bool)
     if (fetchImage) fetchImage(url);
 }
 
-void HtmlContainer::supplyImage(const QUrl& url, const QByteArray& bytes)
+// One premultiplied 32-bit format, whatever the file had (a palette PNG with transparency, a
+// grayscale one), so every texture draws with its alpha.
+QImage HtmlContainer::decoded(const QByteArray& bytes)
 {
-    images.insert(url.toString(), QImage::fromData(bytes));
-    if (redraw) redraw();
+    const QImage image = QImage::fromData(bytes);
+    if (image.isNull()) return image;
+    return image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
 }
 
 void HtmlContainer::get_image_size(const char* src, const char* baseurl, litehtml::size& sz)
@@ -244,32 +258,50 @@ void HtmlContainer::draw_image(litehtml::uint_ptr, const litehtml::background_la
     // most backgrounds anyway).
     const QRectF clip = rect(layer.clip_box);
     if (op.rect.isEmpty()) op.rect = clip;
-    ops.push_back({ Op::ClipPush, clip, QColor(), 0, QString(), -1, QString() });
+    op.radius = radiusOf(layer.border_radius);
+    DrawOp push;
+    push.op = Op::ClipPush;
+    push.rect = clip;
+    DrawOp pop;
+    pop.op = Op::ClipPop;
+    ops.push_back(push);
     ops.push_back(op);
-    ops.push_back({ Op::ClipPop, QRectF(), QColor(), 0, QString(), -1, QString() });
+    ops.push_back(pop);
 }
 
 // Fills and borders
 
+qreal HtmlContainer::radiusOf(const litehtml::border_radiuses& r)
+{
+    return qMax(qMax(r.top_left_x, r.top_right_x), qMax(r.bottom_left_x, r.bottom_right_x));
+}
+
 void HtmlContainer::draw_solid_fill(litehtml::uint_ptr, const litehtml::background_layer& layer,
                                     const litehtml::web_color& c)
 {
-    const auto& r = layer.border_radius;
-    const qreal radius = qMax(qMax(r.top_left_x, r.top_right_x), qMax(r.bottom_left_x, r.bottom_right_x));
-    fill(rect(layer.border_box), color(c), radius);
+    fill(rect(layer.border_box), color(c), radiusOf(layer.border_radius));
 }
 
 void HtmlContainer::draw_linear_gradient(litehtml::uint_ptr, const litehtml::background_layer& layer,
                                          const litehtml::background_layer::linear_gradient& gradient)
 {
-    // A gradient shows as its mid color: mail uses them for buttons and headers, where the one
-    // color keeps the text readable.
+    // The stops along the box, vertical or horizontal (whichever the gradient's line is closer
+    // to): the scene graph's rectangle draws those two directions.
     if (gradient.color_points.empty()) return;
-    const auto& first = gradient.color_points.front().color;
-    const auto& last = gradient.color_points.back().color;
-    const QColor c((first.red + last.red) / 2, (first.green + last.green) / 2, (first.blue + last.blue) / 2,
-                   (first.alpha + last.alpha) / 2);
-    fill(rect(layer.border_box), c, 0);
+    DrawOp op;
+    op.op = Op::Fill;
+    op.rect = rect(layer.border_box);
+    op.radius = radiusOf(layer.border_radius);
+    const float dx = gradient.end.x - gradient.start.x, dy = gradient.end.y - gradient.start.y;
+    op.vertical = qAbs(dy) >= qAbs(dx);
+    const bool reversed = op.vertical ? dy < 0 : dx < 0;
+    for (const auto& point : gradient.color_points) {
+        const qreal at = qBound<qreal>(0, point.offset, 1);
+        op.stops.append({ reversed ? 1 - at : at, color(point.color) });
+    }
+    if (reversed) std::reverse(op.stops.begin(), op.stops.end());
+    op.color = op.stops.first().second;
+    ops.push_back(op);
 }
 
 void HtmlContainer::draw_radial_gradient(litehtml::uint_ptr, const litehtml::background_layer& layer,
@@ -290,6 +322,24 @@ void HtmlContainer::draw_borders(litehtml::uint_ptr, const litehtml::borders& b,
                                  bool)
 {
     const QRectF box = rect(pos);
+    const auto drawn = [](const litehtml::border& edge) {
+        return edge.width > 0 && edge.style != litehtml::border_style_none && edge.style != litehtml::border_style_hidden;
+    };
+    const auto same = [](const litehtml::border& a, const litehtml::border& b) {
+        return a.width == b.width && a.color == b.color && a.style == b.style;
+    };
+    // One border all around with rounded corners: a pen on a rounded rectangle (a button, a card).
+    if (drawn(b.top) && same(b.top, b.right) && same(b.top, b.bottom) && same(b.top, b.left) && radiusOf(b.radius) > 0) {
+        DrawOp op;
+        op.op = Op::Fill;
+        op.rect = box;
+        op.color = Qt::transparent;
+        op.radius = radiusOf(b.radius);
+        op.penWidth = b.top.width;
+        op.penColor = color(b.top.color);
+        ops.push_back(op);
+        return;
+    }
     const auto side = [&](const litehtml::border& edge, const QRectF& r) {
         if (edge.width <= 0 || edge.style == litehtml::border_style_none || edge.style == litehtml::border_style_hidden)
             return;
@@ -377,12 +427,18 @@ void HtmlContainer::import_css(litehtml::string& text, const litehtml::string&, 
 
 void HtmlContainer::set_clip(const litehtml::position& pos, const litehtml::border_radiuses& radius)
 {
-    ops.push_back({ Op::ClipPush, rect(pos), QColor(), qreal(radius.top_left_x), QString(), -1, QString() });
+    DrawOp op;
+    op.op = Op::ClipPush;
+    op.rect = rect(pos);
+    op.radius = radiusOf(radius);
+    ops.push_back(op);
 }
 
 void HtmlContainer::del_clip()
 {
-    ops.push_back({ Op::ClipPop, QRectF(), QColor(), 0, QString(), -1, QString() });
+    DrawOp op;
+    op.op = Op::ClipPop;
+    ops.push_back(op);
 }
 
 void HtmlContainer::get_viewport(litehtml::position& out) const

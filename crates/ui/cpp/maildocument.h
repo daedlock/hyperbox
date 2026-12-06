@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QtCore/QHash>
+#include <QtCore/QList>
 #include <QtCore/QSet>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
@@ -16,6 +18,62 @@
 namespace litehtml {
 class document;
 }
+
+// One layout of a mail, as the page asks for it: everything the worker needs, no pointer back.
+struct LayoutJob {
+    quint64 generation = 0;
+    // The document, with the opened quotes marked.
+    QString html;
+    // The item's width and the viewport the media queries see.
+    qreal width = 0;
+    qreal viewportHeight = 800;
+    qreal textZoom = 1;
+    // Keep the page's scale (the width is moving) instead of fitting it again.
+    bool keepScale = false;
+    qreal fitScale = 1;
+    QFont defaultFont;
+    bool remoteImages = false;
+    QSizeF screen;
+    // The images the page has: decoded, and fetched bytes not decoded yet.
+    QHash<QString, QImage> images;
+    QHash<QString, QByteArray> fetched;
+};
+
+// What a layout made: the container with its drawing and the document for hit tests; a null
+// container when the HTML gave no document.
+struct LayoutResult {
+    quint64 generation = 0;
+    std::shared_ptr<HtmlContainer> container;
+    std::shared_ptr<litehtml::document> document;
+    // The page's height in item px, and its scale.
+    qreal height = 1;
+    qreal fit = 1;
+    // Remote images the page wants and does not have.
+    QList<QUrl> wanted;
+    bool rtl = false;
+    // What the layout took, all and in its parts (the log).
+    qint64 ms = 0;
+    qint64 parseMs = 0;
+    qint64 renderMs = 0;
+    qint64 drawMs = 0;
+};
+using LayoutJobPtr = std::shared_ptr<LayoutJob>;
+using LayoutResultPtr = std::shared_ptr<LayoutResult>;
+
+// Lays out mail pages off the GUI thread (docs/adr/0022): one worker per page, all in one
+// layout thread, so a long mail never holds a frame. Fonts and metrics are Qt's, made in the
+// thread; the result moves to the page whole.
+class LayoutWorker : public QObject {
+    Q_OBJECT
+public:
+    explicit LayoutWorker(QObject* parent = nullptr);
+
+public slots:
+    void run(LayoutJobPtr job);
+
+signals:
+    void done(LayoutResultPtr result);
+};
 
 // One mail's HTML, laid out by litehtml and drawn as scene graph nodes (docs/adr/0022): text in
 // Qt's own text engine, images as textures, fills as rectangles. The item is as tall as the page
@@ -122,6 +180,9 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void itemChange(ItemChange change, const ItemChangeData& value) override;
 
+private slots:
+    void applyLayout(LayoutResultPtr result);
+
 private:
     struct Hit {
         int run = -1;
@@ -150,14 +211,27 @@ private:
     QUrl m_hoveredLink;
     bool m_layoutDue = false;
     bool m_nodesDirty = false;
+    // The layout runs in the worker; a result counts only when nothing changed since it was
+    // asked for (its generation), and one more runs after it when something did (`m_pending`).
+    LayoutWorker* m_worker = nullptr;
+    quint64 m_generation = 0;
+    bool m_running = false;
+    bool m_pending = false;
+    // The document reads right to left (`dir="rtl"`): the base direction of every text run.
+    bool m_rtl = false;
     // While the width moves, the page keeps its scale and the text its size; the scale is set
     // again once the width settles (`m_refit`).
     bool m_keepScale = false;
     QTimer* m_refit = nullptr;
 
-    std::unique_ptr<HtmlContainer> m_container;
+    std::shared_ptr<HtmlContainer> m_container;
     std::shared_ptr<litehtml::document> m_document;
     QSet<int> m_openQuotes;
+    // The page's images by their key (a `data:` URL or the resolved URL): decoded, the fetched
+    // bytes the next layout decodes, and the URLs asked of the host (once each).
+    QHash<QString, QImage> m_pictures;
+    QHash<QString, QByteArray> m_fetched;
+    QSet<QString> m_requested;
 
     // The selection: text run indexes into the container's ops and characters within them, in
     // document order (`m_selectionStart` first), -1 when none.

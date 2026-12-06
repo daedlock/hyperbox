@@ -174,7 +174,9 @@ def run_private(cmd, env, stderr=None, timeout=None):
 
 
 def qml_env(extra=()):
-    return {**os.environ, "HYPERBOX_QML_SOURCE": "1", "QT_LOGGING_RULES": "qml.info=false", **dict(extra)}
+    # The caller's logging rules stay (`QT_LOGGING_RULES=hyperbox.page.debug=true` times each mail's layout).
+    rules = ";".join(filter(None, [os.environ.get("QT_LOGGING_RULES"), "qml.info=false"]))
+    return {**os.environ, "HYPERBOX_QML_SOURCE": "1", "QT_LOGGING_RULES": rules, **dict(extra)}
 
 
 def run_fresh(meta):

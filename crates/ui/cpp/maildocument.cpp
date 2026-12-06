@@ -1,5 +1,9 @@
 #include "maildocument.h"
 
+#include <QtCore/QCoreApplication>
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QLoggingCategory>
+#include <QtCore/QThread>
 #include <QtCore/QVariantList>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
@@ -13,15 +17,40 @@
 #include <QtQuick/QSGRectangleNode>
 #include <QtQuick/QSGTextNode>
 #include <QtQuick/QSGTransformNode>
+#include <QtQuick/private/qquickwindow_p.h>
+#include <QtQuick/private/qsgadaptationlayer_p.h>
+#include <QtQuick/private/qsgcontext_p.h>
+#include <QtGui/QPainter>
+#include <QtGui/QPainterPath>
 
 #include <algorithm>
 #include <vector>
 
 namespace {
 
+// Timing of each layout and node build; on with `QT_LOGGING_RULES=hyperbox.page.debug=true`.
+Q_LOGGING_CATEGORY(lcPage, "hyperbox.page", QtWarningMsg)
+
 // The smallest scale for a page wider than the item: a 900 px newsletter in a 384 px card shows
 // at 0.43 (owner: a wide page is never cut).
 constexpr qreal MIN_FIT = 0.25;
+
+// The image with its corners rounded by `radius` (an avatar, a card's picture).
+QImage rounded(const QImage& image, qreal radius, const QSizeF& shown)
+{
+    if (radius <= 0 || image.isNull() || shown.isEmpty()) return image;
+    // The radius is in page px over the shown size: scale it to the image's own pixels.
+    const qreal scale = image.width() / shown.width();
+    QImage out(image.size(), QImage::Format_ARGB32_Premultiplied);
+    out.fill(Qt::transparent);
+    QPainter painter(&out);
+    painter.setRenderHint(QPainter::Antialiasing);
+    QPainterPath path;
+    path.addRoundedRect(QRectF(QPointF(0, 0), image.size()), radius * scale, radius * scale);
+    painter.setClipPath(path);
+    painter.drawImage(0, 0, image);
+    return out;
+}
 
 // A clip node for a rectangle, with the geometry the renderer wants even for a rectangular clip.
 QSGClipNode* clipNode(const QRectF& rect)
@@ -35,6 +64,22 @@ QSGClipNode* clipNode(const QRectF& rect)
     node->setIsRectangular(true);
     node->setClipRect(rect);
     return node;
+}
+
+// The one thread every page lays out in; it ends with the application.
+QThread* layoutThread()
+{
+    static QThread* thread = [] {
+        auto* t = new QThread;
+        t->setObjectName(QStringLiteral("mail-layout"));
+        t->start();
+        QObject::connect(qApp, &QCoreApplication::aboutToQuit, t, [t] {
+            t->quit();
+            t->wait();
+        });
+        return t;
+    }();
+    return thread;
 }
 
 } // namespace
@@ -52,9 +97,17 @@ MailDocument::MailDocument(QQuickItem* parent) : QQuickItem(parent)
         m_keepScale = false;
         scheduleLayout();
     });
+    qRegisterMetaType<LayoutResultPtr>();
+    m_worker = new LayoutWorker;
+    m_worker->moveToThread(layoutThread());
+    connect(m_worker, &LayoutWorker::done, this, &MailDocument::applyLayout);
 }
 
-MailDocument::~MailDocument() = default;
+MailDocument::~MailDocument()
+{
+    // The worker goes in its thread, after the layout it may be in.
+    m_worker->deleteLater();
+}
 
 // Properties
 
@@ -63,6 +116,9 @@ void MailDocument::setHtml(const QString& html)
     if (m_html == html) return;
     m_html = html;
     m_openQuotes.clear();
+    m_pictures.clear();
+    m_fetched.clear();
+    m_requested.clear();
     clearSelection();
     emit htmlChanged();
     scheduleLayout();
@@ -127,8 +183,80 @@ void MailDocument::setHoveredLink(const QUrl& link)
 
 // Layout
 
+LayoutWorker::LayoutWorker(QObject* parent) : QObject(parent) {}
+
+void LayoutWorker::run(LayoutJobPtr job)
+{
+    auto result = std::make_shared<LayoutResult>();
+    result->generation = job->generation;
+    QElapsedTimer clock;
+    clock.start();
+    auto container = std::make_shared<HtmlContainer>();
+    HtmlContainer& c = *container;
+    c.defaultFont = job->defaultFont;
+    c.defaultFontSize = job->defaultFont.pixelSize() > 0 ? job->defaultFont.pixelSize()
+                                                          : qRound(job->defaultFont.pointSizeF() * 96 / 72);
+    c.remoteImages = job->remoteImages;
+    c.screen = job->screen;
+    c.images = job->images;
+    for (auto it = job->fetched.cbegin(); it != job->fetched.cend(); ++it)
+        c.images.insert(it.key(), HtmlContainer::decoded(it.value()));
+    c.fetchImage = [&result](const QUrl& url) { result->wanted.append(url); };
+    // A page laid out at the item's width over the zoom: the zoom then scales it back up. A page
+    // wider than that (a fixed-width newsletter) scales down to fit instead, so it is never cut.
+    qreal fit = job->keepScale ? job->fitScale : job->textZoom;
+    qreal layoutWidth = job->width / fit;
+    const std::string html = job->html.toStdString();
+    std::shared_ptr<litehtml::document> document;
+    const auto lay = [&](qreal at) {
+        c.viewport = QRectF(0, 0, at, job->viewportHeight / fit);
+        c.fonts.clear();
+        c.ops.clear();
+        QElapsedTimer part;
+        part.start();
+        document = litehtml::document::createFromString(html.c_str(), &c);
+        result->parseMs += part.restart();
+        if (!document) return 0.0;
+        document->render(float(at));
+        result->renderMs += part.restart();
+        const qreal height = document->height();
+        litehtml::position clip(0, 0, float(at), float(height));
+        document->draw(0, 0, 0, &clip);
+        result->drawMs += part.elapsed();
+        return height;
+    };
+    qreal height = lay(layoutWidth);
+    if (document) {
+        // The widest box drawn: a page wider than its layout width (a fixed-width table) is laid
+        // out again at the width it needs and scaled down to fit.
+        qreal needed = 0;
+        for (const auto& op : c.ops)
+            if (op.op != HtmlContainer::Op::ClipPop) needed = qMax(needed, op.rect.right());
+        if (!job->keepScale && needed > layoutWidth + 0.5) {
+            fit = qMax(MIN_FIT, qMin(job->textZoom, job->width / needed));
+            layoutWidth = job->width / fit;
+            height = lay(layoutWidth);
+        }
+    }
+    c.fetchImage = nullptr;
+    if (document) {
+        const auto rtl = [](const litehtml::element::ptr& el) {
+            const char* dir = el ? el->get_attr("dir") : nullptr;
+            return dir && QLatin1String(dir).compare(QLatin1String("rtl"), Qt::CaseInsensitive) == 0;
+        };
+        result->rtl = rtl(document->root()) || rtl(document->root()->select_one("body"));
+        result->container = container;
+        result->document = document;
+        result->fit = fit;
+        result->height = qMax<qreal>(1, height * fit);
+    }
+    result->ms = clock.elapsed();
+    emit done(result);
+}
+
 void MailDocument::scheduleLayout()
 {
+    ++m_generation;
     m_layoutDue = true;
     polish();
 }
@@ -169,81 +297,91 @@ QString MailDocument::documentWithOpenQuotes() const
     return html;
 }
 
+// Hands the worker a layout; one at a time, the next waits for its result.
 void MailDocument::layout()
 {
     m_layoutDue = false;
     const qreal width = this->width();
     if (m_html.isEmpty() || width <= 0) return;
-    if (!m_container) {
-        m_container = std::make_unique<HtmlContainer>();
-        m_container->fetchImage = [this](const QUrl& url) { emit imageRequested(url); };
-        m_container->redraw = [this] { scheduleLayout(); };
+    if (m_running) {
+        m_pending = true;
+        return;
+    }
+    auto job = std::make_shared<LayoutJob>();
+    job->generation = m_generation;
+    job->html = documentWithOpenQuotes();
+    job->width = width;
+    job->viewportHeight = m_viewportHeight;
+    job->textZoom = m_textZoom;
+    job->keepScale = m_keepScale;
+    job->fitScale = m_fitScale;
+    job->defaultFont = m_defaultFont;
+    job->remoteImages = m_images;
+    if (QQuickWindow* w = window()) {
+        if (QScreen* s = w->screen()) job->screen = s->size();
+    }
+    job->images = m_pictures;
+    job->fetched = m_fetched;
+    m_running = true;
+    m_pending = false;
+    QMetaObject::invokeMethod(m_worker, [worker = m_worker, job] { worker->run(job); }, Qt::QueuedConnection);
+}
+
+void MailDocument::applyLayout(LayoutResultPtr result)
+{
+    m_running = false;
+    const bool current = result->generation == m_generation;
+    if (current && result->container) {
+        // The old document goes with the result's job in the worker, not in a frame here.
+        auto old = std::make_shared<LayoutResult>();
+        old->container = std::move(m_container);
+        old->document = std::move(m_document);
+        QMetaObject::invokeMethod(m_worker, [old] {}, Qt::QueuedConnection);
+        m_container = result->container;
+        m_document = result->document;
+        m_rtl = result->rtl;
         m_container->anchorClicked = [this](const QUrl& url) { emit linkClicked(url); };
         m_container->quoteToggled = [this](int index) {
             m_openQuotes.insert(index);
             scheduleLayout();
         };
+        for (auto it = m_container->images.cbegin(); it != m_container->images.cend(); ++it) {
+            if (m_pictures.contains(it.key())) continue;
+            m_pictures.insert(it.key(), it.value());
+            m_fetched.remove(it.key());
+        }
+        for (const QUrl& url : result->wanted) {
+            const QString key = url.toString();
+            if (m_requested.contains(key)) continue;
+            m_requested.insert(key);
+            emit imageRequested(url);
+        }
+        const bool scaleChanged = !qFuzzyCompare(m_fitScale, result->fit);
+        m_fitScale = result->fit;
+        if (scaleChanged) emit fitScaleChanged();
+        if (m_loaded != m_html) {
+            m_loaded = m_html;
+            emit loadedChanged();
+        }
+        const bool heightChanged = !qFuzzyCompare(m_pageHeight, result->height);
+        m_pageHeight = result->height;
+        setImplicitHeight(result->height);
+        if (heightChanged) emit pageHeightChanged();
+        if (!m_measured) {
+            m_measured = true;
+            emit measuredChanged();
+        }
+        if (hasSelection()) clearSelection();
+        emit pageMeasured(result->height);
+        qCDebug(lcPage).nospace() << "layout " << result->ms << " ms (parse " << result->parseMs << ", render "
+                                  << result->renderMs << ", draw " << result->drawMs << "; " << m_container->measures
+                                  << " text measures " << m_container->measureNs / 1000000 << " ms): " << m_html.size()
+                                  << " chars, " << m_container->ops.size() << " ops, " << width() << " px wide, "
+                                  << result->height << " px tall, scale " << result->fit;
+        m_nodesDirty = true;
+        update();
     }
-    HtmlContainer& c = *m_container;
-    c.defaultFont = m_defaultFont;
-    c.defaultFontSize = m_defaultFont.pixelSize() > 0 ? m_defaultFont.pixelSize() : qRound(m_defaultFont.pointSizeF() * 96 / 72);
-    c.remoteImages = m_images;
-    if (QQuickWindow* w = window()) {
-        if (QScreen* s = w->screen()) c.screen = s->size();
-    }
-    c.fonts.clear();
-    c.ops.clear();
-    // A page laid out at the item's width over the zoom: the zoom then scales it back up. A page
-    // wider than that (a fixed-width newsletter) scales down to fit instead, so it is never cut.
-    qreal fit = m_keepScale ? m_fitScale : m_textZoom;
-    qreal layoutWidth = width / fit;
-    const QString document = documentWithOpenQuotes();
-    const auto lay = [&](qreal at) {
-        c.viewport = QRectF(0, 0, at, m_viewportHeight / fit);
-        c.fonts.clear();
-        c.ops.clear();
-        m_document = litehtml::document::createFromString(document.toStdString().c_str(), &c);
-        if (!m_document) return 0.0;
-        m_document->render(float(at));
-        const qreal height = m_document->height();
-        litehtml::position clip(0, 0, float(at), float(height));
-        m_document->draw(0, 0, 0, &clip);
-        return height;
-    };
-    qreal height = lay(layoutWidth);
-    if (!m_document) return;
-    // The widest box drawn: a page wider than its layout width (a fixed-width table) is laid out
-    // again at the width it needs and scaled down to fit.
-    qreal needed = 0;
-    for (const auto& op : c.ops)
-        if (op.op != HtmlContainer::Op::ClipPop) needed = qMax(needed, op.rect.right());
-    if (!m_keepScale && needed > layoutWidth + 0.5) {
-        fit = qMax(MIN_FIT, qMin(m_textZoom, width / needed));
-        layoutWidth = width / fit;
-        height = lay(layoutWidth);
-        if (!m_document) return;
-    }
-
-    const bool scaleChanged = !qFuzzyCompare(m_fitScale, fit);
-    m_fitScale = fit;
-    if (scaleChanged) emit fitScaleChanged();
-    if (m_loaded != m_html) {
-        m_loaded = m_html;
-        emit loadedChanged();
-    }
-    const qreal pageHeight = qMax<qreal>(1, height * fit);
-    const bool heightChanged = !qFuzzyCompare(m_pageHeight, pageHeight);
-    m_pageHeight = pageHeight;
-    setImplicitHeight(pageHeight);
-    if (heightChanged) emit pageHeightChanged();
-    if (!m_measured) {
-        m_measured = true;
-        emit measuredChanged();
-    }
-    if (hasSelection()) clearSelection();
-    emit pageMeasured(pageHeight);
-    m_nodesDirty = true;
-    update();
+    if (m_pending || !current) scheduleLayout();
 }
 
 // Drawing
@@ -262,6 +400,8 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
     }
     if (!m_nodesDirty) return root;
     m_nodesDirty = false;
+    QElapsedTimer clock;
+    clock.start();
     while (QSGNode* child = root->firstChild()) {
         root->removeChildNode(child);
         delete child;
@@ -283,18 +423,31 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
         QSGNode* parent = parents.back();
         switch (op.op) {
         case HtmlContainer::Op::Fill: {
-            QSGRectangleNode* node = window()->createRectangleNode();
+            // The QML Rectangle's own node: rounded corners, a gradient and a pen, antialiased.
+            QSGInternalRectangleNode* node = QQuickWindowPrivate::get(window())->context->sceneGraphContext()->createInternalRectangleNode();
             node->setRect(op.rect);
             node->setColor(op.color);
+            node->setRadius(op.radius);
+            node->setPenColor(op.penColor.isValid() ? op.penColor : Qt::transparent);
+            node->setPenWidth(op.penWidth);
+            node->setAligned(false);
+            node->setAntialiasing(true);
+            if (!op.stops.isEmpty()) {
+                node->setGradientStops(op.stops);
+                node->setGradientVertical(op.vertical);
+            }
+            node->update();
             parent->appendChildNode(node);
             text = nullptr;
             break;
         }
         case HtmlContainer::Op::Image: {
-            const QImage image = m_container->images.value(op.image);
+            const QImage image = rounded(m_container->images.value(op.image), op.radius, op.rect.size());
             if (image.isNull()) break;
             QSGImageNode* node = window()->createImageNode();
-            node->setTexture(window()->createTextureFromImage(image, QQuickWindow::TextureCanUseAtlas));
+            // A texture of its own, never in the atlas: an atlas texture has no mipmaps, and
+            // a mipmapped sampler then reads it as black.
+            node->setTexture(window()->createTextureFromImage(image));
             node->setOwnsTexture(true);
             node->setFiltering(QSGTexture::Linear);
             node->setMipmapFiltering(QSGTexture::Linear);
@@ -316,6 +469,11 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             }
             QTextLayout layout(op.text, m_container->fonts[op.font].font);
             layout.setCacheEnabled(false);
+            // A line's words are one run: Qt orders its scripts by the document's direction, as
+            // a browser does; left to itself it would take the first word's.
+            QTextOption option;
+            option.setTextDirection(m_rtl ? Qt::RightToLeft : Qt::LeftToRight);
+            layout.setTextOption(option);
             layout.beginLayout();
             QTextLine line = layout.createLine();
             line.setLineWidth(1e6);
@@ -344,6 +502,7 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             break;
         }
     }
+    qCDebug(lcPage) << "nodes" << clock.elapsed() << "ms:" << ops.size() << "ops";
     return root;
 }
 
@@ -351,16 +510,17 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
 
 void MailDocument::supplyImage(const QUrl& url, const QByteArray& bytes)
 {
-    if (!m_container) return;
-    // The bytes, or a `data:` URL of them (a host that holds the image as text, the tests).
+    // The bytes, or a `data:` URL of them (a host that holds the image as text, the tests). The
+    // next layout decodes them, in the worker.
+    QByteArray raw = bytes;
     if (bytes.startsWith("data:")) {
         const int comma = bytes.indexOf(',');
         const QByteArray body = comma < 0 ? QByteArray() : bytes.mid(comma + 1);
-        const bool base64 = bytes.left(qMax(comma, 0)).contains(";base64");
-        m_container->supplyImage(url, base64 ? QByteArray::fromBase64(body) : QByteArray::fromPercentEncoding(body));
-        return;
+        raw = bytes.left(qMax(comma, 0)).contains(";base64") ? QByteArray::fromBase64(body)
+                                                              : QByteArray::fromPercentEncoding(body);
     }
-    m_container->supplyImage(url, bytes);
+    m_fetched.insert(url.toString(), raw);
+    scheduleLayout();
 }
 
 // Links and the pointer

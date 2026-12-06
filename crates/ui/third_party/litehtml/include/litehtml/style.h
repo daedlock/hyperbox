@@ -58,7 +58,7 @@ namespace litehtml
 
 		const property_value& get_property(string_id name) const;
 
-		void combine(const style& src);
+		void combine(const style& src, const html_tag* el = nullptr);
 		void clear()
 		{
 			m_properties.clear();

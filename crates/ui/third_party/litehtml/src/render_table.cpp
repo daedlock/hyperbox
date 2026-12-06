@@ -45,6 +45,15 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
     //
     // Also, calculate the "maximum" cell width of each cell: formatting the content without breaking lines other than where explicit line breaks occur.
 
+    // Hyperbox: a table keeps its max-width. Mail centers its content as `width:100%;
+    // max-width:600px` tables, which litehtml laid out at the full width: its cells measured
+    // at that width too, so a one-column table with a wrapped heading could never shrink.
+    pixel_t available_width = self_size.render_width;
+    if (self_size.max_width.type != containing_block_context::cbc_value_type_none && available_width > self_size.max_width.value)
+    {
+        available_width = self_size.max_width.value;
+    }
+
     if (m_grid->cols_count() == 1 && self_size.width.type != containing_block_context::cbc_value_type_auto)
     {
         for (int row = 0; row < m_grid->rows_count(); row++)
@@ -52,7 +61,7 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
             table_cell* cell = m_grid->cell(0, row);
             if (cell && cell->el)
             {
-                cell->min_width = cell->max_width = cell->el->render(0, 0, self_size.new_width(self_size.render_width - table_width_spacing), fmt_ctx);
+                cell->min_width = cell->max_width = cell->el->render(0, 0, self_size.new_width(available_width - table_width_spacing), fmt_ctx);
                 cell->el->pos().width = cell->min_width - cell->el->content_offset_left() -
 						cell->el->content_offset_right();
             }
@@ -80,7 +89,7 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
                         // calculate minimum content width
                         cell->min_width = cell->el->render(0, 0, self_size.new_width(cell->el->content_offset_width()), fmt_ctx);
                         // calculate maximum content width
-                        cell->max_width = cell->el->render(0, 0, self_size.new_width(self_size.render_width - table_width_spacing), fmt_ctx);
+                        cell->max_width = cell->el->render(0, 0, self_size.new_width(available_width - table_width_spacing), fmt_ctx);
                     }
                 }
             }
@@ -149,11 +158,11 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
 
     if (self_size.width.type == containing_block_context::cbc_value_type_absolute)
     {
-        table_width = m_grid->calc_table_width(self_size.render_width - table_width_spacing, false, min_table_width, max_table_width);
+        table_width = m_grid->calc_table_width(available_width - table_width_spacing, false, min_table_width, max_table_width);
     }
     else
     {
-        table_width = m_grid->calc_table_width(self_size.render_width - table_width_spacing, self_size.width.type == containing_block_context::cbc_value_type_auto, min_table_width, max_table_width);
+        table_width = m_grid->calc_table_width(available_width - table_width_spacing, self_size.width.type == containing_block_context::cbc_value_type_auto, min_table_width, max_table_width);
     }
 
     min_table_width += table_width_spacing;

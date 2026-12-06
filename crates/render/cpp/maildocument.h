@@ -24,6 +24,8 @@ class document;
 // One layout of a mail, as the page asks for it: everything the worker needs, no pointer back.
 struct LayoutJob {
     quint64 generation = 0;
+    // What asked for this layout (the log): the inputs that changed since the last one.
+    QByteArray why;
     // The document, with the opened quotes marked.
     QString html;
     // The item's width and the viewport the media queries see.
@@ -48,6 +50,7 @@ struct LayoutJob {
 // container when the HTML gave no document.
 struct LayoutResult {
     quint64 generation = 0;
+    QByteArray why;
     std::shared_ptr<HtmlContainer> container;
     std::shared_ptr<litehtml::document> document;
     // The page's height in item px, and its scale.
@@ -100,6 +103,8 @@ class MailDocument : public QQuickItem {
     Q_PROPERTY(qreal fitScale READ fitScale NOTIFY fitScaleChanged)
     Q_PROPERTY(bool measured READ measured NOTIFY measuredChanged)
     Q_PROPERTY(QString loaded READ loaded NOTIFY loadedChanged)
+    // How many layouts this page applied (for tests: one per real change).
+    Q_PROPERTY(int layouts READ layouts NOTIFY layoutsChanged)
     Q_PROPERTY(QUrl hoveredLink READ hoveredLink NOTIFY hoveredLinkChanged)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged)
 
@@ -125,6 +130,7 @@ public:
     qreal fitScale() const { return m_fitScale; }
     bool measured() const { return m_measured; }
     QString loaded() const { return m_loaded; }
+    int layouts() const { return m_layouts; }
     QUrl hoveredLink() const { return m_hoveredLink; }
     bool hasSelection() const { return m_selectionStart >= 0 && m_selectionEnd >= 0; }
 
@@ -169,6 +175,7 @@ signals:
     void fitScaleChanged();
     void measuredChanged();
     void loadedChanged();
+    void layoutsChanged();
     void hoveredLinkChanged();
     void selectionChanged();
     // The page has its height (after each layout at a new width or zoom too).
@@ -203,7 +210,8 @@ private:
         int character = 0;
     };
     void layout();
-    void scheduleLayout();
+    // `why` names the input that changed (the log); one layout runs per polish for all of them.
+    void scheduleLayout(const char* why);
     QString documentWithOpenQuotes() const;
     Hit hitText(const QPointF& point) const;
     void setSelection(const Hit& from, const Hit& to);
@@ -222,8 +230,10 @@ private:
     qreal m_fitScale = 1;
     bool m_measured = false;
     QString m_loaded;
+    int m_layouts = 0;
     QUrl m_hoveredLink;
     bool m_layoutDue = false;
+    QByteArray m_why;
     bool m_nodesDirty = false;
     // The layout runs in the worker; a result counts only when nothing changed since it was
     // asked for (its generation), and one more runs after it when something did (`m_pending`).

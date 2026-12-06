@@ -98,12 +98,12 @@ MailDocument::MailDocument(QQuickItem* parent) : QQuickItem(parent)
     m_refit->setInterval(150);
     connect(m_refit, &QTimer::timeout, this, [this] {
         m_keepScale = false;
-        scheduleLayout();
+        scheduleLayout("refit");
     });
     m_imagesSettle = new QTimer(this);
     m_imagesSettle->setSingleShot(true);
     m_imagesSettle->setInterval(100);
-    connect(m_imagesSettle, &QTimer::timeout, this, &MailDocument::scheduleLayout);
+    connect(m_imagesSettle, &QTimer::timeout, this, [this] { scheduleLayout("images"); });
     qRegisterMetaType<LayoutResultPtr>();
     m_worker = new LayoutWorker;
     m_worker->moveToThread(layoutThread());
@@ -128,7 +128,7 @@ void MailDocument::setHtml(const QString& html)
     m_wanted.clear();
     clearSelection();
     emit htmlChanged();
-    scheduleLayout();
+    scheduleLayout(html.isEmpty() ? "html-empty" : "html");
 }
 
 void MailDocument::setImages(bool images)
@@ -136,7 +136,7 @@ void MailDocument::setImages(bool images)
     if (m_images == images) return;
     m_images = images;
     emit imagesChanged();
-    scheduleLayout();
+    scheduleLayout("remote");
 }
 
 void MailDocument::setDefaultFont(const QFont& font)
@@ -144,7 +144,7 @@ void MailDocument::setDefaultFont(const QFont& font)
     if (m_defaultFont == font) return;
     m_defaultFont = font;
     emit defaultFontChanged();
-    scheduleLayout();
+    scheduleLayout("font");
 }
 
 void MailDocument::setTextZoom(qreal zoom)
@@ -152,7 +152,7 @@ void MailDocument::setTextZoom(qreal zoom)
     if (qFuzzyCompare(m_textZoom, zoom)) return;
     m_textZoom = zoom;
     emit textZoomChanged();
-    scheduleLayout();
+    scheduleLayout("zoom");
 }
 
 void MailDocument::setViewportHeight(qreal height)
@@ -196,6 +196,7 @@ void LayoutWorker::run(LayoutJobPtr job)
 {
     auto result = std::make_shared<LayoutResult>();
     result->generation = job->generation;
+    result->why = job->why;
     QElapsedTimer clock;
     clock.start();
     auto container = std::make_shared<HtmlContainer>();
@@ -278,10 +279,12 @@ void LayoutWorker::run(LayoutJobPtr job)
     emit done(result);
 }
 
-void MailDocument::scheduleLayout()
+void MailDocument::scheduleLayout(const char* why)
 {
     ++m_generation;
     m_layoutDue = true;
+    if (!m_why.isEmpty()) m_why += '+';
+    m_why += why;
     polish();
 }
 
@@ -300,7 +303,7 @@ void MailDocument::geometryChange(const QRectF& now, const QRectF& before)
         m_keepScale = true;
         m_refit->start();
     }
-    scheduleLayout();
+    scheduleLayout("width");
 }
 
 namespace {
@@ -358,6 +361,7 @@ void MailDocument::layout()
     }
     auto job = std::make_shared<LayoutJob>();
     job->generation = m_generation;
+    job->why = std::exchange(m_why, {});
     job->html = documentWithOpenQuotes();
     job->width = width;
     job->viewportHeight = m_viewportHeight;
@@ -392,7 +396,7 @@ void MailDocument::applyLayout(LayoutResultPtr result)
         m_container->anchorClicked = [this](const QUrl& url) { emit linkClicked(url); };
         m_container->quoteToggled = [this](int index) {
             m_openQuotes.insert(index);
-            scheduleLayout();
+            scheduleLayout("quote");
         };
         m_texturesStale = true;
         for (const QUrl& url : result->wanted) m_wanted.insert(url.toString());
@@ -413,8 +417,12 @@ void MailDocument::applyLayout(LayoutResultPtr result)
             emit measuredChanged();
         }
         if (hasSelection()) clearSelection();
+        ++m_layouts;
+        emit layoutsChanged();
         emit pageMeasured(result->height);
-        qCDebug(lcPage).nospace() << "layout " << result->ms << " ms (parse " << result->parseMs << ", render "
+        qCDebug(lcPage).nospace() << "layout " << result->ms << " ms [" << result->why.constData() << ", page "
+                                  << static_cast<const void*>(this) << ", " << m_sources.size() << " images] (parse "
+                                  << result->parseMs << ", render "
                                   << result->renderMs << ", draw " << result->drawMs << "; " << m_container->measures
                                   << " text measures " << m_container->measureNs / 1000000 << " ms): " << m_html.size()
                                   << " chars, " << m_container->ops.size() << " ops, " << width() << " px wide, "
@@ -422,7 +430,7 @@ void MailDocument::applyLayout(LayoutResultPtr result)
         m_nodesDirty = true;
         update();
     }
-    if (m_pending || !current) scheduleLayout();
+    if (m_pending || !current) scheduleLayout(current ? "pending" : "stale");
 }
 
 // Drawing

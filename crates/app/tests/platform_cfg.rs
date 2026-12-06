@@ -12,9 +12,6 @@ const APP_ALLOWED: &[&str] = &[
     "platform/",
     // glibc's `mallopt` has no platform abstraction to hide behind: the heap tuning is glibc's.
     "memory.rs",
-    // Temporary: a later refactor moves the test notification's AppKit steps and the launcher
-    // socket's path behind the platform too, and removes them here.
-    "instance.rs",
 ];
 
 /// Where a `target_os` cfg may be in `crates/desktop/src`: the module list, and the module that

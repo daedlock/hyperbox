@@ -14,6 +14,20 @@ use macos_ffi::ffi;
 
 pub struct MacOS;
 
+/// A link the system opened with this running Hyperbox (a `mailto:` link through Launch
+/// Services, `instance.cpp`). A `mailto:` link starts a new message; another link shows the
+/// window.
+///
+/// # Safety
+/// `link` is a valid NUL-terminated string (`instance.cpp` passes a `QByteArray`'s data).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hyperbox_app_open_link(link: *const std::ffi::c_char) {
+    use hyperbox_desktop::launch::Launch;
+    // SAFETY: the caller promises a valid NUL-terminated string.
+    let link = unsafe { std::ffi::CStr::from_ptr(link) }.to_string_lossy();
+    crate::instance::launch("", &Launch::of_links([link.as_ref()]));
+}
+
 impl Platform for MacOS {
     fn qt_platform_theme(&self) -> Option<&'static str> {
         None

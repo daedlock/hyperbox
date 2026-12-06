@@ -22,7 +22,9 @@ void litehtml::css_properties::compute(const html_tag* el, const document::ptr& 
 	m_box_sizing	 = (box_sizing)			el->get_property<int>( _box_sizing_,		false,	box_sizing_content_box,	 offset(m_box_sizing));
 	m_overflow		 = (overflow)			el->get_property<int>( _overflow_,		false,	overflow_visible,		 offset(m_overflow));
 	m_direction		 = (direction)			el->get_property<int>( _direction_,			true,	direction_ltr,				offset(m_direction));
-	m_text_align	 = (text_align)			el->get_property<int>( _text_align_,		true,	m_direction == direction_rtl ? text_align_right : text_align_left, offset(m_text_align));
+	// Hyperbox: the initial value is start (CSS Text 3, 7.1): the computed value keeps the keyword, so a
+	// right-to-left block inside a left-to-right one still starts its lines at the right.
+	m_text_align	 = (text_align)			el->get_property<int>( _text_align_,		true,	text_align_start, offset(m_text_align));
 	// Hyperbox: the legacy centering (<center>, align=center) stops at a table, as browsers' -webkit-center does;
 	// a CSS text-align:center goes on into the cells.
 	if (m_text_align == text_align_legacy_center && m_display == display_table && el->get_property<int>(_text_align_, false, -1, offset(m_text_align)) == -1)
@@ -293,17 +295,8 @@ litehtml::web_color litehtml::css_properties::get_color_property(const html_tag*
 	return color;
 }
 
-static const litehtml::pixel_t font_size_table[8][7] =
-{
-		{ 9,    9,     9,     9,    11,    14,    18},
-		{ 9,    9,     9,    10,    12,    15,    20},
-		{ 9,    9,     9,    11,    13,    17,    22},
-		{ 9,    9,    10,    12,    14,    18,    24},
-		{ 9,    9,    10,    13,    16,    20,    26},
-		{ 9,    9,    11,    14,    17,    21,    28},
-		{ 9,   10,    12,    15,    17,    23,    30},
-		{ 9,   10,    13,    16,    18,    24,    32}
-};
+// The sizes of xx-small to xx-large at the 16 px default (CSS 2.1 15.7, Chromium's values).
+static const litehtml::pixel_t font_size_table[7] = { 9, 10, 13, 16, 18, 24, 32 };
 
 void litehtml::css_properties::compute_font(const html_tag* el, const document::ptr& doc)
 {
@@ -325,54 +318,21 @@ void litehtml::css_properties::compute_font(const html_tag* el, const document::
 
 	if(sz.is_predefined())
 	{
-		int idx_in_table = round_f(doc_font_size - 9);
-		if(idx_in_table >= 0 && idx_in_table <= 7)
+		// Hyperbox: the keywords (and <font size>) are fixed sizes from the browser's default of 16 px
+		// (CSS 2.1 15.7: medium is the user's preferred size; xx-small 9 to xx-large 32, as in Chromium),
+		// not sizes relative to the page's base font: <font size="4"> is 18 px in any mail.
+		if(sz.predef() >= font_size_xx_small && sz.predef() <= font_size_xx_large)
 		{
-			if(sz.predef() >= font_size_xx_small && sz.predef() <= font_size_xx_large)
-			{
-				font_size = font_size_table[idx_in_table][sz.predef()];
-			} else if(sz.predef() == font_size_smaller)
-			{
-				font_size = parent_sz / (pixel_t) 1.2;
-			}  else if(sz.predef() == font_size_larger)
-			{
-				font_size = parent_sz * (pixel_t) 1.2;
-			} else
-			{
-				font_size = parent_sz;
-			}
+			font_size = font_size_table[sz.predef()];
+		} else if(sz.predef() == font_size_smaller)
+		{
+			font_size = parent_sz / (pixel_t) 1.2;
+		}  else if(sz.predef() == font_size_larger)
+		{
+			font_size = parent_sz * (pixel_t) 1.2;
 		} else
 		{
-			switch(sz.predef())
-			{
-				case font_size_xx_small:
-					font_size = doc_font_size * 3 / 5;
-					break;
-				case font_size_x_small:
-					font_size = doc_font_size * 3 / 4;
-					break;
-				case font_size_small:
-					font_size = doc_font_size * 8 / 9;
-					break;
-				case font_size_large:
-					font_size = doc_font_size * 6 / 5;
-					break;
-				case font_size_x_large:
-					font_size = doc_font_size * 3 / 2;
-					break;
-				case font_size_xx_large:
-					font_size = doc_font_size * 2;
-					break;
-				case font_size_smaller:
-					font_size = parent_sz / (pixel_t) 1.2;
-					break;
-				case font_size_larger:
-					font_size = parent_sz * (pixel_t) 1.2;
-					break;
-				default:
-					font_size = parent_sz;
-					break;
-			}
+			font_size = parent_sz;
 		}
 	} else
 	{

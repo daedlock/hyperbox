@@ -239,14 +239,12 @@ table[align=center] {
    margin-right: auto;
 }
 
-/* Hyperbox: the dir attribute sets the direction; a right-to-left block starts its lines at the right. */
+/* Hyperbox: the dir attribute sets the direction (text-align stays start, so an inherited alignment holds). */
 *[dir=rtl] {
    direction: rtl;
-   text-align: right;
 }
 *[dir=ltr] {
    direction: ltr;
-   text-align: left;
 }
 
 caption {

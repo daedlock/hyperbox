@@ -7,7 +7,9 @@ import "../../../ui/tests/support"
 // MailDocument, the app's own mail page (docs/adr/0022): a document lays out at the item's width
 // in the app's font and measures itself; a page wider than the item scales down to fit; a blocked
 // image draws nothing; a link hovers and clicks; text selects by the pointer and by text; a folded
-// quote opens on a click of its summary; align=center and cell widths lay out as in browsers.
+// quote opens on a click of its summary; align=center and cell widths lay out as in browsers; a
+// right-to-left block starts its lines, blocks and columns at the right; empty blocks, keyword
+// font sizes and the root's padding lay out as in browsers.
 Item {
     id: test
     width: 600
@@ -33,6 +35,21 @@ Item {
     readonly property string legacyBody: "<table width='100%'><tr align='center'><td><table style='width:300px'><tr><td>Centered block</td></tr></table></td></tr></table>"
         + "<table width='400'><tr><td><table><tr><td width='700' style='background:#0000ff'>Preferred width</td></tr></table></td></tr></table>"
         + "<table width='100%' cellspacing='0' style='max-width:300px;padding:20px;background:#00ff00'><tr><td>Padded table</td></tr></table>"
+    // A block made right-to-left by its style, a cell that inherits its table's centering, a
+    // justified paragraph, blocks and a table narrower than their right-to-left container.
+    readonly property string rtlBody: "<div style='direction:rtl'>Start aligned</div>"
+        + "<table width='100%' style='text-align:center' cellspacing='0'><tr><td dir='rtl' style='padding:0'>Centered cell</td></tr></table>"
+        + "<div dir='rtl' style='width:300px'>كلمة أولى</div>"
+        + "<div dir='rtl' style='text-align:justify;width:300px'>one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen</div>"
+        + "<div dir='rtl'><div style='width:200px;background:#ff0000'>Right block</div></div>"
+        + "<div dir='rtl' style='width:400px'><div style='width:200px;margin-left:20px;margin-right:30px;background:#00ff00'>Set margins</div></div>"
+        + "<div dir='rtl'><table cellpadding='0' cellspacing='0'><tr><td style='width:80px'>First</td><td style='width:120px'>Second</td></tr></table></div>"
+    // A root with padding; an empty paragraph between two others; <font size=4>; a line that holds
+    // only a <br> in a larger font.
+    readonly property string boxBody: "<style>html{width:100%;box-sizing:border-box;padding:16px}</style><div style='background:#0000ff'>Padded root</div>"
+        + "<p>Para one</p><p></p><p>Para two</p>"
+        + "<p><font size='4'>Large text</font></p>"
+        + "<div>Before break</div><div style='line-height:1.15'><font size='4'><br></font></div><div>After break</div>"
     readonly property string quoteBody: "<p>The answer.</p><details class=\"hb-quote\" id=\"hb-quote-0\"><summary>… Show quoted text</summary><blockquote>The quoted line one.<br>The quoted line two.</blockquote></details>"
 
     MailDocument { id: page; width: 600; defaultFont: Theme.text.body.font }
@@ -115,6 +132,33 @@ Item {
                 check(blue.length > 0 && blue.every(o => o.x + o.width <= 401), "the nested table stays inside 400 px: " + JSON.stringify(blue.map(o => o.x + o.width)))
                 const green = page.ops().filter(o => o.op === "fill" && o.color.g > 0.9 && o.color.r < 0.1)
                 check(green.length > 0 && green.every(o => Math.abs(o.width - 300) < 1), "a padded table's max-width is its border box: " + JSON.stringify(green.map(o => o.width)))
+                page.html = test.doc(test.rtlBody)
+            } },
+            { what: "a right-to-left block starts at the right", until: () => page.measured && page.loaded === test.doc(test.rtlBody), then: () => {
+                const right = text => { const t = page.probe(text); return t.x + t.width }
+                check(Math.abs(right("Start aligned") - 600) < 2, "direction:rtl alone aligns the line at the right: " + right("Start aligned"))
+                const cell = page.probe("Centered cell")
+                check(Math.abs(cell.x + cell.width / 2 - 300) < 3, "a dir=rtl cell keeps its table's centering: " + (cell.x + cell.width / 2))
+                check(Math.abs(right("كلمة") - 300) < 2, "the first word of a right-to-left line is at the right: " + right("كلمة"))
+                const justified = page.ops().filter(o => o.op === "text" && o.text.startsWith("one two"))
+                check(justified.length === 1 && Math.abs(justified[0].x) < 1 && Math.abs(justified[0].width - 300) < 1, "a justified right-to-left line fills its width: " + JSON.stringify(justified.map(o => [o.x, o.width])))
+                check(Math.abs(right("seventeen") - 300) < 1, "the last line is not justified and starts at the right: " + right("seventeen"))
+                const red = page.ops().filter(o => o.op === "fill" && o.color.r > 0.9 && o.color.g < 0.1)
+                check(red.length > 0 && red.every(o => Math.abs(o.x - 400) < 1), "a 200 px block in a right-to-left block sits at the right: " + JSON.stringify(red.map(o => o.x)))
+                const green = page.ops().filter(o => o.op === "fill" && o.color.g > 0.9 && o.color.r < 0.1)
+                check(green.length > 0 && green.every(o => Math.abs(o.x - 170) < 1), "with both margins set, margin-left gives (CSS 2.1 10.3.3): " + JSON.stringify(green.map(o => o.x)))
+                const first = page.probe("First"), second = page.probe("Second")
+                check(first.x >= 520 && second.x >= 400 && second.x < 520, "an auto table in a right-to-left block sits at the right with its columns mirrored: " + first.x + ", " + second.x)
+                page.html = test.doc(test.boxBody)
+            } },
+            { what: "the root's padding, empty blocks, keyword sizes and a break line lay out as in browsers", until: () => page.measured && page.loaded === test.doc(test.boxBody), then: () => {
+                const blue = page.ops().filter(o => o.op === "fill" && o.color.b > 0.9 && o.color.r < 0.1)
+                check(blue.length > 0 && blue.every(o => Math.abs(o.x - 16) < 1 && Math.abs(o.width - 568) < 1), "the root's padding comes off its width once: " + JSON.stringify(blue.map(o => [o.x, o.width])))
+                const gap = page.probe("Para two").y - page.probe("Para one").y
+                check(Math.abs(gap - 36) < 1, "an empty paragraph collapses its margins with its neighbours: " + gap)
+                check(page.probe("Large text").pixelSize === 18, "<font size=4> is 18 px: " + page.probe("Large text").pixelSize)
+                const line = page.probe("After break").y - page.probe("Before break").y - 22
+                check(Math.abs(line - 20.7) < 1, "a line of one <br> in an 18 px font with line-height 1.15 is 20.7 px: " + line)
             } },
         ]
     }

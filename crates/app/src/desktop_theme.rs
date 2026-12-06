@@ -128,10 +128,16 @@ fn stamps() -> Vec<Option<std::time::SystemTime>> {
 impl cxx_qt::Initialize for qobject::DesktopTheme {
     fn initialize(self: Pin<&mut Self>) {
         let qt_thread = self.qt_thread();
+        let apply = {
+            let qt_thread = qt_thread.clone();
+            move |reading: Reading| qt_thread.queue(move |theme| theme.apply(reading)).is_ok()
+        };
+        // Follow the desktop: a new accent or light/dark choice applies at once. The watch runs
+        // on its own thread and ends when the object is gone or there is no portal.
+        let follow = apply.clone();
+        hyperbox_desktop::watch(move || follow(read()));
         std::thread::spawn(move || {
-            let files = qt_thread.clone();
-            let apply =
-                move |reading: Reading| qt_thread.queue(move |theme| theme.apply(reading)).is_ok();
+            let files = qt_thread;
             if !apply(read()) {
                 return;
             }
@@ -153,9 +159,6 @@ impl cxx_qt::Initialize for qobject::DesktopTheme {
                     }
                 }
             });
-            // Follow the desktop: a new accent or light/dark choice applies at once. Ends when the
-            // object is gone or there is no portal.
-            hyperbox_desktop::watch(move || apply(read()));
         });
     }
 }

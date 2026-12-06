@@ -12,7 +12,7 @@ use std::os::unix::net::UnixDatagram;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use hyperbox_desktop::application::Launch;
+use hyperbox_desktop::launch::Launch;
 
 #[cxx_qt::bridge]
 mod ffi {

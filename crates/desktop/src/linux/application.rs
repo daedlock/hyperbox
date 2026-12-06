@@ -5,60 +5,21 @@
 //! process starts. When it does not run, the bus starts it from `email.hyperbox.Hyperbox.service`
 //! (`hyperbox --background`) and then delivers it. No Qt.
 
-#[cfg(target_os = "linux")]
 use std::collections::HashMap;
 
-#[cfg(target_os = "linux")]
 use zbus::fdo::{RequestNameFlags, RequestNameReply};
-#[cfg(target_os = "linux")]
 use zbus::zvariant::OwnedValue;
 
-use crate::mailto::Mailto;
-#[cfg(target_os = "linux")]
+use crate::launch::{COMPOSE_ACTION, Launch, Request};
 use crate::notifications::APP_ID;
 
 /// The object path for [`APP_ID`], as the Desktop Entry specification derives it.
-#[cfg(target_os = "linux")]
 const PATH: &str = hyperbox_core::profile::APP_PATH;
 
-/// What a launch asks for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Launch {
-    /// Show the window.
-    Open,
-    /// Show the window and start a new message (the desktop entry's `compose` action).
-    Compose,
-    /// Show the window and start a new message from a `mailto:` link.
-    Mailto(Mailto),
-}
-
-impl Launch {
-    /// The launch for the links or arguments `links`: a new message from the first `mailto:`
-    /// link, else the window. Other links (files) are not opened.
-    pub fn of_links<'a>(links: impl IntoIterator<Item = &'a str>) -> Self {
-        links
-            .into_iter()
-            .find_map(Mailto::parse)
-            .map_or(Self::Open, Self::Mailto)
-    }
-}
-
-/// One launch: what it asks for and the compositor's activation token (empty without one).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Request {
-    pub launch: Launch,
-    pub token: String,
-}
-
-/// The desktop entry's action names (`Actions=` in `email.hyperbox.Hyperbox.desktop`).
-pub const COMPOSE_ACTION: &str = "compose";
-
-#[cfg(target_os = "linux")]
 struct Application {
     on_request: Box<dyn Fn(Request) + Send + Sync>,
 }
 
-#[cfg(target_os = "linux")]
 #[zbus::interface(name = "org.freedesktop.Application")]
 impl Application {
     fn activate(&self, platform_data: HashMap<String, OwnedValue>) {
@@ -87,7 +48,6 @@ impl Application {
 }
 
 /// The activation token: Wayland's `activation-token`, else X11's `desktop-startup-id`.
-#[cfg(target_os = "linux")]
 fn request(launch: Launch, platform_data: &HashMap<String, OwnedValue>) -> Request {
     let token = ["activation-token", "desktop-startup-id"]
         .iter()
@@ -99,7 +59,6 @@ fn request(launch: Launch, platform_data: &HashMap<String, OwnedValue>) -> Reque
 /// Serves launches on the session bus. Returns the connection, which must stay alive, or `None`
 /// when another process already owns the name (another Hyperbox profile); that process then gets
 /// the launches.
-#[cfg(target_os = "linux")]
 pub async fn serve(
     on_request: impl Fn(Request) + Send + Sync + 'static,
 ) -> zbus::Result<Option<zbus::Connection>> {
@@ -107,7 +66,6 @@ pub async fn serve(
 }
 
 /// [`serve`] on the bus of `bus` (a test's private bus).
-#[cfg(target_os = "linux")]
 async fn serve_on(
     bus: zbus::connection::Builder<'_>,
     on_request: impl Fn(Request) + Send + Sync + 'static,
@@ -131,9 +89,10 @@ async fn serve_on(
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mailto::Mailto;
     use zbus::zvariant::Value;
 
     fn data(key: &str, value: &str) -> HashMap<String, OwnedValue> {
@@ -166,7 +125,7 @@ mod tests {
                 token: "wayland-1".into()
             }
         );
-        let entry = include_str!("../data/email.hyperbox.Hyperbox.desktop");
+        let entry = include_str!("../../data/email.hyperbox.Hyperbox.desktop");
         let types = entry
             .lines()
             .filter_map(|l| l.strip_prefix("MimeType="))

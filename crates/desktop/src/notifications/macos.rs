@@ -128,7 +128,7 @@ fn notice_id(identifier: &str) -> Option<NoticeId> {
 /// not show it (the person turned them off for the app), so a check of the setup asks this.
 pub fn allowed() -> bool {
     use crate::system::Notifications;
-    crate::system_impl::notifications()
+    crate::macos::system::notifications()
         .is_some_and(|s| matches!(s.notifications, Notifications::On | Notifications::Quiet))
 }
 
@@ -176,7 +176,7 @@ impl Mac {
             }
         });
         center.requestAuthorizationWithOptions_completionHandler(
-            crate::system_impl::authorization_options(),
+            crate::macos::system::authorization_options(),
             &asked,
         );
         let (send, events) = mpsc::unbounded_channel();
@@ -341,11 +341,12 @@ pub async fn request_background(autostart: bool) -> Result<BackgroundPermission>
 }
 
 /// The state now, with no change: Hyperbox follows what the person set in Login Items, and never
-/// registers again an item the person removed there.
-pub async fn background() -> Result<BackgroundPermission> {
+/// registers again an item the person removed there. `stored` (the app's own choice) plays no
+/// part: the login items list is the truth.
+pub async fn read_background(_stored: bool) -> Result<BackgroundPermission> {
     let autostart = tokio::task::spawn_blocking(|| {
         matches!(
-            crate::system_impl::login(),
+            crate::macos::system::login(),
             crate::system::Login::On | crate::system::Login::Approval
         )
     })

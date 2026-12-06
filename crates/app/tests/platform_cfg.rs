@@ -15,12 +15,11 @@ const APP_ALLOWED: &[&str] = &[
     // Temporary: a later refactor moves the test notification's AppKit steps and the launcher
     // socket's path behind the platform too, and removes them here.
     "instance.rs",
-    "notifications.rs",
 ];
 
-/// Where a `target_os` cfg may be in `crates/desktop/src`: the module list, the two modules
-/// whose whole purpose is one desktop's protocol (D-Bus notifications and D-Bus activation).
-const DESKTOP_ALLOWED: &[&str] = &["lib.rs", "notifications.rs", "application.rs"];
+/// Where a `target_os` cfg may be in `crates/desktop/src`: the module list, and the module that
+/// picks each desktop's notifier.
+const DESKTOP_ALLOWED: &[&str] = &["lib.rs", "notifications.rs"];
 
 #[test]
 fn target_os_cfgs_are_in_platform_modules() {

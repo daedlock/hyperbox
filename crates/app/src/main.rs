@@ -49,7 +49,7 @@ fn main() {
     // The desktop entry's Compose action, or a `mailto:` link it opens (`%u`), without D-Bus
     // activation.
     let launch = {
-        use hyperbox_desktop::application::Launch;
+        use hyperbox_desktop::launch::Launch;
         match Launch::of_links(args.iter().map(String::as_str)) {
             Launch::Open if args.iter().any(|a| a == "--compose") => Launch::Compose,
             launch => launch,
@@ -102,7 +102,7 @@ fn main() {
         if let Some(primary) = &instance {
             primary.watch(engine);
             platform.serve_launches();
-            if launch != hyperbox_desktop::application::Launch::Open {
+            if launch != hyperbox_desktop::launch::Launch::Open {
                 hyperbox::instance::launch("", &launch);
             }
         }

@@ -57,6 +57,17 @@ impl Platform for MacOS {
         }
     }
 
+    /// AppKit must know the process as an application, or the notification center answers
+    /// "Notifications are not allowed" and never asks the person (`dock`).
+    fn prepare_process(&self) {
+        dock::register_with_appkit();
+    }
+
+    /// macOS clears an app's notifications when it quits: stay long enough to see it.
+    fn notification_linger(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(4)
+    }
+
     /// The background class (CPU and I/O), for the calling thread.
     fn lower_priority(&self) {
         // SAFETY: a plain call for the calling thread.

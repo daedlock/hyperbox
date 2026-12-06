@@ -194,9 +194,10 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
     table_width += table_width_spacing;
     m_grid->calc_horizontal_positions(m_borders, src_el()->css().get_border_collapse(), m_border_spacing_x);
 
-    // Hyperbox: a table with dir="rtl" orders its columns right to left (mail puts a picture
-    // beside its text this way, and flips the pair with dir="ltr" cells inside).
-    if (const char* dir = src_el()->get_attr("dir"); dir && t_strcasecmp(dir, "rtl") == 0 && m_grid->cols_count() > 1)
+    // Hyperbox: a right-to-left table (dir="rtl", or direction inherited from its block) orders its
+    // columns right to left (mail puts a picture beside its text this way, and flips the pair with
+    // dir="ltr" cells inside).
+    if (src_el()->css().get_direction() == direction_rtl && m_grid->cols_count() > 1)
     {
         const pixel_t first_left = m_grid->column(0).left;
         const pixel_t last_right = m_grid->column(m_grid->cols_count() - 1).right;

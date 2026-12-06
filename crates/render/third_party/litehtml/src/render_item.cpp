@@ -75,7 +75,7 @@ void litehtml::render_item::calc_outlines( pixel_t parent_width )
     m_padding.bottom	= m_element->css().get_padding().bottom.calc_percent(parent_width);
 }
 
-litehtml::pixel_t litehtml::render_item::calc_auto_margins(pixel_t parent_width, bool legacy_center)
+litehtml::pixel_t litehtml::render_item::calc_auto_margins(pixel_t parent_width, bool legacy_center, bool rtl)
 {
     if ((src_el()->css().get_display() == display_block || src_el()->css().get_display() == display_table) &&
             src_el()->css().get_position() != element_position_absolute &&
@@ -121,6 +121,18 @@ litehtml::pixel_t litehtml::render_item::calc_auto_margins(pixel_t parent_width,
                 m_margins.left += shift;
                 m_margins.right += free_width - shift;
                 return shift;
+            }
+        }
+        else if (rtl)
+        {
+            // Hyperbox: with both margins set in a right-to-left containing block the box is
+            // over-constrained and margin-left gives (CSS 2.1 10.3.3): a narrower block, or a
+            // table of its content's width, sits at the right.
+            pixel_t free_width = parent_width - width();
+            if (free_width > 0)
+            {
+                m_margins.left += free_width;
+                return free_width;
             }
         }
     }
@@ -1397,16 +1409,9 @@ litehtml::containing_block_context litehtml::render_item::calculate_containing_b
 				calc_cb_length(*height, cb_context.height, ret.height);
 			}
 		}
-		// Hyperbox: a table's width and height go through box-sizing (its UA style is border-box);
-		// litehtml took a table's padding and border off here and again in render_table.cpp.
-		if (ret.width.type != containing_block_context::cbc_value_type_auto && src_el()->is_root())
-		{
-			ret.width.value -= content_offset_width();
-		}
-		if (ret.height.type != containing_block_context::cbc_value_type_auto && src_el()->is_root())
-		{
-			ret.height.value -= content_offset_height();
-		}
+		// Hyperbox: a set width and height go through box-sizing alone, for the root and a table too
+		// (the table's UA style is border-box). litehtml took the root's and a table's padding and
+		// border off here as well: a mail whose <html> has padding lost it twice.
 	}
 	ret.render_width = ret.width;
 

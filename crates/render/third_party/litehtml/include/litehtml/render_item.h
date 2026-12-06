@@ -437,7 +437,7 @@ namespace litehtml
         void calc_outlines( pixel_t parent_width );
         // Hyperbox: `legacy_center` is the containing block's text-align: -webkit-center (align=center,
         // <center>), which centers a block whose margins are not auto, as browsers do.
-        pixel_t calc_auto_margins(pixel_t parent_width, bool legacy_center);	// returns the shift to the right
+        pixel_t calc_auto_margins(pixel_t parent_width, bool legacy_center, bool rtl);	// returns the shift to the right
 
         virtual std::shared_ptr<render_item> init();
         // Hyperbox: `own_height` is the cell's height from its own layout, its floats included

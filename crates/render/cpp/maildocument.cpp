@@ -811,10 +811,18 @@ QVariantMap MailDocument::probe(const QString& needle) const
         const int at = op.text.indexOf(needle);
         if (at < 0) continue;
         const auto& entry = m_container->fonts[op.font];
-        // The box of `needle` inside the run, from the font's advances.
-        const qreal before = entry.metrics.horizontalAdvance(op.text.left(at));
-        const qreal width = entry.metrics.horizontalAdvance(needle);
-        const QRectF r = toItem(QRectF(op.rect.x() + before, op.rect.y(), width, op.rect.height()));
+        // The box of `needle` inside the run, as the run is laid out (a right-to-left run reads
+        // from its right end, and its words sit in bidirectional order).
+        QTextLayout layout(op.text, entry.font);
+        QTextOption option;
+        option.setTextDirection(op.rtl ? Qt::RightToLeft : Qt::LeftToRight);
+        layout.setTextOption(option);
+        layout.beginLayout();
+        QTextLine line = layout.createLine();
+        line.setLineWidth(1e6);
+        layout.endLayout();
+        const qreal start = line.cursorToX(at), end = line.cursorToX(at + needle.length());
+        const QRectF r = toItem(QRectF(op.rect.x() + qMin(start, end), op.rect.y(), qAbs(end - start), op.rect.height()));
         out.insert(QStringLiteral("x"), r.x());
         out.insert(QStringLiteral("y"), r.y());
         out.insert(QStringLiteral("width"), r.width());

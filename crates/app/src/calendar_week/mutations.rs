@@ -13,7 +13,7 @@ use hyperbox_store::{
     calendar_queue::LocalChange,
 };
 
-pub(super) struct Draft {
+pub(crate) struct Draft {
     pub recurrence: String,
     pub title: String,
     pub start: i64,
@@ -136,7 +136,7 @@ fn occurrences(uid: &str, when: &When, rule: &str) -> Vec<When> {
         .collect()
 }
 
-pub(super) async fn create(calendar_key: String, draft: Draft) -> Result<()> {
+pub(crate) async fn create(calendar_key: String, draft: Draft) -> Result<()> {
     let calendar = destination(id(&calendar_key, "c:")?).await?;
     let title = draft.title.trim().to_owned();
     if title.is_empty() || draft.end <= draft.start {
@@ -232,7 +232,7 @@ pub(super) async fn create(calendar_key: String, draft: Draft) -> Result<()> {
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Edit {
+pub(crate) struct Edit {
     key: String,
     title: String,
     etag: String,
@@ -246,7 +246,7 @@ pub(super) struct Edit {
     end_date: Option<String>,
 }
 
-pub(super) async fn update(draft: Edit, request: String) -> Result<()> {
+pub(crate) async fn update(draft: Edit, request: String) -> Result<()> {
     let svc = service();
     let id = id(&draft.key, "e:")?;
     let mut event = svc

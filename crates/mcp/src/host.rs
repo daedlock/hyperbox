@@ -1,0 +1,167 @@
+//! What the running Hyperbox gives the tools. The app implements it with the same Rust paths as
+//! its UI (store first, then the sync engine); this crate checks access before every call, so a
+//! `Host` method never decides who may do what.
+
+use std::future::Future;
+
+use hyperbox_core::contract::Result;
+use hyperbox_core::contract::model::AccountId;
+use serde_json::Value;
+
+use crate::ids::Id;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountInfo {
+    pub id: AccountId,
+    pub name: String,
+    pub address: String,
+    /// The Account has a calendar.
+    pub calendar: bool,
+}
+
+/// What `organize_threads` does to each Thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Organize {
+    Read,
+    Unread,
+    Star,
+    Unstar,
+    Archive,
+    Unarchive,
+    /// To a Folder, out of `from` (or out of none: on labels it only adds).
+    Move {
+        to: i64,
+        from: Option<i64>,
+    },
+    AddFolder(i64),
+    RemoveFolder(i64),
+    Trash,
+}
+
+/// Who a Draft goes to and what it says. A reply or a forward names the Message it answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DraftInput {
+    /// `new`, `reply`, `reply_all` or `forward`.
+    pub kind: String,
+    pub account: Option<AccountId>,
+    pub message: Option<i64>,
+    pub to: Option<Vec<String>>,
+    pub cc: Option<Vec<String>>,
+    pub bcc: Option<Vec<String>>,
+    pub subject: Option<String>,
+    /// Plain text; Hyperbox adds the quote of a reply or a forward.
+    pub body: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventInput {
+    pub calendar: i64,
+    pub title: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EventEdit {
+    pub title: Option<String>,
+    pub start_ms: Option<i64>,
+    pub end_ms: Option<i64>,
+}
+
+/// A write's result: what the agent sees, and the steps that undo it (none when Hyperbox cannot
+/// undo it).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Written {
+    pub result: Value,
+    pub undo: Option<Value>,
+    /// The line of Recent activity, when the write has a name for it ("the draft “Q4”").
+    pub title: Option<String>,
+}
+
+pub trait Host: Send + Sync + 'static {
+    /// The Accounts as they are now.
+    fn accounts(&self) -> Vec<AccountInfo>;
+
+    /// The Account that owns a Thread, Message, Folder, Calendar, Event or Draft.
+    fn owner(&self, id: &Id) -> impl Future<Output = Result<AccountId>> + Send;
+
+    /// The Accounts' sync state, identities and calendars, and the time now with its zone.
+    fn status(&self, accounts: Vec<AccountId>) -> impl Future<Output = Result<Value>> + Send;
+
+    fn search_threads(
+        &self,
+        query: String,
+        accounts: Vec<AccountId>,
+        cursor: Option<String>,
+        limit: u32,
+    ) -> impl Future<Output = Result<Value>> + Send;
+
+    fn read_thread(&self, thread: i64, full: bool) -> impl Future<Output = Result<Value>> + Send;
+
+    fn list_folders(&self, account: AccountId) -> impl Future<Output = Result<Value>> + Send;
+
+    fn find_people(
+        &self,
+        query: String,
+        accounts: Vec<AccountId>,
+        limit: u32,
+    ) -> impl Future<Output = Result<Value>> + Send;
+
+    /// The text of an attachment of a safe type, cut at a size.
+    fn get_attachment(
+        &self,
+        message: i64,
+        part: String,
+    ) -> impl Future<Output = Result<Value>> + Send;
+
+    /// One Thread; its undo steps (a list) reverse exactly what changed.
+    fn organize(
+        &self,
+        thread: i64,
+        action: Organize,
+    ) -> impl Future<Output = Result<Option<Value>>> + Send;
+
+    /// Runs the undo steps of a write, newest first.
+    fn undo(&self, steps: Value) -> impl Future<Output = Result<()>> + Send;
+
+    fn list_drafts(&self, accounts: Vec<AccountId>) -> impl Future<Output = Result<Value>> + Send;
+    fn create_draft(&self, input: DraftInput) -> impl Future<Output = Result<Written>> + Send;
+    fn update_draft(
+        &self,
+        key: String,
+        input: DraftInput,
+    ) -> impl Future<Output = Result<Written>> + Send;
+    fn delete_draft(&self, key: String) -> impl Future<Output = Result<Written>> + Send;
+
+    fn list_events(
+        &self,
+        accounts: Vec<AccountId>,
+        start_ms: i64,
+        end_ms: i64,
+        cursor: Option<String>,
+        limit: u32,
+    ) -> impl Future<Output = Result<Value>> + Send;
+    fn find_free_time(
+        &self,
+        accounts: Vec<AccountId>,
+        start_ms: i64,
+        end_ms: i64,
+        minutes: u32,
+    ) -> impl Future<Output = Result<Value>> + Send;
+    /// The Event has guests other than the person: changing it sends them mail.
+    fn event_has_guests(&self, event: i64) -> impl Future<Output = Result<bool>> + Send;
+    fn create_event(&self, input: EventInput) -> impl Future<Output = Result<Written>> + Send;
+    fn update_event(
+        &self,
+        event: i64,
+        edit: EventEdit,
+    ) -> impl Future<Output = Result<Written>> + Send;
+    fn delete_event(
+        &self,
+        event: i64,
+        scope: String,
+    ) -> impl Future<Output = Result<Written>> + Send;
+
+    /// Shows a Thread, an Event or a Draft in the Hyperbox window.
+    fn open(&self, id: Id) -> impl Future<Output = Result<()>> + Send;
+}

@@ -908,11 +908,15 @@ impl qobject::ThreadListModel {
     }
 
     fn archive(self: Pin<&mut Self>, thread: f64) {
-        self.act(thread, |s, id| async move { s.engine.archive(id).await });
+        self.act(thread, |s, id| async move {
+            crate::commands::archive(&s.engine, id).await.map(drop)
+        });
     }
 
     fn trash(self: Pin<&mut Self>, thread: f64) {
-        self.act(thread, |s, id| async move { s.engine.trash(id).await });
+        self.act(thread, |s, id| async move {
+            crate::commands::trash(&s.engine, id).await.map(drop)
+        });
     }
 
     fn move_to(self: Pin<&mut Self>, thread: f64, destination: f64, source: f64) {
@@ -920,9 +924,9 @@ impl qobject::ThreadListModel {
         // Choosing the source again must never remove it.
         let remove = (source > 0.0 && source != destination).then_some(FolderId(source as i64));
         self.act(thread, move |s, id| async move {
-            s.engine
-                .move_to(id, vec![target], remove.into_iter().collect())
+            crate::commands::move_to(&s.engine, id, vec![target], remove.into_iter().collect())
                 .await
+                .map(drop)
         });
     }
 

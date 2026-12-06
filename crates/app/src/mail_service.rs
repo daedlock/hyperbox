@@ -281,6 +281,7 @@ use hyperbox_sync::{AccountState, Event, OutboxState};
 use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 
+use crate::commands;
 use crate::compose::sender::Signature;
 use crate::menu_actions;
 use crate::service::{Service, SyncWindow, service};
@@ -442,47 +443,15 @@ impl qobject::MailService {
 
     fn set_starred(&self, thread: f64, starred: bool) {
         self.run(thread, move |s, id| async move {
-            let messages = s.engine.read(move |store| store.thread(id)).await?;
-            let targets: Vec<_> = if starred {
-                messages.last().map(|(m, _)| m.id).into_iter().collect()
-            } else {
-                messages
-                    .iter()
-                    .filter(|(m, _)| m.flags.starred)
-                    .map(|(m, _)| m.id)
-                    .collect()
-            };
-            for message in targets {
-                let changes = FlagChanges {
-                    starred: Some(starred),
-                    ..FlagChanges::default()
-                };
-                s.engine.set_flags(message, changes).await?;
-            }
-            Ok(())
+            commands::set_starred(&s.engine, id, starred)
+                .await
+                .map(drop)
         });
     }
 
     fn set_unread(&self, thread: f64, unread: bool) {
         self.run(thread, move |s, id| async move {
-            let messages = s.engine.read(move |store| store.thread(id)).await?;
-            let targets: Vec<_> = if unread {
-                messages.last().map(|(m, _)| m.id).into_iter().collect()
-            } else {
-                messages
-                    .iter()
-                    .filter(|(m, _)| !m.flags.seen)
-                    .map(|(m, _)| m.id)
-                    .collect()
-            };
-            for message in targets {
-                let changes = FlagChanges {
-                    seen: Some(!unread),
-                    ..FlagChanges::default()
-                };
-                s.engine.set_flags(message, changes).await?;
-            }
-            Ok(())
+            commands::set_unread(&s.engine, id, unread).await.map(drop)
         });
     }
 
@@ -529,9 +498,7 @@ impl qobject::MailService {
                 .await?;
             // Choosing the source again must never remove it.
             let remove = (source > 0.0 && source != destination).then_some(FolderId(source as i64));
-            s.engine
-                .move_to(id, vec![target], remove.into_iter().collect())
-                .await?;
+            commands::move_to(&s.engine, id, vec![target], remove.into_iter().collect()).await?;
             let _ = qt.queue(move |service| {
                 service.action_completed(QString::from(format!("Moved to {name}").as_str()))
             });
@@ -540,7 +507,9 @@ impl qobject::MailService {
     }
 
     fn unarchive_thread(&self, thread: f64) {
-        self.run(thread, |s, id| async move { s.engine.unarchive(id).await });
+        self.run(thread, |s, id| async move {
+            commands::unarchive(&s.engine, id).await.map(drop)
+        });
     }
 
     fn mark_unread_from(&self, thread: f64, message: f64) {

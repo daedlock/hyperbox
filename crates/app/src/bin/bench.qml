@@ -59,7 +59,7 @@ Window {
         }
         if (recording && resizeWindow.running) {
             if (!resizeDocument) resizeDocument = readerDocument(shell)
-            if (resizeDocument) resizeFrames.push([resizeDocument.width, resizeDocument.layoutWidth, root.width, shell.width])
+            if (resizeDocument) resizeFrames.push([resizeDocument.width, resizeDocument.layoutWidth, root.width, shell.readerPane.width])
         }
     }
 
@@ -167,11 +167,11 @@ Window {
         NumberAnimation { target: root.readerFlickable; property: "contentY"; to: 600; duration: 600 }
         NumberAnimation { target: root.readerFlickable; property: "contentY"; to: 0; duration: 600 }
     }
-    // The page (MailDocument) on show in the reader, found once when the scenario starts: not one
-    // on the stack's shelf, which keeps its width.
+    // The page (MailDocument) on show in the reader, found once when the scenario starts: the page
+    // of a visible body (HtmlBody), not one on the stack's shelf, which keeps its width.
     function readerDocument(item) {
         if (!item.visible) return null
-        if (item.layoutWidth !== undefined) return item
+        if (item.page !== undefined && item.pool !== undefined) return item.page
         for (const child of item.children) {
             const found = readerDocument(child)
             if (found) return found
@@ -204,7 +204,7 @@ Window {
         const range = i => [Math.min(...frames.map(f => f[i])), Math.max(...frames.map(f => f[i]))]
         console.log("BENCH-RESIZE " + JSON.stringify({ frames: frames.length, behind, lagP50: q(.5), lagP99: q(.99), lagMax: sorted[sorted.length - 1] ?? 0,
                                                        layouts: resizeDocument ? resizeDocument.layouts : -1,
-                                                       pageWidth: range(0), windowWidth: range(2), shellWidth: range(3),
+                                                       pageWidth: range(0), windowWidth: range(2), paneWidth: range(3),
                                                        samples: frames.filter((_, i) => i % 25 === 0).map(f => [f[2], f[0], f[1]]) }))
     }
     SequentialAnimation {

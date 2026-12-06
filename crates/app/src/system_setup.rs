@@ -41,8 +41,6 @@ pub mod qobject {
         // The system has a notification settings page that Hyperbox can open (`openSettings`);
         // a desktop without one gets no button.
         #[qproperty(bool, opens_settings, READ, CONSTANT, cxx_name = "opensSettings")]
-        // The person chooses whether the icon shows (the macOS menu bar).
-        #[qproperty(bool, tray_optional, READ, CONSTANT, cxx_name = "trayOptional")]
         type SystemSetup = super::SystemSetupRust;
 
         /// Reads every state again, off the GUI thread.
@@ -82,7 +80,6 @@ pub struct SystemSetupRust {
     banners_off: bool,
     badge: QString,
     tray: QString,
-    tray_optional: bool,
     opens_settings: bool,
 }
 
@@ -98,7 +95,6 @@ impl Default for SystemSetupRust {
             banners_off: false,
             badge: unsupported.clone(),
             tray: unsupported,
-            tray_optional: crate::platform::current().tray_optional(),
             opens_settings: system::has_settings_page(Page::Notifications),
         }
     }

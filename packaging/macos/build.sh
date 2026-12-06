@@ -8,9 +8,10 @@
 #                                             the app's own updates (Velopack), as on Linux
 # Needs: Rust, Qt 6 (QMAKE names its qmake, else qmake6 on PATH), Homebrew's
 # icu4c, vpk (dotnet tool install -g vpk --version 1.2.161) and dmgbuild (pip install dmgbuild).
-# Signing: APPLE_SIGN_IDENTITY names a "Developer ID Application" certificate in the keychain, and
-# APPLE_NOTARY_PROFILE a notarytool keychain profile; without them the bundle gets an ad hoc
-# signature, and macOS asks the person to allow the app once (docs/install.md).
+# Signing: APPLE_SIGN_IDENTITY names a code signing identity in the keychain (its SHA-1 hash or
+# its name): Hyperbox's self-signed certificate, or a "Developer ID Application" certificate. With
+# a Developer ID, APPLE_NOTARY_PROFILE names a notarytool keychain profile. Without an identity
+# the bundle gets an ad hoc signature (docs/release.md).
 # The OAuth clients and the logo key come from the environment (see docs/release.md).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -52,7 +53,7 @@ done
 mkdir -p "$out"
 sign_args=()
 if [ -n "$identity" ]; then
-  sign_args+=(--signAppIdentity "$identity" --signEntitlements packaging/macos/entitlements.plist)
+  sign_args+=(--signAppIdentity "$identity" --signEntitlements packaging/macos/hyperbox.entitlements)
   [ -z "$notary" ] || sign_args+=(--notaryProfile "$notary")
 fi
 # vpk adds its updater (Contents/MacOS/UpdateMac) and the version file (sq.version), signs and

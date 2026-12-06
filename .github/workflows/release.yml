@@ -233,9 +233,9 @@ jobs:
           if-no-files-found: error
 
   # The macOS build (docs/adr/0017, packaging/macos/build.sh): the DMG and the app's update
-  # packages for Apple silicon. Qt comes from Qt's own builds (the same 6.12.0 as Linux). Signing
-  # and notarization run when the "release" environment has the Apple secrets (docs/release.md);
-  # without them the app gets an ad hoc signature.
+  # packages for Apple silicon. Qt comes from Qt's own builds (the same 6.12.0 as Linux). The app
+  # is signed with the certificate in the "release" environment (docs/release.md): Hyperbox's
+  # self-signed one now, a Developer ID with notarization later; without it, ad hoc.
   build-macos:
     needs: prepare
     strategy:
@@ -291,9 +291,12 @@ jobs:
           dotnet tool install -g vpk --version 1.2.161
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
           echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
-      # The Developer ID certificate (a base64 .p12) in a keychain of this run, and the notary
-      # credentials as a notarytool profile. Without the secrets, the build signs ad hoc.
-      - name: Apple signing
+      # The signing certificate (a base64 .p12) in a keychain of this run. Hyperbox's self-signed
+      # certificate gives every release the same designated requirement, so the keychain items
+      # and the permissions (notifications, login item) stay with the app after an update; an
+      # ad hoc signature changes with each build. A Developer ID certificate also gets the
+      # notary credentials as a notarytool profile: Apple notarizes only Developer ID apps.
+      - name: Signing
         env:
           APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -302,22 +305,31 @@ jobs:
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           if [ -z "$APPLE_CERTIFICATE_P12" ]; then
-            echo "::warning::no Apple certificate: the app gets an ad hoc signature, and macOS asks people to allow it once"
+            echo "::warning::no signing certificate: the app gets an ad hoc signature, and each update asks for the keychain and the permissions again"
             exit 0
           fi
           keychain="$RUNNER_TEMP/signing.keychain-db"
           password=$(openssl rand -hex 16)
           security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -lut 3600 "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
           echo "$APPLE_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
           security import "$RUNNER_TEMP/certificate.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A \
             -t cert -f pkcs12 -k "$keychain"
-          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain"
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          # codesign: in the list, or codesign cannot use the key without a prompt
+          # (errSecInternalComponent).
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
           security list-keychain -d user -s "$keychain" login.keychain-db
-          identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -n1)
-          [ -n "$identity" ] || { echo "::error::the certificate is not a Developer ID Application certificate"; exit 1; }
+          # No -v: a self-signed certificate is not trusted ("CSSMERR_TP_NOT_TRUSTED"), and
+          # codesign signs with it all the same. The identity is the certificate's SHA-1 hash.
+          identities=$(security find-identity -p codesigning "$keychain")
+          line=$(echo "$identities" | grep -m1 '"Developer ID Application:' || echo "$identities" | grep -m1 -E '^ +1\) [0-9A-F]{40} ' || true)
+          identity=$(echo "$line" | sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) .*/\1/p')
+          [ -n "$identity" ] || { echo "::error::the .p12 holds no code signing identity"; echo "$identities"; exit 1; }
+          echo "signing with: $line"
           echo "APPLE_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          case "$line" in *'"Developer ID Application:'*) ;; *) exit 0 ;; esac
           if [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_APP_PASSWORD" ]; then
             xcrun notarytool store-credentials hyperbox --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
               --password "$APPLE_APP_PASSWORD" --keychain "$keychain"

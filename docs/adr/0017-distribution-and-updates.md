@@ -46,7 +46,7 @@ The owner chose the channels and rejected Flatpak (2026-11-21).
 ### macOS (2026-12-05)
 - `packaging/macos/build.sh` on a Mac runner: one cargo build, `bundle.py` makes `Hyperbox.app`, `macdeployqt` fills it, `vpk pack` adds the updater (channel `macos-arm64`, pack ID `Hyperbox`) and the finished app goes in the DMG that `dmgbuild` lays out on the brand background (`packaging/macos/dmg/`). The platform layer is docs/adr/0021.
 - The installer (`packaging/install.sh`) handles a Mac: the DMG, the checksum, `Hyperbox.app` to `/Applications`, `~/.local/bin/hyperbox`.
-- Signing and notarization run when the Apple secrets exist (docs/release.md); until the owner joins the Apple Developer Program the app is signed ad hoc, and macOS asks the person to allow it once.
+- The app is signed with Hyperbox's self-signed certificate (2026-12-06, docs/release.md): one identity for every release, so the keychain items and the permissions stay after an update. macOS still asks the person to allow the app once. A Developer ID certificate in the same secrets adds notarization.
 - Apple silicon only; the oldest macOS is the build machine's Homebrew ICU floor (macOS 15 on the `macos-15` runner).
 
 ## Open points (the owner decides)

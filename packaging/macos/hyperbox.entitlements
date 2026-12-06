@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- The hardened runtime entitlements of a Developer ID build. Qt WebEngine (Chromium) runs its
-     renderers with JIT and loads Qt's frameworks from the bundle, which the hardened runtime
-     blocks without these. -->
+<!-- The hardened runtime entitlements of a signed build. The QML engine compiles JavaScript to
+     machine code (JIT), and the app loads Qt's frameworks from the bundle: a self-signed
+     certificate has no team, so library validation would refuse them. vpk takes this file only
+     with the .entitlements extension. -->
 <plist version="1.0">
 <dict>
   <key>com.apple.security.cs.allow-jit</key>

@@ -291,8 +291,18 @@ T.Control {
         // (owner, 2026-12-01: a header that waited for the page felt like a dead click).
         beginOpen()
     }
+    // While the card's width moves (a live window resize), the body lays out again at each
+    // width, and the card takes each height at once: an eased motion ran behind the pointer.
+    onWidthChanged: if (ready) resizing.restart()
+    Timer { id: resizing; interval: 150 }
     onNaturalSpaceChanged: {
         if (!ready) return
+        if (resizing.running && !collapsed) {
+            heightMotion.stop()
+            heightCapped = false
+            spaceBelowHeader = naturalSpace
+            return
+        }
         const target = cappedTarget(naturalSpace)
         moveTo(heightMotion, target)
     }

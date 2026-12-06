@@ -66,6 +66,9 @@ namespace litehtml
 		std::list<shared_ptr<render_item>>	m_tabular_elements;
 		media_query_list_list::vector		m_media_lists;
 		media_features						m_media;
+		// Hyperbox: a length in viewport units was computed from m_media, so a layout at another
+		// viewport computes the styles again (uses_viewport_units) before it renders.
+		mutable bool						m_viewport_units = false;
 		string								m_lang;
 		string								m_culture;
 		string								m_text;
@@ -100,6 +103,7 @@ namespace litehtml
 		void							add_fixed_box(const position& pos);
 		void							add_media_list(media_query_list_list::ptr list);
 		bool							media_changed();
+		bool							uses_viewport_units() const { return m_viewport_units; } // Hyperbox
 		bool							lang_changed();
 		bool							match_lang(const string& lang);
 		void							add_tabular(const std::shared_ptr<render_item>& el);

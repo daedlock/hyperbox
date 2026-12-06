@@ -297,13 +297,9 @@ Window {
         }
         // The person dragged the menu bar item out (macOS): the Settings switch follows.
         function onRemoved() { notificationPrefs.menuBar = false }
-        function onQuitRequested() {
-            if (!shell.item) return Qt.quit()
-            window.settingsOpen = false
-            if (shell.item.compose.mayQuit()) shell.item.compose.quit()
-            // A question before quitting (unsent mail) shows in the window.
-            else window.bringToFront()
-        }
+        // The tray's or the menu bar item's Quit, the Dock menu's Quit and a quit from the
+        // system (macOS): an explicit quit.
+        function onQuitRequested() { window.requestQuit() }
     }
     function explainDenial() {
         // The shell can load before startMail sets desktop: both follow mailOpen.
@@ -401,12 +397,10 @@ Window {
                 updateFlow.prepare()
                 return window.quitApp()
             }
-            window.settingsOpen = false
             const compose = shell.item.compose
             compose.restarting = true
             compose.beforeRestart = () => updateFlow.prepare()
-            if (compose.mayQuit()) compose.quit()
-            else window.bringToFront()
+            window.requestQuit()
         }
     }
     Connections {
@@ -654,6 +648,9 @@ Window {
     property var runsInBackground: () => Tray.available || desktopStarted && desktop.liveProfile && desktop.backgroundAllowed
     onClosing: close => {
         savePlacement()
+        // An explicit quit (`requestQuit`) runs the quit flow, which sets `quitting`: the window
+        // goes, and Qt.quit() ends the app. A close with no quit flow (the window's close button,
+        // or a Qt.quit() from a host) keeps Hyperbox running in the background.
         if (shell.item?.compose.quitting) return
         if (shell.item && runsInBackground()) {
             close.accepted = false
@@ -965,11 +962,18 @@ Window {
         }
     }
 
-    // Quit, after the question about unsent mail (the menu, Ctrl Q).
+    // The one entry for every explicit quit: Ctrl Q, the app menu's Quit (macOS), the tray's
+    // or the menu bar item's Quit, the Dock menu's Quit and a quit from the system (Tray's
+    // quitRequested), the More menu's Quit. It asks about unsent mail, saves the drafts, then
+    // ends the app (`compose.quit`, which sets `quitting`): the window lets its close through
+    // while `quitting` is set, where a close of the window alone only hides it when Hyperbox
+    // runs in the background (`onClosing`). The question shows in the window, which may be
+    // hidden (a quit from the Dock or the tray).
     function requestQuit() {
-        if (!shell.item) return window.close()
+        if (!shell.item) return window.quitApp()
         window.settingsOpen = false
         if (shell.item.compose.mayQuit()) shell.item.compose.quit()
+        else window.bringToFront()
     }
     Shortcut {
         sequence: "Ctrl+Q"

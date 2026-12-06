@@ -11,30 +11,6 @@ use cxx_qt_lib::QString;
 
 use crate::tray::qobject::Tray;
 
-#[cxx_qt::bridge]
-pub mod ffi {
-    unsafe extern "C++" {
-        include!("cxx-qt-lib/qstring.h");
-        type QString = cxx_qt_lib::QString;
-        include!("menubar.h");
-        fn hyperbox_app_menubar_start(
-            name: &QString,
-            title: &QString,
-            open: &QString,
-            compose: &QString,
-            quit: &QString,
-            action: fn(u8),
-        );
-        fn hyperbox_app_menubar_show(
-            image: &[u8],
-            image2x: &[u8],
-            state: &QString,
-            description: &QString,
-        );
-        fn hyperbox_app_menubar_set_visible(visible: bool);
-    }
-}
-
 /// The glyphs (crates/desktop/data/icons/build.py): 18 px at 1x and 36 px at 2x, black and
 /// alpha, as a template image wants.
 const WAITS: (&[u8], &[u8]) = (
@@ -76,17 +52,17 @@ pub fn start(
 ) {
     if TRAY.set(tray).is_ok() {
         let name = QString::from(format!("{}.menubar", hyperbox_core::profile::APP_ID).as_str());
-        ffi::hyperbox_app_menubar_start(&name, title, open, compose, quit, on_action);
+        super::ffi::hyperbox_app_menubar_start(&name, title, open, compose, quit, on_action);
     }
 }
 
 /// Shows or hides the item (Settings › General › Show Hyperbox in the menu bar).
 pub fn set_visible(visible: bool) {
-    ffi::hyperbox_app_menubar_set_visible(visible);
+    super::ffi::hyperbox_app_menubar_set_visible(visible);
 }
 
 /// Shows the glyph for `mail_waits`, the menu's state line and the item's spoken description.
 pub fn show(mail_waits: bool, state: &QString, description: &QString) {
     let (image, image2x) = if mail_waits { WAITS } else { CLEAR };
-    ffi::hyperbox_app_menubar_show(image, image2x, state, description);
+    super::ffi::hyperbox_app_menubar_show(image, image2x, state, description);
 }

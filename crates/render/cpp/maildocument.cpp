@@ -400,6 +400,7 @@ void MailDocument::applyLayout(LayoutResultPtr result)
         QMetaObject::invokeMethod(m_worker, [old] {}, Qt::QueuedConnection);
         m_container = result->container;
         m_document = result->document;
+        m_imagesDropped = false;
         m_container->anchorClicked = [this](const QUrl& url) { emit linkClicked(url); };
         m_container->quoteToggled = [this](int index) {
             m_openQuotes.insert(index);
@@ -511,8 +512,9 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
                 const auto decoded = m_container->images.constFind(op.image);
                 if (decoded == m_container->images.constEnd()) {
                     // Its texture went (the scene graph stopped while the page was on the shelf,
-                    // its decoded images gone with it): a layout decodes it again.
-                    if (m_sources.contains(op.image) && !needsImages) needsImages = true;
+                    // its decoded images gone with it): a layout decodes it again. Not for an
+                    // image the layout could not decode: that one has no texture to lose.
+                    if (m_imagesDropped) needsImages = true;
                     break;
                 }
                 // A texture of its own, never in the atlas: an atlas texture has no mipmaps,
@@ -598,7 +600,10 @@ void MailDocument::listenForImages(bool listened)
     // card takes it back; the decoded images only make textures again, so they go (a newsletter
     // holds 20 MB of them at its drawn size) and come back from the bytes in a layout when a
     // texture is missing (`updatePaintNode`).
-    if (m_container) m_container->images.clear();
+    if (m_container && !m_container->images.isEmpty()) {
+        m_container->images.clear();
+        m_imagesDropped = true;
+    }
 }
 
 int MailDocument::decodedImages() const

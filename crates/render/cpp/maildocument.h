@@ -267,6 +267,8 @@ private:
     // window) is made again from the layout's images, which stay decoded at their drawn size.
     QHash<QString, QSGTexture*> m_textures;
     bool m_texturesStale = false;
+    // The shelf dropped the decoded images of the current layout (`listenForImages`).
+    bool m_imagesDropped = false;
 
     // The selection: text run indexes into the container's ops and characters within them, in
     // document order (`m_selectionStart` first), -1 when none.

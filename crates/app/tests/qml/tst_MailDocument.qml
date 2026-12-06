@@ -46,7 +46,7 @@ Item {
         + "<div dir='rtl'><table cellpadding='0' cellspacing='0'><tr><td style='width:80px'>First</td><td style='width:120px'>Second</td></tr></table></div>"
     // A root with padding; an empty paragraph between two others; <font size=4>; a line that holds
     // only a <br> in a larger font.
-    readonly property string boxBody: "<style>html{padding:16px}</style><div style='background:#0000ff'>Padded root</div>"
+    readonly property string boxBody: "<style>html{width:100%;box-sizing:border-box;padding:16px}</style><div style='background:#0000ff'>Padded root</div>"
         + "<p>Para one</p><p></p><p>Para two</p>"
         + "<p><font size='4'>Large text</font></p>"
         + "<div>Before break</div><div style='line-height:1.15'><font size='4'><br></font></div><div>After break</div>"

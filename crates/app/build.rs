@@ -9,8 +9,9 @@ fn main() {
     embed_logo_key(&app_dir);
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     if target_os == "linux" {
-        // The desktop contacts use the system SQLite. Keep our bundled copy local so their
-        // database handles stay with the library that opened them.
+        // The desktop contacts (libebook from Evolution Data Server, crates/avatars) use the
+        // system SQLite. Keep our bundled copy local so their database handles stay with the
+        // library that opened them (tests/sqlite_linkage.rs checks it).
         let script = app_dir.join("private-sqlite.map");
         println!("cargo:rerun-if-changed={}", script.display());
         println!(
@@ -144,9 +145,8 @@ fn main() {
         // The Dock badge and the menu bar item: Objective-C++, macOS only.
         let builder = if target_os == "macos" {
             builder
-                .file("src/dock.rs")
+                .file("src/macos_ffi.rs")
                 .cpp_file("cpp/dock.mm")
-                .file("src/menubar.rs")
                 .cpp_file("cpp/menubar.mm")
         } else {
             builder
@@ -193,9 +193,9 @@ fn main() {
                 // Avoid a temporary assembly file for each generated QML source.
                 cc.flag_if_supported("-pipe");
                 cc.include("cpp");
-                // The Objective-C++ files hold AppKit objects in globals (the menu bar item):
-                // ARC keeps them alive. Without it, the status item died when hidden, and
-                // showing it again crashed the app.
+                // The Objective-C++ files (dock.mm, menubar.mm) keep their AppKit objects under ARC:
+                // without it, an object a getter returns (the menu bar's status item) is freed when
+                // the autorelease pool drains, and the next message to it crashes the app.
                 if target_os == "macos" {
                     cc.flag("-fobjc-arc");
                 }

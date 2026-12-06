@@ -37,6 +37,12 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "requestBackground"]
         fn request_background(self: Pin<&mut DesktopNotifications>, autostart: bool);
+        /// The state the desktop holds, with no change where the desktop can be read (macOS
+        /// Login Items: the person may have removed Hyperbox there). Where it cannot (the Linux
+        /// portal), it asks again for `stored`, the person's last choice.
+        #[qinvokable]
+        #[cxx_name = "readBackground"]
+        fn read_background(self: Pin<&mut DesktopNotifications>, stored: bool);
         #[qinvokable]
         #[cxx_name = "stillRunning"]
         fn still_running(self: &DesktopNotifications);
@@ -116,7 +122,7 @@ impl Preferences {
 /// same notifier as new mail, to check the desktop shows Hyperbox's notifications.
 pub fn send_test_notification() -> i32 {
     #[cfg(target_os = "macos")]
-    crate::dock::register_with_appkit();
+    crate::platform::macos::dock::register_with_appkit();
     match notify_once("Hyperbox test", "Desktop notifications work.") {
         Ok(sent) => {
             println!("Sent a test notification ({sent}).");
@@ -285,7 +291,31 @@ impl qobject::DesktopNotifications {
         }
     }
 
-    fn request_background(mut self: Pin<&mut Self>, autostart: bool) {
+    fn request_background(self: Pin<&mut Self>, autostart: bool) {
+        self.ask_background(hyperbox_desktop::notifications::request_background(
+            autostart,
+        ));
+    }
+
+    #[cfg(target_os = "macos")]
+    fn read_background(self: Pin<&mut Self>, _stored: bool) {
+        self.ask_background(hyperbox_desktop::notifications::background());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn read_background(self: Pin<&mut Self>, stored: bool) {
+        self.request_background(stored);
+    }
+
+    /// Runs `ask` (a request or a read of the desktop's background permission) and shows its
+    /// answer in `backgroundAllowed`, `autostart` and `backgroundReady`.
+    fn ask_background<E: std::fmt::Display>(
+        mut self: Pin<&mut Self>,
+        ask: impl std::future::Future<
+            Output = Result<hyperbox_desktop::notifications::BackgroundPermission, E>,
+        > + Send
+        + 'static,
+    ) {
         if !self.live_profile || self.requesting {
             return;
         }
@@ -294,33 +324,29 @@ impl qobject::DesktopNotifications {
         self.as_mut().background_ready_changed();
         let qt = self.qt_thread();
         service().spawn(async move {
-            use hyperbox_desktop::notifications::{debug, request_background};
+            use hyperbox_desktop::notifications::debug;
             // The notifier never waits for this. A portal that does not answer (stopped,
             // restarting) must not leave the request open for the rest of the run.
-            let permission = match tokio::time::timeout(
-                std::time::Duration::from_secs(30),
-                request_background(autostart),
-            )
-            .await
-            {
-                Ok(Ok(permission)) => {
-                    debug(|| {
-                        format!(
-                            "background portal: background {}, autostart {}",
-                            permission.background, permission.autostart
-                        )
-                    });
-                    Some(permission)
-                }
-                Ok(Err(e)) => {
-                    debug(|| format!("background portal failed: {e}"));
-                    None
-                }
-                Err(_) => {
-                    debug(|| "background portal did not answer in 30 s".into());
-                    None
-                }
-            };
+            let permission =
+                match tokio::time::timeout(std::time::Duration::from_secs(30), ask).await {
+                    Ok(Ok(permission)) => {
+                        debug(|| {
+                            format!(
+                                "background portal: background {}, autostart {}",
+                                permission.background, permission.autostart
+                            )
+                        });
+                        Some(permission)
+                    }
+                    Ok(Err(e)) => {
+                        debug(|| format!("background portal failed: {e}"));
+                        None
+                    }
+                    Err(_) => {
+                        debug(|| "background portal did not answer in 30 s".into());
+                        None
+                    }
+                };
             let _ = qt.queue(move |mut bridge| {
                 {
                     let mut data = bridge.as_mut().rust_mut();

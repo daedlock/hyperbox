@@ -1,13 +1,13 @@
-//! The macOS appearance, from the user defaults: light or dark (`AppleInterfaceStyle`), the accent
-//! (`AppleAccentColor`, one of Apple's eight) and Reduce Motion (`reduceMotion` in
-//! `com.apple.universalaccess`). The defaults are safe to read from any thread, so no AppKit is
-//! needed. A change comes as a distributed notification.
+//! The macOS appearance: light or dark (`AppleInterfaceStyle`) and the accent (`AppleAccentColor`,
+//! one of Apple's eight) from the user defaults, and Reduce Motion from `NSWorkspace`. Both are
+//! safe to read from any thread. A change of the appearance or the accent comes as a distributed
+//! notification, a change of Reduce Motion as a workspace notification.
 
 use block2::RcBlock;
-use objc2::AnyThread;
+use objc2_app_kit::{NSWorkspace, NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification};
 use objc2_foundation::{
-    NSDistributedNotificationCenter, NSNumber, NSOperationQueue, NSString, NSUserDefaults,
-    ns_string,
+    NSDistributedNotificationCenter, NSNotification, NSNotificationCenter, NSNumber,
+    NSOperationQueue, NSString, NSUserDefaults, ns_string,
 };
 
 use crate::Appearance;
@@ -51,12 +51,7 @@ pub fn read() -> Appearance {
         .objectForKey(ns_string!("AppleAccentColor"))
         .and_then(|value| value.downcast::<NSNumber>().ok())
         .map(|number| number.integerValue() as i64);
-    // Another app's domain: a suite named after it reads it.
-    let reduce_motion = NSUserDefaults::initWithSuiteName(
-        NSUserDefaults::alloc(),
-        Some(ns_string!("com.apple.universalaccess")),
-    )
-    .is_some_and(|access| access.boolForKey(ns_string!("reduceMotion")));
+    let reduce_motion = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
     Appearance {
         scheme: Some(scheme),
         accent: Some(srgb(accent(accent_value))),
@@ -66,7 +61,7 @@ pub fn read() -> Appearance {
             "scheme: AppleInterfaceStyle".into(),
             "accent: AppleAccentColor".into(),
             "neutral: macOS window color".into(),
-            "motion: reduceMotion".into(),
+            "motion: Reduce Motion".into(),
         ],
         origin: Some("From macOS".into()),
     }
@@ -78,29 +73,44 @@ const CHANGES: [&str; 2] = [
     "AppleColorPreferencesChangedNotification",
 ];
 
-/// Calls `f` on the main thread each time the appearance or the accent changes, until `f`
-/// returns false. The observers stay for the life of the process.
+/// Calls `f` on the main thread each time the appearance, the accent or Reduce Motion changes.
+/// The observers stay for the life of the process.
 pub fn watch(f: impl Fn() -> bool + Send + Sync + 'static) {
     let f = std::sync::Arc::new(f);
-    let center = NSDistributedNotificationCenter::defaultCenter();
+    let distributed = NSDistributedNotificationCenter::defaultCenter();
     for name in CHANGES {
-        let f = f.clone();
-        let block = RcBlock::new(move |_notification| {
-            f();
-        });
-        // SAFETY: the block captures only an `Arc` of a `Send + Sync` closure, and the main
-        // queue runs it on the main thread, where Qt's event loop runs the run loop.
-        let observer = unsafe {
-            center.addObserverForName_object_queue_usingBlock(
-                Some(&NSString::from_str(name)),
-                None,
-                Some(&NSOperationQueue::mainQueue()),
-                &block,
-            )
-        };
-        // The center removes an observer when its token goes; the watch lasts the process.
-        std::mem::forget(observer);
+        observe(&distributed, &NSString::from_str(name), f.clone());
     }
+    // Reduce Motion posts no distributed notification: the workspace's own center tells apps.
+    // SAFETY: an AppKit constant, valid for the life of the process.
+    let reduce_motion = unsafe { NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification };
+    observe(
+        &NSWorkspace::sharedWorkspace().notificationCenter(),
+        reduce_motion,
+        f,
+    );
+}
+
+fn observe(
+    center: &NSNotificationCenter,
+    name: &NSString,
+    f: std::sync::Arc<impl Fn() -> bool + Send + Sync + 'static>,
+) {
+    let block = RcBlock::new(move |_notification: std::ptr::NonNull<NSNotification>| {
+        f();
+    });
+    // SAFETY: the block captures only an `Arc` of a `Send + Sync` closure, and the main queue
+    // runs it on the main thread, where Qt's event loop runs the run loop.
+    let observer = unsafe {
+        center.addObserverForName_object_queue_usingBlock(
+            Some(name),
+            None,
+            Some(&NSOperationQueue::mainQueue()),
+            &block,
+        )
+    };
+    // The center removes an observer when its token goes; the watch lasts the process.
+    std::mem::forget(observer);
 }
 
 #[cfg(test)]

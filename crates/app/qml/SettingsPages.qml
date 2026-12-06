@@ -36,6 +36,7 @@ Item {
         id: noSystem
         readonly property string defaultMail: "unsupported"
         readonly property string login: "unsupported"
+        readonly property bool loginItem: false
         readonly property string notifications: "unsupported"
         readonly property string badge: "unsupported"
         readonly property string tray: "unsupported"
@@ -47,6 +48,19 @@ Item {
         target: root.notifications
         enabled: root.system.login !== "unsupported"
         function onLoginChanged() { root.system.refresh() }
+    }
+    // The person can remove Hyperbox from the system's login items: the switch follows. Not while
+    // a request runs (its answer sets the choice), and never for a test or demo profile, which
+    // keeps its own choice and does not touch the login items.
+    function followLoginItem() {
+        if (system.login !== "unsupported" && desktop.liveProfile && desktop.backgroundReady
+                && notifications.login !== system.loginItem)
+            notifications.login = system.loginItem
+    }
+    Connections {
+        target: root.system
+        function onLoginItemChanged() { root.followLoginItem() }
+        function onLoginChanged() { root.followLoginItem() }
     }
     // { preparedPages } (QtCore Settings in Main.qml; the reader reads it).
     required property QtObject advanced
@@ -559,7 +573,7 @@ Item {
                     }
                 }
                 SettingRow {
-                    visible: generalPage.flow.appimage
+                    visible: generalPage.flow.selfUpdating
                     title: qsTr("Install updates automatically")
                     description: qsTr("Hyperbox installs a new version when you quit.")
                     Switch {
@@ -1316,7 +1330,7 @@ Item {
 
         readonly property QtObject flow: root.updates
         readonly property string kind: flow.kind
-        readonly property string tag: kind === "appimage" ? "AppImage" : kind === "bundle" ? qsTr("macOS app")
+        readonly property string tag: kind === "selfUpdating" ? flow.installLabel
             : kind === "package" ? (flow.source.packageLabel !== "" ? flow.source.packageLabel : qsTr("distribution package"))
             : qsTr("source build")
         readonly property var notes: flow.installedNotes

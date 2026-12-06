@@ -31,6 +31,10 @@ pub struct MailTheme {
     /// instead of sitting in frames of its own (artboard ReadHtml, "match theme"). A block inside
     /// the content (a shaded tile, #eee and darker) keeps its shade.
     pub page: bool,
+    /// The mail paints a ground of its own: a background that is not transparent and not the
+    /// page's own white or light grey, or a background image. Without one, the mail was written
+    /// for any page (a personal mail), and the reader shows it in the theme (`html::document`).
+    pub painted: bool,
     mapped: HashMap<(Role, [u64; 4], bool), Oklch>,
     text_on_ground: HashMap<([u64; 4], [u64; 4]), Oklch>,
 }
@@ -65,6 +69,7 @@ impl MailTheme {
         Self {
             poles,
             page: false,
+            painted: false,
             mapped: HashMap::new(),
             text_on_ground: HashMap::new(),
         }
@@ -72,12 +77,14 @@ impl MailTheme {
 
     pub fn map(&mut self, color: Oklch, role: Role) -> Oklch {
         let page = self.page && role == Role::Background;
+        let l = if color.l > 0.99999 { 1. } else { color.l };
+        let page_ground = page && l >= PAGE_GROUND && neutral_background(color, l);
+        self.painted |= role == Role::Background && color.alpha > 0.0 && !page_ground;
         let key = (role, channels(color), page);
         if let Some(cached) = self.mapped.get(&key) {
             return *cached;
         }
-        let l = if color.l > 0.99999 { 1. } else { color.l };
-        let mapped = if page && l >= PAGE_GROUND && neutral_background(color, l) {
+        let mapped = if page_ground {
             self.poles.surface.with_alpha(color.alpha)
         } else {
             self.poles.map(color, role)

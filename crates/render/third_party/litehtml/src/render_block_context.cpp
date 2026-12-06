@@ -126,7 +126,7 @@ litehtml::pixel_t litehtml::render_item_block_context::_render_content(pixel_t /
                     }
                 }
 
-				pixel_t auto_margin = el->calc_auto_margins(child_width);
+				pixel_t auto_margin = el->calc_auto_margins(child_width, css().get_text_align() == text_align_legacy_center);
 				if(auto_margin != 0)
 				{
 					el->pos().x += auto_margin;

@@ -12,6 +12,9 @@ Item {
     property int settled: 0
     property int receipt: -1
     property int other: -1
+    property int personal: -1
+    // The theme's base style (html::THEMED): the page reads in the theme's colors.
+    readonly property string themedStyle: "html,body:not([bgcolor]):not([background]){background-color:var(--hb-surface)}"
     property string themedPage
     property string senderPage
     Main { id: main }
@@ -52,10 +55,12 @@ Item {
                   if (!main.visible || !test.shell) return false
                   const s = test.shell
                   for (let i = 0; i < s.threads.threadCount; i++) {
-                      if (s.threads.data(s.threads.index(i, 0), 0x0102) === "Your receipt from Fly.io") test.receipt = i
+                      const subject = s.threads.data(s.threads.index(i, 0), 0x0102)
+                      if (subject === "Your receipt from Fly.io") test.receipt = i
+                      else if (subject === "Photos from the weekend") test.personal = i
                       else if (test.other < 0) test.other = i
                   }
-                  return test.receipt >= 0 && test.other >= 0
+                  return test.receipt >= 0 && test.other >= 0 && test.personal >= 0
               }, then: () => {
                   test.shell.blockRemoteImages = true
                   test.shell.listPane.currentIndex = test.receipt
@@ -64,7 +69,7 @@ Item {
             { what: "the page settles", until: () => htmlBody()?.rendered.includes("Receipt from Fly.io") && more() && htmlBody().ready && ++test.settled >= 8,
               then: () => {
                   test.themedPage = htmlBody().rendered
-                  check(htmlBody().themed && test.themedPage.includes("oklch("), "formatted mail uses the theme by default")
+                  check(htmlBody().themed && test.themedPage.includes(test.themedStyle), "formatted mail uses the theme by default")
                   click(more())
               } },
             { what: "the menu offers sender colors", until: () => action(),
@@ -76,6 +81,7 @@ Item {
               then: () => {
                   test.senderPage = htmlBody().rendered
                   check(test.senderPage.includes("Content-Security-Policy"), "sender colors retain the image policy")
+                  check(!test.senderPage.includes(test.themedStyle), "sender colors are not the theme's")
                   click(more())
               } },
             { what: "the menu offers themed colors", until: () => action(),
@@ -96,6 +102,12 @@ Item {
             { what: "the global setting reaches the open page", until: () => htmlBody() && htmlBody().rendered === test.senderPage,
               then: () => {
                   check(!test.shell.matchHtmlMail, "the global setting updates the open page")
+                  test.shell.listPane.currentIndex = test.personal
+              } },
+            // A mail with no colors of its own reads in the theme with the setting off too.
+            { what: "the personal mail opens", until: () => htmlBody()?.rendered.includes("The photos from the weekend are up") && htmlBody().ready,
+              then: () => {
+                  check(!htmlBody().themed && htmlBody().rendered.includes(test.themedStyle), "a personal mail reads in the theme with the setting off")
                   console.info("Themed mail controls verified")
               } },
         ]

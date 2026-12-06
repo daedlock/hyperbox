@@ -1127,7 +1127,8 @@ Window {
         desktop.setForeground(lookingAtMail)
         desktop.setCalendarShown(lookingAtCalendar)
         configureNotifications()
-        if (desktop.liveProfile) desktop.requestBackground(notificationPrefs.login)
+        // Read, not set: on macOS the person may have removed Hyperbox from Login Items since.
+        if (desktop.liveProfile) desktop.readBackground(notificationPrefs.login)
         notifyUpdate()
         showTrayIcon()
         Tray.setBadge(badgeCount)

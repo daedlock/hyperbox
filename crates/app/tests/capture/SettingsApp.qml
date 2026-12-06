@@ -82,6 +82,7 @@ Item {
         property string defaultMail: "ok"
         readonly property string mailHandler: "Mail"
         property string login: "ok"
+        readonly property bool loginItem: false
         property string notifications: "ok"
         property bool bannersOff: false
         property string badge: "ok"

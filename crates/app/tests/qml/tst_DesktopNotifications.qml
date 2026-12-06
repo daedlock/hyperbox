@@ -43,6 +43,8 @@ Item {
         function setCalendarShown(value) { calendarShown = value }
         function configure(all, json, twelveHour) { scope = all; accounts = JSON.parse(json) }
         function stillRunning() { firstClose++ }
+        // The Linux portal cannot be read: it asks again.
+        function readBackground(login) { requestBackground(login) }
         function requestBackground(login) {
             if (login) loginRequests++
             backgroundReady = false

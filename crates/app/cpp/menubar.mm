@@ -7,9 +7,11 @@
 
 #import <AppKit/AppKit.h>
 
+// AppKit objects here are owned under ARC only (build.rs sets -fobjc-arc).
 #if !__has_feature(objc_arc)
-#error "menubar.mm keeps AppKit objects in globals: build it with -fobjc-arc (crates/app/build.rs)"
+#error "build with -fobjc-arc"
 #endif
+
 
 // Qt's application delegate takes the Dock menu through this message.
 @protocol HyperboxDockMenu

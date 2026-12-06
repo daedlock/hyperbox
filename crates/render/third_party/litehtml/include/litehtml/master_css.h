@@ -168,8 +168,11 @@ hr {
 
 /***************** TABLES ********************/
 
+/* Hyperbox: a table's width, min-width and max-width size its border box, as in browsers
+   (Chromium's html.css); an author's box-sizing still wins. */
 table {
 	display: table;
+	box-sizing: border-box;
 	border-collapse: separate;
 	border-spacing: 2px;
 	border-top-color:gray;
@@ -244,13 +247,6 @@ table[align=center] {
 *[dir=ltr] {
    direction: ltr;
    text-align: left;
-}
-
-/* Hyperbox: the legacy `align=center` (and <center>) centers block children too, as browsers do
-   with text-align: -webkit-center; mail centers its tables with `<td align="center">`. */
-center > table, center > div, *[align=center] > table, *[align=center] > div {
-   margin-left: auto;
-   margin-right: auto;
 }
 
 caption {

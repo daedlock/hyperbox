@@ -147,6 +147,20 @@ use hyperbox_sync::Event;
 use serde_json::json;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
+/// The runtime that fetches images: its own, so a page needs no mail store to show one (a reader
+/// in a test or a capture has none), one thread.
+fn image_runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("images")
+            .enable_all()
+            .build()
+            .expect("the image runtime starts")
+    })
+}
+
 /// The bytes of a remote image, or none: a plain GET with the app's own client (rustls, no
 /// redirects, 15 s), capped at 8 MiB. The URL never reaches the log.
 async fn remote_image(url: &str) -> Option<Vec<u8>> {
@@ -160,7 +174,12 @@ async fn remote_image(url: &str) -> Option<Vec<u8>> {
             .expect("the image client builds with its defaults")
     });
     const MOST: u64 = 8 * 1024 * 1024;
-    let response = client.get(url).send().await.ok()?;
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .inspect_err(|e| log::debug!("an image did not load: {e}"))
+        .ok()?;
     if !response.status().is_success() || response.content_length().is_some_and(|n| n > MOST) {
         return None;
     }
@@ -291,7 +310,7 @@ impl qobject::ThreadReader {
         if !(target.starts_with("https://") || target.starts_with("http://")) {
             return;
         }
-        service().spawn(async move {
+        image_runtime().spawn(async move {
             let bytes = remote_image(&target).await.unwrap_or_default();
             let _ =
                 qt.queue(move |reader| reader.image_ready(url, QByteArray::from(bytes.as_slice())));

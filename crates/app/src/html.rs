@@ -292,6 +292,9 @@ pub fn document(html: &str, images: bool, look: &str, themed: bool) -> String {
         theme::Page::OwnScheme(author) => (author.as_str(), "html{color-scheme:var(--hb-scheme)}"),
         theme::Page::Original => (html, ""),
     };
+    // The mail's color-scheme queries take the reader's scheme, whatever the page kind.
+    let pinned = theme::pin_scheme(html, look);
+    let html = pinned.as_deref().unwrap_or(html);
     let html = fold_quotes(&inert_link_tags(&fit_root(html)), false, &fold_label(look));
     let head = head(images, look, base_style);
     // After a doctype, so the page keeps its standards mode.
@@ -372,7 +375,7 @@ fn fold_quotes(html: &str, text_lines: bool, label: &str) -> String {
         if lines > FOLD_LINES || text.trim().chars().count() > FOLD_CHARS {
             out.push_str(&html[done..range.start]);
             out.push_str(&format!(
-                "<details class=\"hb-quote\" id=\"hb-quote-{folds}\"><summary></summary>"
+                "<details class=\"hb-quote\" id=\"hb-quote-{folds}\"><summary>{label}</summary>"
             ));
             folds += 1;
             out.push_str(quote);
@@ -496,6 +499,34 @@ fn inert_link_tags(html: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_readers_scheme_is_pinned_into_every_pages_queries() {
+        let mail = "<style>@media (prefers-color-scheme:dark) and (min-width:200px){.box{height:220px}}</style>\
+                    <style media=\"(prefers-color-scheme:light)\">.box{height:90px}</style><div class=\"box\">Mail</div>";
+        let dark = "--hb-scheme:dark;--hb-surface:#222;--hb-fg:#eee;--hb-link:#acf";
+        let light = "--hb-scheme:light;--hb-surface:#fff;--hb-fg:#111;--hb-link:#36c";
+        for themed in [true, false] {
+            let page = document(mail, false, dark, themed);
+            assert!(
+                page.contains("@media (min-width:0px) and (min-width:200px)"),
+                "{page}"
+            );
+            assert!(
+                page.contains("<style>@media (min-width:99999px){.box{height:90px}}</style>"),
+                "{page}"
+            );
+            let page = document(mail, false, light, themed);
+            assert!(
+                page.contains("@media (min-width:99999px) and (min-width:200px)"),
+                "{page}"
+            );
+            assert!(
+                page.contains("<style>@media (min-width:0px){.box{height:90px}}</style>"),
+                "{page}"
+            );
+        }
+    }
+
     use super::*;
 
     fn body(text: Option<&str>, html: Option<&str>) -> MessageBody {

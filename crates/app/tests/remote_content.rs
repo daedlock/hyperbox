@@ -61,8 +61,9 @@ Item {{
     id: test
     property bool busy: true
     width: 800; height: 600
-    // The reader fetches the images the page may show.
-    ThreadReader {{ id: reader }}
+    // The reader fetches the images the page may show (its id is not `reader`: inside the body,
+    // that name is the body's own property).
+    ThreadReader {{ id: fetcher }}
     Loader {{
         id: later
         active: false
@@ -70,7 +71,7 @@ Item {{
             width: 800
             html: {html}
             images: {images}
-            reader: reader
+            reader: fetcher
             onReadyChanged: if (ready) done.start()
         }}
     }}
@@ -126,14 +127,14 @@ async fn html_text_is_visible_while_an_allowed_image_is_still_loading() {
 import Hyperbox
 Item {{
     property bool busy: !later.item || !later.item.ready || later.item.pageHeight < 120
-    ThreadReader {{ id: reader }}
+    ThreadReader {{ id: fetcher }}
     Loader {{
         id: later
         active: false
         sourceComponent: HtmlBody {{
             width: 800
             images: true
-            reader: reader
+            reader: fetcher
             html: {document}
         }}
     }}

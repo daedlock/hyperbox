@@ -254,8 +254,11 @@ Item {
         stopSwipe()
         if (commit) popBySwipe(false)
     }
-    // The swipe's pages back at rest, as before it began.
+    // The swipe's pages back at rest, as before it began. Only a swipe touches the swipe state:
+    // set(), open() and back() call this first, and with no swipe or settle there is nothing to
+    // put back (an access to the state's pages on a stack that is going away warned).
     function stopSwipe() {
+        if (!swipe.active && !settleMotion.running) return
         halt()
         swipe.active = false
         swipe.commit = false

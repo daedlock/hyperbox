@@ -314,7 +314,7 @@ QSize HtmlContainer::imageSize(const QString& key)
     return size;
 }
 
-void HtmlContainer::decodeDrawn(qreal scale)
+void HtmlContainer::decodeDrawn(qreal scale, const QHash<QString, QImage>& decoded)
 {
     QHash<QString, QSizeF> shown;
     for (const auto& op : ops) {
@@ -326,12 +326,18 @@ void HtmlContainer::decodeDrawn(qreal scale)
     for (auto it = shown.cbegin(); it != shown.cend(); ++it) {
         const QSize natural = imageSize(it.key());
         if (!natural.isValid() || it->isEmpty()) continue;
+        const qreal factor = qMin<qreal>(1, qMax(it->width() / natural.width(), it->height() / natural.height()));
+        const QSize target = factor < 1 ? QSize(qMax(1, qCeil(natural.width() * factor)), qMax(1, qCeil(natural.height() * factor)))
+                                        : natural;
+        const auto kept = decoded.constFind(it.key());
+        if (kept != decoded.constEnd() && kept->size() == target) {
+            images.insert(it.key(), *kept);
+            continue;
+        }
         QBuffer buffer;
         buffer.setData(sources.value(it.key()));
         QImageReader reader(&buffer);
-        const qreal factor = qMin<qreal>(1, qMax(it->width() / natural.width(), it->height() / natural.height()));
-        if (factor < 1)
-            reader.setScaledSize(QSize(qMax(1, qCeil(natural.width() * factor)), qMax(1, qCeil(natural.height() * factor))));
+        if (factor < 1) reader.setScaledSize(target);
         QImage image = reader.read();
         if (image.isNull()) continue;
         // A palette PNG with transparency or a grayscale one draws with its alpha, as the rest.

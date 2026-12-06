@@ -8,6 +8,7 @@
 #include <QtCore/QVariantMap>
 #include <QtGui/QColor>
 #include <QtGui/QFont>
+#include <QtGui/QImage>
 #include <QtQml/qqmlregistration.h>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QSGTexture>
@@ -37,8 +38,10 @@ struct LayoutJob {
     QSizeF screen;
     // Device px per item px: the images decode at the size they show.
     qreal devicePixelRatio = 1;
-    // The bytes of the remote images the host fetched.
+    // The bytes of the remote images the host fetched, and the images the last layout decoded
+    // (reused at the same size).
     QHash<QString, QByteArray> sources;
+    QHash<QString, QImage> decoded;
 };
 
 // What a layout made: the container with its drawing and the document for hit tests; a null
@@ -232,6 +235,9 @@ private:
     // again once the width settles (`m_refit`).
     bool m_keepScale = false;
     QTimer* m_refit = nullptr;
+    // Images that come one after the other (a newsletter's, as the network answers) lay the
+    // page out once together, not once each.
+    QTimer* m_imagesSettle = nullptr;
 
     std::shared_ptr<HtmlContainer> m_container;
     std::shared_ptr<litehtml::document> m_document;

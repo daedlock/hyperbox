@@ -5,7 +5,8 @@ import Hyperbox.Ui
 // The list under a Select or a field (.hb-listbox): a raised card, 280 px wide by default, at
 // most 320 px high, then it scrolls.
 //     Listbox { options: [{ value: "14", label: "14 days" }, …]; value: "14"; onChosen: v => … }
-// An option is a string or { value, label, hint, icon, account, disabled, reason }. Up, Down, Home
+// An option is a string or { value, label, hint, detail, icon, account, disabled, reason }: `detail`
+// is a second line in the list only. Up, Down, Home
 // and End move the keyboard's current option and skip disabled ones; letters move to the next
 // option that starts with them; Enter or a click chooses; Esc and Tab close with no change
 // (`dismissed(move)`). The opener places it and gives focus back.
@@ -104,6 +105,7 @@ T.Popup {
             width: ListView.view.width
             text: modelData.label
             hint: modelData.hint ?? ""
+            detail: modelData.detail ?? ""
             iconName: modelData.icon ?? ""
             account: modelData.account ?? 0
             mark: modelData.color ?? "transparent"

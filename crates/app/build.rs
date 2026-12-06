@@ -193,6 +193,12 @@ fn main() {
                 // Avoid a temporary assembly file for each generated QML source.
                 cc.flag_if_supported("-pipe");
                 cc.include("cpp");
+                // The Objective-C++ files (dock.mm, menubar.mm) keep their AppKit objects under ARC:
+                // without it, an object a getter returns (the menu bar's status item) is freed when
+                // the autorelease pool drains, and the next message to it crashes the app.
+                if target_os == "macos" {
+                    cc.flag("-fobjc-arc");
+                }
                 // QPA delivers platform wheel events and activates the existing Wayland surface.
                 if wayland {
                     cc.define("HYPERBOX_QT_WAYLAND", None);

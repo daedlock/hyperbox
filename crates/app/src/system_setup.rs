@@ -28,6 +28,9 @@ pub mod qobject {
         #[qproperty(QString, mail_handler, READ, NOTIFY, cxx_name = "mailHandler")]
         // The login item runs: `needsYou` while the system waits for the person's approval.
         #[qproperty(QString, login, READ, NOTIFY)]
+        // Hyperbox is in the system's login items (on, or waiting for approval); read where
+        // `login` is not `unsupported`. The person can remove it there: Settings follows.
+        #[qproperty(bool, login_item, READ, NOTIFY, cxx_name = "loginItem")]
         #[qproperty(QString, notifications, READ, NOTIFY)]
         // Notifications are allowed, but the system shows no banners for Hyperbox (`needsYou`).
         #[qproperty(bool, banners_off, READ, NOTIFY, cxx_name = "bannersOff")]
@@ -70,6 +73,7 @@ pub struct SystemSetupRust {
     default_mail: QString,
     mail_handler: QString,
     login: QString,
+    login_item: bool,
     notifications: QString,
     banners_off: bool,
     badge: QString,
@@ -84,6 +88,7 @@ impl Default for SystemSetupRust {
             default_mail: unsupported.clone(),
             mail_handler: QString::default(),
             login: unsupported.clone(),
+            login_item: false,
             notifications: unsupported.clone(),
             banners_off: false,
             badge: unsupported.clone(),
@@ -98,6 +103,7 @@ struct Reading {
     default_mail: &'static str,
     mail_handler: String,
     login: &'static str,
+    login_item: bool,
     notifications: &'static str,
     banners_off: bool,
     badge: &'static str,
@@ -112,15 +118,17 @@ mod platform {
 
     pub fn read() -> Reading {
         let state = system::notifications();
+        let login = system::login();
         let (mail_handler, ours) = system::mail_handler().unwrap_or_default();
         let allowed = state.is_some_and(|s| matches!(s.notifications, Notifications::On));
         Reading {
             default_mail: if ours { "ok" } else { "needsYou" },
             mail_handler,
-            login: match system::login() {
+            login: match login {
                 Login::Approval => "needsYou",
                 Login::On | Login::Off => "ok",
             },
+            login_item: matches!(login, Login::On | Login::Approval),
             notifications: match state.map(|s| s.notifications) {
                 Some(Notifications::Unasked) => "unasked",
                 Some(Notifications::On) => "ok",
@@ -172,6 +180,7 @@ mod platform {
             default_mail: UNSUPPORTED,
             mail_handler: String::new(),
             login: UNSUPPORTED,
+            login_item: false,
             notifications: UNSUPPORTED,
             banners_off: false,
             badge: UNSUPPORTED,
@@ -231,6 +240,7 @@ impl qobject::SystemSetup {
             mail_handler_changed,
             QString::from(reading.mail_handler.as_str())
         );
+        set!(login_item, login_item_changed, reading.login_item);
         set!(login, login_changed, QString::from(reading.login));
         set!(
             notifications,

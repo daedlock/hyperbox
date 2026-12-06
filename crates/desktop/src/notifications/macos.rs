@@ -340,6 +340,23 @@ pub async fn request_background(autostart: bool) -> Result<BackgroundPermission>
     })
 }
 
+/// The state now, with no change: Hyperbox follows what the person set in Login Items, and never
+/// registers again an item the person removed there.
+pub async fn background() -> Result<BackgroundPermission> {
+    let autostart = tokio::task::spawn_blocking(|| {
+        matches!(
+            crate::macos::system::login(),
+            crate::macos::system::Login::On | crate::macos::system::Login::Approval
+        )
+    })
+    .await
+    .map_err(|e| Error(e.to_string()))?;
+    Ok(BackgroundPermission {
+        background: true,
+        autostart,
+    })
+}
+
 /// Sets the login item to `wanted` and returns whether it is registered. A registered item that
 /// waits for the person's approval in Login Items counts as on: Settings shows that wait.
 fn login_item(wanted: bool) -> bool {

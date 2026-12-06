@@ -40,12 +40,15 @@ T.Popup {
     ]
 
     // Centered, 120 px from the top of the window (the Shortcuts artboard). A modal places itself
-    // (docs/adr/0003).
+    // (docs/adr/0003). A sheet taller than that leaves (fewer columns in a low window) starts 16 px
+    // from the top and scrolls its groups.
     parent: T.Overlay.overlay
+    readonly property real windowHeight: parent ? parent.height : 0
+    readonly property bool tall: implicitContentHeight > windowHeight - 136
     x: Math.round(((parent ? parent.width : 0) - width) / 2)
-    y: 120
+    y: tall ? 16 : 120
     implicitWidth: implicitContentWidth
-    implicitHeight: implicitContentHeight
+    implicitHeight: tall ? windowHeight - 32 : implicitContentHeight
     padding: 0
     modal: true
     focus: true
@@ -93,55 +96,92 @@ T.Popup {
                 }
             }
 
-            // .hb-shortcuts__grid: three equal columns, gap 18px.
-            RowLayout {
+            // .hb-shortcuts__grid: columns of groups, gap 18px. Each column is at least as wide as
+            // its widest row, and the columns share the rest: no label is cut. As many columns as
+            // fit: every group gets one at the design's width; a 700 px window holds two.
+            Flickable {
+                id: scroller
                 Layout.fillWidth: true
-                spacing: 18
+                Layout.fillHeight: true
+                implicitHeight: grid.implicitHeight
+                contentHeight: grid.implicitHeight
+                interactive: contentHeight > height
+                clip: interactive
+                boundsBehavior: Flickable.StopAtBounds
 
-                Repeater {
-                    // Rows exist only while the sheet shows: a closed sheet costs no objects.
-                    model: control.visible ? control.groups : []
-                    delegate: ColumnLayout {
-                        id: group
-                        required property var modelData
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 0
-                        Layout.horizontalStretchFactor: 1
-                        Layout.alignment: Qt.AlignTop
-                        spacing: 2
-                        Accessible.role: Accessible.Grouping
-                        Accessible.name: modelData.title
+                WheelScroller { id: wheel; flickable: scroller }
+                T.ScrollBar.vertical: ScrollBar { scrolling: wheel.scrolling }
 
-                        // .hb-shortcuts__gtitle: margin-bottom 6px.
-                        Label {
-                            Layout.bottomMargin: 6
-                            style: Theme.text.labelSm
-                            color: Theme.fgSubtle
-                            text: group.modelData.title
+                GridLayout {
+                    id: grid
+                    width: scroller.width
+                    columnSpacing: 18
+                    rowSpacing: 14
+                    // The groups' natural widths, in order; measured as they are made.
+                    property var widths: []
+                    columns: fit(width, widths)
+                    function measure() {
+                        widths = children.filter(g => g.implicitWidth > 0).map(g => g.implicitWidth)
+                    }
+                    // The most columns whose widest rows fit side by side in `width`.
+                    function fit(width, widths) {
+                        for (let n = widths.length; n > 1; n--) {
+                            let need = (n - 1) * columnSpacing
+                            for (let c = 0; c < n; c++) {
+                                let column = 0
+                                for (let i = c; i < widths.length; i += n) column = Math.max(column, widths[i])
+                                need += column
+                            }
+                            if (need <= width) return n
                         }
-                        Repeater {
-                            model: group.modelData.rows
-                            // .hb-shortcuts__row: 26 px, the action cut at the end, its keys after it.
-                            delegate: RowLayout {
-                                id: row
-                                required property var modelData
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 26
-                                spacing: 8
-                                Accessible.role: Accessible.StaticText
-                                Accessible.name: modelData[0] + ", " + modelData[1]
+                        return 1
+                    }
 
-                                Label {
+                    Repeater {
+                        // Rows exist only while the sheet shows: a closed sheet costs no objects.
+                        model: control.visible ? control.groups : []
+                        delegate: ColumnLayout {
+                            id: group
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: implicitWidth
+                            Layout.alignment: Qt.AlignTop
+                            spacing: 2
+                            onImplicitWidthChanged: grid.measure()
+                            Accessible.role: Accessible.Grouping
+                            Accessible.name: modelData.title
+
+                            // .hb-shortcuts__gtitle: margin-bottom 6px.
+                            Label {
+                                Layout.bottomMargin: 6
+                                style: Theme.text.labelSm
+                                color: Theme.fgSubtle
+                                text: group.modelData.title
+                            }
+                            Repeater {
+                                model: group.modelData.rows
+                                // .hb-shortcuts__row: 26 px, the action cut at the end, its keys after it.
+                                delegate: RowLayout {
+                                    id: row
+                                    required property var modelData
                                     Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    style: Theme.text.control
-                                    color: Theme.fgMuted
-                                    elide: Text.ElideRight
-                                    text: row.modelData[0]
-                                }
-                                Kbd {
-                                    keys: row.modelData[1]
-                                    keyColor: Theme.surfaceRaisedHover
+                                    Layout.preferredHeight: 26
+                                    spacing: 8
+                                    Accessible.role: Accessible.StaticText
+                                    Accessible.name: modelData[0] + ", " + KeyLabel.text(modelData[1])
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        style: Theme.text.control
+                                        color: Theme.fgMuted
+                                        elide: Text.ElideRight
+                                        text: row.modelData[0]
+                                    }
+                                    Kbd {
+                                        keys: row.modelData[1]
+                                        keyColor: Theme.surfaceRaisedHover
+                                    }
                                 }
                             }
                         }

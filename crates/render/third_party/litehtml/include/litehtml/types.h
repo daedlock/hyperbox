@@ -639,7 +639,9 @@ namespace litehtml
 		element_position_fixed,
 	};
 
-#define text_align_strings		"left;right;center;justify;-webkit-center"
+// Hyperbox: start and end (the initial value is start): a block aligns its lines by its own
+// direction, also when it inherits text-align from a block of the other direction.
+#define text_align_strings		"left;right;center;justify;-webkit-center;start;end"
 
 // Hyperbox: the direction property (dir="rtl"): lines mirror, text-align starts at the right.
 #define direction_strings		"ltr;rtl"
@@ -656,7 +658,10 @@ namespace litehtml
 		text_align_center,
 		text_align_justify,
 		// Hyperbox: the centering of <center> and align=center: it centers blocks too and stops at a table, as in browsers.
-		text_align_legacy_center
+		text_align_legacy_center,
+		// Hyperbox: the line start and end of the element's own direction (resolved_text_align).
+		text_align_start,
+		text_align_end
 	};
 
 #define text_transform_strings		"none;capitalize;uppercase;lowercase"

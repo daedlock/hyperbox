@@ -38,7 +38,7 @@ Item {
               } },
             { what: "Copy link says Copied", until: () => app.named("bookingCopyLink").text === qsTr("Copied"), then: () => app.click(app.named("bookingLinkMore")) },
             { what: "the link's menu opens", until: () => !!app.named("bookingSingleUse"), then: () => app.click(app.named("bookingSingleUse")) },
-            { what: "a single-use link is copied", until: () => toast(qsTr("Single-use link copied. It works for one booking.")), then: () => app.click(typeSwitch("Intro call")) },
+            { what: "a single-use link is copied", until: () => toast(qsTr("Single-use link copied. It works for one booking")), then: () => app.click(typeSwitch("Intro call")) },
             { what: "Intro call is off", until: () => type("Intro call").active === false, then: () => {
                 check(app.find(i => i.objectName === "bookingEditType" && i.title === "Intro call").description.startsWith(qsTr("Off · ")), "the row says Off")
                 app.click(typeSwitch("Intro call"))
@@ -77,7 +77,7 @@ Item {
               then: () => app.click(app.all(i => i.objectName === "bookingCalendarCheck").find(c => c.text === "Family")) },
             { what: "a change shows Save", until: () => app.inWindow(app.named("bookingSubPageSave")), then: () => app.click(app.named("bookingSubPageSave")) },
             { what: "Save sends the calendars", until: () => !!app.named("bookingHub") && !kit.calendars.some(c => c.name === "Family" && c.checkBusy), then: () => {
-                check(toast(qsTr("Saved. Your page shows the change now.")), "a toast says it is saved")
+                check(toast(qsTr("Saved. Your page shows the change now")), "a toast says it is saved")
                 Booking.useDemo("paused")
               } },
             { what: "booking is paused", until: () => kit.paused && !!banner(), then: () => {
@@ -98,7 +98,7 @@ Item {
                 app.click(app.find(i => i.clicked !== undefined && i.text === qsTr("Turn off")))
               } },
             { what: "booking is off", until: () => !kit.turnedOn && !!app.named("bookingOff"), then: () => {
-                check(toast(qsTr("Booking is off. Your link no longer works.")), "a toast says it is off")
+                check(toast(qsTr("Booking is off. Your link no longer works")), "a toast says it is off")
                 check(kit.snapshot.kept === 3, "the event types stay for next time: " + kit.snapshot.kept)
               } }
         ]

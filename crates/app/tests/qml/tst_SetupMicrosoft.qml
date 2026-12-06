@@ -129,7 +129,7 @@ Item {
                   click(flow.microsoftButton)
               } },
             { what: "Continue with Microsoft again", until: () => flow.settled && flow.step === "microsoft" && flow.googleError !== null,
-              then: () => signal("done", JSON.stringify({ text: "Microsoft 365 added.", url: "", details: "" })) },
+              then: () => signal("done", JSON.stringify({ text: "Microsoft 365 added", url: "", details: "" })) },
             { what: "done holds for the first sync", until: () => flow.settled && flow.view === "syncing",
               then: () => flow.syncWaitMax = 0 },
             { what: "done adds the account", until: () => flow.settled && test.addedName === "Microsoft 365",

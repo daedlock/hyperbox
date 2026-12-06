@@ -35,7 +35,7 @@ T.Button {
     display: T.AbstractButton.IconOnly
     Accessible.role: Accessible.Button
     Accessible.name: current ? text + ", " + qsTr("current") : text
-    Accessible.description: kbd
+    Accessible.description: KeyLabel.text(kbd)
 
     contentItem: Item {
         Icon {

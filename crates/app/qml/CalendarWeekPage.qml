@@ -229,7 +229,7 @@ FocusScope {
         conflictToastFor(text, { icon: "calendar", action: qsTr("Show"), onAct: open })
     }
     function bookingCopied(title) {
-        actionToast.message = qsTr("Copied the link to %1.").arg(title)
+        actionToast.message = qsTr("Copied the link to %1").arg(title)
         actionToast.show()
     }
     function closeBooking() {
@@ -573,17 +573,17 @@ FocusScope {
         switch (state) {
         case "keeping":
         case "undone":
-            conflictToastFor(choice.kind === "deleted" ? qsTr("Added “%1” to %2 again.").arg(title).arg(provider)
-                : choice.kind === "deletedHere" ? qsTr("Deleted “%1”.").arg(title)
-                : qsTr("Kept your version of “%1”.").arg(title))
+            conflictToastFor(choice.kind === "deleted" ? qsTr("Added “%1” to %2 again").arg(title).arg(provider)
+                : choice.kind === "deletedHere" ? qsTr("Deleted “%1”").arg(title)
+                : qsTr("Kept your version of “%1”").arg(title))
             break
         case "keptOffline":
-            conflictToastFor(qsTr("Kept your version of “%1”. It syncs when you are back online.").arg(title), { icon: "wifi-off" })
+            conflictToastFor(qsTr("Kept your version of “%1”. It syncs when you are back online").arg(title), { icon: "wifi-off" })
             break
         case "taken":
             if (shown) card.choosing = ""
-            conflictToastFor(choice.kind === "deleted" ? qsTr("Removed “%1”.").arg(title)
-                : qsTr("Took the %1 version of “%2”.").arg(provider).arg(title),
+            conflictToastFor(choice.kind === "deleted" ? qsTr("Removed “%1”").arg(title)
+                : qsTr("Took the %1 version of “%2”").arg(provider).arg(title),
                 { action: qsTr("Undo"), kbd: "Z", lifetime: 6000, onAct: () => root.undoConflict(request) })
             break
         case "failed":
@@ -753,7 +753,7 @@ FocusScope {
             const card = details.item
             if (action === "copy") {
                 card.copyMeeting(occurrence.joinUrl)
-                actionToast.message = qsTr("Meeting link copied.")
+                actionToast.message = qsTr("Meeting link copied")
                 actionToast.show()
             } else if (!card.launchMeeting(occurrence.joinUrl)) {
                 showDetails(anchor, occurrence, point)
@@ -1029,7 +1029,7 @@ FocusScope {
                 openAction: root.bookingAction
                 onClosed: root.closeBooking()
                 onMessage: (text, icon) => { actionToast.message = text; actionToast.show() }
-                onShareLinkCopied: { actionToast.message = qsTr("Link copied."); actionToast.show() }
+                onShareLinkCopied: { actionToast.message = qsTr("Link copied"); actionToast.show() }
             }
         }
         ColumnLayout {

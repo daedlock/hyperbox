@@ -104,10 +104,17 @@ Item {
                   check(!test.shell.matchHtmlMail, "the global setting updates the open page")
                   test.shell.listPane.currentIndex = test.personal
               } },
-            // A mail with no colors of its own reads in the theme with the setting off too.
-            { what: "the personal mail opens", until: () => htmlBody()?.rendered.includes("The photos from the weekend are up") && htmlBody().ready,
+            // A mail with no colors of its own reads in the theme with the setting off too, and
+            // its menu offers no choice of colors.
+            { what: "the personal mail opens", until: () => htmlBody()?.rendered.includes("The photos from the weekend are up") && htmlBody().ready && more(),
               then: () => {
                   check(!htmlBody().themed && htmlBody().rendered.includes(test.themedStyle), "a personal mail reads in the theme with the setting off")
+                  click(more())
+              } },
+            { what: "the personal mail's menu opens without a colors entry", until: () => test.shell.readerActions.menu.visible,
+              then: () => {
+                  check(!action(), "a mail that paints no ground of its own offers no 'Show as sent'")
+                  test.shell.readerActions.menu.close()
                   console.info("Themed mail controls verified")
               } },
         ]

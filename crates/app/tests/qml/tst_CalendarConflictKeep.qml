@@ -49,9 +49,9 @@ Item {
                   click(named("conflictKeep"))
               } },
             { what: "mine waits to be sent", until: () => !page.weekModel.loading && sync()?.pending && !sync().conflict },
-            { what: "the toast says it comes back", until: () => find(scene, i => i.text === "Added “Product sync” to Google again."),
+            { what: "the toast says it comes back", until: () => find(scene, i => i.text === "Added “Product sync” to Google again"),
               then: () => { if (card()) card().close() } },
-            { what: "the toast and the card close", timeout: 9000, until: () => !card() && !find(scene, i => i.text === "Added “Product sync” to Google again.") },
+            { what: "the toast and the card close", timeout: 9000, until: () => !card() && !find(scene, i => i.text === "Added “Product sync” to Google again") },
         ]
     }
 }

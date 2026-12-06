@@ -742,7 +742,7 @@ FocusScope {
                 danger: true
                 onAccepted: {
                     Booking.edit(JSON.stringify({ op: "deleteEventType", id: root.draft.id }))
-                    root.message(qsTr("Deleted “%1”.").arg(root.draft.title), "trash")
+                    root.message(qsTr("Deleted “%1”").arg(root.draft.title), "trash")
                     root.back()
                 }
             }

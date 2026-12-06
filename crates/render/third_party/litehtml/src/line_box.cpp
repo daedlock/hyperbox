@@ -294,13 +294,32 @@ std::list< std::unique_ptr<litehtml::line_box_item> > litehtml::line_box::finish
     {
         m_height = m_default_line_height.computed_value;
 		m_baseline = m_font_metrics.base_line();
+		// Hyperbox: a line that holds only a <br> is at least as tall as the break's own
+		// line-height (the font and line-height of the inline it is in, as in browsers): a <br>
+		// inside <font size="4"> in a 14 px block made a line of the block's height only.
+		for (const auto& lbi : m_items)
+		{
+			if (lbi->get_el()->src_el()->is_break())
+			{
+				m_height = std::max(m_height, lbi->get_el()->css().line_height().computed_value);
+			}
+		}
         return ret_items;
     }
 
     pixel_t spacing_x = 0;	// Number of pixels to distribute between elements
     pixel_t shift_x = 0;	// Shift elements by X to apply the text-align
 
-    switch(m_text_align)
+	// Hyperbox: a right-to-left line is laid out as its mirror image and mirrored at the end, so
+	// left and right swap here; the block's last line is not justified (CSS 2.1 16.2: it keeps
+	// the start alignment), nor is a line that a <br> ends.
+	text_align align = m_text_align;
+	if (m_rtl && align == text_align_left) align = text_align_right;
+	else if (m_rtl && align == text_align_right) align = text_align_left;
+	const bool ends_block = last_box || (!m_items.empty() && m_items.back()->get_el()->src_el()->is_break());
+	if (align == text_align_justify && ends_block) align = text_align_left;
+
+    switch(align)
     {
         case text_align_right:
             if(m_width < (m_right - m_left))
@@ -378,23 +397,6 @@ std::list< std::unique_ptr<litehtml::line_box_item> > litehtml::line_box::finish
 	items_dimensions bottom_aligned_max_height;
 	items_dimensions inline_boxes_dims;
 
-	// Hyperbox: a right-to-left line mirrors its items within their span, so the first item
-	// (the first word, the first inline-block) sits at the right; the alignment shifts below
-	// move the whole span. A merged run of words then reads right to left through the host.
-	if (m_rtl && !m_items.empty())
-	{
-		pixel_t span_left = m_items.front()->pos().x, span_right = span_left;
-		for (const auto& lbi : m_items)
-		{
-			span_left = std::min(span_left, lbi->pos().x);
-			span_right = std::max(span_right, lbi->pos().x + lbi->pos().width);
-		}
-		for (auto& lbi : m_items)
-		{
-			lbi->pos().x = span_left + span_right - (lbi->pos().x + lbi->pos().width);
-		}
-	}
-
 	// First pass
 	// 1. Apply text-align-justify
 	// 1. Align all items by baseline
@@ -413,7 +415,7 @@ std::list< std::unique_ptr<litehtml::line_box_item> > litehtml::line_box::finish
 			lbi->pos().x += (pixel_t) cixx;
 		}
 		counter++;
-		if ((m_text_align == text_align_right || spacing_x != 0) && counter == int(m_items.size()) && !m_rtl)
+		if ((align == text_align_right || spacing_x != 0) && counter == int(m_items.size()))
 		{
 			// Forcible justify the last element to the right side for text align right and justify;
 			lbi->pos().x = m_right - lbi->pos().width;
@@ -668,6 +670,18 @@ std::list< std::unique_ptr<litehtml::line_box_item> > litehtml::line_box::finish
 	current_context.fm = m_font_metrics;
 	current_context.start_lbi = nullptr;
 	//int va_top_bottom = 0;
+
+	// Hyperbox: a right-to-left line is the mirror image of its left-to-right layout within the
+	// line box: the first item (the first word, the first inline-block) sits at the right, and a
+	// justified or shifted line keeps its alignment. A merged run of words then reads right to
+	// left through the host.
+	if (m_rtl)
+	{
+		for (auto& lbi : m_items)
+		{
+			lbi->pos().x = m_left + m_right - (lbi->pos().x + lbi->pos().width);
+		}
+	}
 
 	// Second pass:
 	// 1. Vertical align top/bottom

@@ -47,6 +47,10 @@ Item {
             pending--
         })
     }
+    function pressEscape() {
+        main.requestActivate()
+        events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1)
+    }
     function still(name, setUp, until) {
         return [
             { what: name, then: setUp },
@@ -66,9 +70,14 @@ Item {
             } },
             ...test.still("inbox", () => {}),
             ...test.still("palette", () => test.shell.openCommandPalette()),
+            // Esc closes the palette; TestEvent sends a key to the active window, the capture's own
+            // until Main asks. An open palette holds globalMenusOpen, and the shortcuts would have
+            // opened over it.
+            { what: "the palette closes", then: () => test.pressEscape() },
+            { what: "the palette closed", until: () => !test.shell.globalMenusOpen && test.settled(800) },
             ...test.still("shortcuts", () => test.shell.openShortcutSheet()),
-            { what: "shortcuts close", then: () => events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1) },
-            { what: "shortcuts closed", until: () => !test.shell.globalMenusOpen && test.settled(800) },
+            { what: "the shortcuts close", then: () => test.pressEscape() },
+            { what: "the shortcuts closed", until: () => test.settled(800) },
             ...test.still("calendar", () => main.requestWorkspace(true), () => main.displayingCalendar),
             ...test.still("settings", () => main.showSettings(), () => main.settingsOpen),
         ]

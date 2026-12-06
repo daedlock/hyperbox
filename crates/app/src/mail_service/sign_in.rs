@@ -202,7 +202,7 @@ impl qobject::MailService {
                                 fixing::Answer::Works => (
                                     "done",
                                     sign_in_json(
-                                        format!("{} is syncing again.", signed_in.name),
+                                        format!("{} is syncing again", signed_in.name),
                                         "",
                                         "",
                                     ),

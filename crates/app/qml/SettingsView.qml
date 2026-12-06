@@ -68,12 +68,15 @@ AppFrame {
         pages.bookingPage.open(page, id)
     }
 
-    // The keyboard starts on the current section. The mail's one-key shortcuts (E, J, R…) stay in
+    // Each time Settings shows (Main keeps it while it is hidden): the system is read again, and
+    // the keyboard starts on the current section. The mail's one-key shortcuts (E, J, R…) stay in
     // the hidden mail: a Shortcut does not follow its item's visibility, so Settings takes them.
-    Component.onCompleted: {
+    function opened() {
         root.system?.refresh()
         if (!narrow) nav.focusCurrent()
     }
+    onVisibleChanged: if (visible) opened()
+    Component.onCompleted: if (visible) opened()
     Keys.onShortcutOverride: event => event.accepted = event.text >= " " && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
 
     // NavRouter's surface: Back goes one page back (an account to Accounts, a narrow section to the

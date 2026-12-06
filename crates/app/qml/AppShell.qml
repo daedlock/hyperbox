@@ -197,7 +197,7 @@ AppFrame {
     onAddedAccountChanged: announceAdded()
     function announceAdded() {
         if (addedAccount === "") return
-        compose.showToast({ message: qsTr("%1 added.").arg(addedAccount) })
+        compose.showToast({ message: qsTr("%1 added").arg(addedAccount) })
     }
 
     // The demo shows its mail at the demo's "now", as the approved screens do.
@@ -292,6 +292,9 @@ AppFrame {
     }
     function openMessage(id) {
         reading.setChoice("open", id, true)
+    }
+    function collapseMessage(id) {
+        reading.setChoice("open", id, false)
     }
     // A background delivery can populate an empty list and select its first row.
     // Give the reader its normal read delay only while the person can see it.
@@ -2065,7 +2068,7 @@ AppFrame {
             flickable: pane.flickable
             // The person chose a message: the page stays where they are.
             onExpandClicked: id => { pane.stay(); root.openMessage(id) }
-            onCollapseClicked: id => { pane.stay(); reading.setChoice("open", id, false) }
+            onCollapseClicked: id => { pane.stay(); root.collapseMessage(id) }
             onCopied: text => compose.showToast({ message: text })
             onNotice: text => compose.notify(text)
             onToast: (options, action) => compose.showToast(options, action)

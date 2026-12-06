@@ -140,13 +140,8 @@ Window {
     function toggleFirstMessage() {
         const first = shell.messages[0]
         if (!first) return
-        if (shell.openMessages[first.id]) {
-            const open = Object.assign({}, shell.openMessages)
-            delete open[first.id]
-            shell.openMessages = open
-        } else {
-            shell.openMessage(first.id)
-        }
+        if (shell.openMessages[first.id]) shell.collapseMessage(first.id)
+        else shell.openMessage(first.id)
     }
     // The reader's scrolling page: ReaderPane.flickable.
     function readerPage(item) {

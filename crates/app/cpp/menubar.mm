@@ -7,6 +7,15 @@
 
 #import <AppKit/AppKit.h>
 
+#if !__has_feature(objc_arc)
+#error "menubar.mm keeps AppKit objects in globals: build it with -fobjc-arc (crates/app/build.rs)"
+#endif
+
+// Qt's application delegate takes the Dock menu through this message.
+@protocol HyperboxDockMenu
+- (void)setDockMenu:(NSMenu *)menu;
+@end
+
 namespace {
 // Rust's handler of the choices (menubar.rs: on_action).
 std::optional<rust::Fn<void(std::uint8_t)>> onAction;
@@ -98,7 +107,7 @@ void hyperbox_app_menubar_start(const QString &name, const QString &title, const
     [dock addItem:menuItem(compose, 1, @"")];
     id delegate = NSApp.delegate;
     if ([delegate respondsToSelector:@selector(setDockMenu:)])
-        [delegate performSelector:@selector(setDockMenu:) withObject:dock];
+        [(id<HyperboxDockMenu>)delegate setDockMenu:dock];
     else
         qWarning("no Dock menu: Qt's application delegate has no setDockMenu:");
 }

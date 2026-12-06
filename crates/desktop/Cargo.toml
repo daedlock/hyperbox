@@ -33,7 +33,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
     "NSSet", "NSString", "NSURL", "NSUserDefaults", "NSValue",
 ] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
-    "std", "block2", "NSWorkspace",
+    "std", "block2", "NSAccessibility", "NSWorkspace",
 ] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = [
     "std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory",

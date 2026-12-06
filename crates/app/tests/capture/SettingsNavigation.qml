@@ -45,6 +45,7 @@ Item {
             property bool liveProfile: false
             property bool backgroundReady: false
             function requestBackground(on) {}
+            function readBackground(on) {}
         }
         updates: QtObject {
             property string kind: "source"

@@ -10,15 +10,17 @@ pub struct MacChecks;
 impl SystemChecks for MacChecks {
     fn read(&self) -> Reading {
         let state = system::notifications();
+        let login = system::login();
         let (mail_handler, ours) = system::mail_handler().unwrap_or_default();
         let allowed = state.is_some_and(|s| matches!(s.notifications, Notifications::On));
         Reading {
             default_mail: if ours { "ok" } else { "needsYou" },
             mail_handler,
-            login: match system::login() {
+            login: match login {
                 Login::Approval => "needsYou",
                 Login::On | Login::Off => "ok",
             },
+            login_item: matches!(login, Login::On | Login::Approval),
             notifications: match state.map(|s| s.notifications) {
                 Some(Notifications::Unasked) => "unasked",
                 Some(Notifications::On) => "ok",

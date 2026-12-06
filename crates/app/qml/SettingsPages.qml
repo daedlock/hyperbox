@@ -40,6 +40,7 @@ Item {
         readonly property string notifications: "unsupported"
         readonly property string badge: "unsupported"
         readonly property string tray: "unsupported"
+        readonly property bool opensSettings: false
         readonly property bool trayOptional: false
         function refresh() {}
     }
@@ -995,7 +996,7 @@ Item {
                     }
                     Button {
                         objectName: "systemNotificationSettings"
-                        visible: systemNotifyRow.state !== "unasked"
+                        visible: systemNotifyRow.state !== "unasked" && root.system.opensSettings
                         text: qsTr("Open System Settings")
                         trailingIcon: "external"
                         onClicked: root.system.openSettings("notifications")
@@ -1014,7 +1015,7 @@ Item {
                         : state === "needsYou" ? qsTr("Turned off in System Settings.")
                         : qsTr("The new-mail count shows on the Hyperbox icon.")
                     Button {
-                        visible: systemBadgeRow.allowed && systemBadgeRow.state === "needsYou"
+                        visible: systemBadgeRow.allowed && systemBadgeRow.state === "needsYou" && root.system.opensSettings
                         text: qsTr("Open System Settings")
                         trailingIcon: "external"
                         onClicked: root.system.openSettings("notifications")

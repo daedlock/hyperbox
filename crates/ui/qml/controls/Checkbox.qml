@@ -161,7 +161,8 @@ T.CheckBox {
     }
 
     // A locked box says why on hover and keyboard focus. Made on first use, then kept.
-    readonly property bool tooltipWanted: locked && reason !== "" && (hovered || visualFocus || forceState === "hover")
+    // `forceState: "focus"`: a cell of a table that keeps the keyboard itself.
+    readonly property bool tooltipWanted: locked && reason !== "" && (hovered || visualFocus || forceState === "hover" || forceState === "focus")
     property bool tooltipMade: false
     onTooltipWantedChanged: if (tooltipWanted) tooltipMade = true
     Loader {

@@ -83,14 +83,17 @@ pub fn start() {
     });
 }
 
-/// The path that the commands in Settings › AI start: the AppImage, else this binary (an app
-/// bundle's binary on macOS). Neither is on PATH for sure.
+/// The path that the commands in Settings › AI start: this AppImage, else this binary (an app
+/// bundle's binary on macOS). Neither is on PATH for sure. `$APPIMAGE` alone is not enough: a
+/// Hyperbox started from another AppImage's terminal inherits that one's.
 pub fn executable() -> String {
-    std::env::var_os("APPIMAGE")
-        .map(PathBuf::from)
-        .or_else(|| std::env::current_exe().ok())
+    #[cfg(target_os = "linux")]
+    if let Some(appimage) = crate::appimage::AppImage::from_env() {
+        return appimage.path.display().to_string();
+    }
+    std::env::current_exe()
         .map(|p| p.display().to_string())
-        .unwrap_or_else(|| "hyperbox".into())
+        .unwrap_or_else(|_| "hyperbox".into())
 }
 
 /// `hyperbox mcp --key <key>`: relays an agent's MCP to the running Hyperbox, starting it in the

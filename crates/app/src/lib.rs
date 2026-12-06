@@ -3,6 +3,8 @@
 //! Binaries call [`init`] before they create a QML engine.
 
 pub mod account_setup;
+mod agent_settings;
+pub mod agents;
 pub mod app_info;
 #[cfg(target_os = "linux")]
 pub mod appimage;
@@ -11,6 +13,7 @@ pub mod attachment_kind;
 mod booking;
 mod calendar_week;
 pub mod clock;
+pub mod commands;
 pub mod compose;
 pub mod composer;
 pub mod desktop_theme;

@@ -561,6 +561,55 @@ mod queue {
         assert_eq!(cursor_of(&mut store), None, "a delete drops it");
     }
 
+    /// An agent's event writes take the calendar editor's path: each local change and its
+    /// queued action are one write. Cut off before the send (a crash, or offline), both stay
+    /// after a restart, in order, and the synced event is not lost.
+    #[test]
+    fn queued_event_writes_survive_a_crash_before_they_are_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mail.db");
+        let mut store = SqliteStore::open(&path).unwrap();
+        let (_, cal) = synced(&mut store);
+        let mut focus = renamed(&store, cal, "Focus");
+        focus.uid = "focus".into();
+        focus.details.etag = String::new();
+        let create = Change::Create(NewEvent {
+            id: "focus".into(),
+            title: "Focus".into(),
+            start_ms: 125,
+            end_ms: 145,
+            guests: Vec::new(),
+            add_meet: false,
+            repeat: None,
+        });
+        store
+            .queue_calendar_action(
+                cal,
+                &action("create", "focus", "", create),
+                LocalChange::Save(&[focus]),
+            )
+            .unwrap();
+        let review = renamed(&store, cal, "Review, moved");
+        store
+            .queue_calendar_action(
+                cal,
+                &action("rename", "review", "v1", edit("Review, moved")),
+                LocalChange::Save(&[review]),
+            )
+            .unwrap();
+        drop(store);
+
+        let store = SqliteStore::open(&path).unwrap();
+        assert_eq!(row(&store, cal, "focus").unwrap().title, "Focus");
+        assert_eq!(row(&store, cal, "review").unwrap().title, "Review, moved");
+        let next = due(&store);
+        assert_eq!(
+            next.action.request, "create",
+            "the first write is sent first"
+        );
+        assert_eq!(next.attempts, 0);
+    }
+
     #[test]
     fn a_queued_edit_shows_at_once_and_a_sync_keeps_it_until_it_is_sent() {
         let mut store = SqliteStore::in_memory().unwrap();

@@ -148,6 +148,7 @@ fn main() {
             .qt_module("Pdf")
             .files([
                 "src/account_setup.rs",
+                "src/agent_settings.rs",
                 "src/booking.rs",
                 "src/app_info.rs",
                 "src/updates.rs",

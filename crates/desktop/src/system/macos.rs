@@ -1,10 +1,11 @@
-//! What macOS allows Hyperbox, for Settings: notifications (with their banners and the Dock
-//! badge), the login item and the default email app. For each one, Hyperbox can also open the
-//! System Settings page where the person changes it. macOS does not tell an app whether System
-//! Settings › Menu Bar hides its item, so for the menu bar Hyperbox can only open that page.
+//! The macOS readings: notifications (with their banners and the Dock badge) from the
+//! notification center, the login item from SMAppService, the default email app from the
+//! workspace. For each one, Hyperbox can also open the System Settings page where the person
+//! changes it. macOS does not tell an app whether System Settings › Menu Bar hides its item, so
+//! for the menu bar Hyperbox can only open that page.
 //!
 //! Each reading blocks for at most a few seconds (the notification center answers on its own
-//! queue): call it off the GUI thread.
+//! queue).
 
 use std::sync::mpsc;
 use std::time::Duration;
@@ -18,18 +19,7 @@ use objc2_user_notifications::{
     UNNotificationSettings, UNUserNotificationCenter,
 };
 
-/// The notification permission as the person sees it in System Settings › Notifications.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Notifications {
-    /// macOS has not asked the person yet.
-    Unasked,
-    /// Allowed, with banners or alerts.
-    On,
-    /// Allowed, but the style is None: notifications go only to Notification Center.
-    Quiet,
-    /// Not allowed.
-    Off,
-}
+use crate::system::{Badge, Login, MailHandler, Notifications, Page, State};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NotificationState {
@@ -38,13 +28,22 @@ pub struct NotificationState {
     pub badge: bool,
 }
 
-/// The login item (System Settings › General › Login Items).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Login {
-    Off,
-    On,
-    /// Registered, but macOS runs it only after the person allows it in Login Items.
-    Approval,
+pub fn read() -> State {
+    let center = notifications();
+    State {
+        mail: Some(match mail_handler() {
+            Some((_, true)) => MailHandler::Hyperbox,
+            Some((name, false)) => MailHandler::Other(name),
+            None => MailHandler::Other(String::new()),
+        }),
+        login: Some(login()),
+        notifications: Some(center.map_or(Notifications::Unknown, |s| s.notifications)),
+        badge: Some(match center {
+            Some(s) if s.badge => Badge::On,
+            Some(_) => Badge::Off,
+            None => Badge::Unknown,
+        }),
+    }
 }
 
 /// What Hyperbox asks for: banners, their sound and the Dock badge. macOS shows a Dock badge only
@@ -59,7 +58,7 @@ fn in_bundle() -> bool {
 
 /// The notification permission, or `None` outside an app bundle (a bare binary has no
 /// notification center) or when the center does not answer.
-pub fn notifications() -> Option<NotificationState> {
+pub(crate) fn notifications() -> Option<NotificationState> {
     if !in_bundle() {
         return None;
     }
@@ -102,7 +101,7 @@ pub fn ask_notifications() {
 }
 
 /// The login item's state; `Off` outside an app bundle.
-pub fn login() -> Login {
+pub(crate) fn login() -> Login {
     if !in_bundle() {
         return Login::Off;
     }
@@ -116,7 +115,7 @@ pub fn login() -> Login {
 
 /// The app that opens `mailto:` links: its name, and whether it is this app. `None` when no app
 /// opens them.
-pub fn mail_handler() -> Option<(String, bool)> {
+fn mail_handler() -> Option<(String, bool)> {
     let link = NSURL::URLWithString(&NSString::from_str("mailto:"))?;
     let app = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&link)?;
     let name = app
@@ -155,18 +154,13 @@ pub fn make_mail_handler() -> Result<(), String> {
     }
 }
 
-/// A System Settings page that Hyperbox opens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Page {
-    /// Notifications › Hyperbox.
-    Notifications,
-    /// General › Login Items.
-    LoginItems,
-    /// Menu Bar, where macOS can hide an app's item (Control Center before macOS 26).
-    MenuBar,
+/// System Settings has every page.
+pub fn has_settings_page(_page: Page) -> bool {
+    true
 }
 
-/// Opens `page` in System Settings.
+/// Opens `page` in System Settings: Notifications › Hyperbox, General › Login Items, or Menu
+/// Bar, where macOS can hide an app's item (Control Center before macOS 26).
 pub fn open_settings(page: Page) {
     let link = match page {
         Page::LoginItems => {

@@ -87,6 +87,7 @@ Item {
         property bool bannersOff: false
         property string badge: "ok"
         readonly property string tray: "unknown"
+        readonly property bool opensSettings: true
         function refresh() {}
         function askNotifications() {}
         function makeDefaultMail() {}

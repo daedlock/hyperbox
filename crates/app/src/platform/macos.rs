@@ -2,7 +2,6 @@
 //! place of a tray, the background priority class.
 
 use super::Platform;
-use crate::system_setup::SystemChecks;
 use crate::tray::TrayBackend;
 
 pub mod dock;
@@ -10,7 +9,6 @@ pub mod dock;
 #[path = "../macos_ffi.rs"]
 mod macos_ffi;
 pub mod menubar;
-mod system;
 
 use macos_ffi::ffi;
 
@@ -57,10 +55,6 @@ impl Platform for MacOS {
             Some(version) => format!("macOS {version}"),
             None => "macOS".into(),
         }
-    }
-
-    fn system_checks(&self) -> Option<&'static dyn SystemChecks> {
-        Some(&system::MacChecks)
     }
 
     /// The background class (CPU and I/O), for the calling thread.

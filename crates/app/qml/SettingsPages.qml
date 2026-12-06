@@ -758,7 +758,7 @@ Item {
                 }
                 SettingRow {
                     title: qsTr("Default reply")
-                    description: qsTr("What R and the reply button do. Shift R does the other.")
+                    description: qsTr("What R and the reply button do. %1 does the other.").arg(KeyLabel.text("Shift R"))
                     Segmented {
                         objectName: "defaultReplyControl"
                         Layout.preferredWidth: 240

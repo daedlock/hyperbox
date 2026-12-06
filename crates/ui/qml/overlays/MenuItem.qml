@@ -54,7 +54,7 @@ T.MenuItem {
     // Set here so the contract holds and is testable; Qt fills these only while a screen reader runs.
     Accessible.role: checkable ? Accessible.RadioButton : Accessible.MenuItem
     Accessible.name: text
-    Accessible.description: [hint, !enabled ? reason : "", kbd].filter(s => s !== "").join(", ")
+    Accessible.description: [hint, !enabled ? reason : "", KeyLabel.text(kbd)].filter(s => s !== "").join(", ")
 
     // A pointer move makes this the current item, with the hover look.
     onHoveredChanged: if (hovered && menu) menu.keyboardCurrent = false

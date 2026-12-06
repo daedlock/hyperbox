@@ -216,7 +216,7 @@ T.Control {
             // Set here so the contract holds and is testable; Qt fills it only while a screen reader runs.
             Accessible.role: Accessible.EditableText
             Accessible.name: root.placeholderText
-            Accessible.description: root.problem || root.kbd
+            Accessible.description: root.problem || KeyLabel.text(root.kbd)
             Keys.onPressed: event => {
                 if (root.keyFilter && root.keyFilter(event)) {
                     event.accepted = true

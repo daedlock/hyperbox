@@ -2,12 +2,13 @@ import QtQuick
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// Keyboard keys as printed on Linux keyboards: Kbd { keys: "Ctrl K" }. Shown only in tooltips,
+// Keyboard keys, written as the design writes them: Kbd { keys: "Ctrl K" }. Each cap shows the
+// platform's own word or symbol for the key (KeyLabel: ⌘ K on macOS). Shown only in tooltips,
 // menus, the palette and the shortcut sheet.
 Row {
     id: root
 
-    // Space-separated keys.
+    // Space-separated keys, the modifiers first ("Ctrl Shift L").
     property string keys
     // The key face. Inside floating layers (tooltip, menu, palette) use Theme.surfaceRaisedHover.
     property color keyColor: Theme.surface
@@ -16,7 +17,7 @@ Row {
 
     spacing: 3
     Accessible.role: Accessible.StaticText
-    Accessible.name: keys
+    Accessible.name: KeyLabel.text(keys)
 
     // Made the first time the hint shows, then kept (as Icon): menus and rows hold hidden key
     // hints from the start, and a page that hides and shows again does not build them again.
@@ -24,7 +25,7 @@ Row {
     onVisibleChanged: if (visible) shown = true
     Component.onCompleted: if (visible) shown = true
     Repeater {
-        model: root.shown ? root.keys.split(" ").filter(k => k !== "") : []
+        model: root.shown ? KeyLabel.caps(root.keys) : []
         delegate: T.Control {
             id: cap
 

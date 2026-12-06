@@ -295,6 +295,8 @@ Window {
             window.bringToFront()
             window.composeFromLaunch()
         }
+        // The person dragged the menu bar item out (macOS): the Settings switch follows.
+        function onRemoved() { notificationPrefs.menuBar = false }
         function onQuitRequested() {
             if (!shell.item) return Qt.quit()
             window.settingsOpen = false
@@ -856,6 +858,7 @@ Window {
             enabled: window.settingsOpen && !window.adding
             onLoaded: window.routeSettingsAccount()
             sourceComponent: SettingsView {
+                system: SystemSetup
                 appearance: appearanceSettings
                 updates: updateFlow
                 notifications: notificationPrefs

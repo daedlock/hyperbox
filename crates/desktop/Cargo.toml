@@ -30,7 +30,10 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std", "block2", "NSArray", "NSBundle", "NSDictionary", "NSDistributedNotificationCenter",
     "NSEnumerator", "NSError", "NSNotification", "NSObject", "NSOperation", "NSProcessInfo",
-    "NSSet", "NSString", "NSUserDefaults", "NSValue",
+    "NSSet", "NSString", "NSURL", "NSUserDefaults", "NSValue",
+] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std", "block2", "NSWorkspace",
 ] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = [
     "std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory",

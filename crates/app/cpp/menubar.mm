@@ -12,7 +12,16 @@ namespace {
 std::optional<rust::Fn<void(std::uint8_t)>> onAction;
 } // namespace
 
-// The menu's target: each item reports its tag (the choice's number in menubar.rs) to Rust.
+namespace {
+// The choice that reports a removal by the person (menubar.rs: REMOVED).
+constexpr std::uint8_t removed = 3;
+// True while Hyperbox itself shows or hides the item, so only the person's removal reports.
+bool settingVisible = false;
+} // namespace
+
+// The menu's target: each item reports its tag (the choice's number in menubar.rs) to Rust. It
+// also watches the item's `visible`, which macOS sets to NO when the person drags the item out
+// of the menu bar with the Command key.
 @interface HyperboxMenuBarTarget : NSObject
 - (void)choose:(NSMenuItem *)item;
 @end
@@ -22,6 +31,13 @@ std::optional<rust::Fn<void(std::uint8_t)>> onAction;
 {
     if (onAction)
         (*onAction)(static_cast<std::uint8_t>(item.tag));
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change
+                       context:(void *)context
+{
+    if (!settingVisible && ![change[NSKeyValueChangeNewKey] boolValue] && onAction)
+        (*onAction)(removed);
 }
 @end
 
@@ -44,14 +60,20 @@ NSData *data(rust::Slice<const std::uint8_t> bytes)
 }
 } // namespace
 
-void hyperbox_app_menubar_start(const QString &title, const QString &open, const QString &compose,
-                                const QString &quit, rust::Fn<void(std::uint8_t)> action)
+void hyperbox_app_menubar_start(const QString &name, const QString &title, const QString &open,
+                                const QString &compose, const QString &quit,
+                                rust::Fn<void(std::uint8_t)> action)
 {
     if (statusItem)
         return;
     onAction = action;
     target = [HyperboxMenuBarTarget new];
     statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
+    // macOS keeps the item's place and visibility under this name; without one, every Qt app's
+    // first item is `Item-0`, and a dev build and the release app share it.
+    statusItem.autosaveName = name.toNSString();
+    statusItem.behavior = NSStatusItemBehaviorRemovalAllowed;
+    [statusItem addObserver:target forKeyPath:@"visible" options:NSKeyValueObservingOptionNew context:nullptr];
     statusItem.button.toolTip = title.toNSString();
     // The tags are the choices' numbers in menubar.rs: OPEN, COMPOSE, QUIT.
     NSMenu *menu = [NSMenu new];
@@ -83,8 +105,11 @@ void hyperbox_app_menubar_start(const QString &title, const QString &open, const
 
 void hyperbox_app_menubar_set_visible(bool visible)
 {
-    if (statusItem)
-        statusItem.visible = visible;
+    if (!statusItem)
+        return;
+    settingVisible = true;
+    statusItem.visible = visible;
+    settingVisible = false;
 }
 
 void hyperbox_app_menubar_show(rust::Slice<const std::uint8_t> image, rust::Slice<const std::uint8_t> image2x,

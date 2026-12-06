@@ -19,12 +19,11 @@ use objc2::{AnyThread, define_class, msg_send};
 use objc2_foundation::{NSArray, NSBundle, NSError, NSObject, NSObjectProtocol, NSSet, NSString};
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 use objc2_user_notifications::{
-    UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
-    UNNotificationAction, UNNotificationActionOptions, UNNotificationCategory,
-    UNNotificationCategoryOptions, UNNotificationDefaultActionIdentifier,
-    UNNotificationDismissActionIdentifier, UNNotificationPresentationOptions,
-    UNNotificationRequest, UNNotificationResponse, UNNotificationSettings, UNNotificationSound,
-    UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    UNMutableNotificationContent, UNNotification, UNNotificationAction,
+    UNNotificationActionOptions, UNNotificationCategory, UNNotificationCategoryOptions,
+    UNNotificationDefaultActionIdentifier, UNNotificationDismissActionIdentifier,
+    UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
+    UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 use tokio::sync::mpsc;
 
@@ -128,22 +127,9 @@ fn notice_id(identifier: &str) -> Option<NoticeId> {
 /// Whether macOS lets this app show notifications. The center accepts a request even when it will
 /// not show it (the person turned them off for the app), so a check of the setup asks this.
 pub fn allowed() -> bool {
-    let (done, result) = std::sync::mpsc::channel::<bool>();
-    let answered = RcBlock::new(move |settings: std::ptr::NonNull<UNNotificationSettings>| {
-        // SAFETY: the center passes valid settings.
-        let status = unsafe { settings.as_ref() }.authorizationStatus();
-        let _ = done.send(matches!(
-            status,
-            UNAuthorizationStatus::Authorized
-                | UNAuthorizationStatus::Provisional
-                | UNAuthorizationStatus::Ephemeral
-        ));
-    });
-    UNUserNotificationCenter::currentNotificationCenter()
-        .getNotificationSettingsWithCompletionHandler(&answered);
-    result
-        .recv_timeout(std::time::Duration::from_secs(5))
-        .unwrap_or(false)
+    use crate::macos::system::{self, Notifications};
+    system::notifications()
+        .is_some_and(|s| matches!(s.notifications, Notifications::On | Notifications::Quiet))
 }
 
 fn identifier(id: &NoticeId) -> Retained<NSString> {
@@ -190,7 +176,7 @@ impl Mac {
             }
         });
         center.requestAuthorizationWithOptions_completionHandler(
-            UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
+            crate::macos::system::authorization_options(),
             &asked,
         );
         let (send, events) = mpsc::unbounded_channel();
@@ -354,7 +340,8 @@ pub async fn request_background(autostart: bool) -> Result<BackgroundPermission>
     })
 }
 
-/// Sets the login item to `wanted` and returns whether it is on.
+/// Sets the login item to `wanted` and returns whether it is registered. A registered item that
+/// waits for the person's approval in Login Items counts as on: Settings shows that wait.
 fn login_item(wanted: bool) -> bool {
     if NSBundle::mainBundle().bundleIdentifier().is_none() {
         return false;
@@ -363,7 +350,10 @@ fn login_item(wanted: bool) -> bool {
     // unregister only change the login items list.
     unsafe {
         let service = SMAppService::mainAppService();
-        let on = service.status() == SMAppServiceStatus::Enabled;
+        let on = matches!(
+            service.status(),
+            SMAppServiceStatus::Enabled | SMAppServiceStatus::RequiresApproval
+        );
         if wanted && !on {
             if let Err(e) = service.registerAndReturnError() {
                 log::warn!(
@@ -376,6 +366,9 @@ fn login_item(wanted: bool) -> bool {
                 log::warn!("Hyperbox stays a login item: {}", e.localizedDescription());
             }
         }
-        service.status() == SMAppServiceStatus::Enabled
+        matches!(
+            service.status(),
+            SMAppServiceStatus::Enabled | SMAppServiceStatus::RequiresApproval
+        )
     }
 }

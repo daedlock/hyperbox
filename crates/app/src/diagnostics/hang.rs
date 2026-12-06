@@ -1,8 +1,8 @@
 //! Hang reports: a window that stops answering leaves no panic and no crash report, and the
 //! person can only kill it. A timer on the GUI thread counts a beat each second; a watch thread
 //! sees the count stop. After [`LIMIT`] it logs an error and writes `hang-<time>.txt` next to the
-//! log: the version and system, and the state of each thread (a GUI thread in a futex wait
-//! beside a render thread in one is a deadlock). When the window answers again, the report and
+//! log: the version and system, and the state of each thread (`hyperbox_desktop::info::threads`;
+//! a GUI thread in a futex wait beside a render thread in one is a deadlock). When the window answers again, the report and
 //! the log say after how long.
 
 use std::fs::{self, OpenOptions};
@@ -97,7 +97,7 @@ fn write(dir: &Path, system: &str, secs: u64) -> io::Result<PathBuf> {
          \n\
          threads (id, name, state, wait):\n{}",
         now.strftime("%Y-%m-%d %H:%M:%S%.3f %:z"),
-        threads(),
+        hyperbox_desktop::info::threads(),
     );
     append(&path, &report)?;
     Ok(path)
@@ -114,38 +114,6 @@ fn append(path: &Path, text: &str) -> io::Result<()> {
         .write_all(text.as_bytes())
 }
 
-/// One line for each thread of this process, from `/proc/self/task`.
-fn threads() -> String {
-    let Ok(entries) = fs::read_dir("/proc/self/task") else {
-        return "(not readable)\n".into();
-    };
-    let mut ids: Vec<u64> = entries
-        .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
-        .collect();
-    ids.sort();
-    let mut out = String::new();
-    for id in ids {
-        let task = Path::new("/proc/self/task").join(id.to_string());
-        let read = |name: &str| {
-            fs::read_to_string(task.join(name)).map_or_else(|_| "?".into(), |t| t.trim().to_owned())
-        };
-        out += &format!(
-            "{id} {} {} {}\n",
-            read("comm"),
-            state(&read("stat")),
-            read("wchan")
-        );
-    }
-    out
-}
-
-/// The state letter of a `stat` line; the name before it is in parentheses and may hold spaces.
-fn state(stat: &str) -> &str {
-    stat.rsplit_once(") ")
-        .and_then(|(_, rest)| rest.split_whitespace().next())
-        .unwrap_or("?")
-}
-
 /// Removes all but the [`KEPT`] newest reports.
 fn prune(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
@@ -160,27 +128,5 @@ fn prune(dir: &Path) {
     let old = reports.len().saturating_sub(KEPT);
     for name in &reports[..old] {
         let _ = fs::remove_file(dir.join(name));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_state_follows_a_name_with_spaces_and_parentheses() {
-        assert_eq!(state("42 (QSGRenderThread) S 1 2 3"), "S");
-        assert_eq!(state("7 (Web (x) y) D 1"), "D");
-        assert_eq!(state(""), "?");
-    }
-
-    #[test]
-    fn this_process_lists_its_threads() {
-        let text = threads();
-        let me = std::process::id().to_string();
-        assert!(
-            text.lines().any(|l| l.starts_with(&format!("{me} "))),
-            "{text}"
-        );
     }
 }

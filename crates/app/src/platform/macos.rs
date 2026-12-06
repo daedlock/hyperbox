@@ -57,20 +57,6 @@ impl Platform for MacOS {
         "New Message"
     }
 
-    /// The product name and version (`sw_vers`).
-    fn system_name(&self) -> String {
-        let version = std::process::Command::new("/usr/bin/sw_vers")
-            .arg("-productVersion")
-            .output()
-            .ok()
-            .filter(|out| out.status.success())
-            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned());
-        match version {
-            Some(version) => format!("macOS {version}"),
-            None => "macOS".into(),
-        }
-    }
-
     /// AppKit must know the process as an application, or the notification center answers
     /// "Notifications are not allowed" and never asks the person (`dock`).
     fn prepare_process(&self) {

@@ -80,19 +80,6 @@ impl Platform for Linux {
         }
     }
 
-    /// `PRETTY_NAME` of os-release.
-    fn system_name(&self) -> String {
-        ["/etc/os-release", "/usr/lib/os-release"]
-            .iter()
-            .find_map(|path| std::fs::read_to_string(path).ok())
-            .and_then(|text| {
-                text.lines()
-                    .find_map(|l| l.strip_prefix("PRETTY_NAME="))
-                    .map(|v| v.trim_matches('"').to_owned())
-            })
-            .unwrap_or_else(|| std::env::consts::OS.into())
-    }
-
     /// Nice 19 and the idle I/O class, for the calling thread only.
     fn lower_priority(&self) {
         // SAFETY: plain syscalls on this thread's own id.

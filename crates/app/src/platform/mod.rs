@@ -76,11 +76,6 @@ pub trait Platform: Sync {
         "Compose"
     }
 
-    /// The system's name for reports: the distribution's `PRETTY_NAME`, "macOS 26.1".
-    fn system_name(&self) -> String {
-        std::env::consts::OS.into()
-    }
-
     /// Gives the calling thread the lowest priority for CPU and I/O: the mail and the window
     /// come first.
     fn lower_priority(&self) {}

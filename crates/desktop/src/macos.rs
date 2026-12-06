@@ -4,6 +4,7 @@
 //! everything here runs off the GUI thread.
 
 pub mod appearance;
+pub mod info;
 pub mod network;
 pub mod open;
 pub mod power;

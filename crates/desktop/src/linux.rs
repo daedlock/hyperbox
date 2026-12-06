@@ -5,6 +5,7 @@
 pub mod appearance;
 pub mod application;
 pub mod gtk;
+pub mod info;
 pub mod kde;
 pub mod material;
 pub mod network;

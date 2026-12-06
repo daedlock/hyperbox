@@ -11,8 +11,8 @@ It writes, next to itself:
   over the lilac ground (which carries the box's floor shadow). The dev icon adds the brand's DEV pill.
 - Assets.car, Assets-dev.car (the icon for macOS 26 and later, CFBundleIconName "Hyperbox") and
   hyperbox.icns, hyperbox-dev.icns (the same icon for older macOS and for vpk), compiled by actool.
-- hyperbox-volume.icns: the mounted DMG on the desktop, Apple's drive form with the icon's ground and
-  the box on its face.
+- hyperbox-volume.icns: the mounted DMG on the desktop: a 3D drive in Apple's drive form, its face in
+  the icon's ground (volume/drive.png, rendered by volume/render.py in Blender), with the box on it.
 - menubar-{waits,clear}.png and @2x: the menu bar item's template images (the brand's depth glyph,
   16 pt tall on an 18 pt canvas; paper in the box while mail waits).
 
@@ -27,7 +27,7 @@ import subprocess
 import tempfile
 
 import numpy as np
-from PIL import Image, ImageChops, ImageCms, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageCms, ImageFilter
 
 HERE = pathlib.Path(__file__).resolve().parent
 BRAND = HERE.parent / 'brand'
@@ -70,21 +70,40 @@ LILAC_SPOTS = (
 )
 
 
-def lilac(w, h, shadow=None, spots=LILAC_SPOTS, seed=5):
-    """The lilac ground at w x h, dithered (no banding). `shadow` (cx, cy, rx, ry px) bakes the box's
-    contact shadow into it: Apple asks for crisp edges in foreground layers."""
+def lilac_rgb(w, h, spots=LILAC_SPOTS):
+    """The lilac ground at w x h as sRGB floats (0..255), not dithered."""
     y, x = np.mgrid[0:h, 0:w].astype(float)
     unit = min(w, h)
     L, C, H = (np.full((h, w), v) for v in LILAC_BASE)
     for cx, cy, r, (l, c, hue), a in spots:
         wgt = a * np.exp(-((x - cx * w) ** 2 + (y - cy * h) ** 2) / (2 * (r * unit) ** 2))
         L, C, H = L * (1 - wgt) + l * wgt, C * (1 - wgt) + c * wgt, H * (1 - wgt) + hue * wgt
-    rgb = to_srgb(L, C, H)
+    return to_srgb(L, C, H)
+
+
+def lilac(w, h, shadow=None, spots=LILAC_SPOTS, seed=5):
+    """The lilac ground at w x h, dithered (no banding). `shadow` (cx, cy, rx, ry px) bakes the box's
+    contact shadow into it: Apple asks for crisp edges in foreground layers."""
+    rgb = lilac_rgb(w, h, spots)
     if shadow:
+        y, x = np.mgrid[0:h, 0:w].astype(float)
         e = np.sqrt(((x - shadow[0]) / shadow[2]) ** 2 + ((y - shadow[1]) / shadow[3]) ** 2)
         rgb = rgb * (1 - 0.42 * np.clip(1 - e, 0, 1)[..., None])  # the brand's floor shadow: black 42 % to 0
     rgb = rgb + np.random.default_rng(seed).uniform(-0.8, 0.8, (h, w, 3))
     return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8))
+
+
+def volume_albedo(w, h, bay):
+    """The drive's colours (sRGB, 0..1) over the silhouette's box at w x h, as two layers that
+    volume/render.py bakes into the model: the face (the lilac over the face above row `bay`, its last
+    row held below it, where the face shows beside the bay's ends) and the bay (neutral aluminium, light
+    at its top, from row `bay` down)."""
+    face = lilac_rgb(w, bay)
+    face = np.concatenate([face, np.repeat(face[-1:], h - bay, 0)])
+    t = np.linspace(0, 1, h - bay)[:, None]
+    shade = to_srgb(0.93 - 0.13 * t, 0.004 + 0.002 * t, np.full_like(t, 285.0))
+    shade = np.repeat(np.concatenate([np.repeat(shade[:1], bay, 0), shade]), w, 1)
+    return np.stack([face, shade]) / 255
 
 
 # The box: hyperbox.svg's silhouette spans x 14..114 and y 14..125.74 of its 128 grid.
@@ -159,43 +178,6 @@ def compile_icon(document, car, icns):
         shutil.copyfile(f'{scratch}/Hyperbox.icns', icns)
 
 
-# The volume icon, drawn at 4x and reduced: continuous corners (superellipse quarters).
-N, K = 1024, 4
-M = N * K
-
-
-def squircle(box, r, top=True, bottom=True, n=4.0):
-    x0, y0, x1, y1 = [v * K for v in box]
-    r *= K
-    t = np.linspace(0, np.pi / 2, 64)
-    qx, qy = np.cos(t) ** (2 / n), np.sin(t) ** (2 / n)
-    corner = lambda cx, cy, sx, sy, rr: list(zip(cx + sx * rr * qx, cy + sy * rr * qy))
-    rt, rb = (r if top else 0), (r if bottom else 0)
-    points = []
-    points += corner(x1 - rt, y0 + rt, 1, -1, rt)[::-1] if rt else [(x1, y0)]
-    points += corner(x1 - rb, y1 - rb, 1, 1, rb) if rb else [(x1, y1)]
-    points += corner(x0 + rb, y1 - rb, -1, 1, rb)[::-1] if rb else [(x0, y1)]
-    points += corner(x0 + rt, y0 + rt, -1, -1, rt) if rt else [(x0, y0)]
-    mask = Image.new('L', (M, M), 0)
-    ImageDraw.Draw(mask).polygon(points, fill=255)
-    return mask
-
-
-def vertical(top, bottom, box):
-    x0, y0, x1, y1 = [v * K for v in box]
-    g = np.linspace(0, 1, y1 - y0)[:, None]
-    col = np.array(top, float) * (1 - g) + np.array(bottom, float) * g
-    image = Image.new('RGBA', (M, M), (0, 0, 0, 0))
-    image.paste(Image.fromarray(np.repeat(col[:, None, :], x1 - x0, 1).astype(np.uint8)).convert('RGBA'), (x0, y0))
-    return image
-
-
-def masked(image, mask):
-    image = image.copy()
-    image.putalpha(ImageChops.multiply(image.getchannel('A'), mask))
-    return image
-
-
 def svg_png(svg_text, px):
     with tempfile.TemporaryDirectory() as scratch:
         (pathlib.Path(scratch) / 'in.svg').write_text(svg_text)
@@ -204,71 +186,35 @@ def svg_png(svg_text, px):
         return Image.open(f'{scratch}/out.png').convert('RGBA')
 
 
-def volume():
-    """Apple's drive form at the size of a system disk: a body with continuous corners that turn
-    over about 50 px (a superellipse of radius 120), a 106 px neutral bay with an LED, the face in the
-    icon's ground with a 6 px edge, a side shade and a top light, and the brand box 460 px wide on the
-    face."""
-    x0, x1, y0, yb, y1, r = 152, 872, 74, 842, 948, 120
-    canvas = Image.new('RGBA', (M, M), (0, 0, 0, 0))
-    shadow = Image.new('RGBA', (M, M), (0, 0, 0, 0))
-    shadow.paste((0, 0, 0, 80), (0, 10 * K), squircle((x0, y0, x1, y1), r))
-    canvas = Image.alpha_composite(canvas, shadow.filter(ImageFilter.GaussianBlur(12 * K)))
-    bay = squircle((x0, yb - 30, x1, y1), r, top=False)  # under the face: only its bottom corners round
-    canvas = Image.alpha_composite(canvas, masked(vertical(oklch(0.905, 0.004, 285), oklch(0.777, 0.006, 285),
-                                                           (x0, yb - 30, x1, y1)), bay))
-    draw = ImageDraw.Draw(canvas)
-    cy = (yb + y1) // 2 + 2
-    draw.ellipse(((790 - 13) * K, (cy - 9) * K, (790 + 13) * K, (cy + 9) * K),
-                 fill=oklch(0.985, 0.001, 285) + (255,), outline=oklch(0.55, 0.004, 285) + (170,), width=2 * K)
-    fw, fh = x1 - x0, yb - y0
-    face = Image.new('RGBA', (M, M), (0, 0, 0, 0))
-    lit = lilac(fw, fh)  # the icon's ground
-    face.paste(lit.resize((fw * K, fh * K), Image.BICUBIC).convert('RGBA'), (x0 * K, y0 * K))
-    xs = np.linspace(-1, 1, fw * K)[None, :]
-    band = 56 / fw  # 28 px at each side
-    shade = (np.clip((np.abs(xs) - (1 - band)) / band, 0, 1) ** 1.6 * 60).astype(np.uint8)
-    strip = Image.new('RGBA', (fw * K, fh * K), (0, 0, 0, 0))
-    strip.putalpha(Image.fromarray(np.repeat(shade, fh * K, 0)))
-    dark = Image.new('RGBA', (M, M), (0, 0, 0, 0))
-    dark.paste(strip, (x0 * K, y0 * K))
-    face = Image.alpha_composite(face, dark)
-    face_mask = squircle((x0, y0, x1, yb), r, bottom=False)
-    canvas = Image.alpha_composite(canvas, masked(face, face_mask))
-    # The joint: the face's shadow on the bay, the bay's lit lip.
-    seam = Image.new('RGBA', (M, M), (0, 0, 0, 0))
-    ImageDraw.Draw(seam).rectangle((x0 * K, (yb - 1) * K, x1 * K, yb * K), fill=EDGE + (140,))
-    canvas = Image.alpha_composite(canvas, seam)
-    lip = Image.new('RGBA', (M, M), (0, 0, 0, 0))
-    ImageDraw.Draw(lip).rectangle((x0 * K, (yb + 1) * K, x1 * K, (yb + 3) * K - 1), fill=oklch(0.99, 0, 0) + (255,))
-    canvas = Image.alpha_composite(canvas, masked(lip, bay))
-    # A lit edge, as Apple's drives have: a thin edge (2 px at 1024, 55 %), a light along the face's top
-    # and upper corners that fades by y 300, and a bright first row on the bay.
-    edge = Image.new('RGBA', (M, M), EDGE + (0,))
-    # MinFilter(n) erodes (n - 1) / 2 pixels: 2 px at 1024.
-    edge.putalpha(ImageChops.subtract(face_mask, face_mask.filter(ImageFilter.MinFilter(4 * K + 1))).point(lambda v: v * 55 // 100))
-    canvas = Image.alpha_composite(canvas, edge)
-    inner = ImageChops.subtract(face_mask.filter(ImageFilter.MinFilter(4 * K + 1)), face_mask.filter(ImageFilter.MinFilter(8 * K + 1)))
-    fade = Image.fromarray((np.clip(1 - (np.arange(M)[:, None] / K - y0) / (300 - y0), 0, 1) * 178).astype(np.uint8).repeat(M, 1))
-    light = Image.new('RGBA', (M, M), oklch(0.98, 0.01, 285) + (0,))
-    light.putalpha(ImageChops.multiply(inner, fade))
-    canvas = Image.alpha_composite(canvas, light)
-    canvas = Image.alpha_composite(canvas, svg_png(box_svg(4.6 * K, (y0 + yb) / 2 * K - 6 * K, size=M), M))
-    final = canvas.reduce(K)
-    face_1024 = face_mask.reduce(K)
+# The volume icon: volume/render.py renders the drive in 3D (Blender); here the box goes on its face.
+VOLUME_TOP, VOLUME_JOINT = 74, 842  # the drive's top and the top of its bay
+# The whole-pixel edge of the small sizes: the face's mid indigo, a neutral grey on the bay.
+BAY_EDGE = oklch(0.62, 0.006, 285)
+
+
+def volume(drive=HERE / 'volume' / 'drive.png', out=HERE):
+    """The rendered drive with the brand box 460 px wide on its face (centred, 6 px above the middle
+    for its floor shadow), as hyperbox-volume.icns and hyperbox-volume-512.png."""
+    image = Image.open(drive).convert('RGBA')
+    size = image.width * 4
+    box = svg_png(box_svg(4.6 * 4, ((VOLUME_TOP + VOLUME_JOINT) / 2 - 6) * 4, size=size), size)
+    final = Image.alpha_composite(image, box.reduce(4))
+    body = image.getchannel('A').point(lambda v: 255 if v > 200 else 0)  # not the contact shadow
 
     def at(px):
-        """The icon at `px`. Below 256 px the 6/1024 edge is thinner than a pixel, so the face gets its
-        own whole-pixel edge (1 px, 2 px at 128)."""
-        image = final.resize((px, px), Image.BOX)  # a box filter cannot ring: no black seam row
+        """The icon at `px`. Below 256 px the drive's lit edge is thinner than a pixel, so it gets a
+        whole-pixel edge (1 px, 2 px at 128) that keeps it sharp on a light and on a dark desktop."""
+        icon = final.resize((px, px), Image.BOX)  # a box filter cannot ring: no dark seam row
         if px >= 256:
-            return image
-        mask = face_1024.resize((px, px), Image.LANCZOS).point(lambda v: 255 if v >= 128 else 0)
+            return icon
+        mask = body.resize((px, px), Image.LANCZOS).point(lambda v: 255 if v >= 128 else 0)
         width = 2 if px >= 128 else 1
         ring = ImageChops.subtract(mask, mask.filter(ImageFilter.MinFilter(2 * width + 1)))
         edge = Image.new('RGBA', (px, px), EDGE + (0,))
+        joint = round(VOLUME_JOINT * px / image.height)
+        edge.paste(BAY_EDGE + (0,), (0, joint, px, px))
         edge.putalpha(ring)
-        return Image.alpha_composite(image, edge)
+        return Image.alpha_composite(icon, edge)
 
     with tempfile.TemporaryDirectory() as scratch:
         iconset = pathlib.Path(scratch) / 'volume.iconset'
@@ -276,8 +222,8 @@ def volume():
         for px in (16, 32, 128, 256, 512):
             at(px).save(iconset / f'icon_{px}x{px}.png')
             at(px * 2).save(iconset / f'icon_{px}x{px}@2x.png')
-        subprocess.run(['iconutil', '-c', 'icns', str(iconset), '-o', str(HERE / 'hyperbox-volume.icns')], check=True)
-    final.resize((512, 512), Image.LANCZOS).save(HERE / 'hyperbox-volume-512.png')
+        subprocess.run(['iconutil', '-c', 'icns', str(iconset), '-o', str(out / 'hyperbox-volume.icns')], check=True)
+    final.resize((512, 512), Image.BOX).save(out / 'hyperbox-volume-512.png')
 
 
 # The menu bar glyph: the brand's depth glyph (../brand/hyperbox-symbolic.svg), black for a template

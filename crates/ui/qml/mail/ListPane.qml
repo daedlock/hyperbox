@@ -482,6 +482,11 @@ T.Control {
                     readonly property bool stuck: !server && !rows.atYBeginning && y <= rows.contentY + 0.5 && y > rows.contentY - height
                     width: rows.width
                     height: !server || section === "server" ? 28 : 0
+                    // In the list's top margin, the view puts its copy of the current header above
+                    // the first header, as if that one pushed it up, and its last pixels (a
+                    // descender, the stuck line) showed as a streak over the list's top. Opacity,
+                    // not visible: the view sets its copy's `visible` itself.
+                    opacity: y > rows.originY - height ? 1 : 0
                     clip: true
                     z: 2
                     // Not focusable: J and K move from row to row. A screen reader hears the group.

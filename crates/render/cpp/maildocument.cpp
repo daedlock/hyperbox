@@ -121,6 +121,7 @@ void MailDocument::setHtml(const QString& html)
     m_openQuotes.clear();
     m_sources.clear();
     m_requested.clear();
+    m_wanted.clear();
     clearSelection();
     emit htmlChanged();
     scheduleLayout();
@@ -214,7 +215,10 @@ void LayoutWorker::run(LayoutJobPtr job)
         c.ops.clear();
         QElapsedTimer part;
         part.start();
-        document = litehtml::document::createFromString(html.c_str(), &c);
+        // The page is UTF-8 for certain (the app decoded the mail): a `<meta charset>` of the
+        // mail's own (windows-1256, iso-8859-1) must not make litehtml decode it a second time.
+        document = litehtml::document::createFromString(
+            litehtml::estring(html, litehtml::encoding::utf_8, litehtml::confidence::certain), &c);
         result->parseMs += part.restart();
         if (!document) return 0.0;
         document->render(float(at));
@@ -386,12 +390,8 @@ void MailDocument::applyLayout(LayoutResultPtr result)
             scheduleLayout();
         };
         m_texturesStale = true;
-        for (const QUrl& url : result->wanted) {
-            const QString key = url.toString();
-            if (m_requested.contains(key)) continue;
-            m_requested.insert(key);
-            emit imageRequested(url);
-        }
+        for (const QUrl& url : result->wanted) m_wanted.insert(url.toString());
+        requestImages();
         const bool scaleChanged = !qFuzzyCompare(m_fitScale, result->fit);
         m_fitScale = result->fit;
         if (scaleChanged) emit fitScaleChanged();
@@ -555,6 +555,30 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
 }
 
 // Images
+
+void MailDocument::listenForImages(bool listened)
+{
+    m_listened = listened;
+    if (listened) {
+        requestImages();
+        return;
+    }
+    // An answer for a request on its way reaches no one now: it is asked again later.
+    for (const QString& key : std::as_const(m_requested))
+        if (!m_sources.contains(key)) m_wanted.insert(key);
+    m_requested.clear();
+}
+
+void MailDocument::requestImages()
+{
+    if (!m_listened) return;
+    const QSet<QString> wanted = std::exchange(m_wanted, {});
+    for (const QString& key : wanted) {
+        if (m_requested.contains(key) || m_sources.contains(key)) continue;
+        m_requested.insert(key);
+        emit imageRequested(QUrl(key));
+    }
+}
 
 void MailDocument::supplyImage(const QUrl& url, const QByteArray& bytes)
 {

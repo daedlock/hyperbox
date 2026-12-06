@@ -488,12 +488,15 @@ T.Control {
         }
     }
 
-    // Clicking anywhere on the short card uses the same disclosure as keyboard navigation.
+    // Clicking anywhere on the short card uses the same disclosure as keyboard navigation. Hidden
+    // on an open card, not only off: Qt's cursor search does not skip a disabled item, and this
+    // one, over the whole card, gave the arrow over every link in the mail.
     MouseArea {
         id: compactHit
         z: 1
         anchors.fill: parent
         enabled: root.collapsed
+        visible: enabled
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton
         onClicked: {

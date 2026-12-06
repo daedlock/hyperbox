@@ -203,6 +203,8 @@ Item {
         made.instant = Qt.binding(() => root.instant)
         made.knownHeight = Qt.binding(() => root.knownHeight)
         page = made
+        // Its image requests reach this body from now on (a page from the read-ahead asked no one).
+        made.listenForImages(true)
         pageHeight = made.pageHeight
         if (made.measured) measured(made.pageHeight)
         if (!wantsPage) Qt.callLater(syncPage)
@@ -241,12 +243,9 @@ Item {
         function onImageReady(url, bytes) { if (root.page) root.page.supplyImage(url, bytes) }
     }
 
-    // Where a link goes, before the click (reading.md R6). A popup at the pointer. The hand over a
-    // link is the handler's: a hover handler without a shape gives the body's arrow, over the
-    // page's own cursor.
+    // Where a link goes, before the click (reading.md R6). A popup at the pointer.
     HoverHandler {
         id: pointer
-        cursorShape: root.hoveredLink.toString() !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
     }
     Tooltip {
         visible: pointer.hovered && root.hoveredLink.toString() !== ""

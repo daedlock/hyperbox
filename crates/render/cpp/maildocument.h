@@ -127,6 +127,10 @@ public:
 
     // An image the host fetched for `imageRequested`: its bytes, or a `data:` URL of them (any
     // bytes: a failed decode shows nothing).
+    // Whether someone fetches this page's images (`imageRequested`): a page made ahead of its
+    // card or back on the reader's shelf has no one; its requests wait, and those still on
+    // their way go back to waiting, until a body shows it again.
+    Q_INVOKABLE void listenForImages(bool listened);
     Q_INVOKABLE void supplyImage(const QUrl& url, const QByteArray& bytes);
     // The selected text, with a line break where the selection crosses lines; empty when none.
     Q_INVOKABLE QString selection() const;
@@ -236,6 +240,10 @@ private:
     // host (once each).
     QHash<QString, QByteArray> m_sources;
     QSet<QString> m_requested;
+    // Remote images a layout wanted that no one was asked for yet, and whether anyone listens.
+    QSet<QString> m_wanted;
+    bool m_listened = true;
+    void requestImages();
     // The image textures of the current layout (render thread), by image and corner radius: a
     // node rebuild (a selection) reuses them. A texture the scene graph lost (the page left the
     // window) is made again from the layout's images, which stay decoded at their drawn size.

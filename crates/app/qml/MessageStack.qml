@@ -277,6 +277,8 @@ ColumnLayout {
         if (preparedPages <= 0 || page.failed) return page.destroy()
         // Off its card: its inputs no longer follow the body that showed it.
         for (const name of ["html", "images", "themed", "plain", "instant", "knownHeight"]) page[name] = page[name]
+        // No body fetches for a page on the shelf: its image requests wait for the next one.
+        page.listenForImages(false)
         page.parent = shelf
         page.width = page.width
         shelfPages = shelfPages.filter(e => {

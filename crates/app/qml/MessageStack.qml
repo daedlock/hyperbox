@@ -267,8 +267,10 @@ ColumnLayout {
         const at = zoomSteps.indexOf(nearestZoom(textZoom))
         return zoomSteps[Math.max(0, Math.min(zoomSteps.length - 1, at + steps))]
     }
+    // The page for `document`, laid out or still laying out (a long newsletter takes half a second
+    // on the layout thread): the body waits for it rather than laying the same document out again.
     function takePage(message, document) {
-        const entry = shelfPages.find(e => e.message === message && e.page.loaded === document && !e.page.failed)
+        const entry = shelfPages.find(e => e.message === message && e.page.html === document && !e.page.failed)
         if (!entry) return null
         shelfPages = shelfPages.filter(e => e !== entry)
         return entry.page

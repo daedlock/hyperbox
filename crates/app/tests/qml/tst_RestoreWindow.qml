@@ -7,6 +7,8 @@ Item {
     id: test
     readonly property bool busy: driver.busy
     property var window
+    // The window that closed, until Qt has destroyed it (then null).
+    property var closed: null
     property real account
     property int restoredWidth
     readonly property var shell: window?.contentItem.children[0]?.children.find(c => c.item?.compose)?.item ?? null
@@ -19,10 +21,17 @@ Item {
     function ready() {
         return test.window?.visible && test.shell?.mailboxChosen && test.shell.nav.accounts.length
     }
+    // destroy() is deferred: the window and its Settings objects go at the next turn of the event
+    // loop. QtCore Settings writes a change 500 ms later, or when its object goes, so a new window
+    // made before the old one is gone reads the old values (and the test passed only by luck).
     function closeWindow() {
+        test.closed = test.window
         test.window.close()
         test.window.destroy()
         test.window = null
+    }
+    function openWindow() {
+        test.window = appWindow.createObject(test)
     }
     StepDriver {
         id: driver
@@ -46,7 +55,7 @@ Item {
                   test.window.y = 31
                   test.closeWindow()
               } },
-            { what: "a new window opens", then: () => test.window = appWindow.createObject(test) },
+            { what: "the old window is gone, a new one opens", until: () => test.closed === null, then: () => test.openWindow() },
             { what: "the window restores the folder, the sidebar, the list and the geometry", until: () => test.ready(),
               then: () => {
                   const shell = test.shell
@@ -63,7 +72,7 @@ Item {
                   shell.go(test.account, "", "no-longer-on-server")
                   test.closeWindow()
               } },
-            { what: "a new window opens", then: () => test.window = appWindow.createObject(test) },
+            { what: "the old window is gone, a new one opens", until: () => test.closed === null, then: () => test.openWindow() },
             { what: "a missing folder returns to Inbox", until: () => test.ready(),
               then: () => {
                   const shell = test.shell
@@ -73,7 +82,7 @@ Item {
               } },
             { what: "the window is maximized", until: () => test.ready() && test.window.visibility === Window.Maximized,
               then: () => test.closeWindow() },
-            { what: "a new window opens", then: () => test.window = appWindow.createObject(test) },
+            { what: "the old window is gone, a new one opens", until: () => test.closed === null, then: () => test.openWindow() },
             { what: "the window restores maximized", until: () => test.ready(),
               then: () => {
                   check(test.window.visibility === Window.Maximized, "restore a maximized window")

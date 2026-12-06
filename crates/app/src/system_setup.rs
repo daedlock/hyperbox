@@ -1,7 +1,7 @@
 //! `SystemSetup`: what the desktop allows Hyperbox, for Settings: the default email app, the login
 //! item, notifications, the badge and the tray icon. Each check has one state, the same words on
-//! every platform; a platform reads what it can (`hyperbox_desktop::macos::system` on macOS) and
-//! the rest stays `unsupported`, which Settings does not show:
+//! every platform; a platform reads what it can (`hyperbox_desktop::system`) and the rest stays
+//! `unsupported`, which Settings does not show:
 //! - `ok`: the system does what the person chose.
 //! - `needsYou`: the person must act (allow, approve, choose Hyperbox); the row says how.
 //! - `unasked`: the system has not asked the person yet; Hyperbox can ask.
@@ -38,8 +38,9 @@ pub mod qobject {
         #[qproperty(QString, badge, READ, NOTIFY)]
         // The tray or menu bar icon shows.
         #[qproperty(QString, tray, READ, NOTIFY)]
-        // The person chooses whether the icon shows (the macOS menu bar).
-        #[qproperty(bool, tray_optional, READ, CONSTANT, cxx_name = "trayOptional")]
+        // The system has a notification settings page that Hyperbox can open (`openSettings`);
+        // a desktop without one gets no button.
+        #[qproperty(bool, opens_settings, READ, CONSTANT, cxx_name = "opensSettings")]
         type SystemSetup = super::SystemSetupRust;
 
         /// Reads every state again, off the GUI thread.
@@ -66,6 +67,7 @@ use std::pin::Pin;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
+use hyperbox_desktop::system::{self, Badge, Login, MailHandler, Notifications, Page, State};
 
 const UNSUPPORTED: &str = "unsupported";
 
@@ -78,7 +80,7 @@ pub struct SystemSetupRust {
     banners_off: bool,
     badge: QString,
     tray: QString,
-    tray_optional: bool,
+    opens_settings: bool,
 }
 
 impl Default for SystemSetupRust {
@@ -93,12 +95,12 @@ impl Default for SystemSetupRust {
             banners_off: false,
             badge: unsupported.clone(),
             tray: unsupported,
-            tray_optional: crate::platform::current().tray_optional(),
+            opens_settings: system::has_settings_page(Page::Notifications),
         }
     }
 }
 
-/// One read of every check, made off the GUI thread.
+/// One read of every check, in Settings' words, made off the GUI thread.
 pub struct Reading {
     pub default_mail: &'static str,
     pub mail_handler: String,
@@ -110,33 +112,60 @@ pub struct Reading {
     pub tray: &'static str,
 }
 
-impl Reading {
-    /// No checks on this platform: every one stays `unsupported`.
-    fn unsupported() -> Self {
+impl From<State> for Reading {
+    fn from(state: State) -> Self {
+        let notifications = state.notifications;
+        let allowed = notifications == Some(Notifications::On);
         Self {
-            default_mail: UNSUPPORTED,
-            mail_handler: String::new(),
-            login: UNSUPPORTED,
-            login_item: false,
-            notifications: UNSUPPORTED,
-            banners_off: false,
-            badge: UNSUPPORTED,
-            tray: UNSUPPORTED,
+            default_mail: match state.mail {
+                None => UNSUPPORTED,
+                Some(MailHandler::Hyperbox) => "ok",
+                Some(MailHandler::Other(_)) => "needsYou",
+            },
+            mail_handler: match state.mail {
+                Some(MailHandler::Other(name)) => name,
+                _ => String::new(),
+            },
+            login: match state.login {
+                None => UNSUPPORTED,
+                Some(Login::Approval) => "needsYou",
+                Some(Login::On | Login::Off) => "ok",
+            },
+            login_item: matches!(state.login, Some(Login::On | Login::Approval)),
+            notifications: match notifications {
+                None => UNSUPPORTED,
+                Some(Notifications::Unknown) => "unknown",
+                Some(Notifications::Unasked) => "unasked",
+                Some(Notifications::On) => "ok",
+                Some(Notifications::Quiet | Notifications::Off) => "needsYou",
+            },
+            banners_off: notifications == Some(Notifications::Quiet),
+            // The badge depends on notifications: Settings dims it until they are allowed.
+            badge: match state.badge {
+                None => UNSUPPORTED,
+                Some(_) if !allowed => "unknown",
+                Some(Badge::On) => "ok",
+                Some(Badge::Off) => "needsYou",
+                Some(Badge::Unknown) => "unknown",
+            },
+            // Where the person chooses whether the item shows (the macOS menu bar), the system
+            // does not tell an app whether it hides the item; elsewhere the panel decides.
+            tray: if crate::platform::current().tray_optional() {
+                "unknown"
+            } else {
+                UNSUPPORTED
+            },
         }
     }
 }
 
-/// What a platform can read and do for these checks. [`Reading::unsupported`] stands in where
-/// the platform has none ([`crate::platform::Platform::system_checks`] gives `None`).
-pub trait SystemChecks: Sync {
-    fn read(&self) -> Reading;
-    fn ask_notifications(&self);
-    fn make_default_mail(&self);
-    fn open_settings(&self, check: &str);
-}
-
-fn checks() -> Option<&'static dyn SystemChecks> {
-    crate::platform::current().system_checks()
+fn page(check: &str) -> Option<Page> {
+    match check {
+        "notifications" | "badge" => Some(Page::Notifications),
+        "login" => Some(Page::LoginItems),
+        "tray" => Some(Page::MenuBar),
+        _ => None,
+    }
 }
 
 impl qobject::SystemSetup {
@@ -145,24 +174,20 @@ impl qobject::SystemSetup {
     }
 
     fn ask_notifications(self: Pin<&mut Self>) {
-        self.read_after(|| {
-            if let Some(checks) = checks() {
-                checks.ask_notifications();
-            }
-        });
+        self.read_after(system::ask_notifications);
     }
 
     fn make_default_mail(self: Pin<&mut Self>) {
         self.read_after(|| {
-            if let Some(checks) = checks() {
-                checks.make_default_mail();
+            if let Err(reason) = system::make_mail_handler() {
+                log::warn!("Hyperbox is not the default email app: {reason}");
             }
         });
     }
 
     fn open_settings(&self, check: &QString) {
-        if let Some(checks) = checks() {
-            checks.open_settings(&check.to_string());
+        if let Some(page) = page(&check.to_string()) {
+            system::open_settings(page);
         }
     }
 
@@ -171,7 +196,7 @@ impl qobject::SystemSetup {
         let qt_thread = self.qt_thread();
         std::thread::spawn(move || {
             first();
-            let reading = checks().map_or_else(Reading::unsupported, SystemChecks::read);
+            let reading = Reading::from(system::read());
             let _ = qt_thread.queue(move |object| object.apply(reading));
         });
     }

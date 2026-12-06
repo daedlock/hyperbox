@@ -229,7 +229,9 @@ def qmltest(names, meta):
         lines = [l for l in stderr.splitlines() if l.strip() and not any(n in l for n in NOT_FAILURES)]
         ok = code == 0 and not lines
         failed += not ok
-        print(f"{'pass' if ok else 'FAIL'}  {test.name}  {time.monotonic() - start:.1f} s")
+        # A test that exits 0 fails on what it printed: a QML warning is a bug (crates/app/tests/qml.rs).
+        why = "" if ok else f"  ({'killed' if code == -1 else f'exit {code}'}, {len(lines)} stderr line{'s'[:len(lines) != 1]}; a warning is a failure)"
+        print(f"{'pass' if ok else 'FAIL'}  {test.name}  {time.monotonic() - start:.1f} s{why}")
         for line in lines:
             print(f"      {line}")
     sys.exit(1 if failed else 0)

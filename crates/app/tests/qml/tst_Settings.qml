@@ -49,7 +49,10 @@ Item {
     Main { id: main }
     // The file the composer reads Undo send from at each send.
     Settings { id: composeFile; location: AppInfo.settingsFile; category: "compose" }
-    readonly property var undoSend: test.pages ? test.named("undoSendSelect") : null
+    // Found once when its page shows, never a binding: a binding that walks the item tree runs the
+    // walk again on every change of any `visible` or `children` it read, so each page change took
+    // seconds (the test took 151 s and the runner killed it at 90 s).
+    property var undoSend: null
 
     readonly property var shell: main.contentItem.children[0].children.find(c => c.item && c.item.compose)?.item ?? null
     readonly property var settings: main.contentItem.children[0].children.find(c => c.item && c.item.removeDialog)?.item ?? null
@@ -140,6 +143,7 @@ Item {
               then: () => test.click(test.named("matchHtmlMailSwitch")) },
             { what: "Match HTML mail turns on", until: () => test.settings.appearance.matchHtmlMail === true,
               then: () => {
+                  test.undoSend = test.named("undoSendSelect")
                   check(test.undoSend.value === "10", "Undo send is 10 seconds by default, got " + test.undoSend.value)
                   test.click(test.undoSend.trigger)
               } },

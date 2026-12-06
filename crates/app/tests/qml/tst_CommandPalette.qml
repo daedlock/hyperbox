@@ -147,7 +147,23 @@ Item {
             } },
             { what: "Enter runs the page's action", until: () => !box.visible && test.ran.length === 1, then: () => {
                 check(test.ran[0] === "page new event", "ran " + test.ran)
+                host.settingsOpen = false
                 center.sources = globals.sources
+                center.open()
+            } },
+            // With Settings closed, the app lists the sections last, and each answers to its summary.
+            { what: "the mail: the app's groups, then the Settings sections", until: () => box.opened, then: () => {
+                check(titles() === "Workspace,Appearance,Settings" || titles() === "Workspace,Appearance,Booking,Settings", "the sections come last, got " + titles())
+                const names = labels("Settings")
+                check(names.length === 9 && names[0] === "General" && names[1] === "Appearance" && names[8] === "About", "every section in order, got " + names)
+                type("theme")
+            } },
+            { what: "theme finds Appearance", until: () => box.query === "theme", then: () => {
+                check(titles() === "Settings" && labels("Settings").join() === "Appearance", "the section whose summary says theme, got " + titles() + ": " + labels("Settings"))
+                key(Qt.Key_Return)
+            } },
+            { what: "Enter opens the section", until: () => !box.visible && host.calls.includes("section Appearance"), then: () => {
+                host.settingsOpen = true
                 center.open()
             } },
             { what: "Settings: its sections, then the app", until: () => box.opened, then: () => {

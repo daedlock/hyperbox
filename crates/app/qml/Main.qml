@@ -876,9 +876,16 @@ Window {
         Loader {
             id: settingsView
             anchors { fill: parent; leftMargin: stage.pageLeft }
-            active: !window.shuttingDown && (window.settingsOpen || settingsFade.progress > 0) && window.mailReady
+            // Settings is made on its first open and kept: every page is in it, and making them
+            // all again took about 300 ms on each open (a debug build). Hidden, it costs no frame.
+            property bool made: false
+            active: !window.shuttingDown && window.mailReady && (window.settingsOpen || made)
+            visible: window.settingsOpen || settingsFade.progress > 0
             enabled: window.settingsOpen && !window.adding
-            onLoaded: window.routeSettingsAccount()
+            onLoaded: {
+                made = true
+                window.routeSettingsAccount()
+            }
             sourceComponent: SettingsView {
                 system: SystemSetup
                 appearance: appearanceSettings
@@ -999,7 +1006,7 @@ Window {
         if (window.displayingCalendar) calendar.item.toggleNavigation(Qt.TabFocusReason)
         else shell.item?.toggleSidebar(Qt.TabFocusReason)
     }
-    // The native menu bar, on macOS only (the rail and the keys are the menu elsewhere).
+    // The native menu bar, where the system draws one (the rail and the keys are the menu elsewhere).
     Component { id: macMenuBar; MacMenuBar { host: window } }
 
     readonly property bool workspaceKeys: mailReady && !adding && !settingsOpen
@@ -1115,7 +1122,7 @@ Window {
 
     // A fixed mode with a theme that needs nothing from the desktop: the first frame has it.
     Component.onCompleted: {
-        if (Qt.platform.os === "osx") macMenuBar.createObject(window)
+        if (Platform.nativeMenuBar) macMenuBar.createObject(window)
         if (updateFlow.startToast === "") updateFlow.firstRun()
         appTheme.migrate()
         if (appearanceSettings.mode !== "system" && appearanceSettings.theme !== "desktop"
@@ -1136,9 +1143,8 @@ Window {
         notifyUpdate()
         showTrayIcon()
         Tray.setBadge(badgeCount)
-        // macOS menus name the command as File › New Message does.
-        Tray.start(trayName, qsTr("Open %1").arg(trayName),
-                   Qt.platform.os === "osx" ? qsTr("New Message") : qsTr("Compose"), qsTr("Quit %1").arg(trayName))
+        // The platform's word for a new message (macOS menus name it as File › New Message does).
+        Tray.start(trayName, qsTr("Open %1").arg(trayName), qsTr(Platform.composeWord), qsTr("Quit %1").arg(trayName))
         Tray.setShown(notificationPrefs.menuBar)
     }
 

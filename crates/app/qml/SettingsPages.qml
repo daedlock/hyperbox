@@ -40,7 +40,7 @@ Item {
         readonly property string notifications: "unsupported"
         readonly property string badge: "unsupported"
         readonly property string tray: "unsupported"
-        readonly property bool trayOptional: false
+        readonly property bool opensSettings: false
         function refresh() {}
     }
     // A change of the login item can wait for the person's approval: read the system again.
@@ -91,17 +91,10 @@ Item {
     }
     readonly property var agent: aiAgents.find(a => a.id === agentId) ?? null
 
-    readonly property var sections: [qsTr("General"), qsTr("Appearance"), qsTr("Accounts"), qsTr("Notifications"),
-        qsTr("Privacy"), qsTr("Booking"), qsTr("AI"), qsTr("Advanced"), qsTr("About")]
-    readonly property var icons: ({ [qsTr("General")]: "sliders", [qsTr("Appearance")]: "droplet", [qsTr("Accounts")]: "people",
-        [qsTr("Notifications")]: "bell", [qsTr("Privacy")]: "shield", [qsTr("Booking")]: "link", [qsTr("AI")]: "bot", [qsTr("Advanced")]: "settings",
-        [qsTr("About")]: "info" })
-    readonly property var summaries: ({ [qsTr("General")]: qsTr("Startup and updates"),
-        [qsTr("Appearance")]: qsTr("Theme, layout, mail list and messages"), [qsTr("Accounts")]: qsTr("Your accounts and sync"),
-        [qsTr("Notifications")]: qsTr("New mail and bookings"), [qsTr("Privacy")]: qsTr("Remote images and sender photos"),
-        [qsTr("Booking")]: qsTr("Link, event types and hours"), [qsTr("AI")]: qsTr("Agents that use your mail and calendar"),
-        [qsTr("Advanced")]: qsTr("Speed and memory"),
-        [qsTr("About")]: qsTr("Version, what is new and source code") })
+    SettingsSections { id: settingsSections }
+    readonly property var sections: settingsSections.names
+    readonly property var icons: settingsSections.icons
+    readonly property var summaries: settingsSections.summaries
     readonly property var accounts: JSON.parse(MailService.accountsJson)
     readonly property var states: JSON.parse(MailService.accountStatesJson)
     readonly property var account: accounts.find(a => a.id === accountId) ?? null
@@ -493,12 +486,12 @@ Item {
             SettingCard {
                 SettingRow {
                     id: loginRow
-                    // macOS registers the login item at once, but runs it only after the person
-                    // allows it in System Settings › General › Login Items.
+                    // A system can register the login item at once but run it only after the
+                    // person allows it (macOS: System Settings › General › Login Items).
                     readonly property bool waits: root.system.login === "needsYou"
                     title: qsTr("Start Hyperbox at login")
                     status: waits ? "warning" : ""
-                    description: waits ? qsTr("macOS waits for your approval in Login Items.")
+                    description: waits ? qsTr("Your system waits for your approval in Login Items.")
                         : qsTr("Hyperbox runs in the background after you log in.")
                     Button {
                         objectName: "systemLoginItems"
@@ -524,12 +517,14 @@ Item {
                         }
                     }
                 }
-                // The macOS menu bar item: Apple's guidelines let the person choose.
+                // The menu bar item, where the person chooses whether it shows (macOS: Apple's
+                // guidelines ask for the choice).
                 SettingRow {
-                    visible: root.system.trayOptional
+                    visible: Platform.trayOptional
                     title: qsTr("Show Hyperbox in the menu bar")
                     description: qsTr("The icon fills with paper when new mail waits and is empty when the inbox is clear.")
-                    // macOS can hide the item (System Settings › Menu Bar) and does not tell the app.
+                    // The system can hide the item (macOS: System Settings › Menu Bar) and does not
+                    // tell the app.
                     details: TextLink {
                         visible: root.system.tray === "unknown"
                         text: qsTr("Not in the menu bar? Open Menu Bar settings")
@@ -973,17 +968,16 @@ Item {
         // change it.
         SettingGroup {
             visible: root.system.notifications !== "unsupported"
-            title: qsTr("macOS")
+            title: qsTr("System")
             SettingCard {
                 SettingRow {
                     id: systemNotifyRow
                     readonly property string state: root.system.notifications
                     title: qsTr("Notifications")
                     status: state === "needsYou" ? "warning" : ""
-                    // Only macOS reads this check so far; another platform brings its own words.
-                    description: state === "unasked" ? qsTr("macOS asks you once. Until then, new mail shows no banner.")
-                        : state === "ok" ? qsTr("macOS shows Hyperbox banners and plays their sound.")
-                        : state === "needsYou" && root.system.bannersOff ? qsTr("Allowed, but macOS shows no banners for Hyperbox.")
+                    description: state === "unasked" ? qsTr("Your system asks you once. Until then, new mail shows no banner.")
+                        : state === "ok" ? qsTr("Your system shows Hyperbox banners and plays their sound.")
+                        : state === "needsYou" && root.system.bannersOff ? qsTr("Allowed, but your system shows no banners for Hyperbox.")
                         : state === "needsYou" ? qsTr("Turned off in System Settings. New mail shows no banner.")
                         : ""
                     Button {
@@ -995,7 +989,7 @@ Item {
                     }
                     Button {
                         objectName: "systemNotificationSettings"
-                        visible: systemNotifyRow.state !== "unasked"
+                        visible: systemNotifyRow.state !== "unasked" && root.system.opensSettings
                         text: qsTr("Open System Settings")
                         trailingIcon: "external"
                         onClicked: root.system.openSettings("notifications")
@@ -1014,7 +1008,7 @@ Item {
                         : state === "needsYou" ? qsTr("Turned off in System Settings.")
                         : qsTr("The new-mail count shows on the Hyperbox icon.")
                     Button {
-                        visible: systemBadgeRow.allowed && systemBadgeRow.state === "needsYou"
+                        visible: systemBadgeRow.allowed && systemBadgeRow.state === "needsYou" && root.system.opensSettings
                         text: qsTr("Open System Settings")
                         trailingIcon: "external"
                         onClicked: root.system.openSettings("notifications")

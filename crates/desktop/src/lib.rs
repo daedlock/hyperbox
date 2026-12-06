@@ -34,6 +34,16 @@ pub mod portal;
 pub mod power;
 #[cfg(target_os = "linux")]
 pub mod qt6ct;
+pub mod system;
+#[cfg(target_os = "linux")]
+#[path = "system/linux.rs"]
+mod system_impl;
+#[cfg(target_os = "macos")]
+#[path = "system/macos.rs"]
+mod system_impl;
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[path = "system/other.rs"]
+mod system_impl;
 #[cfg(target_os = "linux")]
 pub mod tray;
 

@@ -14,6 +14,7 @@
 #include <QtQuick/QSGTexture>
 
 #include <memory>
+#include <vector>
 
 #include "htmlcontainer.h"
 
@@ -63,6 +64,7 @@ struct LayoutResult {
     qint64 parseMs = 0;
     qint64 renderMs = 0;
     qint64 drawMs = 0;
+    qint64 shapeMs = 0;
 };
 using LayoutJobPtr = std::shared_ptr<LayoutJob>;
 using LayoutResultPtr = std::shared_ptr<LayoutResult>;
@@ -103,6 +105,11 @@ class MailDocument : public QQuickItem {
     Q_PROPERTY(qreal fitScale READ fitScale NOTIFY fitScaleChanged)
     Q_PROPERTY(bool measured READ measured NOTIFY measuredChanged)
     Q_PROPERTY(QString loaded READ loaded NOTIFY loadedChanged)
+    // For tests: how many node builds the page finished in the scene graph's sync (one may take
+    // several frames), and how many text runs those builds had to shape themselves (the layout
+    // thread shapes them: always 0).
+    Q_PROPERTY(int syncs READ syncs NOTIFY syncsChanged)
+    Q_PROPERTY(int shapedInSync READ shapedInSync NOTIFY syncsChanged)
     // How many layouts this page applied (for tests: one per real change).
     Q_PROPERTY(int layouts READ layouts NOTIFY layoutsChanged)
     Q_PROPERTY(QUrl hoveredLink READ hoveredLink NOTIFY hoveredLinkChanged)
@@ -130,6 +137,8 @@ public:
     qreal fitScale() const { return m_fitScale; }
     bool measured() const { return m_measured; }
     QString loaded() const { return m_loaded; }
+    int syncs() const { return m_syncs; }
+    int shapedInSync() const { return m_shapedInSync; }
     int layouts() const { return m_layouts; }
     QUrl hoveredLink() const { return m_hoveredLink; }
     bool hasSelection() const { return m_selectionStart >= 0 && m_selectionEnd >= 0; }
@@ -175,6 +184,7 @@ signals:
     void fitScaleChanged();
     void measuredChanged();
     void loadedChanged();
+    void syncsChanged();
     void layoutsChanged();
     void hoveredLinkChanged();
     void selectionChanged();
@@ -213,7 +223,8 @@ private:
     // `why` names the input that changed (the log); one layout runs per polish for all of them.
     void scheduleLayout(const char* why);
     QString documentWithOpenQuotes() const;
-    Hit hitText(const QPointF& point) const;
+    // The text under a page point; `pressed` for the press that starts a selection.
+    Hit hitText(const QPointF& point, bool pressed = false) const;
     void setSelection(const Hit& from, const Hit& to);
     QPointF toPage(const QPointF& point) const { return point / m_fitScale; }
     QRectF toItem(const QRectF& rect) const;
@@ -230,6 +241,9 @@ private:
     qreal m_fitScale = 1;
     bool m_measured = false;
     QString m_loaded;
+    // Written on the render thread during the sync (the GUI thread waits), read by tests after.
+    int m_syncs = 0;
+    int m_shapedInSync = 0;
     int m_layouts = 0;
     QUrl m_hoveredLink;
     bool m_layoutDue = false;
@@ -265,6 +279,9 @@ private:
     // window) is made again from the layout's images, which stay decoded at their drawn size.
     QHash<QString, QSGTexture*> m_textures;
     bool m_texturesStale = false;
+    // The node build in progress (render thread): the next op to build and the clip nodes open.
+    size_t m_buildAt = 0;
+    std::vector<QSGNode*> m_buildParents;
 
     // The selection: text run indexes into the container's ops and characters within them, in
     // document order (`m_selectionStart` first), -1 when none.

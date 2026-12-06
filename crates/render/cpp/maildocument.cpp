@@ -273,10 +273,12 @@ void LayoutWorker::run(LayoutJobPtr job)
     }
     c.fetchImage = nullptr;
     if (document) {
-        QElapsedTimer decode;
-        decode.start();
+        QElapsedTimer after;
+        after.start();
         c.decodeDrawn(fit * job->devicePixelRatio, job->decoded);
-        result->drawMs += decode.elapsed();
+        result->drawMs += after.restart();
+        c.shapeText();
+        result->shapeMs = after.elapsed();
         result->container = container;
         result->document = document;
         result->fit = fit;
@@ -430,7 +432,7 @@ void MailDocument::applyLayout(LayoutResultPtr result)
         qCDebug(lcPage).nospace() << "layout " << result->ms << " ms [" << result->why.constData() << ", page "
                                   << static_cast<const void*>(this) << ", " << m_sources.size() << " images] (parse "
                                   << result->parseMs << ", render "
-                                  << result->renderMs << ", draw " << result->drawMs << "; " << m_container->measures
+                                  << result->renderMs << ", draw " << result->drawMs << ", shape " << result->shapeMs << "; " << m_container->measures
                                   << " text measures " << m_container->measureNs / 1000000 << " ms): " << m_html.size()
                                   << " chars, " << m_container->ops.size() << " ops, " << width() << " px wide, "
                                   << result->height << " px tall, scale " << result->fit;
@@ -454,34 +456,46 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
         root = new QSGTransformNode;
         m_nodesDirty = true;
     }
-    if (!m_nodesDirty) return root;
-    m_nodesDirty = false;
+    const size_t total = m_container ? m_container->ops.size() : 0;
+    if (!m_nodesDirty && m_buildAt >= total) return root;
     QElapsedTimer clock;
     clock.start();
-    while (QSGNode* child = root->firstChild()) {
-        root->removeChildNode(child);
-        delete child;
+    if (m_nodesDirty) {
+        m_nodesDirty = false;
+        while (QSGNode* child = root->firstChild()) {
+            root->removeChildNode(child);
+            delete child;
+        }
+        if (m_texturesStale) {
+            m_texturesStale = false;
+            qDeleteAll(m_textures);
+            m_textures.clear();
+        }
+        QMatrix4x4 matrix;
+        matrix.scale(float(m_fitScale));
+        root->setMatrix(matrix);
+        m_buildAt = 0;
+        m_buildParents = { root };
     }
-    if (m_texturesStale) {
-        m_texturesStale = false;
-        qDeleteAll(m_textures);
-        m_textures.clear();
-    }
-    QMatrix4x4 matrix;
-    matrix.scale(float(m_fitScale));
-    root->setMatrix(matrix);
     if (!m_container || !window()) return root;
 
-    std::vector<QSGNode*> parents{ root };
-    // One text node per run of the same color (a node has one color), inside the current clip.
+    // The sync runs with the GUI thread blocked. The nodes of a long page (the first time its
+    // fonts and glyphs reach the scene graph's caches, 95 ms for 700 runs) are built over as many
+    // frames as `budget` allows, in document order: the top of the page shows first, under its
+    // fade-in. A new text node starts each frame; a node already drawn is not added to.
+    const qreal refresh = window()->screen() ? window()->screen()->refreshRate() : 60;
+    const qint64 budget = qint64(qBound<qreal>(2, 0.4 * 1000 / qMax<qreal>(1, refresh), 6)) * 1000000;
     QSGTextNode* text = nullptr;
     QColor textColor;
     const auto textType = m_nativeText && qFuzzyCompare(m_fitScale, 1) ? QSGTextNode::NativeRendering
                                                                        : QSGTextNode::QtRendering;
     const auto& ops = m_container->ops;
-    for (size_t i = 0; i < ops.size(); ++i) {
+    const size_t from = m_buildAt;
+    for (; m_buildAt < total; ++m_buildAt) {
+        if (m_buildAt > from && clock.nsecsElapsed() > budget) break;
+        const size_t i = m_buildAt;
         const auto& op = ops[i];
-        QSGNode* parent = parents.back();
+        QSGNode* parent = m_buildParents.back();
         switch (op.op) {
         case HtmlContainer::Op::Fill: {
             // The QML Rectangle's own node: rounded corners, a gradient and a pen, antialiased.
@@ -526,6 +540,11 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
         }
         case HtmlContainer::Op::Text: {
             if (op.font < 0 || op.font >= int(m_container->fonts.size())) break;
+            if (!op.layout) {
+                ++m_shapedInSync;
+                break;
+            }
+            // One text node per run of the same color (a node has one color), inside the clip.
             if (!text || textColor != op.color) {
                 text = window()->createTextNode();
                 text->setRenderType(textType);
@@ -535,18 +554,6 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
                 textColor = op.color;
                 parent->appendChildNode(text);
             }
-            QTextLayout layout(op.text, m_container->fonts[op.font].font);
-            layout.setCacheEnabled(false);
-            // A line's words are one run: Qt orders its scripts by the block's direction, as a
-            // browser does; left to itself it would take the first word's.
-            QTextOption option;
-            option.setTextDirection(op.rtl ? Qt::RightToLeft : Qt::LeftToRight);
-            layout.setTextOption(option);
-            layout.beginLayout();
-            QTextLine line = layout.createLine();
-            line.setLineWidth(1e6);
-            line.setPosition(QPointF(0, 0));
-            layout.endLayout();
             int selectionStart = -1, selectionEnd = -1;
             const int index = int(i);
             if (hasSelection() && index >= m_selectionStart && index <= m_selectionEnd) {
@@ -554,23 +561,33 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
                 const int end = index == m_selectionEnd ? m_selectionEndChar : op.text.length();
                 selectionEnd = end - selectionStart;
             }
-            text->addTextLayout(op.rect.topLeft(), &layout, selectionStart, selectionEnd);
+            text->addTextLayout(op.rect.topLeft(), op.layout.get(), selectionStart, selectionEnd);
             break;
         }
         case HtmlContainer::Op::ClipPush: {
             QSGClipNode* clip = clipNode(op.rect);
             parent->appendChildNode(clip);
-            parents.push_back(clip);
+            m_buildParents.push_back(clip);
             text = nullptr;
             break;
         }
         case HtmlContainer::Op::ClipPop:
-            if (parents.size() > 1) parents.pop_back();
+            if (m_buildParents.size() > 1) m_buildParents.pop_back();
             text = nullptr;
             break;
         }
     }
-    qCDebug(lcPage) << "nodes" << clock.elapsed() << "ms:" << ops.size() << "ops," << m_textures.size() << "textures";
+    const bool done = m_buildAt >= total;
+    if (done) {
+        ++m_syncs;
+        // Queued: the sync runs on the render thread, and the signal reaches the GUI thread after it.
+        QMetaObject::invokeMethod(this, &MailDocument::syncsChanged, Qt::QueuedConnection);
+    } else {
+        // The rest in the next frame (`update` belongs to the GUI thread).
+        QMetaObject::invokeMethod(this, [this] { update(); }, Qt::QueuedConnection);
+    }
+    qCDebug(lcPage).nospace() << "nodes " << clock.elapsed() << " ms: ops " << from << ".." << m_buildAt << " of " << total << ", "
+                              << m_textures.size() << " textures";
     return root;
 }
 
@@ -682,7 +699,7 @@ void MailDocument::mousePressEvent(QMouseEvent* event)
         return;
     }
     m_pressPoint = event->position();
-    m_pressed = hitText(p);
+    m_pressed = hitText(p, true);
     m_dragging = false;
     if (hasSelection()) clearSelection();
     litehtml::position::vector boxes;
@@ -719,7 +736,7 @@ void MailDocument::mouseReleaseEvent(QMouseEvent* event)
 
 // Selection
 
-MailDocument::Hit MailDocument::hitText(const QPointF& point) const
+MailDocument::Hit MailDocument::hitText(const QPointF& point, bool pressed) const
 {
     Hit hit;
     if (!m_container) return hit;
@@ -748,16 +765,14 @@ MailDocument::Hit MailDocument::hitText(const QPointF& point) const
     if (hit.run < 0) hit.run = onLine >= 0 ? onLine : above;
     if (hit.run < 0) return hit;
     const auto& op = ops[hit.run];
-    const QFontMetricsF& metrics = m_container->fonts[op.font].metrics;
     if (point.x() >= op.rect.right() || point.y() >= op.rect.bottom()) {
         hit.character = op.text.length();
-    } else if (point.x() > op.rect.left()) {
-        const qreal x = point.x() - op.rect.left();
-        int character = 0;
-        while (character < op.text.length()
-               && metrics.horizontalAdvance(op.text.left(character + 1)) - metrics.horizontalAdvance(op.text.mid(character, 1)) / 2 < x)
-            ++character;
-        hit.character = character;
+    } else if (point.x() > op.rect.left() && op.layout) {
+        // From the run's shaped glyphs (a ligature such as "fi" splits its width between its
+        // letters): a press starts at the letter under the pointer, so a press inside a word's
+        // first letter selects from the word; the pointer's other end is the nearest boundary.
+        hit.character = op.layout->lineAt(0).xToCursor(point.x() - op.rect.left(),
+                                                        pressed ? QTextLine::CursorOnCharacter : QTextLine::CursorBetweenCharacters);
     }
     return hit;
 }
@@ -851,16 +866,10 @@ QVariantMap MailDocument::probe(const QString& needle) const
         const int at = op.text.indexOf(needle);
         if (at < 0) continue;
         const auto& entry = m_container->fonts[op.font];
+        if (!op.layout) continue;
         // The box of `needle` inside the run, as the run is laid out (a right-to-left run reads
         // from its right end, and its words sit in bidirectional order).
-        QTextLayout layout(op.text, entry.font);
-        QTextOption option;
-        option.setTextDirection(op.rtl ? Qt::RightToLeft : Qt::LeftToRight);
-        layout.setTextOption(option);
-        layout.beginLayout();
-        QTextLine line = layout.createLine();
-        line.setLineWidth(1e6);
-        layout.endLayout();
+        const QTextLine line = op.layout->lineAt(0);
         const qreal start = line.cursorToX(at), end = line.cursorToX(at + needle.length());
         const QRectF r = toItem(QRectF(op.rect.x() + qMin(start, end), op.rect.y(), qAbs(end - start), op.rect.height()));
         out.insert(QStringLiteral("x"), r.x());

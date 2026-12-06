@@ -10,6 +10,7 @@
 #include <QtGui/QFontMetricsF>
 #include <QtGui/QGradient>
 #include <QtGui/QImage>
+#include <QtGui/QTextLayout>
 
 #include <litehtml.h>
 
@@ -53,6 +54,8 @@ public:
         QString text;
         int font = -1;
         bool rtl = false;
+        // The run shaped (`shapeText`): its glyphs, ready for a text node, a hit test or a probe.
+        std::shared_ptr<QTextLayout> layout;
         // Image: the key in `sources` and `images`.
         QString image;
     };
@@ -99,6 +102,10 @@ public:
     // at that size already (the last layout's) is taken as it is: a page lays out again for
     // each image that comes, and decoding every image each time was the layout's largest part.
     void decodeDrawn(qreal scale, const QHash<QString, QImage>& decoded = {});
+    // Shapes every text run of the last draw into its `layout`, here in the layout thread: the
+    // scene graph's sync then only turns glyphs into nodes, and a 700-run page no longer holds
+    // the GUI thread for 70 ms (`updatePaintNode` runs with the GUI thread blocked).
+    void shapeText();
     QString baseUrl() const { return QString::fromStdString(m_baseUrl); }
     QUrl resolve(const QString& src, const QString& base) const;
     // The link of an element or of its nearest ancestor anchor; empty when none.

@@ -372,6 +372,27 @@ void HtmlContainer::decodeDrawn(qreal scale, const QHash<QString, QImage>& decod
     }
 }
 
+void HtmlContainer::shapeText()
+{
+    for (auto& op : ops) {
+        if (op.op != Op::Text || op.font < 0 || op.font >= int(fonts.size())) continue;
+        auto layout = std::make_shared<QTextLayout>(op.text, fonts[op.font].font);
+        // The shaped glyphs stay: without the cache, every reader of the layout shapes again.
+        layout->setCacheEnabled(true);
+        // A line's words are one run: Qt orders its scripts by the block's direction, as a
+        // browser does; left to itself it would take the first word's.
+        QTextOption option;
+        option.setTextDirection(op.rtl ? Qt::RightToLeft : Qt::LeftToRight);
+        layout->setTextOption(option);
+        layout->beginLayout();
+        QTextLine line = layout->createLine();
+        line.setLineWidth(1e6);
+        line.setPosition(QPointF(0, 0));
+        layout->endLayout();
+        op.layout = std::move(layout);
+    }
+}
+
 void HtmlContainer::get_image_size(const char* src, const char* baseurl, litehtml::size& sz)
 {
     const QSize size = imageSize(imageKey(src, baseurl));

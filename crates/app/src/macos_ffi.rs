@@ -27,5 +27,8 @@ pub mod ffi {
             description: &QString,
         );
         fn hyperbox_app_menubar_set_visible(visible: bool);
+        fn hyperbox_app_quit();
+        fn hyperbox_app_cancel_quit();
+        fn hyperbox_app_answer_quit();
     }
 }

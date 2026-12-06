@@ -6,7 +6,8 @@ import Hyperbox.Ui
 Window {
     id: root
 
-    readonly property var args: Qt.application.arguments.filter(a => !a.startsWith("-qmljsdebugger="))
+    // A flag (`--background`, `-qmljsdebugger=…`) is the app's (hyperbox-capture.rs).
+    readonly property var args: Qt.application.arguments.filter(a => !a.startsWith("-"))
     property bool saved: false
 
     width: Number(args[3])

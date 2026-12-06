@@ -68,6 +68,20 @@ impl Platform for MacOS {
         std::time::Duration::from_secs(4)
     }
 
+    /// Qt's Quit event, sent here: Qt's own quit goes through `[NSApp terminate:]`, which AppKit
+    /// brings back as a new request to the delegate in menubar.mm.
+    fn quit(&self) {
+        ffi::hyperbox_app_quit();
+    }
+
+    fn cancel_quit(&self) {
+        ffi::hyperbox_app_cancel_quit();
+    }
+
+    fn ended(&self) {
+        ffi::hyperbox_app_answer_quit();
+    }
+
     /// The background class (CPU and I/O), for the calling thread.
     fn lower_priority(&self) {
         // SAFETY: a plain call for the calling thread.

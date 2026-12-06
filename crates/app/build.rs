@@ -186,6 +186,7 @@ fn main() {
                 "src/qml_dev.rs",
             ])
             .cpp_file("cpp/instance.cpp")
+            .cpp_file("cpp/quit.cpp")
             .cpp_file("cpp/diagnostics.cpp")
             .cpp_file("cpp/wheel.cpp")
             .cpp_file("cpp/qml_dev.cpp")

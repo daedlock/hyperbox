@@ -216,14 +216,16 @@ def qmltest(names, meta):
     failed = 0
     for name in names:
         test = find_test(name)
-        # Each leading `// env: KEY=VALUE` line sets a variable for the run (crates/app/tests/qml.rs).
-        env = [l.removeprefix("// env: ").strip().split("=", 1)
-               for l in itertools.takewhile(lambda l: l.startswith("// env: "), test.read_text().splitlines())]
+        # Each leading `// env: KEY=VALUE` line sets a variable for the run, and `// args: --flag`
+        # gives the host a flag of the app (crates/app/tests/qml.rs).
+        directives = [l.removeprefix("// ") for l in itertools.takewhile(lambda l: l.startswith("// "), test.read_text().splitlines())]
+        env = [l.removeprefix("env: ").strip().split("=", 1) for l in directives if l.startswith("env: ")]
+        args = [a for l in directives if l.startswith("args: ") for a in l.removeprefix("args: ").split()]
         with tempfile.TemporaryDirectory() as scratch:
             start = time.monotonic()
             log = Path(scratch) / "stderr.log"  # a file, not a pipe: bus services keep a pipe open
             with log.open("w") as err:
-                cmd = [capture, f"file://{test}", str(Path(scratch) / "out.png"), "1280", "800"]
+                cmd = [capture, f"file://{test}", str(Path(scratch) / "out.png"), "1280", "800", *args]
                 # Errors only, as the logger printed before the log file: the app's info and
                 # warning lines (a private bus has no tray or keyring) are not test failures.
                 code = run_private(cmd, {**qml_env([("RUST_LOG", "error"), *env]), "TMPDIR": scratch},

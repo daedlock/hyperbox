@@ -1,7 +1,8 @@
 //! Runs each tst_*.qml in crates/ui/tests (the kit) and crates/app/tests/qml (the app) in hyperbox-capture. A test passes when it loads and
 //! prints nothing: a failed check, a QML error and a QML warning all print to stderr.
 //! A test whose first lines are `// env: KEY=VALUE` runs with those variables, such as
-//! `HYPERBOX_DEMO_STATE=busy` for the demo in one sync state.
+//! `HYPERBOX_DEMO_STATE=busy` for the demo in one sync state; `// args: --background` runs the
+//! host with that flag of the app (AppInfo reads the arguments).
 
 use std::fs::File;
 use std::path::Path;
@@ -43,10 +44,19 @@ fn qml_tests() {
     let mut failures = Vec::new();
     for test in &tests {
         let source = std::fs::read_to_string(test).expect("readable test");
-        let env: Vec<(&str, &str)> = source
+        let directives: Vec<&str> = source
             .lines()
-            .map_while(|l| l.strip_prefix("// env: "))
+            .map_while(|l| l.strip_prefix("// "))
+            .collect();
+        let env: Vec<(&str, &str)> = directives
+            .iter()
+            .filter_map(|l| l.strip_prefix("env: "))
             .filter_map(|kv| kv.trim().split_once('='))
+            .collect();
+        let args: Vec<&str> = directives
+            .iter()
+            .filter_map(|l| l.strip_prefix("args: "))
+            .flat_map(str::split_whitespace)
             .collect();
         // Window restore and appearance tests write settings and must start with a fresh profile.
         let scratch = tempfile::tempdir().expect("isolated capture profile");
@@ -64,6 +74,7 @@ fn qml_tests() {
             ))
             // A normal window: popups (tooltips) stay inside the window, so a tiny one would move them.
             .args([out.as_os_str(), "1280".as_ref(), "800".as_ref()])
+            .args(&args)
             // The app's own info lines (Main.qml says which System theme it uses) are not
             // failures; checks fail with console.error, and Qt warnings still print.
             .env("QT_LOGGING_RULES", "qml.info=false")

@@ -114,5 +114,6 @@ fn main() {
     #[cfg(feature = "updater")]
     hyperbox::updater::apply_on_quit();
     hyperbox::updates::after_quit();
+    platform.ended();
     std::process::exit(code);
 }

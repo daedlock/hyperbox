@@ -6,9 +6,10 @@ use cxx_qt_lib::{QByteArray, QGuiApplication, QQmlApplicationEngine, QUrl};
 const DRIVER: &str = include_str!("capture.qml");
 
 fn main() {
-    // `qmlprofiler` adds `-qmljsdebugger=…`: the QML profile of a driver (debug builds).
+    // A flag is the app's, not the host's: `--background` (AppInfo.startHidden, a test of a
+    // start at login), `-qmljsdebugger=…` (`qmlprofiler`: the QML profile of a driver).
     let profiled = hyperbox::qml_dev::requested();
-    let args = std::env::args().filter(|a| !a.starts_with("-qmljsdebugger="));
+    let args = std::env::args().filter(|a| !a.starts_with('-'));
     if !(5..=6).contains(&args.count()) {
         eprintln!("usage: hyperbox-capture <source-url> <out.png> <width> <height> [theme]");
         std::process::exit(64);

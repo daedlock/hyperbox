@@ -312,7 +312,7 @@ Window {
         if (desktop.liveProfile && desktop.backgroundReady && !Tray.available
                 && !desktop.backgroundAllowed && !notificationPrefs.explainedDenial && shell.item && lookingAtMail) {
             notificationPrefs.explainedDenial = true
-            shell.item.compose.showToast({ message: qsTr("Your desktop does not let Hyperbox run in the background. Closing the window quits Hyperbox.") })
+            shell.item.compose.showToast({ message: qsTr("Your desktop does not let Hyperbox run in the background. Closing the window quits Hyperbox") })
         }
     }
 

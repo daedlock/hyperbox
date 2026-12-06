@@ -290,7 +290,7 @@ Item {
         for (const host of [sheet].concat(windows)) {
             const state = stateOf(host)
             if (state && !account(state.account) && !empty(fieldsOf(host, false))) {
-                if (reportError) notify(qsTr("Choose a From account to save this draft."), slotOf(host))
+                if (reportError) notify(qsTr("Choose a From account to save this draft"), slotOf(host))
                 if (host !== sheet) raiseWindow(host)
                 return false
             }
@@ -415,7 +415,7 @@ Item {
     function forwardAsAttachment(msg) {
         if (msg < 0) return
         if (offline) {
-            notify(qsTr("Connect to the internet to forward this message as an attachment."))
+            notify(qsTr("Connect to the internet to forward this message as an attachment"))
             return
         }
         awaiting = { kind: "new", attachedMessage: msg }
@@ -1320,7 +1320,7 @@ Item {
             const prior = files.findIndex(f => f.sourceUrl === sourceUrl)
             if (prior >= 0) {
                 formOf(host).attachmentChipAt(prior)?.forceActiveFocus()
-                showToast({message: qsTr("%1 is already attached.").arg(files[prior].name)}, null, slotOf(host))
+                showToast({message: qsTr("%1 is already attached").arg(files[prior].name)}, null, slotOf(host))
                 continue
             }
             const tail = sourceUrl.split("/").filter(Boolean).pop() ?? ""
@@ -1811,7 +1811,7 @@ Item {
             if (flow.sendingNow) {
                 flow.stopQuit()
                 flow.quitDialog.close()
-                flow.notify(qsTr("Hyperbox could not send all queued messages. Check the Outbox and try again."))
+                flow.notify(qsTr("Hyperbox could not send all queued messages. Check the Outbox and try again"))
             }
         }
         function onDelivered(outbox) {
@@ -2002,7 +2002,7 @@ Item {
             if (!flow.empty(state) && flow.account(state.account) && Composer.flushDrafts() === "")
                 flow.showToast({message: qsTr("Draft saved"), action: qsTr("Open")}, () => flow.resumeDraft(state.draftId))
             else if (!flow.empty(state)) {
-                flow.notify(flow.account(state.account) ? qsTr("Hyperbox could not save your draft.") : qsTr("Choose a From account to save this draft."))
+                flow.notify(flow.account(state.account) ? qsTr("Hyperbox could not save your draft") : qsTr("Choose a From account to save this draft"))
                 Qt.callLater(() => {
                     flow.show(state, true)
                     sheetWriter.failed = true
@@ -2105,7 +2105,7 @@ Item {
             releaseWindow(win)
             return
         }
-        const problem = !account(state.account) ? qsTr("Choose a From account to save this draft.")
+        const problem = !account(state.account) ? qsTr("Choose a From account to save this draft")
             : Composer.flushDrafts() !== "" ? qsTr("Hyperbox could not save the draft") : ""
         if (problem) {
             win.writer.failed = true

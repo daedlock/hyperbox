@@ -183,7 +183,10 @@ Item {
     // With a reader, the page goes with the request (the card's message went); a body given its
     // document directly follows `near`.
     readonly property bool wantsPage: placed && near && (!reader || request !== null) && width > 0 && html.length > 0
-    onWantsPageChanged: Qt.callLater(syncPage)
+    // A timer, not `Qt.callLater`: a body that goes in the same turn takes the sync along (a
+    // deferred call ran on the dead body as the reader's colors toggled).
+    onWantsPageChanged: pageSync.restart()
+    Timer { id: pageSync; interval: 0; onTriggered: root.syncPage() }
     Component.onCompleted: syncPage()
     Component {
         id: pageComponent
@@ -220,7 +223,7 @@ Item {
         made.listenForImages(true)
         pageHeight = made.pageHeight
         if (made.measured) measured(made.pageHeight)
-        if (!wantsPage) Qt.callLater(syncPage)
+        if (!wantsPage) pageSync.restart()
     }
     // The page leaves the card: to the pool when it has shown, so it opens at once next time.
     function release() {

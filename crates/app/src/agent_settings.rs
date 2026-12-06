@@ -67,6 +67,15 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "openRequested"]
         fn open_requested(self: Pin<&mut Agents>, kind: QString, account: f64, target: QString);
+        /// An agent reads or changes settings (docs/adr/0023): `op` `read`, `write` or
+        /// `themes`, `args` JSON. The window answers with `answerWindow`.
+        #[qsignal]
+        #[cxx_name = "windowRequested"]
+        fn window_requested(self: Pin<&mut Agents>, request: f64, op: QString, args: QString);
+        /// `json` `{ ok: … }` or `{ error: "…" }`.
+        #[qinvokable]
+        #[cxx_name = "answerWindow"]
+        fn answer_window(self: &Agents, request: f64, json: &QString);
     }
     impl cxx_qt::Initialize for Agents {}
     impl cxx_qt::Threading for Agents {}
@@ -80,7 +89,7 @@ use cxx_qt_lib::QString;
 use hyperbox_mcp::{Access, Kind};
 use serde_json::{Value, json};
 
-use crate::agents::{AppHost, executable, hub, set_opener};
+use crate::agents::{AppHost, executable, hub, set_opener, set_window_caller};
 use crate::service::service;
 use hyperbox_mcp::Hub;
 
@@ -145,6 +154,17 @@ impl cxx_qt::Initialize for qobject::Agents {
                     QString::from(kind.as_str()),
                     account as f64,
                     QString::from(target.as_str()),
+                )
+            });
+        }));
+        let window = self.qt_thread();
+        set_window_caller(Box::new(move |n, op, args| {
+            let op = op.to_owned();
+            let _ = window.queue(move |agents| {
+                agents.window_requested(
+                    n as f64,
+                    QString::from(op.as_str()),
+                    QString::from(args.as_str()),
                 )
             });
         }));
@@ -269,6 +289,10 @@ impl qobject::Agents {
             };
             let _ = qt.queue(move |a| a.undone(activity, QString::from(error.as_str())));
         });
+    }
+
+    fn answer_window(&self, request: f64, json: &QString) {
+        crate::agents::window_answered(request as u64, &json.to_string());
     }
 
     fn command(&self, kind: &QString, key: &QString) -> QString {

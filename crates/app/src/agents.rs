@@ -3,9 +3,13 @@
 //! profile's home folder, and the server runs on the mail runtime once the store is open.
 
 mod host;
+mod settings;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Duration;
 
 use hyperbox_core::contract::model::AccountId;
 use hyperbox_mcp::{Agents, Hub, server};
@@ -19,6 +23,16 @@ static HUB: OnceLock<Arc<Hub<AppHost>>> = OnceLock::new();
 /// Shows a thread, draft or event in the window: `(kind, account, target)`.
 pub(crate) type Opener = Box<dyn Fn(&str, i64, String) + Send + Sync>;
 static OPENER: Mutex<Option<Opener>> = Mutex::new(None);
+
+/// Asks the window to read or write settings: `(request, op, args as JSON)`. QtCore `Settings`
+/// keeps its values in memory, so the agents change them through the window, never the file.
+pub(crate) type WindowCaller = Box<dyn Fn(u64, &str, String) + Send + Sync>;
+static WINDOW: Mutex<Option<WindowCaller>> = Mutex::new(None);
+type Answer = tokio::sync::oneshot::Sender<std::result::Result<serde_json::Value, String>>;
+static ANSWERS: Mutex<Option<HashMap<u64, Answer>>> = Mutex::new(None);
+static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
+/// The window answers at once; a longer wait means it is stuck or closing.
+const WINDOW_WAIT: Duration = Duration::from_secs(10);
 
 /// Where the agent store is: beside the mail store; the demo's own file in the profile's home
 /// folder, so the demo's Agents never meet the real Accounts' ids.
@@ -120,4 +134,72 @@ fn request_open(kind: &str, account: i64, target: String) {
 
 pub(crate) fn set_opener(open: Opener) {
     *OPENER.lock().unwrap_or_else(PoisonError::into_inner) = Some(open);
+}
+
+pub(crate) fn set_window_caller(call: WindowCaller) {
+    *WINDOW.lock().unwrap_or_else(PoisonError::into_inner) = Some(call);
+}
+
+/// Runs `op` in the window (`AgentSettings.qml`) and waits for its answer.
+pub(crate) async fn window(
+    op: &str,
+    args: serde_json::Value,
+) -> hyperbox_core::contract::Result<serde_json::Value> {
+    use hyperbox_core::contract::Error;
+    let n = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
+    let (send, answer) = tokio::sync::oneshot::channel();
+    ANSWERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_or_insert_with(HashMap::new)
+        .insert(n, send);
+    let asked = WINDOW
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .map(|call| call(n, op, args.to_string()))
+        .is_some();
+    let forget = || {
+        if let Some(map) = ANSWERS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+        {
+            map.remove(&n);
+        }
+    };
+    if !asked {
+        forget();
+        return Err(Error::Storage(
+            "The Hyperbox window is not ready yet. Try again in a moment.".into(),
+        ));
+    }
+    match tokio::time::timeout(WINDOW_WAIT, answer).await {
+        Ok(Ok(Ok(value))) => Ok(value),
+        Ok(Ok(Err(text))) => Err(Error::Invalid(text)),
+        _ => {
+            forget();
+            Err(Error::Storage(
+                "The Hyperbox window did not answer. Try again in a moment.".into(),
+            ))
+        }
+    }
+}
+
+/// The window's answer to request `n`: `{ "ok": … }` or `{ "error": "…" }`.
+pub(crate) fn window_answered(n: u64, json: &str) {
+    let Some(send) = ANSWERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_mut()
+        .and_then(|map| map.remove(&n))
+    else {
+        return;
+    };
+    let answer: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+    let result = match answer.get("error").and_then(serde_json::Value::as_str) {
+        Some(text) => Err(text.to_owned()),
+        None => Ok(answer.get("ok").cloned().unwrap_or_default()),
+    };
+    let _ = send.send(result);
 }

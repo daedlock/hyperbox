@@ -11,7 +11,8 @@ import "../../../ui/tests/support"
 // Code, Codex and Cursor) through Agents, as Settings does.
 //   TMPDIR=<scratch> hyperbox-capture file://$PWD/crates/app/tests/capture/AgentsApp.qml <dir>/agent-dark-islands-1890x992.png 1890 992 dark
 // Views: off, empty, list, listhover, paused, agent, agentpreset, agentfocus, agentbulk, agentone,
-// agentpaused, agentremove, new, newother, command, commandcopied, commandother, connected.
+// agentpaused, agentremove, agenthyperbox (Change signatures and the Hyperbox group, scrolled to
+// them), new, newother, command, commandcopied, commandother, connected.
 // Motion (the AgentMotion boards), recorded as frames in <dir>/<name>/fNNN-<ms>.png, 8 times
 // slower (<ms> is the time at normal speed): motionall (All on Delete), motionreadoff (Fastmail's
 // Search and read off), motionpreset (Read only chosen), motionconnected (the agent connects).
@@ -137,6 +138,17 @@ Item {
             events.mouseClick(box, 7, 7, Qt.LeftButton, Qt.NoModifier, -1)
         }
         if (view === "agentremove") named(p.agentPage, "removeAgent").clicked()
+        if (view === "agenthyperbox") {
+            // Stored through Agents, as the table does: Change signatures for Gmail, two
+            // Hyperbox boxes; then the page scrolls to the end of the table.
+            const access = JSON.parse(JSON.stringify(p.agent.access))
+            access.accounts[String(p.aiColumns[0].id)].push("signatures")
+            access.hyperbox = ["appearance", "compose"]
+            Agents.setAccess(p.agent.id, JSON.stringify(access))
+            const f = p.agentPage.flickable
+            const end = named(p.agentPage, "box:privacy/all").mapToItem(f.contentItem, 0, 0).y
+            f.contentY = Math.max(0, Math.min(f.contentHeight - f.height, end - f.height + 140))
+        }
         if (view === "listhover") events.mouseMove(named(p.aiPage, "agentRow"), 200, 30, -1, Qt.NoButton, Qt.NoModifier)
         if (view === "connected") p.commandPage.connected = true
         if (view === "commandcopied") p.commandPage.copyField.copy()

@@ -486,6 +486,17 @@ Window {
         target: window.mailOpen ? Agents : null
         function onOpenRequested(kind, account, target) { window.openAgentTarget(kind, account, target) }
     }
+    // An agent reads and changes settings through the same Settings objects (docs/adr/0023).
+    AgentSettings {
+        source: window.mailOpen ? Agents : null
+        stores: ({ appearance: appearanceSettings, compose: composeSettings, privacy: privacySettings,
+                   notifications: notificationPrefs, booking: bookingPrefs })
+        onWritten: (category, name, value) => {
+            if (category === "booking" && name === "notify") Booking.setNotify(value)
+            else if (category === "compose" && name === "undoSend") Composer.setUndoWindow(value)
+        }
+        onChanged: category => settingsView.item?.pages.reloadSettings(category)
+    }
     function openAgentTarget(kind, account, target) {
         if (!shell.item) return
         bringToFront()

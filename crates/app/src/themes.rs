@@ -24,6 +24,9 @@ pub mod qobject {
         /// `save` { id?, theme }, `remove` { id }, `import` { text?, file?, name }, `export` { id, file }.
         #[qinvokable]
         fn call(self: Pin<&mut Themes>, request: i32, op: &QString, args: &QString);
+        /// Reads the themes again (an agent changed a theme file).
+        #[qinvokable]
+        fn reload(self: Pin<&mut Themes>);
 
         #[qsignal]
         fn answered(self: Pin<&mut Themes>, request: i32, json: QString);
@@ -150,6 +153,91 @@ fn custom_path(id: &str) -> Result<PathBuf, Error> {
         return Err(Error::new("not a theme id"));
     }
     Ok(dir().join(format!("{id}.hyperbox-theme")))
+}
+
+/// The themes as agents see them, without palettes: Hyperbox's own, Desktop, the stock themes
+/// and the person's themes with their seeds.
+pub(crate) fn summaries() -> Vec<Value> {
+    let tokens = hyperbox_tokens::bundled();
+    let known = names(&tokens);
+    let known: Vec<&str> = known.iter().map(String::as_str).collect();
+    let mut out = vec![
+        json!({"id": "hyperbox", "kind": "builtin", "name": "Hyperbox"}),
+        json!({"id": "desktop", "kind": "desktop", "name": "Desktop",
+               "about": "Made from the desktop's accent color"}),
+    ];
+    out.extend(stock::ALL.iter().filter_map(|s| {
+        let t = s.theme().ok()?;
+        Some(json!({"id": format!("stock:{}", s.id), "kind": "stock", "name": t.name}))
+    }));
+    let mut custom: Vec<Value> = std::fs::read_dir(dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|f| f.path().extension().is_some_and(|e| e == "hyperbox-theme"))
+        .filter_map(|f| {
+            let text = std::fs::read_to_string(f.path()).ok()?;
+            let id = f.path().file_stem()?.to_string_lossy().into_owned();
+            let (t, _) = theme::read(&text, &known).ok()?;
+            let file: Value = serde_json::from_str(&t.to_json()).ok()?;
+            Some(
+                json!({"id": format!("custom:{id}"), "kind": "custom", "name": t.name,
+                        "dark": file["dark"], "light": file["light"]}),
+            )
+        })
+        .collect();
+    custom.sort_by_key(|t| t["name"].as_str().unwrap_or_default().to_lowercase());
+    out.extend(custom);
+    out
+}
+
+/// The file text of the person's theme `id` (`custom:…`).
+pub(crate) fn custom_text(id: &str) -> Result<String, Error> {
+    std::fs::read_to_string(custom_path(id)?).map_err(|_| Error::new("The theme is gone."))
+}
+
+/// Writes the person's theme: to `id`'s file, or a new file. Returns its id (`custom:…`).
+pub(crate) fn save_custom(id: Option<&str>, t: &Theme) -> Result<String, Error> {
+    let id = match id {
+        Some(id) => id.strip_prefix("custom:").unwrap_or(id).to_string(),
+        None => new_id(&t.name),
+    };
+    let path = custom_path(&id)?;
+    std::fs::create_dir_all(dir()).map_err(|e| Error::new(e.to_string()))?;
+    std::fs::write(&path, t.to_json()).map_err(|e| Error::new(e.to_string()))?;
+    Ok(format!("custom:{id}"))
+}
+
+pub(crate) fn remove_custom(id: &str) -> Result<(), Error> {
+    std::fs::remove_file(custom_path(id)?).map_err(|e| Error::new(e.to_string()))
+}
+
+/// A theme file's text as a theme (unknown color names are left out).
+pub(crate) fn read_text(text: &str) -> Result<Theme, Error> {
+    let tokens = hyperbox_tokens::bundled();
+    let known = names(&tokens);
+    let known: Vec<&str> = known.iter().map(String::as_str).collect();
+    theme::read(text, &known).map(|(t, _)| t)
+}
+
+/// The color token names a theme may set.
+pub(crate) fn color_names() -> Vec<String> {
+    names(&hyperbox_tokens::bundled())
+}
+
+/// The contrast rules each version of `t` breaks, as "dark: …" lines; empty when it passes.
+pub(crate) fn audit_fails(t: &Theme) -> Result<Vec<String>, Error> {
+    let tokens = hyperbox_tokens::bundled();
+    let mut out = Vec::new();
+    for scheme in Scheme::ALL {
+        let made = theme::make(&tokens, scheme, &t.seed(scheme))?;
+        out.extend(
+            made.fails
+                .into_iter()
+                .map(|f| format!("{}: {f}", theme::scheme_key(scheme))),
+        );
+    }
+    Ok(out)
 }
 
 fn parse_theme(tokens: &Tokens, args: &Value) -> Result<Theme, Error> {

@@ -78,6 +78,52 @@ pub struct Written {
     pub title: Option<String>,
 }
 
+/// A setting where Hyperbox stores it: the settings file's category and name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Stored {
+    pub category: String,
+    pub name: String,
+}
+
+/// A theme as an agent gives it: each version's seed (`{ accent, neutral, colors }`, colors as
+/// `oklch(…)` text). For a change, what is left out stays.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ThemeInput {
+    pub name: Option<String>,
+    pub dark: Option<Value>,
+    pub light: Option<Value>,
+}
+
+/// A signature as an agent gives it: `text` (plain) or `html` (the editor's simple HTML; the
+/// rest is removed). The switches left out stay as they are.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SignatureInput {
+    /// One of the Account's addresses; its own address when none.
+    pub address: Option<String>,
+    pub text: Option<String>,
+    pub html: Option<String>,
+    pub for_new: Option<bool>,
+    pub for_replies: Option<bool>,
+    pub above_quote: Option<bool>,
+}
+
+/// A snippet's fields as an agent gives them; for a change, what is left out stays.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SnippetInput {
+    pub name: Option<String>,
+    pub subject: Option<String>,
+    pub text: Option<String>,
+    pub html: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SnippetChange {
+    Create(SnippetInput),
+    /// The snippet with this name (no case).
+    Change(String, SnippetInput),
+    Delete(String),
+}
+
 pub trait Host: Send + Sync + 'static {
     /// The Accounts as they are now.
     fn accounts(&self) -> Vec<AccountInfo>;
@@ -164,4 +210,37 @@ pub trait Host: Send + Sync + 'static {
 
     /// Shows a Thread, an Event or a Draft in the Hyperbox window.
     fn open(&self, id: Id) -> impl Future<Output = Result<()>> + Send;
+
+    /// The stored values of settings, in order; null when the file has none.
+    fn read_settings(&self, keys: Vec<Stored>) -> impl Future<Output = Result<Vec<Value>>> + Send;
+    /// Stores values (each a stored form, from [`crate::settings`]) through the window, so it
+    /// shows them at once. The undo puts the values before back.
+    fn write_settings(
+        &self,
+        values: Vec<(Stored, Value)>,
+    ) -> impl Future<Output = Result<Written>> + Send;
+
+    /// The themes: `[{ id, kind (builtin, desktop, stock, custom), name, … }]`.
+    fn list_themes(&self) -> impl Future<Output = Result<Vec<Value>>> + Send;
+    /// Makes a theme (`id` none) or changes the person's theme `id` (`custom:…`). A theme that
+    /// breaks the contrast rules is refused.
+    fn save_theme(
+        &self,
+        id: Option<String>,
+        input: ThemeInput,
+    ) -> impl Future<Output = Result<Written>> + Send;
+    /// Deletes the person's theme `id`; when it is in use, Hyperbox uses its own theme.
+    fn delete_theme(&self, id: String) -> impl Future<Output = Result<Written>> + Send;
+
+    /// The signature of each address of the Account.
+    fn signatures(&self, account: AccountId) -> impl Future<Output = Result<Value>> + Send;
+    fn set_signature(
+        &self,
+        account: AccountId,
+        input: SignatureInput,
+    ) -> impl Future<Output = Result<Written>> + Send;
+
+    fn snippets(&self) -> impl Future<Output = Result<Value>> + Send;
+    fn change_snippet(&self, change: SnippetChange)
+    -> impl Future<Output = Result<Written>> + Send;
 }

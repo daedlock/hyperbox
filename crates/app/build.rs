@@ -37,6 +37,7 @@ fn main() {
                     "qml/AgentCommandPage.qml",
                     "qml/AgentConnectPage.qml",
                     "qml/AgentPage.qml",
+                    "qml/AgentSettings.qml",
                     "qml/AgentTile.qml",
                     "qml/AgentWords.qml",
                     "qml/AiPage.qml",

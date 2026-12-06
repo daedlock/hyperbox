@@ -26,7 +26,7 @@ SettingsPage {
     function readOnly() {
         const accounts = {}
         for (const c of columns) accounts[String(c.id)] = c.calendar ? ["read", "see"] : ["read"]
-        return { accounts: accounts, later: [] }
+        return { accounts: accounts, later: [], hyperbox: [] }
     }
     function reset() {
         kind = "claude"

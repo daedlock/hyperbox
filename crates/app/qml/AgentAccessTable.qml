@@ -8,6 +8,8 @@ import Hyperbox.Ui
 // accounts now) and "Later" (what an account gets when it is added). Search and read and See
 // events are each group's base: with the base off, the column's other boxes of the group are
 // locked. A group row and the All column set many boxes; they show a dash when some are on.
+// The Hyperbox group holds the settings that are not an account's: one box per row, in the first
+// column (All, or the only account), and no base.
 //     AgentAccessTable { columns: […]; access: agent.access; onEdited: (access, note) => … }
 // A change of more than one box leaves a note under the card with Undo (10 s, or until the
 // next change). Keyboard: Tab enters the table once; the arrows move by cell, Home and End go
@@ -17,8 +19,8 @@ ColumnLayout {
 
     // The accounts now: [{ id, name, tone, calendar }].
     property var columns: []
-    // { accounts: { "<id>": [action] }, later: [action] }.
-    property var access: ({ accounts: {}, later: [] })
+    // { accounts: { "<id>": [action] }, later: [action], hyperbox: [action] }.
+    property var access: ({ accounts: {}, later: [], hyperbox: [] })
     // What the table shows: its own change at once, then the access its owner saved.
     property var current: access
     onAccessChanged: current = access
@@ -36,20 +38,27 @@ ColumnLayout {
         { key: "mail", name: qsTr("Mail"), base: "read", actions: [
             { key: "read", name: qsTr("Search and read") }, { key: "flags", name: qsTr("Mark read and star") },
             { key: "move", name: qsTr("Archive and move") }, { key: "trash", name: qsTr("Delete") },
-            { key: "draft", name: qsTr("Write drafts") }, { key: "send", name: qsTr("Send"), ask: qsTr("Asks you") }] },
+            { key: "draft", name: qsTr("Write drafts") }, { key: "signatures", name: qsTr("Change signatures") },
+            { key: "send", name: qsTr("Send"), ask: qsTr("Asks you") }] },
         { key: "cal", name: qsTr("Calendar"), base: "see", actions: [
             { key: "see", name: qsTr("See events and free times") }, { key: "add", name: qsTr("Add events") },
             { key: "change", name: qsTr("Change events"), ask: qsTr("Asks you if it has guests") },
             { key: "delete", name: qsTr("Delete events"), ask: qsTr("Asks you if it has guests") },
             { key: "answer", name: qsTr("Answer invitations"), ask: qsTr("Asks you") },
-            { key: "invite", name: qsTr("Invite people"), ask: qsTr("Asks you") }] }
+            { key: "invite", name: qsTr("Invite people"), ask: qsTr("Asks you") }] },
+        { key: "app", name: qsTr("Hyperbox"), base: "", app: true, actions: [
+            { key: "appearance", name: qsTr("Appearance and themes") },
+            { key: "compose", name: qsTr("Compose, mail list and snippets") },
+            { key: "privacy", name: qsTr("Privacy and notifications") }] }
     ]
     readonly property var presets: [
-        { value: "read", label: qsTr("Read only"), detail: qsTr("Search and read mail, see events"), actions: ["read", "see"] },
+        { value: "read", label: qsTr("Read only"), detail: qsTr("Search and read mail, see events"), actions: ["read", "see"], app: [] },
         { value: "organize", label: qsTr("Read and organize"), detail: qsTr("Also mark, archive, move and write drafts"),
-          actions: ["read", "flags", "move", "draft", "see"] },
+          actions: ["read", "flags", "move", "draft", "see"], app: [] },
+        // Privacy and notifications is in no preset: the person ticks it alone.
         { value: "all", label: qsTr("Everything"), detail: qsTr("All actions. Anything sent to others asks you first"),
-          actions: ["read", "flags", "move", "trash", "draft", "send", "see", "add", "change", "delete", "answer", "invite"] },
+          actions: ["read", "flags", "move", "trash", "draft", "signatures", "send", "see", "add", "change", "delete", "answer", "invite"],
+          app: ["appearance", "compose"] },
         { value: "custom", label: qsTr("Custom"), detail: qsTr("Your own choice of boxes") }
     ]
     // With one account, the All column would say the same as it.
@@ -68,6 +77,8 @@ ColumnLayout {
         return out
     }
     readonly property bool narrow: width < 560
+    // The column of the Hyperbox group's boxes.
+    readonly property string appCol: cols[0]?.key ?? ""
 
     // ---- The model ----
 
@@ -78,11 +89,13 @@ ColumnLayout {
         return cols.find(c => c.key === key)
     }
     function applies(group, col) {
+        if (group.app) return col === appCol
         return group.key === "mail" || (column(col)?.calendar ?? true)
     }
     // A box of one column: on | off | locked | na.
     function cell(access, row, col) {
         if (!applies(row.group, col)) return "na"
+        if (row.group.app) return (access.hyperbox ?? []).includes(row.key) ? "on" : "off"
         const h = have(access, col)
         if (row.key !== row.group.base && !h.includes(row.group.base)) return "locked"
         return h.includes(row.key) ? "on" : "off"
@@ -97,6 +110,8 @@ ColumnLayout {
     readonly property var accountKeys: columns.map(c => String(c.id))
     // What a box shows: for a group row the group's boxes together; for All the accounts now.
     function state(access, row, col) {
+        if (row.group.app && !row.action) return aggregate(row.group.actions.map(a => cell(access, rowOf(a.key), col)))
+        if (row.group.app) return cell(access, row, col)
         if (col === "all") {
             const per = accountKeys.map(k => state(access, row, k))
             return aggregate(per.map(x => x === "locked" ? "off" : x))
@@ -110,7 +125,10 @@ ColumnLayout {
     function copy(access) {
         const accounts = {}
         for (const k in access.accounts) accounts[k] = access.accounts[k].slice()
-        return { accounts: accounts, later: (access.later ?? []).slice() }
+        return { accounts: accounts, later: (access.later ?? []).slice(), hyperbox: (access.hyperbox ?? []).slice() }
+    }
+    function setApp(access, key, on) {
+        access.hyperbox = (access.hyperbox ?? []).filter(k => k !== key).concat(on ? [key] : [])
     }
     function set(access, col, key, on) {
         const h = have(access, col).filter(k => k !== key)
@@ -120,7 +138,7 @@ ColumnLayout {
     }
     function presetOf(access) {
         for (const p of presets.slice(0, 3)) {
-            if (columns.every(c => {
+            if (JSON.stringify(p.app.slice().sort()) === JSON.stringify((access.hyperbox ?? []).slice().sort()) && columns.every(c => {
                 const want = p.actions.filter(a => applies(groupOf(a), String(c.id))).sort()
                 const h = have(access, String(c.id))
                 const now = h.filter(a => h.includes(groupOf(a).base) && applies(groupOf(a), String(c.id))).sort()
@@ -174,6 +192,15 @@ ColumnLayout {
         const st = state(current, row, col)
         if (st === "na" || st === "locked") return
         const after = copy(current)
+        if (row.group.app) {
+            const turnOn = st !== "on"
+            const targets = row.action ? [row] : row.group.actions
+            for (const t of targets) setApp(after, t.key, turnOn)
+            const n = targets.length
+            commit(after, row.action ? "" : (turnOn ? qsTr("%n actions are now on for %1", "", n) : qsTr("%n actions are now off for %1", "", n)).arg(row.name),
+                   m => row.action ? 0 : 80 + 24 * Math.max(0, m.r - rows.indexOf(row)), row.action ? 0 : 260)
+            return
+        }
         const label = col === "all" ? qsTr("every account") : column(col).name
         if (col === "all") {
             const targets = row.action ? [row] : row.group.actions.map(a => rowOf(a.key))
@@ -233,6 +260,7 @@ ColumnLayout {
             const k = String(c.id)
             after.accounts[k] = p.actions.filter(a => applies(groupOf(a), k))
         }
+        after.hyperbox = p.app.slice()
         const n = columns.length
         presetSelect.swapFrom = presets.find(x => x.value === preset)?.label ?? ""
         // Each box that changes, with its row, from the top, 16 ms apart.
@@ -497,7 +525,8 @@ ColumnLayout {
                                             checked: slot.st === "on"
                                             mixed: slot.st === "mixed"
                                             locked: slot.st === "locked"
-                                            reason: slot.col.key === "later"
+                                            reason: !line.row.group.base ? ""
+                                                : slot.col.key === "later"
                                                 ? qsTr("Turn on %1 in the Later column first").arg(root.rowOf(line.row.group.base).name)
                                                 : qsTr("Turn on %1 for %2 first").arg(root.rowOf(line.row.group.base).name).arg(slot.col.name)
                                             forceState: grid.activeFocus && root.currentRow === line.index && root.currentCol === slot.index ? "focus" : ""

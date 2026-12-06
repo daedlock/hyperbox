@@ -38,6 +38,10 @@ fn call_for(action: Action, n: i64) -> (&'static str, Value) {
             "create_draft",
             json!({"kind": "new", "account": format!("acc_{n}"), "body": "Hi"}),
         ),
+        Action::Signatures => (
+            "set_signature",
+            json!({"account": format!("acc_{n}"), "text": "Lina"}),
+        ),
         Action::Send => (
             "send_draft",
             json!({"draft": format!("drf_0b5e8c1e-6a0e-4d55-9a49-1c1b1c1b1c1{n}")}),
@@ -63,6 +67,9 @@ fn call_for(action: Action, n: i64) -> (&'static str, Value) {
             "create_event",
             json!({"calendar": format!("cal_1{n}"), "title": "Sync", "start": START, "end": END, "guests": ["lina@example.com"]}),
         ),
+        Action::Appearance | Action::Compose | Action::Privacy => {
+            unreachable!("the Hyperbox group is not per account")
+        }
     }
 }
 

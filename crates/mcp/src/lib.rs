@@ -10,6 +10,7 @@ pub mod ids;
 pub mod keys;
 pub mod relay;
 pub mod server;
+pub mod settings;
 pub mod tools;
 
 pub use access::{Access, Action, Column, Preset};

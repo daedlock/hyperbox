@@ -12,11 +12,16 @@ use hyperbox_core::contract::query::{self, Query, Term};
 use hyperbox_core::contract::store::Page;
 use hyperbox_core::contract::{Error, Result};
 use hyperbox_mcp::Id;
-use hyperbox_mcp::host::{AccountInfo, DraftInput, EventEdit, EventInput, Host, Organize, Written};
+use hyperbox_mcp::host::{
+    AccountInfo, DraftInput, EventEdit, EventInput, Host, Organize, SignatureInput, SnippetChange,
+    Stored, ThemeInput, Written,
+};
 use hyperbox_sync::DiscardedEditor;
 use serde_json::{Value, json};
 
+use super::settings::{self as agent_settings, SnippetUndo};
 use crate::commands::{self, Undo};
+use crate::compose::sender::{self, Signature};
 use crate::compose::{self, Contacts, Field, Kind, Recipient, Start};
 use crate::service::{Service, service};
 
@@ -49,7 +54,26 @@ enum Step {
         start: i64,
         end: i64,
     },
+    /// Writes settings back through the window: (category, name, stored value).
+    Settings {
+        values: Vec<(String, String, Value)>,
+    },
+    /// Writes a theme file back, or removes it (`text` none).
+    ThemeFile {
+        id: String,
+        text: Option<String>,
+    },
+    /// Puts an address's signature back (none: it had none).
+    Signature {
+        account: i64,
+        address: String,
+        before: Option<Signature>,
+    },
+    Snippet(SnippetUndo),
 }
+
+/// Where the snippets are stored.
+const SNIPPETS: (&str, &str) = ("compose", "snippets");
 
 #[derive(Default)]
 pub struct AppHost {
@@ -58,6 +82,8 @@ pub struct AppHost {
     calendars: Mutex<HashSet<i64>>,
     /// The files of drafts that an agent deleted, for their undo while Hyperbox runs.
     discarded: Mutex<HashMap<String, DiscardedEditor>>,
+    /// One read-and-write of the snippet list or a theme file at a time.
+    settings: tokio::sync::Mutex<()>,
 }
 
 fn now_ms() -> i64 {
@@ -237,7 +263,106 @@ impl AppHost {
                 .edit_event(event, Some(title), Some(start), Some(end))
                 .await
                 .map(drop),
+            Step::Settings { values } => self.write_raw(values).await.map(drop),
+            Step::ThemeFile { id, text } => {
+                let _one = self.settings.lock().await;
+                match text {
+                    Some(text) => {
+                        blocking(move || {
+                            let t = crate::themes::read_text(&text)?;
+                            crate::themes::save_custom(Some(&id), &t).map(drop)
+                        })
+                        .await?
+                    }
+                    None => {
+                        let gone = id.clone();
+                        blocking(move || crate::themes::remove_custom(&gone)).await?;
+                        self.stop_using(&id).await?;
+                    }
+                }
+                super::window("themes", json!({})).await.map(drop)
+            }
+            Step::Signature {
+                account,
+                address,
+                before,
+            } => {
+                let signature = before.unwrap_or(Signature {
+                    html: String::new(),
+                    for_new: true,
+                    for_replies: true,
+                    above_quote: true,
+                });
+                s.save_signature(AccountId(account), &address, signature)
+                    .await
+            }
+            Step::Snippet(undo) => {
+                let _one = self.settings.lock().await;
+                let mut list = self.snippet_list().await?;
+                agent_settings::undo_snippet(&mut list, undo);
+                self.save_snippets(&list).await
+            }
         }
+    }
+
+    /// Reads stored values through the window, in order.
+    async fn read_raw(&self, keys: &[(String, String)]) -> Result<Vec<Value>> {
+        let keys: Vec<Value> = keys.iter().map(|(c, n)| json!([c, n])).collect();
+        let answer = super::window("read", json!({ "keys": keys })).await?;
+        Ok(answer["values"].as_array().cloned().unwrap_or_default())
+    }
+
+    /// Writes stored values through the window; the values before, in their stored form.
+    async fn write_raw(
+        &self,
+        values: Vec<(String, String, Value)>,
+    ) -> Result<Vec<(String, String, Value)>> {
+        let list: Vec<Value> = values.iter().map(|(c, n, v)| json!([c, n, v])).collect();
+        let answer = super::window("write", json!({ "values": list })).await?;
+        let before = answer["before"].as_array().cloned().unwrap_or_default();
+        Ok(values
+            .into_iter()
+            .zip(before.into_iter().chain(std::iter::repeat(Value::Null)))
+            .map(|((c, n, _), raw)| {
+                let value = hyperbox_mcp::settings::stored_form(&c, &n, &raw);
+                (c, n, value)
+            })
+            .collect())
+    }
+
+    /// A theme that goes stops being in use: Hyperbox's own theme takes its place, as when the
+    /// person deletes it in Settings. The settings before, for an undo.
+    async fn stop_using(&self, id: &str) -> Result<Vec<(String, String, Value)>> {
+        let keys = [
+            ("appearance".to_owned(), "theme".to_owned()),
+            ("appearance".to_owned(), "themeLight".to_owned()),
+        ];
+        let now = self.read_raw(&keys).await?;
+        let mut changes = Vec::new();
+        if now[0] == id {
+            changes.push(("appearance".into(), "theme".into(), json!("hyperbox")));
+        }
+        if now.get(1).is_some_and(|v| v == id) {
+            changes.push(("appearance".into(), "themeLight".into(), json!("")));
+        }
+        if changes.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.write_raw(changes).await
+    }
+
+    async fn snippet_list(&self) -> Result<Vec<agent_settings::Snippet>> {
+        let stored = self
+            .read_raw(&[(SNIPPETS.0.into(), SNIPPETS.1.into())])
+            .await?;
+        Ok(agent_settings::snippets(&stored[0]))
+    }
+
+    async fn save_snippets(&self, list: &[agent_settings::Snippet]) -> Result<()> {
+        let text = serde_json::to_string(list).map_err(|e| Error::Storage(e.to_string()))?;
+        self.write_raw(vec![(SNIPPETS.0.into(), SNIPPETS.1.into(), json!(text))])
+            .await
+            .map(drop)
     }
 
     /// Changes a timed event; the previous title and times, for the undo.
@@ -298,6 +423,16 @@ impl AppHost {
             })
             .collect()
     }
+}
+
+/// Runs file and theme work off the async threads.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> std::result::Result<T, hyperbox_tokens::Error> + Send + 'static,
+) -> Result<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| Error::Storage(e.to_string()))?
+        .map_err(|e| Error::Invalid(e.to_string()))
 }
 
 fn mail_steps(undo: Vec<Undo>) -> Option<Value> {
@@ -1053,6 +1188,193 @@ impl Host for AppHost {
         super::request_open(target.0, target.1, target.2);
         Ok(())
     }
+
+    async fn read_settings(&self, keys: Vec<Stored>) -> Result<Vec<Value>> {
+        let keys: Vec<(String, String)> = keys.into_iter().map(|k| (k.category, k.name)).collect();
+        let mut values = self.read_raw(&keys).await?;
+        values.resize(keys.len(), Value::Null);
+        Ok(values)
+    }
+
+    async fn write_settings(&self, values: Vec<(Stored, Value)>) -> Result<Written> {
+        let values = values
+            .into_iter()
+            .map(|(k, v)| (k.category, k.name, v))
+            .collect();
+        let before = self.write_raw(values).await?;
+        Ok(Written {
+            result: json!({}),
+            undo: one_step(Step::Settings { values: before }),
+            title: None,
+        })
+    }
+
+    async fn list_themes(&self) -> Result<Vec<Value>> {
+        tokio::task::spawn_blocking(crate::themes::summaries)
+            .await
+            .map_err(|e| Error::Storage(e.to_string()))
+    }
+
+    async fn save_theme(&self, id: Option<String>, input: ThemeInput) -> Result<Written> {
+        let _one = self.settings.lock().await;
+        let (new_id, name, before) = tokio::task::spawn_blocking(move || {
+            let before = id
+                .as_deref()
+                .map(crate::themes::custom_text)
+                .transpose()
+                .map_err(|e| Error::NotFound(e.to_string()))?;
+            let base = before
+                .as_deref()
+                .map(crate::themes::read_text)
+                .transpose()
+                .map_err(|e| Error::Invalid(e.to_string()))?;
+            let theme =
+                agent_settings::theme_from(&input, base, &crate::themes::color_names(), |t| {
+                    crate::themes::audit_fails(t).map_err(|e| e.to_string())
+                })?;
+            let new_id = crate::themes::save_custom(id.as_deref(), &theme)
+                .map_err(|e| Error::Storage(e.to_string()))?;
+            Ok::<_, Error>((new_id, theme.name, before))
+        })
+        .await
+        .map_err(|e| Error::Storage(e.to_string()))??;
+        super::window("themes", json!({})).await?;
+        Ok(Written {
+            result: json!({"theme": new_id, "name": name}),
+            undo: one_step(Step::ThemeFile {
+                id: new_id.clone(),
+                text: before,
+            }),
+            title: Some(name),
+        })
+    }
+
+    async fn delete_theme(&self, id: String) -> Result<Written> {
+        let _one = self.settings.lock().await;
+        let gone = id.clone();
+        let text = blocking(move || {
+            let text = crate::themes::custom_text(&gone)?;
+            crate::themes::remove_custom(&gone)?;
+            Ok(text)
+        })
+        .await?;
+        let name = crate::themes::read_text(&text)
+            .map(|t| t.name)
+            .unwrap_or_default();
+        let before = self.stop_using(&id).await?;
+        super::window("themes", json!({})).await?;
+        // Undo runs the steps newest first: the file comes back, then it is in use again.
+        let mut steps = Vec::new();
+        if !before.is_empty() {
+            steps.push(Step::Settings { values: before });
+        }
+        steps.push(Step::ThemeFile {
+            id: id.clone(),
+            text: Some(text),
+        });
+        Ok(Written {
+            result: json!({"deleted": id}),
+            undo: Some(json!(steps)),
+            title: Some(name),
+        })
+    }
+
+    async fn signatures(&self, account: AccountId) -> Result<Value> {
+        let found = self
+            .s()
+            .account(account)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        let addresses: Vec<Value> = sender::addresses(&found)
+            .into_iter()
+            .enumerate()
+            .map(|(n, a)| {
+                let signature = sender::signature(&found, &a.email).map(|s| {
+                    json!({
+                        "text": agent_settings::plain(&s.html),
+                        "html": s.html,
+                        "for_new": s.for_new,
+                        "for_replies": s.for_replies,
+                        "above_quote": s.above_quote,
+                    })
+                });
+                json!({"address": a.email, "own": n == 0, "signature": signature})
+            })
+            .collect();
+        Ok(json!({"account": Id::Account(account.0).to_string(), "addresses": addresses}))
+    }
+
+    async fn set_signature(&self, account: AccountId, input: SignatureInput) -> Result<Written> {
+        let s = self.s();
+        let found = s
+            .account(account)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        let address = input
+            .address
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or(&found.address)
+            .to_owned();
+        let Some(address) = sender::addresses(&found)
+            .into_iter()
+            .map(|a| a.email)
+            .find(|a| a.eq_ignore_ascii_case(&address))
+        else {
+            return Err(Error::Invalid(
+                "This address is not one of the account's. get_signatures lists them.".into(),
+            ));
+        };
+        let before = sender::signature(&found, &address);
+        let html = match agent_settings::editor_html(input.text.as_deref(), input.html.as_deref()) {
+            Some(html) => html,
+            None => before.as_ref().map(|b| b.html.clone()).ok_or_else(|| {
+                Error::Invalid(format!("{address} has no signature: give text or html."))
+            })?,
+        };
+        let signature = Signature {
+            html: html.clone(),
+            for_new: input
+                .for_new
+                .or(before.as_ref().map(|b| b.for_new))
+                .unwrap_or(true),
+            for_replies: input
+                .for_replies
+                .or(before.as_ref().map(|b| b.for_replies))
+                .unwrap_or(true),
+            above_quote: input
+                .above_quote
+                .or(before.as_ref().map(|b| b.above_quote))
+                .unwrap_or(true),
+        };
+        s.save_signature(account, &address, signature).await?;
+        let text = agent_settings::plain(&html);
+        Ok(Written {
+            result: json!({"address": address, "text": text, "removed": text.trim().is_empty()}),
+            undo: one_step(Step::Signature {
+                account: account.0,
+                address: address.clone(),
+                before,
+            }),
+            title: Some(address),
+        })
+    }
+
+    async fn snippets(&self) -> Result<Value> {
+        let list = self.snippet_list().await?;
+        Ok(json!({"snippets": list}))
+    }
+
+    async fn change_snippet(&self, change: SnippetChange) -> Result<Written> {
+        let _one = self.settings.lock().await;
+        let mut list = self.snippet_list().await?;
+        let undo = agent_settings::change_snippets(&mut list, &change)?;
+        self.save_snippets(&list).await?;
+        let name = undo.name.clone();
+        Ok(Written {
+            result: json!({"snippet": name}),
+            undo: one_step(Step::Snippet(undo)),
+            title: Some(name),
+        })
+    }
 }
 
 /// Puts the fields an agent gave into the editor state.
@@ -1105,6 +1427,29 @@ mod tests {
         assert!(matches!(back[0], Step::Mail(Undo::Archive { thread: 9 })));
         let back: Vec<Step> = serde_json::from_value(serde_json::json!(steps)).unwrap();
         assert_eq!(back.len(), 3);
+        let settings = vec![
+            Step::Settings {
+                values: vec![("appearance".into(), "density".into(), json!("compact"))],
+            },
+            Step::ThemeFile {
+                id: "custom:dusk-1".into(),
+                text: None,
+            },
+            Step::Signature {
+                account: 1,
+                address: "me@example.com".into(),
+                before: None,
+            },
+            Step::Snippet(SnippetUndo {
+                name: "Thanks".into(),
+                before: None,
+                index: 0,
+            }),
+        ];
+        let back: Vec<Step> = serde_json::from_value(json!(settings)).unwrap();
+        assert!(matches!(&back[0], Step::Settings { values } if values[0].2 == "compact"));
+        assert!(matches!(&back[1], Step::ThemeFile { text: None, .. }));
+        assert!(matches!(&back[3], Step::Snippet(u) if u.name == "Thanks"));
     }
 
     #[test]

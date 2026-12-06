@@ -111,10 +111,9 @@ MailDocument::MailDocument(QQuickItem* parent) : QQuickItem(parent)
     m_imagesSettle = new QTimer(this);
     m_imagesSettle->setSingleShot(true);
     connect(m_imagesSettle, &QTimer::timeout, this, [this] { scheduleLayout("images"); });
-    qRegisterMetaType<LayoutResultPtr>();
     m_worker = new LayoutWorker;
     m_worker->moveToThread(layoutThread());
-    connect(m_worker, &LayoutWorker::done, this, &MailDocument::applyLayout);
+    connect(m_worker, &LayoutWorker::done, this, &MailDocument::takeResult);
 }
 
 MailDocument::~MailDocument()
@@ -199,12 +198,19 @@ void MailDocument::setHoveredLink(const QUrl& link)
 
 LayoutWorker::LayoutWorker(QObject* parent) : QObject(parent) {}
 
+LayoutResultPtr LayoutWorker::take()
+{
+    QMutexLocker lock(&m_lock);
+    return std::exchange(m_ready, nullptr);
+}
+
 void LayoutWorker::run(LayoutJobPtr job)
 {
     auto result = std::make_shared<LayoutResult>();
     result->generation = job->generation;
     result->why = job->why;
     result->job = job;
+    result->waitedMs = job->sent.elapsed();
     QElapsedTimer clock;
     clock.start();
     // The page's own document and container, when only the width, the viewport or the zoom
@@ -311,7 +317,11 @@ void LayoutWorker::run(LayoutJobPtr job)
         result->measureNs = c.measureNs;
     }
     result->ms = clock.elapsed();
-    emit done(result);
+    {
+        QMutexLocker lock(&m_lock);
+        m_ready = std::move(result);
+    }
+    emit done();
 }
 
 void MailDocument::scheduleLayout(const char* why)
@@ -325,7 +335,13 @@ void MailDocument::scheduleLayout(const char* why)
 
 void MailDocument::updatePolish()
 {
+    takeResult();
     if (m_layoutDue) layout();
+}
+
+void MailDocument::takeResult()
+{
+    if (const LayoutResultPtr result = m_worker->take()) applyLayout(result);
 }
 
 void MailDocument::geometryChange(const QRectF& now, const QRectF& before)
@@ -421,10 +437,13 @@ void MailDocument::layout()
     }
     m_running = true;
     m_pending = false;
+    job->sent.start();
+    qCDebug(lcPage).nospace() << "job [" << job->why.constData() << ", page " << static_cast<const void*>(this) << "] " << width << " px"
+                              << (job->document ? "" : ", parse");
     QMetaObject::invokeMethod(m_worker, [worker = m_worker, job] { worker->run(job); }, Qt::QueuedConnection);
 }
 
-void MailDocument::applyLayout(LayoutResultPtr result)
+void MailDocument::applyLayout(const LayoutResultPtr& result)
 {
     m_running = false;
     const LayoutJob& job = *result->job;
@@ -490,7 +509,8 @@ void MailDocument::applyLayout(LayoutResultPtr result)
         emit pageMeasured(result->height);
         qCDebug(lcPage).nospace() << "layout " << result->ms << " ms [" << result->why.constData() << (current ? "" : ", late")
                                   << (result->parsed ? "" : ", no parse") << ", page " << static_cast<const void*>(this) << ", "
-                                  << m_sources.size() << " images] (parse " << result->parseMs << ", render " << result->renderMs
+                                  << m_sources.size() << " images] (waited " << result->waitedMs << ", back "
+                                  << job.sent.elapsed() - result->waitedMs - result->ms << "; parse " << result->parseMs << ", render " << result->renderMs
                                   << ", draw " << result->drawMs << ", shape " << result->shapeMs << "; " << result->measures
                                   << " text measures " << result->measureNs / 1000000 << " ms): " << m_html.size() << " chars, "
                                   << m_drawing->ops.size() << " ops, " << job.width << " px wide, " << result->height

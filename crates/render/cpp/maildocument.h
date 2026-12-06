@@ -1,7 +1,9 @@
 #pragma once
 
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QHash>
 #include <QtCore/QList>
+#include <QtCore/QMutex>
 #include <QtCore/QSet>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
@@ -25,6 +27,8 @@ class document;
 // One layout of a mail, as the page asks for it: everything the worker needs, no pointer back.
 struct LayoutJob {
     quint64 generation = 0;
+    // Since the page sent the job (the log: how long it waited for the worker and for the page).
+    QElapsedTimer sent;
     // What asked for this layout (the log): the inputs that changed since the last one.
     QByteArray why;
     // The document, with the opened quotes marked.
@@ -89,22 +93,34 @@ struct LayoutResult {
     bool parsed = false;
     int measures = 0;
     qint64 measureNs = 0;
+    // How long the job waited in the layout thread's queue before it ran.
+    qint64 waitedMs = 0;
 };
 using LayoutResultPtr = std::shared_ptr<LayoutResult>;
 
 // Lays out mail pages off the GUI thread (docs/adr/0022): one worker per page, all in one
 // layout thread, so a long mail never holds a frame. Fonts and metrics are Qt's, made in the
-// thread; the result moves to the page whole.
+// thread; the result moves to the page whole. The page takes it (`take`) in its polish or when
+// `done` reaches it: while a window resizes, the threaded render loop waits for the render
+// thread most of each frame, and a result sent as an event reached the page frames later (up
+// to 450 ms behind, growing), while the polish runs on every frame of the resize.
 class LayoutWorker : public QObject {
     Q_OBJECT
 public:
     explicit LayoutWorker(QObject* parent = nullptr);
+    // The finished result, once; null when none waits.
+    LayoutResultPtr take();
 
 public slots:
     void run(LayoutJobPtr job);
 
 signals:
-    void done(LayoutResultPtr result);
+    // A result waits in `take`.
+    void done();
+
+private:
+    QMutex m_lock;
+    LayoutResultPtr m_ready;
 };
 
 // One mail's HTML, laid out by litehtml and drawn as scene graph nodes (docs/adr/0022): text in
@@ -238,7 +254,8 @@ protected:
     void releaseResources() override;
 
 private slots:
-    void applyLayout(LayoutResultPtr result);
+    // Applies the worker's finished result, when one waits.
+    void takeResult();
     // The scene graph went (render thread): so did the textures.
     void invalidateSceneGraph();
 
@@ -248,6 +265,7 @@ private:
         int character = 0;
     };
     void layout();
+    void applyLayout(const LayoutResultPtr& result);
     // `why` names the input that changed (the log); one layout runs per polish for all of them.
     void scheduleLayout(const char* why);
     QString documentWithOpenQuotes() const;

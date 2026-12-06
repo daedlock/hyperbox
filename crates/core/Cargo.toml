@@ -15,3 +15,6 @@ serde_json = "1"
 
 [build-dependencies]
 dotenvy = "0.15"
+
+[dev-dependencies]
+tempfile = "3"

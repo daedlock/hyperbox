@@ -9,7 +9,9 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::server::{BAD_KEY, HELLO, OFF, OK, endpoint};
+use hyperbox_core::ipc::SocketPath;
+
+use crate::server::{BAD_KEY, HELLO, OFF, OK, SOCKET};
 
 /// How long the relay waits for a Hyperbox it started.
 const START_WAIT: Duration = Duration::from_secs(60);
@@ -104,7 +106,8 @@ fn relay(home: &Path, key: &str, start: Command) -> Result<(), String> {
 
 fn connect(home: &Path, mut start: Command) -> Result<UnixStream, String> {
     std::fs::create_dir_all(home).map_err(|e| format!("the profile's folder: {e}"))?;
-    let endpoint = endpoint(home).map_err(|e| format!("the profile's folder: {e}"))?;
+    let endpoint =
+        SocketPath::new(home, SOCKET).map_err(|e| format!("the profile's folder: {e}"))?;
     let path = &endpoint.path;
     if let Ok(stream) = UnixStream::connect(path) {
         return Ok(stream);

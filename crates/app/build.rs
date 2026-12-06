@@ -145,9 +145,8 @@ fn main() {
         // The Dock badge and the menu bar item: Objective-C++, macOS only.
         let builder = if target_os == "macos" {
             builder
-                .file("src/dock.rs")
+                .file("src/macos_ffi.rs")
                 .cpp_file("cpp/dock.mm")
-                .file("src/menubar.rs")
                 .cpp_file("cpp/menubar.mm")
         } else {
             builder

@@ -44,6 +44,7 @@ Item {
     QtObject {
         id: fake
         property string kind: "appimage"
+        property string installLabel: "AppImage"
         property string state: "available"
         property string newVersion: "9.9.9"
         property real newSize: 12373196

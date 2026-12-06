@@ -57,6 +57,9 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "composeRequested"]
         fn compose_requested(self: Pin<&mut Tray>);
+        /// The person asked Hyperbox to quit from outside its window: the tray's or the menu
+        /// bar item's Quit, or a quit from the system (the Dock menu's Quit on macOS). An
+        /// explicit quit: Main ends the app while it runs in the background.
         #[qsignal]
         #[cxx_name = "quitRequested"]
         fn quit_requested(self: Pin<&mut Tray>);

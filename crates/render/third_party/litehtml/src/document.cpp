@@ -571,15 +571,19 @@ pixel_t document::to_pixels( const css_length& val, const font_metrics& metrics,
 		break;
 
 	case css_units_vw:
+		m_viewport_units = true; // Hyperbox
 		ret = (pixel_t) (m_media.width * val.val() / 100.0);
 		break;
 	case css_units_vh:
+		m_viewport_units = true; // Hyperbox
 		ret = (pixel_t) (m_media.height * val.val() / 100.0);
 		break;
 	case css_units_vmin:
+		m_viewport_units = true; // Hyperbox
 		ret = (pixel_t) (std::min(m_media.height, m_media.width) * val.val() / 100.0);
 		break;
 	case css_units_vmax:
+		m_viewport_units = true; // Hyperbox
 		ret = (pixel_t) (std::max(m_media.height, m_media.width) * val.val() / 100.0);
 		break;
 	case css_units_rem:

@@ -204,34 +204,50 @@ void LayoutWorker::run(LayoutJobPtr job)
     auto result = std::make_shared<LayoutResult>();
     result->generation = job->generation;
     result->why = job->why;
+    result->job = job;
     QElapsedTimer clock;
     clock.start();
-    auto container = std::make_shared<HtmlContainer>();
+    // The page's own document and container, when only the width, the viewport or the zoom
+    // changed: the document lays out again as it is, with its fonts and their word widths.
+    std::shared_ptr<HtmlContainer> container = job->container ? job->container : std::make_shared<HtmlContainer>();
+    std::shared_ptr<litehtml::document> document = job->document;
     HtmlContainer& c = *container;
+    c.html = job->html;
     c.defaultFont = job->defaultFont;
     c.defaultFontSize = job->defaultFont.pixelSize() > 0 ? job->defaultFont.pixelSize()
                                                           : qRound(job->defaultFont.pointSizeF() * 96 / 72);
     c.remoteImages = job->remoteImages;
     c.screen = job->screen;
     c.sources = job->sources;
+    c.measures = 0;
+    c.measureNs = 0;
     c.fetchImage = [&result](const QUrl& url) { result->wanted.append(url); };
     // A page laid out at the item's width over the zoom: the zoom then scales it back up. A page
     // wider than that (a fixed-width newsletter) scales down to fit instead, so it is never cut.
     qreal fit = job->keepScale ? job->fitScale : job->textZoom;
     qreal layoutWidth = job->width / fit;
-    const std::string html = job->html.toStdString();
-    std::shared_ptr<litehtml::document> document;
     const auto lay = [&](qreal at) {
-        c.viewport = QRectF(0, 0, at, job->viewportHeight / fit);
-        c.fonts.clear();
+        const QRectF viewport(0, 0, at, job->viewportHeight / fit);
+        const bool moved = viewport != c.viewport;
+        c.viewport = viewport;
         c.ops.clear();
         QElapsedTimer part;
         part.start();
-        // The page is UTF-8 for certain (the app decoded the mail): a `<meta charset>` of the
-        // mail's own (windows-1256, iso-8859-1) must not make litehtml decode it a second time.
-        document = litehtml::document::createFromString(
-            litehtml::estring(html, litehtml::encoding::utf_8, litehtml::confidence::certain), &c);
-        result->parseMs += part.restart();
+        // A media query that answers otherwise at this width (the page crossed its breakpoint)
+        // gives the elements new styles, but litehtml's render tree keeps each one's old display;
+        // a length in viewport units (`100vw`) was computed for the old viewport, and litehtml's
+        // `refresh_styles` loses the styles of the attributes (`width=900`, `cellspacing`): such a
+        // page parses again.
+        if (document && (document->media_changed() || (moved && document->uses_viewport_units()))) document.reset();
+        if (!document) {
+            c.fonts.clear();
+            // The page is UTF-8 for certain (the app decoded the mail): a `<meta charset>` of the
+            // mail's own (windows-1256, iso-8859-1) must not make litehtml decode it a second time.
+            document = litehtml::document::createFromString(
+                litehtml::estring(job->html.toStdString(), litehtml::encoding::utf_8, litehtml::confidence::certain), &c);
+            result->parsed = true;
+            result->parseMs += part.restart();
+        }
         if (!document) return 0.0;
         document->render(float(at));
         result->renderMs += part.restart();
@@ -272,20 +288,27 @@ void LayoutWorker::run(LayoutJobPtr job)
         }
     }
     c.fetchImage = nullptr;
-    // The words' widths served the layout; a page keeps nothing of them (about 1 MB for a long
-    // newsletter).
-    for (auto& font : c.fonts) font.widths.clear();
     if (document) {
         QElapsedTimer after;
         after.start();
         c.decodeDrawn(fit * job->devicePixelRatio, job->decoded);
         result->drawMs += after.restart();
-        c.shapeText();
+        auto drawing = std::make_shared<Drawing>();
+        drawing->shaped = c.shapeText(job->shaped);
         result->shapeMs = after.elapsed();
+        drawing->ops = std::move(c.ops);
+        // The words' widths serve the next layout of this document; the drawing keeps none of
+        // them (about 1 MB for a long newsletter).
+        drawing->fonts = c.fonts;
+        for (auto& font : drawing->fonts) font.widths = {};
+        drawing->images = std::move(c.images);
+        result->drawing = std::move(drawing);
         result->container = container;
         result->document = document;
         result->fit = fit;
         result->height = qMax<qreal>(1, height * fit);
+        result->measures = c.measures;
+        result->measureNs = c.measureNs;
     }
     result->ms = clock.elapsed();
     emit done(result);
@@ -382,12 +405,20 @@ void MailDocument::layout()
     job->fitScale = m_fitScale;
     job->defaultFont = m_defaultFont;
     job->remoteImages = m_images;
-    if (QQuickWindow* w = window()) {
-        if (QScreen* s = w->screen()) job->screen = s->size();
-        job->devicePixelRatio = w->devicePixelRatio();
-    }
+    windowMetrics(job->screen, job->devicePixelRatio);
     job->sources = m_sources;
-    if (m_container) job->decoded = m_container->images;
+    if (m_drawing) {
+        job->decoded = m_drawing->images;
+        job->shaped = m_drawing->shaped;
+    }
+    // The parsed document lays out again when what it was parsed from is the same (the width,
+    // the viewport or the zoom changed): the worker holds it and its container until the result
+    // comes back, and the pointer finds no link in between.
+    if (m_document && m_container && m_container->html == job->html && m_container->defaultFont == job->defaultFont
+        && m_container->remoteImages == job->remoteImages && m_container->screen == job->screen) {
+        job->document = std::move(m_document);
+        job->container = std::move(m_container);
+    }
     m_running = true;
     m_pending = false;
     QMetaObject::invokeMethod(m_worker, [worker = m_worker, job] { worker->run(job); }, Qt::QueuedConnection);
@@ -396,15 +427,35 @@ void MailDocument::layout()
 void MailDocument::applyLayout(LayoutResultPtr result)
 {
     m_running = false;
+    const LayoutJob& job = *result->job;
     const bool current = result->generation == m_generation;
-    if (current && result->container) {
-        // The old document goes with the result's job in the worker, not in a frame here.
-        auto old = std::make_shared<LayoutResult>();
-        old->container = std::move(m_container);
-        old->document = std::move(m_document);
-        QMetaObject::invokeMethod(m_worker, [old] {}, Qt::QueuedConnection);
+    // A late result (the width moved on while it laid out) shows when its inputs are still the
+    // page's: the page is then one layout behind the item, never stuck until the width settles.
+    // A result for another document, font, zoom, image policy or screen is dropped.
+    QSizeF screen;
+    qreal devicePixelRatio = 1;
+    windowMetrics(screen, devicePixelRatio);
+    const bool same = job.html == documentWithOpenQuotes() && job.defaultFont == m_defaultFont && job.remoteImages == m_images
+        && qFuzzyCompare(job.textZoom, m_textZoom) && job.screen == screen && qFuzzyCompare(job.devicePixelRatio, devicePixelRatio);
+    if (!result->container || !(current || same)) {
+        // Its document goes in the worker, not in a frame here. The page's own document stays,
+        // or went with this job (then the next layout parses the changed document anyway).
+        QMetaObject::invokeMethod(m_worker, [result] {}, Qt::QueuedConnection);
+        qCDebug(lcPage).nospace() << "dropped layout " << result->ms << " ms [" << result->why.constData() << ", page "
+                                  << static_cast<const void*>(this) << "]: " << (result->container ? "another document" : "no document");
+    } else {
+        // The old document and drawing go with the result's job in the worker, not in a frame
+        // here; a layout of the same document brings the page's own back.
+        if (m_container != result->container) {
+            auto old = std::make_shared<LayoutResult>();
+            old->container = std::move(m_container);
+            old->document = std::move(m_document);
+            old->drawing = std::move(m_drawing);
+            QMetaObject::invokeMethod(m_worker, [old] {}, Qt::QueuedConnection);
+        }
         m_container = result->container;
         m_document = result->document;
+        m_drawing = result->drawing;
         m_imagesDropped = false;
         m_container->anchorClicked = [this](const QUrl& url) { emit linkClicked(url); };
         m_container->quoteToggled = [this](int index) {
@@ -414,6 +465,9 @@ void MailDocument::applyLayout(LayoutResultPtr result)
         m_texturesStale = true;
         for (const QUrl& url : result->wanted) m_wanted.insert(url.toString());
         requestImages();
+        // On the shelf meanwhile (its body let go while this laid out): the caches go, as they
+        // did when it went there.
+        if (!m_listened) shelve();
         const bool scaleChanged = !qFuzzyCompare(m_fitScale, result->fit);
         m_fitScale = result->fit;
         if (scaleChanged) emit fitScaleChanged();
@@ -431,19 +485,37 @@ void MailDocument::applyLayout(LayoutResultPtr result)
         }
         if (hasSelection()) clearSelection();
         ++m_layouts;
+        m_layoutWidth = job.width;
         emit layoutsChanged();
         emit pageMeasured(result->height);
-        qCDebug(lcPage).nospace() << "layout " << result->ms << " ms [" << result->why.constData() << ", page "
-                                  << static_cast<const void*>(this) << ", " << m_sources.size() << " images] (parse "
-                                  << result->parseMs << ", render "
-                                  << result->renderMs << ", draw " << result->drawMs << ", shape " << result->shapeMs << "; " << m_container->measures
-                                  << " text measures " << m_container->measureNs / 1000000 << " ms): " << m_html.size()
-                                  << " chars, " << m_container->ops.size() << " ops, " << width() << " px wide, "
-                                  << result->height << " px tall, scale " << result->fit;
+        qCDebug(lcPage).nospace() << "layout " << result->ms << " ms [" << result->why.constData() << (current ? "" : ", late")
+                                  << (result->parsed ? "" : ", no parse") << ", page " << static_cast<const void*>(this) << ", "
+                                  << m_sources.size() << " images] (parse " << result->parseMs << ", render " << result->renderMs
+                                  << ", draw " << result->drawMs << ", shape " << result->shapeMs << "; " << result->measures
+                                  << " text measures " << result->measureNs / 1000000 << " ms): " << m_html.size() << " chars, "
+                                  << m_drawing->ops.size() << " ops, " << job.width << " px wide, " << result->height
+                                  << " px tall, scale " << result->fit;
         m_nodesDirty = true;
         update();
     }
-    if (m_pending || !current) scheduleLayout(current ? "pending" : "stale");
+    // The layout that waited starts now, not at the next polish: the width it needs is here.
+    if (m_pending) {
+        if (!m_why.isEmpty()) m_why += '+';
+        m_why += "pending";
+        layout();
+    } else if (!current) {
+        scheduleLayout("stale");
+    }
+}
+
+void MailDocument::windowMetrics(QSizeF& screen, qreal& devicePixelRatio) const
+{
+    screen = QSizeF();
+    devicePixelRatio = 1;
+    if (QQuickWindow* w = window()) {
+        if (QScreen* s = w->screen()) screen = s->size();
+        devicePixelRatio = w->devicePixelRatio();
+    }
 }
 
 // Drawing
@@ -460,7 +532,7 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
         root = new QSGTransformNode;
         m_nodesDirty = true;
     }
-    const size_t total = m_container ? m_container->ops.size() : 0;
+    const size_t total = m_drawing ? m_drawing->ops.size() : 0;
     if (!m_nodesDirty && m_buildAt >= total) return root;
     QElapsedTimer clock;
     clock.start();
@@ -481,7 +553,7 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
         m_buildAt = 0;
         m_buildParents = { root };
     }
-    if (!m_container || !window()) return root;
+    if (!m_drawing || !window()) return root;
 
     // The sync runs with the GUI thread blocked. The nodes of a long page (the first time its
     // fonts and glyphs reach the scene graph's caches, 95 ms for 700 runs) are built over as many
@@ -494,7 +566,7 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
     QColor textColor;
     const auto textType = m_nativeText && qFuzzyCompare(m_fitScale, 1) ? QSGTextNode::NativeRendering
                                                                        : QSGTextNode::QtRendering;
-    const auto& ops = m_container->ops;
+    const auto& ops = m_drawing->ops;
     const size_t from = m_buildAt;
     for (; m_buildAt < total; ++m_buildAt) {
         if (m_buildAt > from && clock.nsecsElapsed() > budget) break;
@@ -526,8 +598,8 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
                                               : op.image;
             QSGTexture* texture = m_textures.value(key);
             if (!texture) {
-                const auto decoded = m_container->images.constFind(op.image);
-                if (decoded == m_container->images.constEnd()) {
+                const auto decoded = m_drawing->images.constFind(op.image);
+                if (decoded == m_drawing->images.constEnd()) {
                     // Its texture went (the scene graph stopped while the page was on the shelf,
                     // its decoded images gone with it): a layout decodes it again. Not for an
                     // image the layout could not decode: that one has no texture to lose.
@@ -550,7 +622,7 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             break;
         }
         case HtmlContainer::Op::Text: {
-            if (op.font < 0 || op.font >= int(m_container->fonts.size())) break;
+            if (op.font < 0 || op.font >= int(m_drawing->fonts.size())) break;
             if (!op.layout) {
                 ++m_shapedInSync;
                 break;
@@ -594,6 +666,8 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
         ++m_syncs;
         // Queued: the sync runs on the render thread, and the signal reaches the GUI thread after it.
         QMetaObject::invokeMethod(this, &MailDocument::syncsChanged, Qt::QueuedConnection);
+        // On the shelf already: the textures are made, the decoded images can go (`shelve`).
+        if (!m_listened) QMetaObject::invokeMethod(this, [this] { if (!m_listened) shelve(); }, Qt::QueuedConnection);
     } else {
         // The rest in the next frame (`update` belongs to the GUI thread).
         QMetaObject::invokeMethod(this, [this] { update(); }, Qt::QueuedConnection);
@@ -616,19 +690,30 @@ void MailDocument::listenForImages(bool listened)
     for (const QString& key : std::as_const(m_requested))
         if (!m_sources.contains(key)) m_wanted.insert(key);
     m_requested.clear();
+    shelve();
+}
+
+void MailDocument::shelve()
+{
     // On the shelf, the page keeps its nodes and their textures, which draw it at once when a
     // card takes it back; the decoded images only make textures again, so they go (a newsletter
     // holds 20 MB of them at its drawn size) and come back from the bytes in a layout when a
-    // texture is missing (`updatePaintNode`).
-    if (m_container && !m_container->images.isEmpty()) {
-        m_container->images.clear();
+    // texture is missing (`updatePaintNode`). A page shelved right after a layout keeps them until
+    // the sync has made the textures from them (it drops them then): dropped before, the sync
+    // found no image and laid the page out again for them. The fonts' word widths (about 1 MB
+    // for a long newsletter) served the layouts while the page showed; the next one measures again.
+    const bool built = m_drawing && !m_nodesDirty && m_buildAt >= m_drawing->ops.size();
+    if (built && !m_drawing->images.isEmpty()) {
+        m_drawing->images.clear();
         m_imagesDropped = true;
     }
+    if (m_container)
+        for (auto& font : m_container->fonts) font.widths.clear();
 }
 
 int MailDocument::decodedImages() const
 {
-    return m_container ? int(m_container->images.size()) : 0;
+    return m_drawing ? int(m_drawing->images.size()) : 0;
 }
 
 void MailDocument::requestImages()
@@ -764,8 +849,8 @@ void MailDocument::mouseReleaseEvent(QMouseEvent* event)
 MailDocument::Hit MailDocument::hitText(const QPointF& point, bool pressed) const
 {
     Hit hit;
-    if (!m_container) return hit;
-    const auto& ops = m_container->ops;
+    if (!m_drawing) return hit;
+    const auto& ops = m_drawing->ops;
     // The run under the point; else the nearest run on its line; else the last run above it.
     int onLine = -1;
     qreal onLineDistance = 1e9;
@@ -820,8 +905,8 @@ void MailDocument::setSelection(const Hit& from, const Hit& to)
 
 void MailDocument::selectAll()
 {
-    if (!m_container) return;
-    const auto& ops = m_container->ops;
+    if (!m_drawing) return;
+    const auto& ops = m_drawing->ops;
     int first = -1, last = -1;
     for (size_t i = 0; i < ops.size(); ++i) {
         if (ops[i].op != HtmlContainer::Op::Text) continue;
@@ -834,8 +919,8 @@ void MailDocument::selectAll()
 
 bool MailDocument::selectText(const QString& text)
 {
-    if (!m_container || text.isEmpty()) return false;
-    const auto& ops = m_container->ops;
+    if (!m_drawing || text.isEmpty()) return false;
+    const auto& ops = m_drawing->ops;
     for (size_t i = 0; i < ops.size(); ++i) {
         if (ops[i].op != HtmlContainer::Op::Text) continue;
         const int at = ops[i].text.indexOf(text);
@@ -858,8 +943,8 @@ void MailDocument::clearSelection()
 
 QString MailDocument::selection() const
 {
-    if (!hasSelection() || !m_container) return {};
-    const auto& ops = m_container->ops;
+    if (!hasSelection() || !m_drawing) return {};
+    const auto& ops = m_drawing->ops;
     QString text;
     qreal lineTop = -1;
     for (int i = m_selectionStart; i <= m_selectionEnd && i < int(ops.size()); ++i) {
@@ -885,12 +970,12 @@ void MailDocument::copy()
 QVariantMap MailDocument::probe(const QString& needle) const
 {
     QVariantMap out;
-    if (!m_container) return out;
-    for (const auto& op : m_container->ops) {
+    if (!m_drawing) return out;
+    for (const auto& op : m_drawing->ops) {
         if (op.op != HtmlContainer::Op::Text) continue;
         const int at = op.text.indexOf(needle);
         if (at < 0) continue;
-        const auto& entry = m_container->fonts[op.font];
+        const auto& entry = m_drawing->fonts[op.font];
         if (!op.layout) continue;
         // The box of `needle` inside the run, as the run is laid out (a right-to-left run reads
         // from its right end, and its words sit in bidirectional order).
@@ -914,8 +999,8 @@ QVariantMap MailDocument::probe(const QString& needle) const
 QVariantList MailDocument::ops() const
 {
     QVariantList out;
-    if (!m_container) return out;
-    for (const auto& op : m_container->ops) {
+    if (!m_drawing) return out;
+    for (const auto& op : m_drawing->ops) {
         QVariantMap m;
         const char* name = op.op == HtmlContainer::Op::Text ? "text"
             : op.op == HtmlContainer::Op::Fill             ? "fill"
@@ -966,7 +1051,7 @@ QString MailDocument::tree() const
 
 int MailDocument::textRuns() const
 {
-    if (!m_container) return 0;
-    return int(std::count_if(m_container->ops.begin(), m_container->ops.end(),
+    if (!m_drawing) return 0;
+    return int(std::count_if(m_drawing->ops.begin(), m_drawing->ops.end(),
                              [](const HtmlContainer::DrawOp& op) { return op.op == HtmlContainer::Op::Text; }));
 }

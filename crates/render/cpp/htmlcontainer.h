@@ -30,8 +30,10 @@ public:
         QFont font;
         QFontMetricsF metrics;
         // Each word's advance, measured once: litehtml asks for a word's width on every pass of
-        // a layout (a table lays its cells out three times).
-        QHash<QString, float> widths;
+        // a layout (a table lays its cells out three times). By the word's UTF-8 bytes, as
+        // litehtml gives them: a lookup then makes no string (40,000 lookups lay out a long
+        // newsletter).
+        QHash<QByteArray, float> widths;
         // A font under 1 px (`font-size: 0`, how mail closes the gaps between columns) measures
         // at its own size: Qt has no font smaller than 1 px, so its metrics scale by this.
         qreal scale = 1;
@@ -63,7 +65,9 @@ public:
     HtmlContainer();
     ~HtmlContainer() override;
 
-    // The page's own settings.
+    // The document this container parsed, and the page's own settings (what a layout of the same
+    // document at another width may reuse).
+    QString html;
     QFont defaultFont;
     int defaultFontSize = 14;
     // The width the document lays out at, and the viewport the media queries see.
@@ -102,10 +106,14 @@ public:
     // at that size already (the last layout's) is taken as it is: a page lays out again for
     // each image that comes, and decoding every image each time was the layout's largest part.
     void decodeDrawn(qreal scale, const QHash<QString, QImage>& decoded = {});
+    // The shaped runs by font, direction and text.
+    using ShapedRuns = QHash<QString, std::shared_ptr<QTextLayout>>;
     // Shapes every text run of the last draw into its `layout`, here in the layout thread: the
     // scene graph's sync then only turns glyphs into nodes, and a 700-run page no longer holds
-    // the GUI thread for 70 ms (`updatePaintNode` runs with the GUI thread blocked).
-    void shapeText();
+    // the GUI thread for 70 ms (`updatePaintNode` runs with the GUI thread blocked). A run the
+    // last layout shaped (`previous`) keeps its glyphs: a new width moves the runs of a
+    // fixed-width page and changes few of a flowing one. Returns this draw's runs.
+    ShapedRuns shapeText(const ShapedRuns& previous = {});
     QString baseUrl() const { return QString::fromStdString(m_baseUrl); }
     QUrl resolve(const QString& src, const QString& base) const;
     // The link of an element or of its nearest ancestor anchor; empty when none.

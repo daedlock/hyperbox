@@ -198,15 +198,16 @@ litehtml::pixel_t HtmlContainer::text_width(const char* text, litehtml::uint_ptr
 {
     if (hFont == 0 || hFont > fonts.size()) return 0;
     Font& font = fonts[hFont - 1];
-    const QString word = QString::fromUtf8(text);
-    const auto known = font.widths.constFind(word);
+    const QByteArray bytes = QByteArray::fromRawData(text, int(strlen(text)));
+    const auto known = font.widths.constFind(bytes);
     if (known != font.widths.constEnd()) return *known;
     QElapsedTimer clock;
     clock.start();
-    const float width = float(font.metrics.horizontalAdvance(word) * font.scale);
+    const float width = float(font.metrics.horizontalAdvance(QString::fromUtf8(bytes)) * font.scale);
     ++measures;
     measureNs += clock.nsecsElapsed();
-    font.widths.insert(word, width);
+    // A copy of the bytes as the key: litehtml's own go with the element.
+    font.widths.insert(QByteArray(text, bytes.size()), width);
     return width;
 }
 
@@ -372,11 +373,19 @@ void HtmlContainer::decodeDrawn(qreal scale, const QHash<QString, QImage>& decod
     }
 }
 
-void HtmlContainer::shapeText()
+HtmlContainer::ShapedRuns HtmlContainer::shapeText(const ShapedRuns& previous)
 {
+    ShapedRuns shaped;
     for (auto& op : ops) {
         if (op.op != Op::Text || op.font < 0 || op.font >= int(fonts.size())) continue;
-        auto layout = std::make_shared<QTextLayout>(op.text, fonts[op.font].font);
+        const QFont& font = fonts[op.font].font;
+        const QString key = font.key() + QLatin1Char(op.rtl ? 'r' : 'l') + op.text;
+        if (const auto kept = previous.constFind(key); kept != previous.constEnd()) {
+            op.layout = *kept;
+            shaped.insert(key, op.layout);
+            continue;
+        }
+        auto layout = std::make_shared<QTextLayout>(op.text, font);
         // The shaped glyphs stay: without the cache, every reader of the layout shapes again.
         layout->setCacheEnabled(true);
         // A line's words are one run: Qt orders its scripts by the block's direction, as a
@@ -390,7 +399,9 @@ void HtmlContainer::shapeText()
         line.setPosition(QPointF(0, 0));
         layout->endLayout();
         op.layout = std::move(layout);
+        shaped.insert(key, op.layout);
     }
+    return shaped;
 }
 
 void HtmlContainer::get_image_size(const char* src, const char* baseurl, litehtml::size& sz)

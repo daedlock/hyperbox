@@ -57,6 +57,10 @@ Window {
             latencies.push((now - since) / 1000)
             pending = null
         }
+        if (recording && resizeWindow.running) {
+            if (!resizeDocument) resizeDocument = readerDocument(shell)
+            if (resizeDocument) resizeFrames.push([resizeDocument.width, resizeDocument.layoutWidth, root.width, shell.width])
+        }
     }
 
     // The calendar, for its gesture scenarios. As in Main.qml, the page is made in the background
@@ -163,6 +167,46 @@ Window {
         NumberAnimation { target: root.readerFlickable; property: "contentY"; to: 600; duration: 600 }
         NumberAnimation { target: root.readerFlickable; property: "contentY"; to: 0; duration: 600 }
     }
+    // The page (MailDocument) on show in the reader, found once when the scenario starts: not one
+    // on the stack's shelf, which keeps its width.
+    function readerDocument(item) {
+        if (!item.visible) return null
+        if (item.layoutWidth !== undefined) return item
+        for (const child of item.children) {
+            const found = readerDocument(child)
+            if (found) return found
+        }
+        return null
+    }
+    // The window 700 px narrower and back over 2 s, with an HTML mail open: the page lays out
+    // again at each width. `resizeFrames` holds the page's width and the width of the layout it
+    // showed, per presented frame; the lag (frames between the two) prints at the end.
+    property Item resizeDocument: null
+    property var resizeFrames: []
+    SequentialAnimation {
+        id: resizeWindow
+        NumberAnimation { target: root; property: "width"; to: 900; duration: 1000 }
+        NumberAnimation { target: root; property: "width"; to: 1600; duration: 1000 }
+    }
+    function reportResize() {
+        const frames = resizeFrames
+        const lags = []
+        let behind = 0
+        for (let f = 0; f < frames.length; f++) {
+            const [width, applied] = frames[f]
+            if (width !== applied) behind++
+            let back = 0
+            while (f - back > 0 && frames[f - back][0] !== applied) back++
+            lags.push(back)
+        }
+        const sorted = lags.slice().sort((a, b) => a - b)
+        const q = p => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] : 0
+        const range = i => [Math.min(...frames.map(f => f[i])), Math.max(...frames.map(f => f[i]))]
+        console.log("BENCH-RESIZE " + JSON.stringify({ frames: frames.length, behind, lagP50: q(.5), lagP99: q(.99), lagMax: sorted[sorted.length - 1] ?? 0,
+                                                       layouts: resizeDocument ? resizeDocument.layouts : -1,
+                                                       pageWidth: range(0), windowWidth: range(2), shellWidth: range(3),
+                                                       samples: frames.filter((_, i) => i % 25 === 0).map(f => [f[2], f[0], f[1]]) }))
+    }
     SequentialAnimation {
         id: resizeList
         loops: Animation.Infinite
@@ -199,6 +243,9 @@ Window {
         { name: "scroll-html", ms: 4000,
           start: () => { shell.listPane.currentIndex = 6; root.readerFlickable = root.readerPage(shell); scrollReader.start() },
           stop: () => scrollReader.stop() },
+        { name: "resize", ms: 2500,
+          start: () => { shell.listPane.currentIndex = 6; root.resizeDocument = null; root.resizeFrames = []; resizeWindow.start() },
+          stop: () => { resizeWindow.stop(); root.width = 1600; root.reportResize() } },
         { name: "resize-list", ms: 3000, start: () => resizeList.start(),
           stop: () => { resizeList.stop(); shell.listPane.paneWidth = Theme.listWidth } },
         { name: "tooltip", ms: 3000, every: 300, tick: () => tip.visible = !tip.visible,

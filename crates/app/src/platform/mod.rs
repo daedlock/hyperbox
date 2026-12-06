@@ -6,8 +6,6 @@
 
 use std::path::Path;
 
-use crate::system_setup::SystemChecks;
-
 #[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(target_os = "macos")]
@@ -68,12 +66,6 @@ pub trait Platform: Sync {
     /// Gives the calling thread the lowest priority for CPU and I/O: the mail and the window
     /// come first.
     fn lower_priority(&self) {}
-
-    /// The system checks of Settings › General (the default email app, the login item,
-    /// notifications, the badge, the tray): `None` where the system has no such checks yet.
-    fn system_checks(&self) -> Option<&'static dyn SystemChecks> {
-        None
-    }
 }
 
 /// The platform this build runs on.

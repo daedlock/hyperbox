@@ -14,7 +14,7 @@ import "../../../ui/tests/support"
 // show, Do not trust keeps the block (the banner goes, the rail badge and the row stay), Open
 // Bridge reaches the launcher, Trust waits until the certificate is read, a `changed` answer
 // (Bridge refused another certificate since) reads it again, Trust sends the certificate the
-// card shows, and the trust syncs ("Proton is syncing again.").
+// card shows, and the trust syncs ("Proton is syncing again").
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -137,7 +137,7 @@ Item {
                         && /^[0-9a-f]{64}$/.test(trusts.signalArguments[0][0]),
                         "Trust sends the certificate the card shows: " + JSON.stringify(trusts.signalArguments))
               } },
-            { what: "the trusted Bridge syncs", until: () => test.pages.toast.message === "Proton is syncing again." && test.proton()?.fix === "",
+            { what: "the trusted Bridge syncs", until: () => test.pages.toast.message === "Proton is syncing again" && test.proton()?.fix === "",
               then: () => {
                   check(!test.card.visible && test.proton().declined === false, "the card goes")
                   const services = test.page.services.services

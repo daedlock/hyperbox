@@ -132,7 +132,7 @@ Item {
                   test.click(test.card.actionButton(0))
                   test.signIn("done", { text: "Outlook is syncing again." })
               } },
-            { what: "a working sign-in says so", until: () => test.pages.toast.message === "Outlook is syncing again.",
+            { what: "a working sign-in says so", until: () => test.pages.toast.message === "Outlook is syncing again",
               then: () => check(test.reconnects.length === 3, "the third sign-in") },
         ]
     }

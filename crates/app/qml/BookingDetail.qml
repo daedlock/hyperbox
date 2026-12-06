@@ -118,7 +118,7 @@ ColumnLayout {
     }
     BookingCall {
         id: decide
-        onDone: booking => root.message(booking.status === "confirmed" ? qsTr("Booking accepted. %1 gets an email.").arg(root.first) : qsTr("Booking declined. %1 gets an email.").arg(root.first), "check")
+        onDone: booking => root.message(booking.status === "confirmed" ? qsTr("Booking accepted. %1 gets an email").arg(root.first) : qsTr("Booking declined. %1 gets an email").arg(root.first), "check")
         onFailed: text => root.message(text, "alert")
     }
     Loader {

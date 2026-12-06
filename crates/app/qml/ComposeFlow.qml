@@ -1734,7 +1734,7 @@ Item {
                                  icon: "clock", action: qsTr("Undo"), kbd: "Z", undo: true },
                                () => flow.undo(outbox, slot), slot)
             else if (offline)
-                flow.showToast({ message: qsTr("Queued “%1”. It sends when you are back online.").arg(flow.title(state)),
+                flow.showToast({ message: qsTr("Queued “%1”. It sends when you are back online").arg(flow.title(state)),
                                  icon: "clock", undo: true, outbox: outbox }, () => flow.undo(outbox, slot), slot)
             else if (flow.undoSeconds() === 0)
                 flow.showToast({ message: qsTr("Sending “%1”").arg(flow.title(state)), icon: "send" }, null, slot)

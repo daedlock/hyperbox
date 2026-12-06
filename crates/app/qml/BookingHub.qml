@@ -79,7 +79,7 @@ SettingsPage {
         id: singleUse
         onDone: answer => {
             BookingKit.copy(answer.url)
-            root.message(qsTr("Single-use link copied. It works for one booking."), "link")
+            root.message(qsTr("Single-use link copied. It works for one booking"), "link")
         }
         onFailed: text => root.message(text, "alert")
     }

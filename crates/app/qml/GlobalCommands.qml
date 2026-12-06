@@ -3,7 +3,8 @@ import Hyperbox
 import Hyperbox.Ui
 
 // What the window gives the command palette (CommandCenter): the actions of the whole app, which
-// every page shows after its own, and the Settings page's sections.
+// every page shows after its own, and the Settings sections (first while Settings shows, with the
+// app's actions otherwise). A section answers to its summary too: "theme" finds Appearance.
 Item {
     id: commands
     required property var host
@@ -13,6 +14,7 @@ Item {
     property Item calendarPage: null
     property Item settings: null
     readonly property var sources: [settingsPage, app]
+    SettingsSections { id: sections }
 
     readonly property bool onMail: !host.settingsOpen && !host.calendarOpen
     readonly property bool onCalendar: !host.settingsOpen && host.calendarOpen
@@ -53,9 +55,12 @@ Item {
         rank: 1
         groups: () => {
             const pages = commands.settings.pages
-            return [{ title: qsTr("Settings"), items: pages.sections.map(name => ({ id: "section:" + name, label: name, icon: "settings",
-                current: name === pages.section, run: () => commands.host.openSettingsSection(name) })) }]
+            return [{ title: qsTr("Settings"), items: pages.sections.map(name => commands.sectionItem(name, name === pages.section)) }]
         }
+    }
+    function sectionItem(name, current) {
+        return { id: "section:" + name, label: name, icon: "settings", keywords: sections.summaries[name] ?? "",
+                 current, run: () => commands.host.openSettingsSection(name) }
     }
     CommandSource {
         id: app
@@ -73,9 +78,12 @@ Item {
             const theme = [["system", qsTr("Mode: System")], ["dark", qsTr("Mode: Dark")], ["light", qsTr("Mode: Light")]]
                 .map(([value, label]) => ({ id: "mode:" + value, label, icon: "droplet", current: commands.appearance.mode === value,
                                             run: () => commands.appearance.mode = value }))
-            return [{ title: qsTr("Workspace"), items: workspace.concat(commands.updateItems()) },
-                    { title: qsTr("Appearance"), items: theme },
-                    { title: qsTr("Booking"), items: commands.bookingItems() }]
+            const groups = [{ title: qsTr("Workspace"), items: workspace.concat(commands.updateItems()) },
+                            { title: qsTr("Appearance"), items: theme },
+                            { title: qsTr("Booking"), items: commands.bookingItems() }]
+            if (!w.settingsOpen)
+                groups.push({ title: qsTr("Settings"), items: sections.names.map(name => commands.sectionItem(name, false)) })
+            return groups
         }
     }
 }

@@ -91,17 +91,10 @@ Item {
     }
     readonly property var agent: aiAgents.find(a => a.id === agentId) ?? null
 
-    readonly property var sections: [qsTr("General"), qsTr("Appearance"), qsTr("Accounts"), qsTr("Notifications"),
-        qsTr("Privacy"), qsTr("Booking"), qsTr("AI"), qsTr("Advanced"), qsTr("About")]
-    readonly property var icons: ({ [qsTr("General")]: "sliders", [qsTr("Appearance")]: "droplet", [qsTr("Accounts")]: "people",
-        [qsTr("Notifications")]: "bell", [qsTr("Privacy")]: "shield", [qsTr("Booking")]: "link", [qsTr("AI")]: "bot", [qsTr("Advanced")]: "settings",
-        [qsTr("About")]: "info" })
-    readonly property var summaries: ({ [qsTr("General")]: qsTr("Startup and updates"),
-        [qsTr("Appearance")]: qsTr("Theme, layout, mail list and messages"), [qsTr("Accounts")]: qsTr("Your accounts and sync"),
-        [qsTr("Notifications")]: qsTr("New mail and bookings"), [qsTr("Privacy")]: qsTr("Remote images and sender photos"),
-        [qsTr("Booking")]: qsTr("Link, event types and hours"), [qsTr("AI")]: qsTr("Agents that use your mail and calendar"),
-        [qsTr("Advanced")]: qsTr("Speed and memory"),
-        [qsTr("About")]: qsTr("Version, what is new and source code") })
+    SettingsSections { id: settingsSections }
+    readonly property var sections: settingsSections.names
+    readonly property var icons: settingsSections.icons
+    readonly property var summaries: settingsSections.summaries
     readonly property var accounts: JSON.parse(MailService.accountsJson)
     readonly property var states: JSON.parse(MailService.accountStatesJson)
     readonly property var account: accounts.find(a => a.id === accountId) ?? null

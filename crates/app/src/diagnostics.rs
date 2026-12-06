@@ -11,6 +11,7 @@ pub mod redact;
 use std::ffi::{CStr, c_char};
 
 use hyperbox_core::profile;
+use hyperbox_desktop::info;
 
 use crate::install::{self, Kind};
 use crate::platform;
@@ -55,14 +56,14 @@ fn system() -> String {
         Kind::SelfUpdating => platform::current().install_label(),
         Kind::Source => "source build",
     };
-    let (desktop, session) = desktop();
+    let (desktop, session) = info::desktop_session();
     format!(
         "version: Hyperbox {} ({profile} profile, {install})\n\
          os: {}; {}\n\
          qt: {}\n\
          desktop: {desktop} ({session})\n",
         hyperbox_core::version(),
-        platform::current().system_name(),
+        info::os_name(),
         kernel(),
         qt_version(),
     )
@@ -81,7 +82,7 @@ pub fn report_url() -> String {
         }
         Kind::Source => "Source build".to_owned(),
     };
-    let (desktop, session) = desktop();
+    let (desktop, session) = info::desktop_session();
     let mut url =
         url::Url::parse("https://github.com/daedlock/hyperbox/issues/new").expect("a valid URL");
     url.query_pairs_mut()
@@ -90,10 +91,7 @@ pub fn report_url() -> String {
         .append_pair("install", &install)
         .append_pair(
             "system",
-            &format!(
-                "{}, {desktop} on {session}",
-                platform::current().system_name()
-            ),
+            &format!("{}, {desktop} on {session}", info::os_name()),
         );
     url.into()
 }
@@ -108,12 +106,6 @@ pub fn logs_folder() -> String {
                 .map(|rest| format!("~/{}", rest.display()))
         })
         .unwrap_or_else(|| logs.display().to_string())
-}
-
-/// The desktop's name and its session type (`wayland`, `x11`).
-fn desktop() -> (String, String) {
-    let var = |name| std::env::var(name).unwrap_or_else(|_| "unknown".into());
-    (var("XDG_CURRENT_DESKTOP"), var("XDG_SESSION_TYPE"))
 }
 
 /// The kernel's name, release and machine, as `uname -srm` prints them.

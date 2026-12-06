@@ -18,7 +18,7 @@ use macos as platform;
 
 pub use platform::appearance::{read, watch, watched_files};
 pub(crate) use platform::system as system_impl;
-pub use platform::{network, open, power};
+pub use platform::{info, network, open, power};
 
 use std::path::PathBuf;
 

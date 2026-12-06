@@ -26,7 +26,9 @@ Item {
         id: driver
         timeout: 3000
         steps: [
-            { what: "a first sync page arrives", until: () => shell.firstSyncs.length && shell.threads.threadCount > 0 && test.list.syncActivities.some(a => a.detail.includes("30")),
+            // The paged demo answers the Inbox refresh after 1.5 s, and the account's first page 1.5 s
+            // after it (an account runs one operation at a time): about 3.3 s in all.
+            { what: "a first sync page arrives", timeout: 6000, until: () => shell.firstSyncs.length && shell.threads.threadCount > 0 && test.list.syncActivities.some(a => a.detail.includes("30")),
               then: () => {
                   check(shell.banner.parent.height === 0, "the header stays closed in a tall list")
                   check(test.list.syncActivities.some(a => a.name === shell.firstSyncs[0].name && a.detail.includes("30") && a.detail.includes("message")), "saved count belongs to its account")

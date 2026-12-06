@@ -79,6 +79,17 @@ const QHash<QString, QStringList>& metricAliases()
 
 } // namespace
 
+// The system's font for a generic family (`sans-serif`, `serif`, `monospace`). Only fontconfig
+// (Linux) knows these as family names; macOS and Windows have no such family, so Qt searched its
+// aliases for each one (about half a second, once per name) and then drew it, serif too, in the
+// default font. The style hint's default family is the system's answer on every platform.
+QString generic(QFont::StyleHint hint)
+{
+    QFont font;
+    font.setStyleHint(hint);
+    return font.defaultFamily();
+}
+
 // The font a CSS family list picks, as Chromium picks it: the first family that is installed (or
 // the app's own), or one with the same metrics; a generic family ends the list. Qt would take the
 // first name's nearest substitute instead (any sans for an uninstalled "Open Sans"), before a
@@ -95,18 +106,18 @@ QString HtmlContainer::family(const QString& list)
         if (name.isEmpty()) continue;
         const QString lower = name.toLower();
         if (lower == QLatin1String("monospace") || lower == QLatin1String("ui-monospace")) {
-            chosen = QFontDatabase::hasFamily(QStringLiteral("Geist Mono")) ? QStringLiteral("Geist Mono") : QStringLiteral("monospace");
+            chosen = QFontDatabase::hasFamily(QStringLiteral("Geist Mono")) ? QStringLiteral("Geist Mono") : generic(QFont::Monospace);
             break;
         }
         // A generic family is the system's, as a browser resolves it; the app's own font comes
         // through the page's `--hb-font` only.
         if (lower == QLatin1String("sans-serif") || lower == QLatin1String("system-ui") || lower == QLatin1String("ui-sans-serif")
             || lower == QLatin1String("-apple-system") || lower == QLatin1String("blinkmacsystemfont")) {
-            chosen = QStringLiteral("sans-serif");
+            chosen = generic(QFont::SansSerif);
             break;
         }
         if (lower == QLatin1String("serif") || lower == QLatin1String("ui-serif")) {
-            chosen = QStringLiteral("serif");
+            chosen = generic(QFont::Serif);
             break;
         }
         if (QFontDatabase::hasFamily(name)) {

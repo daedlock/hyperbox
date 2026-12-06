@@ -34,7 +34,7 @@ Item {
     // A touchpad event as Wayland sends it.
     function finger(dy, phase) {
         scroller.handle({ angleDelta: Qt.point(0, dy), pixelDelta: Qt.point(0, dy), phase: phase,
-                          modifiers: Qt.NoModifier, accepted: true })
+                          modifiers: Qt.NoModifier, accepted: true }, true)
     }
 
     // The capture window sizes the test: the view is as tall as the window, not 600 px.

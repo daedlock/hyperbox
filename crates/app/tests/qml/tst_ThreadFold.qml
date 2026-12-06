@@ -61,7 +61,7 @@ Item {
     function topOf(item) { return item.mapToItem(pane.flickable, 0, 0).y }
     function scroller() { return find(pane, i => i.notch !== undefined) }
     function wheel(dy) {
-        scroller().handle({ angleDelta: Qt.point(0, dy), pixelDelta: Qt.point(0, 0), phase: Qt.NoScrollPhase, modifiers: Qt.NoModifier, accepted: true })
+        scroller().handle({ angleDelta: Qt.point(0, dy), pixelDelta: Qt.point(0, 0), phase: Qt.NoScrollPhase, modifiers: Qt.NoModifier, accepted: true }, false)
     }
     function click(item) {
         input.mouseMove(item, item.width / 2, item.height / 2, -1, Qt.NoButton, Qt.NoModifier)

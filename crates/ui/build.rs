@@ -56,6 +56,7 @@ fn main() {
             .cpp_files(["cpp/gesturesink.h", "cpp/gesturesink.cpp"])
             .cpp_files(["cpp/relativetime.h", "cpp/relativetime.cpp"])
             .cpp_files(["cpp/richtextformatter.h", "cpp/richtextformatter.cpp"])
+            .cpp_files(["cpp/wheelsource.h", "cpp/wheelsource.cpp"])
             .cc_builder(|cc| {
                 // Avoid a temporary assembly file for each generated QML source.
                 cc.flag_if_supported("-pipe");

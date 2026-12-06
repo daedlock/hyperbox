@@ -168,6 +168,13 @@ Item {
                   check(test.log.length === 0 && list.contentY > 0, "a plain wheel notch still scrolls the list")
                   list.contentY = 0
 
+                  // macOS gives a mouse wheel a pixel delta too (its line width estimate).
+                  test.log = []
+                  clock += 50
+                  WheelInput.sendAt(150, 200, 20, 0, 120, 0, Qt.NoScrollPhase, false, 0, clock)
+                  check(JSON.stringify(test.log) === '[["step",1]]', "a tilt notch with a pixel delta still steps: "
+                        + JSON.stringify(test.log))
+
                   // The Wayland plugin stamps ScrollUpdate on a mouse notch after a touchpad
                   // scroll whose end the window never got.
                   test.log = []

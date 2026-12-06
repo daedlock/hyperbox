@@ -13,7 +13,12 @@ use crate::mail_theme::{MailTheme, Poles, Role, TEXT_CONTRAST, composite, parse_
 pub(super) enum Page {
     Original,
     OwnScheme(String),
-    Themed(String),
+    /// The mail with its colors mapped to the theme. `painted`: it paints a ground of its own
+    /// (`MailTheme::painted`), so it has a design to show as sent.
+    Themed {
+        html: String,
+        painted: bool,
+    },
 }
 
 pub(super) fn page(html: &str, look: &str) -> Page {
@@ -115,7 +120,8 @@ pub(super) fn page(html: &str, look: &str) -> Page {
         pin_author_scheme(html, property("--hb-scheme") == Some("dark"))
             .map_or(Page::Original, Page::OwnScheme)
     } else {
-        result.map_or(Page::Original, Page::Themed)
+        let painted = palette.borrow().painted;
+        result.map_or(Page::Original, |html| Page::Themed { html, painted })
     }
 }
 
@@ -325,6 +331,7 @@ fn attributes(
             // 'background' commonly names an image, even a relative URL like "red".
             // Only an explicit hex color is unambiguous enough to treat as a legacy fill.
             if attr == "background" && !raw.trim().starts_with('#') {
+                theme.painted |= !raw.trim().is_empty();
                 continue;
             }
             if let Some(color) = parse_color(raw.trim()) {
@@ -636,6 +643,7 @@ fn declaration(raw: &str, theme: &mut MailTheme, ground: Oklch, out: &mut String
     };
     out.push_str(prefix);
     color_segments(value, |part, image| {
+        theme.painted |= image && name.to_ascii_lowercase().contains("background");
         if !image && let Some(mapped) = theme.css_value_on(name, part, ground) {
             out.push_str(&mapped);
         } else {
@@ -740,7 +748,7 @@ mod tests {
             DARK,
             "--hb-scheme:light;--hb-surface:#ffffff;--hb-fg:#16161a;--hb-link:#3d2fd6",
         ] {
-            let Page::Themed(out) = page(input, look) else {
+            let Page::Themed { html: out, .. } = page(input, look) else {
                 panic!("themed")
             };
             let grounds: Vec<&str> = out

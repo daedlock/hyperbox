@@ -172,6 +172,7 @@ fn main() {
                 "src/mailboxes.rs",
                 "src/system_setup.rs",
                 "src/page_heights.rs",
+                "src/platform_qml.rs",
                 "src/desktop_theme.rs",
                 "src/themes.rs",
                 "src/spelling.rs",

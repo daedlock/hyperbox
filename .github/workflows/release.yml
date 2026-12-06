@@ -173,6 +173,10 @@ jobs:
           key: ${{ matrix.arch }}
           cache-targets: false
       - uses: mozilla-actions/sccache-action@v0.0.11
+        # A pinned version: the action then asks GitHub's API for no "latest" release, a call
+        # that failed with a server error once and stopped a release (2026-12-06).
+        with:
+          version: "v0.21.0"
       # GitHub's runners have about 75 GB free (145 GB disk): the build needs no SDK removal.
       - name: Build
         run: |
@@ -263,6 +267,10 @@ jobs:
           key: macos-${{ matrix.arch }}
           cache-targets: false
       - uses: mozilla-actions/sccache-action@v0.0.11
+        # A pinned version: the action then asks GitHub's API for no "latest" release, a call
+        # that failed with a server error once and stopped a release (2026-12-06).
+        with:
+          version: "v0.21.0"
       - name: Qt
         uses: jurplel/install-qt-action@v4
         with:

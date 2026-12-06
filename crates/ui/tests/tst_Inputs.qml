@@ -94,7 +94,9 @@ Item {
             const boxOn = Qt.createQmlObject('import Hyperbox.Ui; Checkbox { text: "A"; checked: true }', root)
             check(boxOff.fill.a === 0 && same(boxOff.borderColor, Theme.controlOff), `${id} checkbox off: no fill, control-off border`)
             check(same(boxOn.fill, Theme.primary) && same(boxOn.borderColor, Theme.primary), `${id} checkbox on: primary fill and border`)
-            check(!boxOff.contentItem.visible && boxOn.contentItem.visible && same(boxOn.contentItem.color, Theme.fgOnPrimary),
+            // The check is an icon in a mark that fades with `on` (the mixed dash is the other mark).
+            const checkOf = box => find(box.contentItem, c => c.name === "check")
+            check(checkOf(boxOff).parent.opacity === 0 && checkOf(boxOn).parent.opacity === 1 && same(checkOf(boxOn).color, Theme.fgOnPrimary),
                   `${id} the check shows only when on, in fg-on-primary`)
             // .hb-seg__opt: fg-muted; fg when selected. The thumb is control-thumb on a surface-selected track.
             check(same(seg.background.color, Theme.surfaceSelected), `${id} segmented track is surface-selected`)

@@ -22,6 +22,7 @@ Every command first compares Qt's version with target/qt-version: after a Qt upg
 the packages that compile Qt's headers, so no build links C++ of two Qt versions.
 """
 
+import itertools
 import json
 import os
 import shutil
@@ -215,8 +216,9 @@ def qmltest(names, meta):
     failed = 0
     for name in names:
         test = find_test(name)
-        first = test.read_text().splitlines()[0] if test.stat().st_size else ""
-        env = [first.removeprefix("// env: ").strip().split("=", 1)] if first.startswith("// env: ") else []
+        # Each leading `// env: KEY=VALUE` line sets a variable for the run (crates/app/tests/qml.rs).
+        env = [l.removeprefix("// env: ").strip().split("=", 1)
+               for l in itertools.takewhile(lambda l: l.startswith("// env: "), test.read_text().splitlines())]
         with tempfile.TemporaryDirectory() as scratch:
             start = time.monotonic()
             log = Path(scratch) / "stderr.log"  # a file, not a pipe: bus services keep a pipe open

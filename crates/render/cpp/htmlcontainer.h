@@ -95,8 +95,10 @@ public:
     QSize imageSize(const QString& key);
     // Decodes each image the last draw used, at the size it shows at `scale` (device px per
     // page px), never above its own: a 1200 px picture drawn at 600 holds a quarter of the
-    // memory. One premultiplied 32-bit format, whatever the file had.
-    void decodeDrawn(qreal scale);
+    // memory. One premultiplied 32-bit format, whatever the file had. An image `decoded` holds
+    // at that size already (the last layout's) is taken as it is: a page lays out again for
+    // each image that comes, and decoding every image each time was the layout's largest part.
+    void decodeDrawn(qreal scale, const QHash<QString, QImage>& decoded = {});
     QString baseUrl() const { return QString::fromStdString(m_baseUrl); }
     QUrl resolve(const QString& src, const QString& base) const;
     // The link of an element or of its nearest ancestor anchor; empty when none.

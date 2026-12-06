@@ -1,4 +1,6 @@
 //! Launch the installed entry point on a private X server with an empty offline mail store.
+//! X11 and Xvfb: Linux only.
+#![cfg(target_os = "linux")]
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::os::unix::fs::symlink;

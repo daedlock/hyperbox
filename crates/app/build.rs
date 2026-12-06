@@ -9,8 +9,9 @@ fn main() {
     embed_logo_key(&app_dir);
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     if target_os == "linux" {
-        // The desktop contacts use the system SQLite. Keep our bundled copy local so their
-        // database handles stay with the library that opened them.
+        // The desktop contacts (libebook from Evolution Data Server, crates/avatars) use the
+        // system SQLite. Keep our bundled copy local so their database handles stay with the
+        // library that opened them (tests/sqlite_linkage.rs checks it).
         let script = app_dir.join("private-sqlite.map");
         println!("cargo:rerun-if-changed={}", script.display());
         println!(

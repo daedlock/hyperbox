@@ -129,6 +129,7 @@ The design is not in this repo. It lives in claude.ai artifacts on the owner's p
 - **UI work:** look at the running app in the states you touched. Visual checks and speed runs (`tools/bench.py`) run when the owner asks.
 - **Baselines:** `docs/bench/README.md` holds the latest frame-time and memory numbers (Linux and macOS, Geary and Thunderbird). Compare a bench run against it; a run that becomes the new baseline updates it in the same PR.
 - **Rust checks** run locally (see **No GitHub CI**).
+- **Platform code lives in platform modules** (2026-12-06). A `target_os` cfg in the app crate is written only in a `platform` module (`crates/app/src/platform/`); the other code asks `platform::current()`. In the desktop crate it is written only in the module list (`lib.rs`) and the two D-Bus modules (`notifications.rs`, `application.rs`). The lint test `crates/app/tests/platform_cfg.rs` enforces it (`hb.py test hyperbox platform_cfg`); a file that must keep one is allowed there with its reason. A stray cfg left on the next module broke the macOS build once (2026-12-06), and only the release build saw it.
 - **No real accounts, passwords, tokens or mail** in code, tests or tool runs. Tests use fakes (fake HTTP/IMAP servers, written fixtures with example.com addresses).
 
 ## Lessons (read before you repeat them)

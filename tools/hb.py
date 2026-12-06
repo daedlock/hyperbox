@@ -45,6 +45,9 @@ NOT_FAILURES = (
     "GLX: No XCB Connection.",
     # The offscreen platform cannot raise a window (AddAccount asks when Google answers).
     "This plugin does not support raise()",
+    # Nor pass on size hints: Main's minimum width changes when the shell loads, after the window
+    # shows (the store opens on the worker).
+    "This plugin does not support propagateSizeHints()",
     "Sandboxing disabled by user.",
     # A web view removed while Chromium still hands it a frame (HtmlBody's view leaves a card that
     # goes far): the frame was for a view that is gone.

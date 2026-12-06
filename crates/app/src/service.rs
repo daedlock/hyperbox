@@ -165,12 +165,6 @@ pub fn started() -> Option<&'static Service> {
     SERVICE.get()
 }
 
-/// The demo has no file to open: it starts at once, so the first frame of a capture or a test
-/// already shows it.
-pub fn starts_at_once() -> bool {
-    matches!(MODE.get(), None | Some(Mode::Demo))
-}
-
 /// Starts the service on a new thread, then calls `done` on that thread. After a failure, a new
 /// call tries again.
 pub fn start_in_background(

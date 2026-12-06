@@ -44,7 +44,6 @@ pub use notifications::{notify_once, send_test_notification};
 pub mod plain;
 pub mod platform;
 pub mod qml_dev;
-#[cfg(target_os = "linux")]
 pub mod sender_photo;
 pub mod service;
 mod spelling;

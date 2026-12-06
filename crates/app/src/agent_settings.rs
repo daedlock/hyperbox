@@ -292,11 +292,15 @@ fn command_text(kind: &str, executable: &str, key: &str) -> String {
     };
     match kind {
         "claude" | "codex" => format!("{kind} mcp add hyperbox -- {quoted} mcp --key {key}"),
-        _ => serde_json::to_string_pretty(&json!({"mcpServers": {"hyperbox": {
-            "command": executable,
-            "args": ["mcp", "--key", key],
-        }}}))
-        .unwrap_or_default(),
+        // As the board shows it: the arguments on one line.
+        _ => {
+            let text = |s: &str| serde_json::to_string(s).unwrap_or_default();
+            format!(
+                "{{\n  \"mcpServers\": {{\n    \"hyperbox\": {{\n      \"command\": {},\n      \"args\": [\"mcp\", \"--key\", {}]\n    }}\n  }}\n}}",
+                text(executable),
+                text(key)
+            )
+        }
     }
 }
 
@@ -322,8 +326,12 @@ mod tests {
             command_text("claude", "/home/me/Apps/Hyperbox x86_64.AppImage", "hbk_a"),
             "claude mcp add hyperbox -- '/home/me/Apps/Hyperbox x86_64.AppImage' mcp --key hbk_a"
         );
-        let json: serde_json::Value =
-            serde_json::from_str(&command_text("other", "/usr/bin/hyperbox", "hbk_a")).unwrap();
+        let other = command_text("other", "/usr/bin/hyperbox", "hbk_a");
+        let json: serde_json::Value = serde_json::from_str(&other).unwrap();
         assert_eq!(json["mcpServers"]["hyperbox"]["args"][2], "hbk_a");
+        assert!(
+            other.contains("\"args\": [\"mcp\", \"--key\", \"hbk_a\"]"),
+            "{other}"
+        );
     }
 }

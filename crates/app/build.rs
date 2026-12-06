@@ -32,6 +32,14 @@ fn main() {
             QmlModule::new("Hyperbox")
                 .qml_files([
                     "qml/Main.qml",
+                    "qml/AgentAccessTable.qml",
+                    "qml/AgentBulkNote.qml",
+                    "qml/AgentCommandPage.qml",
+                    "qml/AgentConnectPage.qml",
+                    "qml/AgentPage.qml",
+                    "qml/AgentTile.qml",
+                    "qml/AgentWords.qml",
+                    "qml/AiPage.qml",
                     "qml/MacMenuBar.qml",
                     "qml/AppShell.qml",
                     "qml/AddedCalendars.qml",

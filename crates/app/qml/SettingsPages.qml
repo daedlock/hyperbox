@@ -64,16 +64,29 @@ Item {
     property real accountId: -1
     // The account whose Gmail addresses are read; -1 for none.
     property real importingFor: -1
+    // Settings › AI: the page over the section ("" | agent | new | command), its agent, and the
+    // command made for it ({ agent, name, kind, key }: the key lives only on this page).
+    property string aiView: ""
+    property real agentId: -1
+    property var agentCommand: null
+    readonly property var aiAgents: JSON.parse(Agents.agentsJson)
+    readonly property var aiColumns: {
+        const tones = {}
+        for (const a of accounts) tones[a.id] = a.tone
+        return JSON.parse(Agents.columnsJson).map(c => Object.assign({ tone: tones[c.id] ?? 1 }, c))
+    }
+    readonly property var agent: aiAgents.find(a => a.id === agentId) ?? null
 
     readonly property var sections: [qsTr("General"), qsTr("Appearance"), qsTr("Accounts"), qsTr("Notifications"),
-        qsTr("Privacy"), qsTr("Booking"), qsTr("Advanced"), qsTr("About")]
+        qsTr("Privacy"), qsTr("Booking"), qsTr("AI"), qsTr("Advanced"), qsTr("About")]
     readonly property var icons: ({ [qsTr("General")]: "sliders", [qsTr("Appearance")]: "droplet", [qsTr("Accounts")]: "people",
-        [qsTr("Notifications")]: "bell", [qsTr("Privacy")]: "shield", [qsTr("Booking")]: "link", [qsTr("Advanced")]: "settings",
+        [qsTr("Notifications")]: "bell", [qsTr("Privacy")]: "shield", [qsTr("Booking")]: "link", [qsTr("AI")]: "bot", [qsTr("Advanced")]: "settings",
         [qsTr("About")]: "info" })
     readonly property var summaries: ({ [qsTr("General")]: qsTr("Startup and updates"),
         [qsTr("Appearance")]: qsTr("Theme, layout, mail list and messages"), [qsTr("Accounts")]: qsTr("Your accounts and sync"),
         [qsTr("Notifications")]: qsTr("New mail and bookings"), [qsTr("Privacy")]: qsTr("Remote images and sender photos"),
-        [qsTr("Booking")]: qsTr("Link, event types and hours"), [qsTr("Advanced")]: qsTr("Speed and memory"),
+        [qsTr("Booking")]: qsTr("Link, event types and hours"), [qsTr("AI")]: qsTr("Agents that use your mail and calendar"),
+        [qsTr("Advanced")]: qsTr("Speed and memory"),
         [qsTr("About")]: qsTr("Version, what is new and source code") })
     readonly property var accounts: JSON.parse(MailService.accountsJson)
     readonly property var states: JSON.parse(MailService.accountStatesJson)
@@ -99,7 +112,8 @@ Item {
     // may change before the answer comes.
     property string fixing
     // Something here wants the keyboard: Esc and the mail's keys stay here.
-    readonly property bool busy: adding || removeDialog.visible || stack.currentItem === bookingPage && bookingPage.busy
+    readonly property bool busy: adding || removeDialog.visible || agentPage.removeDialog.visible
+        || stack.currentItem === bookingPage && bookingPage.busy
 
     // For the tests.
     readonly property alias themeControl: themeControl
@@ -118,8 +132,12 @@ Item {
     readonly property alias aboutPage: aboutPage
     readonly property alias updateStatus: updateStatus
     readonly property alias bookingPage: bookingPage
+    readonly property alias aiPage: aiPage
+    readonly property alias agentPage: agentPage
+    readonly property alias connectPage: connectPage
+    readonly property alias commandPage: commandPage
     readonly property alias snippetSettings: snippetSettings
-    readonly property var sectionPages: [generalPage, appearancePage, accountsPage, notificationsPage, privacyPage, bookingPage, advancedPage, aboutPage]
+    readonly property var sectionPages: [generalPage, appearancePage, accountsPage, notificationsPage, privacyPage, bookingPage, aiPage, advancedPage, aboutPage]
 
     // An account was added from Settings, with the calendars it connected.
     signal added(string name, var calendars)
@@ -147,6 +165,24 @@ Item {
         listOpen = false
         adding = false
         accountId = -1
+        closeAi()
+    }
+    function openAgent(id) {
+        agentPage.scrollTop()
+        agentPage.allActivity = false
+        agentId = id
+        aiView = "agent"
+        Agents.loadActivity(id, 4)
+    }
+    function connectAgent() {
+        connectPage.reset()
+        aiView = "new"
+    }
+    // Leaves the AI pages; a key that showed is gone with its page.
+    function closeAi() {
+        aiView = ""
+        agentId = -1
+        agentCommand = null
     }
     function showList() {
         accountId = -1
@@ -190,6 +226,10 @@ Item {
         const page = sectionPages[sections.indexOf(section)]
         const want = narrow ? (listOpen ? [listPage] : [listPage, page]) : [page]
         if (section === qsTr("Accounts") && account !== null && !(narrow && listOpen)) want.push(accountPage)
+        if (section === qsTr("AI") && !(narrow && listOpen)) {
+            const over = ({ agent: agent !== null ? agentPage : null, new: connectPage, command: agentCommand ? commandPage : null })[aiView]
+            if (over) want.push(over)
+        }
         const have = stack.pages
         const same = (a, b) => a.length === b.length && a.every((p, i) => p === b[i])
         if (same(want, have)) return
@@ -204,6 +244,8 @@ Item {
     onListOpenChanged: syncStack()
     onSectionChanged: syncStack()
     onAccountChanged: syncStack()
+    onAiViewChanged: syncStack()
+    onAgentChanged: syncStack()
     Component.onCompleted: syncStack()
 
     // FixBridgeCert: the certificates, whenever the card shows.
@@ -356,7 +398,8 @@ Item {
         visible: !root.adding
         // A swipe took the top page off: the state follows, so syncStack finds nothing to do.
         onSwipedBack: {
-            if (root.accountId >= 0 && !pages.includes(accountPage)) root.accountId = -1
+            if (root.aiView !== "" && ![agentPage, connectPage, commandPage].some(p => pages.includes(p))) root.closeAi()
+            else if (root.accountId >= 0 && !pages.includes(accountPage)) root.accountId = -1
             else if (root.narrow && currentItem === listPage) root.listOpen = true
         }
     }
@@ -1126,6 +1169,104 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    // Settings › AI: agents over MCP (docs/adr/0023).
+    AiPage {
+        id: aiPage
+        visible: false
+        radius: root.island ? Theme.radiusMd : 0
+        back: root.narrow ? qsTr("Settings") : ""
+        onBackClicked: root.showList()
+        agents: root.aiAgents
+        columns: root.aiColumns
+        allowed: Agents.allowed
+        onAllowChanged: allowed => Agents.setAllowed(allowed)
+        onOpenAgent: id => root.openAgent(id)
+        onConnectClicked: root.connectAgent()
+    }
+    AgentPage {
+        id: agentPage
+        visible: false
+        radius: root.island ? Theme.radiusMd : 0
+        agent: root.agent ?? { id: -1, name: "", access: { accounts: {}, later: [] }, used: 0, made: 0, keyMade: 0, connected: false }
+        columns: root.aiColumns
+        allowed: Agents.allowed
+        onBackClicked: root.closeAi()
+        onAccessEdited: access => Agents.setAccess(root.agentId, JSON.stringify(access))
+        onAllowClicked: Agents.setAllowed(true)
+        onNewKeyClicked: Agents.newKey(root.agentId)
+        onRemoveConfirmed: {
+            const name = root.agent?.name ?? ""
+            Agents.remove(root.agentId)
+            root.closeAi()
+            root.showToast(qsTr("%1 removed").arg(name), false)
+        }
+        onUndoClicked: id => Agents.undo(id)
+        onOpenClicked: target => {
+            const kind = target.startsWith("drf_") ? "draft" : target.startsWith("evt_") ? "event" : ""
+            if (kind) Agents.openRequested(kind, -1, target.slice(4))
+        }
+        onMoreActivity: {
+            allActivity = true
+            Agents.loadActivity(root.agentId, 500)
+        }
+    }
+    AgentConnectPage {
+        id: connectPage
+        visible: false
+        radius: root.island ? Theme.radiusMd : 0
+        columns: root.aiColumns
+        onBackClicked: root.closeAi()
+        onCancelClicked: root.closeAi()
+        onMakeClicked: (name, kind, access) => {
+            root.pendingCommand = { name: name, kind: kind }
+            Agents.connectAgent(name, kind, JSON.stringify(access))
+        }
+    }
+    AgentCommandPage {
+        id: commandPage
+        visible: false
+        radius: root.island ? Theme.radiusMd : 0
+        name: root.agentCommand?.name ?? ""
+        kind: root.agentCommand?.kind ?? "claude"
+        command: root.agentCommand ? Agents.command(kind, root.agentCommand.key) : ""
+        json: root.agentCommand ? Agents.command("other", root.agentCommand.key) : ""
+        plain: root.agentCommand ? Agents.executable + " mcp --key " + root.agentCommand.key : ""
+        connected: root.agentCommand ? (root.aiAgents.find(a => a.id === root.agentCommand.agent)?.connected ?? false) : false
+        onBackClicked: root.closeAi()
+        onCloseClicked: root.closeAi()
+    }
+    // The agent and kind whose command is being made.
+    property var pendingCommand: null
+    Connections {
+        target: Agents
+        function onKeyMade(agent, key) {
+            // A new agent, or a new key on an agent's page: its command shows once.
+            const known = root.aiAgents.find(a => a.id === agent)
+            const named = root.pendingCommand ?? { name: known?.name ?? "", kind: known?.kind ?? "other" }
+            root.pendingCommand = null
+            root.agentCommand = { agent: agent, name: named.name, kind: named.kind, key: key }
+            root.aiView = "command"
+            root.agentId = -1
+            commandPage.oneCommand = false
+            commandPage.scrollTop()
+        }
+        function onActivityReady(agent, json) {
+            if (agent === root.agentId) agentPage.activity = JSON.parse(json)
+        }
+        function onUndone(activity, error) {
+            if (error !== "") root.showToast(error, true)
+        }
+        function onFailed(text) {
+            connectPage.making = false
+            root.showToast(text, true)
+        }
+        // New activity, a new last use: the open page reads its lines again.
+        function onAgentsJsonChanged() {
+            if (root.aiView === "agent" && root.agentId >= 0)
+                Agents.loadActivity(root.agentId, agentPage.allActivity ? 500 : 4)
         }
     }
 

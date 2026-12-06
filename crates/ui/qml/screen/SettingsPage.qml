@@ -21,6 +21,8 @@ Rectangle {
     property alias header: headerSlot.data
     // Under the title and lede, 16 px down (the setup's steps).
     property alias subheader: subheaderSlot.data
+    // In the lede's place, for a lede with an icon (an agent's "Connected · used just now").
+    property alias ledeContent: ledeSlot.data
     default property alias groups: column.data
     readonly property alias flickable: flick
     readonly property bool narrow: width < 640
@@ -140,6 +142,12 @@ Rectangle {
                         // A part may be bold (an event type's link name).
                         textFormat: Text.StyledText
                         text: root.lede
+                    }
+                    RowLayout {
+                        id: ledeSlot
+                        visible: children.length > 0
+                        Layout.fillWidth: true
+                        spacing: 8
                     }
                     ColumnLayout {
                         id: subheaderSlot

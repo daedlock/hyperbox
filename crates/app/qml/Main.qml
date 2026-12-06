@@ -480,6 +480,20 @@ Window {
         category: "booking"
         property bool notify: true
     }
+    // An agent shows a thread, a draft or an event (open_in_hyperbox; docs/adr/0023), and Open in
+    // Settings › AI › Recent activity.
+    Connections {
+        target: window.mailOpen ? Agents : null
+        function onOpenRequested(kind, account, target) { window.openAgentTarget(kind, account, target) }
+    }
+    function openAgentTarget(kind, account, target) {
+        if (!shell.item) return
+        bringToFront()
+        if (kind === "event") return openCalendarAt("e:" + target, "")
+        settingsOpen = false
+        if (kind === "thread") onMail(() => routeNotification("thread", account, Number(target)))
+        else if (kind === "draft") onMail(() => shell.item.compose.resumeDraft(target))
+    }
     // A booking change while the window is active: a toast where the person looks (the Notifier
     // shows it while the window is not active).
     Connections {

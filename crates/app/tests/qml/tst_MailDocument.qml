@@ -9,7 +9,10 @@ import "../../../ui/tests/support"
 // image draws nothing; a link hovers and clicks; text selects by the pointer and by text; a folded
 // quote opens on a click of its summary; align=center and cell widths lay out as in browsers; a
 // right-to-left block starts its lines, blocks and columns at the right; empty blocks, keyword
-// font sizes and the root's padding lay out as in browsers.
+// font sizes and the root's padding lay out as in browsers; a word wider than its line breaks
+// inside (overflow-wrap, word-break), a right-to-left list keeps its bullets at the right, a
+// missing `cid:` image shows its alt text, and a font list with no font to be had reads in the
+// browser's standard font.
 Item {
     id: test
     width: 600
@@ -50,6 +53,17 @@ Item {
         + "<p>Para one</p><p></p><p>Para two</p>"
         + "<p><font size='4'>Large text</font></p>"
         + "<div>Before break</div><div style='line-height:1.15'><font size='4'><br></font></div><div>After break</div>"
+    // A word wider than its 200 px line under the page's overflow-wrap: break-word; one that may
+    // break anywhere; one that may not break; an unbreakable word in a cell (the table widens, as
+    // in browsers); a right-to-left list; a cid: image with alt text; a font list with no font.
+    readonly property string longWord: "averyveryverylongwordwithoutanybreakopportunityatallxxxxxxxxxx"
+    readonly property string wrapBody: "<style>body{overflow-wrap:break-word}</style><div style='width:200px'>" + "a".repeat(60) + "</div>"
+        + "<div style='width:200px;word-break:break-all'>Short text then " + longWord + " end.</div>"
+        + "<div style='width:200px;overflow-wrap:normal'>Short text then " + longWord + " end.</div>"
+        + "<table style='width:300px' cellpadding='0' cellspacing='0'><tr><td style='background:#ff0000'>" + "_".repeat(60) + "</td></tr></table>"
+        + "<ul dir='rtl' style='width:300px'><li>واحد</li></ul>"
+        + "<p>Before <img src='cid:logo@example.com' alt='Company logo' width='120' height='40'> after.</p>"
+        + "<p style=\"font-family:'Open Sans', Verdana\">Standard font</p>"
     readonly property string quoteBody: "<p>The answer.</p><details class=\"hb-quote\" id=\"hb-quote-0\"><summary>… Show quoted text</summary><blockquote>The quoted line one.<br>The quoted line two.</blockquote></details>"
 
     MailDocument { id: page; width: 600; defaultFont: Theme.text.body.font }
@@ -159,6 +173,25 @@ Item {
                 check(page.probe("Large text").pixelSize === 18, "<font size=4> is 18 px: " + page.probe("Large text").pixelSize)
                 const line = page.probe("After break").y - page.probe("Before break").y - 22
                 check(Math.abs(line - 20.7) < 1, "a line of one <br> in an 18 px font with line-height 1.15 is 20.7 px: " + line)
+                page.html = test.doc(test.wrapBody)
+            } },
+            { what: "a long word breaks inside its line; a right-to-left list, a missing image's alt text and the standard font", until: () => page.measured && page.loaded === test.doc(test.wrapBody), then: () => {
+                const texts = page.ops().filter(o => o.op === "text")
+                const parts = texts.filter(o => o.text.startsWith("aaaa"))
+                check(parts.length >= 2 && parts.every(o => o.x + o.width <= 201), "a 60-letter word breaks into lines of at most 200 px: " + JSON.stringify(parts.map(o => [o.x, o.width])))
+                check(parts.length >= 2 && parts[1].y > parts[0].y, "the parts of the word sit on lines of their own")
+                const anywhere = texts.find(o => /then averyvery/.test(o.text))
+                check(anywhere !== undefined && anywhere.x + anywhere.width <= 201, "word-break: break-all fills the line before it breaks: " + (anywhere ? anywhere.text + " " + (anywhere.x + anywhere.width) : "no run"))
+                const whole = texts.find(o => o.text.startsWith(test.longWord))
+                check(whole !== undefined && whole.width > 300, "overflow-wrap: normal keeps the word whole, so it overflows: " + (whole ? whole.width : "no run"))
+                const red = page.ops().filter(o => o.op === "fill" && o.color.r > 0.9 && o.color.g < 0.1)
+                check(red.length === 1 && red[0].width > 350, "an unbreakable word widens its 300 px table to the word's width: " + JSON.stringify(red.map(o => o.width)))
+                const bullet = page.ops().filter(o => o.op === "fill" && o.width < 8 && o.height < 8)
+                check(bullet.length === 1 && bullet[0].x >= 300, "the bullet of a right-to-left list sits at the right of its item: " + JSON.stringify(bullet.map(o => o.x)))
+                const alt = page.probe("Company logo"), before = page.probe("Before")
+                check(alt.text !== undefined && Math.abs(alt.y - before.y) < 1 && alt.x > before.x, "a cid: image without data shows its alt text in its line: " + JSON.stringify([alt.x, alt.y, before.y]))
+                const standard = page.probe("Standard font").family
+                check(standard === "Times New Roman" || standard === "Liberation Serif", "a font list with no font to be had reads in the standard serif: " + standard)
             } },
         ]
     }

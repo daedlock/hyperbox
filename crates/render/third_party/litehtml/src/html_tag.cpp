@@ -1116,6 +1116,9 @@ void litehtml::html_tag::draw_list_marker( uint_ptr hdc, const position& pos, co
 		lm.pos.height	= img_size.height;
 	}
 
+	// Hyperbox: the marker box sits on the line's start side (CSS Lists 3, 3.2): at the right of a
+	// right-to-left item, as its mirror image.
+	const bool rtl = m_css.get_direction() == direction_rtl;
 	if (m_css.get_list_style_position() == list_style_position_outside)
 	{
 		if (m_css.get_list_style_type() >= list_style_type_armenian)
@@ -1123,7 +1126,7 @@ void litehtml::html_tag::draw_list_marker( uint_ptr hdc, const position& pos, co
 			if(lm.font)
 			{
 				auto tw_space = get_document()->container()->text_width(" ", lm.font);
-				lm.pos.x = pos.x - tw_space * 2;
+				lm.pos.x = rtl ? pos.right() + tw_space : pos.x - tw_space * 2;
 				lm.pos.width = tw_space;
 			} else
 			{
@@ -1132,8 +1135,12 @@ void litehtml::html_tag::draw_list_marker( uint_ptr hdc, const position& pos, co
 		}
 		else
 		{
-			lm.pos.x -= sz_font;
+			lm.pos.x = rtl ? pos.right() + sz_font - lm.pos.width : lm.pos.x - sz_font;
 		}
+	}
+	else if (rtl)
+	{
+		lm.pos.x = pos.right() - lm.pos.width;
 	}
 
 	if (m_css.get_list_style_type() >= list_style_type_armenian)
@@ -1150,10 +1157,11 @@ void litehtml::html_tag::draw_list_marker( uint_ptr hdc, const position& pos, co
 				marker_text += ".";
 				auto tw = get_document()->container()->text_width(marker_text.c_str(), lm.font);
 				auto text_pos = lm.pos;
-				text_pos.move_to(text_pos.right() - tw, text_pos.y);
+				text_pos.move_to(rtl ? lm.pos.x : text_pos.right() - tw, text_pos.y);
 				text_pos.width = tw;
 				text_pos.round();
-				get_document()->container()->draw_text(hdc, marker_text.c_str(), lm.font, lm.color, text_pos, false);
+				// Hyperbox: in a right-to-left item the marker is a right-to-left run (".1" as browsers draw it).
+				get_document()->container()->draw_text(hdc, marker_text.c_str(), lm.font, lm.color, text_pos, rtl);
 			}
 		}
 	}

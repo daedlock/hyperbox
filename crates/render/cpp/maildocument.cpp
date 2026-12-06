@@ -1,5 +1,8 @@
 #include "maildocument.h"
 
+#include <litehtml/el_text.h>
+#include <litehtml/html.h>
+#include <litehtml/render_inline.h>
 #include <litehtml/render_item.h>
 
 #include <QtCore/QCoreApplication>
@@ -877,6 +880,11 @@ void walkTree(const std::shared_ptr<litehtml::render_item>& item, int depth, QSt
     const auto el = item->src_el();
     const litehtml::position pos = item->get_placement();
     QString name = QString::fromStdString(el->dump_get_name());
+    // A part of a word that broke inside shows its own letters.
+    if (const auto part = std::dynamic_pointer_cast<litehtml::render_item_text>(item); part && part->is_part()) {
+        const auto* text = static_cast<litehtml::el_text*>(el.get());
+        name = QStringLiteral("text: \"") + QString::fromStdString(litehtml::get_escaped_string(text->part(part->part_from(), part->part_count()))) + QLatin1Char('"');
+    }
     if (name.length() > 48) name = name.left(48) + QStringLiteral("…");
     if (const char* id = el->get_attr("id")) name += QLatin1Char('#') + QString::fromUtf8(id);
     if (const char* cls = el->get_attr("class"))

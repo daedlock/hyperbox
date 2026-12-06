@@ -93,12 +93,15 @@ QString generic(QFont::StyleHint hint)
 // The font a CSS family list picks, as Chromium picks it: the first family that is installed (or
 // the app's own), or one with the same metrics; a generic family ends the list. Qt would take the
 // first name's nearest substitute instead (any sans for an uninstalled "Open Sans"), before a
-// later name that exists. No match keeps the page's default font.
+// later name that exists. A list with no family to be had ("Open Sans", Verdana on a Linux desktop)
+// reads in the browser's standard font, Times New Roman or its metric twin (Chromium's default
+// for a page that names no usable font, headless Chrome measured 2026-12-06), never in the app's
+// own font: the page's default stays for a mail that names no font at all.
 QString HtmlContainer::family(const QString& list)
 {
     const auto known = m_families.constFind(list);
     if (known != m_families.constEnd()) return *known;
-    QString chosen = defaultFont.family();
+    QString chosen;
     for (QString name : list.split(QLatin1Char(','))) {
         name = name.trimmed();
         if (name.startsWith(QLatin1Char('"')) || name.startsWith(QLatin1Char('\'')))
@@ -109,30 +112,53 @@ QString HtmlContainer::family(const QString& list)
             chosen = QFontDatabase::hasFamily(QStringLiteral("Geist Mono")) ? QStringLiteral("Geist Mono") : generic(QFont::Monospace);
             break;
         }
-        // A generic family is the system's, as a browser resolves it; the app's own font comes
-        // through the page's `--hb-font` only.
+        // A generic family is what Chromium takes for it: Arial and Times New Roman (its
+        // defaults on Linux and Windows; macOS has Helvetica and Times), or their metric
+        // twins, and the system's font only when neither is installed. The app's own font
+        // comes through the page's `--hb-font` only.
         if (lower == QLatin1String("sans-serif") || lower == QLatin1String("system-ui") || lower == QLatin1String("ui-sans-serif")
             || lower == QLatin1String("-apple-system") || lower == QLatin1String("blinkmacsystemfont")) {
-            chosen = generic(QFont::SansSerif);
+            chosen = sansFont();
             break;
         }
         if (lower == QLatin1String("serif") || lower == QLatin1String("ui-serif")) {
-            chosen = generic(QFont::Serif);
+            chosen = standardFont();
             break;
         }
         if (QFontDatabase::hasFamily(name)) {
             chosen = name;
             break;
         }
-        const QStringList substitutes = metricAliases().value(lower);
-        const auto found = std::find_if(substitutes.begin(), substitutes.end(), [](const QString& f) { return QFontDatabase::hasFamily(f); });
-        if (found != substitutes.end()) {
-            chosen = *found;
-            break;
-        }
+        chosen = metricTwin(lower);
+        if (!chosen.isEmpty()) break;
     }
+    if (chosen.isEmpty()) chosen = list.trimmed().isEmpty() ? defaultFont.family() : standardFont();
     m_families.insert(list, chosen);
     return chosen;
+}
+
+// The installed font with the metrics of `lower` (a family name in lower case), or empty.
+QString HtmlContainer::metricTwin(const QString& lower)
+{
+    const QStringList substitutes = metricAliases().value(lower);
+    const auto found = std::find_if(substitutes.begin(), substitutes.end(), [](const QString& f) { return QFontDatabase::hasFamily(f); });
+    return found != substitutes.end() ? *found : QString();
+}
+
+// The browser's standard (and serif) font: Times New Roman, its metric twin, or the system's serif.
+QString HtmlContainer::standardFont()
+{
+    if (QFontDatabase::hasFamily(QStringLiteral("Times New Roman"))) return QStringLiteral("Times New Roman");
+    const QString twin = metricTwin(QStringLiteral("times new roman"));
+    return twin.isEmpty() ? generic(QFont::Serif) : twin;
+}
+
+// The browser's sans-serif font: Arial, its metric twin, or the system's sans.
+QString HtmlContainer::sansFont()
+{
+    if (QFontDatabase::hasFamily(QStringLiteral("Arial"))) return QStringLiteral("Arial");
+    const QString twin = metricTwin(QStringLiteral("arial"));
+    return twin.isEmpty() ? generic(QFont::SansSerif) : twin;
 }
 
 litehtml::uint_ptr HtmlContainer::create_font(const litehtml::font_description& descr, const litehtml::document*,
@@ -351,6 +377,20 @@ void HtmlContainer::get_image_size(const char* src, const char* baseurl, litehtm
     const QSize size = imageSize(imageKey(src, baseurl));
     sz.width = size.isValid() ? float(size.width()) : 0;
     sz.height = size.isValid() ? float(size.height()) : 0;
+}
+
+// A `cid:` part (the reader supplies none), any other scheme the page never loads, and a
+// `data:` URL that is no image: the element shows its alt text. A remote image is blocked or
+// on its way, never missing: nothing shows in its place.
+bool HtmlContainer::image_missing(const char* src, const char* baseurl)
+{
+    const QString key = imageKey(src, baseurl);
+    if (key.startsWith(QLatin1String("data:"), Qt::CaseInsensitive)) {
+        load_image(src, baseurl, false);
+        return !imageSize(key).isValid();
+    }
+    const QString scheme = QUrl(key).scheme().toLower();
+    return scheme != QLatin1String("http") && scheme != QLatin1String("https");
 }
 
 void HtmlContainer::draw_image(litehtml::uint_ptr, const litehtml::background_layer& layer, const std::string& url,
@@ -572,43 +612,6 @@ void HtmlContainer::get_media_features(litehtml::media_features& media) const
     media.monochrome = 0;
     media.color_index = 256;
     media.resolution = 96;
-}
-
-// litehtml's own split, with one change: a word longer than a line's worth of letters comes as
-// pieces, which lay out as one word while they fit and break between pieces when they do not
-// (`overflow-wrap: break-word`, which litehtml does not do). Only plain Latin text is cut: a word
-// in a script that joins its letters (Arabic) keeps its shape. As litehtml does, every whitespace
-// character is a space of its own (a newline breaks a `pre-wrap` line), and a CJK letter is a
-// word of its own.
-void HtmlContainer::split_text(const char* text, const std::function<void(const char*)>& on_word,
-                               const std::function<void(const char*)>& on_space)
-{
-    constexpr int LONG = 24, PIECE = 8;
-    const QString all = QString::fromUtf8(text);
-    QString word;
-    const auto flushWord = [&] {
-        if (word.isEmpty()) return;
-        const bool latin = word.length() > LONG && std::all_of(word.cbegin(), word.cend(), [](QChar c) { return c.unicode() < 0x250; });
-        if (!latin) {
-            on_word(word.toUtf8().constData());
-        } else {
-            for (int at = 0; at < word.length(); at += PIECE) on_word(word.mid(at, PIECE).toUtf8().constData());
-        }
-        word.clear();
-    };
-    for (QChar c : all) {
-        const ushort u = c.unicode();
-        if (u == ' ' || u == '\t' || u == '\n' || u == '\r' || u == '\f') {
-            flushWord();
-            on_space(QString(c).toUtf8().constData());
-        } else if (u >= 0x4E00 && u <= 0x9FCC) {
-            flushWord();
-            on_word(QString(c).toUtf8().constData());
-        } else {
-            word += c;
-        }
-    }
-    flushWord();
 }
 
 void HtmlContainer::get_language(litehtml::string& language, litehtml::string& culture) const

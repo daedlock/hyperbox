@@ -165,6 +165,8 @@ namespace litehtml
         pixel_t	 	width() const	{ return m_width;				}
 		pixel_t	 	line_right() const	{ return m_right;			}
 		pixel_t	 	min_width() const	{ return m_min_width;		}
+		// Hyperbox: the width left at the end of the line for the next item.
+		pixel_t	 	free_width() const	{ return m_right - (m_left + m_width); }
 
         void				add_item(std::unique_ptr<line_box_item> item);
         bool				can_hold(const std::unique_ptr<line_box_item>& item, white_space ws) const;

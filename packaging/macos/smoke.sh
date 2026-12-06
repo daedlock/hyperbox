@@ -12,8 +12,14 @@ app="$mount/Hyperbox.app"
 [ -d "$app" ] || { echo "no Hyperbox.app in $dmg"; exit 1; }
 
 codesign --verify --deep --strict "$app"
-authority=$(codesign -dv "$app" 2>&1 | sed -n 's/^Authority=//p' | head -n1)
-echo "signature: ${authority:-ad hoc}"
+# A self-signed certificate is not trusted, so codesign prints no Authority line for it: the
+# designated requirement names the certificate (ad hoc: a cdhash).
+requirement=$(codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => //p')
+echo "signature: $requirement"
+if [ -n "${APPLE_SIGN_IDENTITY:-}" ] && [[ "$requirement" != *certificate* ]]; then
+  echo "signed ad hoc, not with $APPLE_SIGN_IDENTITY"
+  exit 1
+fi
 
 # The Velopack install context: without it the app never updates (docs/adr/0017).
 for f in UpdateMac sq.version; do

@@ -237,8 +237,8 @@ private:
     QHash<QString, QByteArray> m_sources;
     QSet<QString> m_requested;
     // The image textures of the current layout (render thread), by image and corner radius: a
-    // node rebuild (a selection) reuses them, and the layout's decoded images go once they are
-    // textures. A texture the scene graph lost comes from a new layout.
+    // node rebuild (a selection) reuses them. A texture the scene graph lost (the page left the
+    // window) is made again from the layout's images, which stay decoded at their drawn size.
     QHash<QString, QSGTexture*> m_textures;
     bool m_texturesStale = false;
 

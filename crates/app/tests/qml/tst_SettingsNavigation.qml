@@ -12,7 +12,7 @@ import "../../../ui/tests/support/reveal.js" as Scroll
 // button goes back (a pop) and returns the focus to where it was. With reduced motion a change
 // does not move the page, it only crossfades. In a narrow window there is one column: the section
 // list is a page, a row opens its section over it, "Settings", a swipe and Esc go back to the list, and Esc
-// on the list goes back to the mail.
+// on the list goes back to the mail (Main keeps the Settings view hidden for the next open).
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -152,7 +152,7 @@ Item {
               } },
             { what: "the list shows", until: () => test.stack.currentItem === test.pages.listPage && !test.stack.busy,
               then: () => events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1) },
-            { what: "Esc on the list goes back to the mail", until: () => test.settings === null && test.shell.visible,
+            { what: "Esc on the list goes back to the mail", until: () => !test.settings.visible && test.shell.visible,
               then: () => main.width = 1280 },
         ]
     }

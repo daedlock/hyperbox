@@ -115,6 +115,7 @@ pub fn exec(
 /// Registers this crate's QML module with Qt. Call once, before a QML engine loads anything.
 pub fn init() {
     hyperbox_ui::init();
+    hyperbox_render::init();
     cxx_qt::init_crate!(hyperbox);
     cxx_qt::init_qml_module!("Hyperbox");
 }

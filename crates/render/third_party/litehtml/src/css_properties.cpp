@@ -22,6 +22,12 @@ void litehtml::css_properties::compute(const html_tag* el, const document::ptr& 
 	m_box_sizing	 = (box_sizing)			el->get_property<int>( _box_sizing_,		false,	box_sizing_content_box,	 offset(m_box_sizing));
 	m_overflow		 = (overflow)			el->get_property<int>( _overflow_,		false,	overflow_visible,		 offset(m_overflow));
 	m_text_align	 = (text_align)			el->get_property<int>( _text_align_,		true,	text_align_left,			offset(m_text_align));
+	// Hyperbox: the legacy centering (<center>, align=center) stops at a table, as browsers' -webkit-center does;
+	// a CSS text-align:center goes on into the cells.
+	if (m_text_align == text_align_legacy_center && m_display == display_table && el->get_property<int>(_text_align_, false, -1, offset(m_text_align)) == -1)
+	{
+		m_text_align = text_align_left;
+	}
 	m_vertical_align = (vertical_align)		el->get_property<int>( _vertical_align_,	false,	va_baseline,				 offset(m_vertical_align));
 	m_text_transform = (text_transform)		el->get_property<int>( _text_transform_,	true,	text_transform_none,		 offset(m_text_transform));
 	m_white_space	 = (white_space)		el->get_property<int>( _white_space_,		true,	white_space_normal,		 offset(m_white_space));
@@ -433,6 +439,15 @@ void litehtml::css_properties::compute_font(const html_tag* el, const document::
 		}
 	}
 
+	// Hyperbox: letter-spacing is part of the font (Qt spaces the glyphs), in px here, em by the font's size.
+	m_css_letter_spacing = el->get_property<css_length>(_letter_spacing_, true, css_length::predef_value(0), offset(m_css_letter_spacing));
+	if (!m_css_letter_spacing.is_predefined())
+	{
+		font_metrics spacing_fm;
+		spacing_fm.font_size = font_size;
+		doc->cvt_units(m_css_letter_spacing, spacing_fm, 0);
+	}
+
 	font_description descr;
 	descr.family 				= m_font_family;
 	descr.size					= std::round(font_size);
@@ -445,6 +460,7 @@ void litehtml::css_properties::compute_font(const html_tag* el, const document::
 	descr.emphasis_style		= m_text_emphasis_style;
 	descr.emphasis_color		= m_text_emphasis_color;
 	descr.emphasis_position		= m_text_emphasis_position;
+	descr.letter_spacing		= m_css_letter_spacing.is_predefined() ? 0 : m_css_letter_spacing.val();
 
 	m_font = doc->get_font(descr, &m_font_metrics);
 }

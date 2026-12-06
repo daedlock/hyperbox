@@ -1,3 +1,4 @@
+#include "html.h"
 #include "el_tr.h"
 #include "document.h"
 
@@ -16,7 +17,8 @@ void litehtml::el_tr::parse_attributes()
 	str = get_attr("align");
 	if(str)
 	{
-		m_style.add_property(_text_align_, str);
+		// Hyperbox: align=center is the legacy centering (see text_align_legacy_center).
+		m_style.add_property(_text_align_, t_strcasecmp(str, "center") == 0 ? "-webkit-center" : str);
 	}
 	str = get_attr("valign");
 	if(str)

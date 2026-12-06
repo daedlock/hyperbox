@@ -283,6 +283,7 @@ STRING_ID(
 	_float_,
 	_clear_,
 	_text_indent_,
+	_letter_spacing_,
 	_top_,
 	_right_,
 	_bottom_,

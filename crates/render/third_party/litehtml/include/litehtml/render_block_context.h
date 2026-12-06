@@ -19,6 +19,10 @@ namespace litehtml
 		explicit render_item_block_context(std::shared_ptr<element>  src_el) : render_item_block(std::move(src_el))
 		{}
 
+		// Hyperbox: a table cell of blocks (a nested table) takes its vertical-align too; litehtml
+		// aligned only cells of lines.
+		void apply_vertical_align() override;
+
 		std::shared_ptr<render_item> clone() override
 		{
 			return std::make_shared<render_item_block_context>(src_el());

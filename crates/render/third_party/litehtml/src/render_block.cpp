@@ -191,6 +191,19 @@ litehtml::pixel_t litehtml::render_item_block::_render(pixel_t x, pixel_t y, con
 {
 	containing_block_context self_size = calculate_containing_block_context(containing_block_size);
 
+	// Hyperbox: the content lays out inside the block's max-width and min-width from the first
+	// pass. litehtml clamped the block after its children had taken the full width, and the
+	// second pass does not run inside a table's measuring pass, so a `width:100%; max-width:
+	// 680px` wrapper kept 2000 px wide tables.
+	if (self_size.max_width.type != containing_block_context::cbc_value_type_none && self_size.render_width > self_size.max_width.value)
+	{
+		self_size.render_width = self_size.max_width.value;
+	}
+	if (self_size.min_width.type != containing_block_context::cbc_value_type_none && self_size.render_width < self_size.min_width.value)
+	{
+		self_size.render_width = self_size.min_width.value;
+	}
+
     //*****************************************
     // Render content
     //*****************************************

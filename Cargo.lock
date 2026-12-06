@@ -1649,6 +1649,7 @@ dependencies = [
  "hyperbox-imap",
  "hyperbox-mime",
  "hyperbox-providers",
+ "hyperbox-render",
  "hyperbox-spell",
  "hyperbox-store",
  "hyperbox-sync",
@@ -1968,6 +1969,16 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "hyperbox-render"
+version = "0.0.0-dev"
+dependencies = [
+ "cc",
+ "cxx",
+ "cxx-qt",
+ "cxx-qt-build",
 ]
 
 [[package]]

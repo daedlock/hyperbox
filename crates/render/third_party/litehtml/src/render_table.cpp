@@ -170,6 +170,21 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
     table_width += table_width_spacing;
     m_grid->calc_horizontal_positions(m_borders, src_el()->css().get_border_collapse(), m_border_spacing_x);
 
+    // Hyperbox: a table with dir="rtl" orders its columns right to left (mail puts a picture
+    // beside its text this way, and flips the pair with dir="ltr" cells inside).
+    if (const char* dir = src_el()->get_attr("dir"); dir && t_strcasecmp(dir, "rtl") == 0 && m_grid->cols_count() > 1)
+    {
+        const pixel_t first_left = m_grid->column(0).left;
+        const pixel_t last_right = m_grid->column(m_grid->cols_count() - 1).right;
+        for (int col = 0; col < m_grid->cols_count(); col++)
+        {
+            table_column& column = m_grid->column(col);
+            const pixel_t left = column.left, right = column.right;
+            column.left = first_left + (last_right - right);
+            column.right = first_left + (last_right - left);
+        }
+    }
+
     bool row_span_found = false;
 
     // render cells with computed width
@@ -202,7 +217,16 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
 
                 if (cell->rowspan <= 1)
                 {
-                    m_grid->row(row).height = std::max(m_grid->row(row).height, cell->el->height());
+                    pixel_t cell_height = cell->el->height();
+                    // Hyperbox: a cell's own height (`<td height="24">`, a spacer with no text
+                    // height) is the least height of its row, as browsers take it; litehtml
+                    // took the content's height only, and spacer rows fell to nothing.
+                    const css_length& own = cell->el->src_el()->css().get_height();
+                    if (!own.is_predefined() && own.units() != css_units_percentage)
+                    {
+                        cell_height = std::max(cell_height, (pixel_t) own.val());
+                    }
+                    m_grid->row(row).height = std::max(m_grid->row(row).height, cell_height);
                 }
                 else
                 {

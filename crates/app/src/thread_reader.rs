@@ -103,7 +103,7 @@ pub mod qobject {
 
         /// Fetches a remote image a page shows (the user allowed remote images for its sender):
         /// `imageReady` brings the bytes. One request per URL and page; nothing but `http:` and
-        /// `https:`, no redirects, at most 8 MiB.
+        /// `https:`, at most 5 redirects, at most 8 MiB.
         #[qinvokable]
         #[cxx_name = "fetchImage"]
         fn fetch_image(self: Pin<&mut ThreadReader>, url: &QUrl);
@@ -161,14 +161,23 @@ fn image_runtime() -> &'static tokio::runtime::Runtime {
     })
 }
 
-/// The bytes of a remote image, or none: a plain GET with the app's own client (rustls, no
-/// redirects, 15 s), capped at 8 MiB. The URL never reaches the log.
+/// The bytes of a remote image, or none: a plain GET with the app's own client (rustls, at
+/// most 5 redirects, 15 s), capped at 8 MiB. The URL never reaches the log.
 async fn remote_image(url: &str) -> Option<Vec<u8>> {
     use std::sync::OnceLock;
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     let client = CLIENT.get_or_init(|| {
         reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
+            // Image hosts redirect (an `http:` link to its `https:` home, a gallery to its CDN);
+            // a few hops are followed, to `http:` and `https:` only.
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                let scheme = attempt.url().scheme();
+                if attempt.previous().len() >= 5 || !(scheme == "https" || scheme == "http") {
+                    attempt.stop()
+                } else {
+                    attempt.follow()
+                }
+            }))
             .timeout(std::time::Duration::from_secs(15))
             .build()
             .expect("the image client builds with its defaults")

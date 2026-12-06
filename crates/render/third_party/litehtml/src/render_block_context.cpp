@@ -191,3 +191,34 @@ litehtml::pixel_t litehtml::render_item_block_context::get_last_baseline()
 	const auto &item = m_children.back();
 	return content_offset_top() + item->top() + item->get_last_baseline();
 }
+
+void litehtml::render_item_block_context::apply_vertical_align()
+{
+	pixel_t content_bottom = 0;
+	for (const auto& child : children())
+	{
+		if (child->skip() || child->src_el()->css().get_position() == element_position_absolute || child->src_el()->css().get_position() == element_position_fixed) continue;
+		content_bottom = std::max(content_bottom, child->bottom());
+	}
+	pixel_t add = 0;
+	if (m_pos.height > content_bottom)
+	{
+		switch (src_el()->css().get_vertical_align())
+		{
+			case va_middle:
+				add = (m_pos.height - content_bottom) / 2;
+				break;
+			case va_bottom:
+				add = m_pos.height - content_bottom;
+				break;
+			default:
+				break;
+		}
+	}
+	if (add == 0) return;
+	for (auto& child : children())
+	{
+		if (child->skip()) continue;
+		child->pos().y += add;
+	}
+}

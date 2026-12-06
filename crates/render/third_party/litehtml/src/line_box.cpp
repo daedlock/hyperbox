@@ -307,6 +307,7 @@ std::list< std::unique_ptr<litehtml::line_box_item> > litehtml::line_box::finish
 				shift_x = (m_right - m_left) - m_width;
             }
             break;
+        case text_align_legacy_center:
         case text_align_center:
             if(m_width < (m_right - m_left))
             {

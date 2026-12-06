@@ -142,6 +142,9 @@ public:
     Q_INVOKABLE QVariantMap probe(const QString& text) const;
     // For tests: how many text runs the page drew.
     Q_INVOKABLE int textRuns() const;
+    // For tests and the fidelity harness: the render tree, one line per box, indented by depth:
+    // `tag#id.class x,y wxh` in page px, a text node as `text: "…"`.
+    Q_INVOKABLE QString tree() const;
     // For tests: every drawing operation, in order: { op: "text" | "fill" | "image" | "clip",
     // x, y, width, height, color, text } in item coordinates.
     Q_INVOKABLE QVariantList ops() const;

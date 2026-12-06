@@ -65,9 +65,11 @@ litehtml::uint_ptr HtmlContainer::create_font(const litehtml::font_description& 
         // The generic families map to the app's own and the system's.
         if (lower == QLatin1String("monospace") || lower == QLatin1String("ui-monospace"))
             families << QStringLiteral("Geist Mono") << QStringLiteral("monospace");
+        // A generic family is the system's, as a browser resolves it; the app's own font comes
+        // through the page's `--hb-font` only.
         else if (lower == QLatin1String("sans-serif") || lower == QLatin1String("system-ui")
                  || lower == QLatin1String("ui-sans-serif"))
-            families << defaultFont.family() << QStringLiteral("sans-serif");
+            families << QStringLiteral("sans-serif");
         else if (lower == QLatin1String("serif"))
             families << QStringLiteral("serif");
         else
@@ -80,6 +82,7 @@ litehtml::uint_ptr HtmlContainer::create_font(const litehtml::font_description& 
     font.setItalic(descr.style == litehtml::font_style_italic);
     font.setUnderline((descr.decoration_line & litehtml::text_decoration_line_underline) != 0);
     font.setStrikeOut((descr.decoration_line & litehtml::text_decoration_line_line_through) != 0);
+    if (descr.letter_spacing != 0) font.setLetterSpacing(QFont::AbsoluteSpacing, descr.letter_spacing);
     Font entry{ font, QFontMetricsF(font) };
     const QFontMetricsF& m = entry.metrics;
     if (fm) {

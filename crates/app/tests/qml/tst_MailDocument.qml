@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import Hyperbox.Ui
+import Hyperbox.Render
 import "../../../ui/tests/support"
 
 // MailDocument, the app's own mail page (docs/adr/0022): a document lays out at the item's width

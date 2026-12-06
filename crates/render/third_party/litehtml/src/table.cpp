@@ -272,7 +272,15 @@ void litehtml::table_grid::distribute_width( pixel_t width, int start, int end )
 				}
 			} else
 			{
-				distribute_columns.back()->width += width;
+				// Hyperbox: columns with nothing to grow by (empty cells beside a fixed one) share
+				// the free width equally, as browsers do; litehtml gave it all to the last one.
+				pixel_t each = width / (pixel_t) distribute_columns.size();
+				for(const auto& column : distribute_columns)
+				{
+					column->width += each;
+					added_width += each;
+				}
+				distribute_columns.back()->width += width - added_width;
 				added_width = width;
 			}
 		}
@@ -401,6 +409,35 @@ litehtml::pixel_t litehtml::table_grid::calc_table_width(pixel_t block_width, bo
 				if(cur_width == block_width || !shrunk)
 				{
 					break;
+				}
+			}
+		}
+		// Hyperbox: columns with fixed widths wider than the table shrink too (`<td width="1456">`
+		// in a 100% table), in proportion, down to their least width; litehtml let the table grow
+		// past its box, and the page with it.
+		if(cur_width > block_width && !is_auto)
+		{
+			pixel_t room = 0;
+			for(int col = 0; col < m_cols_count; col++)
+			{
+				const auto& column = m_columns[col];
+				if(!column.css_width.is_predefined() && column.css_width.units() != css_units_percentage)
+				{
+					room += std::max<pixel_t>(0, column.width - column.min_width);
+				}
+			}
+			if(room > 0)
+			{
+				const pixel_t take = std::min(cur_width - block_width, room);
+				for(int col = 0; col < m_cols_count; col++)
+				{
+					auto& column = m_columns[col];
+					if(!column.css_width.is_predefined() && column.css_width.units() != css_units_percentage)
+					{
+						const pixel_t cut = take * std::max<pixel_t>(0, column.width - column.min_width) / room;
+						column.width -= cut;
+						cur_width -= cut;
+					}
 				}
 			}
 		}

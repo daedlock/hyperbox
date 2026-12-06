@@ -52,6 +52,7 @@ namespace litehtml
 		css_length				m_css_max_height;
 		css_offsets				m_css_offsets;
 		css_length				m_css_text_indent;
+		css_length				m_css_letter_spacing;
 		css_length				m_css_line_height;
 		css_line_height_t		m_line_height {{}, 0};
 		list_style_type			m_list_style_type;
@@ -126,6 +127,7 @@ namespace litehtml
 				m_css_max_height(),
 				m_css_offsets(),
 				m_css_text_indent(),
+				m_css_letter_spacing(),
 				m_css_line_height(0),
 				m_list_style_type(list_style_type_none),
 				m_list_style_position(list_style_position_outside),
@@ -218,6 +220,7 @@ namespace litehtml
 		void set_offsets(const css_offsets &mCssOffsets);
 
 		const css_length &get_text_indent() const;
+		const css_length &get_letter_spacing() const { return m_css_letter_spacing; }
 		void set_text_indent(const css_length &mCssTextIndent);
 
 		const css_line_height_t& line_height() const;

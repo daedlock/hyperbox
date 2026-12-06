@@ -62,7 +62,7 @@ del, s, strike {
 
 center 
 {
-	text-align:center;
+	text-align:-webkit-center;
 	display:block;
 }
 
@@ -232,6 +232,13 @@ table[align=right] {
 }
 
 table[align=center] {
+   margin-left: auto;
+   margin-right: auto;
+}
+
+/* Hyperbox: the legacy `align=center` (and <center>) centers block children too, as browsers do
+   with text-align: -webkit-center; mail centers its tables with `<td align="center">`. */
+center > table, center > div, *[align=center] > table, *[align=center] > div {
    margin-left: auto;
    margin-right: auto;
 }

@@ -1,5 +1,7 @@
 #include "maildocument.h"
 
+#include <litehtml/render_item.h>
+
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QLoggingCategory>
@@ -228,11 +230,28 @@ void LayoutWorker::run(LayoutJobPtr job)
     qreal height = lay(layoutWidth);
     if (document) {
         // The widest box drawn: a page wider than its layout width (a fixed-width table) is laid
-        // out again at the width it needs and scaled down to fit.
+        // out again at the width it needs and scaled down to fit. A draw inside a clip (a
+        // background image centered in its box) counts up to the clip's edge only.
         qreal needed = 0;
-        for (const auto& op : c.ops)
-            if (op.op != HtmlContainer::Op::ClipPop) needed = qMax(needed, op.rect.right());
+        std::vector<qreal> clips;
+        for (const auto& op : c.ops) {
+            if (op.op == HtmlContainer::Op::ClipPop) {
+                if (!clips.empty()) clips.pop_back();
+                continue;
+            }
+            qreal right = op.rect.right();
+            if (!clips.empty()) right = qMin(right, clips.back());
+            if (op.op == HtmlContainer::Op::ClipPush) clips.push_back(clips.empty() ? right : qMin(right, clips.back()));
+            needed = qMax(needed, right);
+        }
         if (!job->keepScale && needed > layoutWidth + 0.5) {
+            // The log names the widest draw: what makes a page wider than its card.
+            const auto widest = std::max_element(c.ops.begin(), c.ops.end(), [](const auto& a, const auto& b) {
+                return (a.op == HtmlContainer::Op::ClipPop || a.op == HtmlContainer::Op::Image ? 0 : a.rect.right())
+                    < (b.op == HtmlContainer::Op::ClipPop || b.op == HtmlContainer::Op::Image ? 0 : b.rect.right());
+            });
+            qCDebug(lcPage).nospace() << "page needs " << needed << " px of " << layoutWidth << ": widest draw at " << widest->rect
+                                      << (widest->text.isEmpty() ? QString() : QStringLiteral(" \"") + widest->text.left(40) + QLatin1Char('"'));
             fit = qMax(MIN_FIT, qMin(job->textZoom, job->width / needed));
             layoutWidth = job->width / fit;
             height = lay(layoutWidth);
@@ -778,6 +797,30 @@ QVariantList MailDocument::ops() const
         m.insert(QStringLiteral("text"), op.text);
         out.append(m);
     }
+    return out;
+}
+
+namespace {
+
+void walkTree(const std::shared_ptr<litehtml::render_item>& item, int depth, QString& out)
+{
+    const auto el = item->src_el();
+    const litehtml::position pos = item->get_placement();
+    QString name = QString::fromStdString(el->dump_get_name());
+    if (name.length() > 48) name = name.left(48) + QStringLiteral("…");
+    if (const char* id = el->get_attr("id")) name += QLatin1Char('#') + QString::fromUtf8(id);
+    if (const char* cls = el->get_attr("class"))
+        name += QLatin1Char('.') + QString::fromUtf8(cls).simplified().replace(QLatin1Char(' '), QLatin1Char('.'));
+    out += QString(depth * 2, QLatin1Char(' ')) + name + QStringLiteral(" %1,%2 %3x%4\n").arg(pos.x).arg(pos.y).arg(pos.width).arg(pos.height);
+    for (const auto& child : item->children()) walkTree(child, depth + 1, out);
+}
+
+} // namespace
+
+QString MailDocument::tree() const
+{
+    QString out;
+    if (m_document && m_document->root_render()) walkTree(m_document->root_render(), 0, out);
     return out;
 }
 

@@ -1,5 +1,6 @@
 import QtQuick
 import Hyperbox.Ui
+import Hyperbox.Render
 
 // One message's page, laid out and drawn by the app itself (MailDocument, docs/adr/0022), as tall
 // as the page. It holds its own state, so it can move: an HtmlBody shows it in a card, and a

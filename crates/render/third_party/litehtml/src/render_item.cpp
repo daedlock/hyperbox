@@ -177,7 +177,10 @@ std::tuple<
             }
             break;
         }
-        if(!child->children().empty())
+        // Hyperbox: a block child that stays inline-level here (a float) keeps its own content;
+        // litehtml split it open too, and a float's block child (a picture beside its text in a
+        // Quora digest) came out of the float onto a line of its own.
+        if(!child->children().empty() && !child->src_el()->is_block_box())
         {
             auto child_split = child->split_inlines();
             if(std::get<0>(child_split))
@@ -1372,7 +1375,10 @@ litehtml::containing_block_context litehtml::render_item::calculate_containing_b
 					}
 				}
 			}
-			if(height)
+			// Hyperbox: a percentage height of a block whose containing block has no set height
+			// is auto (CSS 2.1, 10.5). litehtml measured it against the height handed down from
+			// the viewport, so a mail's `height:100%` tables filled the window.
+			if(height && !(!height->is_predefined() && height->units() == css_units_percentage && cb_context.height.type == containing_block_context::cbc_value_type_auto))
 			{
 				calc_cb_length(*height, cb_context.height, ret.height);
 			}
@@ -1391,8 +1397,18 @@ litehtml::containing_block_context litehtml::render_item::calculate_containing_b
 	calc_cb_length(src_el()->css().get_min_width(), cb_context.width, ret.min_width);
 	calc_cb_length(src_el()->css().get_max_width(), cb_context.width, ret.max_width);
 
-	calc_cb_length(src_el()->css().get_min_height(), cb_context.height, ret.min_height);
-	calc_cb_length(src_el()->css().get_max_height(), cb_context.height, ret.max_height);
+	// The same for the least and most height: a percentage of no set height is none.
+	const auto percent_of_auto = [&](const css_length& len) {
+		return !len.is_predefined() && len.units() == css_units_percentage && cb_context.height.type == containing_block_context::cbc_value_type_auto;
+	};
+	if(!percent_of_auto(src_el()->css().get_min_height()))
+	{
+		calc_cb_length(src_el()->css().get_min_height(), cb_context.height, ret.min_height);
+	}
+	if(!percent_of_auto(src_el()->css().get_max_height()))
+	{
+		calc_cb_length(src_el()->css().get_max_height(), cb_context.height, ret.max_height);
+	}
 
 	// Fix box sizing
 	if(ret.width.type != containing_block_context::cbc_value_type_auto)

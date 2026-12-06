@@ -246,6 +246,10 @@ void style::add_property(string_id name, const css_token_vector& value, const st
 	case _text_indent_:
 		return add_length_property(name, val, "", f_length_percentage, important);
 
+	// Hyperbox: normal | <length>  https://developer.mozilla.org/en-US/docs/Web/CSS/letter-spacing
+	case _letter_spacing_:
+		return add_length_property(name, val, "normal", f_length_percentage, important);
+
 	// <length-percentage [0,∞]>  https://developer.mozilla.org/en-US/docs/Web/CSS/padding-left
 	case _padding_left_:
 	case _padding_right_:
@@ -266,14 +270,23 @@ void style::add_property(string_id name, const css_token_vector& value, const st
 
 	// auto | min-content | max-content | fit-content | <length-percentage [0,∞]>   https://developer.mozilla.org/en-US/docs/Web/CSS/width#formal_syntax
 	case _width_:
-	case _height_:
 	case _min_width_:
+		return add_length_property(name, val, "auto", f_length_percentage|f_positive, important);
+	// Hyperbox: a vertical intrinsic size is the content's height, which is what `auto` gives a
+	// block; dropped, the declaration let a mail's `height:100%` make the page the viewport's
+	// height (the reader frees the page with `html{height:max-content}`).
+	case _height_:
 	case _min_height_:
+		if (is_one_of(ident, "min-content", "max-content", "fit-content"))
+			return add_length_property(name, css_token(IDENT, "auto"), "auto", f_length_percentage|f_positive, important);
 		return add_length_property(name, val, "auto", f_length_percentage|f_positive, important);
 
 	// none | min-content | max-content | fit-content | <length-percentage [0,∞]>   https://developer.mozilla.org/en-US/docs/Web/CSS/max-width#formal_syntax
 	case _max_width_:
+		return add_length_property(name, val, "none", f_length_percentage|f_positive, important);
 	case _max_height_:
+		if (is_one_of(ident, "min-content", "max-content", "fit-content"))
+			return add_length_property(name, css_token(IDENT, "none"), "none", f_length_percentage|f_positive, important);
 		return add_length_property(name, val, "none", f_length_percentage|f_positive, important);
 
 	//  normal | <number [0,∞]> | <length-percentage [0,∞]>   https://developer.mozilla.org/en-US/docs/Web/CSS/line-height#formal_syntax

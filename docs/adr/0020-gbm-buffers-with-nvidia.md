@@ -1,6 +1,6 @@
 # 0020: Mail pages use GBM buffers with NVIDIA's driver
 
-Date: 2026-12-02. Status: accepted. Replaces the first version of this decision (mail pages drawn on the CPU with `--disable-gpu`), which the owner refused: no performance loss for a bug fix.
+Date: 2026-12-02. Status: superseded by 0022 (the reader draws mail itself; no Qt WebEngine). Replaces the first version of this decision (mail pages drawn on the CPU with `--disable-gpu`), which the owner refused: no performance loss for a bug fix.
 
 ## Context
 The release app (0.1.13, Qt 6.12.0) froze for good on the dev machine (NVIDIA RTX 5080, driver 620, Hyprland). The stacks of the frozen process showed a deadlock inside Qt WebEngine:

@@ -2,11 +2,10 @@ import QtCore
 import QtQuick
 import QtQml.Models
 import QtQuick.Layouts
-import QtWebEngine
 import Hyperbox
 import Hyperbox.Ui
 
-// The messages of the open thread as cards: plain text in QML, HTML mail in a web view
+// The messages of the open thread as cards: plain text in QML, HTML mail in its own page
 // (docs/adr/0007) with its remote images (or, with `blockRemoteImages`, blocked until the user
 // allows them), and attachments that open and save. Put it in a ReaderPane; it keeps the pane's 6 px gap between cards.
 ColumnLayout {
@@ -21,7 +20,7 @@ ColumnLayout {
     property bool gravatar: false
     property bool companyLogos: false
     property ThreadReader reader
-    // The reader's scrolling page: web views exist only near its visible part.
+    // The reader's scrolling page: mail pages exist only near its visible part.
     property Flickable flickable
     // The thread's account is offline: its files cannot download now.
     property bool offline: false
@@ -207,10 +206,10 @@ ColumnLayout {
         onActivated: root.toggleDetails(root.contextId())
     }
     // The cards closed last keep their page, so a close and a reopen keep the selection and the
-    // loaded images. Each page is a Chromium renderer process, so only the last three stay.
+    // loaded images. Only the last three stay: a page holds its layout and its images.
     property var keptBodies: []
     readonly property int keptBodyCount: 3
-    // How long a page that moved far from the visible part keeps its web view.
+    // How long a page that moved far from the visible part keeps its layout.
     property int farLife: 10000
     function bodyClosed(id, closed) {
         const rest = keptBodies.filter(kept => kept !== id)
@@ -219,7 +218,7 @@ ColumnLayout {
     }
     // Collapsed messages that may open next (under the pointer, with the keyboard focus, the
     // newest unread one) load their page hidden, so a click shows it in the next frame at its
-    // final height, with no skeleton. Each page is a Chromium renderer (about 37 MB), so at most
+    // final height, with no skeleton. A page holds its layout and its images, so at most
     // `preparedPages` stay, the oldest goes first, and all go after `preparedLife` without a
     // click. 0 turns it off (Settings › Advanced).
     property int preparedPages: 2
@@ -229,7 +228,7 @@ ColumnLayout {
     // made for the newest message of the thread likely next (`prepareThread`: a neighbor read
     // ahead, the row under the pointer) and the page of the thread you left wait here; an HtmlBody
     // with the same document takes one, so the open shows the page in the next frame. Each is a
-    // Chromium renderer (about 37 MB): at most `preparedPages` prepared pages and `keptPages` pages
+    // laid-out page with its images: at most `preparedPages` prepared pages and `keptPages` pages
     // of the thread you left stay, the oldest of each kind goes first. The page you leave never
     // pushes out the one prepared for where you go.
     property real pageWidth: 0
@@ -315,10 +314,9 @@ ColumnLayout {
         preparing = next
         if (shelfPages.some(e => e.message === request.message && e.page.html === document)) return
         if (Array.from(liveCards).some(card => card.messageId === request.message)) return
-        if (!mailProfile) mailProfile = profileFactory.createObject(root)
         const width = pageWidth + (request.plain ? cardInset() : 0)
-        // A web view is heavy to make: over several frames, never in one with the reader's motion.
-        const made = pageComponent.incubateObject(shelf, { profile: mailProfile.instance(), html: document, width,
+        // Over several frames, never in one with the reader's motion.
+        const made = pageComponent.incubateObject(shelf, { html: document, width,
             images: request.images, themed: request.themed, plain: request.plain,
             knownHeight: PageHeights.height(request.message + "/" + Math.round(pageWidth) + (request.images ? "/images" : "")) },
             Qt.Asynchronous)
@@ -420,18 +418,6 @@ ColumnLayout {
         property alias imagesFrom: root.imagesFrom
     }
 
-    // One profile for every mail view. No storage name: off the record, so no cookies, cache or
-    // storage reach the disk. Made with the first HTML card: Qt WebEngine starts only then
-    // (docs/adr/0007).
-    property var mailProfile: null
-    Component {
-        id: profileFactory
-        WebEngineProfilePrototype {
-            httpCacheType: WebEngineProfile.MemoryHttpCache
-            persistentCookiesPolicy: WebEngineProfile.NoPersistentCookies
-        }
-    }
-
     ListModel { id: cards }
     // Every card of the stack, also the rows shown from a fold.
     readonly property var liveCards: new Set()
@@ -446,7 +432,6 @@ ColumnLayout {
     readonly property real firstId: messages.length > 0 ? messages[0].id : -1
 
     onMessagesChanged: {
-        if (!mailProfile && messages.some(m => m.html)) mailProfile = profileFactory.createObject(root)
         const map = {}
         const names = new Map()
         for (const m of messages) {
@@ -493,7 +478,7 @@ ColumnLayout {
     // collapsed card takes about 1.8 ms (release, real mail): 6 per frame gave 12 frames over
     // 16.7 ms on a thread of 100 unread messages, 1 per frame doubled the time to make them all,
     // 3 per frame gave 20% more time in long frames on J/K. A reload (read, starred) keeps the
-    // cards and only updates their data, so open web views keep their page.
+    // cards and only updates their data, so open cards keep their page.
     function rebuild() {
         const next = stackItems()
         if (next === null) return
@@ -505,7 +490,7 @@ ColumnLayout {
             firstCard = Math.max(0, items.length - firstFrameCards)
         } else {
             // The same thread changed (a message came, went, or joined a fold): only the cards
-            // that changed go or come, so open web views keep their page and the pane keeps its
+            // that changed go or come, so open cards keep their page and the pane keeps its
             // place (it holds a card).
             for (let i = keys.length - 1; i >= 0; i--) if (!index.has(keys[i])) cards.remove(i)
             firstCard = index.get(cards.get(0).key)
@@ -676,7 +661,7 @@ ColumnLayout {
             readonly property bool near: !root.flickable || (rows ? index >= rows.nearFrom && index < rows.nearTo
                 : stackTop < 2 * root.flickable.height && stackTop + height > -root.flickable.height)
             onInViewportChanged: messageBodies.viewportChanged()
-            // The web view and the photo go only when the card stays far for `farLife`. `near` can
+            // The page and the photo go only when the card stays far for `farLife`. `near` can
             // read false for one layout pass while the reader keeps its place (cards above get
             // their new y before ReaderPane.keep() moves the page), and a card that opens above
             // pushes this one far until it closes: a view made again loads its page cold, and the
@@ -884,7 +869,6 @@ ColumnLayout {
                     readonly property string heightKey: card.messageId + "/" + Math.round(width) + (card.images ? "/images" : "")
                     knownHeight: (PageHeights.revision, PageHeights.height(heightKey))
                     bytes: card.message ? card.message.size : 0
-                    profile: root.mailProfile ? root.mailProfile.instance() : null
                     pool: root
                     onWidthChanged: if (width > 0 && !plain) root.pageWidth = width
                     onContextRequested: (anchor, x, y, page) => root.messageMenuRequested(card.message, anchor, x, y, false, page)

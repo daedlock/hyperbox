@@ -1,0 +1,24 @@
+# 0022: Mail pages drawn by the app, with litehtml
+
+Date: 2026-12-06. Status: accepted (owner, 2026-12-06: "we will not have chromium anyways! go litehtml and dont have fallback"). Supersedes 0007 (one WebEngineView per card) and 0020 (GBM buffers for Qt WebEngine).
+
+## Context
+Hyperbox showed each HTML mail in a Qt WebEngine view: Chromium's browser half inside the app and one renderer process per open mail. Measured on 2026-12-05 with the same mail in every client (CLAUDE.md, "Memory comparisons"): Hyperbox used 624 MB at start and 888 MB after 80 opened threads, against 320 and 385 MB for Geary and 474 and 608 MB for Thunderbird. The app with no mail page open held 476 MB, of which Chromium's browser side was about 240 MB; every page cost 40 to 150 MB more. Tuning took 150 MB off and no more. On macOS, Qt 6.12.0 leaked about 8 MB of GPU surfaces for every destroyed view, and a reused view's renderer grew about 8 MB per mail. Chromium also brought the sandbox it needs (user namespaces, an AppArmor profile on Ubuntu), the NVIDIA deadlock (0020), the 16384 px texture limit, and a 60 Hz page inside a 240 Hz window.
+
+Mail needs an HTML and CSS renderer and nothing else: JavaScript was off already, and nothing but images ever loaded. The options read on 2026-12-06: litehtml (C++, CSS 2.1, tables, basic flexbox and media queries, no renderer of its own), Blitz (Rust, modern CSS, pre-alpha), NetSurf's engine (CSS 2.1, made for a browser), Ladybird's LibWeb (no embedding API, JavaScript is part of it), Servo (a browser engine with its JavaScript engine), WPE WebKit (one web process, a big library). Of the store's 8,899 HTML mails, 55% use tables, 20% flexbox, 32% media queries, 0.4% grid, 4.5% right-to-left text.
+
+## Decision
+- **litehtml lays out every mail; the app draws it.** `MailDocument` (Hyperbox.Ui, C++) is a Qt Quick item: litehtml parses and lays out the document, and its container (`HtmlContainer`) measures text with Qt's font engine, decodes images and records the draw calls; the item turns them into scene graph nodes (text nodes, rectangles, image textures, clips). One renderer, one GPU context, the window's refresh rate; no process per page, no browser inside the app.
+- **The same reader.** `MailPage` keeps its properties and signals (html, images, themed, plain, knownHeight, textZoom, pageHeight, measured, hoveredLink, pageMeasured, linkClicked, the menu); HtmlBody and the MessageStack's page pool do not change. The page measures itself synchronously after each layout, so no measuring script and no texture limit exist any more.
+- **The page's CSS** (html.rs) is what litehtml supports: `:is()` for `:where()`, `pre-wrap` for `break-spaces`, `100%` for `100vw`, CSS custom properties as before. A folded quote is `details.hb-quote` with an id; a click on its summary lays the page out again with the quote open. The app's fonts are Qt's, so no page embeds them any more.
+- **Selection, links, the menu** are the item's own: text selects with the pointer across runs, `selection()` returns it with line breaks, a right click names the selection and the link under the pointer, a link click goes to the desktop browser through `linkClicked`.
+- **Images.** `data:` images decode in the item. Remote images load only when the user allowed them for the sender (as before): the item asks the reader (`imageRequested`), the Rust side fetches them with the app's rustls client (no redirects, 8 MiB at most) and answers with the bytes. Nothing else ever leaves the app: no stylesheet imports, no fonts, no frames.
+- **No fallback.** Qt WebEngine, its Chromium flags, the sandbox check and its AppArmor profile, and the installer's and docs' sandbox steps are gone.
+- litehtml is vendored in `crates/ui/third_party/litehtml` (BSD-3-Clause, with its gumbo parser) and built by `crates/ui/build.rs` with `cc`: Cargo only, the same on Linux, macOS and Windows.
+
+## Consequences
+- Memory: the app with no page open loses Chromium's share; a page costs the size of its layout tree and its decoded images, a few MB. Measured with the harness after this change (the PR's numbers).
+- Fidelity: what litehtml does not do (CSS grid, transforms, animations, web fonts, `::after` overlays) does not show. Mail is written for far less than that; a mail that does not read well is a bug to fix in the container or the page's CSS, not a reason for a second engine.
+- Right-to-left paragraphs lay out left-to-right in litehtml; the words themselves shape and order correctly inside a run through Qt. A later change adds paragraph direction.
+- A gradient background shows as one color; a repeating background shows once, stretched to its box; borders are solid.
+- The page is scene graph nodes, not a texture: a hidden window, a covered one or a scene graph stop needs no redraw dance, and no page can be cut by a texture size.

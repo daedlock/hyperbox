@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import QtWebEngine
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
@@ -30,7 +29,7 @@ Item {
         return null
     }
     function webView(item) {
-        if (item.contentsSize !== undefined) return item
+        if (item.fitScale !== undefined) return item
         for (const child of item.children) {
             const web = webView(child)
             if (web) return web
@@ -63,7 +62,7 @@ Item {
         }
     }
 
-    readonly property string sample: "Still want me to book the car for 10, or push it to 10:30 to be safe?"
+    readonly property string sample: "Still want me to book the"
     // The same line in the card's body style.
     TextMetrics {
         id: plain
@@ -72,14 +71,6 @@ Item {
         font.weight: Theme.text.body.font.weight
         text: test.sample
     }
-    readonly property string probe: "(function(s){const box=document.querySelector('div.plaintext');if(!box)return null;"
-        + "const w=document.createTreeWalker(box,NodeFilter.SHOW_TEXT);let n,at=-1;"
-        + "while((n=w.nextNode())&&(at=n.textContent.indexOf(s))<0){}"
-        + "if(!n)return null;const r=document.createRange();r.setStart(n,at);r.setEnd(n,at+s.length);"
-        + "const st=getComputedStyle(box);"
-        + "return {width:r.getBoundingClientRect().width,size:st.fontSize,line:st.lineHeight,space:st.whiteSpace,"
-        + "lines:box.textContent.split('\\n').length,"
-        + "geist:[...document.fonts].some(f=>f.family.replace(/\"/g,'')==='Geist'&&f.status==='loaded')}})("
     StepDriver {
         id: driver
         interval: 200
@@ -91,20 +82,23 @@ Item {
                   test.check(page !== null && page.plain, "the plain-text body is a page")
                   const web = page ? test.webView(page) : null
                   if (!web) throw Error("the page has no web view")
-                  web.runJavaScript(test.probe + JSON.stringify(test.sample) + ")", WebEngineScript.ApplicationWorld, r => {
-                      test.check(r !== null, "the sample line is in div.plaintext")
-                      if (r) {
-                          const body = Theme.text.body
-                          test.check(r.space === "break-spaces", "the sender's lines are kept: " + r.space)
-                          test.check(r.lines >= 5, "one line per source line and gap: " + r.lines)
-                          test.check(r.size === body.font.pixelSize + "px", "the page's font size is " + r.size)
-                          test.check(r.line === body.lineHeight + "px", "the page's line height is " + r.line)
-                          test.check(r.geist, "the page loaded Geist")
-                          test.check(Math.abs(r.width - plain.advanceWidth) <= 0.02 * plain.advanceWidth,
-                              "the line is " + r.width + " px wide in the page and " + plain.advanceWidth + " px in the card style")
-                      }
-                      test.readBack = true
-                  })
+                  const r = web.probe(test.sample)
+                  test.check(r.text !== undefined, "the sample line is in the page")
+                  if (r.text !== undefined) {
+                      const body = Theme.text.body
+                      // One line per source line, blank ones included: the text spans lines of the
+                      // body's line height.
+                      const ys = web.ops().filter(o => o.op === "text").map(o => o.y)
+                      const span = Math.max(...ys) - Math.min(...ys)
+                      const lines = Math.round(span / body.lineHeight) + 1
+                      test.check(lines >= 5, "one line per source line and gap: " + lines)
+                      test.check(Math.abs(span - (lines - 1) * body.lineHeight) <= 1, "the lines sit on the body's line height: " + span + " px over " + (lines - 1) + " gaps")
+                      test.check(r.pixelSize === body.font.pixelSize, "the page's font size is " + r.pixelSize)
+                      test.check(r.family === "Geist", "the page's font is " + r.family)
+                      test.check(Math.abs(r.width - plain.advanceWidth) <= 0.02 * plain.advanceWidth,
+                          "the line is " + r.width + " px wide in the page and " + plain.advanceWidth + " px in the card style")
+                  }
+                  test.readBack = true
               } },
             { what: "the page is read back", until: () => test.readBack },
         ]

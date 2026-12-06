@@ -9,7 +9,7 @@ import "../../../ui/tests/support"
 // contentY stays) and it springs back; back past the end, the rest scrolls; a mouse wheel at the
 // end does nothing. A stretch whose lift the window never got springs back on a mouse notch, a
 // press, a pointer that moves, or (phaseless events) after a pause. Ctrl+wheel, Ctrl+= / Ctrl+0
-// and a pinch over the reader change the text zoom of its pages (MailPage.zoomFactor), in steps.
+// and a pinch over the reader change the text zoom of its pages (MailPage.fitScale), in steps.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -123,12 +123,12 @@ Item {
               } },
             { what: "the weekly digest shows in a web view", until: () => test.htmlBody() && test.htmlBody().ready && test.htmlBody().page,
               then: () => {
-                  check(test.htmlBody().page.zoomFactor === 1, "the page starts at 100%: " + test.htmlBody().page.zoomFactor)
+                  check(test.htmlBody().page.fitScale === 1, "the page starts at 100%: " + test.htmlBody().page.fitScale)
                   const p = test.center(test.reader)
                   WheelInput.sendAt(p.x, p.y, 0, 0, 0, 120, Qt.NoScrollPhase, false, 0x04000000, test.clock)
                   check(shell.messageStack.textZoom === 1.1, "Ctrl+wheel zooms one step: " + shell.messageStack.textZoom)
               } },
-            { what: "the page takes the zoom", until: () => Math.abs(test.htmlBody().page.zoomFactor - 1.1) < 0.005,
+            { what: "the page takes the zoom", until: () => Math.abs(test.htmlBody().page.fitScale - 1.1) < 0.005,
               then: () => {
                   input.keyClick(Qt.Key_0, Qt.ControlModifier, -1)
                   check(shell.messageStack.textZoom === 1, "Ctrl+0 goes back to 100%")
@@ -143,11 +143,11 @@ Item {
                   WheelInput.pinch(p.x, p.y, 1.02)
                   check(shell.messageStack.textZoom === 1.5, "a small pinch keeps the step")
               } },
-            { what: "the page shows at 150%", until: () => Math.abs(test.htmlBody().page.zoomFactor - 1.5) < 0.005,
+            { what: "the page shows at 150%", until: () => Math.abs(test.htmlBody().page.fitScale - 1.5) < 0.005,
               then: () => {
                   input.keyClick(Qt.Key_0, Qt.ControlModifier, -1)
               } },
-            { what: "the page is back at 100%", until: () => test.htmlBody().page.zoomFactor === 1,
+            { what: "the page is back at 100%", until: () => test.htmlBody().page.fitScale === 1,
               then: () => { } },
         ]
     }

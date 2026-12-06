@@ -42,7 +42,6 @@ pub mod plain;
 pub mod platform;
 pub mod qml_dev;
 #[cfg(target_os = "linux")]
-pub mod sandbox;
 pub mod sender_photo;
 pub mod service;
 mod spelling;
@@ -55,7 +54,6 @@ pub mod tray;
 pub mod updater;
 pub mod updates;
 pub mod view;
-pub mod webengine;
 pub mod wheel;
 
 /// Names the app for Qt. The settings do not depend on it: every QtCore `Settings` uses the
@@ -92,12 +90,6 @@ pub unsafe fn configure_rendering() {
         // SAFETY: the caller promises that no other thread runs yet.
         unsafe { std::env::set_var("QSG_RENDER_LOOP", "threaded") };
     }
-}
-
-/// Sets up Qt WebEngine for the reader's HTML mail (docs/adr/0007). Call before the
-/// QGuiApplication exists; the web processes start only when the first HTML message opens.
-pub fn init_webengine() {
-    webengine::ffi::hyperbox_app_init_webengine();
 }
 
 /// Logs wheel events when HYPERBOX_DEBUG_WHEEL is set (docs/adr/0008). Call after the

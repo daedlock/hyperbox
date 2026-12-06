@@ -1,5 +1,4 @@
 import QtQuick
-import QtWebEngine
 import Qt.labs.platform as Platform
 import Hyperbox
 
@@ -13,11 +12,9 @@ Platform.MenuBar {
     id: bar
     required property var host
 
-    function editFocused(method, webAction) {
+    function editFocused(method) {
         const item = host.activeFocusItem
-        if (!item) return
-        if (typeof item[method] === "function") item[method]()
-        else if (typeof item.triggerWebAction === "function") item.triggerWebAction(webAction)
+        if (item && typeof item[method] === "function") item[method]()
     }
 
     Platform.Menu {
@@ -29,13 +26,13 @@ Platform.MenuBar {
     }
     Platform.Menu {
         title: qsTr("Edit")
-        Platform.MenuItem { text: qsTr("Undo"); shortcut: StandardKey.Undo; onTriggered: bar.editFocused("undo", WebEngineView.Undo) }
-        Platform.MenuItem { text: qsTr("Redo"); shortcut: StandardKey.Redo; onTriggered: bar.editFocused("redo", WebEngineView.Redo) }
+        Platform.MenuItem { text: qsTr("Undo"); shortcut: StandardKey.Undo; onTriggered: bar.editFocused("undo") }
+        Platform.MenuItem { text: qsTr("Redo"); shortcut: StandardKey.Redo; onTriggered: bar.editFocused("redo") }
         Platform.MenuSeparator {}
-        Platform.MenuItem { text: qsTr("Cut"); shortcut: StandardKey.Cut; onTriggered: bar.editFocused("cut", WebEngineView.Cut) }
-        Platform.MenuItem { text: qsTr("Copy"); shortcut: StandardKey.Copy; onTriggered: bar.editFocused("copy", WebEngineView.Copy) }
-        Platform.MenuItem { text: qsTr("Paste"); shortcut: StandardKey.Paste; onTriggered: bar.editFocused("paste", WebEngineView.Paste) }
-        Platform.MenuItem { text: qsTr("Select All"); shortcut: StandardKey.SelectAll; onTriggered: bar.editFocused("selectAll", WebEngineView.SelectAll) }
+        Platform.MenuItem { text: qsTr("Cut"); shortcut: StandardKey.Cut; onTriggered: bar.editFocused("cut") }
+        Platform.MenuItem { text: qsTr("Copy"); shortcut: StandardKey.Copy; onTriggered: bar.editFocused("copy") }
+        Platform.MenuItem { text: qsTr("Paste"); shortcut: StandardKey.Paste; onTriggered: bar.editFocused("paste") }
+        Platform.MenuItem { text: qsTr("Select All"); shortcut: StandardKey.SelectAll; onTriggered: bar.editFocused("selectAll") }
     }
     Platform.Menu {
         title: qsTr("View")

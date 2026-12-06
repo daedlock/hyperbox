@@ -133,7 +133,6 @@ Item {
                   check(m.images_from === "linear.example.com", "images are allowed per domain, got " + m.images_from)
                   check(test.body().pageHeight > 400, "the body is as tall as the page, got " + test.body().pageHeight)
                   check(!test.body().images, "remote images are blocked")
-                  check(test.body().profile.offTheRecord, "the web view's profile is off the record")
                   const doc = test.body().html
                   check(doc.indexOf("img-src data:;") > 0 && doc.indexOf("default-src 'none'") > 0, "the content policy blocks remote content")
                   check(test.banner() && test.banner().visible, "the banner says remote images are blocked")

@@ -119,12 +119,8 @@ Item {
                 check(!status().shown, "an empty document has finished")
                 body().html = newsletter + "<!--" + "x".repeat(2200000) + "-->"
             }},
-            { what: "the large document falls back to text", until: () => body().usingText && body().ready, then: () => {
-                const label = find(body(), c => c instanceof Label && c.text === body().fallbackText)
-                check(label && label.text.length > 10 && label.textFormat === Text.PlainText,
-                      "Chromium's transport limit falls back to the cached newsletter as native plain text")
-                check(!status().shown && label && body().implicitHeight === body().pageHeight
-                      && body().pageHeight >= label.implicitHeight, "large local mail leaves its placeholder")
+            { what: "a large document lays out like any other", until: () => body().ready && !body().usingText && body().pageHeight === measured, then: () => {
+                check(!status().shown, "a 2 MB document has finished")
                 body().html = newsletter
             }},
             { what: "the newsletter shows again", until: () => body().ready && !body().usingText && body().pageHeight === measured,

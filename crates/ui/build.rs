@@ -14,6 +14,8 @@ fn main() {
     println!("cargo::rerun-if-changed=fonts");
     println!("cargo::rerun-if-changed=images");
     println!("cargo::rerun-if-changed=cpp");
+    println!("cargo::rerun-if-changed=third_party");
+    build_litehtml();
 
     // macOS has no ICU headers or linkable ICU: Homebrew's icu4c is keg-only, so name its paths,
     // and link it statically, so the app bundle carries no ICU dylibs. Apple's linker takes a
@@ -56,10 +58,13 @@ fn main() {
             .cpp_files(["cpp/gesturesink.h", "cpp/gesturesink.cpp"])
             .cpp_files(["cpp/relativetime.h", "cpp/relativetime.cpp"])
             .cpp_files(["cpp/richtextformatter.h", "cpp/richtextformatter.cpp"])
+            .cpp_files(["cpp/htmlcontainer.h", "cpp/htmlcontainer.cpp"])
+            .cpp_files(["cpp/maildocument.h", "cpp/maildocument.cpp"])
             .cc_builder(|cc| {
                 // Avoid a temporary assembly file for each generated QML source.
                 cc.flag_if_supported("-pipe");
                 cc.include("cpp");
+                cc.include("third_party/litehtml/include");
                 if let Some(icu) = &icu {
                     cc.include(icu.join("include"));
                 }
@@ -73,6 +78,44 @@ fn main() {
             .build()
             .export();
     }
+}
+
+/// litehtml (docs/adr/0022), from the vendored sources in `third_party/litehtml` with its gumbo
+/// HTML parser, as one static library. Cargo only: no CMake, no system package.
+fn build_litehtml() {
+    let root = Path::new("third_party/litehtml");
+    let gumbo = root.join("src/gumbo");
+    let c_files = sorted(&gumbo, "c");
+    cc::Build::new()
+        .files(&c_files)
+        .include(gumbo.join("include"))
+        .include(gumbo.join("include/gumbo"))
+        .std("c99")
+        .warnings(false)
+        .compile("gumbo");
+    let cpp_files = sorted(&root.join("src"), "cpp");
+    cc::Build::new()
+        .cpp(true)
+        .files(&cpp_files)
+        .include(root.join("include"))
+        .include(root.join("include/litehtml"))
+        .include(root.join("src"))
+        .include(gumbo.join("include"))
+        .std("c++17")
+        .warnings(false)
+        .flag_if_supported("-pipe")
+        .compile("litehtml");
+}
+
+/// The files with `extension` directly in `dir`, sorted, so the build is the same on every machine.
+fn sorted(dir: &Path, extension: &str) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == extension))
+        .collect();
+    files.sort();
+    files
 }
 
 /// Every `.qml` file under `dir`, sorted, so the build is the same on every machine.

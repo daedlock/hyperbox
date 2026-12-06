@@ -6,7 +6,7 @@
 #                                             link to Applications on the brand background
 #   dist/macos/Hyperbox-*-macos-<arch>-full.nupkg, releases.macos-<arch>.json, assets.macos-<arch>.json
 #                                             the app's own updates (Velopack), as on Linux
-# Needs: Rust, Qt 6 with Qt WebEngine (QMAKE names its qmake, else qmake6 on PATH), Homebrew's
+# Needs: Rust, Qt 6 (QMAKE names its qmake, else qmake6 on PATH), Homebrew's
 # icu4c, vpk (dotnet tool install -g vpk --version 1.2.161) and dmgbuild (pip install dmgbuild).
 # Signing: APPLE_SIGN_IDENTITY names a "Developer ID Application" certificate in the keychain, and
 # APPLE_NOTARY_PROFILE a notarytool keychain profile; without them the bundle gets an ad hoc
@@ -35,14 +35,14 @@ cargo build --release --locked -p hyperbox --bin hyperbox
 work=$(mktemp -d)
 app="$work/Hyperbox.app"
 python3 packaging/macos/bundle.py "$target/release/hyperbox" "$app" --version "$version"
-# Qt's frameworks (Qt WebEngine's holds its helper process), the plugins and the QML modules that
+# Qt's frameworks, the plugins and the QML modules that
 # the sources import, next to the binary, with their install names fixed. It prints errors for
 # plugins whose libraries are not on this Mac (the SQL drivers, the serial position plugin): they
 # are not in the app, and the folders go below.
 "$macdeployqt" "$app" -qmldir=crates/app/qml -qmldir=crates/ui/qml
 rm -rf "$app/Contents/PlugIns/position" "$app/Contents/PlugIns/canbus" "$app/Contents/PlugIns/sqldrivers"
 # Qt's macOS builds are universal (arm64 and x86_64): keep this Mac's architecture only, which
-# halves the bundle (Qt WebEngine alone is 577 MB fat).
+# halves the bundle.
 find "$app" -type f \( -perm -u+x -o -name '*.dylib' \) | while read -r file; do
   if [ "$(lipo -archs "$file" 2>/dev/null | wc -w)" -gt 1 ]; then
     lipo -thin "$arch" "$file" -output "$file.thin" && mv -f "$file.thin" "$file"

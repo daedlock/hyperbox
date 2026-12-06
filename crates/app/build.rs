@@ -9,8 +9,8 @@ fn main() {
     embed_logo_key(&app_dir);
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     if target_os == "linux" {
-        // Qt WebEngine's NSS and desktop contacts use the system SQLite. Keep our
-        // bundled copy local so their database handles stay with the library that opened them.
+        // The desktop contacts use the system SQLite. Keep our bundled copy local so their
+        // database handles stay with the library that opened them.
         let script = app_dir.join("private-sqlite.map");
         println!("cargo:rerun-if-changed={}", script.display());
         println!(
@@ -144,7 +144,6 @@ fn main() {
         };
         builder
             .qt_module("Quick")
-            .qt_module("WebEngineQuick")
             .qt_module("Pdf")
             .files([
                 "src/account_setup.rs",
@@ -170,13 +169,11 @@ fn main() {
                 "src/thread_list_model.rs",
                 "src/thread_reader.rs",
                 "src/tray.rs",
-                "src/webengine.rs",
                 "src/wheel.rs",
                 "src/qml_dev.rs",
             ])
             .cpp_file("cpp/instance.cpp")
             .cpp_file("cpp/diagnostics.cpp")
-            .cpp_file("cpp/webengine.cpp")
             .cpp_file("cpp/wheel.cpp")
             .cpp_file("cpp/qml_dev.cpp")
             .cpp_file("cpp/clipboard_file.cpp")

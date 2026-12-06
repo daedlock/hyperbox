@@ -14,7 +14,7 @@ The installer (`packaging/install.sh`, attached to each release; `hyperbox.email
 2. It downloads `SHA256SUMS` and the release's AppImage (`Hyperbox-X.Y.Z-linux-x86_64.AppImage`: each release file names its version, and the installer shows it), and stops if the checksum is wrong. A file that is installed and correct is not downloaded again.
 3. It installs the AppImage as `~/.local/share/hyperbox/Hyperbox.AppImage` (a folder you can write to, so the app updates itself there) and links `~/.local/bin/hyperbox` to it.
 4. It runs `Hyperbox.AppImage --register`, which writes the desktop entry, the D-Bus service file and the icons and exits, so Hyperbox is in your launcher before the first start. (The AppImages of 0.1.0 and 0.1.1 do not have `--register`; with them, the first start does this.)
-5. It checks what the AppImage needs from the system: FUSE (it shows the package for apt, dnf, zypper or pacman), the libraries (like `ldd`), and on Ubuntu 23.10 and later the AppArmor profile for the mail reader's sandbox. It shows the profile command and asks before it runs it with `sudo`; without a terminal, it only shows it.
+5. It checks what the AppImage needs from the system: FUSE (it shows the package for apt, dnf, zypper or pacman), the libraries (like `ldd`).
 6. It tells you when `gapplication` (GLib) is missing: the launcher entry uses it to open a running Hyperbox at once (a few ms); without it, a launch starts the AppImage, which hands over to the running Hyperbox (seconds). Debian and Ubuntu: `libglib2.0-bin`; Fedora and Arch: `glib2`; openSUSE: `glib2-tools`.
 7. On Arch Linux, it shows the AUR package first. It tells you how to put `~/.local/bin` on your `PATH` (bash, zsh, fish) when it is not there.
 
@@ -80,20 +80,6 @@ The AppImage brings its own Qt and Qt WebEngine. It needs FUSE to mount itself: 
 ### Updates
 
 The AppImage updates itself. It looks for a new version at start and every 6 hours (one request to the releases of `daedlock/hyperbox`), downloads it in the background, and replaces the AppImage file when Hyperbox quits. If Hyperbox did not quit (for example, you logged out), the next start puts the new version in place first. The file keeps its name and its folder, so the launcher entry and the AppArmor profile stay right. If the AppImage is in a folder that you cannot write to, the update asks for your password (`pkexec`). Downloads wait in `/var/tmp/velopack/Hyperbox`.
-
-### Ubuntu 23.10 and later: allow the mail reader's sandbox once
-
-Hyperbox shows HTML mail in a sandbox (Chromium's, in Qt WebEngine), and the sandbox needs user namespaces. Ubuntu 23.10 and later (and distributions based on them) let a program use them only with an AppArmor profile. Hyperbox never turns the sandbox off. If your system blocks it, Hyperbox shows a notification and stops at start. Install its AppArmor profile once:
-
-```sh
-app=~/Applications/Hyperbox.AppImage
-"$app" --apparmor-profile | sudo tee /etc/apparmor.d/hyperbox >/dev/null
-sudo apparmor_parser -r /etc/apparmor.d/hyperbox
-```
-
-The profile names the AppImage's path. It lets that file, and the processes it starts, make user namespaces, and it adds no other rule (`flags=(unconfined)`, as Ubuntu's profiles for Chromium-based browsers do). Do it again when you move the AppImage or rename it; an update keeps the path. To remove it: `sudo apparmor_parser -R /etc/apparmor.d/hyperbox && sudo rm /etc/apparmor.d/hyperbox`.
-
-Do not use `--no-sandbox` or turn off `kernel.apparmor_restrict_unprivileged_userns`: Hyperbox shows mail from strangers.
 
 ### Remove the AppImage
 

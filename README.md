@@ -129,11 +129,11 @@ The steps for each system are in [docs/install.md](docs/install.md). A Windows p
 
 ### 1. Install the dependencies
 
-You need Rust 1.89 or later, Qt 6 with Qt Quick, Qt WebEngine (it shows HTML mail), Qt Multimedia (it plays attachments), and clang. On Arch Linux:
+You need Rust 1.89 or later, Qt 6 with Qt Quick, Qt Multimedia (it plays attachments), and clang. On Arch Linux:
 
 ```sh
 sudo pacman -S --needed base-devel git clang rustup sqlite \
-    qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-webengine qt6-multimedia
+    qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-multimedia
 rustup default stable
 ```
 
@@ -227,7 +227,7 @@ flowchart LR
 - **The UI reads only the local store.** The sync engine brings server changes into the store and sends queued actions out, with retry and backoff. A backend never sleeps, retries or stores: the engine owns every policy.
 - **Rust core, thin bridge.** The mail core, the store, sync and every protocol are plain Rust crates with no Qt. A thin [cxx-qt](https://github.com/KDAB/cxx-qt) bridge connects them to QML.
 - **Every frame on time.** Qt Quick renders on the GPU through RHI with the threaded render loop. Blocking work never runs on the GUI thread.
-- **HTML mail in a sandbox.** Qt WebEngine shows HTML mail with JavaScript off and Chromium's sandbox on.
+- **HTML mail drawn by the app.** A small HTML and CSS engine ([litehtml](https://github.com/litehtml/litehtml)) lays out each mail, and Qt Quick draws it: no browser, no script, no process per message ([ADR 0022](docs/adr/0022-mail-pages-drawn-by-the-app.md)).
 
 The decisions behind the design are in [`docs/adr/`](docs/adr/), and the crate map is in [CONTRIBUTING.md](CONTRIBUTING.md#the-repository).
 

@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import QtWebEngine
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
@@ -28,7 +27,7 @@ Item {
         return null
     }
     function webView(item) {
-        if (item.contentsSize !== undefined) return item
+        if (item.fitScale !== undefined) return item
         for (const child of item.children) {
             const web = webView(child)
             if (web) return web
@@ -78,19 +77,15 @@ Item {
         }
     }
 
-    // The font of the first visible text in the page, and whether Geist loaded.
-    readonly property string probe: "(function(){const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);"
-        + "let n;while((n=w.nextNode())&&!n.textContent.trim()){}if(!n)return null;"
-        + "const s=getComputedStyle(n.parentElement);return {family:s.fontFamily,size:s.fontSize,"
-        + "geist:[...document.fonts].some(f=>f.family.replace(/\"/g,'')==='Geist'&&f.status==='loaded')}})()"
+    // The font of the first text run the page drew.
     property var results: ({})
     function read(stack, key) {
         const web = test.webView(test.find(stack, "HtmlBody", b => b.ready))
-        web.runJavaScript(test.probe, WebEngineScript.ApplicationWorld, r => {
-            const next = Object.assign({}, test.results)
-            next[key] = r
-            test.results = next
-        })
+        const first = web.ops().find(o => o.op === "text" && o.text.trim().length > 0)
+        const r = first ? web.probe(first.text.trim()) : null
+        const next = Object.assign({}, test.results)
+        next[key] = r ? { family: r.family, size: r.pixelSize + "px" } : null
+        test.results = next
     }
     StepDriver {
         id: driver
@@ -112,7 +107,6 @@ Item {
                   const none = test.results.none, own = test.results.own
                   test.check(none.family.startsWith("\"Geist\"") || none.family.startsWith("Geist"), "mail without a font uses Geist, got " + none.family)
                   test.check(none.size === body.font.pixelSize + "px", "mail without a size uses the body size, got " + none.size)
-                  test.check(none.geist, "the page loaded Geist")
                   test.check(own.family.startsWith("Calibri"), "mail with its own font keeps it, got " + own.family)
               } },
         ]

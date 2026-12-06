@@ -1,5 +1,4 @@
 import QtQuick
-import QtWebEngine
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
@@ -23,10 +22,8 @@ Item {
         + "<td width=300 style='padding:24px;font:16px/24px sans-serif'>Three new trails opened.</td>"
         + "<td width=300 style='padding:24px;font:16px/24px sans-serif'>Read more</td></tr></table></body>"
 
-    Component { id: profileFactory; WebEngineProfilePrototype {} }
-    readonly property var profile: profileFactory.createObject(test).instance()
-    HtmlBody { id: flowingBody; width: 900; profile: test.profile; html: test.flowing }
-    HtmlBody { id: wideBody; y: 400; width: 1000; profile: test.profile; html: test.wide }
+    HtmlBody { id: flowingBody; width: 900; html: test.flowing }
+    HtmlBody { id: wideBody; y: 400; width: 1000; html: test.wide }
 
     function find(item, match) {
         if (!item) return null
@@ -38,8 +35,8 @@ Item {
         return null
     }
     function check(ok, message) { if (!ok) console.error("FAIL: " + message) }
-    readonly property var flowingWeb: find(flowingBody, i => i.contentsSize !== undefined)
-    readonly property var wideWeb: find(wideBody, i => i.contentsSize !== undefined)
+    readonly property var flowingWeb: find(flowingBody, i => i.fitScale !== undefined)
+    readonly property var wideWeb: find(wideBody, i => i.fitScale !== undefined)
 
     // While the width moves: the flowing page is never scaled, the wide page keeps one scale,
     // and each view is as tall as its body or its still covers it.
@@ -59,8 +56,8 @@ Item {
             const step = test.frames < 60 ? -6 : 6
             flowingBody.width += step
             wideBody.width += step
-            test.flowingZoom = Math.min(test.flowingZoom, test.flowingWeb.zoomFactor)
-            test.wideZooms[test.wideWeb.zoomFactor.toFixed(3)] = true
+            test.flowingZoom = Math.min(test.flowingZoom, test.flowingWeb.fitScale)
+            test.wideZooms[test.wideWeb.fitScale.toFixed(3)] = true
             for (const [body, web] of [[flowingBody, test.flowingWeb], [wideBody, test.wideWeb]]) {
                 if (!test.covered(body, web)) {
                     test.bareFrames++
@@ -96,10 +93,10 @@ Item {
                   test.check(Object.keys(test.wideZooms).length === 1,
                       "the wide page changed scale while the width moved: " + Object.keys(test.wideZooms).join(", "))
                   test.check(test.bareFrames === 0, test.bareFrames + " frames showed a page cut short, last " + test.bare)
-                  test.check(test.flowingWeb.zoomFactor === 1, "the flowing page settled at scale " + test.flowingWeb.zoomFactor)
-                  test.check(Math.abs(test.wideWeb.zoomFactor - 600 / 900) < 0.02,
-                      "the wide page settled at scale " + test.wideWeb.zoomFactor + ", not " + (600 / 900))
-                  test.check(test.wideWeb.contentsSize.width <= 601, "the wide page is cut: " + test.wideWeb.contentsSize.width + " px")
+                  test.check(test.flowingWeb.fitScale === 1, "the flowing page settled at scale " + test.flowingWeb.fitScale)
+                  test.check(Math.abs(test.wideWeb.fitScale - 600 / 900) < 0.02,
+                      "the wide page settled at scale " + test.wideWeb.fitScale + ", not " + (600 / 900))
+                  test.check(test.wideWeb.ops().every(o => o.op === "unclip" || o.x + o.width <= 601), "the wide page is cut")
               } },
         ]
     }

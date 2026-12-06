@@ -1,0 +1,171 @@
+#pragma once
+
+#include <QtCore/QSet>
+#include <QtCore/QTimer>
+#include <QtCore/QUrl>
+#include <QtCore/QVariantMap>
+#include <QtGui/QColor>
+#include <QtGui/QFont>
+#include <QtQml/qqmlregistration.h>
+#include <QtQuick/QQuickItem>
+
+#include <memory>
+
+#include "htmlcontainer.h"
+
+namespace litehtml {
+class document;
+}
+
+// One mail's HTML, laid out by litehtml and drawn as scene graph nodes (docs/adr/0022): text in
+// Qt's own text engine, images as textures, fills as rectangles. The item is as tall as the page
+// at its width; the reader scrolls, the page never does. A page wider than the item scales down
+// to fit (`fitScale`), never cut and never scrolled sideways; `textZoom` scales the whole page the
+// same way. Links hover and click, text selects with the pointer, a right click asks the host for
+// its menu with the selection and the link under the pointer. Nothing runs: no script, no form,
+// no navigation, no network but the images the host allows and fetches.
+class MailDocument : public QQuickItem {
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(QString html READ html WRITE setHtml NOTIFY htmlChanged)
+    Q_PROPERTY(bool images READ images WRITE setImages NOTIFY imagesChanged)
+    Q_PROPERTY(QFont defaultFont READ defaultFont WRITE setDefaultFont NOTIFY defaultFontChanged)
+    Q_PROPERTY(qreal textZoom READ textZoom WRITE setTextZoom NOTIFY textZoomChanged)
+    Q_PROPERTY(qreal viewportHeight READ viewportHeight WRITE setViewportHeight NOTIFY viewportHeightChanged)
+    Q_PROPERTY(QColor selectionColor READ selectionColor WRITE setSelectionColor NOTIFY selectionColorChanged)
+    Q_PROPERTY(bool nativeText READ nativeText WRITE setNativeText NOTIFY nativeTextChanged)
+    Q_PROPERTY(qreal pageHeight READ pageHeight NOTIFY pageHeightChanged)
+    Q_PROPERTY(qreal fitScale READ fitScale NOTIFY fitScaleChanged)
+    Q_PROPERTY(bool measured READ measured NOTIFY measuredChanged)
+    Q_PROPERTY(QString loaded READ loaded NOTIFY loadedChanged)
+    Q_PROPERTY(QUrl hoveredLink READ hoveredLink NOTIFY hoveredLinkChanged)
+    Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged)
+
+public:
+    explicit MailDocument(QQuickItem* parent = nullptr);
+    ~MailDocument() override;
+
+    QString html() const { return m_html; }
+    void setHtml(const QString& html);
+    bool images() const { return m_images; }
+    void setImages(bool images);
+    QFont defaultFont() const { return m_defaultFont; }
+    void setDefaultFont(const QFont& font);
+    qreal textZoom() const { return m_textZoom; }
+    void setTextZoom(qreal zoom);
+    qreal viewportHeight() const { return m_viewportHeight; }
+    void setViewportHeight(qreal height);
+    QColor selectionColor() const { return m_selectionColor; }
+    void setSelectionColor(const QColor& color);
+    bool nativeText() const { return m_nativeText; }
+    void setNativeText(bool native);
+    qreal pageHeight() const { return m_pageHeight; }
+    qreal fitScale() const { return m_fitScale; }
+    bool measured() const { return m_measured; }
+    QString loaded() const { return m_loaded; }
+    QUrl hoveredLink() const { return m_hoveredLink; }
+    bool hasSelection() const { return m_selectionStart >= 0 && m_selectionEnd >= 0; }
+
+    // An image the host fetched for `imageRequested`: its bytes, or a `data:` URL of them (any
+    // bytes: a failed decode shows nothing).
+    Q_INVOKABLE void supplyImage(const QUrl& url, const QByteArray& bytes);
+    // The selected text, with a line break where the selection crosses lines; empty when none.
+    Q_INVOKABLE QString selection() const;
+    Q_INVOKABLE void selectAll();
+    // Selects `text` where it first occurs inside one text run; false when no run holds it.
+    Q_INVOKABLE bool selectText(const QString& text);
+    Q_INVOKABLE void clearSelection();
+    // The selection to the clipboard.
+    Q_INVOKABLE void copy();
+    // The link at a point of the item, empty when none.
+    Q_INVOKABLE QUrl linkAt(qreal x, qreal y) const;
+    // For tests: `text` where a text run first holds it: { x, y, width, height, family,
+    // pixelSize, weight, text (the whole run), color } in item coordinates, or an empty map.
+    Q_INVOKABLE QVariantMap probe(const QString& text) const;
+    // For tests: how many text runs the page drew.
+    Q_INVOKABLE int textRuns() const;
+    // For tests: every drawing operation, in order: { op: "text" | "fill" | "image" | "clip",
+    // x, y, width, height, color, text } in item coordinates.
+    Q_INVOKABLE QVariantList ops() const;
+
+signals:
+    void htmlChanged();
+    void imagesChanged();
+    void defaultFontChanged();
+    void textZoomChanged();
+    void viewportHeightChanged();
+    void selectionColorChanged();
+    void nativeTextChanged();
+    void pageHeightChanged();
+    void fitScaleChanged();
+    void measuredChanged();
+    void loadedChanged();
+    void hoveredLinkChanged();
+    void selectionChanged();
+    // The page has its height (after each layout at a new width or zoom too).
+    void pageMeasured(qreal height);
+    void linkClicked(const QUrl& link);
+    // A right click: `text` is the selection, `link` the link under the pointer ("" when none).
+    void menuRequested(qreal x, qreal y, const QString& text, const QString& link);
+    // A remote image the page needs; the host answers with `supplyImage` or not at all.
+    void imageRequested(const QUrl& url);
+
+protected:
+    QSGNode* updatePaintNode(QSGNode* old, UpdatePaintNodeData*) override;
+    void updatePolish() override;
+    void geometryChange(const QRectF& now, const QRectF& before) override;
+    void hoverEnterEvent(QHoverEvent* event) override;
+    void hoverMoveEvent(QHoverEvent* event) override;
+    void hoverLeaveEvent(QHoverEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void itemChange(ItemChange change, const ItemChangeData& value) override;
+
+private:
+    struct Hit {
+        int run = -1;
+        int character = 0;
+    };
+    void layout();
+    void scheduleLayout();
+    QString documentWithOpenQuotes() const;
+    Hit hitText(const QPointF& point) const;
+    void setSelection(const Hit& from, const Hit& to);
+    QPointF toPage(const QPointF& point) const { return point / m_fitScale; }
+    QRectF toItem(const QRectF& rect) const;
+    void setHoveredLink(const QUrl& link);
+
+    QString m_html;
+    bool m_images = false;
+    QFont m_defaultFont;
+    qreal m_textZoom = 1;
+    qreal m_viewportHeight = 800;
+    QColor m_selectionColor = QColor(100, 100, 255, 80);
+    bool m_nativeText = true;
+    qreal m_pageHeight = 0;
+    qreal m_fitScale = 1;
+    bool m_measured = false;
+    QString m_loaded;
+    QUrl m_hoveredLink;
+    bool m_layoutDue = false;
+    bool m_nodesDirty = false;
+    // While the width moves, the page keeps its scale and the text its size; the scale is set
+    // again once the width settles (`m_refit`).
+    bool m_keepScale = false;
+    QTimer* m_refit = nullptr;
+
+    std::unique_ptr<HtmlContainer> m_container;
+    std::shared_ptr<litehtml::document> m_document;
+    QSet<int> m_openQuotes;
+
+    // The selection: text run indexes into the container's ops and characters within them, in
+    // document order (`m_selectionStart` first), -1 when none.
+    int m_selectionStart = -1;
+    int m_selectionStartChar = 0;
+    int m_selectionEnd = -1;
+    int m_selectionEndChar = 0;
+    Hit m_pressed;
+    QPointF m_pressPoint;
+    bool m_dragging = false;
+};

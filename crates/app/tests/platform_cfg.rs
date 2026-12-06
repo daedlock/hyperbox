@@ -6,22 +6,18 @@
 
 use std::path::{Path, PathBuf};
 
-/// Where a `target_os` cfg may be in `crates/app/src`. The platform module is the home; the
-/// other files are a temporary allowance until each one moves its platform code there.
+/// Where a `target_os` cfg may be in `crates/app/src` (paths relative to `src`; a folder ends
+/// with `/`): the platform module, and the files named here with their reason.
 const APP_ALLOWED: &[&str] = &[
-    "platform.rs",
-    // Temporary: the next refactor moves these into `platform/` and removes them here.
-    "agents.rs",
-    "diagnostics.rs",
-    "instance.rs",
-    "lib.rs",
-    "main.rs",
-    "notifications.rs",
-    "system_setup.rs",
-    "tray.rs",
-    "updates.rs",
+    "platform/",
     // glibc's `mallopt` has no platform abstraction to hide behind: the heap tuning is glibc's.
     "memory.rs",
+    // Temporary: a later refactor moves the Tray's forms (the StatusNotifierItem, the menu bar
+    // item), the test notification's AppKit steps and the launcher socket's path behind the
+    // platform too, and removes them here.
+    "instance.rs",
+    "notifications.rs",
+    "tray.rs",
 ];
 
 /// Where a `target_os` cfg may be in `crates/desktop/src`: the module list, the two modules
@@ -43,7 +39,7 @@ fn target_os_cfgs_are_in_platform_modules() {
 }
 
 /// Every line with `target_os` (outside comments) under `src` whose file is not in `allowed`
-/// (paths relative to `src`), as `path:line: text`.
+/// (paths relative to `src`; an entry that ends with `/` allows a folder), as `path:line: text`.
 fn stray_cfgs(src: &Path, allowed: &[&str]) -> Vec<String> {
     let mut found = Vec::new();
     for file in rust_files(src) {
@@ -52,7 +48,13 @@ fn stray_cfgs(src: &Path, allowed: &[&str]) -> Vec<String> {
             .unwrap()
             .to_string_lossy()
             .into_owned();
-        if allowed.contains(&relative.as_str()) {
+        let is_allowed = |entry: &&str| match entry.strip_suffix('/') {
+            Some(folder) => {
+                relative.starts_with(folder) && relative[folder.len()..].starts_with('/')
+            }
+            None => *entry == relative,
+        };
+        if allowed.iter().any(is_allowed) {
             continue;
         }
         let text = std::fs::read_to_string(&file).unwrap();
@@ -99,7 +101,13 @@ fn the_check_sees_a_stray_cfg() {
         "#[cfg(target_os = \"linux\")]\nmod y;\n",
     )
     .unwrap();
-    let strays = stray_cfgs(&dir, &["allowed.rs"]);
+    std::fs::create_dir_all(dir.join("home/deep")).unwrap();
+    std::fs::write(
+        dir.join("home/deep/fine.rs"),
+        "#[cfg(target_os = \"linux\")]\nmod z;\n",
+    )
+    .unwrap();
+    let strays = stray_cfgs(&dir, &["allowed.rs", "home/"]);
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(
         strays,

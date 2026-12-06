@@ -56,23 +56,6 @@ pub unsafe extern "C" fn hyperbox_app_open_link(link: *const std::ffi::c_char) {
     launch("", &Launch::of_links([link.as_ref()]));
 }
 
-/// Receives launches from the desktop: `org.freedesktop.Application` on the session bus, for the
-/// `DBusActivatable` desktop entry (docs/adr/0009). Call once, after the window loaded. It starts
-/// when the mail store is open; until then, a launch reaches this process through its socket.
-#[cfg(target_os = "linux")]
-pub fn serve_bus() {
-    use hyperbox_desktop::application::serve;
-    crate::service::when_started(|service| {
-        service.spawn(async {
-            match serve(|request| launch(&request.token, &request.launch)).await {
-                Ok(Some(_connection)) => std::future::pending::<()>().await,
-                Ok(None) => log::info!("another Hyperbox receives the desktop's launches"),
-                Err(e) => log::warn!("no launches from the desktop over D-Bus: {e}"),
-            }
-        });
-    });
-}
-
 /// Raises the main window for a desktop notification click. Call on the GUI thread.
 pub(crate) fn activate_window(token: &cxx_qt_lib::QString) {
     ffi::hyperbox_app_activate_window(token);

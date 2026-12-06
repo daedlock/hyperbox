@@ -9,41 +9,41 @@ use std::path::{Path, PathBuf};
 use hyperbox_core::profile;
 use hyperbox_desktop::notifications::APP_ID;
 
-use crate::appimage::{Integration, install};
+use super::appimage::{Integration, install};
 
 /// The dev icon in each size, from `crates/desktop/data/icons/build.py`.
 const ICONS: [(&str, &[u8]); 8] = [
     (
         "scalable",
-        include_bytes!("../../desktop/data/icons/dev/scalable.svg"),
+        include_bytes!("../../../../desktop/data/icons/dev/scalable.svg"),
     ),
     (
         "16x16",
-        include_bytes!("../../desktop/data/icons/dev/16.png"),
+        include_bytes!("../../../../desktop/data/icons/dev/16.png"),
     ),
     (
         "24x24",
-        include_bytes!("../../desktop/data/icons/dev/24.png"),
+        include_bytes!("../../../../desktop/data/icons/dev/24.png"),
     ),
     (
         "32x32",
-        include_bytes!("../../desktop/data/icons/dev/32.png"),
+        include_bytes!("../../../../desktop/data/icons/dev/32.png"),
     ),
     (
         "48x48",
-        include_bytes!("../../desktop/data/icons/dev/48.png"),
+        include_bytes!("../../../../desktop/data/icons/dev/48.png"),
     ),
     (
         "64x64",
-        include_bytes!("../../desktop/data/icons/dev/64.png"),
+        include_bytes!("../../../../desktop/data/icons/dev/64.png"),
     ),
     (
         "128x128",
-        include_bytes!("../../desktop/data/icons/dev/128.png"),
+        include_bytes!("../../../../desktop/data/icons/dev/128.png"),
     ),
     (
         "256x256",
-        include_bytes!("../../desktop/data/icons/dev/256.png"),
+        include_bytes!("../../../../desktop/data/icons/dev/256.png"),
     ),
 ];
 

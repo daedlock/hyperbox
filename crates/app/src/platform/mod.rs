@@ -76,14 +76,19 @@ pub trait Platform: Sync {
         "Compose"
     }
 
-    /// The system's name for reports: the distribution's `PRETTY_NAME`, "macOS 26.1".
-    fn system_name(&self) -> String {
-        std::env::consts::OS.into()
-    }
-
     /// Gives the calling thread the lowest priority for CPU and I/O: the mail and the window
     /// come first.
     fn lower_priority(&self) {}
+
+    /// Makes the process one the system shows notifications for, in a run that has no Qt
+    /// application (`--test-notification`). Call on the main thread.
+    fn prepare_process(&self) {}
+
+    /// How long the test notification command stays after it sent, where the system takes an
+    /// app's notifications with it when it quits.
+    fn notification_linger(&self) -> std::time::Duration {
+        std::time::Duration::ZERO
+    }
 }
 
 /// The platform this build runs on.

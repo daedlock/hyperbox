@@ -46,7 +46,7 @@ impl Settings {
 
 /// `$XDG_CONFIG_HOME/kdeglobals`.
 pub fn path() -> Option<PathBuf> {
-    crate::config_dir().map(|d| d.join("kdeglobals"))
+    crate::linux::appearance::config_dir().map(|d| d.join("kdeglobals"))
 }
 
 pub fn read(path: &Path) -> Option<Settings> {
@@ -67,12 +67,18 @@ pub fn parse(text: &str) -> Settings {
         };
         let (key, value) = (key.trim(), value.trim());
         match (group, key) {
-            ("General", "AccentColor") => s.accent_color = crate::parse_color(value),
+            ("General", "AccentColor") => {
+                s.accent_color = crate::linux::appearance::parse_color(value)
+            }
             ("General", "ColorScheme") => {
                 s.color_scheme = (!value.is_empty()).then(|| value.to_string())
             }
-            ("Colors:Selection", "BackgroundNormal") => s.selection = crate::parse_color(value),
-            ("Colors:Window", "BackgroundNormal") => s.window = crate::parse_color(value),
+            ("Colors:Selection", "BackgroundNormal") => {
+                s.selection = crate::linux::appearance::parse_color(value)
+            }
+            ("Colors:Window", "BackgroundNormal") => {
+                s.window = crate::linux::appearance::parse_color(value)
+            }
             ("KDE", "AnimationDurationFactor") => s.animation_factor = value.parse().ok(),
             _ => {}
         }
@@ -111,7 +117,10 @@ AnimationDurationFactor=0
             Some([61.0 / 255.0, 174.0 / 255.0, 233.0 / 255.0]),
             "the selection color"
         );
-        assert_eq!(s.neutral(), crate::parse_color("#1d1d1e"));
+        assert_eq!(
+            s.neutral(),
+            crate::linux::appearance::parse_color("#1d1d1e")
+        );
         assert_eq!(s.scheme(), Some(Scheme::Dark));
         assert_eq!(s.animation_factor, Some(0.0));
     }

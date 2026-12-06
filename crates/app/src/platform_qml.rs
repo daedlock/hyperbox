@@ -45,7 +45,7 @@ impl Default for PlatformRust {
         Self {
             native_menu_bar: platform.native_menu_bar(),
             compose_word: QString::from(platform.compose_word()),
-            system_name: QString::from(platform.system_name().as_str()),
+            system_name: QString::from(hyperbox_desktop::info::os_name().as_str()),
             install_label: QString::from(platform.install_label()),
             tray_optional: platform.tray_optional(),
         }

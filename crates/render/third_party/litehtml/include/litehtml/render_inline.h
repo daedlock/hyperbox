@@ -44,6 +44,37 @@ namespace litehtml
 			}
 		}
 	};
+
+	// Hyperbox: the render item of a text (a word or a space). A word wider than its line breaks
+	// where its last letter fits (overflow-wrap, word-break; CSS Text 3, 5.5): this item then
+	// holds the first part of the word, and a continuation item of the same element, inserted
+	// after it, holds the rest. The parts are byte ranges of the text the element shows; a
+	// layout joins them again before it starts, since its width may differ.
+	class render_item_text : public render_item_inline
+	{
+		int m_from = 0;
+		int m_count = -1;
+		bool m_continuation = false;
+	public:
+		explicit render_item_text(std::shared_ptr<element> src_el) : render_item_inline(std::move(src_el)) {}
+
+		bool is_part() const { return m_from > 0 || m_count >= 0; }
+		bool is_continuation() const { return m_continuation; }
+		int part_from() const { return m_from; }
+		int part_count() const { return m_count; }
+		void set_part(int from, int count, bool continuation)
+		{
+			m_from = from;
+			m_count = count;
+			m_continuation = continuation;
+		}
+		void reset_part() { set_part(0, -1, false); }
+
+		std::shared_ptr<render_item> clone() override
+		{
+			return std::make_shared<render_item_text>(src_el());
+		}
+	};
 }
 
 #endif //LITEHTML_RENDER_INLINE_H

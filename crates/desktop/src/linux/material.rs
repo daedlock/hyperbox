@@ -41,7 +41,11 @@ pub fn read(path: &Path) -> Option<Palette> {
 
 pub fn parse(text: &str) -> Option<Palette> {
     let json: serde_json::Value = serde_json::from_str(text).ok()?;
-    let role = |name: &str| json.get(name)?.as_str().and_then(crate::parse_color);
+    let role = |name: &str| {
+        json.get(name)?
+            .as_str()
+            .and_then(crate::linux::appearance::parse_color)
+    };
     Some(Palette {
         primary: role("primary")?,
         surface: role("surface")?,
@@ -57,7 +61,10 @@ mod tests {
         let p =
             parse(r##"{ "primary": "#8bd5b5", "surface": "#0f1512", "on_surface": "#dee4df" }"##)
                 .unwrap();
-        assert_eq!(p.primary, crate::parse_color("#8bd5b5").unwrap());
+        assert_eq!(
+            p.primary,
+            crate::linux::appearance::parse_color("#8bd5b5").unwrap()
+        );
         assert_eq!(p.scheme(), Scheme::Dark);
     }
 

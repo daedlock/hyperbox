@@ -17,6 +17,8 @@ use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, ServiceExt};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
+use hyperbox_core::ipc::SocketPath;
+
 use crate::host::Host;
 use crate::hub::Hub;
 
@@ -40,36 +42,10 @@ pub fn socket_path(home: &Path) -> PathBuf {
     home.join(SOCKET)
 }
 
-/// A path to the socket that fits a socket address (at most 108 bytes on Linux): on Linux the
-/// open folder's `/proc/self/fd` entry, so a long home folder works; elsewhere the path itself.
-/// Keep it while the path is in use.
-pub(crate) struct Endpoint {
-    _folder: Option<std::fs::File>,
-    pub(crate) path: PathBuf,
-}
-
-pub(crate) fn endpoint(home: &Path) -> std::io::Result<Endpoint> {
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::fd::AsRawFd;
-        let folder = std::fs::File::open(home)?;
-        let path = PathBuf::from(format!("/proc/self/fd/{}/{SOCKET}", folder.as_raw_fd()));
-        Ok(Endpoint {
-            _folder: Some(folder),
-            path,
-        })
-    }
-    #[cfg(not(target_os = "linux"))]
-    Ok(Endpoint {
-        _folder: None,
-        path: socket_path(home),
-    })
-}
-
 /// Binds the socket in `home`, readable by this user only. A socket that another Hyperbox
 /// serves stays: `Ok(None)`. A socket file that no one serves (a crash) is replaced.
 pub fn bind(home: &Path) -> std::io::Result<Option<UnixListener>> {
-    let endpoint = endpoint(home)?;
+    let endpoint = SocketPath::new(home, SOCKET)?;
     let path = &endpoint.path;
     if std::os::unix::net::UnixStream::connect(path).is_ok() {
         return Ok(None);

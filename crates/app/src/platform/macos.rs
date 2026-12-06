@@ -14,6 +14,20 @@ use macos_ffi::ffi;
 
 pub struct MacOS;
 
+/// A link the system opened with this running Hyperbox (a `mailto:` link through Launch
+/// Services, `instance.cpp`). A `mailto:` link starts a new message; another link shows the
+/// window.
+///
+/// # Safety
+/// `link` is a valid NUL-terminated string (`instance.cpp` passes a `QByteArray`'s data).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hyperbox_app_open_link(link: *const std::ffi::c_char) {
+    use hyperbox_desktop::launch::Launch;
+    // SAFETY: the caller promises a valid NUL-terminated string.
+    let link = unsafe { std::ffi::CStr::from_ptr(link) }.to_string_lossy();
+    crate::instance::launch("", &Launch::of_links([link.as_ref()]));
+}
+
 impl Platform for MacOS {
     fn qt_platform_theme(&self) -> Option<&'static str> {
         None
@@ -43,18 +57,15 @@ impl Platform for MacOS {
         "New Message"
     }
 
-    /// The product name and version (`sw_vers`).
-    fn system_name(&self) -> String {
-        let version = std::process::Command::new("/usr/bin/sw_vers")
-            .arg("-productVersion")
-            .output()
-            .ok()
-            .filter(|out| out.status.success())
-            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned());
-        match version {
-            Some(version) => format!("macOS {version}"),
-            None => "macOS".into(),
-        }
+    /// AppKit must know the process as an application, or the notification center answers
+    /// "Notifications are not allowed" and never asks the person (`dock`).
+    fn prepare_process(&self) {
+        dock::register_with_appkit();
+    }
+
+    /// macOS clears an app's notifications when it quits: stay long enough to see it.
+    fn notification_linger(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(4)
     }
 
     /// The background class (CPU and I/O), for the calling thread.

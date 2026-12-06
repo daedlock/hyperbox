@@ -51,7 +51,7 @@ impl Platform for Linux {
     /// (docs/adr/0009). It starts when the mail store is open; until then, a launch reaches this
     /// process through its socket.
     fn serve_launches(&self) {
-        use hyperbox_desktop::application::serve;
+        use hyperbox_desktop::linux::application::serve;
 
         use crate::instance::launch;
         crate::service::when_started(|service| {
@@ -78,19 +78,6 @@ impl Platform for Linux {
                 .map(|p| p.display().to_string())
                 .unwrap_or_else(|_| "hyperbox".into()),
         }
-    }
-
-    /// `PRETTY_NAME` of os-release.
-    fn system_name(&self) -> String {
-        ["/etc/os-release", "/usr/lib/os-release"]
-            .iter()
-            .find_map(|path| std::fs::read_to_string(path).ok())
-            .and_then(|text| {
-                text.lines()
-                    .find_map(|l| l.strip_prefix("PRETTY_NAME="))
-                    .map(|v| v.trim_matches('"').to_owned())
-            })
-            .unwrap_or_else(|| std::env::consts::OS.into())
     }
 
     /// Nice 19 and the idle I/O class, for the calling thread only.

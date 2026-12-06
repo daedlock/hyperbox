@@ -34,6 +34,8 @@ namespace litehtml
 		direction				m_direction;
 		overflow				m_overflow;
 		white_space				m_white_space;
+		overflow_wrap			m_overflow_wrap;
+		word_break				m_word_break;
 		style_display			m_display;
 		visibility				m_visibility;
 		appearance				m_appearance;
@@ -110,6 +112,8 @@ namespace litehtml
 				m_direction(direction_ltr),
 				m_overflow(overflow_visible),
 				m_white_space(white_space_normal),
+				m_overflow_wrap(overflow_wrap_normal),
+				m_word_break(word_break_normal),
 				m_display(display_inline),
 				m_visibility(visibility_visible),
 				m_appearance(appearance_none),
@@ -170,6 +174,11 @@ namespace litehtml
 
 		white_space get_white_space() const;
 		void set_white_space(white_space mWhiteSpace);
+		// Hyperbox: where a word wider than its line may break (overflow-wrap, word-break).
+		overflow_wrap get_overflow_wrap() const { return m_overflow_wrap; }
+		void set_overflow_wrap(overflow_wrap w) { m_overflow_wrap = w; }
+		word_break get_word_break() const { return m_word_break; }
+		void set_word_break(word_break w) { m_word_break = w; }
 
 		style_display get_display() const;
 		void set_display(style_display mDisplay);

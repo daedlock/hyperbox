@@ -101,6 +101,13 @@ pub mod qobject {
             themed: bool,
         ) -> QString;
 
+        /// Whether the message's page, once made (`html`), has a design to show as sent: it
+        /// paints a ground of its own (`html::Document::designed`). A page not made yet, a
+        /// plain-text one and a mail with no ground read in the theme whatever the choice.
+        #[qinvokable]
+        #[cxx_name = "hasDesign"]
+        fn has_design(self: &ThreadReader, message: f64) -> bool;
+
         /// Fetches a remote image a page shows (the user allowed remote images for its sender):
         /// `imageReady` brings the bytes. One request per URL and page; nothing but `http:` and
         /// `https:`, at most 5 redirects, at most 8 MiB.

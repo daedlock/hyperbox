@@ -36,6 +36,11 @@ impl Platform for MacOS {
         "macOS app"
     }
 
+    /// Cocoa draws the menu bar at the top of the screen (MacMenuBar).
+    fn native_menu_bar(&self) -> bool {
+        true
+    }
+
     fn compose_word(&self) -> &'static str {
         "New Message"
     }

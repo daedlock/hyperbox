@@ -106,7 +106,7 @@ namespace litehtml
 	public:
 		css_properties() :
 				m_el_position(element_position_static),
-				m_text_align(text_align_left),
+				m_text_align(text_align_start),
 				m_direction(direction_ltr),
 				m_overflow(overflow_visible),
 				m_white_space(white_space_normal),
@@ -159,6 +159,8 @@ namespace litehtml
 		void set_position(element_position mElPosition);
 
 		text_align get_text_align() const;
+		// Hyperbox: text-align with start and end resolved by the element's direction (CSS Text 3, 7.1).
+		text_align resolved_text_align() const;
 		direction get_direction() const { return m_direction; }
 		void set_direction(direction d) { m_direction = d; }
 		void set_text_align(text_align mTextAlign);
@@ -313,6 +315,13 @@ namespace litehtml
 
 	inline text_align css_properties::get_text_align() const
 	{
+		return m_text_align;
+	}
+
+	inline text_align css_properties::resolved_text_align() const
+	{
+		if (m_text_align == text_align_start) return m_direction == direction_rtl ? text_align_right : text_align_left;
+		if (m_text_align == text_align_end) return m_direction == direction_rtl ? text_align_left : text_align_right;
 		return m_text_align;
 	}
 

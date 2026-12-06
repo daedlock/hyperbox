@@ -49,7 +49,7 @@ T.ItemDelegate {
     enabled: !current
     Accessible.role: Accessible.ListItem
     Accessible.name: hint !== "" ? text + ", " + hint : text
-    Accessible.description: kbd
+    Accessible.description: KeyLabel.text(kbd)
     Accessible.selected: active
 
     contentItem: RowLayout {

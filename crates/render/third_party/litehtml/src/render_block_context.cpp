@@ -1,6 +1,7 @@
 #include "render_block_context.h"
 #include "document.h"
 #include "types.h"
+#include <algorithm>
 
 litehtml::pixel_t litehtml::render_item_block_context::_render_content(pixel_t /*x*/, pixel_t /*y*/, bool second_pass, const containing_block_context &self_size, formatting_context* fmt_ctx)
 {
@@ -67,6 +68,10 @@ litehtml::pixel_t litehtml::render_item_block_context::_render_content(pixel_t /
                     }
                 }
 
+				const pixel_t top_before = child_top;
+				const pixel_t last_margin_before = last_margin;
+				const bool was_first = is_first;
+
 				// Collapse top margin
 				if(is_first && collapse_top_margin())
 				{
@@ -126,7 +131,7 @@ litehtml::pixel_t litehtml::render_item_block_context::_render_content(pixel_t /
                     }
                 }
 
-				pixel_t auto_margin = el->calc_auto_margins(child_width, css().get_text_align() == text_align_legacy_center);
+				pixel_t auto_margin = el->calc_auto_margins(child_width, css().get_text_align() == text_align_legacy_center, css().get_direction() == direction_rtl);
 				if(auto_margin != 0)
 				{
 					el->pos().x += auto_margin;
@@ -135,11 +140,31 @@ litehtml::pixel_t litehtml::render_item_block_context::_render_content(pixel_t /
                 {
                     ret_width = rw;
 				}
-				m_margins.top = top_margin;
                 child_top += el->height();
                 last_margin = el->get_margins().bottom;
 				last_margin_el = el;
                 is_first = false;
+
+				// Hyperbox: a block with no height, padding or border is self-collapsing (CSS 2.1
+				// 8.3.1): its own margins and the margins before and after it join into one, the
+				// largest. An empty paragraph between two others, or last in a cell, took its two
+				// margins in full.
+				if (el->pos().height == 0 && el->content_offset_height() == el->get_margins().top + el->get_margins().bottom)
+				{
+					if (was_first && collapse_top_margin())
+					{
+						top_margin = std::max(top_margin, el->get_margins().bottom);
+						child_top = top_before;
+						last_margin = 0;
+						is_first = true;
+					} else
+					{
+						const pixel_t collapsed = std::max({last_margin_before, el->get_margins().top, el->get_margins().bottom});
+						child_top = top_before - last_margin_before + collapsed;
+						last_margin = collapsed;
+					}
+				}
+				m_margins.top = top_margin;
 
                 if (el->src_el()->css().get_position() == element_position_relative)
                 {

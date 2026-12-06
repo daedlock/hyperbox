@@ -112,7 +112,7 @@ Item {
               then: () => {
                   check(!flow.cancelButton.enabled, "Cancel is off")
                   // The save had started: the sign-in ends with `done`.
-                  MailService.googleSignIn(-1, "done", "you@example.com added.", "", "")
+                  MailService.googleSignIn(-1, "done", "you@example.com added", "", "")
               } },
             { what: "the first sync: Getting your mail", until: () => flow.settled && flow.view === "syncing" && test.art()?.mode === "syncing", layout: false,
               then: () => {

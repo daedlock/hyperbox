@@ -22,6 +22,14 @@ pub trait Platform: Sync {
     /// The Qt platform theme plugin to load, or `None` for Qt's own choice.
     fn qt_platform_theme(&self) -> Option<&'static str>;
 
+    /// The scene graph backend that `hyperbox-capture` forces, or `None` for Qt's own choice.
+    /// Linux names OpenGL: the offscreen platform there falls back to the software renderer,
+    /// which cannot draw shaders. macOS keeps Qt's choice (Metal): its offscreen platform has no
+    /// OpenGL, and a forced OpenGL ends the threaded render loop in `-[NSOpenGLContext setView:]`.
+    fn capture_rhi_backend(&self) -> Option<&'static str> {
+        None
+    }
+
     /// The tray icon's form here (`crate::tray`): a StatusNotifierItem, the menu bar item, or
     /// none.
     fn tray(&self) -> Box<dyn TrayBackend> {
@@ -57,6 +65,11 @@ pub trait Platform: Sync {
         std::env::current_exe()
             .map(|p| p.display().to_string())
             .unwrap_or_else(|_| "hyperbox".into())
+    }
+
+    /// Whether the system draws the app's menu bar (macOS): Main then makes the native menus.
+    fn native_menu_bar(&self) -> bool {
+        false
     }
 
     /// The menu word for a new message. macOS menus say "New Message", as Mail's File menu does.

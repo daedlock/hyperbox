@@ -23,8 +23,6 @@ pub mod qobject {
         #[qml_singleton]
         // "selfUpdating" (the AppImage, the macOS app), "package" or "source".
         #[qproperty(QString, kind, READ, CONSTANT)]
-        // What About calls a release that updates itself: "AppImage", "macOS app".
-        #[qproperty(QString, install_label, READ, CONSTANT, cxx_name = "installLabel")]
         #[qproperty(QString, state, READ, NOTIFY)]
         // The new version ("0.2.0"); empty when none is known.
         #[qproperty(QString, new_version, READ, NOTIFY, cxx_name = "newVersion")]
@@ -108,7 +106,6 @@ static RESTART_SELF: AtomicBool = AtomicBool::new(false);
 
 pub struct UpdatesRust {
     kind: QString,
-    install_label: QString,
     state: QString,
     new_version: QString,
     new_size: f64,
@@ -136,7 +133,6 @@ impl Default for UpdatesRust {
         };
         Self {
             kind: q(kind_name),
-            install_label: q(platform::current().install_label()),
             state: q(if kind_name == "source" {
                 "unsupported"
             } else {

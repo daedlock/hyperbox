@@ -327,7 +327,7 @@ Item {
                   check(flow.primaryButton.text === "Sign in again" && test.linkKeys() === "password", "Sign in again, the app password")
                   // Google ends the own app's sign-in in 7 days.
                   test.waitForGoogle()
-                  MailService.googleSignIn(-1, "done", "you@gmail.com added.", "", JSON.stringify({ id: 9, ends: new Date(2026, 11, 9, 12).getTime() }))
+                  MailService.googleSignIn(-1, "done", "you@gmail.com added", "", JSON.stringify({ id: 9, ends: new Date(2026, 11, 9, 12).getTime() }))
               } },
             { what: "an own app in Testing", until: () => flow.settled && flow.step === "ownAppTesting",
               then: () => {

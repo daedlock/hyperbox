@@ -23,6 +23,10 @@ impl Platform for Linux {
         Some("xdgdesktopportal")
     }
 
+    fn capture_rhi_backend(&self) -> Option<&'static str> {
+        Some("opengl")
+    }
+
     /// A StatusNotifierItem: KDE Plasma, most bars, and GNOME with the AppIndicator extension.
     fn tray(&self) -> Box<dyn TrayBackend> {
         Box::new(tray::StatusNotifier::default())

@@ -98,7 +98,7 @@ T.Pane {
         display: T.AbstractButton.IconOnly
         Accessible.role: Accessible.Button
         Accessible.name: current ? text + ", " + qsTr("current") : text
-        Accessible.description: kbd
+        Accessible.description: KeyLabel.text(kbd)
         contentItem: Item {
             Icon {
                 anchors.centerIn: parent
@@ -182,7 +182,7 @@ T.Pane {
         focusPolicy: Qt.TabFocus
         Accessible.role: Accessible.Button
         Accessible.name: current ? text + ", " + qsTr("current") : text
-        Accessible.description: kbd
+        Accessible.description: KeyLabel.text(kbd)
         contentItem: Item {
             Rectangle {
                 id: disc

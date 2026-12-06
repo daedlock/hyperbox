@@ -14,21 +14,26 @@ enum Format {
 }
 
 impl Format {
-    fn render(&self, body: &MessageBody) -> QString {
+    /// The document, and for a page whether the mail has a design to show as sent.
+    fn render(&self, body: &MessageBody) -> (QString, bool) {
         let raw = body.html.as_deref().unwrap_or_default();
         match self {
             Self::Html {
                 images,
                 look,
                 themed,
-            } => QString::from(
-                html::message_document(body, *images, &look.to_string(), *themed).as_str(),
-            ),
+            } => {
+                let page = html::message_page(body, *images, &look.to_string(), *themed);
+                (QString::from(page.html.as_str()), page.designed)
+            }
             Self::Text => {
                 if let Some(text) = body.text.as_deref().filter(|t| !t.trim().is_empty()) {
-                    return QString::from(text);
+                    return (QString::from(text), false);
                 }
-                QString::from(hyperbox_store::html_to_plain(raw).trim())
+                (
+                    QString::from(hyperbox_store::html_to_plain(raw).trim()),
+                    false,
+                )
             }
         }
     }
@@ -51,6 +56,8 @@ impl Key {
 
 pub(super) struct Documents {
     pages: VecDeque<(Key, QString)>,
+    // Whether each message whose page was made has a design to show as sent (`hasDesign`).
+    designed: HashMap<i64, bool>,
     // A new request for the same card cancels its older theme or image permission.
     pending: HashMap<(i64, bool), (Key, tokio::sync::oneshot::Sender<()>)>,
     slots: Arc<tokio::sync::Semaphore>,
@@ -60,6 +67,7 @@ impl Default for Documents {
     fn default() -> Self {
         Self {
             pages: VecDeque::new(),
+            designed: HashMap::new(),
             pending: HashMap::new(),
             slots: Arc::new(tokio::sync::Semaphore::new(2)),
         }
@@ -114,6 +122,14 @@ impl Documents {
 impl qobject::ThreadReader {
     pub(super) fn body_as_text(self: Pin<&mut Self>, message: f64) -> QString {
         self.document(message as i64, Format::Text)
+    }
+
+    pub(super) fn has_design(&self, message: f64) -> bool {
+        self.documents
+            .designed
+            .get(&(message as i64))
+            .copied()
+            .unwrap_or(false)
     }
 
     pub(super) fn html(
@@ -178,7 +194,7 @@ impl qobject::ThreadReader {
                 let _permit = permit;
                 format.render(&body)
             });
-            let document = tokio::select! {
+            let (document, designed) = tokio::select! {
                 biased;
                 _ = &mut cancelled => return,
                 result = work => result.unwrap_or_default(),
@@ -192,6 +208,9 @@ impl qobject::ThreadReader {
                     let mut rust = reader.as_mut().rust_mut();
                     rust.documents.pending.remove(&slot);
                     rust.documents.remember(key.clone(), &document);
+                    if matches!(key.format, Format::Html { .. }) {
+                        rust.documents.designed.insert(message, designed);
+                    }
                 }
                 match key.format {
                     Format::Html { images, look, themed } => {

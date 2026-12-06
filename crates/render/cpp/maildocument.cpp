@@ -100,6 +100,10 @@ MailDocument::MailDocument(QQuickItem* parent) : QQuickItem(parent)
         m_keepScale = false;
         scheduleLayout();
     });
+    m_imagesSettle = new QTimer(this);
+    m_imagesSettle->setSingleShot(true);
+    m_imagesSettle->setInterval(100);
+    connect(m_imagesSettle, &QTimer::timeout, this, &MailDocument::scheduleLayout);
     qRegisterMetaType<LayoutResultPtr>();
     m_worker = new LayoutWorker;
     m_worker->moveToThread(layoutThread());
@@ -263,7 +267,7 @@ void LayoutWorker::run(LayoutJobPtr job)
     if (document) {
         QElapsedTimer decode;
         decode.start();
-        c.decodeDrawn(fit * job->devicePixelRatio);
+        c.decodeDrawn(fit * job->devicePixelRatio, job->decoded);
         result->drawMs += decode.elapsed();
         result->container = container;
         result->document = document;
@@ -367,6 +371,7 @@ void MailDocument::layout()
         job->devicePixelRatio = w->devicePixelRatio();
     }
     job->sources = m_sources;
+    if (m_container) job->decoded = m_container->images;
     m_running = true;
     m_pending = false;
     QMetaObject::invokeMethod(m_worker, [worker = m_worker, job] { worker->run(job); }, Qt::QueuedConnection);
@@ -582,6 +587,10 @@ void MailDocument::requestImages()
 
 void MailDocument::supplyImage(const QUrl& url, const QByteArray& bytes)
 {
+    // Only an image this page asked for: the host answers every page of the thread, and a page
+    // laid out again for each image of the others.
+    const QString key = url.toString();
+    if (m_sources.contains(key) || !(m_requested.contains(key) || m_wanted.contains(key))) return;
     // The bytes, or a `data:` URL of them (a host that holds the image as text, the tests). The
     // next layout decodes them, in the worker.
     QByteArray raw = bytes;
@@ -591,8 +600,8 @@ void MailDocument::supplyImage(const QUrl& url, const QByteArray& bytes)
         raw = bytes.left(qMax(comma, 0)).contains(";base64") ? QByteArray::fromBase64(body)
                                                               : QByteArray::fromPercentEncoding(body);
     }
-    m_sources.insert(url.toString(), raw);
-    scheduleLayout();
+    m_sources.insert(key, raw);
+    m_imagesSettle->start();
 }
 
 // Links and the pointer
@@ -811,10 +820,18 @@ QVariantMap MailDocument::probe(const QString& needle) const
         const int at = op.text.indexOf(needle);
         if (at < 0) continue;
         const auto& entry = m_container->fonts[op.font];
-        // The box of `needle` inside the run, from the font's advances.
-        const qreal before = entry.metrics.horizontalAdvance(op.text.left(at));
-        const qreal width = entry.metrics.horizontalAdvance(needle);
-        const QRectF r = toItem(QRectF(op.rect.x() + before, op.rect.y(), width, op.rect.height()));
+        // The box of `needle` inside the run, as the run is laid out (a right-to-left run reads
+        // from its right end, and its words sit in bidirectional order).
+        QTextLayout layout(op.text, entry.font);
+        QTextOption option;
+        option.setTextDirection(op.rtl ? Qt::RightToLeft : Qt::LeftToRight);
+        layout.setTextOption(option);
+        layout.beginLayout();
+        QTextLine line = layout.createLine();
+        line.setLineWidth(1e6);
+        layout.endLayout();
+        const qreal start = line.cursorToX(at), end = line.cursorToX(at + needle.length());
+        const QRectF r = toItem(QRectF(op.rect.x() + qMin(start, end), op.rect.y(), qAbs(end - start), op.rect.height()));
         out.insert(QStringLiteral("x"), r.x());
         out.insert(QStringLiteral("y"), r.y());
         out.insert(QStringLiteral("width"), r.width());

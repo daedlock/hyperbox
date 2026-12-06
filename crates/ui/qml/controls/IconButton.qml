@@ -45,7 +45,7 @@ T.Button {
     // Set here so the contract holds and is testable; Qt fills these only while a screen reader runs.
     Accessible.role: Accessible.Button
     Accessible.name: text
-    Accessible.description: kbd
+    Accessible.description: KeyLabel.text(kbd)
 
     Component.onCompleted: if (text === "") console.warn("IconButton: set text, it is the accessible name and the tooltip")
 

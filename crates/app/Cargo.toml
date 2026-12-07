@@ -26,6 +26,10 @@ hyperbox-caldav = { path = "../caldav" }
 hyperbox-core.workspace = true
 hyperbox-mcp.workspace = true
 hyperbox-ai = { path = "../ai" }
+hyperbox-signature = { path = "../signature" }
+# The image host names an image by the SHA-256 of its bytes; its install key is random.
+sha2 = "0.10"
+getrandom = "0.3"
 hyperbox-gmail = { path = "../gmail" }
 hyperbox-graph = { path = "../graph" }
 hyperbox-ical = { path = "../ical" }

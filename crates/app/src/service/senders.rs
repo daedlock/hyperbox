@@ -111,6 +111,90 @@ impl Service {
             .await
     }
 
+    /// Saves the designed signature of the Account's address `email` (its stored form with its
+    /// mail HTML, from the signature window).
+    pub async fn save_designed_signature(
+        &self,
+        id: AccountId,
+        email: &str,
+        stored: serde_json::Value,
+    ) -> Result<()> {
+        self.change_account(id, |a| sender::set_designed_signature(a, email, stored))
+            .await
+    }
+
+    /// The text of the last messages the Account sent from `email`, newest first, for the
+    /// sent-mail finder (`hyperbox_signature::sent::find`).
+    pub async fn sent_bodies(
+        &self,
+        id: AccountId,
+        email: &str,
+        limit: usize,
+    ) -> Result<Vec<String>> {
+        use hyperbox_core::contract::model::FolderRole;
+        use hyperbox_core::contract::query::{FolderRef, Query, Term};
+        use hyperbox_core::contract::store::Page;
+        let email = email.trim().to_lowercase();
+        self.read(move |store| {
+            let query = Query::default()
+                .and(Term::Account(id))
+                .and(Term::In(FolderRef::Role(FolderRole::Sent)))
+                .and(Term::From(email.clone()));
+            let page = Page {
+                before: None,
+                limit: limit as u32,
+            };
+            let mut bodies = Vec::new();
+            for row in store.threads(&query, page)? {
+                for (meta, body) in store.thread(row.id)?.into_iter().rev() {
+                    if !meta.from.email.eq_ignore_ascii_case(&email) || body.missing {
+                        continue;
+                    }
+                    let text = match (&body.text, &body.html) {
+                        (Some(text), _) => text.clone(),
+                        (None, Some(html)) => hyperbox_store::html_to_plain(html),
+                        (None, None) => continue,
+                    };
+                    bodies.push(text);
+                    break;
+                }
+                if bodies.len() >= limit {
+                    break;
+                }
+            }
+            Ok(bodies)
+        })
+        .await
+    }
+
+    /// This install's key for the image host (`hbi_` and 32 random bytes in base64url), made on
+    /// first use and kept in the keyring.
+    pub async fn image_host_key(&self) -> Result<String> {
+        use base64::Engine;
+        use hyperbox_auth::{INSTALL_SECRETS, SecretKind};
+        let secrets = self
+            .secrets
+            .clone()
+            .ok_or_else(|| Error::Storage("Hyperbox has no keyring here.".into()))?;
+        if let Some(key) = secrets
+            .load(INSTALL_SECRETS, SecretKind::ImageHostKey)
+            .await?
+        {
+            return Ok(key);
+        }
+        let mut bytes = [0u8; 32];
+        getrandom::fill(&mut bytes)
+            .map_err(|_| Error::Storage("Hyperbox could not make a key.".into()))?;
+        let key = format!(
+            "hbi_{}",
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+        );
+        secrets
+            .store(INSTALL_SECRETS, SecretKind::ImageHostKey, &key)
+            .await?;
+        Ok(key)
+    }
+
     /// Reads Gmail's send-as addresses of a Google Account and fills in what is not set.
     pub async fn import_gmail_identities(&self, id: AccountId) -> Result<()> {
         let account = self

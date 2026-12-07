@@ -98,6 +98,8 @@ SettingsPage {
     signal identitySaved(string address, string name)
     signal identityRemoved(string address)
     signal signatureSaved(string address, var signature)
+    // The signature window for `address`, which starts from `name`.
+    signal signatureWindowRequested(string address, string name)
     signal importClicked()
     // Gmail's list is read.
     property bool importing: false
@@ -537,6 +539,7 @@ SettingsPage {
         onIdentitySaved: (address, name) => root.identitySaved(address, name)
         onIdentityRemoved: address => root.identityRemoved(address)
         onSignatureSaved: (address, signature) => root.signatureSaved(address, signature)
+        onSignatureWindowRequested: (address, name) => root.signatureWindowRequested(address, name)
         onImportClicked: root.importClicked()
     }
 

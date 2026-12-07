@@ -29,10 +29,15 @@ pub enum SecretKind {
     /// The booking service's API key. It belongs to the install,
     /// not to an Account: the app keeps it under [`BOOKING_ACCOUNT`].
     BookingKey,
+    /// This install's key for the signature image host. It belongs to the install: the app
+    /// keeps it under [`INSTALL_SECRETS`].
+    ImageHostKey,
 }
 
 /// The id the booking key is kept under: no Account has it (store ids start at 1).
 pub const BOOKING_ACCOUNT: AccountId = AccountId(0);
+/// The id the install's own secrets are kept under (the booking key's too).
+pub const INSTALL_SECRETS: AccountId = BOOKING_ACCOUNT;
 
 impl From<GrantId> for SecretKind {
     fn from(grant: GrantId) -> Self {
@@ -56,6 +61,7 @@ impl SecretKind {
             SecretKind::Password => "password",
             SecretKind::CalendarPassword => "calendar-password",
             SecretKind::BookingKey => "booking-api-key",
+            SecretKind::ImageHostKey => "image-host-key",
         }
     }
 }

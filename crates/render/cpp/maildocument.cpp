@@ -78,6 +78,37 @@ QSGClipNode* clipNode(const QRectF& rect)
 }
 
 // The one thread every page lays out in; it ends with the application.
+// The box of an element's content: the union of its leaves (words, spaces, images) that the
+// layout placed, so a block's box fits its text, not the width of its column.
+void leafBounds(const litehtml::element::ptr& el, QRectF& box)
+{
+    if (el->children().empty()) {
+        const litehtml::position p = el->get_placement();
+        if (p.width <= 0 || p.height <= 0) return;
+        const QRectF r(p.x, p.y, p.width, p.height);
+        box = box.isNull() ? r : box.united(r);
+        return;
+    }
+    for (const auto& child : el->children()) leafBounds(child, box);
+}
+
+// Every element under `el` that carries `attribute`, in document order.
+void collectMarks(const litehtml::element::ptr& el, const char* attribute, std::vector<Mark>& out)
+{
+    for (const auto& child : el->children()) {
+        if (const char* value = child->get_attr(attribute)) {
+            QRectF box;
+            leafBounds(child, box);
+            if (box.isNull()) {
+                const litehtml::position p = child->get_placement();
+                box = QRectF(p.x, p.y, p.width, p.height);
+            }
+            if (box.width() > 0 && box.height() > 0) out.push_back({ QString::fromUtf8(value), box });
+        }
+        collectMarks(child, attribute, out);
+    }
+}
+
 QThread* layoutThread()
 {
     static QThread* thread = [] {
@@ -135,6 +166,49 @@ void MailDocument::setHtml(const QString& html)
     clearSelection();
     emit htmlChanged();
     scheduleLayout(html.isEmpty() ? "html-empty" : "html");
+}
+
+void MailDocument::setMarkAttribute(const QString& attribute)
+{
+    if (m_markAttribute == attribute) return;
+    m_markAttribute = attribute;
+    emit markAttributeChanged();
+    scheduleLayout("marks");
+}
+
+QVariantList MailDocument::marks() const
+{
+    QVariantList out;
+    if (!m_drawing) return out;
+    for (const Mark& mark : m_drawing->marks) {
+        const QRectF r = toItem(mark.rect);
+        out.append(QVariantMap {
+            { QStringLiteral("name"), mark.name },
+            { QStringLiteral("x"), r.x() },
+            { QStringLiteral("y"), r.y() },
+            { QStringLiteral("width"), r.width() },
+            { QStringLiteral("height"), r.height() },
+        });
+    }
+    return out;
+}
+
+QString MailDocument::markAt(qreal x, qreal y, qreal slop) const
+{
+    if (!m_drawing) return {};
+    const QPointF point(x, y);
+    const Mark* best = nullptr;
+    qreal bestArea = 0;
+    for (const Mark& mark : m_drawing->marks) {
+        const QRectF r = toItem(mark.rect).adjusted(-slop, -slop, slop, slop);
+        if (!r.contains(point)) continue;
+        const qreal area = r.width() * r.height();
+        if (!best || area < bestArea) {
+            best = &mark;
+            bestArea = area;
+        }
+    }
+    return best ? best->name : QString();
 }
 
 void MailDocument::setImages(bool images)
@@ -308,6 +382,7 @@ void LayoutWorker::run(LayoutJobPtr job)
         drawing->fonts = c.fonts;
         for (auto& font : drawing->fonts) font.widths = {};
         drawing->images = std::move(c.images);
+        if (!job->markAttribute.isEmpty() && document->root()) collectMarks(document->root(), job->markAttribute.constData(), drawing->marks);
         result->drawing = std::move(drawing);
         result->container = container;
         result->document = document;
@@ -421,6 +496,7 @@ void MailDocument::layout()
     job->fitScale = m_fitScale;
     job->defaultFont = m_defaultFont;
     job->remoteImages = m_images;
+    job->markAttribute = m_markAttribute.toUtf8();
     windowMetrics(job->screen, job->devicePixelRatio);
     job->sources = m_sources;
     if (m_drawing) {
@@ -503,6 +579,7 @@ void MailDocument::applyLayout(const LayoutResultPtr& result)
             emit measuredChanged();
         }
         if (hasSelection()) clearSelection();
+        emit marksChanged();
         ++m_layouts;
         m_layoutWidth = job.width;
         emit layoutsChanged();

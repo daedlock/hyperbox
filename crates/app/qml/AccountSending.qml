@@ -47,11 +47,14 @@ ColumnLayout {
     readonly property alias repliesSwitch: repliesSwitch
     readonly property alias aboveSwitch: aboveSwitch
     readonly property alias importButton: importButton
+    readonly property alias designButton: designButton
 
     signal senderNameSaved(string name)
     signal identitySaved(string address, string name)
     signal identityRemoved(string address)
     signal signatureSaved(string address, var signature)
+    // Opens the signature window for `address` (logo, colour, links, AI), starting from `name`.
+    signal signatureWindowRequested(string address, string name)
     signal importClicked()
 
     Layout.fillWidth: true
@@ -233,6 +236,17 @@ ColumnLayout {
                 FormatBar {
                     editor: signatureEditor
                     Layout.leftMargin: -4
+                }
+            }
+            SettingRow {
+                title: qsTr("Designed signature")
+                description: qsTr("A logo, a colour and links, made in its own window.")
+                Button {
+                    id: designButton
+                    objectName: "signatureDesignButton"
+                    icon.name: "pencil"
+                    text: qsTr("Edit")
+                    onClicked: root.signatureWindowRequested(root.current.address, root.current.name || root.own.name || root.account.name || "")
                 }
             }
             SettingRow {

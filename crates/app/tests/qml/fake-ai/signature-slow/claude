@@ -1,0 +1,6 @@
+#!/bin/sh
+# A fake Claude Code that never answers: the signature window shows AI at work until Stop.
+PATH=/usr/bin:/bin
+export PATH
+cat > /dev/null
+exec sleep 600

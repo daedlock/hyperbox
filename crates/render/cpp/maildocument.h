@@ -42,6 +42,8 @@ struct LayoutJob {
     qreal fitScale = 1;
     QFont defaultFont;
     bool remoteImages = false;
+    // The attribute whose elements the page reports (`marks`), empty for none.
+    QByteArray markAttribute;
     QSizeF screen;
     // Device px per item px: the images decode at the size they show.
     qreal devicePixelRatio = 1;
@@ -59,6 +61,13 @@ struct LayoutJob {
 };
 using LayoutJobPtr = std::shared_ptr<LayoutJob>;
 
+// An element that carries the page's mark attribute: the attribute's value and the box of its
+// content (the union of its text and images, so the box fits the words), in page px.
+struct Mark {
+    QString name;
+    QRectF rect;
+};
+
 // What a layout drew, apart from the document that drew it: the page reads it on the GUI thread
 // (hit tests) and in the scene graph's sync while the worker may lay the same document out again.
 struct Drawing {
@@ -66,6 +75,7 @@ struct Drawing {
     std::vector<HtmlContainer::Font> fonts;
     QHash<QString, QImage> images;
     HtmlContainer::ShapedRuns shaped;
+    std::vector<Mark> marks;
 };
 
 // What a layout made: the drawing, and the container with the document for hit tests and the
@@ -155,6 +165,12 @@ class MailDocument : public QQuickItem {
     Q_PROPERTY(qreal layoutWidth READ layoutWidth NOTIFY layoutsChanged)
     Q_PROPERTY(QUrl hoveredLink READ hoveredLink NOTIFY hoveredLinkChanged)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged)
+    // The elements that carry this attribute (`data-hb` in the signature window) are reported in
+    // `marks` after each layout: [{ name, x, y, width, height }] in item coordinates, in document
+    // order, each box fitted to the element's text and images. The boxes are measured in the
+    // layout thread with the layout; empty: none.
+    Q_PROPERTY(QString markAttribute READ markAttribute WRITE setMarkAttribute NOTIFY markAttributeChanged)
+    Q_PROPERTY(QVariantList marks READ marks NOTIFY marksChanged)
 
 public:
     explicit MailDocument(QQuickItem* parent = nullptr);
@@ -184,6 +200,9 @@ public:
     qreal layoutWidth() const { return m_layoutWidth; }
     QUrl hoveredLink() const { return m_hoveredLink; }
     bool hasSelection() const { return m_selectionStart >= 0 && m_selectionEnd >= 0; }
+    QString markAttribute() const { return m_markAttribute; }
+    void setMarkAttribute(const QString& attribute);
+    QVariantList marks() const;
 
     // An image the host fetched for `imageRequested`: its bytes, or a `data:` URL of them (any
     // bytes: a failed decode shows nothing).
@@ -202,6 +221,9 @@ public:
     Q_INVOKABLE void copy();
     // The link at a point of the item, empty when none.
     Q_INVOKABLE QUrl linkAt(qreal x, qreal y) const;
+    // The mark (see `markAttribute`) at a point of the item: the smallest box that holds it,
+    // grown by `slop` px on each side; empty when none.
+    Q_INVOKABLE QString markAt(qreal x, qreal y, qreal slop = 0) const;
     // For tests: `text` where a text run first holds it: { x, y, width, height, family,
     // pixelSize, weight, text (the whole run), color } in item coordinates, or an empty map.
     Q_INVOKABLE QVariantMap probe(const QString& text) const;
@@ -232,6 +254,8 @@ signals:
     void layoutsChanged();
     void hoveredLinkChanged();
     void selectionChanged();
+    void markAttributeChanged();
+    void marksChanged();
     // The page has its height (after each layout at a new width or zoom too).
     void pageMeasured(qreal height);
     void linkClicked(const QUrl& link);
@@ -281,6 +305,7 @@ private:
     void windowMetrics(QSizeF& screen, qreal& devicePixelRatio) const;
 
     QString m_html;
+    QString m_markAttribute;
     bool m_images = false;
     QFont m_defaultFont;
     qreal m_textZoom = 1;

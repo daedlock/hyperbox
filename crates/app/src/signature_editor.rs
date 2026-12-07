@@ -188,7 +188,9 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use hyperbox_ai::{AiError, Env, FailKind, Tool};
 use hyperbox_core::contract::model::AccountId;
-use hyperbox_signature::ai::{Facts, change_task, read_answer, suggest_task};
+use hyperbox_signature::ai::{
+    Facts, change_task, current_html, images, read_answer_with, suggest_task,
+};
 use hyperbox_signature::color::Oklch;
 use hyperbox_signature::site::Site;
 use hyperbox_signature::{Accent, Design, ImageHost, Logo, LogoSize, Rgb, Signature, StoredError};
@@ -208,7 +210,8 @@ enum Job {
     Render {
         generation: u64,
         sig: Box<Signature>,
-        logo: Option<LocalLogo>,
+        /// The images the preview shows from memory: the logo and an AI design's own.
+        images: Vec<LocalLogo>,
     },
     /// The stored form with its mail HTML, and the icons to upload.
     Save {
@@ -289,6 +292,9 @@ pub struct SignatureEditorRust {
     /// The logos this window has the bytes of (picked or fetched), by their hosted address: the
     /// preview shows them as data, with their file name and size line.
     known: std::collections::HashMap<String, KnownLogo>,
+    /// The bytes of the images AI made in this window, by host address: Save uploads the ones
+    /// the saved signature shows.
+    made: std::collections::HashMap<String, Vec<u8>>,
     save_waits: bool,
 }
 
@@ -341,6 +347,7 @@ impl Default for SignatureEditorRust {
             found: None,
             picked: None,
             known: Default::default(),
+            made: Default::default(),
             save_waits: false,
         }
     }
@@ -382,10 +389,10 @@ fn answer(job: Job, cache: &mut IconCache, done: &impl Fn(Done) -> bool) -> bool
         Job::Render {
             generation,
             sig,
-            logo,
+            images,
         } => done(Done::Render(
             generation,
-            preview::render_all(&sig, cache, logo.as_ref()),
+            preview::render_all(&sig, cache, &images),
         )),
         Job::Save { generation, sig } => {
             let set = preview::icons(&sig, cache);
@@ -432,6 +439,33 @@ fn glyphs(cache: &mut IconCache) -> String {
         out.insert(kind.id().into(), json!({ "field": field, "row": row }));
     }
     Value::Object(out).to_string()
+}
+
+/// The hosted images of an HTML (an AI design's own images).
+fn html_images(html: &str) -> Vec<String> {
+    let mut urls = Vec::new();
+    let mut rest = html;
+    while let Some(at) = rest.find(hyperbox_signature::IMAGE_HOST) {
+        let tail = &rest[at..];
+        let end = tail.find(['"', '\'', ' ', '>']).unwrap_or(tail.len());
+        let url = &tail[..end];
+        if hyperbox_signature::is_hosted_image(url) && !urls.iter().any(|u| u == url) {
+            urls.push(url.to_owned());
+        }
+        rest = &tail[end..];
+    }
+    urls
+}
+
+/// Every hosted image the signature shows: the logo and an AI design's own.
+fn image_urls(sig: &Signature) -> Vec<String> {
+    let mut urls: Vec<String> = sig.fields.logo.iter().map(|l| l.url.clone()).collect();
+    for url in html_images(&sig.html) {
+        if !urls.contains(&url) {
+            urls.push(url);
+        }
+    }
+    urls
 }
 
 /// What the AI bar says after a failed run.
@@ -578,12 +612,15 @@ impl qobject::SignatureEditor {
         self.as_mut().set_model_json(QString::from(model.as_str()));
         self.as_mut().set_dirty(dirty);
         self.as_mut().set_can_undo(can_undo);
-        let logo = sig.fields.logo.as_ref().and_then(|l| {
-            self.rust().known.get(&l.url).map(|k| LocalLogo {
-                url: l.url.clone(),
-                data: k.data.clone(),
+        let images: Vec<LocalLogo> = image_urls(&sig)
+            .into_iter()
+            .filter_map(|url| {
+                self.rust().known.get(&url).map(|k| LocalLogo {
+                    data: k.data.clone(),
+                    url,
+                })
             })
-        });
+            .collect();
         let generation = {
             let mut rust = self.as_mut().rust_mut();
             rust.render_generation += 1;
@@ -594,7 +631,7 @@ impl qobject::SignatureEditor {
         self.send(Job::Render {
             generation,
             sig: Box::new(sig),
-            logo,
+            images,
         });
     }
 
@@ -694,6 +731,13 @@ impl qobject::SignatureEditor {
         if let Some(l) = logo.filter(|_| image.is_empty()) {
             self.as_mut().fetch_logo(l);
         }
+        let own: Vec<String> = self
+            .edits()
+            .map(|e| html_images(&e.sig.html))
+            .unwrap_or_default();
+        for url in own {
+            self.as_mut().fetch_image(url);
+        }
         self.refresh("fresh", String::new());
     }
 
@@ -724,6 +768,38 @@ impl qobject::SignatureEditor {
                         data,
                         name: "Logo".into(),
                         meta,
+                    },
+                );
+                editor.refresh("paint", String::new());
+            });
+        });
+    }
+
+    /// An AI design's own image, fetched once for the preview.
+    fn fetch_image(self: Pin<&mut Self>, url: String) {
+        if self.rust().known.contains_key(&url) || !self.upload_mode().is_empty() {
+            return;
+        }
+        let qt = self.qt_thread();
+        let generation = self.rust().open_generation;
+        crate::thread_reader::image_runtime().spawn(async move {
+            let Some(bytes) = crate::thread_reader::remote_image(&url).await else {
+                return;
+            };
+            let Ok(picked) = logo::read(bytes) else {
+                return;
+            };
+            let _ = qt.queue(move |mut editor| {
+                if editor.rust().open_generation != generation {
+                    return;
+                }
+                let data = preview::data_url(&picked.bytes, picked.mime);
+                editor.as_mut().rust_mut().known.insert(
+                    url,
+                    KnownLogo {
+                        data,
+                        name: String::new(),
+                        meta: String::new(),
                     },
                 );
                 editor.refresh("paint", String::new());
@@ -1120,6 +1196,9 @@ impl qobject::SignatureEditor {
             None => {
                 let f = &current.fields;
                 suggest_task(&Facts {
+                    title: f.title.clone(),
+                    phone: f.phone.clone(),
+                    current: Some(current_html(&current)),
                     name: f.name.clone(),
                     domain: hyperbox_signature::site::company_domain(&self.address().to_string()),
                     company: f.company.clone(),
@@ -1164,8 +1243,15 @@ impl qobject::SignatureEditor {
                         let mut task = task;
                         task.model = model;
                         let run = hyperbox_ai::backend(tool, env).run(task);
+                        // The answer's own images are made before it shows: drawn, or fetched
+                        // and checked, with their image host addresses.
+                        let made = async {
+                            let mut answer = run.finish().await?;
+                            let images = images::resolve(&mut answer.value).await;
+                            Ok((answer, images))
+                        };
                         tokio::select! {
-                            answer = run.finish() => Some(answer),
+                            answer = made => Some(answer),
                             // Dropping the run stops the tool.
                             _ = stop.notified() => None,
                         }
@@ -1185,7 +1271,7 @@ impl qobject::SignatureEditor {
         mut self: Pin<&mut Self>,
         generation: u64,
         base: Signature,
-        result: Option<Result<hyperbox_ai::Answer, AiError>>,
+        result: Option<Result<(hyperbox_ai::Answer, Vec<images::Made>), AiError>>,
     ) {
         if generation != self.rust().ai_generation {
             return;
@@ -1197,7 +1283,27 @@ impl qobject::SignatureEditor {
             self.as_mut().set_ai_phase(QString::from("idle"));
             return;
         };
-        let read = result.and_then(|answer| read_answer(&answer.value, &base));
+        let read = result.and_then(|(answer, made)| {
+            let next = read_answer_with(&answer.value, &base, &made)?;
+            Ok((next, made))
+        });
+        let read = read.map(|(next, made)| {
+            // The preview shows the new images from memory; Save uploads them.
+            for image in made {
+                let data = preview::data_url(&image.bytes, image.mime);
+                let rust = &mut self.as_mut().rust_mut();
+                rust.known.insert(
+                    image.url.clone(),
+                    KnownLogo {
+                        data,
+                        name: String::new(),
+                        meta: String::new(),
+                    },
+                );
+                rust.made.insert(image.url, image.bytes);
+            }
+            next
+        });
         match read {
             Ok(next) => {
                 let Some(before) = self.as_mut().edit_with(|e| {
@@ -1288,6 +1394,20 @@ impl qobject::SignatureEditor {
         let account = AccountId(self.rust().account as i64);
         let address = self.address().to_string();
         let real_upload = self.upload_mode().is_empty();
+        // The images AI made that the saved mail shows go up with the icons.
+        let mail = stored
+            .get(sender::MAIL_HTML)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let mut icons = icons;
+        icons.extend(
+            self.rust()
+                .made
+                .iter()
+                .filter(|(url, _)| mail.contains(url.as_str()))
+                .map(|(_, bytes)| bytes.clone()),
+        );
         let qt = self.qt_thread();
         service().spawn(async move {
             let result = service()
@@ -1406,6 +1526,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn finds_the_hosted_images_of_a_design() {
+        let a = format!("{}{}.png", hyperbox_signature::IMAGE_HOST, "a".repeat(64));
+        let b = format!("{}{}.jpg", hyperbox_signature::IMAGE_HOST, "b".repeat(64));
+        let html = format!(
+            "<img src=\"{a}\"><img src='{b}'><img src=\"{a}\"><img src=\"https://example.com/x.png\"><img src=\"{}zz.png\">",
+            hyperbox_signature::IMAGE_HOST
+        );
+        assert_eq!(html_images(&html), [a.clone(), b]);
+        let mut sig = edit::start("Lina Haddad", "lina@acme.example.com");
+        sig.html = format!("<img src=\"{a}\">");
+        sig.fields.logo = Some(Logo {
+            url: a.clone(),
+            width: 1,
+            height: 1,
+            size: LogoSize::M,
+        });
+        assert_eq!(image_urls(&sig), [a], "the logo once");
+    }
+
+    #[test]
     fn error_texts_name_the_tool_and_the_next_step() {
         assert_eq!(
             ai_error_text("Claude Code", &AiError::NotSignedIn),
@@ -1441,7 +1581,7 @@ mod tests {
             tx.send(Job::Render {
                 generation,
                 sig: Box::new(sig.clone()),
-                logo: None,
+                images: Vec::new(),
             })
             .unwrap();
         }

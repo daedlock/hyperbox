@@ -10,7 +10,8 @@
 # icu4c, vpk (dotnet tool install -g vpk --version 1.2.161) and dmgbuild (pip install dmgbuild).
 # Signing: APPLE_SIGN_IDENTITY names a code signing identity in the keychain (its SHA-1 hash or
 # its name): Hyperbox's self-signed certificate, or a "Developer ID Application" certificate. With
-# a Developer ID, APPLE_NOTARY_PROFILE names a notarytool keychain profile. Without an identity
+# a Developer ID, APPLE_NOTARY_PROFILE names a notarytool keychain profile, and the DMG is signed
+# and notarized too (only then: see below). Without an identity
 # the bundle gets an ad hoc signature (docs/release.md).
 # The OAuth clients and the logo key come from the environment (see docs/release.md).
 set -euo pipefail
@@ -91,12 +92,13 @@ dmg="$out/Hyperbox-$version-$channel.dmg"
 rm -f "$dmg"
 dmgbuild -s packaging/macos/dmg/settings.py -D app="$final" -D background="$work/background.tiff" \
   -D icon="$PWD/crates/desktop/data/icons/macos/hyperbox-volume.icns" "Hyperbox" "$dmg"
-if [ -n "$identity" ]; then
+# Only a notarized image gets a signature. macOS checks a signed image when it opens, so a
+# self-signed or not-yet-notarized one stops at "Not Opened" before anyone sees the app. macOS
+# does not check an unsigned image, and the app inside it gets the usual Open Anyway.
+if [ -n "$notary" ]; then
   codesign --force --sign "$identity" --timestamp "$dmg"
-  if [ -n "$notary" ]; then
-    xcrun notarytool submit "$dmg" --keychain-profile "$notary" --wait
-    xcrun stapler staple "$dmg"
-  fi
+  xcrun notarytool submit "$dmg" --keychain-profile "$notary" --wait
+  xcrun stapler staple "$dmg"
 fi
 rm -rf "$work"
 echo "built $dmg"

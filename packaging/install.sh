@@ -1,8 +1,8 @@
 #!/bin/sh
 # Hyperbox installer: curl -fsSL https://hyperbox.email/install.sh | sh
 #
-# It installs the AppImage for your user, in ~/.local/share/hyperbox (a folder you can write to,
-# so the app updates itself in place), links ~/.local/bin/hyperbox to it, and adds Hyperbox to
+# It installs the AppImage for your user, as ~/Applications/Hyperbox.AppImage (the usual place
+# for AppImages, a folder you can write to, so the app updates itself in place), links ~/.local/bin/hyperbox to it, and adds Hyperbox to
 # your launcher. Run it again to update or repair; `sh -s -- --uninstall` removes it. When
 # Hyperbox is installed already in another place (an AppImage manager, the AUR package), it stops
 # and changes nothing; `--force` installs its own copy anyway.
@@ -13,7 +13,7 @@
 #   HYPERBOX_VERSION=X.Y.Z      install this release, not the latest (the same as --version)
 #   HYPERBOX_RELEASE_BASE_URL   a mirror of https://github.com/daedlock/hyperbox/releases, with
 #                               the same layout: latest/download/<file>, download/vX.Y.Z/<file>
-#   HYPERBOX_INSTALL_DIR        the AppImage's folder (default ~/.local/share/hyperbox); on macOS
+#   HYPERBOX_INSTALL_DIR        the AppImage's folder (default ~/Applications); on macOS
 #                               the folder of Hyperbox.app (default /Applications)
 #   HYPERBOX_BIN_DIR            where the `hyperbox` link goes (default ~/.local/bin)
 #   NO_COLOR=1                  no colors and no animation
@@ -48,7 +48,7 @@ Environment:
   HYPERBOX_VERSION=X.Y.Z      the same as --version
   HYPERBOX_RELEASE_BASE_URL   a mirror of https://github.com/daedlock/hyperbox/releases
                               (latest/download/<file>, download/vX.Y.Z/<file>)
-  HYPERBOX_INSTALL_DIR        the AppImage's folder (default ~/.local/share/hyperbox);
+  HYPERBOX_INSTALL_DIR        the AppImage's folder (default ~/Applications);
                               on macOS the folder of Hyperbox.app (default /Applications)
   HYPERBOX_BIN_DIR            where the hyperbox link goes (default ~/.local/bin)
   NO_COLOR=1                  no colors and no animation
@@ -820,8 +820,12 @@ linux_main() {
     fi
     data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
     config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
-    install_dir=$(dir_path HYPERBOX_INSTALL_DIR "${HYPERBOX_INSTALL_DIR:-$HOME/.local/share/hyperbox}") || exit 1
+    install_dir=$(dir_path HYPERBOX_INSTALL_DIR "${HYPERBOX_INSTALL_DIR:-$HOME/Applications}") || exit 1
     app="$install_dir/Hyperbox.AppImage"
+    # Where the installers before ~/Applications put it. That copy is this installer's own: an
+    # install moves it, an uninstall removes it.
+    old_app=""
+    [ -n "${HYPERBOX_INSTALL_DIR:-}" ] || old_app="$HOME/.local/share/hyperbox/Hyperbox.AppImage"
     bin_dir=$(dir_path HYPERBOX_BIN_DIR "${HYPERBOX_BIN_DIR:-$HOME/.local/bin}") || exit 1
     link="$bin_dir/hyperbox"
     entry="$data_home/applications/$APP_ID.desktop"
@@ -837,6 +841,7 @@ linux_install() {
     check_glibc
     have curl || have wget || err "This installer needs curl or wget." "Install curl with your package manager, then run it again."
     have sha256sum || have shasum || have openssl || err "This installer needs sha256sum to check the download." "Install coreutils, then run it again."
+    move_old_copy
     check_other_install
     if have pacman && [ "$aur" = no ]; then
         say "Arch Linux: the AUR package is the native choice (pacman updates it):"
@@ -938,6 +943,27 @@ linux_install() {
     printf '\n'
 }
 
+# The AppImage of an older installer moves to $app with one rename, so the person keeps one copy.
+# The launcher entry names the old path until `--register` writes it again (the entry has the
+# AppImage's marker, so the app takes it over).
+move_old_copy() {
+    [ -n "$old_app" ] && [ -f "$old_app" ] && [ ! -L "$old_app" ] && [ ! -e "$app" ] || return 0
+    if running "$old_app"; then
+        err "Hyperbox is running from $old_app." \
+            "Quit it first (tray menu > Quit, or Ctrl+Q), then run this again: it moves Hyperbox to $install_dir."
+    fi
+    mkdir -p "$install_dir" || err "Cannot make $install_dir." "Check that you can write to its parent folder."
+    mv "$old_app" "$app" || err "Cannot move $old_app to $app." "Check that you can write to $install_dir."
+    rmdir "${old_app%/*}" 2>/dev/null || true
+    ok "Moved Hyperbox to $app"
+}
+
+# running PATH: a Hyperbox runs from the AppImage at PATH. The running app's command line starts
+# with the AppImage's path; its name is not "hyperbox".
+running() {
+    have pgrep && pgrep -f -- "^$1( |\$)" >/dev/null 2>&1
+}
+
 # --- another install --------------------------------------------------------------------------
 
 # Another Hyperbox (an AppImage in another place, the AUR package) updates itself: a second copy
@@ -1024,8 +1050,10 @@ exec_paths() {
         }' "$1"
 }
 
-# other_appimage PATH: prints PATH when it is a Hyperbox AppImage (an AppImage with "hyperbox" in
-# its name) and not the installer's own.
+# other_appimage PATH: prints the file that PATH names when it is a Hyperbox AppImage (an AppImage
+# with "hyperbox" in its name) and not the installer's own. The file, not PATH: a link (the
+# `hyperbox` on the PATH) and the file it names are one copy, and the link may be the one that
+# this install takes over.
 other_appimage() {
     [ -n "$1" ] && [ -f "$1" ] || return 0
     real=$(readlink -f -- "$1" 2>/dev/null) || return 0
@@ -1036,7 +1064,7 @@ other_appimage() {
     esac
     # A type 2 AppImage has "AI" and 2 at byte 8.
     [ "$(od -An -tx1 -j8 -N3 -- "$real" 2>/dev/null | tr -d ' \n')" = 414902 ] || return 0
-    printf '%s\n' "$1"
+    printf '%s\n' "$real"
 }
 
 check_glibc() {
@@ -1220,9 +1248,18 @@ session_help() {
 
 # --- uninstall --------------------------------------------------------------------------------
 
+# names_app FILE: a launcher file names this installer's AppImage, at $app or at $old_app.
+names_app() {
+    for p in "$app" ${old_app:+"$old_app"}; do
+        if grep -qxF "TryExec=$p" "$1" || grep -qF "\"$p\"" "$1"; then
+            return 0
+        fi
+    done
+    return 1
+}
+
 linux_uninstall() {
-    # The running app's command line starts with the AppImage's path; its name is not "hyperbox".
-    if have pgrep && pgrep -f -- "^$app( |\$)" >/dev/null 2>&1; then
+    if running "$app" || { [ -n "$old_app" ] && running "$old_app"; }; then
         err "Hyperbox is running." "Quit it first (tray menu > Quit, or Ctrl+Q), then run this again."
     fi
     removed=0
@@ -1232,22 +1269,28 @@ linux_uninstall() {
         removed=1
     fi
     rmdir "$install_dir" 2>/dev/null || true
-    if [ -L "$link" ] && [ "$(readlink "$link")" = "$app" ]; then
+    if [ -n "$old_app" ] && [ -f "$old_app" ] && [ ! -L "$old_app" ]; then
+        rm -f "$old_app"
+        ok "Removed $old_app"
+        rmdir "${old_app%/*}" 2>/dev/null || true
+        removed=1
+    fi
+    if [ -L "$link" ] && { [ "$(readlink "$link")" = "$app" ] || { [ -n "$old_app" ] && [ "$(readlink "$link")" = "$old_app" ]; }; }; then
         rm -f "$link"
         ok "Removed $link"
     fi
 
-    # The launcher files: only the ones that the AppImage at this path wrote (the same test as
-    # the app: a tool that edits desktop entries may drop the marker, not the path).
+    # The launcher files: only the ones that the AppImage at this path (or the old one) wrote
+    # (the same test as the app: a tool that edits desktop entries may drop the marker, not the
+    # path).
     owned=no
     if [ -f "$entry" ]; then
-        if grep -qxF "TryExec=$app" "$entry" || grep -qF "\"$app\"" "$entry" ||
-            { grep -qx "$MARKER" "$entry" && ! grep -q '^TryExec=' "$entry"; }; then
+        if names_app "$entry" || { grep -qx "$MARKER" "$entry" && ! grep -q '^TryExec=' "$entry"; }; then
             owned=yes
         else
             warn "The launcher entry $entry is of another install; it stays."
         fi
-    elif [ -f "$service" ] && grep -qF "\"$app\"" "$service"; then
+    elif [ -f "$service" ] && names_app "$service"; then
         owned=yes
     fi
     if [ "$owned" = yes ]; then
@@ -1259,7 +1302,7 @@ linux_uninstall() {
         removed=1
     fi
     autostart="$config_home/autostart/$APP_ID.desktop"
-    if [ -f "$autostart" ] && grep -qF "$app" "$autostart"; then
+    if [ -f "$autostart" ] && { grep -qF "$app" "$autostart" || { [ -n "$old_app" ] && grep -qF "$old_app" "$autostart"; }; }; then
         rm -f "$autostart"
         ok "Removed the start-at-login entry."
     fi

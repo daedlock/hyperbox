@@ -152,6 +152,18 @@ Window {
         property string internalDomains: ""
     }
 
+    // Settings › AI › AI in Hyperbox (docs/adr/0024): off until the person turns it on; an empty
+    // tool is the first one that is ready, an empty model the tool's own default. Agents cannot
+    // change these (not in AgentSettings' stores).
+    Settings {
+        id: aiSettings
+        location: AppInfo.settingsFile
+        category: "ai"
+        property bool enabled: false
+        property string tool: ""
+        property string model: ""
+    }
+
     Settings {
         id: privacySettings
         location: AppInfo.settingsFile
@@ -899,6 +911,7 @@ Window {
                 desktop: window.desktop
                 advanced: advancedSettings
                 compose: composeSettings
+                ai: aiSettings
                 privacy: privacySettings
                 onClosed: window.closeSettings()
                 onAdded: (name, calendars) => {

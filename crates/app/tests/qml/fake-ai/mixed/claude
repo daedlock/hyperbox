@@ -1,0 +1,8 @@
+#!/bin/sh
+# A fake Claude Code for the Settings › AI tests and captures: installed and signed in. The
+# tests search only these folders, so a real tool is never found or started.
+case "$1 $2" in
+    "--version "*) echo "2.1.0 (Claude Code)" ;;
+    "auth status") /bin/sleep 0.5; echo '{"loggedIn": true}' ;;
+    *) exit 2 ;;
+esac

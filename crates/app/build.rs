@@ -158,6 +158,7 @@ fn main() {
             .files([
                 "src/account_setup.rs",
                 "src/agent_settings.rs",
+                "src/ai_tools.rs",
                 "src/booking.rs",
                 "src/app_info.rs",
                 "src/updates.rs",

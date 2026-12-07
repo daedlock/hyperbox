@@ -1,0 +1,3 @@
+#!/bin/sh
+# A fake Claude Code that takes its time: Settings › AI shows "Looking for AI tools…".
+/bin/sleep 12

@@ -89,37 +89,41 @@ pub fn theme_qml(tokens: &Tokens) -> Result<String, Error> {
         .iter()
         .map(|t| t.name.as_str())
         .collect();
-    for t in &tokens.color.tokens {
-        // A surface-X with an island-X switches to it on islands (the card on an island).
+    // An inverted-X has no property of its own: X reads it.
+    for t in tokens
+        .color
+        .tokens
+        .iter()
+        .filter(|t| !t.name.starts_with("inverted-"))
+    {
+        let name = camel(&t.name);
+        // A surface-X with an island-X switches to it on islands (the card on an island), and an X
+        // with an inverted-X switches to it on inverted islands. The island-X named here is the
+        // property, so it switches again on inverted islands.
         let island = t
             .name
             .strip_prefix("surface-")
             .map(|rest| format!("island-{rest}"))
             .filter(|island| names.contains(&island.as_str()));
-        match island {
-            Some(island) => {
-                let _ = writeln!(
-                    q,
-                    "    readonly property color {0}: islands ? _palette.{1} : _palette.{0}",
-                    camel(&t.name),
-                    camel(&island)
-                );
+        let inverted = format!("inverted-{}", t.name);
+        let value = match island {
+            Some(island) => format!("islands ? {} : _palette.{name}", camel(&island)),
+            None if names.contains(&inverted.as_str()) => {
+                format!("inverted ? _palette.{} : _palette.{name}", camel(&inverted))
             }
-            None => {
-                let _ = writeln!(
-                    q,
-                    "    readonly property color {0}: _palette.{0}",
-                    camel(&t.name)
-                );
-            }
-        }
+            None => format!("_palette.{name}"),
+        };
+        let _ = writeln!(q, "    readonly property color {name}: {value}");
     }
 
     q.push_str(concat!(
-        "\n    // The layout (Settings › Appearance): classic | islands. Navigation sits on these colors,\n",
-        "    // so every theme works in both layouts: surface in classic, chrome on islands.\n",
+        "\n    // The layout (Settings › Appearance): classic | islands | inverted. Navigation sits on these\n",
+        "    // colors, so every theme works in every layout: surface in classic, chrome on islands.\n",
+        "    // Islands sit above a darker ground (Linear's order in dark themes); inverted islands sit\n",
+        "    // below a lighter one (JetBrains Islands).\n",
         "    property string layout: \"classic\"\n",
-        "    readonly property bool islands: layout === \"islands\"\n",
+        "    readonly property bool inverted: layout === \"inverted\"\n",
+        "    readonly property bool islands: layout === \"islands\" || inverted\n",
         "    readonly property color navGround: islands ? chrome : surface\n",
         "    readonly property color navHover: islands ? chromeHover : surfaceHover\n",
         "    readonly property color navSelected: islands ? chromeSelected : surfaceSelected\n",

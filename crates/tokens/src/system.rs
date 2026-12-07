@@ -132,6 +132,7 @@ pub fn system_theme(
 
 /// Grounds and lines: the tokens that move together when a theme keeps its source's ground lightness.
 pub(crate) fn is_ground(token: &str) -> bool {
+    let token = token.strip_prefix("inverted-").unwrap_or(token);
     ["canvas", "surface", "chrome", "island"]
         .iter()
         .any(|p| token.starts_with(p))

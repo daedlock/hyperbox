@@ -114,6 +114,29 @@ Item {
               then: () => {
                   check(test.settings.appearance.layout === "islands", "the layout is kept")
                   check(Theme.navGround === Theme.chrome, "the navigation sits on the chrome")
+                  check(Qt.colorEqual(Theme.chrome, Theme._palette.chrome), "islands read the island chrome")
+                  test.click(test.find(test.pages.layoutControl, "Inverted"))
+              } },
+            { what: "Inverted applies at once", until: () => Theme.inverted,
+              then: () => {
+                  check(test.settings.appearance.layout === "inverted", "the layout is kept")
+                  check(Theme.islands, "inverted islands are islands")
+                  test.click(test.find(test.pages.themeControl, "Dark"))
+              } },
+            // The two island layouts differ in dark themes only: islands sit above a darker
+            // chrome, inverted islands below a lighter one.
+            { what: "Dark inverted islands", until: () => Theme.current === "system-dark",
+              then: () => {
+                  check(Theme.chrome.hslLightness > Theme.island.hslLightness, "inverted: the chrome is lighter than the island")
+                  test.click(test.find(test.pages.layoutControl, "Islands"))
+              } },
+            { what: "Dark islands", until: () => !Theme.inverted && Theme.islands,
+              then: () => {
+                  check(Theme.chrome.hslLightness < Theme.island.hslLightness, "islands: the chrome is darker than the island")
+                  test.click(test.find(test.pages.themeControl, "Light"))
+              } },
+            { what: "Light again", until: () => Theme.current === "system-light",
+              then: () => {
                   check(test.pages.densityControl.value === "compact", "Compact is the default density")
                   test.click(test.find(test.pages.densityControl, "Comfortable"))
               } },

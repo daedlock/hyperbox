@@ -112,7 +112,7 @@ Window {
         property string theme: "desktop"
         // Another theme for the light version; empty: the same theme.
         property string themeLight: ""
-        // classic | islands
+        // classic | islands | inverted
         property string layout: "classic"
         // compact | comfortable
         property string density: "compact"

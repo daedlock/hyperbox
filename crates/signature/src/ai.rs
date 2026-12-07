@@ -20,14 +20,13 @@ use crate::render::{Icons, Paper, render};
 use crate::sanitize::{self, Policy};
 
 pub mod images;
-pub mod steps;
 
 /// The longest request a person can type.
 const MAX_WORDS: usize = 2000;
 const MAX_FIELD: usize = 120;
 const MAX_LINKS: usize = 10;
 
-/// Hyperbox's fixed instructions. They go on the tool's command line, so they hold no data of
+/// Hyperbox's fixed instructions. They go on the backend's command line, so they hold no data of
 /// the person's. They are a designer's brief: the rules alone gave loud, invented signatures.
 const SYSTEM_PROMPT: &str = r#"You are a senior brand designer. You design email signatures for Hyperbox, an email client. Answer only with the JSON object that the schema describes.
 
@@ -214,7 +213,20 @@ fn links_json(links: &[Link]) -> Value {
         .collect()
 }
 
-/// What the brief adds when the run has tools: a working folder and the tool's own tools.
+/// The answer's keys that start a step of their own, for [`hyperbox_ai::steps::Steps`]: the
+/// design's HTML, the fields, the agent's own images.
+pub const ANSWER_STEPS: &[(&str, &str)] = &[
+    ("html", "layout"),
+    ("name", "details"),
+    ("title", "details"),
+    ("company", "details"),
+    ("phone", "details"),
+    ("links", "details"),
+    ("accent", "details"),
+    ("images", "drawing"),
+];
+
+/// What the brief adds when the run has tools: a working folder and the agent's own tools.
 const TOOLS_PROMPT: &str = r#"
 
 # Tools

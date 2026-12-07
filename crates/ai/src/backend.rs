@@ -1,11 +1,11 @@
-//! The AI tools that Hyperbox can run, and the models each one offers.
+//! The AI backends that Hyperbox can run, and the models each one offers.
 
-/// An AI tool: a command-line program on this computer, signed in by the person.
-/// Later tools (ACP agents such as Gemini CLI) add a variant and a backend; callers that go
-/// through [`crate::backend`] do not change.
+/// An AI backend: a command-line agent on this computer (Claude Code, Codex), signed in by the
+/// person. Later backends (ACP agents such as Gemini CLI) add a variant and a [`crate::Driver`];
+/// callers that go through [`crate::driver`] do not change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum Tool {
+pub enum AiBackend {
     /// Anthropic's Claude Code (`claude`).
     ClaudeCode,
     /// OpenAI's Codex CLI (`codex`).
@@ -15,51 +15,53 @@ pub enum Tool {
 /// One model the person can pick in Settings › AI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelChoice {
-    /// What Hyperbox passes to the tool (`--model`). `None` is the tool's own default.
+    /// What Hyperbox passes to the backend (`--model`). `None` is the backend's own default.
     pub id: Option<&'static str>,
     /// The name Settings shows.
     pub name: &'static str,
 }
 
-impl Tool {
-    pub const ALL: [Tool; 2] = [Tool::ClaudeCode, Tool::Codex];
+impl AiBackend {
+    pub const ALL: [AiBackend; 2] = [AiBackend::ClaudeCode, AiBackend::Codex];
 
     /// The stable id for settings and logs.
     pub fn id(self) -> &'static str {
         match self {
-            Tool::ClaudeCode => "claude",
-            Tool::Codex => "codex",
+            AiBackend::ClaudeCode => "claude",
+            AiBackend::Codex => "codex",
         }
     }
 
-    pub fn from_id(id: &str) -> Option<Tool> {
-        Tool::ALL.into_iter().find(|tool| tool.id() == id)
+    pub fn from_id(id: &str) -> Option<AiBackend> {
+        AiBackend::ALL
+            .into_iter()
+            .find(|backend| backend.id() == id)
     }
 
     /// The product name for the UI ("Claude Code is writing a signature…").
     pub fn name(self) -> &'static str {
         match self {
-            Tool::ClaudeCode => "Claude Code",
-            Tool::Codex => "Codex",
+            AiBackend::ClaudeCode => "Claude Code",
+            AiBackend::Codex => "Codex",
         }
     }
 
     /// The executable's file name.
     pub fn program(self) -> &'static str {
         match self {
-            Tool::ClaudeCode => "claude",
-            Tool::Codex => "codex",
+            AiBackend::ClaudeCode => "claude",
+            AiBackend::Codex => "codex",
         }
     }
 
-    /// The models Settings offers, the tool's default first.
+    /// The models Settings offers, the backend's default first.
     ///
     /// Claude takes aliases, which follow the newest model of each family and work with a
     /// subscription, Bedrock and Vertex alike. Codex's list changes with each release and
     /// each account; these are the current ones, and the default is always safe.
     pub fn models(self) -> &'static [ModelChoice] {
         match self {
-            Tool::ClaudeCode => &[
+            AiBackend::ClaudeCode => &[
                 ModelChoice {
                     id: None,
                     name: "Default",
@@ -77,7 +79,7 @@ impl Tool {
                     name: "Haiku",
                 },
             ],
-            Tool::Codex => &[
+            AiBackend::Codex => &[
                 ModelChoice {
                     id: None,
                     name: "Default",
@@ -120,11 +122,11 @@ mod tests {
 
     #[test]
     fn ids_round_trip() {
-        for tool in Tool::ALL {
-            assert_eq!(Tool::from_id(tool.id()), Some(tool));
-            assert_eq!(tool.models()[0].id, None);
+        for backend in AiBackend::ALL {
+            assert_eq!(AiBackend::from_id(backend.id()), Some(backend));
+            assert_eq!(backend.models()[0].id, None);
         }
-        assert_eq!(Tool::from_id("gemini"), None);
+        assert_eq!(AiBackend::from_id("gemini"), None);
     }
 
     #[test]

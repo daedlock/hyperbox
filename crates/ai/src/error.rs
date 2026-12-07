@@ -1,7 +1,7 @@
 //! What can go wrong in a run, sorted by what the person can do about it.
 //!
-//! The texts never hold the prompt, the answer, the tool's own output, paths, URLs, tokens or
-//! addresses: the tool's stderr goes only to `log::debug!`, cut short.
+//! The texts never hold the prompt, the answer, the backend's own output, paths, URLs, tokens or
+//! addresses: the backend's stderr goes only to `log::debug!`, cut short.
 
 use std::fmt;
 use std::time::Duration;
@@ -9,21 +9,21 @@ use std::time::Duration;
 /// Why a run gave no answer. Each kind is one thing the UI says and one next step.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AiError {
-    /// The tool is not on this computer (or Hyperbox cannot find it). Next step: install it.
+    /// The backend is not on this computer (or Hyperbox cannot find it). Next step: install it.
     NotInstalled,
-    /// The tool is not signed in, or its sign-in expired. Next step: sign in with the tool.
+    /// The backend is not signed in, or its sign-in expired. Next step: sign in with the backend.
     NotSignedIn,
     /// The provider's usage limit or rate limit stopped the run. Next step: try again later.
     RateLimited { retry_after: Option<Duration> },
     /// The provider is overloaded. Next step: try again soon.
     Overloaded { retry_after: Option<Duration> },
-    /// The run took too long, or the tool was silent for too long. Next step: try again.
+    /// The run took too long, or the backend was silent for too long. Next step: try again.
     Timeout { idle: bool },
     /// The person stopped the run (or its owner went away).
     Cancelled,
-    /// The tool ended with no structured answer: the model refused, or gave only words.
+    /// The backend ended with no structured answer: the model refused, or gave only words.
     NoAnswer,
-    /// The tool gave JSON that does not match the task's schema.
+    /// The backend gave JSON that does not match the task's schema.
     InvalidAnswer(String),
     /// Anything else. The kind says what, for the log and for "Try again".
     Failed(FailKind),
@@ -34,14 +34,14 @@ pub enum AiError {
 pub enum FailKind {
     /// The process did not start (not executable, no permission).
     CouldNotStart,
-    /// The tool does not know a flag that Hyperbox needs: it is too old. Hyperbox never runs it
+    /// The backend does not know a flag that Hyperbox needs: it is too old. Hyperbox never runs it
     /// with fewer isolation flags.
     Outdated,
-    /// The tool ended with an error of its own, or a non-zero exit, and no better kind applied.
+    /// The backend ended with an error of its own, or a non-zero exit, and no better kind applied.
     ToolError,
-    /// The tool's output was not the JSON lines that Hyperbox expects.
+    /// The backend's output was not the JSON lines that Hyperbox expects.
     BadOutput,
-    /// The tool wrote more than the run's limits allow.
+    /// The backend wrote more than the run's limits allow.
     OutputTooLarge,
     /// The task itself is not valid (a model name with odd characters, a schema that is not an
     /// object, a prompt over the size limit).
@@ -95,8 +95,8 @@ impl fmt::Display for FailKind {
 
 impl std::error::Error for AiError {}
 
-/// Sorts an error text from a tool (a result message, a Codex error, stderr) into a kind.
-/// Lowercase substring checks: the tools' texts change, and a wrong guess only picks a less
+/// Sorts an error text from a backend (a result message, a Codex error, stderr) into a kind.
+/// Lowercase substring checks: the backends' texts change, and a wrong guess only picks a less
 /// precise message, never a retry of a permanent error.
 pub(crate) fn classify_text(text: &str) -> Option<AiError> {
     let text = text.to_ascii_lowercase();

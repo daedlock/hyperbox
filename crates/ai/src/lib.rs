@@ -1,55 +1,60 @@
-//! AI in Hyperbox (docs/adr/0024): runs the person's own AI tool on this computer, with the
-//! tool's own sign-in, for one task at a time, and reads its answer as JSON.
+//! AI in Hyperbox (docs/adr/0024): runs the person's own AI backend on this computer (Claude
+//! Code or Codex, a command-line agent with its own sign-in), for one task at a time, and reads
+//! its answer as JSON. "Backend" is the agent; "tools" are what an agent uses (the shell, the
+//! web, files): a run has none unless its task gives it a workspace.
 //!
-//! - [`backend`] gives the [`Backend`] of a [`Tool`]: its [`Backend::status`] (installed,
-//!   version, signed in) and [`Backend::run`].
+//! - [`driver`] gives the [`Driver`] of an [`AiBackend`]: its [`Driver::status`] (installed,
+//!   version, signed in) and [`Driver::run`].
 //! - A [`Task`] has Hyperbox's instructions, the prompt (sent on stdin), a JSON Schema for the
-//!   answer, the model and the [`Limits`].
-//! - A [`Run`] streams [`Event`]s and ends with the [`Answer`] or an [`AiError`] that says
-//!   what the person can do. Stop it with [`Run::stop`] or a [`StopHandle`]; dropping it stops
-//!   it too, and no process of it is left behind.
+//!   answer, the model, the [`Limits`] and an optional workspace (the agent's tools on).
+//! - A [`Run`] streams [`Event`]s (the steps of the agent and its tool calls) and ends with the
+//!   [`Answer`] or an [`AiError`] that says what the person can do. Stop it with
+//!   [`Run::stop`] or a [`StopHandle`]; dropping it stops it too, and no process of it is left
+//!   behind.
+//! - [`steps::Steps`] turns the events into the step a window shows ("Searching the web").
 //!
-//! Every run is isolated: no file, command, web or MCP tools, no hooks or plugins, no saved
-//! session, and an empty working folder of Hyperbox's.
+//! A run without a workspace is isolated: no file, command, web or MCP tools, no hooks or
+//! plugins, no saved session, and an empty working folder of Hyperbox's.
 
+mod backend;
 mod claude;
 mod codex;
 mod env;
 mod error;
 mod run;
 mod status;
+pub mod steps;
 mod task;
-mod tool;
 
 use std::pin::Pin;
 
+pub use backend::{AiBackend, ModelChoice};
 pub use env::Env;
 pub use error::{AiError, FailKind};
 pub use run::{Event, RetryReason, Run, StopHandle};
-pub use status::{Install, SignIn, ToolStatus};
+pub use status::{BackendStatus, Install, SignIn};
 pub use task::{Answer, Limits, Task};
-pub use tool::{ModelChoice, Tool};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// One AI tool. A new kind of tool (an ACP agent) is a new implementation; callers keep
-/// using this trait.
-pub trait Backend: Send + Sync {
-    fn tool(&self) -> Tool;
+/// What drives one AI backend's program. A new kind of backend (an ACP agent) is a new
+/// implementation; callers keep using this trait.
+pub trait Driver: Send + Sync {
+    fn backend(&self) -> AiBackend;
 
-    /// Is the tool installed, which version, is it signed in. Takes up to some seconds (it
-    /// starts the tool twice); call it off the GUI thread and keep the answer for a while.
-    fn status(&self) -> BoxFuture<'_, ToolStatus>;
+    /// Is the backend installed, which version, is it signed in. Takes up to some seconds (it
+    /// starts the backend twice); call it off the GUI thread and keep the answer for a while.
+    fn status(&self) -> BoxFuture<'_, BackendStatus>;
 
-    /// Starts the task. Must be called inside a Tokio runtime. A tool that is not installed
+    /// Starts the task. Must be called inside a Tokio runtime. A backend that is not installed
     /// gives a run that finishes at once with [`AiError::NotInstalled`].
     fn run(&self, task: Task) -> Run;
 }
 
-/// The backend of `tool`.
-pub fn backend(tool: Tool, env: Env) -> Box<dyn Backend> {
-    match tool {
-        Tool::ClaudeCode => Box::new(claude::Claude { env }),
-        Tool::Codex => Box::new(codex::Codex { env }),
+/// The driver of `backend`.
+pub fn driver(backend: AiBackend, env: Env) -> Box<dyn Driver> {
+    match backend {
+        AiBackend::ClaudeCode => Box::new(claude::Claude { env }),
+        AiBackend::Codex => Box::new(codex::Codex { env }),
     }
 }

@@ -1,12 +1,12 @@
-//! Where the tools are and what their processes get: the search path, the environment and the
+//! Where the backends are and what their processes get: the search path, the environment and the
 //! empty working folder.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use crate::tool::Tool;
+use crate::backend::AiBackend;
 
-/// Variables that a Claude Code or Codex session exports to the programs it starts. A tool
+/// Variables that a Claude Code or Codex session exports to the programs it starts. A backend
 /// started with them acts as a part of that session (its id, its socket, its effort), so a
 /// Hyperbox started from such a session removes them.
 const HOST_SESSION_VARIABLES: &[&str] = &[
@@ -28,8 +28,8 @@ const HOST_SESSION_VARIABLES: &[&str] = &[
     "CODEX_SANDBOX_NETWORK_DISABLED",
 ];
 
-/// How Hyperbox finds and starts the tools. Make one with [`Env::new`] in the app; tests use
-/// [`Env::with_search_path`] so that only fake tools can ever be found.
+/// How Hyperbox finds and starts the backends. Make one with [`Env::new`] in the app; tests use
+/// [`Env::with_search_path`] so that only fake backends can ever be found.
 #[derive(Debug, Clone)]
 pub struct Env {
     search_path: Vec<PathBuf>,
@@ -40,7 +40,7 @@ pub struct Env {
 impl Env {
     /// The process's environment and the usual install folders.
     ///
-    /// `work_root` is a folder that Hyperbox owns (the profile's cache, `…/ai`). Each tool runs
+    /// `work_root` is a folder that Hyperbox owns (the profile's cache, `…/ai`). Each backend runs
     /// in its own empty folder in it, never in a folder of the person's.
     pub fn new(work_root: impl Into<PathBuf>) -> Env {
         let vars: Vec<(OsString, OsString)> = std::env::vars_os().collect();
@@ -68,7 +68,7 @@ impl Env {
         }
     }
 
-    /// Sets one variable for the tool processes (tests use it to talk to fake tools).
+    /// Sets one variable for the backend processes (tests use it to talk to fake backends).
     pub fn set_var(mut self, name: impl Into<OsString>, value: impl Into<OsString>) -> Env {
         let name = name.into();
         self.vars.retain(|(n, _)| *n != name);
@@ -86,12 +86,12 @@ impl Env {
         &self.search_path
     }
 
-    /// The tool's executable, or `None` when it is not installed.
-    pub fn find(&self, tool: Tool) -> Option<PathBuf> {
-        find_program(tool.program(), &self.search_path)
+    /// The backend's executable, or `None` when it is not installed.
+    pub fn find(&self, backend: AiBackend) -> Option<PathBuf> {
+        find_program(backend.program(), &self.search_path)
     }
 
-    /// The environment of a tool process: this environment, with a `PATH` that starts with the
+    /// The environment of a backend process: this environment, with a `PATH` that starts with the
     /// tool's own folder (an npm install is a script that needs `node` from there).
     pub(crate) fn vars_for(&self, program: &Path) -> Vec<(OsString, OsString)> {
         let mut dirs: Vec<PathBuf> = Vec::new();
@@ -115,10 +115,10 @@ impl Env {
         vars
     }
 
-    /// The tool's working folder: `<work_root>/<tool>`, empty. One fixed folder, not a new one
+    /// The backend's working folder: `<work_root>/<tool>`, empty. One fixed folder, not a new one
     /// for each run: Claude Code keeps a project entry for every folder it runs in.
-    pub(crate) fn work_dir(&self, tool: Tool) -> std::io::Result<PathBuf> {
-        let dir = self.work_root.join(tool.id());
+    pub(crate) fn work_dir(&self, backend: AiBackend) -> std::io::Result<PathBuf> {
+        let dir = self.work_root.join(backend.id());
         std::fs::create_dir_all(&dir)?;
         restrict(&self.work_root)?;
         // The tools run with no file tools, so nothing should be here; a left-over is removed so
@@ -134,7 +134,7 @@ impl Env {
         Ok(dir)
     }
 
-    /// A folder for files that Hyperbox passes to a tool (Codex's schema file), outside the
+    /// A folder for files that Hyperbox passes to a backend (Codex's schema file), outside the
     /// tool's working folder.
     pub(crate) fn scratch_dir(&self) -> std::io::Result<PathBuf> {
         let dir = self.work_root.join("files");
@@ -149,7 +149,7 @@ fn restrict(dir: &Path) -> std::io::Result<()> {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
 }
 
-/// `PATH`, then the folders where the tools' installers put them. An app started from a
+/// `PATH`, then the folders where the backends' installers put them. An app started from a
 /// desktop launcher or a macOS app bundle gets a short `PATH` (`/usr/bin:/bin` on macOS), so
 /// the installers' folders are searched too.
 pub(crate) fn default_search_path(
@@ -302,10 +302,10 @@ mod tests {
     fn work_dir_is_emptied() {
         let root = tempfile::tempdir().unwrap();
         let env = Env::with_search_path(root.path(), Vec::new());
-        let dir = env.work_dir(Tool::ClaudeCode).unwrap();
+        let dir = env.work_dir(AiBackend::ClaudeCode).unwrap();
         std::fs::write(dir.join("left-over"), "x").unwrap();
         std::fs::create_dir(dir.join("sub")).unwrap();
-        let again = env.work_dir(Tool::ClaudeCode).unwrap();
+        let again = env.work_dir(AiBackend::ClaudeCode).unwrap();
         assert_eq!(dir, again);
         assert_eq!(std::fs::read_dir(&again).unwrap().count(), 0);
     }

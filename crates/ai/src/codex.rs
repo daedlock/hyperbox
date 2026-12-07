@@ -7,15 +7,15 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::time::Instant;
 
+use crate::backend::AiBackend;
 use crate::env::Env;
 use crate::error::{AiError, FailKind, classify_text};
 use crate::run::{
     Dialect, End, Event, Finish, Launch, RetryReason, Run, drive, prepare, progress, run_short,
 };
-use crate::status::{SignIn, ToolStatus, parse_version};
+use crate::status::{BackendStatus, SignIn, parse_version};
 use crate::task::{Answer, Task, check_answer};
-use crate::tool::Tool;
-use crate::{Backend, BoxFuture};
+use crate::{BoxFuture, Driver};
 
 /// Codex features that give the model a way to read files, run code, reach the web or load
 /// the person's extensions. `--ignore-user-config` already skips the person's config.toml;
@@ -49,26 +49,26 @@ pub(crate) struct Codex {
     pub env: Env,
 }
 
-impl Backend for Codex {
-    fn tool(&self) -> Tool {
-        Tool::Codex
+impl Driver for Codex {
+    fn backend(&self) -> AiBackend {
+        AiBackend::Codex
     }
 
-    fn status(&self) -> BoxFuture<'_, ToolStatus> {
+    fn status(&self) -> BoxFuture<'_, BackendStatus> {
         Box::pin(status(&self.env))
     }
 
     fn run(&self, task: Task) -> Run {
         let env = self.env.clone();
         Run::start(move |stop, events| async move {
-            let prepared = prepare(&env, Tool::Codex, &task)?;
+            let prepared = prepare(&env, AiBackend::Codex, &task)?;
             // Codex reads the schema from a file; it lives outside the working folder and goes
             // when the run ends.
             let schema_file = write_schema(&env, &prepared.schema)?;
             let deadline = Instant::now() + task.limits.total;
             progress(&events, Event::Started);
             let launch = Launch {
-                tool: Tool::Codex,
+                backend: AiBackend::Codex,
                 program: prepared.program,
                 args: args(&task, schema_file.path().as_os_str()),
                 stdin: task.prompt.clone().into_bytes(),
@@ -160,19 +160,19 @@ pub(crate) fn args(task: &Task, schema_file: &std::ffi::OsStr) -> Vec<OsString> 
     args
 }
 
-async fn status(env: &Env) -> ToolStatus {
-    let tool = Tool::Codex;
-    let Some(program) = env.find(tool) else {
-        return ToolStatus::not_installed(tool);
+async fn status(env: &Env) -> BackendStatus {
+    let backend = AiBackend::Codex;
+    let Some(program) = env.find(backend) else {
+        return BackendStatus::not_installed(backend);
     };
-    let Ok(cwd) = env.work_dir(tool) else {
-        return ToolStatus::installed(tool, program, None, SignIn::Unknown);
+    let Ok(cwd) = env.work_dir(backend) else {
+        return BackendStatus::installed(backend, program, None, SignIn::Unknown);
     };
     let vars = env.vars_for(&program);
     let limit = Duration::from_secs(15);
     let (version, auth) = tokio::join!(
-        run_short(tool, &program, &["--version"], &cwd, &vars, limit),
-        run_short(tool, &program, &["login", "status"], &cwd, &vars, limit),
+        run_short(backend, &program, &["--version"], &cwd, &vars, limit),
+        run_short(backend, &program, &["login", "status"], &cwd, &vars, limit),
     );
     let version = version.and_then(|(_, out)| parse_version(&out));
     // `codex login status` ends with 0 when signed in and 1 when not; its text is not read.
@@ -181,7 +181,7 @@ async fn status(env: &Env) -> ToolStatus {
         Some((Some(1), _)) => SignIn::No,
         _ => SignIn::Unknown,
     };
-    ToolStatus::installed(tool, program, version, signed_in)
+    BackendStatus::installed(backend, program, version, signed_in)
 }
 
 /// Reads Codex's events: `thread.started`, `turn.started`, `item.*`, `turn.completed`,

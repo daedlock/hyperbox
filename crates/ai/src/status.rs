@@ -1,14 +1,14 @@
-//! Is the tool installed, which version, and is it signed in.
+//! Is the backend installed, which version, and is it signed in.
 
 use std::path::PathBuf;
 
-use crate::tool::Tool;
+use crate::backend::AiBackend;
 
-/// What Settings › AI shows for one tool.
+/// What Settings › AI shows for one backend.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ToolStatus {
-    pub tool: Tool,
-    /// `None` when Hyperbox cannot find the tool.
+pub struct BackendStatus {
+    pub backend: AiBackend,
+    /// `None` when Hyperbox cannot find the backend.
     pub install: Option<Install>,
     pub signed_in: SignIn,
 }
@@ -16,11 +16,11 @@ pub struct ToolStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Install {
     pub path: PathBuf,
-    /// The tool's version (`2.1.285`), when it says.
+    /// The backend's version (`2.1.285`), when it says.
     pub version: Option<String>,
 }
 
-/// The tool's own sign-in. Hyperbox never reads or stores the account.
+/// The backend's own sign-in. Hyperbox never reads or stores the account.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignIn {
     Yes,
@@ -29,23 +29,23 @@ pub enum SignIn {
     Unknown,
 }
 
-impl ToolStatus {
-    pub(crate) fn not_installed(tool: Tool) -> ToolStatus {
-        ToolStatus {
-            tool,
+impl BackendStatus {
+    pub(crate) fn not_installed(backend: AiBackend) -> BackendStatus {
+        BackendStatus {
+            backend,
             install: None,
             signed_in: SignIn::Unknown,
         }
     }
 
     pub(crate) fn installed(
-        tool: Tool,
+        backend: AiBackend,
         path: PathBuf,
         version: Option<String>,
         signed_in: SignIn,
-    ) -> ToolStatus {
-        ToolStatus {
-            tool,
+    ) -> BackendStatus {
+        BackendStatus {
+            backend,
             install: Some(Install { path, version }),
             signed_in,
         }

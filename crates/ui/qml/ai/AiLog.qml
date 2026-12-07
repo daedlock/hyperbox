@@ -2,19 +2,22 @@ import QtQuick
 import QtQuick.Layouts
 import Hyperbox.Ui
 
-// The AI run's log in the signature sheet (opened with Log in the tool row): what the tool did
-// (each tool call and how it ended), each image and why one was not used, Hyperbox's check, and
-// the answer as the tool writes it. Selectable, so a line can be copied; it follows the end while
-// the run writes, unless the person scrolled up.
+// An AI run's log, for any AI feature (the app's `ai_run` fills it): what the agent did (each
+// tool call and how it ended), the feature's own lines (an image and why it was not used, the
+// check of the answer), and the answer as the backend writes it. Selectable, so a line can be
+// copied; it follows the end while the run writes, unless the person scrolled up.
+//     AiLog { log: editor.aiLog; stream: editor.aiStream; onCloseRequested: … }
 Surface {
     id: root
 
-    required property QtObject editor
+    // The run's log lines, and the answer so far.
+    property string log: ""
+    property string stream: ""
     signal closeRequested()
 
     readonly property string text: {
-        const log = editor.aiLog
-        const answer = editor.aiStream
+        const log = root.log
+        const answer = root.stream
         if (log === "" && answer === "") return ""
         return log + (answer === "" ? "" : (log === "" ? "" : "\n\n") + qsTr("Answer so far:") + "\n" + answer)
     }

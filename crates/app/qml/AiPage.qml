@@ -4,38 +4,38 @@ import Hyperbox.Ui
 
 // Settings › AI (Hyperbox Screens, page Signatures, section Settings: off, on, looking, missing;
 // board SettingsAgents: AgentsOff, AgentsEmpty, AgentsList, AgentsListHover, AgentsPaused).
-// AI in Hyperbox (docs/adr/0024): "Use AI in Hyperbox", then the tool and its model; no tool on
+// AI in Hyperbox (docs/adr/0024): "Use AI in Hyperbox", then the backend and its model; no backend on
 // this computer: how to install one. Then "Allow agents to connect", then the agents. Off with no agent:
 // what to know before turning it on. On with no agent: "No agents yet" and Connect an agent.
 // Agents: one row each (its summary and whether it is connected) and "Connect an agent". Off
 // with agents: the rows are paused.
-//     AiPage { prefs: …; tools: …; looking: …; looked: …; onLookRequested: …; agents: …; columns: …;
+//     AiPage { prefs: …; backends: …; looking: …; looked: …; onLookRequested: …; agents: …; columns: …;
 //              allowed: …; onOpenAgent: id => …; onConnectClicked: … }
 SettingsPage {
     id: root
 
-    // The choices: { enabled, tool, model } (QtCore Settings in Main.qml). An empty `tool` is the
-    // first tool that is ready; an empty `model` is the tool's own default.
+    // The choices: { enabled, backend, model } (QtCore Settings in Main.qml). An empty `backend` is the
+    // first backend that is ready; an empty `model` is the backend's own default.
     required property QtObject prefs
-    // AiTools.toolsJson parsed, AiTools.looking and AiTools.looked.
-    property var tools: []
+    // AiBackends.backendsJson parsed, AiBackends.looking and AiBackends.looked.
+    property var backends: []
     property bool looking: false
     property bool looked: false
     // A seam for tests: no browser opens.
     property var openUrl: url => Qt.openUrlExternally(url)
 
-    // The tool on show: the chosen one, else the first that is ready, else the first installed.
-    readonly property var tool: {
-        const chosen = tools.find(t => t.id === prefs.tool)
+    // The backend on show: the chosen one, else the first that is ready, else the first installed.
+    readonly property var backend: {
+        const chosen = backends.find(t => t.id === prefs.backend)
         if (chosen) return chosen
-        return tools.find(t => t.state === "ready")
-            ?? tools.find(t => t.state === "signedOut" || t.state === "unknown")
-            ?? tools[0] ?? null
+        return backends.find(t => t.state === "ready")
+            ?? backends.find(t => t.state === "signedOut" || t.state === "unknown")
+            ?? backends[0] ?? null
     }
-    readonly property bool noTool: looked && tools.length > 0 && tools.every(t => t.state === "missing")
+    readonly property bool noBackend: looked && backends.length > 0 && backends.every(t => t.state === "missing")
     readonly property alias useAiSwitch: useAiSwitch
 
-    // The tools are found when the page opens and when the switch turns on, never at app start.
+    // The backends are found when the page opens and when the switch turns on, never at app start.
     signal lookRequested()
     onVisibleChanged: if (visible && prefs.enabled) lookRequested()
 
@@ -68,18 +68,18 @@ SettingsPage {
         }
     }
 
-    function toolHint(state) {
+    function backendHint(state) {
         return state === "ready" ? qsTr("Signed in")
             : state === "signedOut" ? qsTr("Not signed in")
             : state === "missing" ? qsTr("Not found") : ""
     }
-    function toolWords(tool) {
-        if (tool?.state === "signedOut")
-            return qsTr("%1 is not signed in. Sign in to it in a terminal: %2").arg(tool.name).arg(tool.signIn)
-        if (tool?.state === "missing")
-            return qsTr("Hyperbox cannot find %1 on this computer. Install it, then sign in to it.").arg(tool.name)
-        if (tool?.state === "unknown")
-            return qsTr("Hyperbox could not check the sign-in of %1. It checks again when you open this page.").arg(tool.name)
+    function backendWords(backend) {
+        if (backend?.state === "signedOut")
+            return qsTr("%1 is not signed in. Sign in to it in a terminal: %2").arg(backend.name).arg(backend.signIn)
+        if (backend?.state === "missing")
+            return qsTr("Hyperbox cannot find %1 on this computer. Install it, then sign in to it.").arg(backend.name)
+        if (backend?.state === "unknown")
+            return qsTr("Hyperbox could not check the sign-in of %1. It checks again when you open this page.").arg(backend.name)
         return qsTr("It uses your own sign-in. Hyperbox has no AI account of its own.")
     }
 
@@ -103,10 +103,10 @@ SettingsPage {
                     }
                 }
             }
-            // No tool on this computer.
+            // No backend on this computer.
             SettingRow {
                 objectName: "aiMissingRow"
-                visible: root.prefs.enabled && root.noTool
+                visible: root.prefs.enabled && root.noBackend
                 title: qsTr("No AI tool on this computer")
                 description: qsTr("Install Claude Code or Codex and sign in to it. Hyperbox finds it on its own.")
                 leadingSize: 15
@@ -120,14 +120,14 @@ SettingsPage {
                     objectName: "aiInstallButton"
                     icon.name: "external"
                     text: qsTr("How to install")
-                    onClicked: root.openUrl(root.tool?.install ?? "")
+                    onClicked: root.openUrl(root.backend?.install ?? "")
                 }
             }
             SettingRow {
-                objectName: "aiToolRow"
-                visible: root.prefs.enabled && !root.noTool
+                objectName: "aiBackendRow"
+                visible: root.prefs.enabled && !root.noBackend
                 title: qsTr("Tool")
-                description: root.toolWords(root.looked ? root.tool : null)
+                description: root.backendWords(root.looked ? root.backend : null)
                 // The first look: what is on this computer is not known yet.
                 RowLayout {
                     objectName: "aiLooking"
@@ -142,29 +142,29 @@ SettingsPage {
                     }
                 }
                 Select {
-                    objectName: "aiToolSelect"
+                    objectName: "aiBackendSelect"
                     visible: root.looked
                     Layout.preferredWidth: 240
                     label: qsTr("Tool")
                     hideLabel: true
-                    options: root.tools.map(t => ({ value: t.id, label: t.name, hint: root.toolHint(t.state) }))
-                    value: root.tool?.id ?? ""
+                    options: root.backends.map(t => ({ value: t.id, label: t.name, hint: root.backendHint(t.state) }))
+                    value: root.backend?.id ?? ""
                     onActivated: v => {
-                        if (v === root.tool?.id) return
-                        root.prefs.tool = v
+                        if (v === root.backend?.id) return
+                        root.prefs.backend = v
                         root.prefs.model = ""
                     }
                 }
             }
             SettingRow {
-                visible: root.prefs.enabled && !root.noTool && root.looked
+                visible: root.prefs.enabled && !root.noBackend && root.looked
                 title: qsTr("Model")
                 Select {
                     objectName: "aiModelSelect"
                     Layout.preferredWidth: 240
                     label: qsTr("Model")
                     hideLabel: true
-                    options: (root.tool?.models ?? []).map(m => ({ value: m.id, label: m.name }))
+                    options: (root.backend?.models ?? []).map(m => ({ value: m.id, label: m.name }))
                     value: options.some(o => o.value === root.prefs.model) ? root.prefs.model : ""
                     onActivated: v => root.prefs.model = v
                 }

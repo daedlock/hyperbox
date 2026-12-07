@@ -5,7 +5,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{Fake, RECORD, events, result, task, wait_gone};
-use hyperbox_ai::{AiError, Event, FailKind, RetryReason, SignIn, Tool, backend};
+use hyperbox_ai::{AiBackend, AiError, Event, FailKind, RetryReason, SignIn, driver};
 use serde_json::json;
 
 const ANSWER: &str = r#"{"type":"result","subtype":"success","is_error":false,"result":"","structured_output":{"name":"Lina","html":"<p>Lina</p>"}}"#;
@@ -31,10 +31,10 @@ async fn success_streams_and_answers() {
             ANSWER,
         ])
     );
-    fake.tool("claude", &body);
+    fake.backend("claude", &body);
     let mut task = task();
     task.model = Some("haiku".into());
-    let all = events(backend(Tool::ClaudeCode, fake.env()).run(task)).await;
+    let all = events(driver(AiBackend::ClaudeCode, fake.env()).run(task)).await;
     assert_eq!(all[0], Event::Started);
     assert!(all.contains(&Event::Delta("{\"name\":".into())), "{all:?}");
     assert!(all.contains(&Event::Delta("\"Lina\"}".into())));
@@ -64,7 +64,7 @@ async fn success_streams_and_answers() {
 #[tokio::test]
 async fn split_lines_are_joined() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "claude",
         r#"cat > /dev/null
 printf '{"type":"system","subt'
@@ -74,7 +74,7 @@ sleep 0.1
 printf '"is_error":false,"structured_output":{"name":"A","html":"B"}}'
 "#,
     );
-    let answer = backend(Tool::ClaudeCode, fake.env())
+    let answer = driver(AiBackend::ClaudeCode, fake.env())
         .run(task())
         .finish()
         .await
@@ -86,7 +86,7 @@ printf '"is_error":false,"structured_output":{"name":"A","html":"B"}}'
 #[tokio::test]
 async fn oversize_line_stops_the_run() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "claude",
         r#"cat > /dev/null
 printf '{"type":"assistant","x":"'
@@ -96,7 +96,7 @@ printf '"}\n'
     );
     let mut task = task();
     task.limits.max_line = 64 * 1024;
-    let error = backend(Tool::ClaudeCode, fake.env())
+    let error = driver(AiBackend::ClaudeCode, fake.env())
         .run(task)
         .finish()
         .await
@@ -107,11 +107,11 @@ printf '"}\n'
 #[tokio::test]
 async fn malformed_json_is_a_clear_error() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "claude",
         "cat > /dev/null\necho 'a notice that is not JSON'\necho '{\"type\": broken'\n",
     );
-    let error = backend(Tool::ClaudeCode, fake.env())
+    let error = driver(AiBackend::ClaudeCode, fake.env())
         .run(task())
         .finish()
         .await
@@ -122,7 +122,7 @@ async fn malformed_json_is_a_clear_error() {
 #[tokio::test]
 async fn words_without_structured_output_are_no_answer() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "claude",
         &format!(
             "cat > /dev/null\n{}",
@@ -131,7 +131,7 @@ async fn words_without_structured_output_are_no_answer() {
             ])
         ),
     );
-    let error = backend(Tool::ClaudeCode, fake.env())
+    let error = driver(AiBackend::ClaudeCode, fake.env())
         .run(task())
         .finish()
         .await
@@ -142,7 +142,7 @@ async fn words_without_structured_output_are_no_answer() {
 #[tokio::test]
 async fn answer_that_breaks_the_schema_is_invalid() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "claude",
         &format!(
             "cat > /dev/null\n{}",
@@ -151,7 +151,7 @@ async fn answer_that_breaks_the_schema_is_invalid() {
             ])
         ),
     );
-    let error = backend(Tool::ClaudeCode, fake.env())
+    let error = driver(AiBackend::ClaudeCode, fake.env())
         .run(task())
         .finish()
         .await
@@ -165,7 +165,7 @@ async fn answer_that_breaks_the_schema_is_invalid() {
 #[tokio::test]
 async fn not_signed_in() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "claude",
         &format!(
             "cat > /dev/null\n{}exit 1\n",
@@ -174,7 +174,7 @@ async fn not_signed_in() {
             ])
         ),
     );
-    let error = backend(Tool::ClaudeCode, fake.env())
+    let error = driver(AiBackend::ClaudeCode, fake.env())
         .run(task())
         .finish()
         .await
@@ -185,7 +185,7 @@ async fn not_signed_in() {
 #[tokio::test]
 async fn rate_limit_after_retries() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "claude",
         &format!(
             "cat > /dev/null\n{}exit 1\n",
@@ -195,7 +195,7 @@ async fn rate_limit_after_retries() {
             ])
         ),
     );
-    let all = events(backend(Tool::ClaudeCode, fake.env()).run(task())).await;
+    let all = events(driver(AiBackend::ClaudeCode, fake.env()).run(task())).await;
     assert!(all.contains(&Event::Retrying {
         attempt: 1,
         max_attempts: Some(3),
@@ -213,11 +213,11 @@ async fn rate_limit_after_retries() {
 #[tokio::test]
 async fn non_zero_exit_without_output() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "claude",
         "cat > /dev/null\necho 'something broke' >&2\nexit 3\n",
     );
-    let error = backend(Tool::ClaudeCode, fake.env())
+    let error = driver(AiBackend::ClaudeCode, fake.env())
         .run(task())
         .finish()
         .await
@@ -228,7 +228,7 @@ async fn non_zero_exit_without_output() {
 #[tokio::test]
 async fn managed_mcp_runs_again_with_mcp_tools_denied() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "claude",
         &format!(
             r#"cat > /dev/null
@@ -243,7 +243,7 @@ printf '%s\n' "$@" > "$FAKE_LOG/args"
             print(&[ANSWER])
         ),
     );
-    let answer = backend(Tool::ClaudeCode, fake.env())
+    let answer = driver(AiBackend::ClaudeCode, fake.env())
         .run(task())
         .finish()
         .await;
@@ -256,14 +256,14 @@ printf '%s\n' "$@" > "$FAKE_LOG/args"
 #[tokio::test]
 async fn silence_ends_with_an_idle_timeout() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "claude",
         "cat > /dev/null\necho '{\"type\":\"system\",\"subtype\":\"init\"}'\nexec sleep 30\n",
     );
     let mut task = task();
     task.limits.idle = Duration::from_millis(300);
     let started = Instant::now();
-    let error = backend(Tool::ClaudeCode, fake.env())
+    let error = driver(AiBackend::ClaudeCode, fake.env())
         .run(task)
         .finish()
         .await
@@ -275,13 +275,13 @@ async fn silence_ends_with_an_idle_timeout() {
 #[tokio::test]
 async fn busy_but_too_long_ends_with_a_total_timeout() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "claude",
         "cat > /dev/null\nwhile true; do echo '{\"type\":\"assistant\"}'; sleep 0.05; done\n",
     );
     let mut task = task();
     task.limits.total = Duration::from_millis(400);
-    let error = backend(Tool::ClaudeCode, fake.env())
+    let error = driver(AiBackend::ClaudeCode, fake.env())
         .run(task)
         .finish()
         .await
@@ -301,40 +301,40 @@ wait
 #[tokio::test]
 async fn stop_mid_run_leaves_no_process() {
     let fake = Fake::new();
-    fake.tool("claude", HANGS_WITH_A_CHILD);
-    let mut run = backend(Tool::ClaudeCode, fake.env()).run(task());
+    fake.backend("claude", HANGS_WITH_A_CHILD);
+    let mut run = driver(AiBackend::ClaudeCode, fake.env()).run(task());
     assert_eq!(run.next().await, Some(Event::Started));
-    let tool: i32 = fake.wait_for("tool.pid").await.parse().unwrap();
+    let backend: i32 = fake.wait_for("tool.pid").await.parse().unwrap();
     let child: i32 = fake.wait_for("child.pid").await.parse().unwrap();
     run.stop_handle().stop();
     assert_eq!(run.finish().await.unwrap_err(), AiError::Cancelled);
-    assert!(wait_gone(tool).await, "the tool still runs");
+    assert!(wait_gone(backend).await, "the tool still runs");
     assert!(wait_gone(child).await, "the tool's child still runs");
 }
 
 #[tokio::test]
 async fn dropping_the_run_leaves_no_process() {
     let fake = Fake::new();
-    fake.tool("claude", HANGS_WITH_A_CHILD);
-    let run = backend(Tool::ClaudeCode, fake.env()).run(task());
-    let tool: i32 = fake.wait_for("tool.pid").await.parse().unwrap();
+    fake.backend("claude", HANGS_WITH_A_CHILD);
+    let run = driver(AiBackend::ClaudeCode, fake.env()).run(task());
+    let backend: i32 = fake.wait_for("tool.pid").await.parse().unwrap();
     let child: i32 = fake.wait_for("child.pid").await.parse().unwrap();
     drop(run);
-    assert!(wait_gone(tool).await, "the tool still runs");
+    assert!(wait_gone(backend).await, "the tool still runs");
     assert!(wait_gone(child).await, "the tool's child still runs");
 }
 
 #[tokio::test]
 async fn huge_stderr_does_not_block() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "claude",
         &format!(
             "cat > /dev/null\nhead -c 5000000 /dev/zero | tr '\\0' 'e' >&2\n{}",
             print(&[ANSWER])
         ),
     );
-    let answer = backend(Tool::ClaudeCode, fake.env())
+    let answer = driver(AiBackend::ClaudeCode, fake.env())
         .run(task())
         .finish()
         .await;
@@ -344,7 +344,7 @@ async fn huge_stderr_does_not_block() {
 #[tokio::test]
 async fn not_installed() {
     let fake = Fake::new();
-    let backend = backend(Tool::ClaudeCode, fake.env());
+    let backend = driver(AiBackend::ClaudeCode, fake.env());
     assert_eq!(
         backend.run(task()).finish().await.unwrap_err(),
         AiError::NotInstalled
@@ -357,10 +357,10 @@ async fn not_installed() {
 #[tokio::test]
 async fn bad_model_name_never_reaches_the_tool() {
     let fake = Fake::new();
-    fake.tool("claude", &format!("{RECORD}{}", print(&[ANSWER])));
+    fake.backend("claude", &format!("{RECORD}{}", print(&[ANSWER])));
     let mut task = task();
     task.model = Some("--dangerously-skip-permissions".into());
-    let error = backend(Tool::ClaudeCode, fake.env())
+    let error = driver(AiBackend::ClaudeCode, fake.env())
         .run(task)
         .finish()
         .await
@@ -372,7 +372,7 @@ async fn bad_model_name_never_reaches_the_tool() {
 #[tokio::test]
 async fn status_reads_version_and_sign_in() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "claude",
         r#"case "$1" in
   --version) echo '2.1.285 (Claude Code)' ;;
@@ -380,14 +380,14 @@ async fn status_reads_version_and_sign_in() {
 esac
 "#,
     );
-    let status = backend(Tool::ClaudeCode, fake.env()).status().await;
+    let status = driver(AiBackend::ClaudeCode, fake.env()).status().await;
     let install = status.install.as_ref().unwrap();
     assert_eq!(install.version.as_deref(), Some("2.1.285"));
     assert_eq!(install.path, fake.bin.join("claude"));
     assert_eq!(status.signed_in, SignIn::Yes);
     assert!(status.ready());
 
-    fake.tool("claude", "echo '{\"loggedIn\": false}'\nexit 1\n");
-    let status = backend(Tool::ClaudeCode, fake.env()).status().await;
+    fake.backend("claude", "echo '{\"loggedIn\": false}'\nexit 1\n");
+    let status = driver(AiBackend::ClaudeCode, fake.env()).status().await;
     assert_eq!(status.signed_in, SignIn::No);
 }

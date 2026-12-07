@@ -4,21 +4,21 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-/// One request to the AI tool. The data rule: a task holds only what the task needs, and mail
+/// One request to the AI backend. The data rule: a task holds only what the task needs, and mail
 /// only when the task is about that mail.
 #[derive(Debug, Clone)]
 pub struct Task {
-    /// Hyperbox's own instructions for this kind of task. It goes on the tool's command line,
+    /// Hyperbox's own instructions for this kind of task. It goes on the backend's command line,
     /// which other programs of this user can see: it must hold only Hyperbox's fixed text,
     /// never the person's data.
     pub system_prompt: String,
-    /// The request with the person's data. It goes to the tool on stdin, never on the command
+    /// The request with the person's data. It goes to the backend on stdin, never on the command
     /// line.
     pub prompt: String,
     /// The JSON Schema of the answer: an object schema. For Codex every property must be in
     /// `required` and `additionalProperties` must be `false` (OpenAI's strict mode).
     pub schema: Value,
-    /// A model id from [`crate::Tool::models`], or another id the tool takes; `None` is the
+    /// A model id from [`crate::AiBackend::models`], or another id the backend takes; `None` is the
     /// tool's default.
     pub model: Option<String>,
     pub limits: Limits,
@@ -34,11 +34,11 @@ pub struct Task {
 pub struct Limits {
     /// From start to answer.
     pub total: Duration,
-    /// With no line of output. A retry that the tool announces extends it by its delay.
+    /// With no line of output. A retry that the backend announces extends it by its delay.
     pub idle: Duration,
-    /// One line of the tool's output; a longer line ends the run.
+    /// One line of the backend's output; a longer line ends the run.
     pub max_line: usize,
-    /// All of the tool's output.
+    /// All of the backend's output.
     pub max_output: usize,
     /// The time between the stop signal and the kill.
     pub stop_grace: Duration,
@@ -71,17 +71,17 @@ impl Default for Limits {
 /// The largest prompt Hyperbox sends (Claude Code refuses more than 10 MB on stdin).
 pub(crate) const MAX_PROMPT_BYTES: usize = 8 * 1024 * 1024;
 
-/// The tool's structured answer, checked against the task's schema.
+/// The backend's structured answer, checked against the task's schema.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Answer {
     pub value: Value,
-    /// The model that answered, when the tool says.
+    /// The model that answered, when the backend says.
     pub model: Option<String>,
 }
 
 /// Checks an answer against the schema's top level: the type, the required keys and the type
-/// of each property that is there. The tools check the full schema; this check makes sure that
-/// a tool that ignored it never reaches the UI.
+/// of each property that is there. The backends check the full schema; this check makes sure that
+/// a backend that ignored it never reaches the UI.
 pub(crate) fn check_answer(schema: &Value, value: &Value) -> Result<(), String> {
     if let Some(expected) = schema.get("type")
         && !type_matches(expected, value)

@@ -7,10 +7,10 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Captures of Settings › AI › AI in Hyperbox (Hyperbox Screens, page Signatures, section
-// Settings) on the real window in the demo, with fake tools only (`tests/qml/fake-ai`): a real
+// Settings) on the real window in the demo, with fake backends only (`tests/qml/fake-ai`): a real
 // tool is never found or started. Run it with a new scratch TMPDIR each time (the capture keeps
 // its home and settings there).
-//   TMPDIR=<scratch> hyperbox-capture file://$PWD/crates/app/tests/capture/AiToolsApp.qml <dir>/ready-dark-1280x800.png
+//   TMPDIR=<scratch> hyperbox-capture file://$PWD/crates/app/tests/capture/AiBackendsApp.qml <dir>/ready-dark-1280x800.png
 // Views: off, looking (the first look still runs), ready (Claude Code signed in), signedout
 // (Codex chosen, not signed in), missing (no tool on this computer). Before it saves, the capture
 // prints what LayoutAudit finds wrong ("layout: …" lines).
@@ -35,10 +35,10 @@ Item {
         look.setValue("motion", "full")
         look.sync()
         ai.setValue("enabled", test.view !== "off")
-        ai.setValue("tool", test.view === "signedout" ? "codex" : "")
+        ai.setValue("backend", test.view === "signedout" ? "codex" : "")
         ai.setValue("model", "")
         ai.sync()
-        AiTools.searchPath = test.fakes + ({ looking: "slow", missing: "none" }[test.view] ?? "mixed")
+        AiBackends.searchPath = test.fakes + ({ looking: "slow", missing: "none" }[test.view] ?? "mixed")
         mainLoader.active = true
     }
     Loader {
@@ -66,7 +66,7 @@ Item {
         if (view === "off") return !!named("useAiSwitch")
         if (view === "looking") return !!named("aiLooking")
         if (view === "missing") return !!named("aiMissingRow")
-        return !!named("aiToolSelect")
+        return !!named("aiBackendSelect")
     }
     function shoot() {
         audit.run(main, probe.overlay)

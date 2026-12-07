@@ -138,7 +138,7 @@ async fn make_all(
     made
 }
 
-/// A file the AI tool saved in its folder: only a plain file directly inside the folder (no
+/// A file the agent saved in its run folder: only a plain file directly inside the folder (no
 /// path, no link), at most 1 MiB; an SVG is drawn.
 fn read_file(workspace: Option<&Path>, name: &str) -> Result<Vec<u8>, String> {
     let folder = workspace.ok_or("this run had no folder")?;

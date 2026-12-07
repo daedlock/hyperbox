@@ -20,6 +20,7 @@ use crate::render::{Icons, Paper, render};
 use crate::sanitize::{self, Policy};
 
 pub mod images;
+pub mod steps;
 
 /// The longest request a person can type.
 const MAX_WORDS: usize = 2000;
@@ -65,10 +66,12 @@ The person can ask for any content, and you add it: a confidentiality notice, a 
 - Images: the logo address in the data exactly as given, an image already in the current signature exactly as given, or an image of your own from "images" (see Images). No other image address.
 
 # Images
-Beyond the logo, a design may use up to 6 images of its own when they suit the signature and its vibe: a monogram, an emblem or seal, a small mark beside the name, brand icons, a badge, a divider ornament. Each goes in "images" with an "id" and is used in the HTML as <img src="hb-image:ID" alt="…" height="…" style="display:block;border:0">. Give it one of:
+Beyond the logo, a design may use up to 12 images of its own, whatever suits the person and their request: another company's or brand's logo, a photo or avatar, a monogram, an emblem or seal, a mark beside the name, brand icons, badges, a banner, a divider ornament. Each goes in "images" with an "id" and an "alt", and is used in the HTML as <img src="hb-image:ID" alt="…" style="display:block;border:0"> with the size you want. Give exactly one source and null for the others:
+- "site": a website's name ("yahoo.com"): Hyperbox gets that website's own logo (its touch icon or SVG icon). The best source for a company's or a brand's logo.
+- "file": a file you saved in your working folder (only when you have tools, see Tools): a plain name such as "yahoo.png".
 - "svg": a drawing you write: one <svg> with a viewBox, shapes and paths only. Text in an SVG is not drawn (there are no fonts): draw letters as paths. No <image>, no links, no scripts, no CSS. Hyperbox draws it as a PNG.
-- "url": a public https: address of an image that exists for sure, such as a brand icon from https://cdn.simpleicons.org/<slug>/<hex colour> (for example https://cdn.simpleicons.org/github/52525b). PNG, JPEG, GIF or SVG, at most 1 MB.
-Put null in the other one. Hyperbox makes each image, puts it on its own image host, and removes an image it could not make, so the design must still look right without it. Set the height (12px to 64px) and never the width. Use images with the same restraint as colour: one strong image (the logo or a mark) per signature, small icons only in a row. An "images" list may be empty.
+- "url": a public https: address of an image that exists for sure. PNG, JPEG, GIF or SVG, at most 1 MB. Do not guess addresses: a wrong one is a missing image.
+Hyperbox makes each image, puts it on its own image host, and removes an image it could not make. Set the size in the HTML at the size it shows (a height is enough for most), and save files at about twice that size, so they stay sharp. Never put an address outside Hyperbox's image host in the HTML: images go through "images". An "images" list may be empty.
 
 # Field parts
 Mark the parts that hold a field, so Hyperbox can fill in the person's later edits of that field and keep your design (unmarked content stays exactly as you wrote it):
@@ -171,10 +174,12 @@ pub fn answer_schema() -> Value {
                     "properties": {
                         "id": {"type": "string"},
                         "svg": {"type": ["string", "null"]},
+                        "file": {"type": ["string", "null"]},
+                        "site": {"type": ["string", "null"]},
                         "url": {"type": ["string", "null"]},
                         "alt": {"type": "string"}
                     },
-                    "required": ["id", "svg", "url", "alt"],
+                    "required": ["id", "svg", "file", "site", "url", "alt"],
                     "additionalProperties": false
                 }
             }
@@ -191,6 +196,7 @@ fn task(prompt: String) -> Task {
         schema: answer_schema(),
         model: None,
         limits: Limits::default(),
+        workspace: None,
     }
 }
 
@@ -206,6 +212,21 @@ fn links_json(links: &[Link]) -> Value {
         .iter()
         .map(|l| json!({"url": l.url, "label": l.label}))
         .collect()
+}
+
+/// What the brief adds when the run has tools: a working folder and the tool's own tools.
+const TOOLS_PROMPT: &str = r#"
+
+# Tools
+You have your normal tools, with full freedom: the shell and every program on this computer, web search and web fetch, and files. Use them as much as the signature needs: find the right logo or photo on the web, download it, resize, crop, trim, recolour or convert it, draw or compose images, check your work. (ImageMagick `magick` or `convert`, `rsvg-convert`, Python and others may be installed; check with `command -v`, and install nothing.) Your working folder is yours: save the files you make there, and name each image you use in "images" with "file" (a plain name such as "nick-logo.png"; PNG, JPEG or GIF of at most 1 MB). Hyperbox uploads them to its image host. Do not change the person's own files outside the folder."#;
+
+/// The task with tools: the run works in `folder` (made by the caller, removed after) with the
+/// tool's own tools, longer limits, and a brief that says so.
+pub fn with_tools(mut task: Task, folder: std::path::PathBuf) -> Task {
+    task.system_prompt.push_str(TOOLS_PROMPT);
+    task.workspace = Some(folder);
+    task.limits = hyperbox_ai::Limits::with_tools();
+    task
 }
 
 /// "Suggest a signature" from the facts.

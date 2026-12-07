@@ -22,6 +22,8 @@ Item {
     property int idea: -1
     // A first signature loads (the sent-mail search before AI): the bar shows it as AI's work.
     property bool loading: false
+    // What the AI run does now, in words: a dim end of the busy line.
+    property string stepText: ""
     readonly property bool busy: editor.aiPhase === "suggesting" || editor.aiPhase === "changing" || loading
     readonly property bool fieldFocus: middle.shown?.field?.activeFocus ?? false
     readonly property bool ideasOpen: aiOn && fieldFocus && !busy && editor.aiPhase !== "error" && prompt === ""
@@ -116,7 +118,7 @@ Item {
             anchors.fill: parent
             enter: "fade"
             enterDuration: Theme.duration.base
-            view: root.busy ? { key: root.editor.aiPhase === "changing" ? "changing" : "suggesting", asked: root.editor.aiAsked, tool: root.editor.toolName }
+            view: root.busy ? { key: root.editor.aiPhase === "changing" ? "changing" : "suggesting", now: root.loading ? "" : root.stepText, asked: root.editor.aiAsked, tool: root.editor.toolName }
                 : root.editor.aiPhase === "error" ? { key: "error", message: root.editor.aiError }
                 : { key: "input", tool: root.editor.toolName }
             delegate: RowLayout {
@@ -193,8 +195,9 @@ Item {
                     textFormat: Text.StyledText
                     // While a first signature loads, the line above the paper names the step.
                     text: row.view.key === "suggesting" && root.loading ? qsTr("You can edit it when the design is ready")
-                        : row.view.key === "suggesting" ? qsTr("%1 is writing a signature…").arg(row.view.tool)
+                        : row.view.key === "suggesting" ? (row.view.now || qsTr("%1 is writing a signature…").arg(row.view.tool))
                         : row.view.key === "changing" ? qsTr("Changing: ") + "<font color=\"" + Theme.fg + "\">“" + (row.view.asked ?? "").replace(/</g, "&lt;") + "”</font>"
+                            + (row.view.now ? " · " + row.view.now : "")
                         : row.view.key === "error" ? (row.view.message ?? "").replace(/</g, "&lt;") : ""
                     Accessible.role: row.view.key === "error" ? Accessible.AlertMessage : Accessible.StaticText
                 }

@@ -140,6 +140,7 @@ fn main() {
                     "qml/SignatureColor.qml",
                     "qml/SignatureAiRow.qml",
                     "qml/SignatureAiBar.qml",
+                    "qml/SignatureAiLog.qml",
                     "qml/SignatureCode.qml",
                     "qml/SignatureSwap.qml",
                     "qml/SignaturePreview.qml",

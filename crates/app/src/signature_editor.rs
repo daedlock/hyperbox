@@ -44,6 +44,13 @@ pub mod qobject {
         /// The words of the change that runs or ran last.
         #[qproperty(QString, ai_asked, cxx_name = "aiAsked")]
         #[qproperty(QString, ai_error, cxx_name = "aiError")]
+        /// What the run does now (`thinking`, `web`, `download`, `image`, `working`, `layout`,
+        /// `details`, `drawing`, `images`, `retrying`), `""` before it starts.
+        #[qproperty(QString, ai_step, cxx_name = "aiStep")]
+        /// The run's log, one line each: the tool calls and their results, the images, the check.
+        #[qproperty(QString, ai_log, cxx_name = "aiLog")]
+        /// The answer as the tool writes it (the last 32 KB).
+        #[qproperty(QString, ai_stream, cxx_name = "aiStream")]
         /// The first suggestion of a new signature is being written: the paper shows a skeleton.
         #[qproperty(bool, writing_first, cxx_name = "writingFirst")]
         /// The tool and its model (Settings › AI › AI in Hyperbox: an empty tool is the first one
@@ -188,8 +195,9 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use hyperbox_ai::{AiError, Env, FailKind, Tool};
 use hyperbox_core::contract::model::AccountId;
+use hyperbox_signature::ai::steps::{Step, Steps};
 use hyperbox_signature::ai::{
-    Facts, change_task, current_html, images, read_answer_with, suggest_task,
+    Facts, change_task, current_html, images, read_answer_with, suggest_task, with_tools,
 };
 use hyperbox_signature::color::Oklch;
 use hyperbox_signature::site::Site;
@@ -256,6 +264,9 @@ pub struct SignatureEditorRust {
     ai_label: QString,
     ai_asked: QString,
     ai_error: QString,
+    ai_step: QString,
+    ai_log: QString,
+    ai_stream: QString,
     writing_first: bool,
     tool: QString,
     ai_model: QString,
@@ -317,6 +328,9 @@ impl Default for SignatureEditorRust {
             ai_label: QString::default(),
             ai_asked: QString::default(),
             ai_error: QString::default(),
+            ai_step: QString::default(),
+            ai_log: QString::default(),
+            ai_stream: QString::default(),
             writing_first: false,
             tool: QString::default(),
             ai_model: QString::default(),
@@ -439,6 +453,107 @@ fn glyphs(cache: &mut IconCache) -> String {
         out.insert(kind.id().into(), json!({ "field": field, "row": row }));
     }
     Value::Object(out).to_string()
+}
+
+/// Sends a run's progress to the window from its thread.
+struct Tell {
+    qt: cxx_qt::CxxQtThread<qobject::SignatureEditor>,
+    generation: u64,
+}
+
+impl Tell {
+    fn line(&self, line: String) {
+        log::info!("signature: ai: {line}");
+        let generation = self.generation;
+        let _ = self
+            .qt
+            .queue(move |editor| editor.add_log(generation, line));
+    }
+
+    fn progress(&self, step: Option<&'static str>, stream: Option<String>) {
+        let generation = self.generation;
+        let step = step.map(str::to_owned);
+        let _ = self
+            .qt
+            .queue(move |editor| editor.take_progress(generation, step, stream));
+    }
+}
+
+/// A new folder for one run, under Hyperbox's AI folder; removed when it drops.
+fn run_folder() -> std::io::Result<tempfile::TempDir> {
+    let root = hyperbox_core::profile::home().join("ai").join("runs");
+    std::fs::create_dir_all(&root)?;
+    tempfile::Builder::new()
+        .prefix("signature-")
+        .tempdir_in(root)
+}
+
+/// Follows a run to its answer: the step line, the log and the streamed answer go to the
+/// window; the answer's images are made (from the run's folder too) before it shows.
+async fn watch(
+    mut run: hyperbox_ai::Run,
+    tell: &Tell,
+    tool: &str,
+    folder: &std::path::Path,
+) -> Result<(hyperbox_ai::Answer, Vec<images::Made>), AiError> {
+    use hyperbox_ai::Event;
+    let mut steps = Steps::default();
+    let mut stream = String::new();
+    let mut sent = std::time::Instant::now();
+    let answer = loop {
+        let Some(event) = run.next().await else {
+            break Err(AiError::Failed(FailKind::ToolError));
+        };
+        let step = steps.on(&event).map(|s| s.id());
+        let mut text = None;
+        match event {
+            Event::Started => tell.line(format!("{tool} started.")),
+            Event::Tool { name, detail } => tell.line(format!("→ {name}  {detail}")),
+            Event::ToolDone { ok, output } => {
+                let output: String = output.chars().take(240).collect();
+                tell.line(format!("  {} {output}", if ok { "✓" } else { "✗" }));
+            }
+            Event::Retrying { attempt, .. } => {
+                tell.line(format!(
+                    "The provider is busy; {tool} tries again (try {attempt})."
+                ));
+            }
+            Event::Delta(piece) => {
+                stream.push_str(&piece);
+                if stream.len() > 40 << 10 {
+                    stream.drain(..stream.len() - (32 << 10));
+                }
+                if sent.elapsed() > std::time::Duration::from_millis(150) {
+                    sent = std::time::Instant::now();
+                    text = Some(stream.clone());
+                }
+            }
+            Event::Activity => {}
+            Event::Finished(result) => break result,
+        }
+        if step.is_some() || text.is_some() {
+            tell.progress(step, text);
+        }
+    };
+    tell.progress(None, Some(stream));
+    let mut answer = answer.inspect_err(|e| tell.line(format!("{tool} ended: {e}.")))?;
+    tell.line(format!(
+        "{tool} answered ({} characters).",
+        answer.value.to_string().len()
+    ));
+    let asks = answer
+        .value
+        .get("images")
+        .and_then(Value::as_array)
+        .is_some_and(|i| !i.is_empty());
+    if asks {
+        tell.progress(Some(Step::Images.id()), None);
+    }
+    let report = images::resolve(&mut answer.value, Some(folder)).await;
+    for note in report.notes {
+        tell.line(note);
+    }
+    Ok((answer, report.made))
 }
 
 /// The hosted images of an HTML (an AI design's own images).
@@ -1225,6 +1340,9 @@ impl qobject::SignatureEditor {
         };
         self.as_mut().set_ai_phase(QString::from(phase));
         self.as_mut().set_ai_error(QString::default());
+        self.as_mut().set_ai_step(QString::default());
+        self.as_mut().set_ai_log(QString::default());
+        self.as_mut().set_ai_stream(QString::default());
         self.as_mut()
             .set_ai_asked(QString::from(words.as_deref().unwrap_or_default()));
         let env = ai_env(&self.search_path().to_string());
@@ -1235,23 +1353,28 @@ impl qobject::SignatureEditor {
         let spawned = std::thread::Builder::new()
             .name("signature-ai".into())
             .spawn(move || {
+                let for_tell = qt.clone();
                 let result = match tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()
                 {
                     Ok(runtime) => runtime.block_on(async move {
-                        let mut task = task;
+                        let tell = Tell {
+                            qt: for_tell,
+                            generation,
+                        };
+                        // The run's own folder: the tool works and saves its files there; it
+                        // goes when the run ends.
+                        let Ok(folder) = run_folder() else {
+                            tell.line("Hyperbox could not make the run's folder.".into());
+                            return Some(Err(AiError::Failed(FailKind::CouldNotStart)));
+                        };
+                        let mut task = with_tools(task, folder.path().to_owned());
                         task.model = model;
                         let run = hyperbox_ai::backend(tool, env).run(task);
-                        // The answer's own images are made before it shows: drawn, or fetched
-                        // and checked, with their image host addresses.
-                        let made = async {
-                            let mut answer = run.finish().await?;
-                            let images = images::resolve(&mut answer.value).await;
-                            Ok((answer, images))
-                        };
+                        let work = watch(run, &tell, tool.name(), folder.path());
                         tokio::select! {
-                            answer = made => Some(answer),
+                            answer = work => Some(answer),
                             // Dropping the run stops the tool.
                             _ = stop.notified() => None,
                         }
@@ -1264,6 +1387,39 @@ impl qobject::SignatureEditor {
             self.as_mut().set_ai_phase(QString::from("error"));
             let text = ai_error_text(tool.name(), &AiError::Failed(FailKind::CouldNotStart));
             self.set_ai_error(QString::from(text.as_str()));
+        }
+    }
+
+    /// A line of the run's log.
+    fn add_log(self: Pin<&mut Self>, generation: u64, line: String) {
+        if generation != self.rust().ai_generation {
+            return;
+        }
+        let mut log = self.ai_log().to_string();
+        if log.len() > 64 << 10 {
+            log.drain(..log.len() - (48 << 10));
+        }
+        if !log.is_empty() {
+            log.push('\n');
+        }
+        log.push_str(&line);
+        self.set_ai_log(QString::from(log.as_str()));
+    }
+
+    fn take_progress(
+        mut self: Pin<&mut Self>,
+        generation: u64,
+        step: Option<String>,
+        stream: Option<String>,
+    ) {
+        if generation != self.rust().ai_generation {
+            return;
+        }
+        if let Some(step) = step {
+            self.as_mut().set_ai_step(QString::from(step.as_str()));
+        }
+        if let Some(stream) = stream {
+            self.set_ai_stream(QString::from(stream.as_str()));
         }
     }
 
@@ -1284,9 +1440,16 @@ impl qobject::SignatureEditor {
             return;
         };
         let read = result.and_then(|(answer, made)| {
-            let next = read_answer_with(&answer.value, &base, &made)?;
+            let next = read_answer_with(&answer.value, &base, &made).inspect_err(|e| {
+                self.as_mut()
+                    .add_log(generation, format!("Hyperbox did not use the answer: {e}."));
+            })?;
             Ok((next, made))
         });
+        if read.is_ok() {
+            self.as_mut()
+                .add_log(generation, "Shown in the preview.".into());
+        }
         let read = read.map(|(next, made)| {
             // The preview shows the new images from memory; Save uploads them.
             for image in made {

@@ -14,7 +14,7 @@ import "../../../ui/tests/support"
 // links, links-new, links-words, logo, logo-up, logo-failed, save-upload, save-failed,
 // colour-custom, colour-light, preview-flip, phone, html, custom, relayout, discard, first-auto,
 // suggesting, looking, offer, offer-busy, info, ai-focus, ai-keys, ai-typed, ai-busy,
-// ai-changed, ai-error, ai-split, aioff, aioff-none, aioff-part.
+// ai-changed, ai-log, ai-error, ai-split, aioff, aioff-none, aioff-part.
 Item {
     id: test
     readonly property bool busy: true
@@ -35,7 +35,7 @@ Item {
     // A new signature (no saved one) in these views.
     readonly property bool fresh: ["first-auto", "suggesting", "looking", "offer", "offer-busy", "aioff", "aioff-none"].indexOf(view) >= 0
     // An AI design first in these views (the prototype's SUGGESTED).
-    readonly property bool suggested: ["info", "ai-focus", "ai-keys", "ai-typed", "ai-busy", "ai-changed", "ai-error", "ai-split"].indexOf(view) >= 0
+    readonly property bool suggested: ["ai-log", "info", "ai-focus", "ai-keys", "ai-typed", "ai-busy", "ai-changed", "ai-error", "ai-split"].indexOf(view) >= 0
     readonly property string sentBlock: "-- \nLina Haddad\nHead of Design, Acme\n+1 555 0142\nacme.example.com\nlinkedin.com/in/linahaddad"
     readonly property var sentMail: [0, 1, 2, 3].map(i => "Hi Sam,\n\nNote " + i + " about the draft.\n\nBest,\nLina\n\n" + sentBlock)
 
@@ -156,6 +156,8 @@ Item {
                     { what: "busy", until: () => editor.aiPhase === "changing" }],
         "ai-changed": [{ what: "a change", then: () => win.ask("Use a softer colour") },
                        { what: "changed", until: () => editor.aiLabel === "changed" && settled() }],
+        "ai-log": [{ what: "a change", then: () => win.ask("Use a softer colour") },
+                   { what: "changed, the log opens", until: () => editor.aiLabel === "changed" && settled(), then: () => win.showLog = true }],
         "ai-error": [{ what: "a change that fails", then: () => { editor.searchPath = test.fakes + "signature-out"; win.ask("Use a softer colour") } },
                      { what: "error", until: () => editor.aiPhase === "error" }],
         "ai-split": [{ what: "another design", then: () => { editor.searchPath = test.fakes + "signature-split"; editor.suggest() } },

@@ -116,19 +116,32 @@ pub(crate) fn args(task: &Task, schema_file: &std::ffi::OsStr) -> Vec<OsString> 
         // their command rules; the sign-in in CODEX_HOME still applies.
         "--ignore-user-config",
         "--ignore-rules",
-        "--sandbox",
-        "read-only",
     ]
     .into_iter()
     .map(OsString::from)
     .collect();
+    // No tools: read-only, no web. A workspace: Codex may write there and reach the network.
+    args.push("--sandbox".into());
+    args.push(
+        if task.workspace.is_some() {
+            "workspace-write"
+        } else {
+            "read-only"
+        }
+        .into(),
+    );
     let mut config = |value: String| {
         args.push("-c".into());
         args.push(value.into());
     };
     config(r#"approval_policy="never""#.into());
     config("mcp_servers={}".into());
-    config(r#"web_search="disabled""#.into());
+    if task.workspace.is_some() {
+        config("sandbox_workspace_write.network_access=true".into());
+        config(r#"web_search="live""#.into());
+    } else {
+        config(r#"web_search="disabled""#.into());
+    }
     for feature in FEATURES_OFF {
         config(format!("features.{feature}=false"));
     }
@@ -184,7 +197,29 @@ pub(crate) struct CodexDialect {
 impl Dialect for CodexDialect {
     fn line(&mut self, value: Value, events: &mut Vec<Event>) {
         match value.get("type").and_then(Value::as_str) {
-            Some("thread.started" | "turn.started" | "item.started" | "item.updated") => {
+            Some("item.started") => {
+                events.push(Event::Activity);
+                let item = value.get("item");
+                let kind = item.and_then(|i| i.get("type")).and_then(Value::as_str);
+                let text = |k: &str| {
+                    item.and_then(|i| i.get(k))
+                        .and_then(Value::as_str)
+                        .map(crate::claude::shorten)
+                        .unwrap_or_default()
+                };
+                match kind {
+                    Some("command_execution") => events.push(Event::Tool {
+                        name: "Shell".into(),
+                        detail: text("command"),
+                    }),
+                    Some("web_search") => events.push(Event::Tool {
+                        name: "WebSearch".into(),
+                        detail: text("query"),
+                    }),
+                    _ => {}
+                }
+            }
+            Some("thread.started" | "turn.started" | "item.updated") => {
                 events.push(Event::Activity);
             }
             Some("item.completed") => {
@@ -196,6 +231,20 @@ impl Dialect for CodexDialect {
                             events.push(Event::Delta(text.to_owned()));
                             self.message = Some(text.to_owned());
                         }
+                    }
+                    Some("command_execution") => {
+                        let ok = item
+                            .and_then(|i| i.get("exit_code"))
+                            .and_then(Value::as_i64)
+                            .is_none_or(|c| c == 0);
+                        let output = item
+                            .and_then(|i| i.get("aggregated_output"))
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
+                        events.push(Event::ToolDone {
+                            ok,
+                            output: crate::claude::shorten(output),
+                        });
                     }
                     _ => events.push(Event::Activity),
                 }
@@ -369,6 +418,7 @@ mod tests {
             schema: json!({"type": "object"}),
             model: None,
             limits: Default::default(),
+            workspace: None,
         };
         let args: Vec<String> = args(&task, std::ffi::OsStr::new("/s.json"))
             .into_iter()
@@ -394,6 +444,29 @@ mod tests {
         assert_eq!(args.last().unwrap(), "-");
         assert!(!args.iter().any(|a| a.contains("PRIVATE")));
         assert!(!args.iter().any(|a| a == "--model"));
+    }
+
+    #[test]
+    fn a_workspace_lets_codex_write_and_reach_the_web() {
+        let task = Task {
+            system_prompt: String::new(),
+            prompt: "PRIVATE".into(),
+            schema: json!({"type": "object"}),
+            model: None,
+            limits: crate::Limits::with_tools(),
+            workspace: Some("/tmp/hb-run".into()),
+        };
+        let args: Vec<String> = args(&task, std::ffi::OsStr::new("/s.json"))
+            .into_iter()
+            .map(|a| a.into_string().unwrap())
+            .collect();
+        let sandbox = args.iter().position(|a| a == "--sandbox").unwrap();
+        assert_eq!(args[sandbox + 1], "workspace-write");
+        assert!(
+            args.iter()
+                .any(|a| a == "sandbox_workspace_write.network_access=true")
+        );
+        assert!(args.iter().any(|a| a == r#"web_search="live""#));
     }
 
     #[test]

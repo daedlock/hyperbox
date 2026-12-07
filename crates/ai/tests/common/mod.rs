@@ -97,6 +97,7 @@ pub fn task() -> Task {
             stop_grace: Duration::from_millis(300),
             ..Limits::default()
         },
+        workspace: None,
     }
 }
 

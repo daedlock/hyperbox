@@ -68,6 +68,39 @@ impl Backend for Claude {
     }
 }
 
+/// The content blocks of one kind in a stream message (`message.content[]`).
+fn blocks<'a>(value: &'a Value, kind: &'a str) -> impl Iterator<Item = &'a Value> + 'a {
+    value
+        .get("message")
+        .and_then(|m| m.get("content"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(move |b| b.get("type").and_then(Value::as_str) == Some(kind))
+}
+
+/// What a tool call does, from its input: the command, the address, the file or the query.
+fn tool_detail(input: Option<&Value>) -> String {
+    let Some(input) = input else {
+        return String::new();
+    };
+    ["command", "url", "query", "file_path", "path", "pattern"]
+        .iter()
+        .find_map(|k| input.get(*k).and_then(Value::as_str))
+        .map(shorten)
+        .unwrap_or_default()
+}
+
+/// One line of at most 300 characters.
+pub(crate) fn shorten(text: &str) -> String {
+    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() > 300 {
+        line.chars().take(299).chain(['…']).collect()
+    } else {
+        line
+    }
+}
+
 /// The command line. Every flag that keeps the run away from the person's files, commands,
 /// MCP servers, hooks, plugins and sessions is here; the prompt is not (it goes on stdin).
 pub(crate) fn args(task: &Task, schema: &str, strict_mcp: bool) -> Vec<OsString> {
@@ -80,10 +113,11 @@ pub(crate) fn args(task: &Task, schema: &str, strict_mcp: bool) -> Vec<OsString>
         "--include-partial-messages".into(),
         "--json-schema".into(),
         schema.into(),
-        // No built-in tool: no file reads, no commands, no web.
-        "--tools".into(),
-        String::new(),
     ];
+    if task.workspace.is_none() {
+        // No built-in tool: no file reads, no commands, no web.
+        args.extend(["--tools".into(), String::new()]);
+    }
     if strict_mcp {
         // Only servers from --mcp-config load, and there are none.
         args.push("--strict-mcp-config".into());
@@ -96,9 +130,14 @@ pub(crate) fn args(task: &Task, schema: &str, strict_mcp: bool) -> Vec<OsString>
         r#"{"disableAllHooks":true}"#.into(),
         "--disable-slash-commands".into(),
         "--no-session-persistence".into(),
-        // Anything that would ask is refused; never plan mode.
+        // No tools: anything that would ask is refused. With a workspace the tools run as
+        // they normally do, with no one to ask. Never plan mode.
         "--permission-mode".into(),
-        "dontAsk".into(),
+        if task.workspace.is_some() {
+            "bypassPermissions".into()
+        } else {
+            "dontAsk".into()
+        },
     ]);
     if !task.system_prompt.is_empty() {
         args.extend(["--system-prompt".into(), task.system_prompt.clone()]);
@@ -208,7 +247,37 @@ impl Dialect for ClaudeDialect {
                     events.push(Event::Delta(text.to_owned()));
                 }
             }
-            Some("assistant") => events.push(Event::Activity),
+            Some("assistant") => {
+                events.push(Event::Activity);
+                for call in blocks(&value, "tool_use") {
+                    let name = call.get("name").and_then(Value::as_str).unwrap_or("tool");
+                    events.push(Event::Tool {
+                        name: name.to_owned(),
+                        detail: tool_detail(call.get("input")),
+                    });
+                }
+            }
+            Some("user") => {
+                for done in blocks(&value, "tool_result") {
+                    let ok = !done
+                        .get("is_error")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let output = match done.get("content") {
+                        Some(Value::String(s)) => s.clone(),
+                        Some(Value::Array(parts)) => parts
+                            .iter()
+                            .filter_map(|p| p.get("text").and_then(Value::as_str))
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                        _ => String::new(),
+                    };
+                    events.push(Event::ToolDone {
+                        ok,
+                        output: shorten(&output),
+                    });
+                }
+            }
             // A later result (a follow-up turn) replaces an earlier one.
             Some("result") => self.result = Some(value),
             _ => {}
@@ -440,6 +509,7 @@ mod tests {
             schema: json!({"type": "object"}),
             model: Some("haiku".into()),
             limits: Default::default(),
+            workspace: None,
         };
         let args: Vec<String> = args(&task, "{}", true)
             .into_iter()
@@ -464,5 +534,48 @@ mod tests {
             .collect();
         assert!(!fallback.iter().any(|a| a == "--strict-mcp-config"));
         assert!(fallback.iter().any(|a| a == "mcp__*"));
+    }
+
+    #[test]
+    fn a_workspace_turns_the_tools_on() {
+        let task = Task {
+            system_prompt: String::new(),
+            prompt: "PRIVATE".into(),
+            schema: json!({"type": "object"}),
+            model: None,
+            limits: crate::Limits::with_tools(),
+            workspace: Some("/tmp/hb-run".into()),
+        };
+        let args: Vec<String> = args(&task, "{}", true)
+            .into_iter()
+            .map(|a| a.into_string().unwrap())
+            .collect();
+        assert!(!args.iter().any(|a| a == "--tools"), "the tools stay on");
+        let mode = args.iter().position(|a| a == "--permission-mode").unwrap();
+        assert_eq!(args[mode + 1], "bypassPermissions");
+        assert!(args.iter().any(|a| a == "--strict-mcp-config"));
+        assert!(!args.iter().any(|a| a.contains("PRIVATE")));
+    }
+
+    #[test]
+    fn tool_calls_and_their_results_are_events() {
+        let (_, events) = feed(&[
+            json!({"type": "assistant", "message": {"content": [
+                {"type": "text", "text": "I will fetch it."},
+                {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "curl -sL https://example.com/logo.svg\n  -o logo.svg"}}
+            ]}}),
+            json!({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "t1", "is_error": true, "content": [{"type": "text", "text": "curl: (22) 404"}]}
+            ]}}),
+        ]);
+        assert!(events.contains(&Event::Tool {
+            name: "Bash".into(),
+            detail: "curl -sL https://example.com/logo.svg -o logo.svg".into()
+        }));
+        assert!(events.contains(&Event::ToolDone {
+            ok: false,
+            output: "curl: (22) 404".into()
+        }));
+        assert_eq!(shorten(&"x".repeat(500)).chars().count(), 300);
     }
 }

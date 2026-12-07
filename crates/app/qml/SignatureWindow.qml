@@ -44,6 +44,25 @@ T.Popup {
     property bool darkPaper: false
     property bool phone: false
     property bool html: false
+    // The AI log panel (Log in the tool row).
+    property bool showLog: false
+    // What the AI run does now, in words: the line above the preview and the AI bar show it.
+    readonly property string stepText: {
+        const tool = editor.toolName || qsTr("AI")
+        switch (editor.aiStep) {
+        case "thinking": return qsTr("%1 is thinking").arg(tool)
+        case "web": return qsTr("Searching the web")
+        case "download": return qsTr("Downloading an image")
+        case "image": return qsTr("Editing an image")
+        case "working": return qsTr("%1 is working").arg(tool)
+        case "layout": return qsTr("Laying out the signature")
+        case "details": return qsTr("Filling in your details")
+        case "drawing": return qsTr("Drawing images")
+        case "images": return qsTr("Getting the images")
+        case "retrying": return qsTr("The provider is busy. Trying again")
+        }
+        return ""
+    }
     property string changedAsk: ""
     // The sent-mail line shows only when the search takes more than 200 ms.
     property bool lookingShown: false
@@ -306,6 +325,18 @@ T.Popup {
                         }
                         Item { Layout.fillWidth: true }
                         Button {
+                            objectName: "signatureLog"
+                            visible: win.aiOn
+                            variant: win.showLog ? "secondary" : "ghost"
+                            size: "sm"
+                            icon.name: "list"
+                            text: qsTr("Log")
+                            tooltip: qsTr("What AI does, step by step")
+                            checkable: true
+                            checked: win.showLog
+                            onClicked: win.showLog = !win.showLog
+                        }
+                        Button {
                             objectName: "signatureHtml"
                             variant: win.html ? "secondary" : "ghost"
                             size: "sm"
@@ -343,6 +374,7 @@ T.Popup {
                                 editor: editor
                                 aiOn: win.aiOn
                                 looking: win.lookingShown && !win.aiOn
+                                stepText: win.stepText
                                 loadingStep: win.firstLoading ? (editor.writingFirst ? "design" : "read") : ""
                                 busy: win.busy
                                 changedAsk: win.changedAsk
@@ -418,6 +450,7 @@ T.Popup {
                     SignatureAiBar {
                         id: aiBar
                         loading: win.firstLoading
+                        stepText: win.stepText
                         visible: !win.html && !win.compact
                         editor: editor
                         aiOn: win.aiOn
@@ -429,6 +462,20 @@ T.Popup {
                         onRetryRequested: editor.aiAsked !== "" ? editor.change(editor.aiAsked) : editor.suggest()
                         onTurnOnAi: win.turnOnAiRequested()
                         onTipClosed: prefs.aiTipHidden = true
+                    }
+
+                    SignatureAiLog {
+                        objectName: "signatureAiLog"
+                        visible: win.showLog && !win.html
+                        editor: editor
+                        anchors {
+                            bottom: parent.bottom
+                            bottomMargin: win.compact ? 12 : aiBar.height + 28
+                            horizontalCenter: parent.horizontalCenter
+                        }
+                        width: Math.min(600, parent.width - 48)
+                        height: Math.min(implicitHeight, parent.height - tools.height - 120)
+                        onCloseRequested: win.showLog = false
                     }
                 }
 
@@ -466,6 +513,7 @@ T.Popup {
             SignatureAiBar {
                 id: footBar
                 loading: win.firstLoading
+                stepText: win.stepText
                 anchors { fill: parent; leftMargin: 12; rightMargin: 12; topMargin: 8; bottomMargin: 8 }
                 footer: true
                 compact: true

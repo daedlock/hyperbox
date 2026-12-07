@@ -22,6 +22,11 @@ pub struct Task {
     /// tool's default.
     pub model: Option<String>,
     pub limits: Limits,
+    /// `None`: the tool runs with no tools at all (no files, no commands, no web). A folder: the
+    /// tool runs as it normally does, with its own tools (the shell, the web, files), in this
+    /// folder, and it may leave files there for the caller. The caller makes the folder and
+    /// removes it after the run.
+    pub workspace: Option<std::path::PathBuf>,
 }
 
 /// How long and how much a run may take.
@@ -37,6 +42,18 @@ pub struct Limits {
     pub max_output: usize,
     /// The time between the stop signal and the kill.
     pub stop_grace: Duration,
+}
+
+impl Limits {
+    /// For a run with tools: downloads and image work take minutes, and a tool call can be
+    /// quiet for a while.
+    pub fn with_tools() -> Limits {
+        Limits {
+            total: Duration::from_secs(420),
+            idle: Duration::from_secs(150),
+            ..Limits::default()
+        }
+    }
 }
 
 impl Default for Limits {

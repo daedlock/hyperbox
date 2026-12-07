@@ -1681,6 +1681,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hyperbox-ai"
+version = "0.0.0-dev"
+dependencies = [
+ "libc",
+ "log",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "hyperbox-auth"
 version = "0.0.0-dev"
 dependencies = [

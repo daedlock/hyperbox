@@ -174,10 +174,18 @@ impl qobject::SignatureView {
         let url = url.clone();
         let qt = self.qt_thread();
         crate::thread_reader::image_runtime().spawn(async move {
-            let Some(bytes) = crate::thread_reader::remote_image(&target).await else {
-                return;
-            };
-            let _ = qt.queue(move |view| view.image_ready(url, QByteArray::from(bytes.as_slice())));
+            // An image saved a moment ago can still be on its way to the host: try again a few
+            // times before the card leaves a gap.
+            for wait in [0, 2, 5, 10] {
+                tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+                if let Some(bytes) = crate::thread_reader::remote_image(&target).await {
+                    let _ = qt.queue(move |view| {
+                        view.image_ready(url, QByteArray::from(bytes.as_slice()))
+                    });
+                    return;
+                }
+            }
+            log::info!("signature: an image of the signature did not load from the image host");
         });
     }
 

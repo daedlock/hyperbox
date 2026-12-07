@@ -123,9 +123,10 @@ Item {
               then: () => {
                   card().title = "Quarterly draft"
                   const fields = card().draftFields()
-                  fields.guestText = "unfinished@"; fields.startText = "09:"
+                  fields.guestText = "unfinished@"
                   fields.repeat.preset = "custom"; fields.repeat.interval = "3"; fields.addMeet = true
                   card().restoreFields(fields)
+                  card().turnStart(9 * 60 + 45)
                   request = card().requestId
                   fake.shouldFail = true
                   click(ctrl("railMail"))
@@ -152,7 +153,7 @@ Item {
               then: () => {
                   const restored = card().draftFields()
                   check(card().title === "Quarterly draft" && card().requestId === request
-                      && restored.guestText === "unfinished@" && restored.startText === "09:"
+                      && restored.guestText === "unfinished@" && card().startMinute === 9 * 60 + 45
                       && restored.repeat.interval === "3" && restored.addMeet, "cold form preserves exact input")
                   card().close()
               } },

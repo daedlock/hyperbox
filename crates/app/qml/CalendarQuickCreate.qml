@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
-import QtQuick.Templates as T
 import Hyperbox
 import Hyperbox.Ui
 
@@ -10,7 +9,7 @@ CalendarQuickCard {
     id: card
     objectName: "calendarQuickCreate"
     bodyHeight: column.implicitHeight
-    blockDismissal: saving || repeatForm.pickerVisible
+    blockDismissal: saving || repeatForm.pickerVisible || startButton.open || endButton.open
     required property var choices
     required property date day
     required property int firstMinute
@@ -30,8 +29,9 @@ CalendarQuickCard {
     signal saveRequested(string calendar, string title, double start, double end, string requestId, string guestsJson, bool addMeet, string recurrenceJson)
     signal timeEdited(int first, int last)
     signal dismissed()
-    readonly property int startMinute: parseClock(startTime.text)
-    readonly property int endMinute: parseClock(endTime.text, true)
+    // The draft's times in minutes after midnight; 1440 ends at midnight.
+    property int startMinute: firstMinute
+    property int endMinute: lastMinute
     readonly property date start: atMinute(startMinute)
     readonly property date end: atMinute(endMinute)
     readonly property bool validRange: startMinute >= 0 && endMinute > startMinute && start < end
@@ -44,21 +44,8 @@ CalendarQuickCard {
     function atMinute(value) {
         return new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, value)
     }
-    function parseClock(input, isEnd = false) {
-        let text = input.trim()
-        if (isEnd && (text === "24:00" || firstMinute > 0 && text === formatClock(1440, false))) return 1440
-        // Accept the displayed locale's time and common keyboard input such as 9, 09:15, 2 pm.
-        const local = Date.fromLocaleTimeString(Format.locale, text, Locale.ShortFormat)
-        if (!isNaN(local.getTime())) return local.getHours() * 60 + local.getMinutes()
-        const match = /^(\d{1,2})(?::?(\d{2}))?\s*(am|pm)?$/i.exec(text)
-        if (!match) return -1
-        let hour = Number(match[1]), minute = Number(match[2] || 0)
-        if (minute >= 60 || (match[3] ? hour < 1 || hour > 12 : hour > 23)) return -1
-        if (match[3]) hour = hour % 12 + (match[3].toLowerCase() === "pm" ? 12 : 0)
-        return hour * 60 + minute
-    }
     function draftFields() {
-        return { title, calendarKey, requestId, startText: startTime.text, endText: endTime.text,
+        return { title, calendarKey, requestId,
             guestText: guestField.text, guestList: guestField.guests, addMeet, uncertain: uncertain || saving, errorText,
             repeat: { preset: repeatForm.preset, frequency: repeatForm.frequency, weekdays: repeatForm.weekdays,
                 ending: repeatForm.ending, monthly: repeatForm.monthly, until: Qt.formatDate(repeatForm.until,"yyyy-MM-dd"),
@@ -66,7 +53,8 @@ CalendarQuickCard {
     }
     function restoreFields(fields) {
         title = fields.title; calendarKey = fields.calendarKey; requestId = fields.requestId
-        startTime.text = fields.startText; endTime.text = fields.endText
+        // The draft's own `first` and `last` came back as firstMinute and lastMinute.
+        startMinute = firstMinute; endMinute = lastMinute
         guestField.reset(fields.guestList ?? []); guestField.text = fields.guestText; guestField.adding = !!fields.guestText
         addMeet = fields.addMeet; uncertain = fields.uncertain; errorText = fields.errorText
         const repeat = fields.repeat
@@ -85,8 +73,8 @@ CalendarQuickCard {
         repeatForm.reset()
         uncertain = false
         waitingForGoogle = false
-        startTime.text = formatClock(firstMinute, false)
-        endTime.text = formatClock(lastMinute, false)
+        startMinute = firstMinute
+        endMinute = lastMinute
         errorText = ""
         saving = false
         place()
@@ -108,35 +96,19 @@ CalendarQuickCard {
         errorText = error
         if (!error) close()
     }
-    function preview() {
-        if (validRange) timeEdited(startMinute, endMinute)
+    // A new start keeps the draft's length, up to midnight; the week's draft block follows.
+    function turnStart(minute) {
+        endMinute = Math.min(1440, minute + endMinute - startMinute)
+        startMinute = minute
+        timeEdited(startMinute, endMinute)
+    }
+    function turnEnd(minute) {
+        endMinute = minute
+        timeEdited(startMinute, endMinute)
     }
 
     onOpened: titleInput.forceActiveFocus(Qt.PopupFocusReason)
     onClosed: dismissed()
-
-    component TimeInput: T.TextField {
-        id: field
-        Layout.preferredWidth: Math.ceil(Math.max(metrics.advanceWidth("00:00"), metrics.advanceWidth(text))) + 2
-        Layout.minimumWidth: 28
-        implicitHeight: Theme.controlMd
-        padding: 0
-        FontMetrics { id: metrics; font: field.font }
-        enabled: card.editing
-        selectByMouse: true
-        verticalAlignment: TextInput.AlignVCenter
-        font: Theme.text.control.font
-        color: Theme.fg
-        renderType: Text.NativeRendering
-        selectionColor: Theme.accentSoft; selectedTextColor: Theme.accentOnSoft
-        onEditingFinished: card.preview()
-        onAccepted: titleInput.forceActiveFocus()
-        background: Rectangle {
-            radius: Theme.radiusSm
-            color: parent.hovered || parent.activeFocus ? Theme.surfaceRaisedHover : "transparent"
-            FocusRing { visible: field.activeFocus; radius: parent.radius }
-        }
-    }
 
     contentItem: Flickable {
         id: scroll
@@ -181,9 +153,19 @@ CalendarQuickCard {
                 }
             }
             CalendarFormRow {
-                TimeInput { id: startTime; objectName: "calendarDraftStart"; Accessible.name: qsTr("Start time") }
+                // EventTimeStart, EventTimeEnd: each time opens the wheel over itself.
+                TimeButton {
+                    id: startButton; objectName: "calendarDraftStart"; label: qsTr("Start time"); enabled: card.editing
+                    minute: card.startMinute; clock: m => card.formatClock(m, false)
+                    onTurned: m => card.turnStart(m)
+                }
                 Label { style: Theme.text.control; text: "–"; color: Theme.fgMuted }
-                TimeInput { id: endTime; objectName: "calendarDraftEnd"; Accessible.name: qsTr("End time") }
+                TimeButton {
+                    id: endButton; objectName: "calendarDraftEnd"; label: qsTr("End time"); enabled: card.editing
+                    minute: card.endMinute; clock: m => card.formatClock(m, false)
+                    first: card.startMinute + 15; last: 1440; lengthFrom: card.startMinute
+                    onTurned: m => card.turnEnd(m)
+                }
                 Label {
                     Layout.fillWidth: true; elide: Text.ElideRight
                     visible: card.validRange; color: Theme.fgMuted; style: Theme.text.caption

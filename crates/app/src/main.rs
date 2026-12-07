@@ -20,15 +20,17 @@ fn main() {
         let args: Vec<String> = std::env::args().skip(2).collect();
         std::process::exit(hyperbox::agents::relay(&args));
     }
-    // The log (stderr and the profile's log file; RUST_LOG changes the level) and crash reports.
-    hyperbox::diagnostics::start();
     // Before anything else (docs/adr/0017): an install hook exits here, and an update that the
     // last run downloaded but did not apply is applied now (the new version then starts). A
     // package install, or a build with HYPERBOX_DISABLE_AUTOUPDATE=1, runs no Velopack code.
+    // It runs before the log: the log's first line asks `install::kind()`, which decides once,
+    // and before this call every release was a source build that never checked for updates.
     #[cfg(feature = "updater")]
     if !hyperbox::install::autoupdate_disabled() && !hyperbox::install::is_package() {
         hyperbox::updater::startup();
     }
+    // The log (stderr and the profile's log file; RUST_LOG changes the level) and crash reports.
+    hyperbox::diagnostics::start();
     // A check of the desktop's notifications; it never opens or wakes the running Hyperbox.
     if std::env::args().any(|a| a == "--test-notification") {
         std::process::exit(hyperbox::send_test_notification());

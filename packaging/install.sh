@@ -755,8 +755,13 @@ macos_install() {
     install_link
     path_help
     printf '\n'
+    # Gatekeeper asks only for an app that carries the download quarantine. curl sets none, so
+    # an app this installer copied opens at once; a copy someone quarantined asks once.
     gatekeeper=no
-    spctl --assess --type execute "$app" >/dev/null 2>&1 || gatekeeper=yes
+    if xattr -p com.apple.quarantine "$app/Contents/MacOS/hyperbox" >/dev/null 2>&1 &&
+        ! spctl --assess --type execute "$app" >/dev/null 2>&1; then
+        gatekeeper=yes
+    fi
     if [ "$fancy" = yes ]; then
         ready_card "Hyperbox is installed." "Open it from Launchpad or the Applications folder, or run: hyperbox" \
             "It updates itself. Run this installer again to repair it."
@@ -767,7 +772,7 @@ macos_install() {
     if [ "$gatekeeper" = yes ]; then
         printf '\n'
         warn "This build is not notarized by Apple, so the first open asks you to allow it:"
-        note "open Hyperbox once, then System Settings > Privacy & Security > Open Anyway (or right-click > Open)."
+        note "open Hyperbox once, then System Settings > Privacy & Security > Open Anyway."
     fi
     printf '\n'
 }

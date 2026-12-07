@@ -24,10 +24,10 @@ Type check (TypeScript is not a dependency; use any `tsc` 5.8 or later): `cd ser
 
 ## Deploy (owner)
 
-`deploy.sh` runs wrangler with the booking service's sign-in home (`~/.hyperbox-cf`).
+`deploy.sh` runs wrangler with this computer's sign-in, as the booking service does (`../wrangler.sh`): it first checks that the sign-in reaches the account in `wrangler.jsonc`.
 
 ```sh
-services/images/deploy.sh login    # first time on this computer (or CLOUDFLARE_API_TOKEN in the environment)
+services/images/deploy.sh login    # only when wrangler is not signed in to the account
 services/images/deploy.sh bucket   # once: makes the R2 bucket hyperbox-images
 services/images/deploy.sh          # runs the tests, then deploys; the custom domain r2.hyperbox.email comes with it
 ```

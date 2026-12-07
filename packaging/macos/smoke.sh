@@ -5,6 +5,19 @@
 #   packaging/macos/smoke.sh dist/macos/Hyperbox-0.1.20-macos-arm64.dmg
 set -euo pipefail
 dmg=$1
+
+# The image as a download sees it: Gatekeeper checks a signed image when the Finder opens it, and
+# refuses one that is not notarized ("Not Opened", the 0.1.30 release). An unsigned image is not
+# checked; a signed one must carry its notarization ticket. The check reads the ticket, not
+# spctl: GitHub's macOS runners turn Gatekeeper off, and spctl there accepts everything.
+if codesign -d "$dmg" >/dev/null 2>&1; then
+  xcrun stapler validate "$dmg" >/dev/null 2>&1 ||
+    { echo "the disk image is signed but not notarized: macOS will not open it"; exit 1; }
+  echo "disk image: signed and notarized"
+else
+  echo "disk image: unsigned (Gatekeeper does not check it)"
+fi
+
 mount=$(mktemp -d)
 hdiutil attach -nobrowse -readonly -quiet -mountpoint "$mount" "$dmg"
 trap 'hdiutil detach -quiet "$mount" || true' EXIT

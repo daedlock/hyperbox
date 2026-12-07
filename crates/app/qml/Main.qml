@@ -778,6 +778,7 @@ Window {
             onLoaded: window.explainDenial()
             sourceComponent: AppShell {
                 rememberMailbox: true
+                onSignatureWindowRequested: (account, tone, address, name) => window.editSignature(account, tone, address, name)
                 updates: updateFlow
                 windowHandlesClose: true
                 appRail: windowRail

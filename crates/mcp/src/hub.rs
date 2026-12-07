@@ -400,17 +400,28 @@ impl<H: Host> Hub<H> {
                     address: a.text("address", 320)?,
                     text: a.text("text", MAX_TEXT)?,
                     html: a.text("html", 5 * MAX_TEXT)?,
+                    design: a.text("design", 20)?,
+                    fields: a.object("fields")?,
+                    accent: a.text("accent", 20)?,
+                    link_style: a.text("link_style", 20)?,
+                    logo_size: a.text("logo_size", 4)?,
+                    remove: a.bool("remove")?.unwrap_or(false),
                     for_new: a.bool("for_new")?,
                     for_replies: a.bool("for_replies")?,
                     above_quote: a.bool("above_quote")?,
                 };
-                if input.text.is_some() == input.html.is_some()
-                    && (input.text.is_some()
-                        || [input.for_new, input.for_replies, input.above_quote]
-                            .iter()
-                            .all(Option::is_none))
+                if input.text.is_some() && input.html.is_some() {
+                    return refuse("Give text or html, not both.");
+                }
+                if input.switches_only()
+                    && [input.for_new, input.for_replies, input.above_quote]
+                        .iter()
+                        .all(Option::is_none)
                 {
-                    return refuse("Give text or html (not both), or only the switches.");
+                    return refuse(
+                        "Give what changes: fields, design, accent, link_style, logo_size, text \
+                         or html, a switch, or remove.",
+                    );
                 }
                 let written = self.host.set_signature(account, input).await?;
                 let title = written.title.clone().unwrap_or_default();

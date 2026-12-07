@@ -176,9 +176,9 @@ pub mod qobject {
     impl cxx_qt::Threading for SignatureEditor {}
 }
 
-mod edit;
+pub(crate) mod edit;
 mod logo;
-mod preview;
+pub(crate) mod preview;
 
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -1289,6 +1289,42 @@ impl qobject::SignatureEditor {
             _ => QString::default(),
         }
     }
+}
+
+/// The mail HTML of `sig` with its link icons on the image host, through the sanitizer (none:
+/// over 64 KB). The icons' addresses are the SHA-256 of their PNG, so they need no upload first.
+pub(crate) fn mail_html(sig: &Signature) -> Option<String> {
+    let mut cache = IconCache::default();
+    preview::mail_html(sig, &preview::icons(sig, &mut cache))
+}
+
+/// The stored form of `sig` with its mail HTML (the `mail` key), and the link icons' PNG files
+/// that must be on the image host. `Err` says why in words for people.
+pub(crate) fn stored_with_mail(sig: &Signature) -> Result<(Value, Vec<Vec<u8>>), String> {
+    let mut cache = IconCache::default();
+    let set = preview::icons(sig, &mut cache);
+    let mail = preview::mail_html(sig, &set)
+        .ok_or_else(|| "The signature is too large. Hyperbox takes at most 64 KB.".to_owned())?;
+    let mut stored = sig.to_stored();
+    if let Some(o) = stored.as_object_mut() {
+        o.insert(sender::MAIL_HTML.into(), Value::String(mail));
+    }
+    Ok((stored, set.pngs))
+}
+
+/// Puts the link icons on the image host, in the background; the first failure stops the rest
+/// (the same bytes give the same address, so a later save sends them again).
+pub(crate) fn upload_icons(pngs: Vec<Vec<u8>>) {
+    if pngs.is_empty() {
+        return;
+    }
+    service().spawn(async move {
+        for png in pngs {
+            if upload_bytes(png).await.is_err() {
+                break;
+            }
+        }
+    });
 }
 
 /// One image to the image host with this install's key.

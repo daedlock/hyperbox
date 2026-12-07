@@ -6,7 +6,7 @@ import "../../../ui/tests/support"
 import "../../../ui/tests/support/reveal.js" as Scroll
 
 // Run by crates/app/tests/qml.rs. The signature window (artboard Signatures) with AI off, from the
-// account page's Edit button, every control clicked or typed as a person does: a new signature
+// account page's "Make a signature" and Edit buttons, every control clicked or typed as a person does: a new signature
 // starts from the sent mail (a fixture, never the store) with the AI tip; a click on a line opens
 // it and typing changes the preview; Esc goes back to the list with the focus on that row; links
 // are added (the site's icon and type from the address), shown as words and removed; a preset and
@@ -82,7 +82,7 @@ Item {
                   test.win.editor.sentFixture = JSON.stringify([0, 1, 2].map(i => "Hi,\n\nNote " + i + ".\n\nBest,\nLina\n\n" + test.block))
                   test.win.editor.uploadMode = "hold"
               } },
-            { what: "the Edit button", until: () => !test.win.visible, then: () => test.click(test.sending.designButton) },
+            { what: "Make a signature", until: () => !test.win.visible && test.sending.makeButton.visible, then: () => test.click(test.sending.makeButton) },
             { what: "the signature window opens", until: () => !!test.win && test.win.visible,
               then: () => {
                   check(test.win.title === "New signature", "a new signature: " + test.win.title)
@@ -172,8 +172,8 @@ Item {
             { what: "Ctrl Enter saves and closes", until: () => !test.win.visible,
               then: () => {
                   const own = test.accounts().find(a => a.id === test.first.id).addresses.find(a => a.own)
-                  check((own.signature?.html ?? "").indexOf("Lina Haddad Jr") >= 0, "the composer reads the saved mail HTML: " + JSON.stringify(own.signature))
-                  test.click(test.sending.designButton)
+                  check((own.signature?.stored?.mail ?? "").indexOf("Lina Haddad Jr") >= 0, "the composer reads the saved mail HTML: " + JSON.stringify(own.signature))
+                  test.click(test.sending.editButton)
               } },
             { what: "it opens again", until: () => test.win.visible && test.win.paper.settled,
               then: () => {

@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 use super::settings::{self as agent_settings, SnippetUndo};
 use crate::commands::{self, Undo};
-use crate::compose::sender::{self, Signature};
+use crate::compose::sender;
 use crate::compose::{self, Contacts, Field, Kind, Recipient, Start};
 use crate::service::{Service, service};
 
@@ -63,11 +63,11 @@ enum Step {
         id: String,
         text: Option<String>,
     },
-    /// Puts an address's signature back (none: it had none).
+    /// Puts an address's signature back as it was stored, of either form (none: it had none).
     Signature {
         account: i64,
         address: String,
-        before: Option<Signature>,
+        before: Option<Value>,
     },
     Snippet(SnippetUndo),
 }
@@ -286,16 +286,13 @@ impl AppHost {
                 account,
                 address,
                 before,
-            } => {
-                let signature = before.unwrap_or(Signature {
-                    html: String::new(),
-                    for_new: true,
-                    for_replies: true,
-                    above_quote: true,
-                });
-                s.save_signature(AccountId(account), &address, signature)
-                    .await
-            }
+            } => match before {
+                Some(stored) => {
+                    s.save_stored_signature(AccountId(account), &address, stored)
+                        .await
+                }
+                None => s.remove_signature(AccountId(account), &address).await,
+            },
             Step::Snippet(undo) => {
                 let _one = self.settings.lock().await;
                 let mut list = self.snippet_list().await?;
@@ -1288,21 +1285,16 @@ impl Host for AppHost {
             .into_iter()
             .enumerate()
             .map(|(n, a)| {
-                let signature = sender::signature(&found, &a.email).map(|s| {
-                    json!({
-                        "text": agent_settings::plain(&s.html),
-                        "html": s.html,
-                        "for_new": s.for_new,
-                        "for_replies": s.for_replies,
-                        "above_quote": s.above_quote,
-                    })
-                });
+                let signature = super::signature::read(&found, &a.email);
                 json!({"address": a.email, "own": n == 0, "signature": signature})
             })
             .collect();
         Ok(json!({"account": Id::Account(account.0).to_string(), "addresses": addresses}))
     }
 
+    /// The same paths as the account page and the signature window (docs/adr/0023): switches
+    /// alone change only the switches, in either form; any other change saves the model with its
+    /// mail HTML, and the link icons go to the image host.
     async fn set_signature(&self, account: AccountId, input: SignatureInput) -> Result<Written> {
         let s = self.s();
         let found = s
@@ -1314,41 +1306,62 @@ impl Host for AppHost {
             .map(str::trim)
             .unwrap_or(&found.address)
             .to_owned();
-        let Some(address) = sender::addresses(&found)
+        let Some(from) = sender::addresses(&found)
             .into_iter()
-            .map(|a| a.email)
-            .find(|a| a.eq_ignore_ascii_case(&address))
+            .find(|a| a.email.eq_ignore_ascii_case(&address))
         else {
             return Err(Error::Invalid(
                 "This address is not one of the account's. get_signatures lists them.".into(),
             ));
         };
-        let before = sender::signature(&found, &address);
-        let html = match agent_settings::editor_html(input.text.as_deref(), input.html.as_deref()) {
-            Some(html) => html,
-            None => before.as_ref().map(|b| b.html.clone()).ok_or_else(|| {
-                Error::Invalid(format!("{address} has no signature: give text or html."))
-            })?,
+        let address = from.email.clone();
+        let before = sender::stored_signature(&found, &address).cloned();
+        let removed = if input.switches_only() && before.is_some() {
+            let mut stored = before.clone().unwrap_or_default();
+            if let Some(o) = stored.as_object_mut() {
+                for (key, value) in [
+                    ("forNew", input.for_new),
+                    ("forReplies", input.for_replies),
+                    ("aboveQuote", input.above_quote),
+                ] {
+                    if let Some(v) = value {
+                        o.insert(key.into(), Value::Bool(v));
+                    }
+                }
+            }
+            s.save_stored_signature(account, &address, stored).await?;
+            false
+        } else {
+            let name = from
+                .name
+                .clone()
+                .or_else(|| sender::sender_name(&found))
+                .unwrap_or_else(|| found.name.clone());
+            match super::signature::apply(before.as_ref(), &input, &name, &address)
+                .map_err(Error::Invalid)?
+            {
+                Some(sig) => {
+                    let (stored, icons) =
+                        crate::signature_editor::stored_with_mail(&sig).map_err(Error::Invalid)?;
+                    s.save_stored_signature(account, &address, stored).await?;
+                    crate::signature_editor::upload_icons(icons);
+                    false
+                }
+                None => {
+                    s.remove_signature(account, &address).await?;
+                    true
+                }
+            }
         };
-        let signature = Signature {
-            html: html.clone(),
-            for_new: input
-                .for_new
-                .or(before.as_ref().map(|b| b.for_new))
-                .unwrap_or(true),
-            for_replies: input
-                .for_replies
-                .or(before.as_ref().map(|b| b.for_replies))
-                .unwrap_or(true),
-            above_quote: input
-                .above_quote
-                .or(before.as_ref().map(|b| b.above_quote))
-                .unwrap_or(true),
-        };
-        s.save_signature(account, &address, signature).await?;
-        let text = agent_settings::plain(&html);
+        let after = s.account(account);
+        let text = after
+            .as_ref()
+            .and_then(|a| sender::stored_signature(a, &address))
+            .and_then(sender::sending)
+            .map(|sends| sends.text)
+            .unwrap_or_default();
         Ok(Written {
-            result: json!({"address": address, "text": text, "removed": text.trim().is_empty()}),
+            result: json!({"address": address, "text": text, "removed": removed}),
             undo: one_step(Step::Signature {
                 account: account.0,
                 address: address.clone(),

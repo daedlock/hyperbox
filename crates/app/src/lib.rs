@@ -41,6 +41,7 @@ pub mod qml_dev;
 pub mod sender_photo;
 pub mod service;
 mod signature_editor;
+mod signature_view;
 mod spelling;
 pub mod startup;
 pub mod system_setup;

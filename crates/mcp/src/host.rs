@@ -94,17 +94,44 @@ pub struct ThemeInput {
     pub light: Option<Value>,
 }
 
-/// A signature as an agent gives it: `text` (plain) or `html` (the editor's simple HTML; the
-/// rest is removed). The switches left out stay as they are.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// A signature change as an agent gives it (docs/adr/0025). `text` or `html` makes the
+/// signature the person's own HTML (Custom); `design`, `fields`, `accent`, `link_style` and
+/// `logo_size` change a designed one and keep it designed. What is left out stays as it is.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct SignatureInput {
     /// One of the Account's addresses; its own address when none.
     pub address: Option<String>,
     pub text: Option<String>,
     pub html: Option<String>,
+    /// `plain`, `side` or `top`.
+    pub design: Option<String>,
+    /// `{ name, title, company, phone, links: [{ url, label }] }`, each left out stays.
+    pub fields: Option<serde_json::Value>,
+    /// A preset id or `#rrggbb`.
+    pub accent: Option<String>,
+    /// `icons`, `words` or `both`.
+    pub link_style: Option<String>,
+    /// `s`, `m` or `l`.
+    pub logo_size: Option<String>,
+    /// Removes the signature.
+    pub remove: bool,
     pub for_new: Option<bool>,
     pub for_replies: Option<bool>,
     pub above_quote: Option<bool>,
+}
+
+impl SignatureInput {
+    /// Only the switches change.
+    pub fn switches_only(&self) -> bool {
+        !self.remove
+            && self.text.is_none()
+            && self.html.is_none()
+            && self.design.is_none()
+            && self.fields.is_none()
+            && self.accent.is_none()
+            && self.link_style.is_none()
+            && self.logo_size.is_none()
+    }
 }
 
 /// A snippet's fields as an agent gives them; for a change, what is left out stays.

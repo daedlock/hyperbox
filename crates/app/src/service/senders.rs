@@ -7,7 +7,7 @@ use hyperbox_core::contract::{Error, Result};
 
 use super::Service;
 use crate::compose::rich::Rich;
-use crate::compose::sender::{self, Signature};
+use crate::compose::sender::{self, EditorSignature};
 
 /// What Gmail's send-as list gives for one address.
 pub(crate) struct Imported {
@@ -44,13 +44,13 @@ pub(crate) fn import(account: &mut Account, list: &[Imported]) {
         } else {
             entry.address.clone()
         };
-        if sender::signature(account, &address).is_none() {
+        if sender::stored_signature(account, &address).is_none() {
             let html = Rich::parse(&entry.signature).editor_html();
             // An empty one is not saved.
             let _ = sender::set_signature(
                 account,
                 &address,
-                Signature {
+                EditorSignature {
                     html,
                     for_new: true,
                     for_replies: true,
@@ -100,15 +100,36 @@ impl Service {
         .await
     }
 
-    /// Saves the signature of the Account's address `email`; an empty one removes it.
-    pub async fn save_signature(
+    /// Saves the stored signature of the Account's address `email`, of either form, as it is
+    /// (an Undo, a signature an agent made).
+    pub async fn save_stored_signature(
         &self,
         id: AccountId,
         email: &str,
-        signature: Signature,
+        stored: serde_json::Value,
     ) -> Result<()> {
-        self.change_account(id, |a| sender::set_signature(a, email, signature))
+        self.change_account(id, |a| sender::set_stored_signature(a, email, stored))
             .await
+    }
+
+    /// Removes the signature of the Account's address `email`.
+    pub async fn remove_signature(&self, id: AccountId, email: &str) -> Result<()> {
+        self.change_account(id, |a| sender::remove_signature(a, email))
+            .await
+    }
+
+    /// Sets where the signature of `email` goes (Settings › the account › Signature).
+    pub async fn set_signature_switches(
+        &self,
+        id: AccountId,
+        email: &str,
+        for_replies: bool,
+        above_quote: bool,
+    ) -> Result<()> {
+        self.change_account(id, |a| {
+            sender::set_signature_switches(a, email, for_replies, above_quote)
+        })
+        .await
     }
 
     /// Saves the designed signature of the Account's address `email` (its stored form with its
@@ -291,17 +312,25 @@ mod tests {
             .unwrap();
         service
             .runtime
-            .block_on(service.save_signature(
+            .block_on(service.save_stored_signature(
                 first.id,
                 "help@example.com",
-                Signature {
-                    html: "<p>Support team</p>".into(),
-                    for_new: false,
-                    for_replies: true,
-                    above_quote: true,
-                },
+                serde_json::json!({"html": "<p>Support team</p>", "forNew": false}),
             ))
             .unwrap();
+        service
+            .runtime
+            .block_on(service.set_signature_switches(first.id, "help@example.com", false, true))
+            .unwrap();
+        assert!(matches!(
+            service.runtime.block_on(service.set_signature_switches(
+                first.id,
+                "me@example.org",
+                true,
+                true
+            )),
+            Err(Error::Invalid(_))
+        ));
         assert!(matches!(
             service
                 .runtime
@@ -327,10 +356,12 @@ mod tests {
             sender::from(&stored, None).name.as_deref(),
             Some("Hossam Ahmed")
         );
-        assert!(
-            !sender::signature(&stored, "help@example.com")
-                .unwrap()
-                .for_new
+        let help = sender::signature(&stored, "help@example.com").unwrap();
+        assert!(!help.for_new && !help.for_replies && help.above_quote);
+        assert_eq!(
+            help.design,
+            hyperbox_signature::Design::Custom,
+            "the first form reads as Custom"
         );
 
         service

@@ -46,6 +46,11 @@ T.Control {
     // The answered message's body is not downloaded and the account is offline (old-mail.md
     // Part 2): a note says the reply is sent without the quote.
     property bool quoteMissing: false
+    // The signature: the app's block (a Component), under the text and above the folded quote, or
+    // after the quote (`signatureBelow`). It is not text in the editor.
+    property Component signatureBlock: null
+    property bool signatureBelow: false
+    readonly property var signatureItem: signatureAbove.item ?? signatureAfter.item
     // Forward needs the body and its files: offline without them, the Forward option is
     // disabled with its reason.
     property bool forwardOffline: false
@@ -319,6 +324,18 @@ T.Control {
             }
         }
 
+        // The signature above the quote (.sb-csig: 8 px of its own padding past the text's edge).
+        Loader {
+            id: signatureAbove
+            objectName: "signatureBlock"
+            active: root.signatureBlock !== null && !root.signatureBelow
+            visible: active
+            sourceComponent: root.signatureBlock
+            Layout.fillWidth: true
+            Layout.maximumWidth: body.width - 20
+            Layout.leftMargin: 10
+            Layout.bottomMargin: 12
+        }
         // .hb-reply__fwd: the forwarded message, margin 0 18px 12px, padding 10px 12px. Folded only:
         // unfolded, the message is in the text.
         Rectangle {
@@ -359,6 +376,17 @@ T.Control {
             Layout.bottomMargin: 8
             text: root.mode === "forward" ? qsTr("Show forwarded message") : qsTr("Show quoted text")
             onClicked: root.quoteOpened()
+        }
+        Loader {
+            id: signatureAfter
+            objectName: "signatureBlock"
+            active: root.signatureBlock !== null && root.signatureBelow
+            visible: active
+            sourceComponent: root.signatureBlock
+            Layout.fillWidth: true
+            Layout.maximumWidth: body.width - 20
+            Layout.leftMargin: 10
+            Layout.bottomMargin: 12
         }
         // .hb-reply__note: 12/16 fg-subtle, margin -4px 18px 4px.
         Label {

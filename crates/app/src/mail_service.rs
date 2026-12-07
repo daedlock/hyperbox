@@ -243,11 +243,22 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "removeIdentity"]
         fn remove_identity(self: &MailService, account: f64, address: &QString);
-        /// Saves the signature of the Account's `address`: `json` is `{ html, forNew,
-        /// forReplies, aboveQuote }`; an empty `html` removes it.
+        /// Saves the stored signature of the Account's `address` as it is: `json` is a stored
+        /// signature of either form (docs/adr/0025: Undo puts one back); `null` removes it.
         #[qinvokable]
         #[cxx_name = "saveSignature"]
         fn save_signature(self: &MailService, account: f64, address: &QString, json: &QString);
+        /// Sets where the signature of the Account's `address` goes: replies and forwards, and
+        /// above the quoted mail.
+        #[qinvokable]
+        #[cxx_name = "setSignatureSwitches"]
+        fn set_signature_switches(
+            self: &MailService,
+            account: f64,
+            address: &QString,
+            for_replies: bool,
+            above_quote: bool,
+        );
         /// Reads a Google Account's send-as addresses from Gmail and fills in the name, the
         /// aliases and the signatures that are not set.
         #[qinvokable]
@@ -282,7 +293,6 @@ use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::commands;
-use crate::compose::sender::Signature;
 use crate::menu_actions;
 use crate::service::{Service, SyncWindow, service};
 use account_state::{Since, accounts_text, state_texts};
@@ -636,12 +646,33 @@ impl qobject::MailService {
 
     fn save_signature(&self, account: f64, address: &QString, json: &QString) {
         let address = address.to_string();
-        let signature = serde_json::from_str::<Signature>(&json.to_string());
+        let stored = serde_json::from_str::<serde_json::Value>(&json.to_string());
         self.change_sending(account, move |s| async move {
-            let signature =
-                signature.map_err(|_| Error::Invalid("Could not read the signature.".into()))?;
-            s.save_signature(AccountId(account as i64), &address, signature)
-                .await
+            let id = AccountId(account as i64);
+            match stored {
+                Ok(serde_json::Value::Null) => s.remove_signature(id, &address).await,
+                Ok(stored) => s.save_stored_signature(id, &address, stored).await,
+                Err(_) => Err(Error::Invalid("Could not read the signature.".into())),
+            }
+        });
+    }
+
+    fn set_signature_switches(
+        &self,
+        account: f64,
+        address: &QString,
+        for_replies: bool,
+        above_quote: bool,
+    ) {
+        let address = address.to_string();
+        self.change_sending(account, move |s| async move {
+            s.set_signature_switches(
+                AccountId(account as i64),
+                &address,
+                for_replies,
+                above_quote,
+            )
+            .await
         });
     }
 

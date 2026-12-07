@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(t.dark, base.dark);
     }
 
-    /// Signature content goes into the person's outgoing mail: only the editor's formats stay.
+    /// Snippet content goes into the person's outgoing mail: only the editor's formats stay.
     #[test]
     fn signature_html_comes_out_clean() {
         let html = r#"<div style="color:red" onclick="x()"><b>Lina</b> <script>steal()</script>

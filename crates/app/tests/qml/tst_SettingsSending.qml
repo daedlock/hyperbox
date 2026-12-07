@@ -7,8 +7,11 @@ import "../../../ui/tests/support/reveal.js" as Scroll
 
 // Run by crates/app/tests/qml.rs. The account page's sending groups in the real window, with
 // real clicks and keys: "Your name" saves on Enter and Esc puts it back; "Add an address" adds
-// an alias with its name, the pencil renames it and the trash removes it; the signature editor
-// saves what is typed, and each switch saves at once. The engine keeps each change.
+// an alias with its name, the pencil renames it and the trash removes it. The Signature group
+// (artboard Signatures): "No signature yet" says what the sent mail gave and "Make a signature"
+// opens the signature window for the chosen address; a signature shows as mail shows it (a first
+// form one as it is), each switch saves at once, Edit opens the window, Remove asks first and
+// Cancel keeps it. The engine keeps each change; the window's search reads a fixture.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -49,11 +52,12 @@ Item {
     readonly property var pages: settings ? settings.pages : null
     readonly property var page: pages ? pages.accountPage : null
     readonly property var sending: page ? page.sending : null
+    readonly property var win: main.signatureWindow
     property var first: null
 
     StepDriver {
         id: driver
-        windows: [main]
+        windows: test.win ? [main, test.win] : [main]
         timeout: 3000
         steps: [
             { what: "the inbox loads", until: () => test.shell !== null && main.visible && test.accounts().length > 0,
@@ -70,8 +74,8 @@ Item {
               } },
             { what: "the account page shows the sending groups", until: () => test.page.visible && !test.pages.stack.busy && test.sending.visible,
               then: () => {
+                  check(test.sending.account?.id === test.first.id, "the page shows the account: " + JSON.stringify(test.sending.account))
                   check(test.sending.nameField.text === "", "no name yet")
-                  check(test.sending.signatureEditor.length === 0, "no signature yet")
                   check(!test.sending.addressSelect.visible, "one address: no address choice for the signature")
                   test.click(test.sending.nameField.input)
                   test.type("Hossam Ahmed")
@@ -114,38 +118,77 @@ Item {
             { what: "the new name is saved", until: () => test.addresses()[1]?.name === "Help desk" && !test.sending.addressDialog.visible,
               then: () => {
                   check(test.sending.addressSelect.visible, "two addresses: the signature has an address choice")
-                  test.click(test.sending.signatureEditor)
-                  test.type("Hossam")
-                  test.key(Qt.Key_B, Qt.ControlModifier)
-                  test.type(" at Hyperbox")
-              } },
-            { what: "the signature saves after a pause", until: () => test.addresses()[0].signature?.text === "Hossam at Hyperbox",
-              then: () => {
-                  const sig = test.addresses()[0].signature
-                  check(/<b>\s*at Hyperbox<\/b>/.test(sig.html.replace(/&nbsp;/g, " ")), "the formats are kept: " + sig.html)
-                  check(sig.forNew && sig.forReplies && sig.aboveQuote, "on for new mail and replies, above the quote")
-                  test.click(test.sending.aboveSwitch)
-              } },
-            { what: "a switch saves at once", until: () => test.addresses()[0].signature?.aboveQuote === false,
-              then: () => test.click(test.sending.repliesSwitch) },
-            { what: "Use for replies off", until: () => test.addresses()[0].signature?.forReplies === false,
-              then: () => {
-                  check(!test.sending.aboveSwitch.enabled, "the place does not apply without replies")
+                  check(test.sending.noSignatureRow.visible && !test.sending.editButton.visible, "no signature yet")
+                  check(!test.sending.repliesSwitch.visible, "no switches without a signature")
+                  // The window is made once and kept: made here, it reads a fixture, never the store.
+                  main.editSignature(test.first.id, test.first.tone, test.first.address, "")
+                  test.win.leave()
+                  main.requestActivate()
+                  test.win.editor.sentFixture = "hold"
+                  test.win.editor.uploadMode = "hold"
+                  test.sending.sentFixture = JSON.stringify([0, 1, 2].map(i => "Hi,\n\nNote " + i + ".\n\n-- \nHossam Ahmed\nHyperbox\n+1 555 0100"))
                   test.click(test.sending.addressSelect.trigger)
               } },
             { what: "the address list opens", until: () => test.sending.addressSelect.list && test.sending.addressSelect.list.opened,
               then: () => { test.key(Qt.Key_End); test.key(Qt.Key_Return) } },
-            { what: "the alias's signature shows, empty", until: () => test.sending.current.address === "help@example.com" && !test.sending.addressSelect.list.visible,
+            { what: "the alias's sent mail has a signature", until: () => test.sending.current.address === "help@example.com"
+                    && test.sending.noSignatureRow.description === "Hyperbox found one in your sent mail. It can start from that.",
+              then: () => test.click(test.sending.makeButton) },
+            { what: "Make a signature opens the window for the alias", until: () => test.win.visible,
               then: () => {
-                  check(test.sending.signatureEditor.length === 0, "the alias has no signature")
-                  check(test.sending.repliesSwitch.checked && test.sending.aboveSwitch.checked, "its switches are the defaults")
+                  check(test.win.editor.address === "help@example.com", "the alias's window: " + test.win.editor.address)
+                  test.win.leave()
+                  main.requestActivate()
+                  test.sending.sentFixture = "[]"
+                  test.click(test.sending.addressSelect.trigger)
+              } },
+            { what: "the address list opens again", until: () => !test.win.visible && test.sending.addressSelect.list.opened,
+              then: () => { test.key(Qt.Key_Home); test.key(Qt.Key_Return) } },
+            { what: "the account's address has nothing in its sent mail", until: () => test.sending.current.address === test.first.address
+                    && test.sending.noSignatureRow.description === "Hyperbox can start from your name and company.",
+              then: () => {
+                  // A signature of the first form, as the composer's editor kept it.
+                  MailService.saveSignature(test.first.id, test.first.address, JSON.stringify({ html: "<p><b>Hossam</b> at Hyperbox</p>", forNew: true, forReplies: true, aboveQuote: true }))
+              } },
+            { what: "the signature shows as mail shows it", until: () => test.sending.signaturePreview.visible && test.sending.signaturePreview.ready,
+              then: () => {
+                  check(test.addresses()[0].signature.design === "custom", "the first form reads as Custom")
+                  check((test.sending.signaturePreview.document.probe("Hyperbox").width ?? 0) > 0, "its text is on the paper")
+                  check(!test.sending.noSignatureRow.visible, "no empty row")
+                  check(test.sending.repliesSwitch.checked && test.sending.aboveSwitch.checked, "on for replies, above the quote")
+                  test.click(test.sending.aboveSwitch)
+              } },
+            { what: "a switch saves at once", until: () => test.addresses()[0].signature?.aboveQuote === false,
+              then: () => test.click(test.sending.repliesSwitch) },
+            { what: "Replies and forwards off", until: () => test.addresses()[0].signature?.forReplies === false,
+              then: () => {
+                  check(test.addresses()[0].signature.stored.html === "<p><b>Hossam</b> at Hyperbox</p>", "the switches leave the first form as it was")
+                  test.click(test.sending.editButton)
+              } },
+            { what: "Edit opens the window", until: () => test.win.visible,
+              then: () => {
+                  check(test.win.editor.address.toLowerCase() === test.first.address.toLowerCase(), "the account's window")
+                  test.win.leave()
+                  main.requestActivate()
+              } },
+            { what: "the window closes", until: () => !test.win.visible, then: () => test.click(test.sending.removeButton) },
+            { what: "Remove asks first", until: () => test.sending.removeDialog.opened,
+              then: () => test.click(test.find(test.sending.removeDialog.contentItem.parent, "Cancel")) },
+            { what: "Cancel keeps it", until: () => !test.sending.removeDialog.visible,
+              then: () => {
+                  check(test.addresses()[0].signature !== null, "still there")
+                  test.click(test.sending.removeButton)
+              } },
+            { what: "Remove asks again", until: () => test.sending.removeDialog.opened,
+              then: () => test.click(test.find(test.sending.removeDialog.contentItem.parent, "Remove signature")) },
+            { what: "the signature is removed", until: () => test.addresses()[0].signature === null && test.sending.noSignatureRow.visible && !test.sending.removeDialog.visible,
+              then: () => {
                   const row = test.findBy(test.sending, c => c.title === "help@example.com")
                   test.click(test.findBy(row, c => c.objectName === "removeAlias"))
               } },
             { what: "the trash removes the alias", until: () => test.addresses().length === 1,
               then: () => {
-                  check(test.sending.current.address === test.first.address, "the account's signature shows again")
-                  check(test.sending.signatureEditor.getText(0, test.sending.signatureEditor.length) === "Hossam at Hyperbox", "its text")
+                  check(test.sending.current.address === test.first.address, "the account's address shows")
                   check(!test.findBy(test.sending, c => c.title === "help@example.com"), "no row for the alias")
               } },
         ]

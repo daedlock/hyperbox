@@ -80,12 +80,21 @@ const SHARED: &[&str] = &[
 /// `acme.co.uk`), or `None` for a mail provider, a test name or anything that is not a plain host
 /// name.
 pub fn company_domain(address: &str) -> Option<String> {
-    let domain = address
-        .rsplit_once('@')?
-        .1
-        .trim()
-        .trim_end_matches('.')
-        .to_lowercase();
+    let (domain, name) = registrable(address.rsplit_once('@')?.1)?;
+    (!SHARED.contains(&name.as_str())).then_some(domain)
+}
+
+/// The registrable part of a website's host name (`www.yahoo.com` gives `yahoo.com`), or `None`
+/// for a test name or anything that is not a plain host name. Unlike [`company_domain`], a mail
+/// provider's site counts: it is a website with a logo like any other.
+pub fn site_domain(host: &str) -> Option<String> {
+    registrable(host).map(|(domain, _)| domain)
+}
+
+/// The registrable part of a host name and its name label (`mail.acme.co.uk` gives
+/// `acme.co.uk` and `acme`).
+fn registrable(host: &str) -> Option<(String, String)> {
+    let domain = host.trim().trim_end_matches('.').to_lowercase();
     let labels: Vec<&str> = domain.split('.').collect();
     let valid = labels.len() >= 2
         && labels.iter().all(|l| {
@@ -111,7 +120,7 @@ pub fn company_domain(address: &str) -> Option<String> {
         return None;
     }
     let name = labels[labels.len() - suffix - 1];
-    if SHARED.contains(&name)
+    if name == "example"
         || [
             "test",
             "invalid",
@@ -124,7 +133,10 @@ pub fn company_domain(address: &str) -> Option<String> {
     {
         return None;
     }
-    Some(labels[labels.len() - suffix - 1..].join("."))
+    Some((
+        labels[labels.len() - suffix - 1..].join("."),
+        name.to_owned(),
+    ))
 }
 
 /// Reads the company's website: `https://<domain>/`, then `https://www.<domain>/`.
@@ -212,17 +224,44 @@ pub(crate) async fn get(
     max: usize,
     head: bool,
 ) -> Option<(Vec<u8>, Url)> {
-    let mut resp = client.get(url).send().await.ok()?;
-    if !resp.status().is_success() {
-        return None;
+    fetch(client, url, max, head).await.ok()
+}
+
+/// As [`get`], with the reason when there is no answer, in words for the AI log (never the
+/// address: the caller names it).
+pub(crate) async fn fetch(
+    client: &Client,
+    url: Url,
+    max: usize,
+    head: bool,
+) -> Result<(Vec<u8>, Url), String> {
+    let mut resp = client.get(url).send().await.map_err(|e| {
+        if e.is_redirect() {
+            "it redirects to another host".to_owned()
+        } else if e.is_timeout() {
+            "it took too long".to_owned()
+        } else {
+            "the server could not be reached".to_owned()
+        }
+    })?;
+    let status = resp.status();
+    if status.is_redirection() {
+        return Err("it redirects to another host".into());
+    }
+    if !status.is_success() {
+        return Err(format!("the server answered {}", status.as_u16()));
     }
     let at = resp.url().clone();
     let mut body = Vec::new();
-    while let Some(chunk) = resp.chunk().await.ok()? {
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|_| "the download broke off".to_owned())?
+    {
         body.extend_from_slice(&chunk);
         if body.len() > max {
             if !head {
-                return None;
+                return Err(format!("it is larger than {} KB", max >> 10));
             }
             body.truncate(max);
             break;
@@ -231,7 +270,10 @@ pub(crate) async fn get(
             break;
         }
     }
-    (!body.is_empty()).then_some((body, at))
+    if body.is_empty() {
+        return Err("the answer was empty".into());
+    }
+    Ok((body, at))
 }
 
 fn ends_head(body: &[u8]) -> bool {
@@ -471,6 +513,10 @@ mod tests {
             company_domain("sam@eu.acme.com").as_deref(),
             Some("acme.com")
         );
+        // A mail provider is no company of the person's, but its website has a logo.
+        assert_eq!(site_domain("www.yahoo.com").as_deref(), Some("yahoo.com"));
+        assert_eq!(site_domain("getnick.ai").as_deref(), Some("getnick.ai"));
+        assert_eq!(site_domain("acme.test"), None);
         for shared in [
             "sam@gmail.com",
             "sam@outlook.com",

@@ -23,6 +23,8 @@ SignatureSwap {
     property string loadingStep: ""
     // Seconds since the loading started.
     property int seconds: 0
+    // What the AI run does now, in words ("Searching the web").
+    property string stepText: ""
 
     signal suggestRequested()
     signal anotherRequested()
@@ -40,7 +42,7 @@ SignatureSwap {
         onTriggered: root.seconds++
     }
     view: {
-        if (loadingStep !== "") return { key: "load", step: loadingStep, tool: editor.toolName, seconds: root.seconds }
+        if (loadingStep !== "") return { key: "load", step: loadingStep, tool: editor.toolName, seconds: root.seconds, now: root.stepText }
         if (looking) return { key: "look" }
         const label = editor.aiLabel
         if (label !== "") return { key: label, canUndo: editor.canUndo, busy: root.busy, asked: root.changedAsk, tool: editor.toolName }
@@ -79,7 +81,7 @@ SignatureSwap {
                 switch (row.view.key) {
                 case "look": return qsTr("Looking for your signature in your sent mail…")
                 case "load": return (row.view.step === "read" ? qsTr("Reading your sent mail")
-                                     : qsTr("%1 is designing your signature").arg(row.view.tool || qsTr("AI")))
+                                     : row.view.now || qsTr("%1 is designing your signature").arg(row.view.tool || qsTr("AI")))
                                     + (row.view.seconds >= 2 ? "<font color=\"" + Theme.fgMuted + "\" style=\"font-weight:400\"> · " + qsTr("%n s", "", row.view.seconds) + "</font>" : "")
                 case "suggested": return qsTr("Suggested by AI")
                 case "changed": return qsTr("Changed by AI") + (row.view.asked ? "<font color=\"" + Theme.fgMuted + "\" style=\"font-weight:400\"> · “" + row.view.asked.replace(/</g, "&lt;") + "”</font>" : "")

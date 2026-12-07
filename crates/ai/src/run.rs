@@ -31,6 +31,17 @@ pub enum Event {
     Delta(String),
     /// The tool did something that is not answer text (it thinks, it starts a step).
     Activity,
+    /// The tool calls one of its tools (a task with a workspace): its name and what it does
+    /// ("curl -L … -o logo.png", an address), shortened.
+    Tool {
+        name: String,
+        detail: String,
+    },
+    /// A tool call ended: whether it worked, and the start of its output, shortened.
+    ToolDone {
+        ok: bool,
+        output: String,
+    },
     /// The provider refused a request for a time and the tool waits, then tries again.
     Retrying {
         attempt: u32,
@@ -152,10 +163,13 @@ pub(crate) fn prepare(env: &Env, tool: Tool, task: &Task) -> Result<Prepared, Ai
         return Err(AiError::Failed(FailKind::BadTask));
     }
     let program = env.find(tool).ok_or(AiError::NotInstalled)?;
-    let cwd = env.work_dir(tool).map_err(|e| {
-        log::warn!("ai: {}: no working folder: {}", tool.id(), e.kind());
-        AiError::Failed(FailKind::CouldNotStart)
-    })?;
+    let cwd = match &task.workspace {
+        Some(folder) => folder.clone(),
+        None => env.work_dir(tool).map_err(|e| {
+            log::warn!("ai: {}: no working folder: {}", tool.id(), e.kind());
+            AiError::Failed(FailKind::CouldNotStart)
+        })?,
+    };
     let schema =
         serde_json::to_string(&task.schema).map_err(|_| AiError::Failed(FailKind::BadTask))?;
     Ok(Prepared {

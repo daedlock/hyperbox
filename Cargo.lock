@@ -1675,6 +1675,7 @@ dependencies = [
  "env_filter",
  "getrandom 0.3.4",
  "hyperbox-ai",
+ "hyperbox-analytics",
  "hyperbox-auth",
  "hyperbox-avatars",
  "hyperbox-backends",
@@ -1727,6 +1728,22 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "hyperbox-analytics"
+version = "0.0.0-dev"
+dependencies = [
+ "fastrand",
+ "flate2",
+ "hyperbox-core",
+ "hyperbox-net",
+ "log",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "wiremock",
 ]
 
 [[package]]

@@ -67,6 +67,16 @@ impl SqliteStore {
         Self::new(Connection::open_in_memory().db()?)
     }
 
+    /// How many messages the store holds, for the usage report's mailbox size range.
+    pub fn message_count(&self) -> Result<u64> {
+        self.conn
+            .query_row("SELECT COUNT(*) FROM messages", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .map(|n| n.max(0) as u64)
+            .db()
+    }
+
     fn new(mut conn: Connection) -> Result<Self> {
         // An 8 MiB page cache. The app opens five connections, and a 64 MiB cache in each grew
         // to about 350 MB of heap in a long session; opening a thread and the thread list were

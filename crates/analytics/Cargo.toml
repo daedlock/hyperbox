@@ -1,0 +1,22 @@
+[package]
+name = "hyperbox-analytics"
+description = "Hyperbox usage analytics (docs/adr/0026): the typed events, the day's counts, the queue on disk and the batched client for t.hyperbox.email. No Qt."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fastrand = "2"
+flate2 = "1"
+hyperbox-core.workspace = true
+hyperbox-net = { path = "../net" }
+log = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "sync", "test-util", "time"] }
+wiremock = "0.6"

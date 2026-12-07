@@ -1,0 +1,367 @@
+//! Hyperbox usage analytics (docs/adr/0026). On by default; the switch in Settings › General turns
+//! it off, and the app then sends one last `analytics_disabled` and nothing more until it is on
+//! again.
+//!
+//! The app records typed [`Event`]s and [`Count`]s from any thread; a thread of its own keeps them
+//! in a file in the profile's folder, adds the day's counts up, and sends a gzipped batch to
+//! `t.hyperbox.email` every 30 minutes, at 50 events, or at quit. After a failure it waits longer
+//! each time, up to 6 hours. Nothing here blocks the caller.
+
+mod client;
+mod count;
+mod event;
+mod store;
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock, mpsc};
+use std::time::Duration;
+
+use hyperbox_core::contract::BoxFuture;
+use serde_json::json;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::time::{Instant, sleep_until, timeout};
+
+pub use client::{ENDPOINT, HttpTransport, Sent, Transport};
+pub use count::Count;
+pub use event::*;
+use store::{DAY_MS, Queued, State};
+
+/// The first send after a start, so the mail store and the window come first.
+const FIRST_TICK: Duration = Duration::from_secs(120);
+const TICK: Duration = Duration::from_secs(30 * 60);
+/// A queue this long goes out at once.
+const BATCH_AT: usize = 50;
+/// The most events in one request (the gate takes 100).
+const PER_REQUEST: usize = 100;
+/// Changed counts reach the file at least this often.
+const SAVE_EVERY: Duration = Duration::from_secs(60);
+const FIRST_WAIT: u64 = 60;
+const LONGEST_WAIT: u64 = 6 * 3600;
+/// How long a quit or a switch-off waits for the last batch.
+const LAST_SEND: Duration = Duration::from_secs(3);
+
+/// What the analytics need from the app.
+pub struct Config {
+    /// The profile's folder: the state file goes there.
+    pub dir: PathBuf,
+    pub common: Common,
+    pub transport: Box<dyn Transport>,
+    /// The facts of an active day, asked once a day; the future may run its work elsewhere
+    /// (the mail store's runtime) and only report here.
+    pub active: Box<dyn Fn() -> BoxFuture<'static, Active> + Send>,
+}
+
+enum Command {
+    Record(Event),
+    Count(Count),
+    Switch(bool, Where),
+    Quit(mpsc::Sender<()>),
+}
+
+/// The handle the app keeps; cheap to clone.
+#[derive(Clone)]
+pub struct Analytics {
+    tx: UnboundedSender<Command>,
+    enabled: Arc<AtomicBool>,
+}
+
+impl Analytics {
+    /// Starts the analytics thread.
+    pub fn start(config: Config) -> Analytics {
+        let (tx, rx) = unbounded_channel();
+        let enabled = Arc::new(AtomicBool::new(State::load(&config.dir).enabled));
+        let flag = enabled.clone();
+        let started = std::thread::Builder::new()
+            .name("analytics".into())
+            .spawn(move || {
+                match tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    Ok(runtime) => runtime.block_on(run(config, rx, flag, wall_clock)),
+                    Err(e) => log::warn!("analytics: no runtime ({e})"),
+                }
+            });
+        if let Err(e) = started {
+            log::warn!("analytics: no thread ({e})");
+        }
+        Analytics { tx, enabled }
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.enabled.load(Ordering::Relaxed)
+    }
+
+    pub fn record(&self, event: Event) {
+        if self.enabled() {
+            let _ = self.tx.send(Command::Record(event));
+        }
+    }
+
+    pub fn count(&self, count: Count) {
+        if self.enabled() {
+            let _ = self.tx.send(Command::Count(count));
+        }
+    }
+
+    /// The switch. Off sends `analytics_disabled`, then forgets the install ID, the counts and
+    /// the queue; on makes a new ID.
+    pub fn set_enabled(&self, on: bool, place: Where) {
+        self.enabled.store(on, Ordering::Relaxed);
+        let _ = self.tx.send(Command::Switch(on, place));
+    }
+
+    /// Saves, and sends what waits for at most a few seconds. Call once, as the app ends.
+    pub fn quit(&self) {
+        let (reply, done) = mpsc::channel();
+        if self.tx.send(Command::Quit(reply)).is_ok() {
+            let _ = done.recv_timeout(LAST_SEND + Duration::from_secs(1));
+        }
+    }
+}
+
+static GLOBAL: OnceLock<Analytics> = OnceLock::new();
+
+/// Makes `analytics` the one that [`record`] and [`count`] reach. A second call changes nothing.
+pub fn install(analytics: Analytics) {
+    let _ = GLOBAL.set(analytics);
+}
+
+/// The installed analytics: none in a dev build, a test or the demo.
+pub fn global() -> Option<&'static Analytics> {
+    GLOBAL.get()
+}
+
+pub fn record(event: Event) {
+    if let Some(a) = GLOBAL.get() {
+        a.record(event);
+    }
+}
+
+pub fn count(count: Count) {
+    if let Some(a) = GLOBAL.get() {
+        a.count(count);
+    }
+}
+
+fn wall_clock() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// A random UUID v4: linked to nothing, only to count one install's days.
+fn new_id() -> String {
+    let mut b: [u8; 16] = std::array::from_fn(|_| fastrand::u8(..));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
+}
+
+struct Service {
+    config: Config,
+    state: State,
+    clock: fn() -> u64,
+    failures: u32,
+    retry_at: Option<Instant>,
+    dirty: bool,
+    saved_at: Instant,
+}
+
+async fn run(
+    config: Config,
+    mut rx: UnboundedReceiver<Command>,
+    enabled: Arc<AtomicBool>,
+    clock: fn() -> u64,
+) {
+    let mut s = Service {
+        state: State::load(&config.dir),
+        config,
+        clock,
+        failures: 0,
+        retry_at: None,
+        dirty: false,
+        saved_at: Instant::now(),
+    };
+    if s.state.enabled && s.state.id.is_none() {
+        s.new_id();
+    }
+    let now = clock();
+    s.state.expire(now);
+    s.state.roll(now / DAY_MS);
+    enabled.store(s.state.enabled, Ordering::Relaxed);
+    s.save();
+    let mut tick_at = Instant::now() + FIRST_TICK;
+    loop {
+        let mut wake = tick_at;
+        if let Some(at) = s.retry_at.filter(|_| !s.state.queue.is_empty()) {
+            wake = wake.min(at);
+        }
+        if s.dirty {
+            wake = wake.min(s.saved_at + SAVE_EVERY);
+        }
+        let mut send = false;
+        tokio::select! {
+            command = rx.recv() => match command {
+                None => break,
+                Some(Command::Quit(reply)) => {
+                    if s.state.enabled {
+                        let _ = timeout(LAST_SEND, s.flush()).await;
+                    }
+                    s.save();
+                    let _ = reply.send(());
+                    return;
+                }
+                Some(command) => send = s.handle(command).await,
+            },
+            _ = sleep_until(wake) => {
+                if Instant::now() >= tick_at {
+                    tick_at = Instant::now() + TICK;
+                    s.tick().await;
+                    send = true;
+                } else if s.retry_at.is_some_and(|at| Instant::now() >= at) {
+                    send = true;
+                }
+            }
+        }
+        if send && s.state.enabled && s.retry_at.is_none_or(|at| Instant::now() >= at) {
+            s.flush().await;
+        }
+        if s.dirty && s.saved_at.elapsed() >= SAVE_EVERY {
+            s.save();
+        }
+    }
+    s.save();
+}
+
+impl Service {
+    fn now(&self) -> u64 {
+        (self.clock)()
+    }
+
+    fn new_id(&mut self) {
+        self.state.id = Some(new_id());
+        self.state.id_made = self.now();
+        self.dirty = true;
+    }
+
+    fn push(&mut self, event: &Event) {
+        let at = self.now();
+        self.state.push(Queued {
+            event: event.name().to_owned(),
+            at,
+            props: event.props(),
+        });
+        self.dirty = true;
+    }
+
+    /// Handles one command; true when the queue should go out now.
+    async fn handle(&mut self, command: Command) -> bool {
+        match command {
+            Command::Record(event) if self.state.enabled => {
+                self.push(&event);
+                self.state.queue.len() >= BATCH_AT
+            }
+            Command::Count(count) if self.state.enabled => {
+                self.state.roll(self.now() / DAY_MS);
+                self.state.add(&count, 1);
+                self.dirty = true;
+                self.state.queue.len() >= BATCH_AT
+            }
+            Command::Switch(false, place) if self.state.enabled => {
+                let days = self.now().saturating_sub(self.state.id_made) / DAY_MS;
+                self.push(&Event::AnalyticsDisabled { place, days });
+                self.retry_at = None;
+                let _ = timeout(LAST_SEND, self.flush()).await;
+                self.state.clear();
+                self.state.enabled = false;
+                self.save();
+                false
+            }
+            Command::Switch(true, place) if !self.state.enabled => {
+                self.state.enabled = true;
+                self.state.day = self.now() / DAY_MS;
+                self.new_id();
+                self.push(&Event::AnalyticsEnabled { place });
+                self.save();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Once in a while: the day's counts after midnight, and the day's `app_active`.
+    async fn tick(&mut self) {
+        if !self.state.enabled {
+            return;
+        }
+        let today = self.now() / DAY_MS;
+        self.state.roll(today);
+        self.state.expire(self.now());
+        if self.state.active_day != today {
+            let active = (self.config.active)().await;
+            self.push(&Event::AppActive(active));
+            self.state.active_day = today;
+        }
+        self.dirty = true;
+    }
+
+    /// Sends the queue in batches until it is empty or the gate says later.
+    async fn flush(&mut self) {
+        let Some(id) = self.state.id.clone() else {
+            return;
+        };
+        while !self.state.queue.is_empty() {
+            let n = self.state.queue.len().min(PER_REQUEST);
+            let events: Vec<_> = self.state.queue[..n]
+                .iter()
+                .map(|e| json!({ "event": e.event, "at": e.at, "props": e.props }))
+                .collect();
+            let body = json!({ "id": id, "common": self.config.common.props(), "events": events });
+            let Ok(bytes) = serde_json::to_vec(&body) else {
+                return;
+            };
+            match self.config.transport.send(bytes).await {
+                Sent::Done => {
+                    self.state.queue.drain(..n);
+                    self.failures = 0;
+                    self.retry_at = None;
+                }
+                Sent::Refused => {
+                    log::warn!("analytics: the gate refused a batch of {n} events; it is dropped");
+                    self.state.queue.drain(..n);
+                }
+                Sent::Later(after) => {
+                    let wait = after
+                        .unwrap_or_else(|| (FIRST_WAIT << self.failures.min(16)).min(LONGEST_WAIT));
+                    self.failures += 1;
+                    self.retry_at =
+                        Some(Instant::now() + Duration::from_secs(wait.min(LONGEST_WAIT)));
+                    break;
+                }
+            }
+            self.dirty = true;
+        }
+        self.save();
+    }
+
+    fn save(&mut self) {
+        if let Err(e) = self.state.save(&self.config.dir) {
+            log::warn!("analytics: could not save the state ({e})");
+        }
+        self.dirty = false;
+        self.saved_at = Instant::now();
+    }
+}
+
+#[cfg(test)]
+mod tests;

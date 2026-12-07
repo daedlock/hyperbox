@@ -35,6 +35,13 @@ QtObject {
     readonly property var pendingSearch: searchAccounts.filter(a => a.state === "busy")
     readonly property var finishedSearch: searchAccounts.filter(a => a.state === "done")
     readonly property var failedSearch: searchAccounts.filter(a => a.state !== "done" && a.state !== "busy")
+    // One usage count per query the person settled on (docs/adr/0026), not per key.
+    property string countedQuery: ""
+    function countSearch() {
+        if (!query || query === countedQuery) return
+        countedQuery = query
+        Analytics.count("search", "key")
+    }
     function searchNames(accounts) {
         if (accounts.length > 2) return qsTr("%1 accounts").arg(accounts.length)
         if (accounts.length === 2) return qsTr("%1 and %2").arg(accounts[0].name).arg(accounts[1].name)
@@ -50,7 +57,7 @@ QtObject {
         Timer {
             id: askServer
             interval: 1000
-            onTriggered: { mailSearch.applySearch(); mailSearch.threads.searchServer() }
+            onTriggered: { mailSearch.applySearch(); mailSearch.threads.searchServer(); mailSearch.countSearch() }
         },
         Connections {
             target: mailSearch.pane.search.input
@@ -58,6 +65,7 @@ QtObject {
                 askServer.stop()
                 mailSearch.applySearch()
                 mailSearch.threads.searchServer()
+                mailSearch.countSearch()
             }
         },
         Connections {

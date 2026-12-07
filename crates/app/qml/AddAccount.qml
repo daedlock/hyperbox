@@ -521,6 +521,7 @@ Rectangle {
     // A chooser button. Google and Microsoft sign in in the browser with no lookup; Other provider
     // asks for the address. What was typed and found before stays.
     function pick(key) {
+        if (firstRun) Analytics.step("provider_chosen", ({google: "gmail", microsoft: "microsoft"})[key] ?? "imap")
         profile = key === "other" ? "" : key
         problem = null
         switch (key) {
@@ -1388,6 +1389,7 @@ Rectangle {
         }
     }
     Component.onCompleted: {
+        if (firstRun) Analytics.step("started", "")
         onboarding = firstRun
         resizing.start()
         show()

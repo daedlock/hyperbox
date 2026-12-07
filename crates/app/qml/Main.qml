@@ -45,7 +45,22 @@ Window {
     property bool calendarVisited: false
     readonly property bool displayingCalendar: calendarOpen && calendar.status === Loader.Ready
     readonly property bool calendarPending: calendarOpen && !displayingCalendar
-    onCalendarOpenChanged: if (calendarOpen) calendarVisited = true
+    onCalendarOpenChanged: if (calendarOpen) {
+        calendarVisited = true
+        Analytics.count("calendar_open", "click")
+    }
+    // Usage analytics (docs/adr/0026): the first frame, and what is on show for a hang report.
+    readonly property string analyticsScreen: settingsOpen ? "settings" : displayingCalendar ? "calendar" : "mail"
+    onAnalyticsScreenChanged: Analytics.screen(analyticsScreen)
+    Connections {
+        id: firstFrame
+        target: window
+        function onFrameSwapped() {
+            firstFrame.enabled = false
+            Analytics.started(window.devicePixelRatio)
+            Analytics.screen(window.analyticsScreen)
+        }
+    }
     onDisplayingCalendarChanged: {
         if (!settingsOpen) Qt.callLater(restoreWorkspaceFocus)
         showCalendarTarget()

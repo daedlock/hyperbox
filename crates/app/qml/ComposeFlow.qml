@@ -579,6 +579,7 @@ Item {
     // `link`: a mailto: link's { cc, bcc, subject, body } for a new message. `selection`: the
     // text selected in the reader, which a new reply quotes alone.
     function open(kind, msg, address = "", link = null, selection = "") {
+        if (kind === "new") Analytics.count("compose", "click")
         if (kind !== "new" && replyState && inThread(msg)) {
             // One box per thread. On its own Message only the mode changes.
             if (replyState.message === msg) {
@@ -1140,6 +1141,7 @@ Item {
             return
         if (!options.checked && askBeforeSend(state, options))
             return
+        Analytics.count(options.at ? "schedule_send" : "send", "click")
         const host = hostWhere(s => s.key === state.key) ?? sheet
         const watch = watchOf(formOf(host)?.sendButton ?? null, options.at ?? null)
         const writer = writerOf(host)
@@ -1398,6 +1400,7 @@ Item {
 
     // Undo of a send, from the toast of `slot` (the app's, or a window's).
     function undo(outbox, slot = flow) {
+        Analytics.count("undo_send", "click")
         Composer.undo(outbox)
         if (slot !== flow && slot.sentOutbox === outbox) slot.undoing = true
         slot.toast.close()

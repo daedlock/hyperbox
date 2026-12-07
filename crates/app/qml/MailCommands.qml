@@ -13,7 +13,10 @@ Item {
     readonly property bool paletteKeys: shell.visible && shell.mailContentActive && !shell.compose.sheet.visible
     readonly property var sources: [thread, reply, page]
 
-    function openShortcuts() { shortcuts.open() }
+    function openShortcuts() {
+        Analytics.count("shortcuts_sheet", "key")
+        shortcuts.open()
+    }
 
     Shortcut { sequence: "?"; enabled: commands.paletteKeys; onActivated: commands.openShortcuts() }
     Shortcut { sequence: "Ctrl+Q"; enabled: commands.shell.visible && commands.shell.mailContentActive; onActivated: if (commands.shell.compose.mayQuit()) commands.shell.compose.quit() }
@@ -28,7 +31,7 @@ Item {
         prepare: () => commands.shell.readerActions.preparePalette()
         groups: () => {
             const reader = commands.shell.readerActions
-            return [{title: qsTr("Actions"), items: reader.paletteItems.map(item => Object.assign({}, item, {run: () => reader.runCurrent(item.id)}))}]
+            return [{title: qsTr("Actions"), items: reader.paletteItems.map(item => Object.assign({}, item, {run: () => reader.runCurrent(item.id, "palette")}))}]
         }
     }
     // A reply gets booking links (booking.md "Entry points").

@@ -317,10 +317,10 @@ AppFrame {
     // Archive and trash take the row out at once; the next older thread opens (triage.md T1).
     // The keyboard focus stays in the list, also after a click on the toolbar.
     function stopAutoRead() { markRead.stop() }
-    function archive() { actions.runCurrent("archiveKey") }
-    function trash() { actions.runCurrent("delete") }
-    function toggleStar() { actions.runCurrent("starKey") }
-    function markUnread() { actions.runCurrent("readKey") }
+    function archive(via = "key") { actions.runCurrent("archiveKey", via) }
+    function trash(via = "key") { actions.runCurrent("delete", via) }
+    function toggleStar(via = "key") { actions.runCurrent("starKey", via) }
+    function markUnread(via = "key") { actions.runCurrent("readKey", via) }
     // An action that cannot run: Move across accounts shows its reason above Move at once, any
     // other reason is an error toast.
     function refuse(entry) {
@@ -481,11 +481,11 @@ AppFrame {
         deleteBlocked: place === "trash" ? qsTr("Delete forever is not available yet.") : ""
         menuOpen: actions.menu.visible && actions.fromBar
         onClearClicked: inbox.clearChecked()
-        onArchiveClicked: root.archive()
-        onMoveClicked: actions.runCurrent("move")
-        onStarClicked: root.toggleStar()
-        onMarkClicked: root.markUnread()
-        onDeleteClicked: root.trash()
+        onArchiveClicked: root.archive("click")
+        onMoveClicked: actions.runCurrent("move", "click")
+        onStarClicked: root.toggleStar("click")
+        onMarkClicked: root.markUnread("click")
+        onDeleteClicked: root.trash("click")
         onMenuRequested: actions.showSelection(contentItem)
     }
 
@@ -1555,11 +1555,12 @@ AppFrame {
         swipeActions: true
         // A swipe runs the same action as its key: Archive (E), Delete (#), Mark read or unread (U).
         onRowSwipeAction: (thread, action) => actions.request(thread, "action", null, 0, 0, false,
-            ({ archive: "archiveKey", delete: "delete", read: "readKey" })[action])
+            ({ archive: "archiveKey", delete: "delete", read: "readKey" })[action], false, false, "gesture")
         plainRows: root.draftsView || root.outboxView
         replyDraftThreads: draftRows.replyThreads
         onRowRested: index => root.prepareThread(inbox.threadId(index))
         onRowActivated: index => {
+            if (!root.draftsView && !root.outboxView && index >= 0) Analytics.count(inbox.searching ? "search_result_open" : "thread_open", "click")
             if (root.outboxView && root.compact) root.showPage(2)
             if (!root.draftsView || index < 0 || index >= draftRows.count) return
             const row = draftRows.get(index)
@@ -2005,7 +2006,7 @@ AppFrame {
                 const button = pane.toolbar.moreButton
                 actions.showThread(root.currentThread, button, 0, button.height, false)
             }
-            function onMoveClicked() { actions.runCurrent("move") }
+            function onMoveClicked() { actions.runCurrent("move", "click") }
             function onStarClicked() { root.toggleStar() }
         }
         ThreadHeader {
@@ -2043,7 +2044,10 @@ AppFrame {
             instantMotion: root.compact
             menusOpen: !root.mailContentActive || actions.menusOpen || root.globalMenusOpen || compose.sheet.visible
             onMessageMenuRequested: (message, anchor, x, y, keyboard, page) => actions.showMessage(message, anchor, x, y, keyboard, page)
-            onComposeRequested: (kind, message) => compose.isReply(kind) ? compose.answer(kind, message) : compose.open(kind, message)
+            onComposeRequested: (kind, message) => {
+                Analytics.count(({reply: "reply", replyAll: "reply_all", replyList: "reply_all", forward: "forward"})[kind] ?? "", "click")
+                compose.isReply(kind) ? compose.answer(kind, message) : compose.open(kind, message)
+            }
             replyMessage: compose.replyMessage
             replyLine: compose.replyLine
             onReplyLineOpened: compose.openLine()

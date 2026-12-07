@@ -21,7 +21,9 @@ Item {
     readonly property var args: Qt.application.arguments.filter(a => !a.startsWith("-qmljsdebugger="))
     readonly property string out: args[2]
     readonly property var parts: String(out).split("/").pop().replace(/\.png$/, "").match(/^([\w-]+)-(dark|light)-(\d+)x(\d+)$/)
-    readonly property string view: parts[1]
+    // A view name that ends in "-reduced" runs at reduced motion (`suggesting-reduced-dark-…`).
+    readonly property bool reduced: parts[1].endsWith("-reduced")
+    readonly property string view: parts[1].replace(/-reduced$/, "")
     readonly property string theme: parts[2]
     readonly property int windowWidth: Number(parts[3])
     readonly property int windowHeight: Number(parts[4])
@@ -44,7 +46,7 @@ Item {
         look.setValue("mode", test.theme)
         look.setValue("theme", "hyperbox")
         look.setValue("layout", "islands")
-        look.setValue("motion", "full")
+        look.setValue("motion", test.reduced ? "reduced" : "full")
         look.sync()
         ai.setValue("enabled", !test.aiOff)
         ai.setValue("tool", "")

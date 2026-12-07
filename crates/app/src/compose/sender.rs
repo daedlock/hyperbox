@@ -117,15 +117,59 @@ pub fn own_addresses(accounts: &[Account]) -> Vec<String> {
         .collect()
 }
 
-/// The signature of the Account's address `email`, if it has one.
-pub fn signature(account: &Account, email: &str) -> Option<Signature> {
-    let value = account
+/// The stored signature of the Account's address `email`, as it is kept (either form).
+pub fn stored_signature<'a>(account: &'a Account, email: &str) -> Option<&'a Value> {
+    account
         .settings
         .get(SIGNATURES)?
-        .get(email.trim().to_lowercase())?;
-    serde_json::from_value::<Signature>(value.clone())
-        .ok()
-        .filter(|s| !Rich::parse(&s.html).text().trim().is_empty())
+        .get(email.trim().to_lowercase())
+}
+
+/// The signature of the Account's address `email`, if it has one. A designed signature (the
+/// signature window's form, `"v": 2`, docs/adr/0025) gives the mail HTML the window saved with
+/// it (`mail`), so the composer keeps working with every signature until it shows designs.
+pub fn signature(account: &Account, email: &str) -> Option<Signature> {
+    let value = stored_signature(account, email)?;
+    let signature = if value.get("v").is_some() {
+        let flag = |key: &str| value.get(key).and_then(Value::as_bool).unwrap_or(true);
+        Signature {
+            html: value.get(MAIL_HTML)?.as_str()?.to_owned(),
+            for_new: flag("forNew"),
+            for_replies: flag("forReplies"),
+            above_quote: flag("aboveQuote"),
+        }
+    } else {
+        serde_json::from_value::<Signature>(value.clone()).ok()?
+    };
+    Some(signature).filter(|s| !Rich::parse(&s.html).text().trim().is_empty())
+}
+
+/// The key of a designed signature's mail HTML, next to its stored form.
+pub const MAIL_HTML: &str = "mail";
+
+/// Sets the designed signature of `email`: its stored form with its mail HTML. `Err` holds a
+/// message for people.
+pub fn set_designed_signature(
+    account: &mut Account,
+    email: &str,
+    stored: Value,
+) -> Result<(), String> {
+    if !addresses(account).iter().any(|a| same(&a.email, email)) {
+        return Err("This address is not in the account.".into());
+    }
+    if !stored.is_object() || stored.get("v").is_none() {
+        return Err("Could not read the signature.".into());
+    }
+    let key = email.trim().to_lowercase();
+    let settings = settings_object(account);
+    let list = settings
+        .entry(SIGNATURES)
+        .or_insert_with(|| Value::Object(Default::default()));
+    if !list.is_object() {
+        *list = Value::Object(Default::default());
+    }
+    list.as_object_mut().expect("an object").insert(key, stored);
+    Ok(())
 }
 
 /// Sets the signature of `email`; an empty one removes it. `Err` holds a message for people.
@@ -449,5 +493,36 @@ mod tests {
         assert_eq!(view[1]["signature"]["text"], "Support team");
         assert_eq!(view[1]["signature"]["forNew"], false);
         assert_eq!(view[1]["signature"]["aboveQuote"], false);
+    }
+
+    #[test]
+    fn a_designed_signature_gives_its_mail_html_to_the_composer() {
+        let mut a = account();
+        let stored = json!({
+            "v": 2, "design": "side", "fields": { "name": "Lina" },
+            "forReplies": false, "mail": "<table><tr><td>Lina Haddad</td></tr></table>"
+        });
+        assert!(set_designed_signature(&mut a, "nobody@example.com", stored.clone()).is_err());
+        set_designed_signature(&mut a, "ME@example.com", stored).unwrap();
+        let s = signature(&a, "me@example.com").expect("a signature");
+        assert!(s.html.contains("Lina Haddad"));
+        assert!(s.for_new && !s.for_replies && s.above_quote);
+        assert_eq!(
+            stored_signature(&a, "me@example.com").unwrap()["design"],
+            "side"
+        );
+        // The first form still reads as before.
+        set_signature(
+            &mut a,
+            "help@example.com",
+            Signature {
+                html: "<p>Support</p>".into(),
+                for_new: true,
+                for_replies: true,
+                above_quote: false,
+            },
+        )
+        .unwrap();
+        assert!(!signature(&a, "help@example.com").unwrap().above_quote);
     }
 }

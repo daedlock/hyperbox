@@ -156,7 +156,7 @@ use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
 /// The runtime that fetches images: its own, so a page needs no mail store to show one (a reader
 /// in a test or a capture has none), one thread.
-fn image_runtime() -> &'static tokio::runtime::Runtime {
+pub(crate) fn image_runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
     RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
@@ -170,7 +170,7 @@ fn image_runtime() -> &'static tokio::runtime::Runtime {
 
 /// The bytes of a remote image, or none: a plain GET with the app's own client (rustls, at
 /// most 5 redirects, 15 s), capped at 8 MiB. The URL never reaches the log.
-async fn remote_image(url: &str) -> Option<Vec<u8>> {
+pub(crate) async fn remote_image(url: &str) -> Option<Vec<u8>> {
     use std::sync::OnceLock;
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     let client = CLIENT.get_or_init(|| {

@@ -168,6 +168,7 @@ fn main() {
                 "src/fold_rule.rs",
                 "src/calendar_week.rs",
                 "src/sender_photo.rs",
+                "src/signature_editor.rs",
                 "src/composer.rs",
                 "src/mail_service.rs",
                 "src/invitation_card.rs",

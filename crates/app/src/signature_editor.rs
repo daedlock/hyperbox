@@ -1551,8 +1551,8 @@ impl qobject::SignatureEditor {
         });
     }
 
-    /// Writes the stored form, and uploads the link icons in the background (the same bytes give
-    /// the same address, so a later save that finds the host sends them again).
+    /// Uploads the link icons and AI's own images, then writes the stored form (the same bytes
+    /// give the same address, so a later save that finds the host sends them again).
     fn store(self: Pin<&mut Self>, stored: Value, icons: Vec<Vec<u8>>) {
         let account = AccountId(self.rust().account as i64);
         let address = self.address().to_string();
@@ -1573,16 +1573,20 @@ impl qobject::SignatureEditor {
         );
         let qt = self.qt_thread();
         service().spawn(async move {
-            let result = service()
-                .save_designed_signature(account, &address, stored)
-                .await;
-            if real_upload && result.is_ok() {
+            // The images go up first: the Settings card and the composer show the saved
+            // signature at once, from the image host, and an image still on its way was a gap
+            // that never filled. A failed upload does not stop the save (the same bytes give the
+            // same address, so the next save sends them again).
+            if real_upload {
                 for png in icons {
                     if upload_bytes(png).await.is_err() {
                         break;
                     }
                 }
             }
+            let result = service()
+                .save_designed_signature(account, &address, stored)
+                .await;
             let _ = qt.queue(move |mut editor| {
                 editor.as_mut().set_saving(false);
                 match result {

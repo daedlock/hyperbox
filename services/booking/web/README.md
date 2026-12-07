@@ -54,15 +54,15 @@ Listens on `http://127.0.0.1:8787` by default (override with `PORT=3000 node ser
 
 ### Demo routes
 
-- **Profile:** `http://127.0.0.1:8787/hossam`
-- **Event (multiple durations, locations, all 6 question kinds, guests):** `http://127.0.0.1:8787/hossam/intro-call`
-- **Group event (seats left):** `http://127.0.0.1:8787/hossam/office-hours`
-- **Approval required:** `http://127.0.0.1:8787/hossam/advisory`
-- **Secret event:** `http://127.0.0.1:8787/hossam/coffee`
-- **One-off meeting (closes after 1 booking):** `http://127.0.0.1:8787/hossam/quick-sync`
-- **No free times + mailto (empty state in the card, `horizonDays` in the title):** `http://127.0.0.1:8787/hossam/no-slots`
-- **First month has no free day (opens on next month):** `http://127.0.0.1:8787/hossam/next-month`
-- **Redirect after booking:** `http://127.0.0.1:8787/hossam/redirect-demo`
+- **Profile:** `http://127.0.0.1:8787/sam`
+- **Event (multiple durations, locations, all 6 question kinds, guests):** `http://127.0.0.1:8787/sam/intro-call`
+- **Group event (seats left):** `http://127.0.0.1:8787/sam/office-hours`
+- **Approval required:** `http://127.0.0.1:8787/sam/advisory`
+- **Secret event:** `http://127.0.0.1:8787/sam/coffee`
+- **One-off meeting (closes after 1 booking):** `http://127.0.0.1:8787/sam/quick-sync`
+- **No free times + mailto (empty state in the card, `horizonDays` in the title):** `http://127.0.0.1:8787/sam/no-slots`
+- **First month has no free day (opens on next month):** `http://127.0.0.1:8787/sam/next-month`
+- **Redirect after booking:** `http://127.0.0.1:8787/sam/redirect-demo`
 - **Single-use link (fresh / used 410):** `http://127.0.0.1:8787/s/fresh-link` · `http://127.0.0.1:8787/s/used-link`
 - **Link turned off (410):** `http://127.0.0.1:8787/off`
 - **Manage booking (confirmed / pending / locked 24h / canceled):**
@@ -87,16 +87,16 @@ Listens on `http://127.0.0.1:8787` by default (override with `PORT=3000 node ser
 
 ```html
 <!-- Inline auto-height embed -->
-<div data-hyperbox-inline="https://book.hyperbox.email/hossam/intro-call"></div>
+<div data-hyperbox-inline="https://book.hyperbox.email/sam/intro-call"></div>
 <script src="https://book.hyperbox.email/embed.js" async></script>
 
 <!-- Pop-up text link -->
-<a href="https://book.hyperbox.email/hossam/intro-call" data-hyperbox-popup="https://book.hyperbox.email/hossam/intro-call">
+<a href="https://book.hyperbox.email/sam/intro-call" data-hyperbox-popup="https://book.hyperbox.email/sam/intro-call">
   Book a time
 </a>
 
 <!-- Floating pop-up widget button -->
 <script src="https://book.hyperbox.email/embed.js"
-        data-hyperbox-badge="https://book.hyperbox.email/hossam/intro-call"
+        data-hyperbox-badge="https://book.hyperbox.email/sam/intro-call"
         data-hyperbox-text="Book a time" async></script>
 ```

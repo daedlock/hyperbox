@@ -51,7 +51,7 @@ Item {
                   check(threads.threadId(0) === first.threadId && threads.threadId(99) === -1, "threadId(row)")
                   const second = rows.itemAt(1)
                   check(second && second.unread && second.attachment && second.account === 2, "second thread: unread, attachment, account 2")
-                  check(rows.itemAt(2) && rows.itemAt(2).automated, "third thread (GitHub) is automated")
+                  check(rows.itemAt(2) && rows.itemAt(2).automated, "third thread (Codeyard) is automated")
                   check(threads.unreadCount === 1, "one unread thread, got " + threads.unreadCount)
               } },
             // The checked role changes through a QList of roles that cxx-qt-lib's C++ fills: a

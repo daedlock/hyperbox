@@ -36,7 +36,7 @@ Item {
         return null
     }
     function shell() { return find(main.contentItem, i => i.compose !== undefined && i.go !== undefined) }
-    function gmail() { return JSON.parse(MailService.accountsJson).find(a => a.address === "hossam@example.com") }
+    function gmail() { return JSON.parse(MailService.accountsJson).find(a => a.address === "sam@example.com") }
     property int updates: 0
     Connections {
         target: test.main ? MailService : null
@@ -56,9 +56,9 @@ Item {
               then: () => {
                   const id = test.gmail().id
                   const on = { forNew: true, forReplies: true, aboveQuote: true }
-                  MailService.setSenderName(id, "Hossam Ahmed")
+                  MailService.setSenderName(id, "Sam Rivera")
                   MailService.saveIdentity(id, "help@example.com", "Hyperbox help")
-                  MailService.saveSignature(id, "hossam@example.com", JSON.stringify(Object.assign({ html: "<p><b>Hossam Ahmed</b></p><p>Product, Hyperbox</p>" }, on)))
+                  MailService.saveSignature(id, "sam@example.com", JSON.stringify(Object.assign({ html: "<p><b>Sam Rivera</b></p><p>Product, Hyperbox</p>" }, on)))
                   MailService.saveSignature(id, "help@example.com", JSON.stringify(Object.assign({ html: "<p><b>Hyperbox help</b></p><p>We answer within a day.</p>" }, on)))
               } },
             { what: "saved", until: () => test.updates >= 4,

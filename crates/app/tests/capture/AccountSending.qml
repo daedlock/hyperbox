@@ -22,12 +22,12 @@ Rectangle {
         ? ({ id: 8, tone: 2, name: "Personal", address: "you@mail.example.org", provider: "generic", providerName: "",
              signIn: "password", server: "imap.example.org · smtp.example.org", mailHost: "imap.example.org", sendHost: "smtp.example.org",
              calendar: false, addresses: [{ address: "you@mail.example.org", name: "", own: true, signature: null }] })
-        : ({ id: 7, tone: 1, name: "Gmail", address: "hossam@example.com", provider: "google", providerName: "",
+        : ({ id: 7, tone: 1, name: "Gmail", address: "sam@example.com", provider: "google", providerName: "",
              signIn: "google", server: "", mailHost: "imap.gmail.com", sendHost: "smtp.gmail.com", calendar: true,
              addresses: [
-                 { address: "hossam@example.com", name: "Hossam Ahmed", own: true,
-                   signature: { stored: { html: "<p><b>Hossam Ahmed</b></p><p>Product, Hyperbox · <a href=\"https://hyperbox.email\">hyperbox.email</a></p>" },
-                                design: "custom", text: "Hossam Ahmed\nProduct, Hyperbox · hyperbox.email", forNew: true, forReplies: true, aboveQuote: true } },
+                 { address: "sam@example.com", name: "Sam Rivera", own: true,
+                   signature: { stored: { html: "<p><b>Sam Rivera</b></p><p>Product, Hyperbox · <a href=\"https://hyperbox.email\">hyperbox.email</a></p>" },
+                                design: "custom", text: "Sam Rivera\nProduct, Hyperbox · hyperbox.email", forNew: true, forReplies: true, aboveQuote: true } },
                  { address: "help@example.com", name: "Hyperbox help", own: false, signature: null },
                  { address: "press@example.com", name: "", own: false, signature: null }
              ] })

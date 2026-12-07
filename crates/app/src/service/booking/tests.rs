@@ -96,12 +96,12 @@ fn the_defaults_check_own_calendars_and_book_into_the_first_google_main_calendar
     let sources = [
         Source {
             id: 7,
-            address: "hossam@example.org".into(),
+            address: "sam@example.org".into(),
             google: false,
         },
         Source {
             id: 3,
-            address: "hossam@example.com".into(),
+            address: "sam@example.com".into(),
             google: true,
         },
     ];
@@ -112,7 +112,7 @@ fn the_defaults_check_own_calendars_and_book_into_the_first_google_main_calendar
         listed(3, "Personal", true, true),
         listed(3, "Holidays in Germany", false, false),
     ];
-    let setup = defaults(&sources, &calendars, "Hossam Saraya", "Europe/Berlin");
+    let setup = defaults(&sources, &calendars, "Sam Rivera", "Europe/Berlin");
     let checked: Vec<(&str, bool, bool)> = setup
         .calendars
         .iter()
@@ -130,7 +130,7 @@ fn the_defaults_check_own_calendars_and_book_into_the_first_google_main_calendar
         ]
     );
     assert_eq!(setup.step, 1);
-    assert_eq!(setup.email, "hossam@example.org");
+    assert_eq!(setup.email, "sam@example.org");
     assert_eq!(setup.schedule.name, "Working hours");
     assert_eq!(setup.schedule.timezone, "Europe/Berlin");
     assert_eq!(setup.schedule.weekly[1], [(540, 1020)]);
@@ -138,21 +138,17 @@ fn the_defaults_check_own_calendars_and_book_into_the_first_google_main_calendar
     // Only the accounts with a chosen calendar give their access.
     assert_eq!(setup.accounts(), ["7", "3"]);
     // No Google account: the first account's main calendar.
-    let setup = defaults(&sources[..1], &calendars, "Hossam", "UTC");
+    let setup = defaults(&sources[..1], &calendars, "Sam", "UTC");
     assert!(setup.calendars[0].target);
     // No calendar at all: nothing to book into yet.
-    assert!(
-        defaults(&sources, &[], "Hossam", "UTC")
-            .calendars
-            .is_empty()
-    );
+    assert!(defaults(&sources, &[], "Sam", "UTC").calendars.is_empty());
 }
 
 #[test]
 fn the_link_comes_from_the_name_or_the_address() {
     assert_eq!(
-        slug_candidates("Hossam Saraya", "h.saraya@example.com"),
-        ["hossam", "hossam-saraya", "hossamsaraya", "h-saraya"]
+        slug_candidates("Sam Rivera", "s.rivera@example.com"),
+        ["sam", "sam-rivera", "samrivera", "s-rivera"]
     );
     // A name with no Latin letters: the address's name.
     assert_eq!(slug_candidates("حسام سرايا", "lea@example.com"), ["lea"]);
@@ -165,8 +161,8 @@ fn setup_starts_with_the_defaults_and_a_free_link() {
     run(async {
         let (_demo, bookings) = off_with_wire().await;
         let setup = bookings.start_setup().await.unwrap();
-        assert_eq!(setup.name, "Hossam Saraya");
-        assert_eq!(setup.slug, "hossam");
+        assert_eq!(setup.name, "Sam Rivera");
+        assert_eq!(setup.slug, "sam");
         let first = service().accounts()[0].id.0.to_string();
         let target: Vec<_> = setup.calendars.iter().filter(|c| c.target).collect();
         assert_eq!(target.len(), 1);
@@ -193,12 +189,9 @@ fn setup_starts_with_the_defaults_and_a_free_link() {
 fn a_taken_link_comes_with_free_ones_from_the_name() {
     run(async {
         let (_demo, bookings) = off_with_wire().await;
-        let check = bookings.slug_check("meet", "Hossam Saraya").await.unwrap();
+        let check = bookings.slug_check("meet", "Sam Rivera").await.unwrap();
         assert!(!check.free);
-        assert_eq!(
-            check.suggestions,
-            ["hossam", "hossam-saraya", "meet-hossam"]
-        );
+        assert_eq!(check.suggestions, ["sam", "sam-rivera", "meet-sam"]);
         let refused = bookings.slug_check("my name", "").await.unwrap_err();
         assert_eq!(refused.field, "slug");
     });
@@ -223,7 +216,7 @@ fn turn_on_with_the_defaults_makes_the_link_the_access_the_hours_and_one_event_t
         let host = bookings.turn_on(&NoBrowser).await.unwrap();
         assert_eq!(
             host.url,
-            format!("{}/hossam", hyperbox_booking::demo::DEMO_BASE)
+            format!("{}/sam", hyperbox_booking::demo::DEMO_BASE)
         );
         let shown = snapshot(&bookings);
         assert!(shown.on);
@@ -339,7 +332,7 @@ fn the_setup_keeps_the_choices_but_never_what_turn_on_did() {
 
         // The host goes back and turns a whole account off, and names the link again.
         setup.step = 2;
-        setup.slug = "Hossam-S".into();
+        setup.slug = "Sam-R".into();
         for c in setup
             .calendars
             .iter_mut()
@@ -353,7 +346,7 @@ fn the_setup_keeps_the_choices_but_never_what_turn_on_did() {
         let saved = snapshot(&bookings).setup.unwrap();
         assert_eq!(saved.done, done, "what turn on did stays");
         assert_ne!(saved.schedule.id, "changed");
-        assert_eq!(saved.slug, "hossam-s");
+        assert_eq!(saved.slug, "sam-r");
         assert!(
             snapshot(&bookings).turning.is_none(),
             "a change ends the stop"
@@ -362,7 +355,7 @@ fn the_setup_keeps_the_choices_but_never_what_turn_on_did() {
         demo.fail_calls(None);
         let host = bookings.turn_on(&NoBrowser).await.unwrap();
         // The link follows the setup, and the unchosen account's access left the service.
-        assert_eq!(host.slug, "hossam-s");
+        assert_eq!(host.slug, "sam-r");
         assert_eq!(snapshot(&bookings).connections.len(), 2);
         assert!(
             demo.log()

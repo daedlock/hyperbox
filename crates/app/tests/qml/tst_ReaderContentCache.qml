@@ -41,7 +41,7 @@ Item {
         timeout: 3600
         steps: [
             { what: "the two threads are listed", until: () => {
-                  test.receipt = idFor("Your receipt from Fly.io")
+                  test.receipt = idFor("Your receipt from Flyrail")
                   test.other = idFor("Flight change for Friday")
                   return test.receipt >= 0 && test.other >= 0
               },

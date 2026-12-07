@@ -56,7 +56,7 @@ Item {
                   const s = test.shell
                   for (let i = 0; i < s.threads.threadCount; i++) {
                       const subject = s.threads.data(s.threads.index(i, 0), 0x0102)
-                      if (subject === "Your receipt from Fly.io") test.receipt = i
+                      if (subject === "Your receipt from Flyrail") test.receipt = i
                       else if (subject === "Photos from the weekend") test.personal = i
                       else if (test.other < 0) test.other = i
                   }
@@ -66,7 +66,7 @@ Item {
                   test.shell.listPane.currentIndex = test.receipt
               } },
             // The page must be ready on 8 ticks of 40 ms before its colors are read.
-            { what: "the page settles", until: () => htmlBody()?.rendered.includes("Receipt from Fly.io") && more() && htmlBody().ready && ++test.settled >= 8,
+            { what: "the page settles", until: () => htmlBody()?.rendered.includes("Receipt from Flyrail") && more() && htmlBody().ready && ++test.settled >= 8,
               then: () => {
                   test.themedPage = htmlBody().rendered
                   check(htmlBody().themed && test.themedPage.includes(test.themedStyle), "formatted mail uses the theme by default")

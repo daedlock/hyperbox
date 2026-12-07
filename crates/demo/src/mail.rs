@@ -128,11 +128,11 @@ const SENDERS: &[Sender] = &[
         "omar.farouk@example.org",
         Some(file("invoice-march-corrected.pdf", PDF, 38 * 1024)),
     ),
-    person("GitHub", "notifications@github.example.com", None),
+    person("Codeyard", "notifications@codeyard.example.com", None),
     person("Sara Nabil", "sara.nabil@example.net", None),
     person(
-        "Stripe",
-        "no-reply@stripe.example.com",
+        "Ledgerly",
+        "no-reply@ledgerly.example.com",
         Some(file("receipt-2318-4471.pdf", PDF, 21 * 1024)),
     ),
     person(
@@ -140,20 +140,20 @@ const SENDERS: &[Sender] = &[
         "karim.mansour@example.org",
         Some(file("contract-draft-v3.docx", DOCX, 46 * 1024)),
     ),
-    person("Linear", "notifications@linear.example.com", None),
-    person("Hetzner", "no-reply@hetzner.example.com", None),
+    person("Taskline", "notifications@taskline.example.com", None),
+    person("Rackhouse", "no-reply@rackhouse.example.com", None),
     person(
         "Nour Saleh",
         "nour.saleh@example.net",
         Some(file("lease-renewal-terms.pdf", PDF, 64 * 1024)),
     ),
     person("Mahmoud", "mahmoud@example.com", None),
-    person("Fastmail", "noreply@fastmail.example.com", None),
+    person("Postmaster", "noreply@mail.example.com", None),
     person("Dalia Aziz", "dalia.aziz@example.org", None),
-    person("Notion", "notifications@notion.example.com", None),
+    person("Planboard", "notifications@planboard.example.com", None),
     person("Youssef Adel", "youssef.adel@example.net", None),
     person("Rania Mostafa", "rania.mostafa@example.org", None),
-    person("Figma", "no-reply@figma.example.com", None),
+    person("Sketchroom", "no-reply@sketchroom.example.com", None),
     person("Dana Fikri", "dana.fikri@example.com", None),
 ];
 
@@ -215,11 +215,11 @@ const HTML: [(&str, &str); 5] = [
     ),
     (
         "Your weekly digest",
-        include_str!("../mail/linear-digest.html"),
+        include_str!("../mail/taskline-digest.html"),
     ),
     (
-        "Your receipt from Fly.io",
-        include_str!("../mail/flyio-receipt.html"),
+        "Your receipt from Flyrail",
+        include_str!("../mail/flyrail-receipt.html"),
     ),
     (
         "Photos from the weekend",

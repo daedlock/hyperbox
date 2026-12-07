@@ -201,7 +201,7 @@ fn five_rows_are_html_mail() {
     assert_eq!(
         subjects,
         [
-            "Your receipt from Fly.io",
+            "Your receipt from Flyrail",
             "Your weekly digest",
             "Lease renewal",
             "Your storage is 80% full",
@@ -209,14 +209,14 @@ fn five_rows_are_html_mail() {
         ]
     );
     let (_, receipt, files) = &html[0];
-    assert!(receipt.contains("<table") && receipt.contains("https://files.stripe.example.com/"));
+    assert!(receipt.contains("<table") && receipt.contains("https://files.ledgerly.example.com/"));
     assert_eq!(files.len(), 1);
     assert_eq!(
         (files[0].name.as_str(), files[0].part.as_str()),
         ("receipt-2318-4471.pdf", "2")
     );
     let (_, digest, _) = &html[1];
-    assert!(digest.contains("<img src=\"https://cdn.linear.example.com/"));
+    assert!(digest.contains("<img src=\"https://cdn.taskline.example.com/"));
     let (_, lease, files) = &html[2];
     assert!(lease.contains("<font color="));
     assert_eq!(files.len(), 1);

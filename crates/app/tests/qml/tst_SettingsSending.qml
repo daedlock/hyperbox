@@ -78,16 +78,16 @@ Item {
                   check(test.sending.nameField.text === "", "no name yet")
                   check(!test.sending.addressSelect.visible, "one address: no address choice for the signature")
                   test.click(test.sending.nameField.input)
-                  test.type("Hossam Ahmed")
+                  test.type("Sam Rivera")
                   test.key(Qt.Key_Return)
               } },
-            { what: "Enter saves your name", until: () => test.addresses()[0].name === "Hossam Ahmed",
+            { what: "Enter saves your name", until: () => test.addresses()[0].name === "Sam Rivera",
               then: () => {
                   test.key(Qt.Key_A, Qt.ControlModifier)
                   test.type("Somebody")
                   test.key(Qt.Key_Escape)
               } },
-            { what: "Esc puts the saved name back", until: () => test.sending.nameField.text === "Hossam Ahmed",
+            { what: "Esc puts the saved name back", until: () => test.sending.nameField.text === "Sam Rivera",
               then: () => {
                   check(test.settings.visible, "Esc in the field does not close Settings")
                   test.click(test.sending.addRow)
@@ -126,7 +126,7 @@ Item {
                   main.requestActivate()
                   test.win.editor.sentFixture = "hold"
                   test.win.editor.uploadMode = "hold"
-                  test.sending.sentFixture = JSON.stringify([0, 1, 2].map(i => "Hi,\n\nNote " + i + ".\n\n-- \nHossam Ahmed\nHyperbox\n+1 555 0100"))
+                  test.sending.sentFixture = JSON.stringify([0, 1, 2].map(i => "Hi,\n\nNote " + i + ".\n\n-- \nSam Rivera\nHyperbox\n+1 555 0100"))
                   test.click(test.sending.addressSelect.trigger)
               } },
             { what: "the address list opens", until: () => test.sending.addressSelect.list && test.sending.addressSelect.list.opened,
@@ -148,7 +148,7 @@ Item {
                     && test.sending.noSignatureRow.description === "Hyperbox can start from your name and company.",
               then: () => {
                   // A signature of the first form, as the composer's editor kept it.
-                  MailService.saveSignature(test.first.id, test.first.address, JSON.stringify({ html: "<p><b>Hossam</b> at Hyperbox</p>", forNew: true, forReplies: true, aboveQuote: true }))
+                  MailService.saveSignature(test.first.id, test.first.address, JSON.stringify({ html: "<p><b>Sam</b> at Hyperbox</p>", forNew: true, forReplies: true, aboveQuote: true }))
               } },
             { what: "the signature shows as mail shows it", until: () => test.sending.signaturePreview.visible && test.sending.signaturePreview.ready,
               then: () => {
@@ -162,7 +162,7 @@ Item {
               then: () => test.click(test.sending.repliesSwitch) },
             { what: "Replies and forwards off", until: () => test.addresses()[0].signature?.forReplies === false,
               then: () => {
-                  check(test.addresses()[0].signature.stored.html === "<p><b>Hossam</b> at Hyperbox</p>", "the switches leave the first form as it was")
+                  check(test.addresses()[0].signature.stored.html === "<p><b>Sam</b> at Hyperbox</p>", "the switches leave the first form as it was")
                   test.click(test.sending.editButton)
               } },
             { what: "Edit opens the window", until: () => test.win.visible,

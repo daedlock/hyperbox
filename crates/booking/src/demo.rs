@@ -62,7 +62,7 @@ impl DemoService {
         }
     }
 
-    /// Booking is on for Hossam, with three event types, two schedules, a Google calendar and
+    /// Booking is on for Sam, with three event types, two schedules, a Google calendar and
     /// bookings in each view: the screens of the demo and the captures.
     pub fn signed_up(now_ms: i64) -> Self {
         let demo = Self::new(now_ms);
@@ -959,22 +959,22 @@ impl State {
     fn seed(&mut self) {
         self.host = Some(Host {
             id: "h1".into(),
-            slug: "hossam".into(),
-            name: "Hossam Saraya".into(),
-            email: "hossam@example.com".into(),
+            slug: "sam".into(),
+            name: "Sam Rivera".into(),
+            email: "sam@example.com".into(),
             timezone: "Europe/Berlin".into(),
             welcome: "Pick a time that works for you.".into(),
             avatar_url: None,
             brand_color: None,
             notify_email: true,
-            url: format!("{BASE}/hossam"),
+            url: format!("{BASE}/sam"),
             locale: Some("en".into()),
         });
         // The demo accounts (`demo.json`): Gmail is Google, Fastmail and Work are CalDAV.
         for (id, kind, account) in [
-            ("1", ConnectionKind::Google, "hossam@example.com"),
+            ("1", ConnectionKind::Google, "sam@example.com"),
             ("2", ConnectionKind::CalDav, "me@fastmail.com"),
-            ("3", ConnectionKind::CalDav, "hossam@hyperbox.email"),
+            ("3", ConnectionKind::CalDav, "sam@example.org"),
         ] {
             self.connections.insert(
                 id.into(),
@@ -1037,7 +1037,7 @@ impl State {
                 title: "30 min meeting".into(),
                 description: "A short call to meet and see how I can help.".into(),
                 active: true,
-                url: format!("{BASE}/hossam/30-min-meeting"),
+                url: format!("{BASE}/sam/30-min-meeting"),
                 config: EventTypeConfig {
                     schedule_id: "s1".into(),
                     questions: vec![topic.clone()],
@@ -1053,7 +1053,7 @@ impl State {
                 description: "Twenty minutes to get to know each other.".into(),
                 secret: true,
                 active: true,
-                url: format!("{BASE}/hossam/intro-call"),
+                url: format!("{BASE}/sam/intro-call"),
                 config: EventTypeConfig {
                     durations: vec![20],
                     default_duration: 20,
@@ -1071,7 +1071,7 @@ impl State {
                 title: "Consulting session".into(),
                 description: "A working session on your project.".into(),
                 active: true,
-                url: format!("{BASE}/hossam/consulting"),
+                url: format!("{BASE}/sam/consulting"),
                 config: EventTypeConfig {
                     durations: vec![60, 90],
                     default_duration: 60,
@@ -1218,9 +1218,9 @@ mod tests {
         );
         let done = client
             .sign_up(&SignUp {
-                slug: "hossam".into(),
-                name: "Hossam".into(),
-                email: "hossam@example.com".into(),
+                slug: "sam".into(),
+                name: "Sam".into(),
+                email: "sam@example.com".into(),
                 timezone: "Europe/Berlin".into(),
                 locale: None,
             })
@@ -1243,7 +1243,7 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(et.url, format!("{BASE}/hossam/30min"));
+        assert_eq!(et.url, format!("{BASE}/sam/30min"));
         // Wednesday 2026-11-11 in Berlin: 09:00 to 16:30, every 30 minutes.
         let slots = client
             .slots(

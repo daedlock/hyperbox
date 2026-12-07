@@ -44,7 +44,7 @@ Item {
                 app.click(app.named("bookingStartOver"))
               } },
             { what: "Start over is step 1 with the choices", until: () => atStep(1), then: () => {
-                check(kit.setup.slug === "hossam", "the link is kept: " + kit.setup.slug)
+                check(kit.setup.slug === "sam", "the link is kept: " + kit.setup.slug)
                 app.click(app.named("bookingSetupBack"))
               } },
             { what: "Finish later goes back", until: () => !!app.named("bookingResume") && app.settled(app.named("bookingContinueSetup")),

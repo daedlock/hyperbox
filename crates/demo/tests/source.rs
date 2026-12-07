@@ -294,7 +294,13 @@ fn people_are_not_automated_and_machines_are() {
     assert_eq!(
         machines,
         [
-            "GitHub", "Stripe", "Linear", "Hetzner", "Fastmail", "Notion", "Figma"
+            "Codeyard",
+            "Ledgerly",
+            "Taskline",
+            "Rackhouse",
+            "Postmaster",
+            "Planboard",
+            "Sketchroom"
         ]
     );
     for thread in &threads {

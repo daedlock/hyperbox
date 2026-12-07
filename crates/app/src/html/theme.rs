@@ -850,12 +850,12 @@ mod tests {
             };
             for (source, selector, background) in [
                 (
-                    include_str!("../../../demo/mail/linear-digest.html"),
-                    "a[href='https://linear.example.com/hyperbox/digest']",
+                    include_str!("../../../demo/mail/taskline-digest.html"),
+                    "a[href='https://taskline.example.com/hyperbox/digest']",
                     "background",
                 ),
                 (
-                    include_str!("../../../demo/mail/flyio-receipt.html"),
+                    include_str!("../../../demo/mail/flyrail-receipt.html"),
                     "table[style*='border-radius:4px']",
                     "background",
                 ),

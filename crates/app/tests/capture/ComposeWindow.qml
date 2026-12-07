@@ -18,7 +18,7 @@ Item {
     readonly property string sample: "<p>Hi Lina,</p><p style=\"-qt-paragraph-type:empty;\"><br></p>"
         + "<p>The plan for <b>Friday</b> moved. See <a href=\"https://example.com/plan\">the new plan</a>:</p>"
         + "<ul style=\"-qt-list-indent:1;list-style-type:disc\"><li>Taxi at 07:30</li><li>Gate at 08:15</li></ul>"
-        + "<p>Hossam</p>"
+        + "<p>Sam</p>"
     Settings { id: look; location: AppInfo.settingsFile; category: "appearance" }
     Settings { id: placement; location: AppInfo.settingsFile; category: "window" }
     Component.onCompleted: {

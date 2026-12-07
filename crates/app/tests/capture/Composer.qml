@@ -22,7 +22,7 @@ Item {
         + "<li>Check in <s>at the desk</s> online</li></ul>"
         + "<ol style=\"-qt-list-indent:1;list-style-type:decimal\"><li>Taxi at 07:30</li><li>Gate at 08:15</li></ol>"
         + "<blockquote><p>The gate can change on the day. Check the app before you leave.</p></blockquote>"
-        + "<p style=\"-qt-block-indent:1;\">Indented note.</p><p>Hossam</p>"
+        + "<p style=\"-qt-block-indent:1;\">Indented note.</p><p>Sam</p>"
     // The reply's, short enough to show its bar and footer under the message.
     readonly property string short: "<p>Sounds good, <b>Friday</b> it is. See <a href=\"https://example.com/plan\">the plan</a>:</p>"
         + "<ul style=\"-qt-list-indent:1;list-style-type:disc\"><li>Car at <s>10:00</s> 10:30</li><li>Bring the code <code>B12-7</code></li></ul>"

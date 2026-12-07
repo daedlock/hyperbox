@@ -9,6 +9,7 @@ The owner bought `hyperbox.email` at Namecheap on 2026-11-29 (WHOIS privacy on, 
 | `hyperbox.email` | The landing page (repo `daedlock/hushbox-site`) | Custom domain of the Pages project `hushbox` |
 | `www.hyperbox.email` | 301 to `https://hyperbox.email/<path>` (the query stays) | Redirect rule "www to apex (301)" |
 | `book.hyperbox.email` | The booking service | Custom domain of the Worker `hyperbox-booking` (`routes` in `services/booking/wrangler.jsonc`) |
+| `r2.hyperbox.email` | The image host: logos and link icons of signatures | Custom domain of the Worker `hyperbox-images` (`routes` in `services/images/wrangler.jsonc`), R2 bucket `hyperbox-images` |
 | `hyperbox-booking.hossam-saraya.workers.dev` | The same Worker | Stays on: app builds from before the domain call it |
 
 The old Worker `hushbox-booking` and the D1 database `hushbox-booking` are not used by the domain. Do not remove them without the owner.

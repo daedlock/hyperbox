@@ -31,8 +31,8 @@ Item {
                 app.click(app.named("bookingSetUp"))
               } },
             { what: "step 1 opens with the defaults", until: () => !!app.named("bookingSetupSlug") && app.named("bookingSlugState")?.text === qsTr("Free"), then: () => {
-                check(setup().name === "Hossam Saraya", "the name from the account: " + setup().name)
-                check(setup().slug === "hossam", "the first free link: " + setup().slug)
+                check(setup().name === "Sam Rivera", "the name from the account: " + setup().name)
+                check(setup().slug === "sam", "the first free link: " + setup().slug)
                 const field = app.named("bookingSetupSlug")
                 field.input.forceActiveFocus()
                 field.text = "Meet Me"
@@ -45,7 +45,7 @@ Item {
                 check(!app.named("bookingSetupNext").enabled, "Continue waits for a free link")
                 app.click(app.all(i => i.objectName === "bookingSlugSuggestion")[0])
               } },
-            { what: "a suggestion is picked", until: () => setup().slug === "hossam" && app.named("bookingSetupNext").enabled,
+            { what: "a suggestion is picked", until: () => setup().slug === "sam" && app.named("bookingSetupNext").enabled,
               then: () => app.click(app.named("bookingSetupNext")) },
             { what: "step 2: the calendars", until: () => !!app.named("bookingCalendarsStep"), then: () => {
                 const checks = app.all(i => i.objectName === "bookingCalendarCheck")

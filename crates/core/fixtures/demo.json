@@ -3,7 +3,7 @@
   {
    "tone": 1,
    "name": "Gmail",
-   "address": "hossam@example.com"
+   "address": "sam@example.com"
   },
   {
    "tone": 2,
@@ -13,7 +13,7 @@
   {
    "tone": 3,
    "name": "Work",
-   "address": "hossam@hyperbox.email"
+   "address": "sam@example.org"
   }
  ],
  "threads": [
@@ -40,9 +40,9 @@
    "attachment": true
   },
   {
-   "from": "GitHub",
+   "from": "Codeyard",
    "subject": "[hyperbox] Review requested on #12",
-   "snippet": "daedlock requested your review",
+   "snippet": "maya requested your review",
    "time": "08:50",
    "account": 1,
    "count": 1,
@@ -62,8 +62,8 @@
    "attachment": false
   },
   {
-   "from": "Stripe",
-   "subject": "Your receipt from Fly.io",
+   "from": "Ledgerly",
+   "subject": "Your receipt from Flyrail",
    "snippet": "$12.40 paid on Nov 9",
    "time": "Mon",
    "account": 1,
@@ -84,7 +84,7 @@
    "attachment": true
   },
   {
-   "from": "Linear",
+   "from": "Taskline",
    "subject": "Your weekly digest",
    "snippet": "14 issues closed, 3 opened",
    "time": "Sun",
@@ -95,7 +95,7 @@
    "attachment": false
   },
   {
-   "from": "Hetzner",
+   "from": "Rackhouse",
    "subject": "Invoice 2026-11 is available",
    "snippet": "Amount due: €23.80",
    "time": "Sun",
@@ -128,7 +128,7 @@
    "attachment": false
   },
   {
-   "from": "Fastmail",
+   "from": "Postmaster",
    "subject": "Your storage is 80% full",
    "snippet": "Free up space or upgrade your plan",
    "time": "Fri",
@@ -150,7 +150,7 @@
    "attachment": false
   },
   {
-   "from": "Notion",
+   "from": "Planboard",
    "subject": "Changes in Q4 planning",
    "snippet": "3 edits by your team",
    "time": "Thu",
@@ -183,7 +183,7 @@
    "attachment": false
   },
   {
-   "from": "Figma",
+   "from": "Sketchroom",
    "subject": "Lina commented on Hyperbox screens",
    "snippet": "Love the quiet mode rows",
    "time": "Tue",

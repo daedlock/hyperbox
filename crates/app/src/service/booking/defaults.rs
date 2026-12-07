@@ -99,10 +99,10 @@ pub(super) fn defaults(
 }
 
 /// The host's name: the demo's host; else the full name of the computer's user; else the
-/// address's name ("hossam" from hossam@example.com).
+/// address's name ("sam" from sam@example.com).
 pub(super) fn host_name(address: &str) -> String {
     if service().is_demo() {
-        return "Hossam Saraya".into();
+        return "Sam Rivera".into();
     }
     let user = std::env::var("USER").unwrap_or_default();
     let full = std::fs::read_to_string("/etc/passwd")

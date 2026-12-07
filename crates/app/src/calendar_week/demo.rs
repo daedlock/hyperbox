@@ -154,7 +154,7 @@ pub(super) fn fixture(accounts: &[Account]) -> Result<SqliteStore> {
     }
     for (day, span, title, cal) in [
         (0, 2, "On call", "On call"),
-        (2, 3, "RustFest Berlin", "Projects"),
+        (2, 3, "Ferrous Days", "Projects"),
         (3, 1, "Dalia’s birthday", "Birthdays"),
         (4, 4, "Trip to Alexandria", "Personal"),
     ] {

@@ -21,7 +21,7 @@ Item {
         + "<p>Thanks for teh update. I recieved the plan and will send my notes by <b>Friday</b>, "
         + "see https://example.com/plan or mail lina@example.com.</p>"
         + "<blockquote><p>The gate can chnage on the day.</p></blockquote>"
-        + "<p>Hossam</p>"
+        + "<p>Sam</p>"
     Settings { id: look; location: AppInfo.settingsFile; category: "appearance" }
     Settings { id: placement; location: AppInfo.settingsFile; category: "window" }
     Settings { id: compose; location: AppInfo.settingsFile; category: "compose" }

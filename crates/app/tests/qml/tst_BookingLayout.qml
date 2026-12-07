@@ -87,8 +87,8 @@ Item {
                 BookingPageCard {
                     id: card
                     Layout.fillWidth: true
-                    slug: "hossam"
-                    name: "Hossam Saraya"
+                    slug: "sam"
+                    name: "Sam Rivera"
                     welcome: "Pick a time that works for you, or write to me if none of them do."
                     types: [{ title: "30 min meeting", meta: "30 min · Google Meet", color: 1 },
                             { title: "Consulting session", meta: "60 or 90 min · Example Street 1, Berlin", color: 3 }]

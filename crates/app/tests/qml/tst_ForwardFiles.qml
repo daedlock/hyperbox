@@ -38,7 +38,7 @@ Item {
     }
     function receiptRow() {
         for (let i = 0; i < shell.threads.threadCount; i++)
-            if (shell.threads.data(shell.threads.index(i, 0), 0x0102) === "Your receipt from Fly.io") return i
+            if (shell.threads.data(shell.threads.index(i, 0), 0x0102) === "Your receipt from Flyrail") return i
         return -1
     }
     function button(root, label) {
@@ -63,7 +63,7 @@ Item {
         steps: [
             { what: "the demo receipt is listed", until: () => receiptRow() >= 0,
               then: () => shell.listPane.currentIndex = receiptRow() },
-            { what: "the receipt opens with its Forward button", until: () => shell.thread?.subject === "Your receipt from Fly.io" && button(replyBar(), "Forward"),
+            { what: "the receipt opens with its Forward button", until: () => shell.thread?.subject === "Your receipt from Flyrail" && button(replyBar(), "Forward"),
               then: () => click(button(replyBar(), "Forward")) },
             { what: "Forward opens and the original's files arrive", until: () => compose.replying && reply.mode === "forward" && test.originals !== null && test.files.length > 0,
               then: () => {

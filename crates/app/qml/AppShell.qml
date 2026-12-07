@@ -1921,7 +1921,7 @@ AppFrame {
             detail: root.selectionDetail(root.selection)
         }
     }
-    // "GitHub, Stripe and Linear, from Gmail and Fastmail."; after Ctrl A, "Every thread in
+    // "Codeyard, Ledgerly and Taskline, from Gmail and Fastmail."; after Ctrl A, "Every thread in
     // view, from …".
     function selectionDetail(s) {
         const join = names => names.length < 2 ? names.join("")

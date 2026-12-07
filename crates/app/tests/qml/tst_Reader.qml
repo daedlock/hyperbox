@@ -28,7 +28,7 @@ Item {
     property var revisit: null
     FrameAnimation {
         running: test.revisit !== null
-        onTriggered: if (test.laidOut() && test.body() && test.message()?.images_from === "linear.example.com")
+        onTriggered: if (test.laidOut() && test.body() && test.message()?.images_from === "taskline.example.com")
             test.revisit.push(test.body().implicitHeight)
     }
 
@@ -112,10 +112,10 @@ Item {
                   // The settings of an earlier run.
                   stack.imagesFrom = []
                   stack.blockRemoteImages = false
-                  test.openThread("Your receipt from Fly.io")
+                  test.openThread("Your receipt from Flyrail")
               } },
             { what: "by default HTML shows with its images", until: () => test.message()
-                  && test.message().images_from === "stripe.example.com" && test.body() && test.body().ready,
+                  && test.message().images_from === "ledgerly.example.com" && test.body() && test.body().ready,
               then: () => {
                   check(test.body().images, "remote images load by default")
                   check(test.banner() === null, "no banner by default")
@@ -125,18 +125,18 @@ Item {
                   test.openThread("Your weekly digest")
               } },
             { what: "the newsletter shows in a web view", until: () => test.message()
-                  && test.message().images_from === "linear.example.com" && test.body() && test.body().ready,
+                  && test.message().images_from === "taskline.example.com" && test.body() && test.body().ready,
               then: () => {
                   const m = test.message()
                   check(m.html && m.remote_content && m.body.length === 0, "an HTML message with remote content and no paragraphs")
                   check(!test.cards()[0].html, "the card shows the page in its padding, as text mail (HB-156)")
-                  check(m.images_from === "linear.example.com", "images are allowed per domain, got " + m.images_from)
+                  check(m.images_from === "taskline.example.com", "images are allowed per domain, got " + m.images_from)
                   check(test.body().pageHeight > 400, "the body is as tall as the page, got " + test.body().pageHeight)
                   check(!test.body().images, "remote images are blocked")
                   const doc = test.body().html
                   check(doc.indexOf("img-src data:;") > 0 && doc.indexOf("default-src 'none'") > 0, "the content policy blocks remote content")
                   check(test.banner() && test.banner().visible, "the banner says remote images are blocked")
-                  check(test.banner().secondaryAction === "Always from linear.example.com", "Always from the domain")
+                  check(test.banner().secondaryAction === "Always from taskline.example.com", "Always from the domain")
                   test.digestHeight = test.body().pageHeight
               } },
             // The wheel over the mail scrolls the reader (Chromium keeps wheel events), once the
@@ -160,21 +160,21 @@ Item {
             { what: "a body away from the screen has no view", until: () => !test.body().ready,
               then: () => {
                   check(test.body().implicitHeight === test.digestHeight, "the body keeps its height without a view")
-                  test.openThread("Your receipt from Fly.io")
+                  test.openThread("Your receipt from Flyrail")
               } },
-            { what: "the receipt shows its banner", until: () => test.message() && test.message().images_from === "stripe.example.com"
+            { what: "the receipt shows its banner", until: () => test.message() && test.message().images_from === "ledgerly.example.com"
                   && test.banner() !== null,
               then: () => {
                   check(test.file(0).name === "receipt-2318-4471.pdf" && !test.file(0).runsCode, "the receipt PDF can open")
-                  test.click(test.button(test.banner(), "Button", "Always from stripe.example.com"))
+                  test.click(test.button(test.banner(), "Button", "Always from ledgerly.example.com"))
               } },
             { what: "Always from remembers the domain", until: () => !test.banner() && test.body() && test.body().images,
               then: () => {
-                  check(JSON.stringify(stack.imagesFrom) === '["stripe.example.com"]', "the allow list has the domain, got " + JSON.stringify(stack.imagesFrom))
+                  check(JSON.stringify(stack.imagesFrom) === '["ledgerly.example.com"]', "the allow list has the domain, got " + JSON.stringify(stack.imagesFrom))
                   test.revisit = []
                   test.openThread("Your weekly digest")
               } },
-            { what: "the newsletter opens again at its cached height", until: () => test.message() && test.message().images_from === "linear.example.com" && test.body()
+            { what: "the newsletter opens again at its cached height", until: () => test.message() && test.message().images_from === "taskline.example.com" && test.body()
                   && test.laidOut(),
               then: () => {
                   check(test.body().knownHeight === test.digestHeight, "the cached height is used, got " + test.body().knownHeight)
@@ -188,13 +188,13 @@ Item {
                   test.revisit = null
                   // Web links go to the desktop's browser, mail links to Hyperbox's compose; other
                   // schemes go nowhere.
-                  stack.link("https://linear.example.com/hyperbox/digest")
-                  stack.link("mailto:billing@fly.example.com")
+                  stack.link("https://taskline.example.com/hyperbox/digest")
+                  stack.link("mailto:billing@flyrail.example.com")
                   stack.link("file:///etc/passwd")
                   stack.link("javascript:alert(1)")
-                  check(JSON.stringify(test.opened) === '["https://linear.example.com/hyperbox/digest"]',
+                  check(JSON.stringify(test.opened) === '["https://taskline.example.com/hyperbox/digest"]',
                         "only web links open in the browser, got " + JSON.stringify(test.opened))
-                  check(JSON.stringify(test.composed) === '["mailto:billing@fly.example.com"]',
+                  check(JSON.stringify(test.composed) === '["mailto:billing@flyrail.example.com"]',
                         "a mail link opens Hyperbox's compose, got " + JSON.stringify(test.composed))
                   test.opened = []
                   test.openThread("Photos from the weekend")

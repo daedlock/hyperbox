@@ -79,7 +79,7 @@ Item {
             { what: "S stars the open thread", until: () => shell.messages.some(m => m.starred),
               then: () => {
                   test.archived = row("[hyperbox] Review requested on #12")
-                  check(test.archived >= 0, "the GitHub thread is in the list")
+                  check(test.archived >= 0, "the Codeyard thread is in the list")
                   shell.threads.archive(shell.threads.threadId(test.archived))
                   check(shell.threads.threadCount === 15 && row("[hyperbox] Review requested on #12") < 0,
                         "archive takes the row out at once (local-first)")
@@ -109,12 +109,12 @@ Item {
               then: () => {
                   check(shell.listPane.title === "Search" && shell.listPane.meta === "1 result", "title Search, meta 1 result")
                   check(shell.listPane.footerStart === "Searched this computer", "the footer says where it searched")
-                  check(row("Your receipt from Fly.io") === 0, "the Stripe receipt matches")
-                  shell.listPane.search.text = "from:stripe "
+                  check(row("Your receipt from Flyrail") === 0, "the Ledgerly receipt matches")
+                  shell.listPane.search.text = "from:ledgerly "
               } },
             { what: "an operator becomes a chip", until: () => shell.listPane.search.chips.length === 1 && shell.listPane.search.text === "",
               then: () => {
-                  check(shell.listPane.search.chips[0] === "from:stripe", "the chip is from:stripe")
+                  check(shell.listPane.search.chips[0] === "from:ledgerly", "the chip is from:ledgerly")
                   shell.listPane.search.text = "zzqqxx"
               } },
             { what: "no match shows the empty state", until: () => shell.threads.searching && shell.threads.threadCount === 0

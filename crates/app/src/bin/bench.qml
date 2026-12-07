@@ -255,7 +255,7 @@ Window {
         { name: "expand-message", ms: 4000, every: 500,
           start: () => shell.listPane.currentIndex = 0,
           tick: () => root.toggleFirstMessage() },
-        // With `--rows 16`, rows 4 and 6 are the Stripe receipt and the Linear digest (HTML).
+        // With `--rows 16`, rows 4 and 6 are the Ledgerly receipt and the Taskline digest (HTML).
         { name: "open-html", ms: 4000, every: 1000,
           tick: () => shell.listPane.currentIndex = shell.listPane.currentIndex === 4 ? 6 : 4 },
         { name: "scroll-html", ms: 4000,

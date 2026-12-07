@@ -22,7 +22,7 @@ Item {
     readonly property var reply: compose.replyEditor
     readonly property var editor: reply.editor
     readonly property var rs: compose.replyState
-    readonly property string subject: "Your receipt from Fly.io"
+    readonly property string subject: "Your receipt from Flyrail"
     property var win: null
     property string draftId
     property var opened: null

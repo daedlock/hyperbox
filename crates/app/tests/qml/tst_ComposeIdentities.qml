@@ -23,7 +23,7 @@ Item {
     readonly property var reply: compose.replyEditor
     property var editAsked: null
     readonly property var outbox: JSON.parse(Composer.outboxJson)
-    readonly property var gmail: JSON.parse(MailService.accountsJson).find(a => a.address === "hossam@example.com") ?? null
+    readonly property var gmail: JSON.parse(MailService.accountsJson).find(a => a.address === "sam@example.com") ?? null
     property var read: null
     property int updates: 0
 
@@ -76,17 +76,17 @@ Item {
             { what: "the first thread opens", until: () => shell.thread && shell.thread.subject === "Flight change for Friday" && test.gmail,
               then: () => {
                   const id = test.gmail.id
-                  MailService.setSenderName(id, "Hossam Ahmed")
+                  MailService.setSenderName(id, "Sam Rivera")
                   MailService.saveIdentity(id, "help@example.com", "Hyperbox help")
                   // The first form, as the composer's editor kept it.
-                  MailService.saveSignature(id, "hossam@example.com", JSON.stringify({ html: "<p>Hossam</p>", forNew: true, forReplies: true, aboveQuote: true }))
+                  MailService.saveSignature(id, "sam@example.com", JSON.stringify({ html: "<p>Sam</p>", forNew: true, forReplies: true, aboveQuote: true }))
                   MailService.saveSignature(id, "help@example.com", JSON.stringify({ v: 2, design: "plain", fields: { name: "Help team" },
                       forReplies: true, aboveQuote: false, mail: "<div data-hb=\"name\">Help team</div>" }))
               } },
             { what: "the account has its name, alias and signatures", until: () => test.updates === 4,
               then: () => {
                   const addresses = test.gmail.addresses
-                  check(addresses.length === 2 && addresses[0].name === "Hossam Ahmed" && addresses[1].name === "Hyperbox help",
+                  check(addresses.length === 2 && addresses[0].name === "Sam Rivera" && addresses[1].name === "Hyperbox help",
                         "own address first, then the alias: " + JSON.stringify(addresses))
                   check(addresses[0].signature.design === "custom", "the first form reads as Custom")
                   check(addresses[1].signature.text === "Help team", "the text of the designed one")
@@ -94,9 +94,9 @@ Item {
               } },
             { what: "C opens a new message with the account's signature block", until: () => sheet.opened && sheet.signatureItem && sheet.signatureItem.preview.ready,
               then: () => {
-                  check(sheet.fromAddress === "hossam@example.com", "From is the account's address, got " + sheet.fromAddress)
+                  check(sheet.fromAddress === "sam@example.com", "From is the account's address, got " + sheet.fromAddress)
                   check(text(sheet.bodyEditor) === "", "the signature is not text in the editor: " + JSON.stringify(text(sheet.bodyEditor)))
-                  check((sheet.signatureItem.preview.document.probe("Hossam").width ?? 0) > 0, "the block shows the signature")
+                  check((sheet.signatureItem.preview.document.probe("Sam").width ?? 0) > 0, "the block shows the signature")
                   check(!sheet.signatureItem.barShown, "no bar before hover")
                   sheet.bodyEditor.insert(0, "See you at 8.")
                   // Keyboard focus (Tab) shows the bar as hover does.
@@ -106,7 +106,7 @@ Item {
               then: () => click(sheet.signatureItem.editButton) },
             { what: "Edit signature asks for the window of this From address", until: () => test.editAsked !== null,
               then: () => {
-                  check(test.editAsked.address === "hossam@example.com" && test.editAsked.account === test.gmail.id,
+                  check(test.editAsked.address === "sam@example.com" && test.editAsked.account === test.gmail.id,
                         "the window for the From address: " + JSON.stringify(test.editAsked))
                   click(sheet.fromSelect.trigger)
               } },
@@ -157,7 +157,7 @@ Item {
             { what: "R opens the reply with the block above the quote", until: () => compose.replying && reply.editor.activeFocus && reply.signatureItem,
               then: () => {
                   check(reply.showFrom && reply.fromSelect.visible, "the reply shows From: there is more than one address")
-                  check(reply.fromAddress === "hossam@example.com", "a reply to mail sent to the account's address is from it, got " + reply.fromAddress)
+                  check(reply.fromAddress === "sam@example.com", "a reply to mail sent to the account's address is from it, got " + reply.fromAddress)
                   check(text(reply.editor) === "", "the editor holds no signature: " + JSON.stringify(text(reply.editor)))
                   check(!reply.signatureBelow, "above the quote")
                   reply.editor.insert(0, "Sure.")
@@ -184,13 +184,13 @@ Item {
                   check(test.read.text.startsWith("Sure.\n\nOn "), "the quote comes first: " + JSON.stringify(test.read.text))
                   check(test.read.text.endsWith("\n\n-- \nHelp team\n"), "the signature is last: " + JSON.stringify(test.read.text))
                   toast.dismiss()
-                  MailService.setSignatureSwitches(test.gmail.id, "hossam@example.com", false, true)
+                  MailService.setSignatureSwitches(test.gmail.id, "sam@example.com", false, true)
               } },
             { what: "Replies and forwards is off for the account's address", until: () => !toast.visible && test.gmail.addresses[0].signature.forReplies === false,
               then: () => key(Qt.Key_R) },
             { what: "a reply gets no signature", until: () => compose.replying && reply.editor.activeFocus,
               then: () => {
-                  check(reply.fromAddress === "hossam@example.com", "from the account's address")
+                  check(reply.fromAddress === "sam@example.com", "from the account's address")
                   check(!reply.signatureItem && compose.replyState.signature === null, "no block: " + JSON.stringify(compose.replyState.signature))
                   key(Qt.Key_Escape)
               } },

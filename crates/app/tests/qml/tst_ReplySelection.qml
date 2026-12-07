@@ -50,7 +50,7 @@ Item {
     }
     function receiptRow() {
         for (let i = 0; i < shell.threads.threadCount; i++)
-            if (shell.threads.data(shell.threads.index(i, 0), 0x0102) === "Your receipt from Fly.io") return i
+            if (shell.threads.data(shell.threads.index(i, 0), 0x0102) === "Your receipt from Flyrail") return i
         return -1
     }
     function quotesSelection() {
@@ -111,7 +111,7 @@ Item {
                   test.selected = ""
                   shell.listPane.currentIndex = test.receiptRow()
               } },
-            { what: "the HTML receipt's page shows", until: () => shell.thread?.subject === "Your receipt from Fly.io" && test.body() !== null,
+            { what: "the HTML receipt's page shows", until: () => shell.thread?.subject === "Your receipt from Flyrail" && test.body() !== null,
               then: () => {
                   check(!test.body().plain, "the receipt is an HTML page")
                   test.select()

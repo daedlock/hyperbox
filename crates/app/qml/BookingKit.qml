@@ -179,7 +179,7 @@ QtObject {
     }
     // The calendar color of an event type (1 to 4), as an event block's bar.
     function color(n) { return [Theme.cal1Bar, Theme.cal2Bar, Theme.cal3Bar, Theme.cal4Bar][Math.max(0, Math.min(3, (n || 1) - 1))] }
-    // "HS" from "Hossam Saraya".
+    // "SR" from "Sam Rivera".
     function initials(name) {
         return String(name ?? "").trim().split(/\s+/).map(w => w[0] ?? "").slice(0, 2).join("").toUpperCase() || "?"
     }

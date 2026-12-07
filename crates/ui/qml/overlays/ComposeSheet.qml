@@ -4,8 +4,8 @@ import Hyperbox.Ui
 
 // A new message (C), as a 640 px sheet over the app: the ComposeForm in a modal popup.
 //     ComposeSheet {
-//         accounts: [{ name: "Gmail", address: "hossam@example.com", tone: 1 }]
-//         fromAddress: "hossam@example.com"
+//         accounts: [{ name: "Gmail", address: "sam@example.com", tone: 1 }]
+//         fromAddress: "sam@example.com"
 //         onFromChanged: address => …
 //         recipients: [{ name: "Lina Haddad" }]
 //         subject: draft.subject

@@ -19,9 +19,9 @@ const MIME = {
 };
 
 const HOST = {
-  slug: "hossam",
-  name: "Hossam Saraya",
-  email: "hossam@hyperbox.email",
+  slug: "sam",
+  name: "Sam Rivera",
+  email: "sam@example.com",
   avatarUrl: null,
   welcome: "Pick a time that works for you. Everything shows in your local time zone.",
   timezone: "Europe/Berlin",
@@ -41,7 +41,7 @@ const EVENT_TYPES = [
     horizonDays: 60,
     locations: [
       { kind: "meet", label: "Google Meet" },
-      { kind: "phone_invitee", label: "Phone call · Hossam calls you" },
+      { kind: "phone_invitee", label: "Phone call · Sam calls you" },
       { kind: "ask", label: "Your choice of place" },
     ],
     questions: [
@@ -195,7 +195,7 @@ const EVENT_TYPES = [
     showSeatsLeft: false,
     requiresApproval: false,
     confirmationNote: "",
-    redirect: "/hossam?booked=1",
+    redirect: "/sam?booked=1",
   },
 ];
 
@@ -282,7 +282,7 @@ function seedBookings() {
     cancelReason: "",
     redirect: null,
     confirmationNote: "Looking forward to talking! Reply to the confirmation email if anything comes up.",
-    calendarLinks: buildCalendarLinks("demo-confirmed", "Intro call · Hossam Saraya", s1, e1, "https://meet.google.com/abc-defg-hij"),
+    calendarLinks: buildCalendarLinks("demo-confirmed", "Intro call · Sam Rivera", s1, e1, "https://meet.google.com/abc-defg-hij"),
   });
 
   const s2 = makeSeedTime(4, 15);
@@ -307,7 +307,7 @@ function seedBookings() {
     cancelReason: "",
     redirect: null,
     confirmationNote: "Once confirmed, the Google Meet link will appear here and in your email.",
-    calendarLinks: buildCalendarLinks("demo-pending", "Advisory session · Hossam Saraya", s2, e2, ""),
+    calendarLinks: buildCalendarLinks("demo-pending", "Advisory session · Sam Rivera", s2, e2, ""),
   });
 
   const s3 = makeSeedTime(1, 10);
@@ -332,7 +332,7 @@ function seedBookings() {
     cancelReason: "",
     redirect: null,
     confirmationNote: "",
-    calendarLinks: buildCalendarLinks("demo-locked", "Advisory session · Hossam Saraya", s3, e3, "https://meet.google.com/xyz-uvwx-yz"),
+    calendarLinks: buildCalendarLinks("demo-locked", "Advisory session · Sam Rivera", s3, e3, "https://meet.google.com/xyz-uvwx-yz"),
   });
 
   const s4 = makeSeedTime(5, 13);
@@ -358,7 +358,7 @@ function seedBookings() {
     canceledBy: "host",
     redirect: null,
     confirmationNote: "",
-    calendarLinks: buildCalendarLinks("demo-canceled", "Intro call · Hossam Saraya", s4, e4, ""),
+    calendarLinks: buildCalendarLinks("demo-canceled", "Intro call · Sam Rivera", s4, e4, ""),
   });
 }
 
@@ -723,7 +723,7 @@ const server = http.createServer(async (req, res) => {
 
   // ---- HTML ROUTES (with __BOOT__ injection) ----
   if (pathname === "/") {
-    res.writeHead(302, { location: "/hossam" });
+    res.writeHead(302, { location: "/sam" });
     res.end();
     return;
   }
@@ -796,14 +796,14 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`Hyperbox Booking mock server running at http://127.0.0.1:${PORT}`);
-  console.log(`  Profile:        http://127.0.0.1:${PORT}/hossam`);
-  console.log(`  Event:          http://127.0.0.1:${PORT}/hossam/intro-call`);
-  console.log(`  Group event:    http://127.0.0.1:${PORT}/hossam/office-hours`);
-  console.log(`  Approval event: http://127.0.0.1:${PORT}/hossam/advisory`);
-  console.log(`  Secret event:   http://127.0.0.1:${PORT}/hossam/coffee`);
-  console.log(`  One-off event:  http://127.0.0.1:${PORT}/hossam/quick-sync`);
-  console.log(`  No free times:  http://127.0.0.1:${PORT}/hossam/no-slots`);
-  console.log(`  Next month:     http://127.0.0.1:${PORT}/hossam/next-month`);
+  console.log(`  Profile:        http://127.0.0.1:${PORT}/sam`);
+  console.log(`  Event:          http://127.0.0.1:${PORT}/sam/intro-call`);
+  console.log(`  Group event:    http://127.0.0.1:${PORT}/sam/office-hours`);
+  console.log(`  Approval event: http://127.0.0.1:${PORT}/sam/advisory`);
+  console.log(`  Secret event:   http://127.0.0.1:${PORT}/sam/coffee`);
+  console.log(`  One-off event:  http://127.0.0.1:${PORT}/sam/quick-sync`);
+  console.log(`  No free times:  http://127.0.0.1:${PORT}/sam/no-slots`);
+  console.log(`  Next month:     http://127.0.0.1:${PORT}/sam/next-month`);
   console.log(`  Single-use ok:  http://127.0.0.1:${PORT}/s/fresh-link`);
   console.log(`  Single-use 410: http://127.0.0.1:${PORT}/s/used-link`);
   console.log(`  Link off 410:   http://127.0.0.1:${PORT}/off`);

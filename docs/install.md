@@ -12,7 +12,7 @@ The installer (`packaging/install.sh`, attached to each release; `hyperbox.email
 
 1. It finds your system and architecture. On a Mac it installs the DMG's app (see **macOS**). It stops with a clear message on aarch64 Linux and Intel Macs (not out yet) and on a system without glibc 2.35 (Ubuntu 22.04, Debian 12, Fedora 36 and later have it).
 2. It downloads `SHA256SUMS` and the release's AppImage (`Hyperbox-X.Y.Z-linux-x86_64.AppImage`: each release file names its version, and the installer shows it), and stops if the checksum is wrong. A file that is installed and correct is not downloaded again.
-3. It installs the AppImage as `~/Applications/Hyperbox.AppImage` (the usual place for AppImages, a folder you can write to, so the app updates itself there) and links `~/.local/bin/hyperbox` to it. An AppImage that an older installer put in `~/.local/share/hyperbox` moves there.
+3. It installs the AppImage as `~/Applications/Hyperbox.AppImage` (the usual place for AppImages, a folder you can write to, so the app updates itself there) and links `~/.local/bin/hyperbox` to it. An AppImage that an older installer put in `~/.local/share/hyperbox` moves there. A Hyperbox AppImage that you put in another place (the launcher entry, a running Hyperbox or the `hyperbox` on your `PATH` names it) stays where it is: when it is as old as the release or older, the installer updates or repairs that file in its place; when it is newer, when another tool manages it (its own launcher entry names it, as AppImageLauncher and Gear Lever write), or with the AUR package, the installer changes nothing and says so (`--force` installs a second copy). The AppImage itself never moves: start it from any folder, and it adds that path to your launcher.
 4. It runs `Hyperbox.AppImage --register`, which writes the desktop entry, the D-Bus service file and the icons and exits, so Hyperbox is in your launcher before the first start. (The AppImages of 0.1.0 and 0.1.1 do not have `--register`; with them, the first start does this.)
 5. It checks what the AppImage needs from the system: FUSE (it shows the package for apt, dnf, zypper or pacman), the libraries (like `ldd`).
 6. It tells you when `gapplication` (GLib) is missing: the launcher entry uses it to open a running Hyperbox at once (a few ms); without it, a launch starts the AppImage, which hands over to the running Hyperbox (seconds). Debian and Ubuntu: `libglib2.0-bin`; Fedora and Arch: `glib2`; openSUSE: `glib2-tools`.
@@ -23,7 +23,7 @@ Options (after `sh -s --`):
 | Option | What |
 | --- | --- |
 | `--version X.Y.Z` (or `HYPERBOX_VERSION=X.Y.Z`) | Install that release, not the latest. The app then updates itself to the latest. |
-| `--uninstall` | Remove the AppImage, the link, and the launcher entry, D-Bus service file, icons and start-at-login entry that this AppImage wrote; it also removes waiting updates and asks before it removes the AppArmor profile. Your mail, settings and secrets stay; it shows where they are. |
+| `--uninstall` | Remove the AppImage (or the one that the link names, when the installer updated it in its own place), the link, and the launcher entry, D-Bus service file, icons and start-at-login entry that this AppImage wrote; it also removes waiting updates and asks before it removes the AppArmor profile. Your mail, settings and secrets stay; it shows where they are. |
 | `--help` | The options. |
 
 Environment variables (all optional):

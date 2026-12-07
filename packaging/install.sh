@@ -353,8 +353,13 @@ stop_output() {
     printf '%s' "$show"
 }
 
-# clock: sets `now` to the time since boot in centiseconds.
+# clock: sets `now` to a time in centiseconds: since boot on Linux, from the epoch (whole seconds)
+# where there is no /proc (macOS).
 clock() {
+    if [ ! -r /proc/uptime ]; then
+        now=$(($(date +%s) * 100))
+        return 0
+    fi
     now=0
     read -r up _ </proc/uptime || return 0
     secs=${up%.*} cs=${up#*.}
@@ -438,7 +443,7 @@ progress() {
             else
                 eval "c=\$bar_$i"
             fi
-            bar="$bar$c█"
+            bar="$bar${c}█"
             i=$((i + 1))
         done
         if [ $i -lt $bw ] && [ $((units % 8)) -gt 0 ]; then
@@ -460,9 +465,9 @@ progress() {
         while [ $i -lt $bw ]; do
             if [ $i -ge $pos ] && [ $i -lt $((pos + 6)) ]; then
                 eval "c=\$bar_$i"
-                bar="$bar$c█"
+                bar="$bar${c}█"
             else
-                bar="$bar$reset$dim─"
+                bar="$bar$reset${dim}─"
             fi
             i=$((i + 1))
         done
@@ -471,18 +476,18 @@ progress() {
     fi
     bar="$bar$reset$dim"
     while [ $i -lt $bw ]; do
-        bar="$bar─"
+        bar="${bar}─"
         i=$((i + 1))
     done
     if [ "$speed" -gt 0 ] && [ "$cols" -ge 80 ]; then
         mb "$speed"
-        info="$info  $dim·$reset  $mb/s"
+        info="$info  ${dim}·$reset  $mb/s"
         if [ "$total" -gt "$got" ]; then
             left=$(((total - got) / speed))
             if [ $left -ge 60 ]; then
-                info="$info  $dim·$reset  $((left / 60))m $(printf '%02d' $((left % 60)))s"
+                info="$info  ${dim}·$reset  $((left / 60))m $(printf '%02d' $((left % 60)))s"
             else
-                info="$info  $dim·$reset  ${left}s"
+                info="$info  ${dim}·$reset  ${left}s"
             fi
         fi
     fi
@@ -510,7 +515,7 @@ ready_card() {
     edge="" i=0
     while [ $i -lt $w ]; do
         gradient $i $w
-        edge="$edge$rgb─"
+        edge="$edge${rgb}─"
         i=$((i + 1))
     done
     gradient 0 $w
@@ -520,15 +525,15 @@ ready_card() {
     title=$1
     shift
     printf '%s' "$hide"
-    card_line "$left╭$edge$right╮"
+    card_line "${left}╭$edge${right}╮"
     card_text ""
-    card_line "$left│$reset  $accent✦$reset  $bold$title$reset$(pad $((w - 5 - ${#title})))$right│"
+    card_line "${left}│$reset  ${accent}✦$reset  $bold$title$reset$(pad $((w - 5 - ${#title})))${right}│"
     card_text ""
     for text in "$@"; do
         card_text "$text"
     done
     card_text ""
-    card_line "$left╰$edge$right╯"
+    card_line "${left}╰$edge${right}╯"
     # The star twinkles.
     up=$(($# + 4))
     for star in '✧' '✦' '✧' '✦' '✧' '✦'; do
@@ -538,7 +543,7 @@ ready_card() {
     printf '\r%s' "$show"
 }
 card_line() { printf '  %s%s\n' "$1" "$reset"; sleep 0.025; }
-card_text() { card_line "$left│$reset     $1$(pad $((w - 5 - ${#1})))$right│"; }
+card_text() { card_line "${left}│$reset     $1$(pad $((w - 5 - ${#1})))${right}│"; }
 pad() {
     p="" n=$1
     while [ "$n" -gt 0 ]; do

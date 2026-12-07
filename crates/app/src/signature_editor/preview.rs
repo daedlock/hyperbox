@@ -112,15 +112,15 @@ pub fn render_all(sig: &Signature, cache: &mut IconCache, logo: Option<&LocalLog
     let set = icons(sig, cache);
     // The preview: the same HTML with the images as data, so nothing is fetched.
     let mut shown = sig.clone();
-    if shown.design == Design::Custom {
-        if let Ok(clean) = sanitize(&shown.html, &Policy::default()) {
-            shown.html = clean.html;
-        }
+    if shown.design == Design::Custom
+        && let Ok(clean) = sanitize(&shown.html, &Policy::default())
+    {
+        shown.html = clean.html;
     }
-    if let (Some(logo), Some(own)) = (logo, shown.fields.logo.as_mut()) {
-        if own.url == logo.url {
-            own.url = logo.data.clone();
-        }
+    if let (Some(logo), Some(own)) = (logo, shown.fields.logo.as_mut())
+        && own.url == logo.url
+    {
+        own.url = logo.data.clone();
     }
     let swap = |html: String| {
         let mut html = html;

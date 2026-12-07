@@ -36,3 +36,8 @@ The first stored form was the composer editor's HTML and three switches, `{ html
 - The image host keeps every uploaded image for good; an image is public to anyone who has its address.
 - `resvg`, `usvg`, `tiny-skia` and their small parsers come into the build.
 - The wiring (Settings › Signatures, the composer, the MCP `set_signature` tool, the preview through `Hyperbox.Render`) is a later change.
+
+## Update (2026-12-07): the signature window
+- The signature window (`SignatureWindow.qml`, bridge `SignatureEditor`) edits one address's signature. Its preview is `MailDocument` with `markAttribute: "data-hb"`: the page reports the box of each marked part after its layout, measured in the layout thread (`marks`, `markAt`), and the window draws the outlines and the AI change mark over it. The preview's images are `data:` URLs, so it fetches nothing.
+- Save writes the stored form (`to_stored`) with one more key, `mail`: the light mail HTML with the images on the image host, through the sanitizer. Until the composer shows designs, `compose::sender::signature` gives that HTML to the composer and the account page, so the reader of the first form keeps working for every signature.
+- A link icon's address is the SHA-256 of its PNG, as the image host names it, so the mail HTML is made at once; the icons and the logo upload in the background with the install key (`hbi_…`, made on first use, kept in the keyring as `image-host-key`). A logo that did not upload asks before Save; a signature without a logo never waits for the host.

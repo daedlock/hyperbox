@@ -776,11 +776,9 @@ impl qobject::SignatureEditor {
         let untouched = self.edits().is_some_and(|e| !e.can_undo());
         match &found {
             Some(f) => {
-                if untouched {
-                    if let Some(e) = self.as_mut().rust_mut().edits.as_mut() {
-                        let next = edit::with_found(&e.sig, &f.fields);
-                        *e = Edits::new(next, None);
-                    }
+                if untouched && let Some(e) = self.as_mut().rust_mut().edits.as_mut() {
+                    let next = edit::with_found(&e.sig, &f.fields);
+                    *e = Edits::new(next, None);
                 }
                 self.as_mut().rust_mut().found = Some(f.block.clone());
                 self.as_mut().set_found_count(count as i32);
@@ -1362,11 +1360,11 @@ mod tests {
         let answers: Vec<Done> = out_rx.iter().collect();
         let last_render = answers
             .iter()
-            .filter_map(|d| match d {
+            .rev()
+            .find_map(|d| match d {
                 Done::Render(g, r) => Some((*g, r)),
                 _ => None,
             })
-            .last()
             .unwrap();
         assert_eq!(last_render.0, 3, "the newest render always comes");
         assert!(last_render.1.light.contains("Lina Haddad"));

@@ -80,7 +80,7 @@ Rectangle {
                 leftPadding: 14
                 rightPadding: 14
                 textFormat: TextEdit.RichText
-                wrapMode: TextEdit.WrapAnywhere
+                wrapMode: TextEdit.Wrap
                 font.family: Theme.fontMono
                 font.pixelSize: 12
                 color: Theme.fg

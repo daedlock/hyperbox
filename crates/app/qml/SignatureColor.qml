@@ -54,6 +54,8 @@ Popover {
         label: qsTr("Exact colour")
         placeholderText: qsTr("Hex or oklch()")
         text: root.value
+        // A colour value reads in code type, as the theme editor's.
+        Component.onCompleted: exact.input.font.family = Theme.fontMono
         Connections {
             target: exact.input
             function onTextEdited() {

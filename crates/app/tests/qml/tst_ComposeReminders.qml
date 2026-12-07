@@ -175,14 +175,14 @@ Item {
               } },
             { what: "C opens the sheet", until: () => sheet.opened,
               then: () => {
-                  check(JSON.stringify(compose.internalDomains) === JSON.stringify(["example.com", "hyperbox.email"]),
+                  check(JSON.stringify(compose.internalDomains) === JSON.stringify(["example.com", "example.org"]),
                         "the default domains are the accounts', without fastmail.com; got " + JSON.stringify(compose.internalDomains))
-                  sheet.recipientText = "lina@example.com, sam@partner.example"
+                  sheet.recipientText = "lina@example.com, alex@partner.example"
                   key(Qt.Key_Comma)
               } },
-            { what: "two chips, one outside", until: () => sheet.recipients.length === 2 && test.chip("sam@partner.example") !== null,
+            { what: "two chips, one outside", until: () => sheet.recipients.length === 2 && test.chip("alex@partner.example") !== null,
               then: () => {
-                  check(test.chip("sam@partner.example").external, "sam is outside")
+                  check(test.chip("alex@partner.example").external, "alex is outside")
                   check(!test.chip("lina@example.com").external, "lina is inside")
                   sheet.subject = "Plan"
                   sheet.bodyEditor.forceActiveFocus()
@@ -191,14 +191,14 @@ Item {
               } },
             { what: "the checks count the outsider", until: () => dialog.opened,
               then: () => {
-                  check(JSON.stringify(dialog.details) === JSON.stringify(["1 person is outside example.com or hyperbox.email."]),
+                  check(JSON.stringify(dialog.details) === JSON.stringify(["1 person is outside example.com or example.org."]),
                         "got " + JSON.stringify(dialog.details))
                   key(Qt.Key_Escape)
               } },
             { what: "back to the sheet", until: () => !dialog.visible,
               then: () => {
                   shell.markExternal = false
-                  check(!test.chip("sam@partner.example").external, "off: no warning tone")
+                  check(!test.chip("alex@partner.example").external, "off: no warning tone")
                   sheet.bodyEditor.forceActiveFocus()
                   key(Qt.Key_Return, Qt.ControlModifier)
               } },

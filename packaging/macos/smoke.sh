@@ -7,12 +7,13 @@ set -euo pipefail
 dmg=$1
 
 # The image as a download sees it: Gatekeeper checks a signed image when the Finder opens it, and
-# refuses one it does not trust ("Not Opened", the 0.1.30 release). An unsigned image is not
-# checked; a signed one must pass.
+# refuses one that is not notarized ("Not Opened", the 0.1.30 release). An unsigned image is not
+# checked; a signed one must carry its notarization ticket. The check reads the ticket, not
+# spctl: GitHub's macOS runners turn Gatekeeper off, and spctl there accepts everything.
 if codesign -d "$dmg" >/dev/null 2>&1; then
-  spctl --assess --type open --context context:primary-signature -v "$dmg" ||
-    { echo "the disk image is signed, and Gatekeeper refuses it: macOS will not open it"; exit 1; }
-  echo "disk image: signed, Gatekeeper accepts it"
+  xcrun stapler validate "$dmg" >/dev/null 2>&1 ||
+    { echo "the disk image is signed but not notarized: macOS will not open it"; exit 1; }
+  echo "disk image: signed and notarized"
 else
   echo "disk image: unsigned (Gatekeeper does not check it)"
 fi

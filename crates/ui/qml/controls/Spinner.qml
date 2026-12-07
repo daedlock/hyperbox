@@ -3,7 +3,9 @@ import QtQuick.Shapes
 import Hyperbox.Ui
 
 // A sync or busy indicator. At motion scale 0 it does not turn: a decorative spinner (one next to
-// its own status text) disappears, and a spinner that stands alone shows its label instead.
+// its own status text) disappears, and a spinner that stands alone shows its label instead. A
+// decorative spinner draws nothing then even when its host binds `visible` itself: a host that
+// showed it by state printed "Loading…" into the 14 px slot over its own text.
 Item {
     id: root
 
@@ -17,8 +19,8 @@ Item {
     readonly property bool moving: Theme.motionScale > 0
 
     visible: moving || !decorative
-    implicitWidth: moving ? size : text.implicitWidth
-    implicitHeight: moving ? size : text.implicitHeight
+    implicitWidth: moving ? size : decorative ? 0 : text.implicitWidth
+    implicitHeight: moving ? size : decorative ? 0 : text.implicitHeight
 
     Accessible.role: Accessible.Indicator
     Accessible.name: label
@@ -61,7 +63,7 @@ Item {
 
     Label {
         id: text
-        visible: !root.moving
+        visible: !root.moving && !root.decorative
         anchors.centerIn: parent
         style: root.labelStyle
         color: root.color

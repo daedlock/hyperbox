@@ -55,9 +55,10 @@ SignatureSwap {
         spacing: 8
         visible: view.key !== "none"
 
-        Spinner { visible: row.view.key === "look" || row.view.key === "load"; size: 13; decorative: true; color: row.view.key === "load" ? Theme.accent : Theme.fgMuted }
+        Spinner { visible: (row.view.key === "look" || row.view.key === "load") && Theme.motionScale > 0; size: 13; decorative: true; color: row.view.key === "load" ? Theme.accent : Theme.fgMuted }
         Icon {
-            visible: row.view.key === "suggested" || row.view.key === "changed"
+            // Reduced motion: a loading step keeps the sparkle in place of the ring.
+            visible: row.view.key === "suggested" || row.view.key === "changed" || row.view.key === "load" && Theme.motionScale === 0
             name: "sparkle"; size: 13; color: Theme.accent
         }
         Icon {

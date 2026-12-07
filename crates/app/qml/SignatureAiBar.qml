@@ -125,10 +125,12 @@ Item {
                 readonly property alias field: input
                 spacing: 10
                 Item { implicitWidth: 15; implicitHeight: 15; Layout.leftMargin: 14
-                    Spinner { anchors.centerIn: parent; visible: row.view.key === "suggesting" || row.view.key === "changing"; size: 14; decorative: true }
+                    readonly property bool working: row.view.key === "suggesting" || row.view.key === "changing"
+                    // Reduced motion: the sparkle stays in place of the ring.
+                    Spinner { anchors.centerIn: parent; visible: parent.working && Theme.motionScale > 0; size: 14; decorative: true }
                     Icon {
                         anchors.centerIn: parent
-                        visible: !(row.view.key === "suggesting" || row.view.key === "changing")
+                        visible: !parent.working || Theme.motionScale === 0
                         name: row.view.key === "error" ? "alert" : "sparkle"; size: 15
                         color: row.view.key === "error" ? Theme.danger : Theme.accent
                     }

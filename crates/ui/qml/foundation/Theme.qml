@@ -25,9 +25,9 @@ QtObject {
     readonly property color surfaceRaised: _palette.surfaceRaised
     readonly property color surfaceRaisedHover: _palette.surfaceRaisedHover
     readonly property color surfaceRaisedSelected: _palette.surfaceRaisedSelected
-    readonly property color surfaceHover: _palette.surfaceHover
-    readonly property color surfaceSelected: _palette.surfaceSelected
-    readonly property color surfacePressed: _palette.surfacePressed
+    readonly property color surfaceHover: islands ? _palette.islandHover : _palette.surfaceHover
+    readonly property color surfaceSelected: islands ? _palette.islandSelected : _palette.surfaceSelected
+    readonly property color surfacePressed: islands ? _palette.islandPressed : _palette.surfacePressed
     readonly property color chrome: _palette.chrome
     readonly property color chromeHover: _palette.chromeHover
     readonly property color chromeSelected: _palette.chromeSelected
@@ -36,6 +36,9 @@ QtObject {
     readonly property color islandCard: _palette.islandCard
     readonly property color islandCardHover: _palette.islandCardHover
     readonly property color islandCardPressed: _palette.islandCardPressed
+    readonly property color islandHover: _palette.islandHover
+    readonly property color islandSelected: _palette.islandSelected
+    readonly property color islandPressed: _palette.islandPressed
     readonly property color controlThumb: _palette.controlThumb
     readonly property color line: _palette.line
     readonly property color lineStrong: _palette.lineStrong
@@ -288,14 +291,17 @@ QtObject {
             surfaceHover: "#1f1f22",
             surfaceSelected: "#27272a",
             surfacePressed: "#2d2d31",
-            chrome: "#252528",
-            chromeHover: "#2d2d31",
-            chromeSelected: "#353538",
-            chromePressed: "#3a3a3e",
-            island: "#1a1a1d",
-            islandCard: "#232326",
-            islandCardHover: "#2b2b2e",
-            islandCardPressed: "#323235",
+            chrome: "#111114",
+            chromeHover: "#17171b",
+            chromeSelected: "#1e1e21",
+            chromePressed: "#222225",
+            island: "#19191c",
+            islandCard: "#202124",
+            islandCardHover: "#252629",
+            islandCardPressed: "#2a2a2e",
+            islandHover: "#202124",
+            islandSelected: "#252528",
+            islandPressed: "#29292d",
             controlThumb: "#3a3a3e",
             line: "#29292c",
             lineStrong: "#3b3b3e",
@@ -416,6 +422,9 @@ QtObject {
             islandCard: "#ffffff",
             islandCardHover: "#f1f1f4",
             islandCardPressed: "#e7e7ea",
+            islandHover: "#eeeef1",
+            islandSelected: "#e3e3e6",
+            islandPressed: "#d9d9dc",
             controlThumb: "#ffffff",
             line: "#e3e3e6",
             lineStrong: "#d1d1d3",
@@ -528,14 +537,17 @@ QtObject {
             surfaceHover: "#1b211d",
             surfaceSelected: "#242925",
             surfacePressed: "#29302b",
-            chrome: "#212723",
-            chromeHover: "#29302b",
-            chromeSelected: "#313733",
-            chromePressed: "#363d38",
-            island: "#151c17",
-            islandCard: "#1f2521",
-            islandCardHover: "#272d29",
-            islandCardPressed: "#2e3530",
+            chrome: "#0d130f",
+            chromeHover: "#131a15",
+            chromeSelected: "#1a201b",
+            chromePressed: "#1e241f",
+            island: "#151b17",
+            islandCard: "#1c231e",
+            islandCardHover: "#212823",
+            islandCardPressed: "#262d28",
+            islandHover: "#1c231e",
+            islandSelected: "#212723",
+            islandPressed: "#252c27",
             controlThumb: "#363d38",
             line: "#242b26",
             lineStrong: "#363d38",
@@ -656,6 +668,9 @@ QtObject {
             islandCard: "#fafffc",
             islandCardHover: "#edf4ef",
             islandCardPressed: "#e2e9e4",
+            islandHover: "#eaf1ec",
+            islandSelected: "#dfe6e1",
+            islandPressed: "#d5dbd6",
             controlThumb: "#ffffff",
             line: "#dfe6e1",
             lineStrong: "#ccd3ce",

@@ -7,7 +7,7 @@ The owner wants to know which features people use, how many people install and k
 
 The owner's decisions (2026-12-08):
 - PostHog, EU cloud (project "Hyperbox"). The website counts visits there already (cookieless, through `hyperbox.email/ingest`; `daedlock/hushbox-site`).
-- Analytics are **on by default**. The person can turn them off at any time with the switch "Send anonymous usage data" (Settings › Privacy; the first run shows a notice with a way to turn it off). Before a person reaches the switch, the first events have gone: that is accepted. Turning it off sends one last `analytics_disabled` event, then nothing until the person turns it on again.
+- Analytics are **on by default**. The person can turn them off at any time with the switch "Send anonymous usage data" (Settings › General, beside the update setting, not Privacy, which is about the person's mail; the first run shows a notice with a way to turn it off). Before a person reaches the switch, the first events have gone: that is accepted. Turning it off sends one last `analytics_disabled` event, then nothing until the person turns it on again.
 - The country is kept. In-app feedback comes later. Native crash dumps (minidumps and symbols) come later.
 
 ## Decision

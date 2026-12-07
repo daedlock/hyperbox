@@ -52,6 +52,26 @@
 
 **At home on your desktop.** Hyperbox follows your desktop's light or dark mode and its accent color (GNOME, KDE, and [matugen](https://github.com/InioX/matugen) palettes). Native Wayland, a tray icon that shows when mail waits, desktop notifications, and start at login.
 
+## How Hyperbox compares
+
+**Opens a mail in 17 ms, in one process.** Hyperbox lays out HTML mail with [litehtml](https://github.com/litehtml/litehtml) and draws it on the GPU itself, in the same frames as the rest of the window. Every other client on this list shows mail in a browser engine: Chromium, WebKit or Gecko. ([the measurements](docs/bench/README.md), [why litehtml](docs/adr/0022-mail-pages-drawn-by-the-app.md))
+
+| | No browser inside<br><sub>HTML mail without Chromium, WebKit or Gecko</sub> | Native app<br><sub>not Electron or a web page</sub> | Mail | Calendar | Booking links | Your mail stays on your computer<br><sub>works offline</sub> | Linux | macOS | Free and open source |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Hyperbox** | ✅ | ✅ Qt Quick | ✅ | ✅ | ✅ ¹ | ✅ | ✅ | ✅ | ✅ GPL |
+| Thunderbird | ❌ Gecko | ❌ | ✅ | ✅ | paid web service | ✅ | ✅ | ✅ | ✅ |
+| Evolution | ❌ WebKitGTK | ✅ GTK | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ✅ |
+| KMail | ❌ Qt WebEngine | ✅ Qt Widgets | ✅ | in Kontact | ❌ | ✅ | ✅ | ❌ | ✅ |
+| Geary | ❌ WebKitGTK | ✅ GTK | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ |
+| Mailspring | ❌ Chromium | ❌ Electron | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| Godwit | ❌ system web view | ✅ ² | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| Superhuman | ❌ Chromium | ❌ Electron | ✅ | ✅ | paid | partly ³ | ❌ | ✅ | ❌ |
+| Spark Desktop | ❌ Chromium | ❌ Electron | ✅ | ✅ | | ❌ ⁴ | ❌ | ✅ | ❌ |
+| Notion Calendar | | ❌ Electron | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ |
+| Morgen | | ❌ Electron | ❌ | ✅ | paid | ❌ | ✅ | ✅ | ❌ |
+
+<sub>Checked on 2026-12-07 against each app's own site, docs or package. ¹ The public booking page runs on a hosted service (book.hyperbox.email) that reads the calendars you connect; your mail never goes there. ² Godwit's main window is drawn by its own toolkit; its reader and compose window are web pages. ³ Superhuman keeps the inbox on your computer, but needs its paid account and keeps some data on its servers. ⁴ Spark keeps your sign-in on its servers. A cell is wrong? [Open an issue](https://github.com/daedlock/hyperbox/issues).</sub>
+
 ## Screenshots
 
 <table>

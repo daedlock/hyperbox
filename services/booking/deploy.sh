@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
-# Deploy the booking service to the owner's Cloudflare account.
-# The wrangler sign-in for that account lives in its own home (~/.hyperbox-cf), so another
-# wrangler sign-in on this machine stays as it is. First time: `./deploy.sh login`.
+# Deploy the booking service to the owner's Cloudflare account (`account_id` in wrangler.jsonc),
+# with this computer's wrangler sign-in (../wrangler.sh). Not signed in: `./deploy.sh login`.
 set -euo pipefail
 cd "$(dirname "$0")"
-
-CF_HOME="${HYPERBOX_CF_HOME:-$HOME/.hyperbox-cf}"
-wr() { HOME="$CF_HOME" XDG_CONFIG_HOME="$CF_HOME/.config" wrangler "$@"; }
+. ../wrangler.sh
 
 case "${1:-deploy}" in
   login)
-    mkdir -p "$CF_HOME"
     wr login
     ;;
   secrets)
+    need_account
     # The Google client must be the desktop app's client: the refresh tokens the app uploads
     # belong to it. Values go from the file to wrangler's stdin, never to the terminal.
     env_file="${HYPERBOX_HOME:-$HOME/.hyperbox}/google.env"
@@ -39,6 +36,7 @@ case "${1:-deploy}" in
       echo "./deploy.sh deploy takes no arguments. For a dry run: ./deploy.sh deploy-dry-run" >&2
       exit 1
     fi
+    need_account
     wr d1 migrations apply hyperbox-booking --remote
     wr deploy
     ;;

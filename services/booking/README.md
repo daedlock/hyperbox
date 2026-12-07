@@ -54,7 +54,7 @@ cd services/booking && wrangler types --include-env=false && tsc -p .
 
 ## Deploy (owner)
 
-`deploy.sh` runs wrangler with its own sign-in home (`~/.hyperbox-cf`), so other wrangler sign-ins stay as they are. `./deploy.sh <args>` passes any other wrangler command through.
+`deploy.sh` runs wrangler with this computer's sign-in (`../wrangler.sh`); `wrangler.jsonc` names the account, and a deploy first checks that the sign-in can reach it (else `./deploy.sh login`). To keep this sign-in apart from another one, set `HYPERBOX_CF_HOME` to a folder of its own. `./deploy.sh <args>` passes any other wrangler command through.
 
 First time:
 

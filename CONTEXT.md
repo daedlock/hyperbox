@@ -146,6 +146,10 @@ _Avoid_: Bot, assistant, integration, client
 What one Agent may do in each Account: separate actions for mail (search and read, mark, archive and move, delete, write drafts, change signatures, send) and calendar, set in Settings › AI; search and read (and see events) is the base of its group, and Later is what a new Account gets. The Hyperbox group holds the settings that are not an Account's (appearance and themes; compose, mail list and snippets; privacy and notifications), one box each.
 _Avoid_: Permissions, scopes, grants
 
+**AI tool**:
+The AI command-line program on this computer that Hyperbox runs for an AI task (Claude Code or Codex), with the tool's own sign-in and the model chosen in Settings › AI; each task sends only what it needs, and the tool runs with no file, command, web or MCP access (docs/adr/0024). An Agent uses Hyperbox; Hyperbox uses an AI tool.
+_Avoid_: AI provider, assistant, backend, LLM
+
 ### Appearance
 
 **Theme**:

@@ -1,0 +1,21 @@
+{
+  "name": "hyperbox-images",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-18",
+  "observability": { "enabled": true },
+  "account_id": "d1ece8e0b7b6b95fc45b6b9de46cb192",
+  // r2.hyperbox.email is the only address (owner, 2026-12-07): signatures link their images there.
+  "workers_dev": false,
+  "routes": [{ "pattern": "r2.hyperbox.email", "custom_domain": true }],
+
+  // `wrangler r2 bucket create hyperbox-images` (README.md).
+  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "hyperbox-images" }],
+
+  // Uploads are limited at the edge: for each install key, and for each client address.
+  "ratelimits": [
+    { "name": "KEY_LIMIT", "namespace_id": "2001", "simple": { "limit": 20, "period": 60 } },
+    { "name": "IP_LIMIT", "namespace_id": "2002", "simple": { "limit": 40, "period": 60 } }
+  ],
+
+  "vars": { "PUBLIC_URL": "https://r2.hyperbox.email" }
+}

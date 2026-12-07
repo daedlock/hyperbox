@@ -29,7 +29,8 @@ Item {
         return null
     }
     function find(item, text) { return findBy(item, c => c.clicked !== undefined && (c.text === text || c.Accessible.name === text)) }
-    function named(name) { return findBy(win.contentItem, c => c.objectName === name) }
+    // The sheet, then its popovers in the window's overlay.
+    function named(name) { return findBy(win.contentItem, c => c.objectName === name) ?? findBy(win.parent, c => c.objectName === name) }
     function inDialog(dialog, text) { return find(dialog.contentItem.parent, text) }
     function click(item) {
         check(item !== null && item !== undefined, "a control to click")
@@ -56,9 +57,11 @@ Item {
     property var first: null
     property string signedHtml: ""
 
+    // A click in the sheet never reaches the page under it.
+    Connections { target: test.pages; function onSectionChanged() { test.check(!test.win?.opened, "a click in the sheet opened " + test.pages.section) } }
     StepDriver {
         id: driver
-        windows: test.win ? [main, test.win] : [main]
+        windows: [main]
         timeout: 4000
         steps: [
             { what: "the inbox loads", until: () => test.shell !== null && main.visible && test.accounts().length > 0,
@@ -131,7 +134,7 @@ Item {
               then: () => test.click(test.named("signatureAccent-teal")) },
             { what: "a preset colour", until: () => test.model().accent === "teal",
               then: () => test.click(test.named("signatureAccent-custom")) },
-            { what: "the custom colour opens", until: () => !!test.named("signatureExactColour"),
+            { what: "the custom colour opens", until: () => test.win.inspector.colourOpen && !!test.named("signatureExactColour"),
               then: () => {
                   const exact = test.named("signatureExactColour")
                   test.click(exact.input)
@@ -173,8 +176,9 @@ Item {
               then: () => {
                   const own = test.accounts().find(a => a.id === test.first.id).addresses.find(a => a.own)
                   check((own.signature?.stored?.mail ?? "").indexOf("Lina Haddad Jr") >= 0, "the composer reads the saved mail HTML: " + JSON.stringify(own.signature))
-                  test.click(test.sending.editButton)
               } },
+            { what: "the saved signature shows", until: () => test.sending.editButton.visible,
+              then: () => test.click(test.sending.editButton) },
             { what: "it opens again", until: () => test.win.visible && test.win.paper.settled,
               then: () => {
                   check(test.win.title === "Signature" && !test.win.editor.isNew, "a saved signature")
@@ -183,7 +187,9 @@ Item {
                   check(!test.win.editor.dirty, "nothing to save")
                   test.click(test.named("signatureTurnOnAi"))
               } },
-            { what: "Turn on AI opens Settings › AI", until: () => test.pages.aiPage.visible && test.pages.section === qsTr("AI"),
+            { what: "Turn on AI closes the sheet and opens Settings › AI", until: () => !test.win.visible && test.pages.aiPage.visible && test.pages.section === qsTr("AI"),
+              then: () => main.editSignature(test.first.id, test.first.tone, test.first.address, "") },
+            { what: "the sheet opens again", until: () => test.win.opened && !!test.named("signatureHideTip"),
               then: () => test.click(test.named("signatureHideTip")) },
             { what: "the tip closes for good", until: () => !test.named("signatureTurnOnAi"),
               then: () => {
@@ -193,12 +199,9 @@ Item {
               } },
             { what: "Cancel with a change", until: () => test.win.discardDialog.opened,
               then: () => test.click(test.inDialog(test.win.discardDialog, qsTr("Discard"))) },
-            // A hidden window runs no exit transition: it shows again while the Cancel tooltip closes.
+            // The pointer leaves Cancel, so its tooltip closes before the end.
             { what: "Discard closes", until: () => !test.win.visible,
-              then: () => {
-                  test.win.show()
-                  events.mouseMove(test.win.contentItem, 5, 5, -1, Qt.NoButton, Qt.NoModifier)
-              } },
+              then: () => events.mouseMove(main.contentItem, 5, 5, -1, Qt.NoButton, Qt.NoModifier) },
         ]
     }
 }

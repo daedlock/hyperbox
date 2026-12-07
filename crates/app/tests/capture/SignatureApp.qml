@@ -57,7 +57,8 @@ Item {
     Loader {
         id: mainLoader
         active: false
-        sourceComponent: Main { width: 1280; height: 800 }
+        // The window is the view's size; the sheet takes what it can of it.
+        sourceComponent: Main { width: test.windowWidth; height: test.windowHeight }
     }
     readonly property var main: mainLoader.item
     readonly property var win: main?.signatureWindow ?? null
@@ -80,8 +81,6 @@ Item {
     function openWindow() {
         const a = account()
         main.editSignature(a.id, a.tone, a.address, "Lina Haddad")
-        win.width = test.windowWidth
-        win.height = test.windowHeight
         win.editor.uploadMode = "ok"
         win.editor.searchPath = test.fakes + (["suggesting", "offer", "offer-busy"].indexOf(test.view) >= 0 ? "signature-slow" : "signature")
         // A saved signature is made first in most views: its search never ends, so AI never starts.
@@ -100,8 +99,9 @@ Item {
     }
     function model() { return JSON.parse(editor.modelJson) }
     function shoot() {
-        audit.run(win, probe.overlay)
-        win.contentItem.grabToImage(result => {
+        audit.run(main, probe.overlay)
+        // The whole window: the app, the scrim and the sheet.
+        probe.overlay.parent.grabToImage(result => {
             if (!result.saveToFile(test.out)) console.error("cannot write " + test.out)
             Qt.quit()
         })
@@ -173,7 +173,7 @@ Item {
     readonly property var setup: [
         { what: "the window is up", until: () => !!test.main && !!test.main.contentItem && !!test.shell() },
         { what: "the mail is there", until: () => !!test.shell().mailboxChosen, then: () => test.openWindow() },
-        { what: "the signature window", until: () => !!test.win && test.win.visible && test.win.width === test.windowWidth },
+        { what: "the signature sheet", until: () => !!test.win && test.win.opened },
     ].concat(test.fresh ? [
         { what: "a new signature" },
     ] : [
@@ -189,7 +189,7 @@ Item {
     ])
 
     StepDriver {
-        windows: test.win ? [test.main, test.win] : (test.main ? [test.main] : [])
+        windows: test.main ? [test.main] : []
         timeout: 20000
         steps: test.setup.concat(test.viewSteps[test.view] ?? [], [
             { what: "the view", then: () => test.mark = Date.now() },

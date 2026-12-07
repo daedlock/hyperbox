@@ -201,7 +201,7 @@ ColumnLayout {
                     id: sigLayout
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 16; rightMargin: 16 }
                     spacing: 16
-                    // .sb-sigrow__pic: white paper with a line ring; dark paper with a strong ring.
+                    // .sb-sigrow__pic: the theme's reading surface with a line ring (a strong one on dark).
                     Rectangle {
                         id: paper
                         readonly property bool dark: Theme.surface.hslLightness < 0.5
@@ -209,7 +209,7 @@ ColumnLayout {
                         Layout.minimumWidth: 160
                         implicitHeight: signaturePreview.implicitHeight + 28
                         radius: Theme.radiusMd
-                        color: dark ? "#1c1c1f" : "#ffffff"
+                        color: Theme.surface
                         border.width: 1
                         border.color: dark ? Theme.lineStrong : Theme.line
                         SignaturePreview {

@@ -276,6 +276,8 @@ pub struct SignatureEditorRust {
     render_generation: u64,
     ai_generation: u64,
     open_generation: u64,
+    /// Stop pressed while the sent-mail search runs: the search then starts no suggestion.
+    held: bool,
     upload_generation: u64,
     stop: Option<Arc<Notify>>,
     /// The kind and the marks of the change the next render shows.
@@ -330,6 +332,7 @@ impl Default for SignatureEditorRust {
             render_generation: 0,
             ai_generation: 0,
             open_generation: 0,
+            held: false,
             upload_generation: 0,
             stop: None,
             pending_kind: "fresh",
@@ -642,6 +645,7 @@ impl qobject::SignatureEditor {
             rust.open_generation += 1;
             rust.ai_generation += 1;
             rust.upload_generation += 1;
+            rust.held = false;
             rust.found = None;
             rust.picked = None;
             rust.save_waits = false;
@@ -731,6 +735,12 @@ impl qobject::SignatureEditor {
         let address = self.address().to_string();
         let generation = self.rust().open_generation;
         let fixture_text = self.sent_fixture().to_string();
+        if suggest {
+            // The loading line names the tool from the start, not only once AI runs.
+            let env = ai_env(&self.search_path().to_string());
+            let tool = pick_tool(&self.tool().to_string(), &env);
+            self.as_mut().set_tool_name(QString::from(tool.name()));
+        }
         self.as_mut().set_looking(true);
         // A test's search that never ends ("Looking for your signature…").
         if fixture_text == "hold" {
@@ -789,7 +799,7 @@ impl qobject::SignatureEditor {
         if untouched && found.is_some() {
             self.as_mut().refresh("shape", String::new());
         }
-        if suggest && untouched {
+        if suggest && untouched && !self.rust().held {
             self.as_mut().set_writing_first(true);
             self.start_ai(None);
         }
@@ -1073,6 +1083,7 @@ impl qobject::SignatureEditor {
                     logo: f.logo.clone(),
                     links: f.links.clone(),
                     found: self.rust().found.clone(),
+                    previous: (current.design == Design::Ai).then(|| current.html.clone()),
                 })
             }
         };
@@ -1188,6 +1199,7 @@ impl qobject::SignatureEditor {
             stop.notify_one();
         }
         self.as_mut().rust_mut().ai_generation += 1;
+        self.as_mut().rust_mut().held = true;
         self.as_mut().set_writing_first(false);
         self.set_ai_phase(QString::from("idle"));
     }

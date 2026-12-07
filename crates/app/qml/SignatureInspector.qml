@@ -42,6 +42,8 @@ Rectangle {
     function glyph(kind, where) { return glyphs[kind]?.[where]?.[appDark ? "dark" : "light"] ?? "" }
 
     color: Theme.surface
+    // The sheet's corner, when the inspector is the sheet's right column.
+    bottomRightRadius: compact ? 0 : Theme.radiusXl
     implicitWidth: 300
     implicitHeight: pane.item ? pane.item.implicitHeight + 40 : 0
     opacity: busy ? 0.5 : 1

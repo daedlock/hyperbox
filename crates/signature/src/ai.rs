@@ -1,9 +1,9 @@
 //! The AI tasks of a signature (docs/adr/0024, 0025): "suggest a signature" and "change the
 //! signature", their answer schema, and the check that turns an answer into a [`Signature`].
 //!
-//! The data rule: a suggestion gets the name, the address, the company, the logo, the links
-//! and the signature block found in sent mail; a change gets the current signature and the
-//! person's words. Never a message. Whatever the answer holds, it goes through the same checks
+//! The data rule: a suggestion gets the name, the company's domain (never the address), the
+//! company, the logo, the links and the signature block found in sent mail; a change gets the
+//! current signature and the person's words. Never a message. Whatever the answer holds, it goes through the same checks
 //! and the sanitizer as a person's own HTML, so the person's words cannot get past the safety
 //! rules either.
 
@@ -64,7 +64,12 @@ Hyperbox fills the fields into the parts you mark, so the person can edit the te
 - Every design has a name part. Make a part only for a field that has a value: no empty part, no placeholder text such as "Your title".
 
 # Fields
-Copy the fields from the data unless the person asks for a change. Never invent a title, a company, a phone or a link. When a signature found in sent mail is given, take the fields from it (the name as the person writes it, the title, the company, the phone, the links) and leave out quotes, disclaimers, slogans, addresses of offices and "Sent from" lines. "links" is the list of link addresses with optional words (null for the default words); the person's own website first. A company can come from the address's domain only when the domain is clearly a company's, not a mail provider's (gmail.com, outlook.com, icloud.com, proton.me, yahoo.com, hotmail.com, and the like).
+Copy the fields from the data unless the person asks for a change. Never invent a title, a company, a phone or a link. When a signature found in sent mail is given, take the fields from it (the name as the person writes it, the title, the company, the phone, the links) and leave out quotes, disclaimers, slogans, addresses of offices and "Sent from" lines. "links" is the list of link addresses with optional words (null for the default words); the person's own website first. Never write an email address or a mailto: link: the recipient already sees the address in the From line. "company_domain" is only a hint for the company's name and colour; it is never a line or a link of the signature.
+
+What to make from what you get:
+- A logo is given: use it. It is the company's mark, so the design shows it beside or above the text, never hidden.
+- Only a name: the signature is the name alone (with at most a thin accent rule). No empty lines, no made-up title, no website, no address.
+- More facts: show each one once, in the hierarchy above.
 
 "accent" is a preset's name (indigo, ink, teal, coral, plum, sky) whenever you use a preset's colour, else a custom #rrggbb. Link style: "icons" for social profiles, "words" when the links are a website and a booking page, "both" rarely. Logo size: s, m or l (m by default).
 
@@ -83,7 +88,9 @@ Logo beside:
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Facts {
     pub name: String,
-    pub address: String,
+    /// The company domain of the address ([`crate::site::company_domain`]), `None` for a mail
+    /// provider. The address itself never goes to the AI: it would write it into the signature.
+    pub domain: Option<String>,
     pub company: String,
     pub logo: Option<Logo>,
     pub links: Vec<Link>,
@@ -171,11 +178,11 @@ fn links_json(links: &[Link]) -> Value {
 pub fn suggest_task(facts: &Facts) -> Task {
     let data = json!({
         "name": facts.name,
-        "address": facts.address,
+        "company_domain": facts.domain,
         "company": facts.company,
         "logo": logo_json(&facts.logo),
         "links": links_json(&facts.links),
-        "signature_found_in_sent_mail": facts.found,
+        "signature_found_in_sent_mail": facts.found.as_deref().map(without_addresses),
         "previous_suggestion": facts.previous,
     });
     let another = if facts.previous.is_some() {
@@ -219,6 +226,35 @@ pub fn change_task(current: &Signature, words: &str) -> Task {
         pretty(&data),
         pretty(&Value::String(words))
     ))
+}
+
+/// A found signature block without its email addresses: the AI would copy them into the design.
+/// A handle in a link (`medium.com/@lina`) stays.
+fn without_addresses(block: &str) -> String {
+    let address = |w: &str| {
+        let w = w.trim_matches(|c: char| "<>()[],;:\"'".contains(c));
+        let w = w
+            .strip_prefix("mailto")
+            .map_or(w, |r| r.trim_start_matches(':'));
+        w.split_once('@').is_some_and(|(user, host)| {
+            !user.is_empty() && !user.contains('/') && host.contains('.')
+        })
+    };
+    block
+        .lines()
+        .map(|line| {
+            line.split_whitespace()
+                .filter(|w| !address(w))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .filter(|line| {
+            !line
+                .trim_matches(|c: char| "|·•-–— ".contains(c))
+                .is_empty()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn pretty(v: &Value) -> String {
@@ -379,7 +415,7 @@ mod tests {
     fn facts() -> Facts {
         Facts {
             name: "Lina Haddad".into(),
-            address: "lina@example.com".into(),
+            domain: Some("acme.example.com".into()),
             company: "Acme".into(),
             logo: Some(Logo {
                 url: hosted('a'),
@@ -421,7 +457,8 @@ mod tests {
     #[test]
     fn suggest_task_holds_the_facts_only() {
         let t = suggest_task(&facts());
-        assert!(t.prompt.contains("\"lina@example.com\""));
+        assert!(t.prompt.contains("\"acme.example.com\""));
+        assert!(!t.prompt.contains('@'), "never the address");
         assert!(t.prompt.contains("Head of Design · Acme"));
         assert!(t.prompt.contains(&hosted('a')));
         // The fixed instructions hold no data of the person's.
@@ -439,8 +476,8 @@ mod tests {
         assert_eq!(
             keys,
             [
-                "address",
                 "company",
+                "company_domain",
                 "links",
                 "logo",
                 "name",
@@ -450,6 +487,20 @@ mod tests {
         );
         assert_eq!(t.schema, answer_schema());
         assert!(!t.prompt.contains("asked for another"));
+    }
+
+    #[test]
+    fn a_found_block_loses_its_addresses() {
+        let t = suggest_task(&Facts {
+            found: Some(
+                "Lina Haddad\nlina@acme.example.com\nE: <lina@acme.example.com> | medium.com/@lina\nmailto:lina@acme.example.com"
+                    .into(),
+            ),
+            ..facts()
+        });
+        assert!(!t.prompt.contains("lina@"), "{}", t.prompt);
+        assert!(t.prompt.contains("E: | medium.com/@lina"), "{}", t.prompt);
+        assert!(t.prompt.contains("Lina Haddad"));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! change moves the paper's shape or only repaints it.
 
 use hyperbox_signature::{
-    Accent, Builtin, Design, Fields, Link, LinkKind, LinkStyle, LogoSize, Preset, Signature,
+    Accent, Builtin, Design, Fields, Link, LinkKind, LinkStyle, Logo, LogoSize, Preset, Signature,
     default_words, kind_of,
 };
 use serde_json::{Value, json};
@@ -356,6 +356,25 @@ pub fn with_found(start: &Signature, found: &Fields) -> Signature {
     next
 }
 
+/// The start signature with what the company's website gave: its name where the start has
+/// none or only the one made from the domain, and its logo (with the logo beside the text).
+pub fn with_site(sig: &mut Signature, address: &str, company: Option<&str>, logo: Option<Logo>) {
+    let f = &mut sig.fields;
+    if let Some(company) = company.map(str::trim).filter(|c| !c.is_empty())
+        && (f.company.is_empty() || f.company == company_from(address))
+    {
+        f.company = company.to_owned();
+    }
+    if f.logo.is_none()
+        && let Some(logo) = logo
+    {
+        f.logo = Some(logo);
+        if sig.design == Design::Builtin(Builtin::Plain) {
+            sig.design = Design::Builtin(Builtin::Side);
+        }
+    }
+}
+
 /// A new empty link at the end.
 pub fn add_link(sig: &mut Signature) {
     sig.fields.links.push(Link {
@@ -438,6 +457,43 @@ mod tests {
         assert_eq!(company_from("lina@gmail.com"), "");
         assert_eq!(company_from("lina@example.com"), "");
         assert_eq!(company_from("nobody"), "");
+    }
+
+    #[test]
+    fn the_website_fills_the_start_only() {
+        let logo = Logo {
+            url: "https://r2.hyperbox.email/i/a.png".into(),
+            width: 180,
+            height: 180,
+            size: LogoSize::M,
+        };
+        // The company from the domain gives way to the site's name; the logo moves it beside.
+        let mut sig = start("Lina Haddad", "lina@acme.example.com");
+        with_site(
+            &mut sig,
+            "lina@acme.example.com",
+            Some("Acme Labs"),
+            Some(logo.clone()),
+        );
+        assert_eq!(sig.fields.company, "Acme Labs");
+        assert_eq!(sig.fields.logo, Some(logo.clone()));
+        assert_eq!(sig.design, Design::Builtin(Builtin::Side));
+        // A company from sent mail stays.
+        let mut sig = start("Lina Haddad", "lina@acme.example.com");
+        sig.fields.company = "Acme Inc.".into();
+        with_site(&mut sig, "lina@acme.example.com", Some("Acme Labs"), None);
+        assert_eq!(sig.fields.company, "Acme Inc.");
+        assert_eq!(sig.design, Design::Builtin(Builtin::Plain));
+        // Nothing found: only the name.
+        let mut sig = start("Sam Rivera", "sam@gmail.com");
+        with_site(&mut sig, "sam@gmail.com", None, None);
+        assert_eq!(
+            sig.fields,
+            Fields {
+                name: "Sam Rivera".into(),
+                ..Fields::default()
+            }
+        );
     }
 
     #[test]

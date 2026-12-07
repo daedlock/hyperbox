@@ -2,6 +2,41 @@
 #include "document.h"
 #include "iterators.h"
 
+namespace
+{
+	bool same(const litehtml::containing_block_context::typed_pixel& a, const litehtml::containing_block_context::typed_pixel& b)
+	{
+		return a.type == b.type && a.value == b.value;
+	}
+
+	bool same(const litehtml::containing_block_context& a, const litehtml::containing_block_context& b)
+	{
+		return same(a.width, b.width) && same(a.render_width, b.render_width) && same(a.min_width, b.min_width) &&
+			same(a.max_width, b.max_width) && same(a.height, b.height) && same(a.min_height, b.min_height) &&
+			same(a.max_height, b.max_height) && a.context_idx == b.context_idx && a.size_mode == b.size_mode;
+	}
+
+	// Hyperbox: a cell's width at a containing block, measured once per document render pass. A
+	// cell is its own block formatting context, so its width depends on the containing block only;
+	// the final render of the cell (second pass, below) always lays it out again.
+	litehtml::pixel_t measure_cell(litehtml::table_cell* cell, const litehtml::containing_block_context& cb,
+								   litehtml::formatting_context* fmt_ctx, int pass)
+	{
+		if (cell->measures_pass != pass)
+		{
+			cell->measures.clear();
+			cell->measures_pass = pass;
+		}
+		for (const auto& known : cell->measures)
+		{
+			if (same(known.cb, cb)) return known.width;
+		}
+		const litehtml::pixel_t width = cell->el->render(0, 0, cb, fmt_ctx);
+		cell->measures.push_back({cb, width});
+		return width;
+	}
+}
+
 
 litehtml::render_item_table::render_item_table(std::shared_ptr<element> _src_el) :
         render_item(std::move(_src_el)),
@@ -15,6 +50,7 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
     if (!m_grid) return 0;
 
 	containing_block_context self_size = calculate_containing_block_context(containing_block_size);
+	const int pass = src_el()->get_document()->render_pass();
 
     // Calculate table spacing
     pixel_t table_width_spacing = 0;
@@ -66,7 +102,7 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
             table_cell* cell = m_grid->cell(0, row);
             if (cell && cell->el)
             {
-                cell->min_width = cell->max_width = cell->el->render(0, 0, self_size.new_width(available_width - table_width_spacing), fmt_ctx);
+                cell->min_width = cell->max_width = measure_cell(cell, self_size.new_width(available_width - table_width_spacing), fmt_ctx, pass);
                 cell->el->pos().width = cell->min_width - cell->el->content_offset_left() -
 						cell->el->content_offset_right();
             }
@@ -86,7 +122,7 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
                         // Hyperbox: a fixed width is the cell's preferred width, not its least:
                         // the content's least width is, as in browsers, so a `<td width>` wider
                         // than its table gives way (litehtml grew the table and the page).
-                        cell->min_width = cell->el->render(0, 0, self_size.new_width(cell->el->content_offset_width()), fmt_ctx);
+                        cell->min_width = measure_cell(cell, self_size.new_width(cell->el->content_offset_width()), fmt_ctx, pass);
                         pixel_t css_w = m_grid->column(col).css_width.calc_percent(self_size.width);
                         // The width is the cell's content box, its padding and border beside it
                         // (`<td width="190" >` in a cellpadding="10" table takes 210).
@@ -94,7 +130,7 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
                         {
                             css_w += cell->el->content_offset_width();
                         }
-                        pixel_t el_w = cell->el->render(0, 0, self_size.new_width(css_w),fmt_ctx);
+                        pixel_t el_w = measure_cell(cell, self_size.new_width(css_w), fmt_ctx, pass);
                         cell->max_width = std::max(css_w, el_w);
                         cell->min_width = std::min(cell->min_width, cell->max_width);
                         cell->el->pos().width = cell->max_width - cell->el->content_offset_left() -
@@ -103,9 +139,9 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
                     else
                     {
                         // calculate minimum content width
-                        cell->min_width = cell->el->render(0, 0, self_size.new_width(cell->el->content_offset_width()), fmt_ctx);
+                        cell->min_width = measure_cell(cell, self_size.new_width(cell->el->content_offset_width()), fmt_ctx, pass);
                         // calculate maximum content width
-                        cell->max_width = cell->el->render(0, 0, self_size.new_width(available_width - table_width_spacing), fmt_ctx);
+                        cell->max_width = measure_cell(cell, self_size.new_width(available_width - table_width_spacing), fmt_ctx, pass);
                     }
                 }
             }

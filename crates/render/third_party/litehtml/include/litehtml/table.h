@@ -151,6 +151,16 @@ namespace litehtml
 		pixel_t			width;
 		pixel_t			height;
 		margins			borders;
+		// Hyperbox: the cell's width measures (its renders before the final one) in one document
+		// render pass, by containing block. Each table measured each cell twice and then laid it
+		// out, so nested tables cost 3^depth: a newsletter with 19 levels took minutes.
+		struct measure
+		{
+			containing_block_context	cb;
+			pixel_t						width;
+		};
+		std::vector<measure>	measures;
+		int						measures_pass = -1;
 
 		table_cell()
 		{

@@ -498,6 +498,7 @@ uint_ptr document::get_font( const font_description& descr, font_metrics* fm )
 pixel_t document::render( pixel_t max_width, render_type rt )
 {
 	pixel_t ret = 0;
+	++m_render_pass; // Hyperbox
 	if(m_root && m_root_render)
 	{
 		position viewport;

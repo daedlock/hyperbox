@@ -69,6 +69,9 @@ namespace litehtml
 		// Hyperbox: a length in viewport units was computed from m_media, so a layout at another
 		// viewport computes the styles again (uses_viewport_units) before it renders.
 		mutable bool						m_viewport_units = false;
+		// Hyperbox: each render() is a new pass; a table cell keeps its width measures for one
+		// pass (table_cell::measures).
+		int									m_render_pass = 0;
 		string								m_lang;
 		string								m_culture;
 		string								m_text;
@@ -104,6 +107,7 @@ namespace litehtml
 		void							add_media_list(media_query_list_list::ptr list);
 		bool							media_changed();
 		bool							uses_viewport_units() const { return m_viewport_units; } // Hyperbox
+		int								render_pass() const { return m_render_pass; } // Hyperbox
 		bool							lang_changed();
 		bool							match_lang(const string& lang);
 		void							add_tabular(const std::shared_ptr<render_item>& el);

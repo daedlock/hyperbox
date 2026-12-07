@@ -1,4 +1,4 @@
-# 0026: Opt-in usage analytics
+# 0026: Usage analytics, on by default with an off switch
 
 Date: 2026-12-08. Status: accepted. Relates to 0018 (logs and crash reports), 0016 (provider architecture: the `hyperbox-net` transport and the error kinds).
 
@@ -7,7 +7,7 @@ The owner wants to know which features people use, how many people install and k
 
 The owner's decisions (2026-12-08):
 - PostHog, EU cloud (project "Hyperbox"). The website counts visits there already (cookieless, through `hyperbox.email/ingest`; `daedlock/hushbox-site`).
-- The app sends **nothing** until the person turns on "Send anonymous usage data" (first run or Settings › Privacy). Off is the default. There is no "first start" event for people who did not opt in.
+- Analytics are **on by default**. The person can turn them off at any time with the switch "Send anonymous usage data" (Settings › Privacy; the first run shows a notice with a way to turn it off). Before a person reaches the switch, the first events have gone: that is accepted. Turning it off sends one last `analytics_disabled` event, then nothing until the person turns it on again.
 - The country is kept. In-app feedback comes later. Native crash dumps (minidumps and symbols) come later.
 
 ## Decision
@@ -15,7 +15,7 @@ The owner's decisions (2026-12-08):
 ### What goes, and how
 - **A typed list.** Every event is a variant of one Rust enum (`Event`) and every property a typed field. There is no call that takes an event name or a property as a string, so the app cannot send what this ADR does not list. A test compares the enum with the tables below.
 - **No content, ever.** No address, name, domain, subject, mail text, search words, folder or label name, contact, calendar event, file name, URL, token, or error text (error texts can hold addresses). Errors go as their contract kind only (`Auth`, `Offline`, `Server`, `Rejected`, `CursorExpired`). Numbers that could single out a person go as ranges (mailbox size).
-- **Install ID.** A random UUID v4, kept in the profile's settings. It is linked to no account. Turning the switch off deletes it and the queue; turning it on again makes a new one. Devel builds (`hyperbox_core::profile`) never send.
+- **Install ID.** A random UUID v4, kept in the profile's settings. It is linked to no account. Turning the switch off sends `analytics_disabled` (with the old ID), then deletes the ID and the queue; turning it on again makes a new ID. While the switch is off, the app records nothing and sends nothing. Devel builds (`hyperbox_core::profile`) never send.
 - **Counted on the device.** Feature use is added up per day and sent as one `feature_used` event per feature with a count, never one event per click.
 - **Batched.** Events wait in a queue file in the profile's data folder (at most 500; older than 7 days are dropped). The app sends one gzipped `POST https://t.hyperbox.email/batch` every 30 minutes, at 50 events, or at quit, whichever comes first, and only while online. One request at a time, through `hyperbox-net` (rustls, HTTPS only, no redirects, timeouts). After a failure it waits longer each time, up to 6 hours; a `4xx` other than `429` drops the batch (never retried). A normal day is 1 or 2 requests.
 - **The Worker** (`services/telemetry`, `t.hyperbox.email`) is the second gate: it accepts only the events and properties listed here (it drops any other), checks sizes, reads the country from Cloudflare's request data, never forwards or stores the IP address, and sends the batch to PostHog EU (`eu.i.posthog.com/batch/`, with `$geoip_disable`). A scheduled run once a day reads each release file's `download_count` from GitHub and sends it as `release_downloads`.
@@ -40,7 +40,8 @@ The owner's decisions (2026-12-08):
 | `qml_error` | once per day per place | `file` (our QML file name), `line`, `count` |
 | `render_fallback` | once per day | `count` (mails litehtml could not lay out) |
 | `update` | the updater finds, installs or fails | `step` (found, installed, failed), `to_version` |
-| `analytics_enabled` | the switch is turned on | `where` (onboarding, settings) |
+| `analytics_disabled` | the switch is turned off (the last event before the app stops sending) | `where` (onboarding, settings), `days` (days since the install ID was made) |
+| `analytics_enabled` | the switch is turned on again | `where` (onboarding, settings) |
 | `release_downloads` | Worker, daily | `file` (the release file name), `release`, `count` |
 
 Features (`feature_used.feature`): thread_open, reply, reply_all, forward, compose, send, undo_send, schedule_send, archive, delete, snooze, move, label, mark_read, swipe, search, search_filter, search_result_open, palette, shortcuts_sheet, attachment_add, snippet, signature_edit, calendar_open, event_create, invite_reply, meet_link, booking_setup, booking_share, ai_ask, ai_action_approved, ai_action_rejected, settings_page (with `page`).
@@ -49,7 +50,7 @@ Features (`feature_used.feature`): thread_open, reply, reply_all, forward, compo
 A "running" mark is written at start and removed at a clean quit (`Platform::ended`, `Main.requestQuit`). A mark found at the next start is one `crash`. When the run wrote a panic report (0018), `panic_at` is its place in our source (no path outside the repo, no message). A crash in Qt's C++ gives only the count and the version until native dumps come.
 
 ## Consequences
-- The numbers count only people who opted in: install and retention figures are a lower bound. Downloads come from GitHub and the website, which need no opt-in.
-- The privacy policy (section 1) and the website's "Telemetry: None" line change in the same release as the client.
+- The numbers miss people who turned analytics off; `analytics_disabled` counts how many did, and when. Downloads come from GitHub and the website, which do not depend on the switch.
+- The privacy policy (section 1: "Hyperbox has no analytics") and the website's "Telemetry: None" line change before the release that ships the client, and say how to turn analytics off.
 - A new event or property needs a change to this ADR, the enum and the Worker's list, in one PR.
 - `services/telemetry` is a new Worker on the owner's Cloudflare account, with the PostHog project key (public) and no other secret.

@@ -1,18 +1,20 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import QtCore
 import Hyperbox
 import Hyperbox.Ui
 
-// The signature window (artboard Signatures): one address's designed signature, in a window of its
-// own like a compose window. The preview is the editor (click or Tab to a line, Enter opens it);
+// The signature editor (artboard Signatures): one address's designed signature, in a modal sheet
+// over the app, as large as the window allows (at most 1040 × 720, 24 px from each edge). The
+// preview is the editor (click or Tab to a line, Enter opens it);
 // the inspector is on the right, or under the preview in a window under 760 px; the AI bar floats
 // under the preview, or is a footer across a small window. HTML shows the code beside the preview.
-//     window.open(accountId, tone, "lina@acme.example.com", "Lina Haddad")
+//     sheet.edit(accountId, tone, "lina@acme.example.com", "Lina Haddad")
 // Esc steps back: it closes Ideas, then stops AI, then leaves a line, then cancels. Ctrl J goes to
-// "Describe a change", Ctrl Z undoes, Ctrl Enter saves. Cancel with changes asks first. The window
-// hides when it closes and is kept for the next signature.
-Window {
+// "Describe a change", Ctrl Z undoes, Ctrl Enter saves. Cancel with changes asks first. The sheet
+// is kept for the next signature.
+T.Popup {
     id: win
 
     // Settings › AI › AI in Hyperbox: { enabled, tool, model } (QtCore Settings in Main.qml).
@@ -31,7 +33,12 @@ Window {
 
     readonly property bool compact: width < 760
     readonly property bool aiOn: ai?.enabled ?? false
-    readonly property bool busy: editor.aiPhase === "suggesting" || editor.aiPhase === "changing"
+    // A new signature with AI on loads from the first frame: the sent-mail search, then AI's
+    // design. The skeleton and the AI row's steps show it; Stop ends it.
+    property bool firstStopped: false
+    readonly property bool firstLoading: editor.isNew && aiOn && !firstStopped
+                                         && (firstFrame.armed || editor.looking || editor.writingFirst)
+    readonly property bool busy: editor.aiPhase === "suggesting" || editor.aiPhase === "changing" || firstLoading
     // What the window shows: the part open in the inspector, the paper, HTML mode.
     property string selected: ""
     property bool darkPaper: false
@@ -43,15 +50,35 @@ Window {
 
     signal turnOnAiRequested()
 
-    width: 1040
-    height: 700
-    minimumWidth: 480
-    minimumHeight: 480
-    transientParent: null
-    color: Theme.surface
-    title: editor.isNew ? qsTr("New signature") : qsTr("Signature")
+    readonly property string title: editor.isNew ? qsTr("New signature") : qsTr("Signature")
 
-    function open(account, accountTone, address, name) {
+    // A modal places itself (docs/adr/0003).
+    parent: T.Overlay.overlay
+    width: Math.min(1040, (parent ? parent.width : 1040) - 48)
+    height: Math.min(720, (parent ? parent.height : 720) - 48)
+    x: Math.round(((parent ? parent.width : 0) - width) / 2)
+    y: Math.round(((parent ? parent.height : 0) - height) / 2)
+    padding: 0
+    modal: true
+    focus: true
+    // Esc goes through Cancel (`stepBack`), which asks before changes go; a click outside does
+    // nothing (a handler on the scrim also takes clicks inside the sheet).
+    closePolicy: T.Popup.NoAutoClose
+    T.Overlay.modal: Scrim {}
+    background: Surface {
+        level: Theme.shadow.popover
+        radius: Theme.radiusXl
+        color: Theme.surface
+    }
+    // In: opacity, translateY 8 → 0 and scale 0.985 → 1 over duration-slow (ease-enter), as the
+    // composer sheet.
+    enter: Transition { PopIn { target: win.contentItem; fromY: 8; fromScale: 0.985; duration: Theme.duration.slow } }
+    exit: Transition { PopOut { target: win.contentItem } }
+
+    // The keys go to the sheet, never to the page under it.
+    onAboutToShow: win.contentItem.forceActiveFocus()
+
+    function edit(account, accountTone, address, name) {
         tone = accountTone
         selected = ""
         html = false
@@ -60,17 +87,16 @@ Window {
         aiBar.prompt = ""
         changedAsk = ""
         lookingShown = false
+        firstStopped = false
         editor.open(account, address, name)
-        show()
-        if (Qt.platform.pluginName !== "offscreen") raise()
-        requestActivate()
-        // The sent-mail search starts after the first frame: the window opens at once.
+        open()
+        // The sent-mail search starts after the first frame: the sheet opens at once.
         if (editor.isNew) firstFrame.armed = true
     }
-    // Hides the window; the editor keeps nothing that matters.
+    // Closes the sheet; the editor keeps nothing that matters.
     function leave() {
         editor.stop()
-        hide()
+        close()
     }
     function cancel() {
         if (editor.dirty && !editor.isNew || editor.isNew && editor.canUndo) discardDialog.open()
@@ -87,6 +113,7 @@ Window {
     }
     function stopAi() {
         const words = editor.aiPhase === "changing" ? editor.aiAsked : ""
+        if (firstLoading) firstStopped = true
         editor.stop()
         if (words !== "") aiBar.prompt = words
     }
@@ -101,14 +128,8 @@ Window {
         else cancel()
     }
     function textHasFocus() {
-        const item = activeFocusItem
+        const item = win.contentItem.Window.activeFocusItem
         return !!item && (item instanceof TextInput || item instanceof TextEdit)
-    }
-
-    onClosing: close => {
-        if (!visible) return
-        close.accepted = false
-        cancel()
     }
 
     SignatureEditor {
@@ -134,7 +155,7 @@ Window {
     Connections {
         id: firstFrame
         property bool armed: false
-        target: win
+        target: win.contentItem.Window.window
         enabled: armed
         function onFrameSwapped() {
             firstFrame.armed = false
@@ -148,14 +169,15 @@ Window {
         property bool aiTipHidden: false
     }
 
-    Shortcut { sequences: ["Ctrl+J"]; enabled: win.aiOn && !win.html; onActivated: win.activeBar.focusField() }
-    Shortcut { sequences: ["Ctrl+Z"]; enabled: !win.textHasFocus(); onActivated: editor.undo() }
-    Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; onActivated: if (editor.dirty && !win.busy) win.save(false) }
-    Shortcut { sequences: ["Ctrl+Shift+H"]; onActivated: { win.html = !win.html; win.selected = "" } }
-    Shortcut { sequences: ["Escape"]; enabled: !discardDialog.visible && !designAgainDialog.visible && !noLogoDialog.visible && !inspector.colourOpen; onActivated: win.stepBack() }
+    // Only while the sheet is open: the Main window keeps the same keys for itself otherwise.
+    Shortcut { sequences: ["Ctrl+J"]; enabled: win.opened && win.aiOn && !win.html; onActivated: win.activeBar.focusField() }
+    Shortcut { sequences: ["Ctrl+Z"]; enabled: win.opened && !win.textHasFocus(); onActivated: editor.undo() }
+    Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: win.opened; onActivated: if (editor.dirty && !win.busy) win.save(false) }
+    Shortcut { sequences: ["Ctrl+Shift+H"]; enabled: win.opened; onActivated: { win.html = !win.html; win.selected = "" } }
+    Shortcut { sequences: ["Escape"]; enabled: win.opened && !discardDialog.visible && !designAgainDialog.visible && !noLogoDialog.visible && !inspector.colourOpen; onActivated: win.stepBack() }
 
-    // The window's own ground: a grab of the content item has no window colour.
-    Rectangle { anchors.fill: parent; color: Theme.surface }
+    // The sheet's ground, clipped to its corners: a grab of the content item has no background.
+    Rectangle { anchors.fill: parent; color: Theme.surface; radius: Theme.radiusXl }
 
     ColumnLayout {
         anchors.fill: parent
@@ -260,6 +282,8 @@ Window {
                     Layout.preferredHeight: win.compact ? implicitHeight : -1
                     implicitHeight: tools.implicitHeight + 12 + (win.html ? split.implicitHeight : stageColumn.implicitHeight + 36)
                     color: Theme.surface.hslLightness < 0.5 ? Theme.canvas : Theme.chrome
+                    // The sheet's corner: the canvas meets it in a wide sheet.
+                    bottomLeftRadius: win.compact ? 0 : Theme.radiusXl
 
                     RowLayout {
                         id: tools
@@ -318,7 +342,8 @@ Window {
                                 id: aiRow
                                 editor: editor
                                 aiOn: win.aiOn
-                                looking: win.lookingShown
+                                looking: win.lookingShown && !win.aiOn
+                                loadingStep: win.firstLoading ? (editor.writingFirst ? "design" : "read") : ""
                                 busy: win.busy
                                 changedAsk: win.changedAsk
                                 onSuggestRequested: editor.suggest()
@@ -335,8 +360,8 @@ Window {
                                 phone: win.phone
                                 selected: win.selected
                                 hovered: inspector.hovered
-                                busy: win.busy && !editor.writingFirst
-                                skeleton: editor.writingFirst
+                                busy: win.busy && !win.firstLoading
+                                skeleton: win.firstLoading
                                 logoFailed: editor.logoState === "failed"
                                 interactive: !win.busy
                                 onPicked: part => win.pick(part)
@@ -392,6 +417,7 @@ Window {
 
                     SignatureAiBar {
                         id: aiBar
+                        loading: win.firstLoading
                         visible: !win.html && !win.compact
                         editor: editor
                         aiOn: win.aiOn
@@ -434,9 +460,12 @@ Window {
             Layout.fillWidth: true
             implicitHeight: 56
             color: Theme.surface
+            bottomLeftRadius: Theme.radiusXl
+            bottomRightRadius: Theme.radiusXl
             Separator { anchors { left: parent.left; right: parent.right; top: parent.top } }
             SignatureAiBar {
                 id: footBar
+                loading: win.firstLoading
                 anchors { fill: parent; leftMargin: 12; rightMargin: 12; topMargin: 8; bottomMargin: 8 }
                 footer: true
                 compact: true

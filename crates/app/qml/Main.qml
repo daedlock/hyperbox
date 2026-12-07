@@ -1047,18 +1047,34 @@ Window {
     property bool settingsFromRail: false
 
     property bool themeEditing: false
-    // The signature window (artboard Signatures): made on first use and kept, like a compose window.
+    // The signature editor (artboard Signatures), a modal sheet: made on first use and kept.
     property var signatureWindow: null
+    // The app under the sheet takes no input: Qt gives a press that a TapHandler in the sheet
+    // leaves (a passive grab) to the TapHandlers of the page under a modal popup too.
+    Binding {
+        target: stage
+        property: "enabled"
+        value: false
+        when: window.signatureWindow?.visible ?? false
+    }
     function editSignature(account, tone, address, name) {
-        if (!signatureWindow) signatureWindow = signatureWindowMaker.createObject(window)
-        signatureWindow.open(account, tone, address, name)
+        if (!signatureWindow) signatureWindow = signatureWindowMaker.createObject(window.contentItem)
+        signatureWindow.edit(account, tone, address, name)
+        // From a composer in its own window: the sheet is over the main window.
+        if (!window.active) window.bringToFront()
     }
     Component {
         id: signatureWindowMaker
         SignatureWindow {
             ai: aiSettings
+            // Settings › AI is behind the sheet: the sheet closes first (Cancel asks when there are
+            // changes, and the person clicks the tip again).
             onTurnOnAiRequested: {
-                window.bringToFront()
+                if (editor.dirty && !editor.isNew || editor.isNew && editor.canUndo) {
+                    cancel()
+                    return
+                }
+                leave()
                 window.openSettingsSection(qsTr("AI"))
             }
         }

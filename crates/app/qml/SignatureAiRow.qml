@@ -4,7 +4,9 @@ import QtQuick.Templates as T
 import Hyperbox.Ui
 
 // The line above the paper (artboard Signatures), 28 px high in every state, so nothing jumps:
-// "Looking for your signature in your sent mail…" while the search takes long; "Suggested by AI"
+// while a first signature loads, its step ("Reading your sent mail", then "Claude Code is designing
+// your signature") with a spinner and the seconds so far; "Looking for your signature in your sent
+// mail…" while a search without AI takes long; "Suggested by AI"
 // or "Changed by AI" with what AI got (the info tooltip), Try another and Undo; where a new
 // signature started from; or "Suggest with AI" for a signature AI did not write. It keeps its
 // label while AI works, so it is never empty. States crossfade (SignatureSwap).
@@ -17,6 +19,10 @@ SignatureSwap {
     // The words of the change the row names ("Changed by AI · “…”").
     property string changedAsk
     property bool busy: false
+    // The step of a first signature's loading: "read" (the sent mail), "design" (AI) or "".
+    property string loadingStep: ""
+    // Seconds since the loading started.
+    property int seconds: 0
 
     signal suggestRequested()
     signal anotherRequested()
@@ -25,10 +31,17 @@ SignatureSwap {
     implicitHeight: 28
     Layout.fillWidth: true
     enterDuration: Theme.duration.base
+    onLoadingStepChanged: if (loadingStep === "") seconds = 0
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.loadingStep !== "" && root.visible
+        onRunningChanged: if (running) root.seconds = 0
+        onTriggered: root.seconds++
+    }
     view: {
+        if (loadingStep !== "") return { key: "load", step: loadingStep, tool: editor.toolName, seconds: root.seconds }
         if (looking) return { key: "look" }
-        // The skeleton says it all while AI writes a first signature.
-        if (editor.writingFirst) return { key: "none" }
         const label = editor.aiLabel
         if (label !== "") return { key: label, canUndo: editor.canUndo, busy: root.busy, asked: root.changedAsk, tool: editor.toolName }
         if (editor.startNote !== "") return { key: "start-" + editor.startNote, count: editor.foundCount, aiOn: root.aiOn, busy: root.busy }
@@ -42,7 +55,7 @@ SignatureSwap {
         spacing: 8
         visible: view.key !== "none"
 
-        Spinner { visible: row.view.key === "look"; size: 13; decorative: true }
+        Spinner { visible: row.view.key === "look" || row.view.key === "load"; size: 13; decorative: true; color: row.view.key === "load" ? Theme.accent : Theme.fgMuted }
         Icon {
             visible: row.view.key === "suggested" || row.view.key === "changed"
             name: "sparkle"; size: 13; color: Theme.accent
@@ -54,16 +67,19 @@ SignatureSwap {
         Label {
             objectName: "signatureAiRowText"
             Layout.fillWidth: row.view.key !== "suggested" && row.view.key !== "changed"
-            Layout.maximumWidth: implicitWidth
+            Layout.maximumWidth: row.view.key === "load" ? Number.POSITIVE_INFINITY : implicitWidth
             Layout.minimumWidth: 0
             visible: row.view.key !== "offer" && row.view.key !== "none"
-            style: row.view.key === "suggested" || row.view.key === "changed" ? Theme.text.labelSm : Theme.text.caption
-            color: row.view.key === "suggested" || row.view.key === "changed" ? Theme.fg : Theme.fgMuted
+            style: row.view.key === "suggested" || row.view.key === "changed" || row.view.key === "load" ? Theme.text.labelSm : Theme.text.caption
+            color: row.view.key === "suggested" || row.view.key === "changed" || row.view.key === "load" ? Theme.fg : Theme.fgMuted
             elide: Text.ElideRight
             textFormat: Text.StyledText
             text: {
                 switch (row.view.key) {
                 case "look": return qsTr("Looking for your signature in your sent mail…")
+                case "load": return (row.view.step === "read" ? qsTr("Reading your sent mail")
+                                     : qsTr("%1 is designing your signature").arg(row.view.tool || qsTr("AI")))
+                                    + (row.view.seconds >= 2 ? "<font color=\"" + Theme.fgMuted + "\" style=\"font-weight:400\"> · " + qsTr("%n s", "", row.view.seconds) + "</font>" : "")
                 case "suggested": return qsTr("Suggested by AI")
                 case "changed": return qsTr("Changed by AI") + (row.view.asked ? "<font color=\"" + Theme.fgMuted + "\" style=\"font-weight:400\"> · “" + row.view.asked.replace(/</g, "&lt;") + "”</font>" : "")
                 case "start-found": return qsTr("Hyperbox started from the signature in %n of your sent messages.", "", row.view.count)

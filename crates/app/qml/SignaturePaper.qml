@@ -6,7 +6,9 @@ import Hyperbox.Render
 // paper of a mail program, white or dark, with a short message above the signature. Each part
 // that holds a field (`data-hb`, the marks MailDocument measures in its layout thread) takes a
 // hover outline, a click or Enter or Space (it opens that part in the inspector), and keyboard
-// focus (Tab). The selection colours follow the paper, not the app.
+// focus (Tab). The paper is the app's own reading surface in the theme's light or dark palette (the
+// one on show, or its pair), so the preview looks like mail in Hyperbox; the selection colours
+// follow the paper.
 // A new signature crossfades in: the old one leaves first (duration-exit, from the busy dim when
 // AI changed it), the new one starts 40 ms later; a change of shape rises 3 px once the paper's
 // height is 60% grown, a change of paint fades in place. The paper's height follows the page.
@@ -34,7 +36,15 @@ Rectangle {
 
     signal picked(string part)
 
-    readonly property color paper: dark ? "#1c1c1f" : "#ffffff"
+    // The theme's palette for this paper: the one on show when it matches, else its light or dark
+    // pair (a System theme's pair is the other System palette).
+    readonly property var pal: {
+        const shownDark = Theme.surface.hslLightness < 0.5
+        if (shownDark === dark) return Theme._palette
+        const id = (Theme.current.startsWith("system-") ? "system-" : "") + (dark ? "dark" : "light")
+        return Theme.systemPalettes[id] ?? Theme._palettes[id] ?? Theme._palettes[dark ? "dark" : "light"]
+    }
+    readonly property color paper: pal.surface
     readonly property color sel: dark ? Oklch.color(0.74, 0.17, 280) : Oklch.color(0.48, 0.2058, 280)
     readonly property color err: dark ? Oklch.color(0.72, 0.16, 25) : Oklch.color(0.50, 0.19, 27)
     readonly property int padTop: phone ? 26 : 34
@@ -50,7 +60,7 @@ Rectangle {
     radius: Theme.radiusLg
     color: paper
     border.width: 1
-    border.color: Theme.line
+    border.color: pal.line
     Behavior on color { ColorAnimation { duration: Theme.duration.base * Theme.motionScale } }
 
     // A click on the paper off every part leaves the part that is open.
@@ -70,7 +80,7 @@ Rectangle {
         height: implicitHeight
         enabled: false
         html: "<html><body style=\"margin:0\"><div style=\"font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:21px;color:"
-              + (root.dark ? "#8f8f99" : "#6e6e78") + "\"><p style=\"margin:0 0 10px\">" + qsTr("Hi Sam,") + "</p><p style=\"margin:0 0 10px\">"
+              + root.pal.fgMuted + "\"><p style=\"margin:0 0 10px\">" + qsTr("Hi Sam,") + "</p><p style=\"margin:0 0 10px\">"
               + qsTr("Thanks for the notes. I will send the new draft on Friday.") + "</p><p style=\"margin:0\">" + qsTr("Best,") + "</p></div></body></html>"
         Accessible.ignored: true
     }
@@ -100,46 +110,70 @@ Rectangle {
         Layer { id: layerA; isFront: true }
         Layer { id: layerB }
 
-        // The skeleton of a first suggestion: a logo and four lines, pulsing while it shows.
+        // The skeleton of a first signature, from the first frame until AI's design comes: a logo,
+        // a divider, the name, two quieter lines and a row of links, in the paper's palette. The
+        // bars pulse one after another and a sheen sweeps across them, so the wait reads as work.
         Item {
             id: skeletonShape
-            implicitHeight: 48
+            objectName: "signatureSkeleton"
+            implicitHeight: 64
             width: parent.width
             height: implicitHeight
+            clip: true
             visible: opacity > 0
             opacity: root.skeleton ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.duration.exit * Theme.motionScale; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.standard } }
-            readonly property color bar: root.dark ? "#2c2c31" : "#ececf0"
-            Rectangle {
-                id: skelLogo
-                x: 0; y: 2; width: 44; height: 44; radius: 10
+            readonly property color bar: root.pal.surfaceSelected
+            readonly property color strong: root.pal.surfacePressed
+            readonly property bool moving: visible && root.visible && Theme.motionScale > 0
+
+            component Bar: Rectangle {
+                id: bar
+                property int order: 0
+                radius: Math.min(4, height / 2)
                 color: skeletonShape.bar
                 SequentialAnimation on opacity {
                     loops: Animation.Infinite
-                    running: skeletonShape.visible && Theme.motionScale > 0
-                    NumberAnimation { to: 0.35; duration: Theme.duration.pulse / 2; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.pulse }
+                    running: skeletonShape.moving
+                    PauseAnimation { duration: bar.order * Theme.timing.staggerSkeleton }
+                    NumberAnimation { to: 0.45; duration: Theme.duration.pulse / 2; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.pulse }
                     NumberAnimation { to: 1; duration: Theme.duration.pulse / 2; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.pulse }
                 }
             }
-            Rectangle { x: 58; y: 2; width: 2; height: 44; color: skeletonShape.bar }
-            Column {
-                x: 76; y: 5
-                spacing: 9
+            Bar { x: 0; y: 8; width: 48; height: 48; radius: Theme.radiusMd; order: 0 }
+            Rectangle { x: 62; y: 8; width: 1; height: 48; color: root.pal.line }
+            Bar { x: 76; y: 8; width: 132; height: 12; order: 1; color: skeletonShape.strong }
+            Bar { x: 76; y: 27; width: 188; height: 9; order: 2 }
+            Bar { x: 76; y: 42; width: 104; height: 9; order: 3 }
+            Row {
+                x: 196; y: 42
+                spacing: 6
                 Repeater {
-                    model: [96, 148, 84, 172]
-                    Rectangle {
-                        required property int modelData
-                        required property int index
-                        width: modelData; height: 10; radius: 3
-                        color: skeletonShape.bar
-                        SequentialAnimation on opacity {
-                            loops: Animation.Infinite
-                            running: skeletonShape.visible && Theme.motionScale > 0
-                            PauseAnimation { duration: index * Theme.timing.staggerSkeleton }
-                            NumberAnimation { to: 0.35; duration: Theme.duration.pulse / 2; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.pulse }
-                            NumberAnimation { to: 1; duration: Theme.duration.pulse / 2; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing.pulse }
-                        }
-                    }
+                    model: 3
+                    Bar { required property int index; width: 9; height: 9; radius: 2; order: 3 + index }
+                }
+            }
+            // The sheen: a soft band of the paper's own colour that crosses the bars. Over the paper it
+            // is the paper, so it shows only on the bars, on the light paper and on the dark one.
+            Rectangle {
+                id: sheen
+                width: 120
+                height: parent.height
+                visible: skeletonShape.moving
+                opacity: 0.6
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: Qt.alpha(root.paper, 0) }
+                    GradientStop { position: 0.5; color: root.paper }
+                    GradientStop { position: 1; color: Qt.alpha(root.paper, 0) }
+                }
+                XAnimator on x {
+                    from: -sheen.width
+                    to: 300
+                    duration: 1400
+                    loops: Animation.Infinite
+                    running: skeletonShape.moving
+                    easing.type: Easing.InOutQuad
                 }
             }
             Accessible.role: Accessible.StaticText

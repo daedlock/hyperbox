@@ -28,7 +28,8 @@ Item {
         }
         return null
     }
-    function named(name) { return findBy(win.contentItem, c => c.objectName === name) }
+    // The sheet, then its popovers in the window's overlay.
+    function named(name) { return findBy(win.contentItem, c => c.objectName === name) ?? findBy(win.parent, c => c.objectName === name) }
     function click(item) {
         check(item !== null && item !== undefined, "a control to click")
         if (!item) return
@@ -57,7 +58,7 @@ Item {
 
     StepDriver {
         id: driver
-        windows: test.win ? [main, test.win] : [main]
+        windows: [main]
         timeout: 8000
         steps: [
             { what: "the inbox loads", until: () => test.shell !== null && main.visible && test.accounts().length > 0,
@@ -144,7 +145,9 @@ Item {
                   check(!!test.named("signatureSuggest"), "Suggest with AI is one click")
                   check(test.model().design === "ai", "the AI design was saved")
                   events.mouseMove(test.win.contentItem, 5, 5, -1, Qt.NoButton, Qt.NoModifier)
+                  test.win.leave()
               } },
+            { what: "the sheet closes", until: () => !test.win.visible },
         ]
     }
     property double mark: 0

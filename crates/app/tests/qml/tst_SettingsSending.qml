@@ -57,7 +57,7 @@ Item {
 
     StepDriver {
         id: driver
-        windows: test.win ? [main, test.win] : [main]
+        windows: [main]
         timeout: 3000
         steps: [
             { what: "the inbox loads", until: () => test.shell !== null && main.visible && test.accounts().length > 0,
@@ -138,11 +138,11 @@ Item {
               then: () => {
                   check(test.win.editor.address === "help@example.com", "the alias's window: " + test.win.editor.address)
                   test.win.leave()
-                  main.requestActivate()
                   test.sending.sentFixture = "[]"
-                  test.click(test.sending.addressSelect.trigger)
               } },
-            { what: "the address list opens again", until: () => !test.win.visible && test.sending.addressSelect.list.opened,
+            { what: "the sheet closes", until: () => !test.win.visible,
+              then: () => test.click(test.sending.addressSelect.trigger) },
+            { what: "the address list opens again", until: () => test.sending.addressSelect.list.opened,
               then: () => { test.key(Qt.Key_Home); test.key(Qt.Key_Return) } },
             { what: "the account's address has nothing in its sent mail", until: () => test.sending.current.address === test.first.address
                     && test.sending.noSignatureRow.description === "Hyperbox can start from your name and company.",

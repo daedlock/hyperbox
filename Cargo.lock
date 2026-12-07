@@ -1640,6 +1640,7 @@ dependencies = [
  "dotenvy",
  "encoding_rs",
  "env_filter",
+ "hyperbox-ai",
  "hyperbox-auth",
  "hyperbox-avatars",
  "hyperbox-backends",

@@ -66,6 +66,8 @@ Item {
     required property QtObject advanced
     // { defaultReply: reply | replyAll } (QtCore Settings in Main.qml; the mail reads it).
     required property QtObject compose
+    // { enabled, tool, model } (QtCore Settings in Main.qml): Settings › AI › AI in Hyperbox.
+    required property QtObject ai
     // UpdateFlow (Main.qml): Settings › General.
     required property QtObject updates
     // The section to show: one of `sections`.
@@ -1190,13 +1192,19 @@ Item {
         }
     }
 
-    // Settings › AI: agents over MCP (docs/adr/0023).
+    // Settings › AI: the person's own AI tool (docs/adr/0024) and agents over MCP (docs/adr/0023).
     AiPage {
         id: aiPage
         visible: false
         radius: root.island ? Theme.radiusMd : 0
         back: root.narrow ? qsTr("Settings") : ""
         onBackClicked: root.showList()
+        prefs: root.ai
+        tools: JSON.parse(AiTools.toolsJson)
+        looking: AiTools.looking
+        looked: AiTools.looked
+        openUrl: url => root.openUrl(url)
+        onLookRequested: AiTools.refresh()
         agents: root.aiAgents
         columns: root.aiColumns
         allowed: Agents.allowed

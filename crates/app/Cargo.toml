@@ -25,6 +25,7 @@ hyperbox-booking = { path = "../booking" }
 hyperbox-caldav = { path = "../caldav" }
 hyperbox-core.workspace = true
 hyperbox-mcp.workspace = true
+hyperbox-ai = { path = "../ai" }
 hyperbox-gmail = { path = "../gmail" }
 hyperbox-graph = { path = "../graph" }
 hyperbox-ical = { path = "../ical" }

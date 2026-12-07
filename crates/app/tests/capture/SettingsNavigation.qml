@@ -30,6 +30,11 @@ Item {
             property bool dimReadThreads: true
             property bool matchHtmlMail: true
         }
+        ai: QtObject {
+            property bool enabled: false
+            property string tool: ""
+            property string model: ""
+        }
         privacy: QtObject {
             property bool blockRemoteImages: true
             property bool gravatar: false

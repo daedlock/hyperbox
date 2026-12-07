@@ -9,7 +9,8 @@ import Hyperbox.Ui
 //     SettingCard {
 //         SettingRow { title: qsTr("Theme"); description: qsTr("System follows your desktop."); Segmented { … } }
 //     }
-// `leading` takes a 32 px item before the text (an avatar, an icon, a dot). A row with
+// `leading` takes a 32 px item before the text (an avatar, an icon, a dot); `leadingSize` makes
+// that column narrower for a plain icon (a warning). A row with
 // `clickable` opens something: it shows a chevron and the card hover, inset 4 px.
 // `status` puts an icon before the title: "warning" or "danger". `paused` draws the row as
 // waiting for something outside Hyperbox: its text in the secondary colors (the control dims itself).
@@ -31,6 +32,7 @@ Item {
     property bool divider: parent ? parent.visibleChildren[0] !== root : false
     default property alias controls: control.data
     property alias leading: lead.data
+    property int leadingSize: 32
     property alias details: detailsSlot.data
     property alias tags: tagsSlot.data
     readonly property alias hovered: hover.hovered
@@ -43,7 +45,7 @@ Item {
 
     readonly property int leftPad: 16
     readonly property int rightPad: 16
-    readonly property int leadWidth: lead.children.length > 0 ? 32 + 12 : 0
+    readonly property int leadWidth: lead.children.length > 0 ? leadingSize + 12 : 0
 
     signal clicked()
 
@@ -88,8 +90,8 @@ Item {
         Item {
             id: lead
             visible: children.length > 0
-            Layout.preferredWidth: 32
-            Layout.preferredHeight: 32
+            Layout.preferredWidth: root.leadingSize
+            Layout.preferredHeight: root.leadingSize
             // Stacked: beside the text, not between the text and the control.
             Layout.alignment: root.stacked ? Qt.AlignTop : Qt.AlignVCenter
             Layout.topMargin: root.stacked ? 4 : 0

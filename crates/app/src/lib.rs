@@ -5,6 +5,7 @@
 pub mod account_setup;
 mod agent_settings;
 pub mod agents;
+mod ai_tools;
 pub mod app_info;
 pub mod attachment_files;
 pub mod attachment_kind;

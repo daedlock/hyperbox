@@ -2,14 +2,42 @@ import QtQuick
 import QtQuick.Layouts
 import Hyperbox.Ui
 
-// Settings › AI (Hyperbox Screens, board SettingsAgents: AgentsOff, AgentsEmpty, AgentsList,
-// AgentsListHover, AgentsPaused): "Allow agents to connect", then the agents. Off with no agent:
+// Settings › AI (Hyperbox Screens, page Signatures, section Settings: off, on, looking, missing;
+// board SettingsAgents: AgentsOff, AgentsEmpty, AgentsList, AgentsListHover, AgentsPaused).
+// AI in Hyperbox (docs/adr/0024): "Use AI in Hyperbox", then the tool and its model; no tool on
+// this computer: how to install one. Then "Allow agents to connect", then the agents. Off with no agent:
 // what to know before turning it on. On with no agent: "No agents yet" and Connect an agent.
 // Agents: one row each (its summary and whether it is connected) and "Connect an agent". Off
 // with agents: the rows are paused.
-//     AiPage { agents: …; columns: …; allowed: …; onOpenAgent: id => …; onConnectClicked: … }
+//     AiPage { prefs: …; tools: …; looking: …; looked: …; onLookRequested: …; agents: …; columns: …;
+//              allowed: …; onOpenAgent: id => …; onConnectClicked: … }
 SettingsPage {
     id: root
+
+    // The choices: { enabled, tool, model } (QtCore Settings in Main.qml). An empty `tool` is the
+    // first tool that is ready; an empty `model` is the tool's own default.
+    required property QtObject prefs
+    // AiTools.toolsJson parsed, AiTools.looking and AiTools.looked.
+    property var tools: []
+    property bool looking: false
+    property bool looked: false
+    // A seam for tests: no browser opens.
+    property var openUrl: url => Qt.openUrlExternally(url)
+
+    // The tool on show: the chosen one, else the first that is ready, else the first installed.
+    readonly property var tool: {
+        const chosen = tools.find(t => t.id === prefs.tool)
+        if (chosen) return chosen
+        return tools.find(t => t.state === "ready")
+            ?? tools.find(t => t.state === "signedOut" || t.state === "unknown")
+            ?? tools[0] ?? null
+    }
+    readonly property bool noTool: looked && tools.length > 0 && tools.every(t => t.state === "missing")
+    readonly property alias useAiSwitch: useAiSwitch
+
+    // The tools are found when the page opens and when the switch turns on, never at app start.
+    signal lookRequested()
+    onVisibleChanged: if (visible && prefs.enabled) lookRequested()
 
     // Agents.agentsJson and Agents.columnsJson, parsed.
     property var agents: []
@@ -24,7 +52,7 @@ SettingsPage {
     signal connectClicked()
 
     title: qsTr("AI")
-    lede: qsTr("AI agents on this computer can use your mail and calendar, with only the access you allow.")
+    lede: qsTr("AI in Hyperbox, and the AI agents that can use your mail and calendar.")
 
     AgentWords { id: words; columns: root.columns }
 
@@ -37,6 +65,110 @@ SettingsPage {
             name: fact.icon
             size: 15
             color: Theme.fgMuted
+        }
+    }
+
+    function toolHint(state) {
+        return state === "ready" ? qsTr("Signed in")
+            : state === "signedOut" ? qsTr("Not signed in")
+            : state === "missing" ? qsTr("Not found") : ""
+    }
+    function toolWords(tool) {
+        if (tool?.state === "signedOut")
+            return qsTr("%1 is not signed in. Sign in to it in a terminal: %2").arg(tool.name).arg(tool.signIn)
+        if (tool?.state === "missing")
+            return qsTr("Hyperbox cannot find %1 on this computer. Install it, then sign in to it.").arg(tool.name)
+        if (tool?.state === "unknown")
+            return qsTr("Hyperbox could not check the sign-in of %1. It checks again when you open this page.").arg(tool.name)
+        return qsTr("It uses your own sign-in. Hyperbox has no AI account of its own.")
+    }
+
+    SettingGroup {
+        title: qsTr("AI in Hyperbox")
+        subtitle: qsTr("Hyperbox sends the AI tool only what a task needs. For a signature: your name, address, company and logo, and the signature from your sent mail. Never a message.")
+        SettingCard {
+            SettingRow {
+                title: qsTr("Use AI in Hyperbox")
+                description: root.prefs.enabled ? qsTr("Hyperbox asks an AI tool on this computer when you ask for it.")
+                    : qsTr("Off: Hyperbox sends nothing to an AI tool.")
+                Switch {
+                    id: useAiSwitch
+                    objectName: "useAiSwitch"
+                    text: qsTr("Use AI in Hyperbox")
+                    hideLabel: true
+                    checked: root.prefs.enabled
+                    onToggled: {
+                        root.prefs.enabled = checked
+                        if (checked) root.lookRequested()
+                    }
+                }
+            }
+            // No tool on this computer.
+            SettingRow {
+                objectName: "aiMissingRow"
+                visible: root.prefs.enabled && root.noTool
+                title: qsTr("No AI tool on this computer")
+                description: qsTr("Install Claude Code or Codex and sign in to it. Hyperbox finds it on its own.")
+                leadingSize: 15
+                leading: Icon {
+                    anchors.centerIn: parent
+                    name: "alert"
+                    size: 15
+                    color: Theme.warning
+                }
+                Button {
+                    objectName: "aiInstallButton"
+                    icon.name: "external"
+                    text: qsTr("How to install")
+                    onClicked: root.openUrl(root.tool?.install ?? "")
+                }
+            }
+            SettingRow {
+                objectName: "aiToolRow"
+                visible: root.prefs.enabled && !root.noTool
+                title: qsTr("Tool")
+                description: root.toolWords(root.looked ? root.tool : null)
+                // The first look: what is on this computer is not known yet.
+                RowLayout {
+                    objectName: "aiLooking"
+                    visible: !root.looked
+                    spacing: 8
+                    Spinner { size: 14; decorative: true; visible: parent.visible }
+                    Label {
+                        style: Theme.text.row
+                        color: Theme.fgMuted
+                        text: qsTr("Looking for AI tools…")
+                        Accessible.role: Accessible.StaticText
+                    }
+                }
+                Select {
+                    objectName: "aiToolSelect"
+                    visible: root.looked
+                    Layout.preferredWidth: 240
+                    label: qsTr("Tool")
+                    hideLabel: true
+                    options: root.tools.map(t => ({ value: t.id, label: t.name, hint: root.toolHint(t.state) }))
+                    value: root.tool?.id ?? ""
+                    onActivated: v => {
+                        if (v === root.tool?.id) return
+                        root.prefs.tool = v
+                        root.prefs.model = ""
+                    }
+                }
+            }
+            SettingRow {
+                visible: root.prefs.enabled && !root.noTool && root.looked
+                title: qsTr("Model")
+                Select {
+                    objectName: "aiModelSelect"
+                    Layout.preferredWidth: 240
+                    label: qsTr("Model")
+                    hideLabel: true
+                    options: (root.tool?.models ?? []).map(m => ({ value: m.id, label: m.name }))
+                    value: options.some(o => o.value === root.prefs.model) ? root.prefs.model : ""
+                    onActivated: v => root.prefs.model = v
+                }
+            }
         }
     }
 

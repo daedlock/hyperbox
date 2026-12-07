@@ -61,35 +61,40 @@ Item {
               then: () => {
                   const startLabel = test.startButton().Accessible.name
                   const endLabel = test.endButton().Accessible.name
-                  test.check(startLabel.includes("2024") && startLabel.includes("1:25 AM") && endLabel.includes("3:00 PM")
-                      && startLabel.toLowerCase().includes("start") && endLabel.toLowerCase().includes("end"),
-                      "accessible full dates and 12-hour times for both boundaries")
+                  test.check(startLabel === "Start time, 1:25 AM" && endLabel === "End time, 3:00 PM",
+                      "accessible names with 12-hour times; got " + startLabel + " / " + endLabel)
                   test.click(test.startButton())
               } },
-            { what: "the start picker opens", until: () => test.pop()?.opened,
+            { what: "the start wheel opens", until: () => test.startButton().wheelItem?.opened,
               then: () => {
-                  const pop = test.pop()
-                  test.check(pop.when.getTime() === test.startMs && !pop.error && pop.allowPast, "existing past instant including subminutes")
-                  input.keyClick(Qt.Key_Left, Qt.NoModifier,-1)
-                  input.keyClick(Qt.Key_Return, Qt.NoModifier,-1)
+                  const wheel = test.startButton().wheelItem
+                  test.check(wheel.minutes[wheel.current] === 85 && wheel.minutes.includes(75) && wheel.minutes.includes(90),
+                      "the wheel opens on 1:25, a row of its own between the quarter hours")
+                  input.keyClick(Qt.Key_Down, Qt.NoModifier,-1)
+                  input.keyClick(Qt.Key_Down, Qt.NoModifier,-1)
+              } },
+            { what: "the start turns", until: () => editor.startValue.getMinutes() === 45,
+              then: () => {
+                  test.check(editor.endValue.getTime() - editor.startValue.getTime() === test.endMs - test.startMs, "the end follows with the length")
                   input.keyClick(Qt.Key_Escape, Qt.NoModifier,-1)
               } },
-            { what: "Esc cancels the start picker", until: () => !test.pop().visible,
+            { what: "Esc on the wheel turns the start back", until: () => !test.startButton().wheelItem.visible,
               then: () => {
-                  test.check(editor.startValue.getTime() === test.startMs && test.startButton().activeFocus, "cancel preserves instant and focus")
+                  test.check(editor.startValue.getTime() === test.startMs && editor.endValue.getTime() === test.endMs && test.startButton().activeFocus,
+                      "the exact instants come back, and the focus")
                   test.click(test.endButton())
               } },
-            { what: "the end picker opens", until: () => test.pop().opened,
+            { what: "the end wheel opens", until: () => test.endButton().wheelItem?.opened,
               then: () => {
-                  input.keyClick(Qt.Key_Tab, Qt.NoModifier,-1)
-                  input.keyClick(Qt.Key_A, Qt.ControlModifier,-1)
-                  for (const c of "4:45 pm") input.keyClickChar(c,Qt.NoModifier,-1)
-                  test.check(test.pop().minutes === 16*60+45, "keyboard time input")
-                  input.keyClick(Qt.Key_Return,Qt.NoModifier,-1)
+                  const wheel = test.endButton().wheelItem
+                  test.check(wheel.minutes[0] === 105 && wheel.lengthAt(0) === "20 min", "the end starts at the first quarter hour after the start, with its length")
+                  for (let i = 0; i < 7; i++) input.keyClick(Qt.Key_Down, Qt.NoModifier,-1)
               } },
-            { what: "Apply closes the end picker", until: () => !test.pop().visible,
+            { what: "the end turns to 4:45 PM", until: () => editor.endValue.getHours() === 16 && editor.endValue.getMinutes() === 45,
+              then: () => input.keyClick(Qt.Key_Return, Qt.NoModifier,-1) },
+            { what: "Enter keeps the end", until: () => !test.endButton().wheelItem.visible,
               then: () => {
-                  test.check(editor.endValue.getHours() === 16 && editor.endValue.getMinutes() === 45, "Apply updates end")
+                  test.check(editor.endValue.getHours() === 16 && editor.endValue.getMinutes() === 45 && test.endButton().activeFocus, "Enter keeps the end")
                   test.click(test.control("saveEditedEvent"))
               } },
             { what: "the save waits for consent", until: () => editor.waiting,
@@ -110,7 +115,10 @@ Item {
                   editor.begin(Object.assign({}, test.event, {allDay:true,startDate:"2024-03-08",endDate:"2024-03-11"}))
               } },
             { what: "the all-day editor opens", until: () => editor.opened,
-              then: () => test.click(test.endButton()) },
+              then: () => {
+                  test.check(!test.startButton().visible && !test.endButton().visible, "an all-day event has no times")
+                  test.click(test.control("editEventEndDay"))
+              } },
             { what: "the all-day end picker opens", until: () => test.pop().opened,
               then: () => {
                   const pop = test.pop()

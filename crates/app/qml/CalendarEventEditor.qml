@@ -8,7 +8,7 @@ CalendarQuickCard {
     id: editor
     objectName: "calendarEventEditor"
     bodyHeight: form.implicitHeight
-    blockDismissal: saving || (picker.item?.visible ?? false)
+    blockDismissal: saving || (picker.item?.visible ?? false) || startTime.open || endTime.open
     property bool addMeet: false
     // Your own address: on the event already, so never a new guest.
     property string ownAddress
@@ -95,11 +95,36 @@ CalendarQuickCard {
     }
     readonly property var schedulePicker: picker.item
     onAboutToHide: if (picker.item?.visible) picker.item.close()
-    function chooseTime(button, pickingStart) {
+    // The date line, an all-day event's days and an end on another day: the date picker. The date
+    // line picks a day only: the event moves there and keeps its times.
+    function chooseDate(button, pickingStart, dayOnly) {
         picker.active = true
         picker.item.anchor = button
         picker.item.pickingStart = pickingStart
+        picker.item.dayOnly = dayOnly
         picker.item.openAt(pickingStart ? startValue : endValue)
+    }
+    // The length a new start keeps. An end already before the start has no length to keep: the
+    // event's own is used.
+    function keptLength() {
+        const e = occurrence
+        const shown = endValue.getTime() - startValue.getTime()
+        return shown > 0 || e.allDay && shown === 0 ? shown
+            : e.allDay ? (new Date(e.endDate + "T12:00:00") - new Date(e.startDate + "T12:00:00")) - 86400000
+            : e.endMs - e.startMs
+    }
+    function moveStart(value) {
+        const length = keptLength()
+        startValue = value
+        endValue = new Date(value.getTime() + length)
+        failure = ""
+    }
+    function minuteOf(date) { return date.getHours() * 60 + date.getMinutes() }
+    // `minute` on the start's day; the event's own instant when it is that minute (its seconds kept,
+    // so a turn and a turn back, or Esc on the wheel, change nothing).
+    function onStartDay(minute, own) {
+        const value = new Date(startValue.getFullYear(), startValue.getMonth(), startValue.getDate(), 0, minute)
+        return own && dayText(own) === dayText(value) && minuteOf(own) === minute ? own : value
     }
     Loader {
         id: picker
@@ -107,26 +132,24 @@ CalendarQuickCard {
         sourceComponent: DateTimePicker {
             objectName: "eventSchedulePicker"
             property bool pickingStart: true
-            anchor: startButton
+            property bool dayOnly: false
+            anchor: startDay
             allowPast: true
-            dateOnly: editor.occurrence?.allDay ?? false
+            dateOnly: dayOnly || (editor.occurrence?.allDay ?? false)
             confirmText: qsTr("Apply")
             showSendSummary: false
             label: pickingStart ? qsTr("Choose start") : qsTr("Choose end")
             clockFormat: editor.clockFormat
             onAccepted: value => {
                 // A new start keeps the event's length, so moving it to another day moves its end too.
-                // An end already before the start has no length to keep: the event's own is used.
-                if (pickingStart) {
-                    const e = editor.occurrence
-                    const shown = editor.endValue.getTime() - editor.startValue.getTime()
-                    const length = shown > 0 || e.allDay && shown === 0 ? shown
-                        : e.allDay ? (new Date(e.endDate + "T12:00:00") - new Date(e.startDate + "T12:00:00")) - 86400000
-                        : e.endMs - e.startMs
-                    editor.startValue = value
-                    editor.endValue = new Date(value.getTime() + length)
-                } else editor.endValue = value
-                editor.failure = ""
+                const start = editor.startValue
+                if (dayOnly && !editor.allDay)
+                    value = new Date(value.getFullYear(), value.getMonth(), value.getDate(), start.getHours(), start.getMinutes(), start.getSeconds(), start.getMilliseconds())
+                if (pickingStart) editor.moveStart(value)
+                else {
+                    editor.endValue = value
+                    editor.failure = ""
+                }
             }
         }
     }
@@ -136,7 +159,7 @@ CalendarQuickCard {
         property bool isStart
         readonly property date instant: isStart ? editor.startValue : editor.endValue
         Accessible.name: (isStart ? qsTr("Change start, %1") : qsTr("Change end, %1")).arg(editor.boundaryText(instant))
-        onClicked: editor.chooseTime(control, isStart)
+        onClicked: editor.chooseDate(control, isStart, dateHeading)
         hoverEnabled: true
         leftPadding: 0; rightPadding: 0
         leftInset: -2; rightInset: -2
@@ -199,15 +222,31 @@ CalendarQuickCard {
                 }
             }
             CalendarFormRow {
+                // EventTimeStart, EventTimeEnd: a time opens the wheel over itself. A new start keeps
+                // the length; an end on the start's day runs to midnight, each row with its length.
                 Boundary {
-                    id: startButton; objectName: "editEventStart"; isStart: true
-                    text: editor.allDay ? Format.locale.toString(instant, "MMM d") : Format.locale.toString(instant, editor.clockFormat)
+                    id: startDay; objectName: "editEventStartDay"; isStart: true; visible: editor.allDay
+                    text: Format.locale.toString(instant, "MMM d")
+                }
+                TimeButton {
+                    id: startTime; objectName: "editEventStart"; visible: !editor.allDay; enabled: !editor.locked
+                    label: qsTr("Start time"); minute: editor.minuteOf(editor.startValue)
+                    clock: m => Format.locale.toString(new Date(2000, 0, 1, 0, m), editor.clockFormat)
+                    onTurned: m => editor.moveStart(editor.onStartDay(m, new Date(editor.occurrence.startMs)))
                 }
                 Label { style: Theme.text.control; text: "–"; color: Theme.fgMuted }
                 Boundary {
-                    id: endButton; objectName: "editEventEnd"; isStart: false; Layout.maximumWidth: 175
-                    text: editor.allDay ? Format.locale.toString(instant, "MMM d") :
-                        (editor.sameDay ? "" : Format.locale.toString(instant,"MMM d") + " · ") + Format.locale.toString(instant, editor.clockFormat)
+                    id: endDay; objectName: "editEventEndDay"; isStart: false; Layout.maximumWidth: 175
+                    visible: editor.allDay || !editor.sameDay
+                    text: editor.allDay ? Format.locale.toString(instant, "MMM d")
+                        : Format.locale.toString(instant, "MMM d") + " · " + Format.locale.toString(instant, editor.clockFormat)
+                }
+                TimeButton {
+                    id: endTime; objectName: "editEventEnd"; visible: !endDay.visible; enabled: !editor.locked
+                    label: qsTr("End time"); minute: editor.minuteOf(editor.endValue)
+                    first: startTime.minute + 15; last: 1440; lengthFrom: startTime.minute
+                    clock: startTime.clock
+                    onTurned: m => { editor.endValue = editor.onStartDay(m, new Date(editor.occurrence.endMs)); editor.failure = "" }
                 }
                 Label {
                     Layout.fillWidth: true; elide: Text.ElideRight; style: Theme.text.caption; color: Theme.fgMuted

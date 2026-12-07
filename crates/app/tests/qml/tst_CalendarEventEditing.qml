@@ -5,8 +5,9 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// The event editor through its real controls: a new start keeps the event's length (also when
-// the end was put before the start), the time row does not move when a time changes, a long
+// The event editor through its real controls: the date line moves the event and keeps its times,
+// a new start on the time wheel keeps the event's length, the end wheel starts after the start,
+// the time row does not move when a time changes, a long
 // title shows its start when it loses the focus, the guest prompt sits on the text line after a
 // guest is added, a save keeps the guest rows, and the picker shows its focused day after a key.
 Item {
@@ -55,14 +56,12 @@ Item {
     }
     function named(n) { return need(i => i.objectName === n, n) }
     function picker() { return edit.schedulePicker }
-    function timeField() { return need(i => typeof i.step === "function" && i.inputMethodHints !== undefined, "time field") }
     function day(d) { return need(i => i.chosen !== undefined && i.date !== undefined && !i.outside && i.date.getDate() === d, "day " + d) }
     function apply() { click(need(i => i.text === "Apply" && i.clicked !== undefined, "Apply")) }
     function click(item) { input.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1) }
     function type(text) { for (const c of text) input.keyClickChar(c, Qt.NoModifier, -1) }
     function check(ok, message) { if (!ok) throw new Error(message) }
     function leftOf(item) { return item.mapToItem(scene, 0, 0).x }
-    function setTime(text) { const t = timeField(); t.forceActiveFocus(); t.selectAll(); type(text) }
 
     Component.onCompleted: edit.begin({key: "e:1", title: "Sprint planning", calendar: "Team", account: "Work", tone: 1,
         recurringInstance: true, allDay: false, startMs: ms(16, 13), endMs: ms(16, 14, 30), etag: "v1",
@@ -76,40 +75,43 @@ Item {
         steps: [
             { what: "the editor opens", until: () => edit.opened, then: () => {
                 test.endX = leftOf(named("editEventEnd"))
-                click(named("editEventStart"))
+                click(named("editEventDate"))
             } },
-            { what: "a new start on another day moves the end", until: () => picker()?.opened, then: () => {
-                setTime("16:30")
+            { what: "a new day moves the event and keeps its times", until: () => picker()?.opened, then: () => {
+                check(picker().dateOnly, "the date line picks a day only")
                 click(day(23))
                 apply()
             } },
-            { what: "the end keeps the length", until: () => !picker().visible, then: () => {
+            { what: "the event is on the new day", until: () => !picker().visible, then: () => {
+                check(edit.startValue.getTime() === new Date(2026, 10, 23, 13).getTime(), "start " + edit.startValue)
+                check(edit.endValue.getTime() === new Date(2026, 10, 23, 14, 30).getTime(), "end " + edit.endValue)
+                click(named("editEventStart"))
+            } },
+            { what: "the start wheel turns to 4:30 PM", until: () => named("editEventStart").wheelItem?.opened, then: () => {
+                for (let i = 0; i < 14; i++) input.keyClick(Qt.Key_Down, Qt.NoModifier, -1)
+                input.keyClick(Qt.Key_Return, Qt.NoModifier, -1)
+            } },
+            { what: "the end keeps the length", until: () => !named("editEventStart").wheelItem.visible, then: () => {
                 check(edit.startValue.getTime() === new Date(2026, 10, 23, 16, 30).getTime(), "start " + edit.startValue)
                 check(edit.endValue.getTime() === new Date(2026, 10, 23, 18).getTime(), "end " + edit.endValue)
                 check(Math.abs(leftOf(named("editEventEnd")) - test.endX) < 0.5, "the end moved from " + test.endX + " to " + leftOf(named("editEventEnd")))
                 check(!!need(i => i.text === "1 hr 30 min", "length"), "length")
                 click(named("editEventEnd"))
             } },
-            { what: "an end before the start", until: () => picker()?.opened, then: () => { click(day(18)); apply() } },
-            { what: "save refuses it", until: () => !picker().visible, then: () => {
-                click(named("saveEditedEvent"))
-                check(edit.failure === "Choose an end after the start." && test.saved === null, "failure '" + edit.failure + "'")
+            { what: "the end wheel offers no end before the start", until: () => named("editEventEnd").wheelItem?.opened, then: () => {
+                const wheel = named("editEventEnd").wheelItem
+                check(wheel.minutes[0] === 16 * 60 + 45 && wheel.minutes[wheel.count - 1] === 1440, "rows " + wheel.minutes[0] + "…" + wheel.minutes[wheel.count - 1])
+                input.keyClick(Qt.Key_Escape, Qt.NoModifier, -1)
+            } },
+            { what: "a key in the grid shows the focused day", until: () => !named("editEventEnd").wheelItem.visible, then: () => {
+                check(edit.endValue.getTime() === new Date(2026, 10, 23, 18).getTime(), "Esc keeps the end " + edit.endValue)
                 click(named("editEventDate"))
             } },
-            { what: "a new start after a wrong end uses the event's own length", until: () => picker()?.opened, then: () => {
-                click(day(20))
-                apply()
-            } },
-            { what: "the range is right again", until: () => !picker().visible, then: () => {
-                check(edit.endValue.getTime() === new Date(2026, 10, 20, 18).getTime(), "end " + edit.endValue)
-                check(edit.failure === "", "failure stays")
-                click(named("editEventStart"))
-            } },
-            { what: "a key in the grid shows the focused day", until: () => picker()?.opened, then: () => {
+            { what: "the date picker opens", until: () => picker()?.opened, then: () => {
                 const ring = d => anyItem(day(d), i => i.rings !== undefined)
-                check(!ring(21).visible, "a ring before any key")
+                check(!ring(24).visible, "a ring before any key")
                 input.keyClick(Qt.Key_Right, Qt.NoModifier, -1)
-                check(ring(21).visible, "no ring on the focused day")
+                check(ring(24).visible, "no ring on the focused day")
                 input.keyClick(Qt.Key_Escape, Qt.NoModifier, -1)
             } },
             { what: "a long title, then the focus leaves it", until: () => !picker().visible, then: () => {
@@ -140,7 +142,7 @@ Item {
             { what: "save", then: () => { test.height0 = edit.height; click(named("saveEditedEvent")) } },
             { what: "saving keeps the guest rows", until: () => edit.saving, then: () => {
                 check(edit.height === test.height0, "the card changed from " + test.height0 + " to " + edit.height)
-                check(test.saved?.startMs === new Date(2026, 10, 20, 16, 30).getTime() && test.saved.endMs === new Date(2026, 10, 20, 18).getTime(),
+                check(test.saved?.startMs === new Date(2026, 10, 23, 16, 30).getTime() && test.saved.endMs === new Date(2026, 10, 23, 18).getTime(),
                       "saved " + JSON.stringify(test.saved))
                 fakeModel.eventCreated("edit", "", false)
             } },

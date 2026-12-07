@@ -26,8 +26,8 @@ Rectangle {
              signIn: "google", server: "", mailHost: "imap.gmail.com", sendHost: "smtp.gmail.com", calendar: true,
              addresses: [
                  { address: "hossam@example.com", name: "Hossam Ahmed", own: true,
-                   signature: { html: "<p><b>Hossam Ahmed</b></p><p>Product, Hyperbox · <a href=\"https://hyperbox.email\">hyperbox.email</a></p>",
-                                text: "Hossam Ahmed\nProduct, Hyperbox · hyperbox.email", forNew: true, forReplies: true, aboveQuote: true } },
+                   signature: { stored: { html: "<p><b>Hossam Ahmed</b></p><p>Product, Hyperbox · <a href=\"https://hyperbox.email\">hyperbox.email</a></p>" },
+                                design: "custom", text: "Hossam Ahmed\nProduct, Hyperbox · hyperbox.email", forNew: true, forReplies: true, aboveQuote: true } },
                  { address: "help@example.com", name: "Hyperbox help", own: false, signature: null },
                  { address: "press@example.com", name: "", own: false, signature: null }
              ] })

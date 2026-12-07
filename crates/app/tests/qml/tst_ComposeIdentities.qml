@@ -4,13 +4,15 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. Sending as an alias with signatures, on the mail engine with
-// real clicks and keys. The Gmail account gets a name, an alias and a signature for each
-// address. C opens a new message with the account's signature under an empty line and the caret
-// above it; From in the sheet swaps it for the alias's, without the person's text changing; the
-// sent mail is from the alias with the alias's name and the "-- " line in its text. R opens the
-// inline reply with a From line and the signature above the quote; From swaps it there too; a
-// signature the person changed stays when From changes, and is never added twice.
+// Run by crates/app/tests/qml.rs. Sending as an alias with signatures (artboard Signatures), on
+// the mail engine with real clicks and keys. The Gmail account gets a name, an alias, a signature
+// of the first form for its own address (it shows as it is) and a designed one for the alias.
+// C opens a new message with the account's signature as one block under the text, never in the
+// editor; focus (as hover) shows its bar, whose Edit asks for the signature window of this From address;
+// From in the sheet swaps the block for the alias's; "Remove from this message" takes it away and
+// the toast's Undo puts it back; the sent mail is from the alias with the "-- " line in its text.
+// R opens the inline reply with the block above the quote; From swaps it to the alias's, which
+// goes after the quote; with "Replies and forwards" off a reply gets none.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -19,6 +21,7 @@ Item {
     readonly property var sheet: compose.sheet
     readonly property var toast: compose.toast
     readonly property var reply: compose.replyEditor
+    property var editAsked: null
     readonly property var outbox: JSON.parse(Composer.outboxJson)
     readonly property var gmail: JSON.parse(MailService.accountsJson).find(a => a.address === "hossam@example.com") ?? null
     property var read: null
@@ -53,7 +56,11 @@ Item {
     Item {
         width: 1280
         height: 800
-        AppShell { id: shell; anchors.fill: parent }
+        AppShell {
+            id: shell
+            anchors.fill: parent
+            onSignatureWindowRequested: (account, tone, address, name) => test.editAsked = { account, address, name }
+        }
     }
     QtObject {
         id: fakeWindow
@@ -71,26 +78,36 @@ Item {
                   const id = test.gmail.id
                   MailService.setSenderName(id, "Hossam Ahmed")
                   MailService.saveIdentity(id, "help@example.com", "Hyperbox help")
-                  const both = { forNew: true, forReplies: true, aboveQuote: true }
-                  MailService.saveSignature(id, "hossam@example.com", JSON.stringify(Object.assign({ html: "<p>Hossam</p>" }, both)))
-                  MailService.saveSignature(id, "help@example.com", JSON.stringify(Object.assign({ html: "<p><b>Help</b> team</p>" }, both)))
+                  // The first form, as the composer's editor kept it.
+                  MailService.saveSignature(id, "hossam@example.com", JSON.stringify({ html: "<p>Hossam</p>", forNew: true, forReplies: true, aboveQuote: true }))
+                  MailService.saveSignature(id, "help@example.com", JSON.stringify({ v: 2, design: "plain", fields: { name: "Help team" },
+                      forReplies: true, aboveQuote: false, mail: "<div data-hb=\"name\">Help team</div>" }))
               } },
             { what: "the account has its name, alias and signatures", until: () => test.updates === 4,
               then: () => {
                   const addresses = test.gmail.addresses
                   check(addresses.length === 2 && addresses[0].name === "Hossam Ahmed" && addresses[1].name === "Hyperbox help",
                         "own address first, then the alias: " + JSON.stringify(addresses))
-                  check(addresses[1].signature.text === "Help team", "the plain version of the signature")
+                  check(addresses[0].signature.design === "custom", "the first form reads as Custom")
+                  check(addresses[1].signature.text === "Help team", "the text of the designed one")
                   key(Qt.Key_C)
               } },
-            { what: "C opens a new message with the account's signature", until: () => sheet.opened,
+            { what: "C opens a new message with the account's signature block", until: () => sheet.opened && sheet.signatureItem && sheet.signatureItem.preview.ready,
               then: () => {
                   check(sheet.fromAddress === "hossam@example.com", "From is the account's address, got " + sheet.fromAddress)
-                  const own = sheet.accounts.find(a => a.address === "hossam@example.com")
-                  check(own && own.name === "Hossam Ahmed", "From shows the name people see")
-                  check(text(sheet.bodyEditor) === "\n\nHossam", "an empty line, then the signature: " + JSON.stringify(text(sheet.bodyEditor)))
-                  check(sheet.bodyEditor.cursorPosition === 0, "the caret is above the signature")
+                  check(text(sheet.bodyEditor) === "", "the signature is not text in the editor: " + JSON.stringify(text(sheet.bodyEditor)))
+                  check((sheet.signatureItem.preview.document.probe("Hossam").width ?? 0) > 0, "the block shows the signature")
+                  check(!sheet.signatureItem.barShown, "no bar before hover")
                   sheet.bodyEditor.insert(0, "See you at 8.")
+                  // Keyboard focus (Tab) shows the bar as hover does.
+                  sheet.signatureItem.forceActiveFocus(Qt.TabFocusReason)
+              } },
+            { what: "focus shows the bar", until: () => sheet.signatureItem.barShown && sheet.signatureItem.editButton.visible,
+              then: () => click(sheet.signatureItem.editButton) },
+            { what: "Edit signature asks for the window of this From address", until: () => test.editAsked !== null,
+              then: () => {
+                  check(test.editAsked.address === "hossam@example.com" && test.editAsked.account === test.gmail.id,
+                        "the window for the From address: " + JSON.stringify(test.editAsked))
                   click(sheet.fromSelect.trigger)
               } },
             { what: "the From list opens", until: () => sheet.fromSelect.list && sheet.fromSelect.list.opened,
@@ -99,11 +116,25 @@ Item {
                   check(labels.includes("Hyperbox help|help@example.com"), "the alias is in From with its name: " + labels)
                   key(Qt.Key_Home); key(Qt.Key_Down); key(Qt.Key_Return)
               } },
-            { what: "From is the alias", until: () => sheet.fromAddress === "help@example.com" && !sheet.fromSelect.list.visible,
+            { what: "From is the alias, and the block is the alias's", until: () => sheet.fromAddress === "help@example.com" && !sheet.fromSelect.list.visible
+                    && sheet.signatureItem && sheet.signatureItem.stored.includes("Help team") && sheet.signatureItem.preview.ready,
               then: () => {
-                  check(text(sheet.bodyEditor) === "See you at 8.\n\nHelp team", "the alias's signature took the place of the other one: "
-                        + JSON.stringify(text(sheet.bodyEditor)))
+                  check(text(sheet.bodyEditor) === "See you at 8.", "the person's text did not change: " + JSON.stringify(text(sheet.bodyEditor)))
+                  check((sheet.signatureItem.preview.document.probe("Help team").width ?? 0) > 0, "the alias's signature shows")
                   check(compose.sheetState.account === test.gmail.id, "the same account sends it")
+                  sheet.signatureItem.forceActiveFocus(Qt.TabFocusReason)
+              } },
+            { what: "the bar shows again", until: () => sheet.signatureItem.barShown && sheet.signatureItem.removeButton.visible,
+              then: () => click(sheet.signatureItem.removeButton) },
+            { what: "Remove takes the block away for this message", until: () => !sheet.signatureItem && toast.visible,
+              then: () => {
+                  check(toast.message === "Signature removed" && toast.action === "Undo", "a toast with Undo: " + toast.message)
+                  check(compose.sheetState.signatureOff, "this message keeps no signature")
+                  toast.actionClicked()
+              } },
+            { what: "Undo puts it back", until: () => sheet.signatureItem && sheet.signatureItem.stored.includes("Help team"),
+              then: () => {
+                  check(!compose.sheetState.signatureOff, "the signature is on again")
                   sheet.toInput.forceActiveFocus()
                   sheet.recipientText = "lina@example.com"
                   key(Qt.Key_Comma)
@@ -123,31 +154,22 @@ Item {
                   toast.dismiss()
               } },
             { what: "the toast closes", until: () => !toast.visible, then: () => key(Qt.Key_R) },
-            { what: "R opens the reply with a From line", until: () => compose.replying && reply.editor.activeFocus,
+            { what: "R opens the reply with the block above the quote", until: () => compose.replying && reply.editor.activeFocus && reply.signatureItem,
               then: () => {
                   check(reply.showFrom && reply.fromSelect.visible, "the reply shows From: there is more than one address")
                   check(reply.fromAddress === "hossam@example.com", "a reply to mail sent to the account's address is from it, got " + reply.fromAddress)
-                  check(text(reply.editor) === "\n\nHossam", "the signature is above the quote: " + JSON.stringify(text(reply.editor)))
-                  check(reply.editor.cursorPosition === 0, "the caret is above the signature")
+                  check(text(reply.editor) === "", "the editor holds no signature: " + JSON.stringify(text(reply.editor)))
+                  check(!reply.signatureBelow, "above the quote")
                   reply.editor.insert(0, "Sure.")
                   click(reply.fromSelect.trigger)
               } },
             { what: "the reply's From list opens", until: () => reply.fromSelect.list && reply.fromSelect.list.opened,
               then: () => { key(Qt.Key_Home); key(Qt.Key_Down); key(Qt.Key_Return) } },
-            { what: "the reply is from the alias", until: () => reply.fromAddress === "help@example.com" && !reply.fromSelect.list.visible,
+            { what: "the reply is from the alias, its block after the quote", until: () => reply.fromAddress === "help@example.com" && !reply.fromSelect.list.visible
+                    && reply.signatureItem && reply.signatureItem.stored.includes("Help team"),
               then: () => {
-                  check(text(reply.editor) === "Sure.\n\nHelp team", "the signature changed with From: " + JSON.stringify(text(reply.editor)))
-                  // The person changes the signature: it is their text now.
-                  reply.editor.insert(reply.editor.length, "!")
-                  click(reply.fromSelect.trigger)
-              } },
-            { what: "the list opens again", until: () => reply.fromSelect.list.opened,
-              then: () => { key(Qt.Key_Home); key(Qt.Key_Return) } },
-            { what: "From is the account's address again", until: () => reply.fromAddress === "hossam@example.com" && !reply.fromSelect.list.visible,
-              then: () => {
-                  check(text(reply.editor) === "Sure.\n\nHelp team!", "a changed signature stays, and no second one comes: "
-                        + JSON.stringify(text(reply.editor)))
-                  check(compose.replyState.signatureOff, "Hyperbox no longer changes it")
+                  check(reply.signatureBelow, "the alias's signature goes after the quote")
+                  check(text(reply.editor) === "Sure.", "the text stays: " + JSON.stringify(text(reply.editor)))
                   reply.editor.forceActiveFocus()
                   key(Qt.Key_Return, Qt.ControlModifier)
               } },
@@ -156,13 +178,23 @@ Item {
                   test.read = null
                   Composer.readOutbox(test.outbox.find(m => m.subject === "Re: Flight change for Friday").id)
               } },
-            { what: "it is from the account's address with the name", until: () => test.read !== null,
+            { what: "it is from the alias, the signature after the quote", until: () => test.read !== null,
               then: () => {
-                  check(test.read.from === "Hossam Ahmed <hossam@example.com>", "From has the name people see, got " + test.read.from)
-                  check(test.read.text.startsWith("Sure.\n\nHelp team!\n\nOn "), "a changed signature has no dash line: " + JSON.stringify(test.read.text))
+                  check(test.read.from === "Hyperbox help <help@example.com>", "From is the alias, got " + test.read.from)
+                  check(test.read.text.startsWith("Sure.\n\nOn "), "the quote comes first: " + JSON.stringify(test.read.text))
+                  check(test.read.text.endsWith("\n\n-- \nHelp team\n"), "the signature is last: " + JSON.stringify(test.read.text))
                   toast.dismiss()
+                  MailService.setSignatureSwitches(test.gmail.id, "hossam@example.com", false, true)
               } },
-            { what: "the toast closes", until: () => !toast.visible }
+            { what: "Replies and forwards is off for the account's address", until: () => !toast.visible && test.gmail.addresses[0].signature.forReplies === false,
+              then: () => key(Qt.Key_R) },
+            { what: "a reply gets no signature", until: () => compose.replying && reply.editor.activeFocus,
+              then: () => {
+                  check(reply.fromAddress === "hossam@example.com", "from the account's address")
+                  check(!reply.signatureItem && compose.replyState.signature === null, "no block: " + JSON.stringify(compose.replyState.signature))
+                  key(Qt.Key_Escape)
+              } },
+            { what: "the reply closes", until: () => !compose.replying }
         ]
     }
 }

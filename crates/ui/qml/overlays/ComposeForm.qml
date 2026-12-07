@@ -84,6 +84,11 @@ T.Control {
     property bool quoteFolded: false
     property string quoteLabel: qsTr("Show quoted text")
     signal quoteOpened()
+    // The signature: the app's block (a Component), under the person's text and above the folded
+    // quote, or after the quote (`signatureBelow`). It is not text in the editor.
+    property Component signatureBlock: null
+    property bool signatureBelow: false
+    readonly property alias signatureItem: signatureLoader.item
     // Where the window's toasts show: over the text, above the formatting bar and the footer.
     readonly property alias toastArea: draftScroll
 
@@ -328,8 +333,12 @@ T.Control {
             Item {
                 id: writingArea
                 width: draftScroll.width
+                // The end of the person's text, then the block and the fold in their order.
+                readonly property real textBottom: bodyEdit.y + bodyEdit.contentHeight
+                readonly property bool blockFirst: signatureLoader.item !== null && !control.signatureBelow
                 height: Math.max(100, draftScroll.height - fileTray.height,
-                                 bodyEdit.implicitHeight + 32 + (quoteFold.visible ? quoteFold.height + Theme.space2 : 0))
+                                 bodyEdit.implicitHeight + 32 + (quoteFold.visible ? quoteFold.height + Theme.space2 : 0),
+                                 signatureLoader.item ? signatureLoader.y + signatureLoader.height + 16 : 0)
                 TapHandler {
                     enabled: !bodyEdit.activeFocus
                     onTapped: bodyEdit.forceActiveFocus(Qt.MouseFocusReason)
@@ -380,9 +389,22 @@ T.Control {
                     objectName: "quoteFold"
                     visible: control.quoteFolded
                     x: bodyEdit.x
-                    y: bodyEdit.y + bodyEdit.contentHeight + Theme.space2
+                    y: writingArea.blockFirst ? signatureLoader.y + signatureLoader.height + Theme.space2
+                        : writingArea.textBottom + Theme.space2
                     text: control.quoteLabel
                     onClicked: control.quoteOpened()
+                }
+
+                // .sb-csig: margin 18px -8px 0 with 8 px padding of its own.
+                Loader {
+                    id: signatureLoader
+                    objectName: "signatureBlock"
+                    active: control.signatureBlock !== null
+                    sourceComponent: control.signatureBlock
+                    x: bodyEdit.x - 8
+                    y: control.signatureBelow && quoteFold.visible ? quoteFold.y + quoteFold.height + 10
+                        : writingArea.textBottom + 10
+                    width: bodyEdit.width + 16
                 }
 
                 ComposeDropArea {

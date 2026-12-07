@@ -4,6 +4,7 @@
 
 mod host;
 mod settings;
+mod signature;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

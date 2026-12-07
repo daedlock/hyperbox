@@ -285,15 +285,33 @@ pub struct InlineFile {
     pub content_id: String,
 }
 
-/// A signature in a composition: its editor HTML, and where it is.
+/// A signature in a composition. The composer shows it as one block under the person's text
+/// (`stored`: the stored signature it carries, either form, docs/adr/0025); a draft from before
+/// the block has it in the editor's text (`html`: its editor HTML).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignatureUse {
+    #[serde(default)]
     pub html: String,
-    /// After the quote of a reply or a forward: not in the editor, so the body adds it. Else it
-    /// is the end of the person's text, as the composer put it there.
+    /// After the quote of a reply or a forward. Else, for a block, under the person's text and
+    /// above the quote; for a draft from before the block, the end of the person's text, as the
+    /// composer put it there.
     #[serde(default)]
     pub below: bool,
+    /// The block's stored signature.
+    #[serde(default)]
+    pub stored: Option<serde_json::Value>,
+}
+
+/// The empty line between the parts of the HTML body.
+const GAP: &str = "<div dir=\"auto\"><br></div>";
+
+/// Where a signature goes in the body.
+enum Placed {
+    /// In the editor's text, at its end (a draft from before the block).
+    InText(Rich),
+    /// A block: what it sends, and whether it follows the quote.
+    Block(sender::Sending, bool),
 }
 
 fn no_message() -> i64 {
@@ -352,21 +370,36 @@ impl Request {
         // A signature at the end of the person's text, as the composer put it: the text part
         // gets the "-- " line before it (RFC 3676 4.3). One the person changed is their text.
         let typed = match &signature {
-            Some((rich, false)) => with_separator(&typed, rich.text().trim_end()),
+            Some(Placed::InText(rich)) => with_separator(&typed, rich.text().trim_end()),
             _ => typed,
+        };
+        // A block above the quote goes under the person's text, before the folded quote. An
+        // unfolded quote is in the person's text: the block follows it.
+        let quote_follows = !self.quote_in_text && original.is_some() && self.kind != Kind::New;
+        let (above, last) = match &signature {
+            Some(Placed::Block(sends, false)) if quote_follows => (Some(sends), None),
+            Some(Placed::Block(sends, _)) => (None, Some(sends)),
+            _ => (None, None),
         };
         // The HTML of the person's text, with an empty line before what follows it.
         let typed_html = (!self.plain).then(|| {
-            let html = formatted
+            let mut html = formatted
                 .unwrap_or_else(|| Rich::from_text(&typed))
                 .mail_html();
-            let gap = if html.is_empty() {
-                ""
-            } else {
-                "<div dir=\"auto\"><br></div>"
-            };
+            if let Some(block) = above {
+                if !html.is_empty() {
+                    html.push_str(GAP);
+                }
+                html.push_str(&block.html);
+            }
+            let gap = if html.is_empty() { "" } else { GAP };
             (html, gap)
         });
+        let typed = match above {
+            Some(block) if typed.trim().is_empty() => format!("-- \n{}", block.text),
+            Some(block) => format!("{}\n\n-- \n{}", typed.trim_end(), block.text),
+            None => typed,
+        };
         let mut text = typed.clone();
         let mut html = typed_html.as_ref().map(|(typed, _)| typed.clone());
         fn rich(body: &MessageBody) -> Option<&str> {
@@ -417,11 +450,11 @@ impl Request {
             }
             _ => {}
         }
-        if let Some((rich, true)) = &signature {
-            text = format!("{}\n\n-- \n{}", text.trim_end(), rich.text().trim_end());
+        if let Some(block) = last {
+            text = format!("{}\n\n-- \n{}", text.trim_end(), block.text);
             if let Some(content) = &mut html {
-                content.push_str("<div dir=\"auto\"><br></div>");
-                content.push_str(&rich.mail_html());
+                content.push_str(GAP);
+                content.push_str(&block.html);
             }
         }
         Body {
@@ -459,12 +492,28 @@ impl Request {
         (formatted, typed)
     }
 
-    /// The signature with text in it, and whether it goes after the quote.
-    fn signature(&self) -> Option<(Rich, bool)> {
-        self.signature
-            .as_ref()
-            .map(|s| (Rich::parse(&s.html), s.below))
-            .filter(|(rich, _)| !rich.text().trim().is_empty())
+    /// The signature with text in it, and where it goes. A draft from before the block with its
+    /// signature after the quote sends it as a block, as it did then.
+    fn signature(&self) -> Option<Placed> {
+        let used = self.signature.as_ref()?;
+        if let Some(stored) = &used.stored {
+            return sender::sending(stored).map(|sends| Placed::Block(sends, used.below));
+        }
+        let rich = Rich::parse(&used.html);
+        if rich.text().trim().is_empty() {
+            return None;
+        }
+        Some(if used.below {
+            Placed::Block(
+                sender::Sending {
+                    html: rich.mail_html(),
+                    text: rich.text().trim_end().to_owned(),
+                },
+                true,
+            )
+        } else {
+            Placed::InText(rich)
+        })
     }
 
     /// What the person wrote: the editor's text without the signature the composer put at its
@@ -472,7 +521,7 @@ impl Request {
     pub(crate) fn written(&self) -> String {
         let (_, typed) = self.typed();
         match self.signature() {
-            Some((rich, false)) => typed
+            Some(Placed::InText(rich)) => typed
                 .strip_suffix(rich.text().trim_end())
                 .unwrap_or(&typed)
                 .to_string(),
@@ -1605,6 +1654,7 @@ mod tests {
             html: Some(html.into()),
             signature: Some(SignatureUse {
                 html: SIGNATURE.into(),
+                stored: None,
                 below,
             }),
             ..request(kind, "")
@@ -1666,6 +1716,155 @@ mod tests {
         let body = request.body(None, 0);
         assert_eq!(body.text, "Yes.\n\n-- \nHossam Ahmed\nHyperbox\n");
         assert_eq!(body.html, None);
+    }
+
+    /// A designed signature as the composer's block carries it.
+    fn designed() -> serde_json::Value {
+        serde_json::json!({
+            "v": 2, "design": "plain",
+            "fields": { "name": "Lina Haddad", "company": "Acme",
+                        "links": [{ "url": "github.com/lina" }] },
+            "mail": "<table data-hb=\"x\"><tr><td><div data-hb=\"name\">Lina Haddad</div>\
+                     <div>Acme</div><script>steal()</script>\
+                     <a href=\"javascript:x()\">x</a></td></tr></table>",
+        })
+    }
+
+    fn block(kind: Kind, typed: &str, stored: serde_json::Value, below: bool) -> Request {
+        Request {
+            html: Some(typed.into()),
+            signature: Some(SignatureUse {
+                html: String::new(),
+                below,
+                stored: Some(stored),
+            }),
+            ..request(kind, "")
+        }
+    }
+
+    const BLOCK_TEXT: &str = "-- \nLina Haddad\nAcme\nGitHub: https://github.com/lina";
+
+    #[test]
+    fn a_designed_block_in_new_mail_sends_both_parts_through_the_sanitizer() {
+        let request = block(Kind::New, "<p>Here it is.</p>", designed(), false);
+        let (raw, out, _) = sent(request.draft(None, 0).unwrap());
+        assert!(raw.contains("multipart/alternative"), "{raw}");
+        let text = out.text.unwrap().replace("\r\n", "\n");
+        assert!(
+            text.contains(&format!("Here it is.\n\n{BLOCK_TEXT}")),
+            "{text:?}"
+        );
+        let html = out.html.unwrap();
+        assert!(
+            html.contains("Lina Haddad") && html.contains("data-hb=\"name\""),
+            "{html}"
+        );
+        assert!(html.find("Here it is.").unwrap() < html.find("Lina Haddad").unwrap());
+        for bad in ["steal", "script", "javascript"] {
+            assert!(!html.contains(bad), "{bad}: {html}");
+        }
+        // Plain text mode: the text part only, with the dash line.
+        let plain = Request {
+            plain: true,
+            text: "Here it is.".into(),
+            ..block(Kind::New, "", designed(), false)
+        };
+        let (_, out, _) = sent(plain.draft(None, 0).unwrap());
+        assert_eq!(out.html, None);
+        assert_eq!(
+            out.text.unwrap().replace("\r\n", "\n").trim_end(),
+            format!("Here it is.\n\n{BLOCK_TEXT}")
+        );
+    }
+
+    #[test]
+    fn a_block_goes_above_or_below_the_quote_of_a_reply() {
+        let m = meta(lina(), vec![person(None, ME)], vec![]);
+        let original = body(Some("Is 8 fine?"), None);
+        let above =
+            block(Kind::Reply, "<p>Yes.</p>", designed(), false).body(Some((&m, &original)), 0);
+        assert!(
+            above
+                .text
+                .starts_with(&format!("Yes.\n\n{BLOCK_TEXT}\n\nOn ")),
+            "{:?}",
+            above.text
+        );
+        let html = above.html.unwrap();
+        assert!(
+            html.find("data-hb=\"name\"").unwrap() < html.find("<blockquote").unwrap(),
+            "{html}"
+        );
+        let below =
+            block(Kind::Reply, "<p>Yes.</p>", designed(), true).body(Some((&m, &original)), 0);
+        assert!(
+            below
+                .text
+                .ends_with(&format!("> Is 8 fine?\n\n{BLOCK_TEXT}\n")),
+            "{:?}",
+            below.text
+        );
+        let html = below.html.unwrap();
+        assert!(html.find("</blockquote>").unwrap() < html.find("data-hb=\"name\"").unwrap());
+        // An unfolded quote is the person's text: the block follows it.
+        let unfolded = Request {
+            quote_in_text: true,
+            ..block(
+                Kind::Reply,
+                "<p>Yes.</p><blockquote>Is 8 fine?</blockquote>",
+                designed(),
+                false,
+            )
+        }
+        .body(Some((&m, &original)), 0);
+        assert!(
+            unfolded.text.ends_with(&format!("{BLOCK_TEXT}\n")),
+            "{:?}",
+            unfolded.text
+        );
+        // No signature (the composer sends none when "Replies and forwards" is off).
+        let none = Request {
+            signature: None,
+            ..block(Kind::Reply, "<p>Yes.</p>", designed(), false)
+        }
+        .body(Some((&m, &original)), 0);
+        assert!(!none.text.contains("-- \n"), "{:?}", none.text);
+    }
+
+    #[test]
+    fn a_first_form_block_sends_what_the_editor_signature_sent() {
+        let first = serde_json::json!({ "html": SIGNATURE, "forNew": true });
+        let body = block(Kind::New, "<p>See you at 8.</p>", first, false).body(None, 0);
+        assert_eq!(body.text, "See you at 8.\n\n-- \nHossam Ahmed\nHyperbox\n");
+        let html = body.html.unwrap();
+        assert!(
+            html.contains(&format!(
+                "<div dir=\"auto\"><br></div>{}",
+                Rich::parse(SIGNATURE).mail_html()
+            )),
+            "{html}"
+        );
+    }
+
+    /// The worst case of the change: a draft saved by the composer before the block (its
+    /// signature in the text, as `{ html, below }`) opens and sends what it sent before.
+    #[test]
+    fn a_draft_from_before_the_block_sends_unchanged() {
+        let saved = serde_json::json!({
+            "kind": "new", "account": 1, "recipients": [{
+                "name": "sara@example.com", "email": "sara@example.com", "field": "to" }],
+            "subject": "Plans", "text": "See you at 8.\n\nHossam Ahmed\nHyperbox",
+            "html": format!("<p>See you at 8.</p><p><br></p>{SIGNATURE}"),
+            "signature": { "html": SIGNATURE, "below": false },
+        });
+        let request: Request = serde_json::from_value(saved).unwrap();
+        assert!(request.signature.as_ref().unwrap().stored.is_none());
+        let (_, out, _) = sent(request.draft(None, 0).unwrap());
+        assert_eq!(
+            out.text.unwrap().replace("\r\n", "\n").trim_end(),
+            "See you at 8.\n\n-- \nHossam Ahmed\nHyperbox"
+        );
+        assert_eq!(request.written().trim_end(), "See you at 8.");
     }
 
     #[test]

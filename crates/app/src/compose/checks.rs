@@ -373,6 +373,7 @@ mod tests {
         c.request.signature = Some(SignatureUse {
             html: "<p>Lina</p><p>Attachments are scanned.</p>".into(),
             below: false,
+            stored: None,
         });
         assert!(problems(&c).is_empty(), "{:?}", problems(&c));
         // The same words typed by the person count.

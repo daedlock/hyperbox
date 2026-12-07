@@ -247,7 +247,17 @@ impl Host for FakeHost {
     }
 
     async fn set_signature(&self, account: AccountId, input: SignatureInput) -> Result<Written> {
-        self.record(format!("set_signature {} {:?}", account.0, input.text));
+        if input.text.is_some() || input.html.is_some() {
+            self.record(format!("set_signature {} {:?}", account.0, input.text));
+        } else {
+            self.record(format!(
+                "set_signature {} design={:?} fields={} accent={:?}",
+                account.0,
+                input.design,
+                input.fields.is_some(),
+                input.accent
+            ));
+        }
         Ok(written(json!({})))
     }
 

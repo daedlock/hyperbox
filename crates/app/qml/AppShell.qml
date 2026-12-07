@@ -186,6 +186,8 @@ AppFrame {
     signal bookingRequested(string view)
     // "Set up booking…" in a draft's More menu: `reply` is its first recipient's first name.
     signal bookingSetupFromReply(string reply)
+    // The composer's "Edit signature": the signature window for this From address.
+    signal signatureWindowRequested(real account, int tone, string address, string name)
     signal mailRequested(int reason)
     signal addAccount()
     // Opens Settings (Main.qml): the rail's settings button.
@@ -492,6 +494,7 @@ AppFrame {
     ComposeFlow {
         id: compose
         onBookingSetupRequested: reply => root.bookingSetupFromReply(reply)
+        onSignatureEditRequested: (account, tone, address, name) => root.signatureWindowRequested(account, tone, address, name)
         // Scheduled mail waits for its time, not for a quit: the quit warning leaves it out.
         outbox: JSON.parse(Composer.outboxJson).filter(m => !m.scheduled)
         canArchive: thread => actions.current?.id === thread && actions.current.inInbox && actions.current.canArchive

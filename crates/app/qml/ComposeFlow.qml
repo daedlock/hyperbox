@@ -89,6 +89,7 @@ Item {
         return Object.assign({}, state, {account: -1})
     }
     onAccountsChanged: {
+        refreshSignatures()
         if (sheetState) sheetState = withAvailableSender(sheetState)
         for (const w of windows) w.state = withAvailableSender(w.state)
         if (replyState && !account(replyState.account)) {
@@ -474,62 +475,93 @@ Item {
         return state.recipients.length === 0 && (state.kind === "forward" || state.subject.trim() === "")
     }
 
-    // Signatures. A new composition gets its sender's signature when that sender uses one for its
-    // kind: at the end of the text (an empty line before it), or for a reply or a forward with
-    // "Place above the quoted text" off, after the quote (the send adds it; the editor does not
-    // show it). `state.signature` is { address, html, below, suffix }: `suffix` is the editor
-    // text from the end of the person's text to the end, as Hyperbox put it there. While the
-    // text still ends with it, a change of From swaps it for the new sender's; once the person
-    // changes it, it is their text (`signatureOff`) and From changes leave it.
+    // Signatures (artboard Signatures, docs/adr/0025). A composition gets its sender's signature
+    // as one block under the text, not as text in the editor: new mail always (unless a migrated
+    // signature had new mail off), a reply or a forward when "Replies and forwards" is on, above
+    // the quote when "Above the quoted mail" is on, else after it. `state.signature` is
+    // { address, stored, below, block: true }: the draft keeps the signature it carries. A
+    // change of From swaps the block; "Remove from this message" takes it away for this
+    // composition only (`signatureOff`), and Undo puts it back.
+    // Drafts from before the block have it in the editor's text: { address, html, below, suffix },
+    // where `suffix` is the editor text from the end of the person's text, as Hyperbox put it
+    // there. While the text still ends with it, a change of From takes it out for the new
+    // sender's block; once the person changed it, it is their text and From changes leave it.
     function signatureFor(state) {
         const sender = senderOf(state)
         const sig = sender?.signature
         if (!sig || !(state.kind === "new" ? sig.forNew : sig.forReplies)) return null
-        return { address: sender.address, html: sig.html, text: sig.text, below: state.kind !== "new" && !sig.aboveQuote }
+        return { address: sender.address, stored: sig.stored, below: state.kind !== "new" && !sig.aboveQuote, block: true }
     }
     // The text without a signature Hyperbox put there and the person left as it is.
     function typedText(state) {
         const suffix = state.signature?.suffix ?? ""
         return suffix && state.text.endsWith(suffix) ? state.text.slice(0, state.text.length - suffix.length) : state.text
     }
-    // Puts `sig` at the end of `editor` with an empty line before it; returns its suffix.
-    function insertSignature(editor, sig) {
-        const start = editor.length
-        const gap = editor.format.insertPlain("\n\n", start, start)
-        if (editor.plainText) editor.format.insertPlain(sig.text, gap, gap)
-        else editor.format.insertHtml(sig.html, gap, gap)
-        return editor.getText(start, editor.length).replace(/[\u2028\u2029]/g, "\n")
-    }
-    // The signature of a composition that has none decided yet (`signature` undefined); the
-    // caret goes before it.
+    // The signature of a composition that has none decided yet (`signature` undefined).
     function withSignature(editor, state) {
         if (state.signature !== undefined) return state
-        const sig = signatureFor(state)
-        if (!sig) return Object.assign({}, state, { signature: null })
-        if (sig.below) return Object.assign({}, state, { signature: { address: sig.address, html: sig.html, below: true, suffix: "" } })
-        const caret = editor.length
-        const suffix = insertSignature(editor, sig)
-        const body = editor.content()
-        // As loaded, so Undo does not take the signature out of a new composition.
-        editor.load(body.html, body.text)
-        return Object.assign({}, state, { text: body.text, html: body.html, cursor: state.cursor ?? caret,
-            signature: { address: sig.address, html: sig.html, below: false, suffix } })
+        return Object.assign({}, state, { signature: signatureFor(state) })
     }
     // From changed to `next` (a state with the new account and address): the signature follows.
     function swapSignature(editor, next) {
         const old = next.signature
-        const body = editor.content()
-        if (next.signatureOff || (old && !old.below && old.suffix && !body.text.endsWith(old.suffix)))
-            return Object.assign({}, next, { signature: null, signatureOff: true })
-        const sig = signatureFor(next)
-        if (old && !old.below && old.suffix)
+        if (next.signatureOff) return next
+        if (old && !old.block && old.suffix) {
+            const body = editor.content()
+            if (!body.text.endsWith(old.suffix))
+                return Object.assign({}, next, { signature: null, signatureOff: true })
             editor.remove(editor.length - old.suffix.length, editor.length)
-        let signature = null
-        if (sig && sig.below) signature = { address: sig.address, html: sig.html, below: true, suffix: "" }
-        else if (sig) signature = { address: sig.address, html: sig.html, below: false, suffix: insertSignature(editor, sig) }
-        const now = editor.content()
-        return Object.assign({}, next, { signature, text: now.text, html: now.html })
+            const now = editor.content()
+            return Object.assign({}, next, { signature: signatureFor(next), text: now.text, html: now.html })
+        }
+        return Object.assign({}, next, { signature: signatureFor(next) })
     }
+    // The signature a request sends: a block's stored form, or the editor HTML of a draft from
+    // before the block.
+    function signatureUse(state) {
+        const sig = state.signature
+        if (!sig || state.signatureOff) return null
+        return sig.block ? { stored: sig.stored, below: sig.below } : { html: sig.html, below: sig.below }
+    }
+    // "Remove from this message": the block goes for this composition; the toast's Undo puts it back.
+    function removeSignature(x) {
+        const state = stateOf(x)
+        if (!state?.signature) return
+        const kept = state.signature
+        const draftId = state.draftId
+        setState(x, Object.assign({}, fieldsOf(x, false), { signature: null, signatureOff: true }))
+        writerOf(x).edit()
+        showToast({ message: qsTr("Signature removed"), action: qsTr("Undo"), undo: true }, () => {
+            const host = hostWhere(s => s.draftId === draftId)
+            if (!host) return
+            setState(host, Object.assign({}, fieldsOf(host, false), { signature: kept, signatureOff: false }))
+            writerOf(host).edit()
+        }, slotOf(x))
+    }
+    // "Edit signature": the signature window for the composition's From address.
+    signal signatureEditRequested(real account, int tone, string address, string name)
+    function editSignature(x) {
+        const state = stateOf(x)
+        const sender = senderOf(state)
+        if (!sender) return
+        const acc = account(sender.account)
+        signatureEditRequested(sender.account, sender.tone, sender.address, sender.name || acc?.name || "")
+    }
+    // The signature window saved: an open composition that shows the sender's block shows the new
+    // one. A saved draft that is not open keeps the signature it carries.
+    function refreshSignatures() {
+        for (const host of hosts()) {
+            const state = stateOf(host)
+            const sig = state?.signature
+            if (!sig || !sig.block || state.signatureOff) continue
+            const sender = senderOf(state)
+            if (!sender?.signature || !sameAddress(sender.address, sig.address)) continue
+            if (JSON.stringify(sender.signature.stored) === JSON.stringify(sig.stored)) continue
+            setState(host, Object.assign({}, state, { signature: Object.assign({}, sig, { stored: sender.signature.stored }) }))
+        }
+    }
+    // The block a composer shows for `state`.
+    function blockOf(state) { return state?.signature?.block && !state.signatureOff ? state.signature : null }
     // The person picked `address` in a From picker of `host` (`true`: the reply, `false`: the
     // sheet, or a window).
     function chooseFrom(host, address) {
@@ -1122,7 +1154,7 @@ Item {
             draftId: state.draftId, kind: state.kind, account: state.account, recipients: state.recipients,
             subject: state.subject, text: state.text, html: state.html ?? "", plain: !!state.plain, message: state.message,
             from: senderOf(state)?.address ?? "",
-            signature: state.signature && !state.signatureOff ? { html: state.signature.html, below: state.signature.below } : null,
+            signature: flow.signatureUse(state),
             quoteInText: !!state.quoteInText, inlineFiles: inlineIds(state),
             at: options.at ? Math.floor(options.at.getTime() / 1000) : null,
             remindAt: watch.remindAt, cancelOnReply: watch.cancelOnReply
@@ -1175,7 +1207,7 @@ Item {
         const problems = JSON.parse(Composer.sendProblems(JSON.stringify({
             kind: state.kind, account: state.account, recipients: state.recipients, subject: state.subject,
             text: state.text, html: state.html ?? "", plain: !!state.plain,
-            signature: state.signature && !state.signatureOff ? { html: state.signature.html, below: state.signature.below } : null,
+            signature: flow.signatureUse(state),
             quoteInText: !!state.quoteInText, inlineFiles: inlineIds(state),
             // A pasted image is a file the text can mention.
             files: (state.attachments ?? []).length + (state.inlineFiles ?? []).filter(f => !f.original).length,
@@ -1863,6 +1895,24 @@ Item {
     Binding { target: flow.replyEditor; property: "recipients"; value: flow.replyState?.recipients ?? [] }
     Binding { target: flow.replyEditor; property: "to"; value: (flow.replyState?.recipients ?? []).filter(r => r.field !== "bcc").map(r => r.name) }
     Binding { target: flow.replyEditor; property: "quoteFolded"; value: flow.canUnfold(flow.replyState) }
+    Binding { target: flow.replyEditor; property: "signatureBlock"; value: flow.blockOf(flow.replyState) ? replyBlock : null }
+    Binding { target: flow.replyEditor; property: "signatureBelow"; value: flow.blockOf(flow.replyState)?.below ?? false }
+    Component {
+        id: sheetBlock
+        ComposeSignature {
+            stored: JSON.stringify(flow.blockOf(flow.sheetState)?.stored ?? null)
+            onEditClicked: flow.editSignature(false)
+            onRemoveClicked: flow.removeSignature(false)
+        }
+    }
+    Component {
+        id: replyBlock
+        ComposeSignature {
+            stored: JSON.stringify(flow.blockOf(flow.replyState)?.stored ?? null)
+            onEditClicked: flow.editSignature(true)
+            onRemoveClicked: flow.removeSignature(true)
+        }
+    }
     Binding { target: flow.replyEditor; property: "forwarded"; value: flow.replyState ? flow.forwardedOf(flow.replyState.message) : "" }
     Binding {
         target: flow.replyEditor
@@ -1961,6 +2011,8 @@ Item {
         quoteFolded: flow.canUnfold(flow.sheetState)
         quoteLabel: flow.sheetState?.kind === "forward" ? qsTr("Show forwarded message") : qsTr("Show quoted text")
         onQuoteOpened: flow.openQuote(false)
+        signatureBlock: flow.blockOf(flow.sheetState) ? sheetBlock : null
+        signatureBelow: flow.blockOf(flow.sheetState)?.below ?? false
         onAttachmentOpened: i => flow.previewFile(flow.sheetState, sheet, i)
         onAttachmentOpenExternal: i => popups.fileViewer.openFile(flow.filesOf(flow.sheetState)[i])
         onAttachmentRemoved: i => flow.removeFile(flow.sheetState, i)
@@ -2170,6 +2222,16 @@ Item {
             form.quoteFolded: flow.canUnfold(w.state)
             form.quoteLabel: w.state?.kind === "forward" ? qsTr("Show forwarded message") : qsTr("Show quoted text")
             form.onQuoteOpened: flow.openQuote(w)
+            form.signatureBlock: flow.blockOf(w.state) ? windowBlock : null
+            form.signatureBelow: flow.blockOf(w.state)?.below ?? false
+            Component {
+                id: windowBlock
+                ComposeSignature {
+                    stored: JSON.stringify(flow.blockOf(w.state)?.stored ?? null)
+                    onEditClicked: flow.editSignature(w)
+                    onRemoveClicked: flow.removeSignature(w)
+                }
+            }
             form.onAttachmentOpened: i => flow.previewFile(w.state, w.form, i)
             form.onAttachmentOpenExternal: i => windowPopups.fileViewer.openFile(flow.filesOf(w.state)[i])
             form.onAttachmentRemoved: i => flow.removeFile(w.state, i)

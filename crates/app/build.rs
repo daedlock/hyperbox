@@ -142,6 +142,8 @@ fn main() {
                     "qml/SignatureAiBar.qml",
                     "qml/SignatureCode.qml",
                     "qml/SignatureSwap.qml",
+                    "qml/SignaturePreview.qml",
+                    "qml/ComposeSignature.qml",
                 ])
                 // One copy of the booking state for every screen (made on first use).
                 .qml_file(QmlFile::from("qml/BookingKit.qml").singleton(true)),
@@ -177,6 +179,7 @@ fn main() {
                 "src/calendar_week.rs",
                 "src/sender_photo.rs",
                 "src/signature_editor.rs",
+                "src/signature_view.rs",
                 "src/composer.rs",
                 "src/mail_service.rs",
                 "src/invitation_card.rs",

@@ -54,6 +54,9 @@ T.Popup {
     property alias canAddCc: form.canAddCc
     property alias quoteFolded: form.quoteFolded
     property alias quoteLabel: form.quoteLabel
+    property alias signatureBlock: form.signatureBlock
+    property alias signatureBelow: form.signatureBelow
+    readonly property alias signatureItem: form.signatureItem
     readonly property alias toInput: form.toInput
     readonly property alias bodyEditor: form.bodyEditor
     readonly property alias invalidRecipient: form.invalidRecipient

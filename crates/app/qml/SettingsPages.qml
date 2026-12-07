@@ -930,14 +930,14 @@ Item {
         onSenderNameSaved: name => MailService.setSenderName(root.account.id, name)
         onIdentitySaved: (address, name) => MailService.saveIdentity(root.account.id, address, name)
         onIdentityRemoved: address => MailService.removeIdentity(root.account.id, address)
-        onSignatureSaved: (address, signature) => MailService.saveSignature(root.account.id, address, JSON.stringify(signature))
+        onSignatureSwitchesSaved: (address, forReplies, aboveQuote) => MailService.setSignatureSwitches(root.account.id, address, forReplies, aboveQuote)
+        onSignatureRemoved: address => MailService.saveSignature(root.account.id, address, "null")
         onSignatureWindowRequested: (address, name) => root.signatureWindowRequested(root.account.id, root.account.tone, address, name)
         onImportClicked: {
             root.importingFor = root.account.id
             MailService.importGmailIdentities(root.account.id)
         }
         importing: root.importingFor >= 0 && root.importingFor === root.accountId
-        cleanHtml: html => Composer.cleanHtml(html)
         signInExpired: root.states.some(a => a.id === root.accountId && a.state === "signIn")
         syncState: root.states.find(a => a.id === root.accountId) ?? null
         signInWaiting: root.signInWaiting && root.signingIn === root.accountId

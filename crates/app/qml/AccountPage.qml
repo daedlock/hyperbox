@@ -97,14 +97,13 @@ SettingsPage {
     signal senderNameSaved(string name)
     signal identitySaved(string address, string name)
     signal identityRemoved(string address)
-    signal signatureSaved(string address, var signature)
+    signal signatureSwitchesSaved(string address, bool forReplies, bool aboveQuote)
+    signal signatureRemoved(string address)
     // The signature window for `address`, which starts from `name`.
     signal signatureWindowRequested(string address, string name)
     signal importClicked()
     // Gmail's list is read.
     property bool importing: false
-    // Clipboard HTML → the editor's HTML, for the signature editor.
-    property var cleanHtml: null
     signal signInAgain()
     signal removeClicked()
     signal openNotifications()
@@ -534,11 +533,11 @@ SettingsPage {
         account: root.account
         providerName: root.providerName
         importing: root.importing
-        cleanHtml: root.cleanHtml
         onSenderNameSaved: name => root.senderNameSaved(name)
         onIdentitySaved: (address, name) => root.identitySaved(address, name)
         onIdentityRemoved: address => root.identityRemoved(address)
-        onSignatureSaved: (address, signature) => root.signatureSaved(address, signature)
+        onSignatureSwitchesSaved: (address, forReplies, aboveQuote) => root.signatureSwitchesSaved(address, forReplies, aboveQuote)
+        onSignatureRemoved: address => root.signatureRemoved(address)
         onSignatureWindowRequested: (address, name) => root.signatureWindowRequested(address, name)
         onImportClicked: root.importClicked()
     }

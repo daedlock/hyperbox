@@ -377,8 +377,34 @@ async fn signatures_are_per_account() {
             .is_err(),
         "nothing to set"
     );
+    // The new form: fields and a design reach the host as they are.
+    hub.call(
+        agent.id,
+        "set_signature",
+        args(
+            json!({"account": "acc_1", "design": "side", "accent": "teal",
+                    "fields": {"title": "Head of Design"}}),
+        ),
+    )
+    .await
+    .unwrap();
+    for bad in [
+        json!({"account": "acc_1", "text": "Lina", "html": "<b>Lina</b>"}),
+        json!({"account": "acc_1", "fields": "Lina"}),
+    ] {
+        assert!(
+            hub.call(agent.id, "set_signature", args(bad))
+                .await
+                .is_err(),
+            "refused"
+        );
+    }
     assert_eq!(
         hub.host.calls(),
-        vec!["set_signature 1 Some(\"Lina\")", "status"]
+        vec![
+            "set_signature 1 Some(\"Lina\")",
+            "status",
+            "set_signature 1 design=Some(\"side\") fields=true accent=Some(\"teal\")",
+        ]
     );
 }

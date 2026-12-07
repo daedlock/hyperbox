@@ -503,8 +503,10 @@ fn settings_tools() -> Vec<Tool> {
         Tool {
             name: "get_signatures",
             title: "Read signatures",
-            description: "The signature of each address of an account: its text and HTML, and \
-                whether it goes in new mail, in replies and above the quote.",
+            description: "The signature of each address of an account: its design (plain, \
+                side, top, ai, or custom for the person's own HTML), its fields (name, title, \
+                company, phone, links, logo), its accent and link style, the HTML and text it \
+                adds to mail, and whether it goes in replies and forwards and above the quote.",
             needs: &[Action::Signatures],
             read_only: true,
             destructive: false,
@@ -516,11 +518,15 @@ fn settings_tools() -> Vec<Tool> {
         Tool {
             name: "set_signature",
             title: "Change a signature",
-            description: "Sets the signature of one address of an account (its own address \
-                when `address` is left out). Give `text` (plain) or `html` (simple HTML: b, i, \
-                u, s, links to http, https or mailto, lists, quotes; Hyperbox removes the rest, \
-                images too). Empty text removes the signature. Hyperbox adds it to the mail the \
-                person writes. The result has an `undo` id.",
+            description: "Changes the signature of one address of an account (its own address \
+                when `address` is left out), as the signature window does. To keep a designed \
+                signature, change its `fields`, `design` (plain, side or top), `accent` (indigo, \
+                blue, teal, green, amber, rose or #rrggbb), `link_style` or `logo_size`: \
+                Hyperbox makes its HTML again. `text` or `html` replaces it with the person's own \
+                HTML (Hyperbox removes scripts, forms, unsafe links and images that are not on \
+                its image host). Empty text or `remove` removes the signature. What is left out \
+                stays. Hyperbox adds it to new mail, and to replies and forwards when \
+                `for_replies` is on. The result has an `undo` id.",
             needs: &[Action::Signatures],
             read_only: false,
             destructive: false,
@@ -528,11 +534,24 @@ fn settings_tools() -> Vec<Tool> {
             schema: json!({"type": "object", "required": ["account"], "properties": {
                 "account": {"type": "string"},
                 "address": {"type": "string"},
+                "design": {"type": "string", "enum": ["plain", "side", "top"]},
+                "fields": {"type": "object", "properties": {
+                    "name": {"type": "string"},
+                    "title": {"type": "string"},
+                    "company": {"type": "string"},
+                    "phone": {"type": "string"},
+                    "links": {"type": "array", "items": {"type": "object", "required": ["url"],
+                        "properties": {"url": {"type": "string"}, "label": {"type": "string"}}}},
+                }},
+                "accent": {"type": "string"},
+                "link_style": {"type": "string", "enum": ["icons", "words", "both"]},
+                "logo_size": {"type": "string", "enum": ["s", "m", "l"]},
                 "text": {"type": "string"},
                 "html": {"type": "string"},
+                "remove": {"type": "boolean"},
                 "for_new": {"type": "boolean"},
-                "for_replies": {"type": "boolean"},
-                "above_quote": {"type": "boolean", "description": "In a reply: above the quoted text"},
+                "for_replies": {"type": "boolean", "description": "Replies and forwards get it too"},
+                "above_quote": {"type": "boolean", "description": "In a reply: above the quoted mail"},
             }}),
         },
         Tool {

@@ -82,7 +82,8 @@ pub fn icons(sig: &Signature, cache: &mut IconCache) -> IconSet {
     set
 }
 
-/// The logo's bytes as the preview shows them, by its hosted address.
+/// An image's bytes as the preview shows them (the logo, an AI design's own images), by its
+/// hosted address.
 #[derive(Clone)]
 pub struct LocalLogo {
     pub url: String,
@@ -108,7 +109,7 @@ pub fn mail_html(sig: &Signature, set: &IconSet) -> Option<String> {
     sanitize(&html, &Policy::default()).ok().map(|c| c.html)
 }
 
-pub fn render_all(sig: &Signature, cache: &mut IconCache, logo: Option<&LocalLogo>) -> Rendered {
+pub fn render_all(sig: &Signature, cache: &mut IconCache, images: &[LocalLogo]) -> Rendered {
     let set = icons(sig, cache);
     // The preview: the same HTML with the images as data, so nothing is fetched.
     let mut shown = sig.clone();
@@ -117,10 +118,10 @@ pub fn render_all(sig: &Signature, cache: &mut IconCache, logo: Option<&LocalLog
     {
         shown.html = clean.html;
     }
-    if let (Some(logo), Some(own)) = (logo, shown.fields.logo.as_mut())
-        && own.url == logo.url
+    if let Some(own) = shown.fields.logo.as_mut()
+        && let Some(local) = images.iter().find(|i| i.url == own.url)
     {
-        own.url = logo.data.clone();
+        own.url = local.data.clone();
     }
     let swap = |html: String| {
         let mut html = html;
@@ -129,8 +130,8 @@ pub fn render_all(sig: &Signature, cache: &mut IconCache, logo: Option<&LocalLog
                 html = html.replace(hosted.as_str(), data);
             }
         }
-        if let Some(logo) = logo {
-            html = html.replace(logo.url.as_str(), &logo.data);
+        for image in images {
+            html = html.replace(image.url.as_str(), &image.data);
         }
         html
     };
@@ -209,7 +210,7 @@ mod tests {
             data: data_url(b"logo", "image/png"),
         };
         let mut cache = IconCache::default();
-        let r = render_all(&s, &mut cache, Some(&logo));
+        let r = render_all(&s, &mut cache, &[logo]);
         for html in [&r.light, &r.dark] {
             assert!(!html.contains(IMAGE_HOST), "{html}");
             assert!(html.contains("data:image/png;base64,"));

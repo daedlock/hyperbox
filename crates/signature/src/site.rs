@@ -143,7 +143,7 @@ pub async fn look(domain: &str) -> Site {
 
 /// rustls, a short time limit, and redirects only inside the company's own domain (`acme.com`
 /// to `www.acme.com`), never to another host's.
-fn client(domain: &str, https_only: bool) -> Option<Client> {
+pub(crate) fn client(domain: &str, https_only: bool) -> Option<Client> {
     let domain = domain.to_owned();
     let redirect = redirect::Policy::custom(move |attempt| {
         let host = attempt.url().host_str().unwrap_or_default().to_owned();
@@ -206,7 +206,12 @@ async fn look_at(client: &Client, domain: &str, bases: &[String]) -> Site {
 
 /// The answer's bytes and its address after redirects. A page (`head`) stops at its `</head>` or
 /// at `max`; an image longer than `max` is no answer.
-async fn get(client: &Client, url: Url, max: usize, head: bool) -> Option<(Vec<u8>, Url)> {
+pub(crate) async fn get(
+    client: &Client,
+    url: Url,
+    max: usize,
+    head: bool,
+) -> Option<(Vec<u8>, Url)> {
     let mut resp = client.get(url).send().await.ok()?;
     if !resp.status().is_success() {
         return None;
@@ -373,20 +378,34 @@ fn usable(bytes: Vec<u8>) -> Option<Vec<u8>> {
     if let Some((w, h)) = raster_size(&bytes) {
         return (w.min(h) >= MIN_LOGO_PX && w.max(h) <= 2048).then_some(bytes);
     }
-    let text = std::str::from_utf8(&bytes).ok()?;
+    let png = draw_svg(std::str::from_utf8(&bytes).ok()?, SVG_PX)?;
+    let (w, h) = raster_size(&png)?;
+    (w.min(h) >= MIN_LOGO_PX / 2).then_some(png)
+}
+
+/// An SVG drawn as PNG bytes, its longer side `side` px. Nothing outside the SVG is read: no
+/// file, no address, no other image (an `<image>` that names one draws nothing). Text is not
+/// drawn (no fonts are loaded). `None` for anything that is not a drawable SVG, or a PNG the
+/// image host refuses.
+pub(crate) fn draw_svg(text: &str, side: u32) -> Option<Vec<u8>> {
     if !text.contains("<svg") {
         return None;
     }
-    let tree = usvg::Tree::from_str(text, &usvg::Options::default()).ok()?;
+    let options = usvg::Options {
+        resources_dir: None,
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _| None),
+            resolve_string: Box::new(|_, _| None),
+        },
+        ..usvg::Options::default()
+    };
+    let tree = usvg::Tree::from_str(text, &options).ok()?;
     let size = tree.size();
-    let scale = SVG_PX as f32 / size.width().max(size.height());
+    let scale = side as f32 / size.width().max(size.height());
     let (w, h) = (
         (size.width() * scale).round().max(1.0) as u32,
         (size.height() * scale).round().max(1.0) as u32,
     );
-    if w.min(h) < MIN_LOGO_PX / 2 {
-        return None;
-    }
     let mut pixmap = tiny_skia::Pixmap::new(w, h)?;
     resvg::render(
         &tree,
@@ -400,7 +419,7 @@ fn usable(bytes: Vec<u8>) -> Option<Vec<u8>> {
 }
 
 /// The size of a PNG, GIF or JPEG from its header; `None` for anything else.
-fn raster_size(b: &[u8]) -> Option<(u32, u32)> {
+pub(crate) fn raster_size(b: &[u8]) -> Option<(u32, u32)> {
     let be16 = |at: usize| Some(u16::from_be_bytes([*b.get(at)?, *b.get(at + 1)?]) as u32);
     if b.starts_with(b"\x89PNG\r\n\x1a\n") {
         let be32 = |at: usize| Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?));
@@ -519,6 +538,14 @@ mod tests {
         assert!(usable(b"\0\0\x01\0 an ico".to_vec()).is_none());
         let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="#4f46e5"/></svg>"##;
         let drawn = usable(svg.to_vec()).expect("an SVG is drawn");
+        // An image inside an SVG reads nothing: not a file, not a data address.
+        let reads = br##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24"><image width="24" height="24" xlink:href="/etc/hostname"/><image width="24" height="24" href="file:///etc/passwd"/></svg>"##;
+        let png = draw_svg(std::str::from_utf8(reads).unwrap(), 64).expect("drawn empty");
+        let pixmap = tiny_skia::Pixmap::decode_png(&png).unwrap();
+        assert!(
+            pixmap.pixels().iter().all(|p| p.alpha() == 0),
+            "nothing came from outside"
+        );
         assert_eq!(raster_size(&drawn), Some((SVG_PX, SVG_PX)));
     }
 

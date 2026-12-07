@@ -108,7 +108,7 @@ pub(crate) fn preview_page(stored: &str, dark: bool, cache: &mut IconCache) -> S
     else {
         return String::new();
     };
-    let shown = preview::render_all(&sig, cache, None);
+    let shown = preview::render_all(&sig, cache, &[]);
     let (page, ink) = if dark {
         (shown.dark, "#ececf1")
     } else {

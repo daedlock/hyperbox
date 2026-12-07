@@ -74,7 +74,8 @@ pub mod qobject {
         #[qproperty(QString, search_path, READ, WRITE, NOTIFY, cxx_name = "searchPath")]
         /// For tests and captures: `hold` (an upload never ends), `fail` or `ok`; never the network.
         #[qproperty(QString, upload_mode, READ, WRITE, NOTIFY, cxx_name = "uploadMode")]
-        /// For tests and captures: the sent messages' text as a JSON array, in place of the store.
+        /// For tests and captures: the sent messages' text as a JSON array, in place of the store
+        /// (`hold`: a search that never ends).
         #[qproperty(QString, sent_fixture, READ, WRITE, NOTIFY, cxx_name = "sentFixture")]
         type SignatureEditor = super::SignatureEditorRust;
 
@@ -220,6 +221,13 @@ enum Job {
     Glyphs,
 }
 
+#[derive(Clone)]
+struct KnownLogo {
+    data: String,
+    name: String,
+    meta: String,
+}
+
 /// A logo picked in this window: its bytes, until the image host has them.
 #[derive(Clone)]
 struct PickedLogo {
@@ -275,8 +283,9 @@ pub struct SignatureEditorRust {
     pending_marks: String,
     found: Option<String>,
     picked: Option<PickedLogo>,
-    /// A saved logo fetched for the preview.
-    fetched: Option<LocalLogo>,
+    /// The logos this window has the bytes of (picked or fetched), by their hosted address: the
+    /// preview shows them as data, with their file name and size line.
+    known: std::collections::HashMap<String, KnownLogo>,
     save_waits: bool,
 }
 
@@ -327,7 +336,7 @@ impl Default for SignatureEditorRust {
             pending_marks: String::new(),
             found: None,
             picked: None,
-            fetched: None,
+            known: Default::default(),
             save_waits: false,
         }
     }
@@ -565,12 +574,12 @@ impl qobject::SignatureEditor {
         self.as_mut().set_model_json(QString::from(model.as_str()));
         self.as_mut().set_dirty(dirty);
         self.as_mut().set_can_undo(can_undo);
-        let logo = self
-            .rust()
-            .picked
-            .as_ref()
-            .map(|p| p.local.clone())
-            .or_else(|| self.rust().fetched.clone());
+        let logo = sig.fields.logo.as_ref().and_then(|l| {
+            self.rust().known.get(&l.url).map(|k| LocalLogo {
+                url: l.url.clone(),
+                data: k.data.clone(),
+            })
+        });
         let generation = {
             let mut rust = self.as_mut().rust_mut();
             rust.render_generation += 1;
@@ -635,7 +644,6 @@ impl qobject::SignatureEditor {
             rust.upload_generation += 1;
             rust.found = None;
             rust.picked = None;
-            rust.fetched = None;
             rust.save_waits = false;
             if let Some(stop) = rust.stop.take() {
                 stop.notify_one();
@@ -656,13 +664,21 @@ impl qobject::SignatureEditor {
         self.as_mut().set_logo_image(QString::default());
         self.as_mut().set_saving(false);
         let logo = self.edits().and_then(|e| e.sig.fields.logo.clone());
-        self.as_mut()
-            .set_logo_name(QString::from(if logo.is_some() { "Logo" } else { "" }));
-        let meta = logo
+        let known = logo
             .as_ref()
-            .map(|l| format!("{} × {}", l.width, l.height))
-            .unwrap_or_default();
+            .and_then(|l| self.rust().known.get(&l.url).cloned());
+        let (name, meta, image) = match (&logo, known) {
+            (_, Some(k)) => (k.name, k.meta, k.data),
+            (Some(l), None) => (
+                "Logo".to_owned(),
+                format!("{} × {}", l.width, l.height),
+                String::new(),
+            ),
+            (None, None) => Default::default(),
+        };
+        self.as_mut().set_logo_name(QString::from(name.as_str()));
         self.as_mut().set_logo_meta(QString::from(meta.as_str()));
+        self.as_mut().set_logo_image(QString::from(image.as_str()));
         let env_path = self.search_path().to_string();
         let tool_id = self.tool().to_string();
         let name = pick_tool(&tool_id, &ai_env(&env_path)).name();
@@ -670,7 +686,7 @@ impl qobject::SignatureEditor {
         if self.rust().glyphs_json.to_string() == "{}" {
             self.as_mut().send(Job::Glyphs);
         }
-        if let Some(l) = logo {
+        if let Some(l) = logo.filter(|_| image.is_empty()) {
             self.as_mut().fetch_logo(l);
         }
         self.refresh("fresh", String::new());
@@ -696,10 +712,15 @@ impl qobject::SignatureEditor {
                 }
                 let data = preview::data_url(&picked.bytes, picked.mime);
                 editor.as_mut().set_logo_image(QString::from(data.as_str()));
-                editor.as_mut().rust_mut().fetched = Some(LocalLogo {
-                    url: logo.url,
-                    data,
-                });
+                let meta = format!("{} × {}", picked.width, picked.height);
+                editor.as_mut().rust_mut().known.insert(
+                    logo.url,
+                    KnownLogo {
+                        data,
+                        name: "Logo".into(),
+                        meta,
+                    },
+                );
                 editor.refresh("paint", String::new());
             });
         });
@@ -709,11 +730,14 @@ impl qobject::SignatureEditor {
         let account = AccountId(self.rust().account as i64);
         let address = self.address().to_string();
         let generation = self.rust().open_generation;
-        let fixture: Option<Vec<String>> = {
-            let f = self.sent_fixture().to_string();
-            (!f.is_empty()).then(|| serde_json::from_str(&f).unwrap_or_default())
-        };
+        let fixture_text = self.sent_fixture().to_string();
         self.as_mut().set_looking(true);
+        // A test's search that never ends ("Looking for your signature…").
+        if fixture_text == "hold" {
+            return;
+        }
+        let fixture: Option<Vec<String>> = (!fixture_text.is_empty())
+            .then(|| serde_json::from_str(&fixture_text).unwrap_or_default());
         let qt = self.qt_thread();
         service().spawn(async move {
             let bodies = match fixture {
@@ -764,11 +788,12 @@ impl qobject::SignatureEditor {
             }
             None => self.as_mut().set_start_note(QString::from("none")),
         }
+        if untouched && found.is_some() {
+            self.as_mut().refresh("shape", String::new());
+        }
         if suggest && untouched {
             self.as_mut().set_writing_first(true);
-            self.as_mut().start_ai(None);
-        } else if untouched && found.is_some() {
-            self.refresh("shape", String::new());
+            self.start_ai(None);
         }
     }
 
@@ -890,6 +915,15 @@ impl qobject::SignatureEditor {
         );
         self.as_mut().set_logo_meta(QString::from(meta.as_str()));
         self.as_mut().set_logo_image(QString::from(data.as_str()));
+        let name = self.logo_name().to_string();
+        self.as_mut().rust_mut().known.insert(
+            url.clone(),
+            KnownLogo {
+                data: data.clone(),
+                name,
+                meta: meta.clone(),
+            },
+        );
         self.as_mut().rust_mut().picked = Some(PickedLogo {
             bytes: picked.bytes,
             local: LocalLogo {

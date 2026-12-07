@@ -926,6 +926,7 @@ Window {
                 onBookingShareTimes: window.onMail(() => shell.item?.compose.shareBookingTimes())
                 themeState: appTheme
                 onThemeEditRequested: (entry, copy) => window.editTheme(entry, copy)
+                onSignatureWindowRequested: (account, tone, address, name) => window.editSignature(account, tone, address, name)
                 onThemeImportRequested: source => themeImport.start(source)
             }
         }
@@ -1045,6 +1046,23 @@ Window {
     property bool settingsFromRail: false
 
     property bool themeEditing: false
+    // The signature window (artboard Signatures): made on first use and kept, like a compose window.
+    property var signatureWindow: null
+    function editSignature(account, tone, address, name) {
+        if (!signatureWindow) signatureWindow = signatureWindowMaker.createObject(window)
+        signatureWindow.open(account, tone, address, name)
+    }
+    Component {
+        id: signatureWindowMaker
+        SignatureWindow {
+            ai: aiSettings
+            onTurnOnAiRequested: {
+                window.bringToFront()
+                window.openSettingsSection(qsTr("AI"))
+            }
+        }
+    }
+
     function editTheme(entry, copy) {
         themeEditing = true
         closeSettings()

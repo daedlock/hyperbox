@@ -1,0 +1,5 @@
+#!/bin/sh
+# The signature fake (../signature/claude), whose suggestion is the two-column AI design.
+PATH=/usr/bin:/bin
+export PATH
+FAKE_ANSWER=split exec "$(dirname "$0")/../signature/claude" "$@"

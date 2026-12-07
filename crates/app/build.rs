@@ -134,6 +134,14 @@ fn main() {
                     "qml/BookingShareTimes.qml",
                     "qml/BookingComposeMenu.qml",
                     "qml/SpellingMenu.qml",
+                    "qml/SignatureWindow.qml",
+                    "qml/SignaturePaper.qml",
+                    "qml/SignatureInspector.qml",
+                    "qml/SignatureColor.qml",
+                    "qml/SignatureAiRow.qml",
+                    "qml/SignatureAiBar.qml",
+                    "qml/SignatureCode.qml",
+                    "qml/SignatureSwap.qml",
                 ])
                 // One copy of the booking state for every screen (made on first use).
                 .qml_file(QmlFile::from("qml/BookingKit.qml").singleton(true)),

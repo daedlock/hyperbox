@@ -165,6 +165,8 @@ Item {
     // Settings › Appearance › Theme: the editor opens for `entry` (null: a new theme); `copy` makes
     // a new theme from it.
     signal themeEditRequested(var entry, bool copy)
+    // The signature window for one address (artboard Signatures).
+    signal signatureWindowRequested(real account, int tone, string address, string name)
     // Import from "file" or "clipboard".
     signal themeImportRequested(string source)
 
@@ -929,6 +931,7 @@ Item {
         onIdentitySaved: (address, name) => MailService.saveIdentity(root.account.id, address, name)
         onIdentityRemoved: address => MailService.removeIdentity(root.account.id, address)
         onSignatureSaved: (address, signature) => MailService.saveSignature(root.account.id, address, JSON.stringify(signature))
+        onSignatureWindowRequested: (address, name) => root.signatureWindowRequested(root.account.id, root.account.tone, address, name)
         onImportClicked: {
             root.importingFor = root.account.id
             MailService.importGmailIdentities(root.account.id)

@@ -1,0 +1,22 @@
+#!/bin/sh
+# A fake Claude Code for the signature window's tests and captures. The tests search only these
+# folders, so a real tool is never found or started. It answers "suggest" with an AI design and
+# "change" with a softer colour (or Text only for "minimal"); with the test logo in the facts, the
+# design shows that logo. FAKE_ANSWER names another suggestion (signature-split).
+PATH=/usr/bin:/bin
+export PATH
+case "$1 $2" in
+    "--version "*) echo "2.1.0 (Claude Code)"; exit 0 ;;
+    "auth status") echo '{"loggedIn": true}'; exit 0 ;;
+esac
+dir=$(dirname "$0")/../signature
+input=$(cat)
+logo=$(cat "$dir/logo-url")
+case "$input" in *"$logo"*) suffix=-logo ;; *) suffix= ;; esac
+case "$input" in
+    *"Change this signature"*)
+        case "$input" in *minimal*) name=minimal; suffix= ;; *) name=softer ;; esac ;;
+    *) name=${FAKE_ANSWER:-suggest} ;;
+esac
+echo '{"type":"system","subtype":"init","model":"claude-test"}'
+cat "$dir/$name$suffix.json"

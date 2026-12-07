@@ -190,6 +190,7 @@ use hyperbox_ai::{AiError, Env, FailKind, Tool};
 use hyperbox_core::contract::model::AccountId;
 use hyperbox_signature::ai::{Facts, change_task, read_answer, suggest_task};
 use hyperbox_signature::color::Oklch;
+use hyperbox_signature::site::Site;
 use hyperbox_signature::{Accent, Design, ImageHost, Logo, LogoSize, Rgb, Signature, StoredError};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -748,18 +749,33 @@ impl qobject::SignatureEditor {
         }
         let fixture: Option<Vec<String>> = (!fixture_text.is_empty())
             .then(|| serde_json::from_str(&fixture_text).unwrap_or_default());
+        // A test's search (a fixture) reads no website.
+        let domain = fixture
+            .is_none()
+            .then(|| hyperbox_signature::site::company_domain(&address))
+            .flatten();
         let qt = self.qt_thread();
         service().spawn(async move {
-            let bodies = match fixture {
-                Some(bodies) => bodies,
-                None => service()
-                    .sent_bodies(account, &address, SENT_MESSAGES)
-                    .await
-                    .unwrap_or_else(|e| {
-                        log::warn!("signature: the sent mail was not read: {e}");
-                        Vec::new()
-                    }),
+            // The company's website, beside the sent-mail search.
+            let site = async {
+                match &domain {
+                    Some(d) => hyperbox_signature::site::look(d).await,
+                    None => Site::default(),
+                }
             };
+            let bodies = async {
+                match fixture {
+                    Some(bodies) => bodies,
+                    None => service()
+                        .sent_bodies(account, &address, SENT_MESSAGES)
+                        .await
+                        .unwrap_or_else(|e| {
+                            log::warn!("signature: the sent mail was not read: {e}");
+                            Vec::new()
+                        }),
+                }
+            };
+            let (site, bodies) = tokio::join!(site, bodies);
             let refs: Vec<&str> = bodies.iter().map(String::as_str).collect();
             let found = hyperbox_signature::sent::find(&refs);
             let count = found.as_ref().map_or(0, |f| {
@@ -768,7 +784,7 @@ impl qobject::SignatureEditor {
                     .filter(|b| lines.iter().all(|l| b.contains(l)))
                     .count()
             });
-            let _ = qt.queue(move |editor| editor.found(generation, found, count, suggest));
+            let _ = qt.queue(move |editor| editor.found(generation, found, count, suggest, site));
         });
     }
 
@@ -778,26 +794,47 @@ impl qobject::SignatureEditor {
         found: Option<hyperbox_signature::sent::Found>,
         count: usize,
         suggest: bool,
+        site: Site,
     ) {
         if generation != self.rust().open_generation {
             return;
         }
         self.as_mut().set_looking(false);
         let untouched = self.edits().is_some_and(|e| !e.can_undo());
+        let address = self.address().to_string();
+        // The website's logo, when the signature has none: part of the start, not an edit.
+        let logo = match (&site.logo, untouched) {
+            (Some(bytes), true) if self.edits().is_some_and(|e| e.sig.fields.logo.is_none()) => {
+                logo::read(bytes.clone()).ok()
+            }
+            _ => None,
+        };
+        let logo = logo.map(|picked| {
+            let name = hyperbox_signature::site::company_domain(&address).unwrap_or_default();
+            self.as_mut().set_logo_name(QString::from(name.as_str()));
+            self.as_mut().hold_logo(picked)
+        });
+        if untouched && let Some(e) = self.as_mut().rust_mut().edits.as_mut() {
+            let mut next = match &found {
+                Some(f) => edit::with_found(&e.sig, &f.fields),
+                None => e.sig.clone(),
+            };
+            edit::with_site(&mut next, &address, site.company.as_deref(), logo.clone());
+            *e = Edits::new(next, None);
+        }
         match &found {
             Some(f) => {
-                if untouched && let Some(e) = self.as_mut().rust_mut().edits.as_mut() {
-                    let next = edit::with_found(&e.sig, &f.fields);
-                    *e = Edits::new(next, None);
-                }
                 self.as_mut().rust_mut().found = Some(f.block.clone());
                 self.as_mut().set_found_count(count as i32);
                 self.as_mut().set_start_note(QString::from("found"));
             }
             None => self.as_mut().set_start_note(QString::from("none")),
         }
-        if untouched && found.is_some() {
+        if untouched && (found.is_some() || site != Site::default()) {
             self.as_mut().refresh("shape", String::new());
+        }
+        if logo.is_some() {
+            self.as_mut().upload();
         }
         if suggest && untouched && !self.rust().held {
             self.as_mut().set_writing_first(true);
@@ -913,6 +950,19 @@ impl qobject::SignatureEditor {
     }
 
     fn take_logo(mut self: Pin<&mut Self>, picked: logo::Picked) {
+        let logo = self.as_mut().hold_logo(picked);
+        self.as_mut().apply(
+            |s| {
+                let size = s.fields.logo.as_ref().map_or(LogoSize::M, |l| l.size);
+                s.fields.logo = Some(Logo { size, ..logo });
+            },
+            None,
+        );
+        self.upload();
+    }
+
+    /// Keeps a logo's bytes for the preview and the upload, and gives its signature logo.
+    fn hold_logo(mut self: Pin<&mut Self>, picked: logo::Picked) -> Logo {
         let url = preview::hosted_url(&picked.bytes, picked.ext);
         let data = preview::data_url(&picked.bytes, picked.mime);
         let meta = format!(
@@ -940,19 +990,12 @@ impl qobject::SignatureEditor {
             },
         });
         let (width, height) = (picked.width, picked.height);
-        self.as_mut().apply(
-            |s| {
-                let size = s.fields.logo.as_ref().map_or(LogoSize::M, |l| l.size);
-                s.fields.logo = Some(Logo {
-                    url,
-                    width,
-                    height,
-                    size,
-                });
-            },
-            None,
-        );
-        self.upload();
+        Logo {
+            url,
+            width,
+            height,
+            size: LogoSize::M,
+        }
     }
 
     fn retry_logo(self: Pin<&mut Self>) {
@@ -1078,7 +1121,7 @@ impl qobject::SignatureEditor {
                 let f = &current.fields;
                 suggest_task(&Facts {
                     name: f.name.clone(),
-                    address: self.address().to_string(),
+                    domain: hyperbox_signature::site::company_domain(&self.address().to_string()),
                     company: f.company.clone(),
                     logo: f.logo.clone(),
                     links: f.links.clone(),

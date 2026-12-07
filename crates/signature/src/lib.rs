@@ -10,6 +10,7 @@
 //! - [`kind_of`] and [`icon_png`]: link kinds and their icons as PNG bytes; [`ImageHost`]
 //!   uploads them and the logo to the image host.
 //! - [`sent::find`]: the signature a person already uses, found in their sent mail.
+//! - [`site::look`]: the company name and logo of a work address's website.
 //! - [`ai`]: the "suggest" and "change" tasks for `hyperbox-ai`, and the check of an answer.
 
 pub mod ai;
@@ -25,6 +26,7 @@ mod model;
 mod render;
 mod sanitize;
 pub mod sent;
+pub mod site;
 mod text;
 mod upload;
 

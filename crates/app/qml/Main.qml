@@ -153,15 +153,23 @@ Window {
     }
 
     // Settings › AI › AI in Hyperbox (docs/adr/0024): off until the person turns it on; an empty
-    // tool is the first one that is ready, an empty model the tool's own default. Agents cannot
-    // change these (not in AgentSettings' stores).
+    // backend is the first one that is ready, an empty model the backend's own default. Agents
+    // cannot change these (not in AgentSettings' stores).
     Settings {
         id: aiSettings
         location: AppInfo.settingsFile
         category: "ai"
         property bool enabled: false
-        property string tool: ""
+        property string backend: ""
         property string model: ""
+        // The key was `tool` before the backend had its own name: a saved choice moves once.
+        Component.onCompleted: {
+            const old = value("tool", "")
+            if (backend === "" && old !== "") {
+                setValue("backend", old)
+                backend = old
+            }
+        }
     }
 
     Settings {

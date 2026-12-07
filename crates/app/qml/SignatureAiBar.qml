@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Hyperbox.Ui
 
-// The AI bar under the preview (artboard Signatures): "Describe a change" with the tool's name, the
+// The AI bar under the preview (artboard Signatures): "Describe a change" with the AI backend's name, the
 // Ideas list while the field has focus and is empty (Up, Down, Enter; no row active when it opens),
 // the request with a spinner and Stop while AI works, and an error with Try again. With AI off, a
 // quiet tip in its place says what AI can do, with "Turn on AI" and a close for good. In a small
@@ -118,9 +118,9 @@ Item {
             anchors.fill: parent
             enter: "fade"
             enterDuration: Theme.duration.base
-            view: root.busy ? { key: root.editor.aiPhase === "changing" ? "changing" : "suggesting", now: root.loading ? "" : root.stepText, asked: root.editor.aiAsked, tool: root.editor.toolName }
+            view: root.busy ? { key: root.editor.aiPhase === "changing" ? "changing" : "suggesting", now: root.loading ? "" : root.stepText, asked: root.editor.aiAsked, backend: root.editor.backendName }
                 : root.editor.aiPhase === "error" ? { key: "error", message: root.editor.aiError }
-                : { key: "input", tool: root.editor.toolName }
+                : { key: "input", backend: root.editor.backendName }
             delegate: RowLayout {
                 id: row
                 property var view: ({ key: "input" })
@@ -195,7 +195,7 @@ Item {
                     textFormat: Text.StyledText
                     // While a first signature loads, the line above the paper names the step.
                     text: row.view.key === "suggesting" && root.loading ? qsTr("You can edit it when the design is ready")
-                        : row.view.key === "suggesting" ? (row.view.now || qsTr("%1 is writing a signature…").arg(row.view.tool))
+                        : row.view.key === "suggesting" ? (row.view.now || qsTr("%1 is writing a signature…").arg(row.view.backend))
                         : row.view.key === "changing" ? qsTr("Changing: ") + "<font color=\"" + Theme.fg + "\">“" + (row.view.asked ?? "").replace(/</g, "&lt;") + "”</font>"
                             + (row.view.now ? " · " + row.view.now : "")
                         : row.view.key === "error" ? (row.view.message ?? "").replace(/</g, "&lt;") : ""
@@ -227,7 +227,7 @@ Item {
                     Layout.rightMargin: 14
                     style: Theme.text.caption
                     color: Theme.fgSubtle
-                    text: row.view.tool ?? ""
+                    text: row.view.backend ?? ""
                 }
             }
         }

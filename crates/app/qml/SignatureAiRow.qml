@@ -42,10 +42,10 @@ SignatureSwap {
         onTriggered: root.seconds++
     }
     view: {
-        if (loadingStep !== "") return { key: "load", step: loadingStep, tool: editor.toolName, seconds: root.seconds, now: root.stepText }
+        if (loadingStep !== "") return { key: "load", step: loadingStep, backend: editor.backendName, seconds: root.seconds, now: root.stepText }
         if (looking) return { key: "look" }
         const label = editor.aiLabel
-        if (label !== "") return { key: label, canUndo: editor.canUndo, busy: root.busy, asked: root.changedAsk, tool: editor.toolName }
+        if (label !== "") return { key: label, canUndo: editor.canUndo, busy: root.busy, asked: root.changedAsk, backend: editor.backendName }
         if (editor.startNote !== "") return { key: "start-" + editor.startNote, count: editor.foundCount, aiOn: root.aiOn, busy: root.busy }
         if (aiOn) return { key: "offer", busy: root.busy }
         return { key: "none" }
@@ -81,7 +81,7 @@ SignatureSwap {
                 switch (row.view.key) {
                 case "look": return qsTr("Looking for your signature in your sent mail…")
                 case "load": return (row.view.step === "read" ? qsTr("Reading your sent mail")
-                                     : row.view.now || qsTr("%1 is designing your signature").arg(row.view.tool || qsTr("AI")))
+                                     : row.view.now || qsTr("%1 is designing your signature").arg(row.view.backend || qsTr("AI")))
                                     + (row.view.seconds >= 2 ? "<font color=\"" + Theme.fgMuted + "\" style=\"font-weight:400\"> · " + qsTr("%n s", "", row.view.seconds) + "</font>" : "")
                 case "suggested": return qsTr("Suggested by AI")
                 case "changed": return qsTr("Changed by AI") + (row.view.asked ? "<font color=\"" + Theme.fgMuted + "\" style=\"font-weight:400\"> · “" + row.view.asked.replace(/</g, "&lt;") + "”</font>" : "")
@@ -101,7 +101,7 @@ SignatureSwap {
             activeFocusOnTab: visible
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("What AI got")
-            Accessible.description: qsTr("%1 got your name, address, company and logo, and the signature from your sent mail.").arg(row.view.tool ?? "") + " " + qsTr("It got no messages.")
+            Accessible.description: qsTr("%1 got your name, address, company and logo, and the signature from your sent mail.").arg(row.view.backend ?? "") + " " + qsTr("It got no messages.")
             HoverHandler { id: infoHover; cursorShape: Qt.WhatsThisCursor }
             Icon { anchors.centerIn: parent; name: "info"; size: 13; color: infoHover.hovered ? Theme.fg : Theme.fgMuted }
             FocusRing { visible: info.activeFocus; radius: Theme.radiusXs }
@@ -127,7 +127,7 @@ SignatureSwap {
                         width: 280
                         spacing: 4
                         Label { width: parent.width; style: Theme.text.caption; color: Theme.fg; wrapMode: Text.WordWrap
-                            text: qsTr("%1 got your name, address, company and logo, and the signature from your sent mail.").arg(row.view.tool ?? "") }
+                            text: qsTr("%1 got your name, address, company and logo, and the signature from your sent mail.").arg(row.view.backend ?? "") }
                         Label { width: parent.width; style: Theme.text.caption; color: Theme.fg; wrapMode: Text.WordWrap; text: qsTr("It got no messages.") }
                     }
                 }

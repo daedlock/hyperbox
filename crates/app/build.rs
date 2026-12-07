@@ -140,7 +140,6 @@ fn main() {
                     "qml/SignatureColor.qml",
                     "qml/SignatureAiRow.qml",
                     "qml/SignatureAiBar.qml",
-                    "qml/SignatureAiLog.qml",
                     "qml/SignatureCode.qml",
                     "qml/SignatureSwap.qml",
                     "qml/SignaturePreview.qml",
@@ -169,7 +168,7 @@ fn main() {
             .files([
                 "src/account_setup.rs",
                 "src/agent_settings.rs",
-                "src/ai_tools.rs",
+                "src/ai_backends.rs",
                 "src/booking.rs",
                 "src/app_info.rs",
                 "src/updates.rs",

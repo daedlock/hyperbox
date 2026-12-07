@@ -1195,7 +1195,7 @@ Item {
         }
     }
 
-    // Settings › AI: the person's own AI tool (docs/adr/0024) and agents over MCP (docs/adr/0023).
+    // Settings › AI: the person's own AI backend (docs/adr/0024) and agents over MCP (docs/adr/0023).
     AiPage {
         id: aiPage
         visible: false
@@ -1203,11 +1203,11 @@ Item {
         back: root.narrow ? qsTr("Settings") : ""
         onBackClicked: root.showList()
         prefs: root.ai
-        tools: JSON.parse(AiTools.toolsJson)
-        looking: AiTools.looking
-        looked: AiTools.looked
+        backends: JSON.parse(AiBackends.backendsJson)
+        looking: AiBackends.looking
+        looked: AiBackends.looked
         openUrl: url => root.openUrl(url)
-        onLookRequested: AiTools.refresh()
+        onLookRequested: AiBackends.refresh()
         agents: root.aiAgents
         columns: root.aiColumns
         allowed: Agents.allowed

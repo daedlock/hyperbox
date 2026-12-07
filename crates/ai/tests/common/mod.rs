@@ -48,7 +48,7 @@ impl Fake {
     }
 
     /// Writes an executable `program` with `body` after the common start.
-    pub fn tool(&self, program: &str, body: &str) {
+    pub fn backend(&self, program: &str, body: &str) {
         let path = self.bin.join(program);
         std::fs::write(&path, format!("{HEAD}{body}")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();

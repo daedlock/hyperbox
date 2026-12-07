@@ -1,7 +1,7 @@
-//! One run of a tool: the process, its output lines, its limits and its stop.
+//! One run of a backend: the process, its output lines, its limits and its stop.
 //!
 //! The process gets its own process group, so a stop reaches everything it started. Stop
-//! order: SIGINT (the tool ends its turn), then SIGKILL to the group after a grace time. A run
+//! order: SIGINT (the backend ends its turn), then SIGKILL to the group after a grace time. A run
 //! whose owner goes away (the [`Run`] is dropped, the runtime ends) kills the group too.
 
 use std::ffi::OsString;
@@ -16,20 +16,20 @@ use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout};
 use tokio_util::sync::{CancellationToken, DropGuard};
 
+use crate::backend::{AiBackend, valid_model};
 use crate::env::Env;
 use crate::error::{AiError, FailKind};
 use crate::task::{Answer, MAX_PROMPT_BYTES, Task};
-use crate::tool::{Tool, valid_model};
 
 /// What a run reports while it works. The last event is always [`Event::Finished`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
-    /// The tool process started.
+    /// The backend process started.
     Started,
     /// A piece of the answer as the model writes it. For a task with a schema it is a piece of
     /// JSON; Codex sends its answer in one piece at the end.
     Delta(String),
-    /// The tool did something that is not answer text (it thinks, it starts a step).
+    /// The backend did something that is not answer text (it thinks, it starts a step).
     Activity,
     /// The tool calls one of its tools (a task with a workspace): its name and what it does
     /// ("curl -L … -o logo.png", an address), shortened.
@@ -42,7 +42,7 @@ pub enum Event {
         ok: bool,
         output: String,
     },
-    /// The provider refused a request for a time and the tool waits, then tries again.
+    /// The provider refused a request for a time and the backend waits, then tries again.
     Retrying {
         attempt: u32,
         max_attempts: Option<u32>,
@@ -52,7 +52,7 @@ pub enum Event {
     Finished(Result<Answer, AiError>),
 }
 
-/// Why the tool tries again.
+/// Why the backend tries again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetryReason {
     RateLimit,
@@ -154,19 +154,19 @@ pub(crate) struct Prepared {
     pub schema: String,
 }
 
-/// Checks the task and finds the tool.
-pub(crate) fn prepare(env: &Env, tool: Tool, task: &Task) -> Result<Prepared, AiError> {
+/// Checks the task and finds the backend.
+pub(crate) fn prepare(env: &Env, backend: AiBackend, task: &Task) -> Result<Prepared, AiError> {
     if !task.schema.is_object()
         || task.prompt.len() > MAX_PROMPT_BYTES
         || task.model.as_deref().is_some_and(|m| !valid_model(m))
     {
         return Err(AiError::Failed(FailKind::BadTask));
     }
-    let program = env.find(tool).ok_or(AiError::NotInstalled)?;
+    let program = env.find(backend).ok_or(AiError::NotInstalled)?;
     let cwd = match &task.workspace {
         Some(folder) => folder.clone(),
-        None => env.work_dir(tool).map_err(|e| {
-            log::warn!("ai: {}: no working folder: {}", tool.id(), e.kind());
+        None => env.work_dir(backend).map_err(|e| {
+            log::warn!("ai: {}: no working folder: {}", backend.id(), e.kind());
             AiError::Failed(FailKind::CouldNotStart)
         })?,
     };
@@ -182,7 +182,7 @@ pub(crate) fn prepare(env: &Env, tool: Tool, task: &Task) -> Result<Prepared, Ai
 
 /// One process start.
 pub(crate) struct Launch {
-    pub tool: Tool,
+    pub backend: AiBackend,
     pub program: PathBuf,
     pub args: Vec<OsString>,
     pub stdin: Vec<u8>,
@@ -190,7 +190,7 @@ pub(crate) struct Launch {
     pub vars: Vec<(OsString, OsString)>,
 }
 
-/// How a run ended for the tool's dialect.
+/// How a run ended for the backend's dialect.
 pub(crate) struct End<'a> {
     pub exit: Option<ExitStatus>,
     pub stderr: &'a str,
@@ -211,7 +211,7 @@ impl From<AiError> for Finish {
     }
 }
 
-/// A tool's output language: one JSON object per line.
+/// A backend's output language: one JSON object per line.
 pub(crate) trait Dialect: Send {
     /// Reads one line and adds the events it means.
     fn line(&mut self, value: Value, events: &mut Vec<Event>);
@@ -237,7 +237,7 @@ pub(crate) async fn drive(
     events: &mpsc::Sender<Event>,
 ) -> Result<(Value, Option<String>), Finish> {
     let limits = task.limits;
-    let tool = launch.tool;
+    let backend = launch.backend;
     let mut child = spawn(&launch).await?;
     let mut group = Group::new(&child);
 
@@ -281,7 +281,7 @@ pub(crate) async fn drive(
         if line.is_empty() {
             continue;
         }
-        // A line that is not an object is a notice of the tool, not part of the protocol.
+        // A line that is not an object is a notice of the backend, not part of the protocol.
         if line[0] != b'{' {
             skipped += 1;
             continue;
@@ -300,7 +300,7 @@ pub(crate) async fn drive(
     if skipped > 0 {
         log::debug!(
             "ai: {}: skipped {skipped} lines that are not JSON",
-            tool.id()
+            backend.id()
         );
     }
 
@@ -320,22 +320,22 @@ pub(crate) async fn drive(
         }
         Err(error) => {
             group.stop(&mut child, limits.stop_grace).await;
-            log_stderr(tool, stderr).await;
+            log_stderr(backend, stderr).await;
             return Err(error.into());
         }
     };
-    let stderr = log_stderr(tool, stderr).await;
+    let stderr = log_stderr(backend, stderr).await;
     dialect.finish(End {
         exit,
         stderr: &stderr,
     })
 }
 
-async fn log_stderr(tool: Tool, task: Option<tokio::task::JoinHandle<String>>) -> String {
+async fn log_stderr(backend: AiBackend, task: Option<tokio::task::JoinHandle<String>>) -> String {
     let Some(mut task) = task else {
         return String::new();
     };
-    // A child that the tool left behind can hold stderr open; the tail so far is enough.
+    // A child that the backend left behind can hold stderr open; the tail so far is enough.
     let text = match timeout(Duration::from_secs(1), &mut task).await {
         Ok(Ok(text)) => text,
         _ => {
@@ -349,7 +349,11 @@ async fn log_stderr(tool: Tool, task: Option<tokio::task::JoinHandle<String>>) -
             .rev()
             .nth(STDERR_LOG)
             .map_or(0, |(at, _)| at);
-        log::debug!("ai: {} stderr (end): {}", tool.id(), text[start..].trim());
+        log::debug!(
+            "ai: {} stderr (end): {}",
+            backend.id(),
+            text[start..].trim()
+        );
     }
     text
 }
@@ -366,10 +370,10 @@ async fn spawn(launch: &Launch) -> Result<Child, AiError> {
         .stderr(Stdio::piped())
         .process_group(0)
         .kill_on_drop(true);
-    spawn_command(&mut command, launch.tool).await
+    spawn_command(&mut command, launch.backend).await
 }
 
-async fn spawn_command(command: &mut Command, tool: Tool) -> Result<Child, AiError> {
+async fn spawn_command(command: &mut Command, backend: AiBackend) -> Result<Child, AiError> {
     let mut tries = 0;
     loop {
         match command.spawn() {
@@ -383,7 +387,7 @@ async fn spawn_command(command: &mut Command, tool: Tool) -> Result<Child, AiErr
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
             Err(e) => {
-                log::warn!("ai: {} did not start: {}", tool.id(), e.kind());
+                log::warn!("ai: {} did not start: {}", backend.id(), e.kind());
                 return Err(AiError::Failed(FailKind::CouldNotStart));
             }
         }
@@ -393,7 +397,7 @@ async fn spawn_command(command: &mut Command, tool: Tool) -> Result<Child, AiErr
 /// Runs a short command (`--version`, a sign-in check) and returns its exit code and stdout.
 /// `None` when it did not start or did not end in time.
 pub(crate) async fn run_short(
-    tool: Tool,
+    backend: AiBackend,
     program: &std::path::Path,
     args: &[&str],
     cwd: &std::path::Path,
@@ -412,7 +416,7 @@ pub(crate) async fn run_short(
         .stderr(Stdio::null())
         .process_group(0)
         .kill_on_drop(true);
-    let mut child = spawn_command(&mut command, tool).await.ok()?;
+    let mut child = spawn_command(&mut command, backend).await.ok()?;
     let mut group = Group::new(&child);
     let mut stdout = child.stdout.take()?;
     let work = async {
@@ -442,7 +446,7 @@ pub(crate) async fn run_short(
     }
 }
 
-/// The tool's process group. Dropped while armed, it kills the whole group.
+/// The backend's process group. Dropped while armed, it kills the whole group.
 struct Group {
     pgid: Option<libc::pid_t>,
 }
@@ -472,7 +476,7 @@ impl Group {
         self.pgid = None;
     }
 
-    /// After a normal exit: whatever the tool left running goes too.
+    /// After a normal exit: whatever the backend left running goes too.
     fn kill_rest(&mut self) {
         self.signal(libc::SIGKILL);
         self.pgid = None;

@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Fake, events, result, task};
-use hyperbox_ai::{AiError, Event, FailKind, RetryReason, SignIn, Tool, backend};
+use hyperbox_ai::{AiBackend, AiError, Event, FailKind, RetryReason, SignIn, driver};
 use serde_json::json;
 
 fn print(lines: &[&str]) -> String {
@@ -37,10 +37,10 @@ async fn success_reads_the_last_message() {
             r#"{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":5}}"#,
         ])
     );
-    fake.tool("codex", &body);
+    fake.backend("codex", &body);
     let mut task = task();
     task.model = Some("gpt-5.4-mini".into());
-    let all = events(backend(Tool::Codex, fake.env()).run(task.clone())).await;
+    let all = events(driver(AiBackend::Codex, fake.env()).run(task.clone())).await;
     assert_eq!(all[0], Event::Started);
     assert!(all.contains(&Event::Activity));
     let answer = result(&all).as_ref().expect("an answer");
@@ -74,7 +74,7 @@ async fn success_reads_the_last_message() {
 #[tokio::test]
 async fn words_are_no_answer() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "codex",
         &format!(
             "cat > /dev/null\n{}",
@@ -84,7 +84,7 @@ async fn words_are_no_answer() {
             ])
         ),
     );
-    let error = backend(Tool::Codex, fake.env())
+    let error = driver(AiBackend::Codex, fake.env())
         .run(task())
         .finish()
         .await
@@ -95,7 +95,7 @@ async fn words_are_no_answer() {
 #[tokio::test]
 async fn reconnects_then_rate_limit() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "codex",
         &format!(
             "cat > /dev/null\n{}exit 1\n",
@@ -107,7 +107,7 @@ async fn reconnects_then_rate_limit() {
             ])
         ),
     );
-    let all = events(backend(Tool::Codex, fake.env()).run(task())).await;
+    let all = events(driver(AiBackend::Codex, fake.env()).run(task())).await;
     assert!(all.contains(&Event::Retrying {
         attempt: 1,
         max_attempts: Some(5),
@@ -123,7 +123,7 @@ async fn reconnects_then_rate_limit() {
 #[tokio::test]
 async fn expired_sign_in() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "codex",
         &format!(
             "cat > /dev/null\n{}exit 1\n",
@@ -132,7 +132,7 @@ async fn expired_sign_in() {
             ])
         ),
     );
-    let error = backend(Tool::Codex, fake.env())
+    let error = driver(AiBackend::Codex, fake.env())
         .run(task())
         .finish()
         .await
@@ -143,14 +143,14 @@ async fn expired_sign_in() {
 #[tokio::test]
 async fn an_old_codex_is_outdated_and_never_runs_with_fewer_flags() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "codex",
         r#"echo run >> "$FAKE_LOG/runs"
 echo "error: unexpected argument '--ignore-user-config' found" >&2
 exit 2
 "#,
     );
-    let error = backend(Tool::Codex, fake.env())
+    let error = driver(AiBackend::Codex, fake.env())
         .run(task())
         .finish()
         .await
@@ -162,7 +162,7 @@ exit 2
 #[tokio::test]
 async fn status_reads_version_and_sign_in() {
     let fake = Fake::new();
-    fake.tool(
+    fake.backend(
         "codex",
         r#"case "$1" in
   --version) echo 'codex-cli 0.150.0' ;;
@@ -170,14 +170,14 @@ async fn status_reads_version_and_sign_in() {
 esac
 "#,
     );
-    let status = backend(Tool::Codex, fake.env()).status().await;
+    let status = driver(AiBackend::Codex, fake.env()).status().await;
     assert_eq!(
         status.install.as_ref().unwrap().version.as_deref(),
         Some("0.150.0")
     );
     assert_eq!(status.signed_in, SignIn::Yes);
 
-    fake.tool("codex", "echo 'Not logged in' >&2\nexit 1\n");
-    let status = backend(Tool::Codex, fake.env()).status().await;
+    fake.backend("codex", "echo 'Not logged in' >&2\nexit 1\n");
+    let status = driver(AiBackend::Codex, fake.env()).status().await;
     assert_eq!(status.signed_in, SignIn::No);
 }

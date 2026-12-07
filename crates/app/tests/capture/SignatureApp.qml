@@ -49,7 +49,7 @@ Item {
         look.setValue("motion", test.reduced ? "reduced" : "full")
         look.sync()
         ai.setValue("enabled", !test.aiOff)
-        ai.setValue("tool", "")
+        ai.setValue("backend", "")
         ai.setValue("model", "")
         ai.sync()
         sig.setValue("aiTipHidden", false)

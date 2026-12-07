@@ -6,15 +6,15 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::time::Instant;
 
+use crate::backend::AiBackend;
 use crate::env::Env;
 use crate::error::{AiError, FailKind, classify_text};
 use crate::run::{
     Dialect, End, Event, Finish, Launch, RetryReason, Run, drive, prepare, progress, run_short,
 };
-use crate::status::{SignIn, ToolStatus, parse_version};
+use crate::status::{BackendStatus, SignIn, parse_version};
 use crate::task::{Answer, Task, check_answer};
-use crate::tool::Tool;
-use crate::{Backend, BoxFuture};
+use crate::{BoxFuture, Driver};
 
 /// Claude Code's refusal of `--strict-mcp-config` when an administrator's MCP file exists.
 const MANAGED_MCP_REFUSAL: &str = "cannot use --strict-mcp-config when an enterprise mcp config";
@@ -23,25 +23,25 @@ pub(crate) struct Claude {
     pub env: Env,
 }
 
-impl Backend for Claude {
-    fn tool(&self) -> Tool {
-        Tool::ClaudeCode
+impl Driver for Claude {
+    fn backend(&self) -> AiBackend {
+        AiBackend::ClaudeCode
     }
 
-    fn status(&self) -> BoxFuture<'_, ToolStatus> {
+    fn status(&self) -> BoxFuture<'_, BackendStatus> {
         Box::pin(status(&self.env))
     }
 
     fn run(&self, task: Task) -> Run {
         let env = self.env.clone();
         Run::start(move |stop, events| async move {
-            let prepared = prepare(&env, Tool::ClaudeCode, &task)?;
+            let prepared = prepare(&env, AiBackend::ClaudeCode, &task)?;
             let deadline = Instant::now() + task.limits.total;
             progress(&events, Event::Started);
             let mut strict_mcp = true;
             loop {
                 let launch = Launch {
-                    tool: Tool::ClaudeCode,
+                    backend: AiBackend::ClaudeCode,
                     program: prepared.program.clone(),
                     args: args(&task, &prepared.schema, strict_mcp),
                     stdin: task.prompt.clone().into_bytes(),
@@ -148,20 +148,20 @@ pub(crate) fn args(task: &Task, schema: &str, strict_mcp: bool) -> Vec<OsString>
     args.into_iter().map(OsString::from).collect()
 }
 
-async fn status(env: &Env) -> ToolStatus {
-    let tool = Tool::ClaudeCode;
-    let Some(program) = env.find(tool) else {
-        return ToolStatus::not_installed(tool);
+async fn status(env: &Env) -> BackendStatus {
+    let backend = AiBackend::ClaudeCode;
+    let Some(program) = env.find(backend) else {
+        return BackendStatus::not_installed(backend);
     };
-    let Ok(cwd) = env.work_dir(tool) else {
-        return ToolStatus::installed(tool, program, None, SignIn::Unknown);
+    let Ok(cwd) = env.work_dir(backend) else {
+        return BackendStatus::installed(backend, program, None, SignIn::Unknown);
     };
     let vars = env.vars_for(&program);
     let limit = Duration::from_secs(15);
     let (version, auth) = tokio::join!(
-        run_short(tool, &program, &["--version"], &cwd, &vars, limit),
+        run_short(backend, &program, &["--version"], &cwd, &vars, limit),
         run_short(
-            tool,
+            backend,
             &program,
             &["auth", "status", "--json"],
             &cwd,
@@ -182,7 +182,7 @@ async fn status(env: &Env) -> ToolStatus {
         },
         None => SignIn::Unknown,
     };
-    ToolStatus::installed(tool, program, version, signed_in)
+    BackendStatus::installed(backend, program, version, signed_in)
 }
 
 /// Reads Claude Code's stream: `system` (`init`, `api_retry`), `stream_event` (the partial
@@ -523,8 +523,8 @@ mod tests {
         ] {
             assert!(args.iter().any(|a| a == flag), "{flag}");
         }
-        let tools = args.iter().position(|a| a == "--tools").unwrap();
-        assert_eq!(args[tools + 1], "");
+        let backends = args.iter().position(|a| a == "--tools").unwrap();
+        assert_eq!(args[backends + 1], "");
         assert!(args.iter().any(|a| a == r#"{"disableAllHooks":true}"#));
         assert!(!args.iter().any(|a| a.contains("PRIVATE")));
         assert!(!args.iter().any(|a| a == "--bare"));

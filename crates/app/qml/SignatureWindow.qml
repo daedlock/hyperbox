@@ -44,24 +44,20 @@ T.Popup {
     property bool darkPaper: false
     property bool phone: false
     property bool html: false
-    // The AI log panel (Log in the tool row).
+    // The AI log panel (Log in the toolbar).
     property bool showLog: false
     // What the AI run does now, in words: the line above the preview and the AI bar show it.
-    readonly property string stepText: {
-        const tool = editor.toolName || qsTr("AI")
-        switch (editor.aiStep) {
-        case "thinking": return qsTr("%1 is thinking").arg(tool)
-        case "web": return qsTr("Searching the web")
-        case "download": return qsTr("Downloading an image")
-        case "image": return qsTr("Editing an image")
-        case "working": return qsTr("%1 is working").arg(tool)
-        case "layout": return qsTr("Laying out the signature")
-        case "details": return qsTr("Filling in your details")
-        case "drawing": return qsTr("Drawing images")
-        case "images": return qsTr("Getting the images")
-        case "retrying": return qsTr("The provider is busy. Trying again")
-        }
-        return ""
+    readonly property string stepText: aiStep.text
+    readonly property AiStep aiStep: AiStep {
+        step: editor.aiStep
+        backendName: editor.backendName
+        words: ({
+            download: qsTr("Downloading an image"),
+            layout: qsTr("Laying out the signature"),
+            details: qsTr("Filling in your details"),
+            drawing: qsTr("Drawing images"),
+            images: qsTr("Getting the images")
+        })
     }
     property string changedAsk: ""
     // The sent-mail line shows only when the search takes more than 200 ms.
@@ -153,7 +149,7 @@ T.Popup {
 
     SignatureEditor {
         id: editor
-        tool: win.ai?.tool ?? ""
+        backend: win.ai?.backend ?? ""
         aiModel: win.ai?.model ?? ""
         onSaved: win.leave()
         onSaveFailed: message => {
@@ -293,19 +289,19 @@ T.Popup {
                 rowSpacing: 0
                 columnSpacing: 0
 
-                // The canvas: the tools and the paper (or the HTML split).
+                // The canvas: the toolbar and the paper (or the HTML split).
                 Rectangle {
                     id: canvas
                     Layout.fillWidth: true
                     Layout.fillHeight: !win.compact
                     Layout.preferredHeight: win.compact ? implicitHeight : -1
-                    implicitHeight: tools.implicitHeight + 12 + (win.html ? split.implicitHeight : stageColumn.implicitHeight + 36)
+                    implicitHeight: toolbar.implicitHeight + 12 + (win.html ? split.implicitHeight : stageColumn.implicitHeight + 36)
                     color: Theme.surface.hslLightness < 0.5 ? Theme.canvas : Theme.chrome
                     // The sheet's corner: the canvas meets it in a wide sheet.
                     bottomLeftRadius: win.compact ? 0 : Theme.radiusXl
 
                     RowLayout {
-                        id: tools
+                        id: toolbar
                         anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 12; leftMargin: 16; rightMargin: 16 }
                         spacing: 8
                         Segmented {
@@ -357,7 +353,7 @@ T.Popup {
                     Flickable {
                         id: stage
                         visible: !win.html
-                        anchors { left: parent.left; right: parent.right; top: tools.bottom; bottom: parent.bottom }
+                        anchors { left: parent.left; right: parent.right; top: toolbar.bottom; bottom: parent.bottom }
                         contentHeight: stageColumn.implicitHeight + (win.compact ? 36 : 140)
                         interactive: !win.compact && contentHeight > height
                         clip: true
@@ -418,7 +414,7 @@ T.Popup {
                     GridLayout {
                         id: split
                         visible: win.html
-                        anchors { left: parent.left; right: parent.right; top: tools.bottom; bottom: win.compact ? undefined : parent.bottom; margins: win.compact ? 12 : 16; topMargin: 12 }
+                        anchors { left: parent.left; right: parent.right; top: toolbar.bottom; bottom: win.compact ? undefined : parent.bottom; margins: win.compact ? 12 : 16; topMargin: 12 }
                         columns: win.compact ? 1 : 2
                         columnSpacing: 16
                         rowSpacing: 16
@@ -464,17 +460,18 @@ T.Popup {
                         onTipClosed: prefs.aiTipHidden = true
                     }
 
-                    SignatureAiLog {
+                    AiLog {
                         objectName: "signatureAiLog"
                         visible: win.showLog && !win.html
-                        editor: editor
+                        log: editor.aiLog
+                        stream: editor.aiStream
                         anchors {
                             bottom: parent.bottom
                             bottomMargin: win.compact ? 12 : aiBar.height + 28
                             horizontalCenter: parent.horizontalCenter
                         }
                         width: Math.min(600, parent.width - 48)
-                        height: Math.min(implicitHeight, parent.height - tools.height - 120)
+                        height: Math.min(implicitHeight, parent.height - toolbar.height - 120)
                         onCloseRequested: win.showLog = false
                     }
                 }

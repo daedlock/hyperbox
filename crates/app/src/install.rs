@@ -100,7 +100,8 @@ pub fn decide(facts: &Facts) -> Kind {
     }
 }
 
-/// How this copy was installed, decided once from the facts of this process.
+/// How this copy was installed, decided once from the facts of this process. Ask it only after
+/// `updater::startup()` (main.rs): before it, a release has no updater yet and stays a source build.
 pub fn kind() -> &'static Kind {
     static KIND: OnceLock<Kind> = OnceLock::new();
     KIND.get_or_init(|| {

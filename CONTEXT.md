@@ -68,6 +68,14 @@ _Avoid_: Persona, send-as (Gmail's word)
 The text Hyperbox adds at the end of a Draft for its Identity; it follows a change of From until the person edits it.
 _Avoid_: Footer, sign-off
 
+**Signature design**:
+How a Signature looks: one of Hyperbox's three designs (plain, logo beside, logo above), a design AI wrote with its fields marked, or the person's own HTML (docs/adr/0025).
+_Avoid_: Template, layout, theme
+
+**Image host**:
+Hyperbox's public store for the images of a Signature (the logo and the link icons) at `r2.hyperbox.email`, so every mail program can show them; an image's address is the hash of its bytes.
+_Avoid_: CDN, upload server, image proxy
+
 **Snippet**:
 Text the person saves under a name (Settings › Compose › Snippets) and puts in a Draft with ";" or Ctrl ;. Variables in braces (`{first_name}`) take the Draft's values; one with no value stays visible, and the checks before a send ask about it.
 _Avoid_: Template, canned response

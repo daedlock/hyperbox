@@ -19,26 +19,26 @@ QtObject {
     // Colors
     readonly property color canvas: _palette.canvas
     readonly property color surface: _palette.surface
-    readonly property color surfaceCard: islands ? _palette.islandCard : _palette.surfaceCard
-    readonly property color surfaceCardHover: islands ? _palette.islandCardHover : _palette.surfaceCardHover
-    readonly property color surfaceCardPressed: islands ? _palette.islandCardPressed : _palette.surfaceCardPressed
+    readonly property color surfaceCard: islands ? islandCard : _palette.surfaceCard
+    readonly property color surfaceCardHover: islands ? islandCardHover : _palette.surfaceCardHover
+    readonly property color surfaceCardPressed: islands ? islandCardPressed : _palette.surfaceCardPressed
     readonly property color surfaceRaised: _palette.surfaceRaised
     readonly property color surfaceRaisedHover: _palette.surfaceRaisedHover
     readonly property color surfaceRaisedSelected: _palette.surfaceRaisedSelected
-    readonly property color surfaceHover: islands ? _palette.islandHover : _palette.surfaceHover
-    readonly property color surfaceSelected: islands ? _palette.islandSelected : _palette.surfaceSelected
-    readonly property color surfacePressed: islands ? _palette.islandPressed : _palette.surfacePressed
-    readonly property color chrome: _palette.chrome
-    readonly property color chromeHover: _palette.chromeHover
-    readonly property color chromeSelected: _palette.chromeSelected
-    readonly property color chromePressed: _palette.chromePressed
-    readonly property color island: _palette.island
-    readonly property color islandCard: _palette.islandCard
-    readonly property color islandCardHover: _palette.islandCardHover
-    readonly property color islandCardPressed: _palette.islandCardPressed
-    readonly property color islandHover: _palette.islandHover
-    readonly property color islandSelected: _palette.islandSelected
-    readonly property color islandPressed: _palette.islandPressed
+    readonly property color surfaceHover: islands ? islandHover : _palette.surfaceHover
+    readonly property color surfaceSelected: islands ? islandSelected : _palette.surfaceSelected
+    readonly property color surfacePressed: islands ? islandPressed : _palette.surfacePressed
+    readonly property color chrome: inverted ? _palette.invertedChrome : _palette.chrome
+    readonly property color chromeHover: inverted ? _palette.invertedChromeHover : _palette.chromeHover
+    readonly property color chromeSelected: inverted ? _palette.invertedChromeSelected : _palette.chromeSelected
+    readonly property color chromePressed: inverted ? _palette.invertedChromePressed : _palette.chromePressed
+    readonly property color island: inverted ? _palette.invertedIsland : _palette.island
+    readonly property color islandCard: inverted ? _palette.invertedIslandCard : _palette.islandCard
+    readonly property color islandCardHover: inverted ? _palette.invertedIslandCardHover : _palette.islandCardHover
+    readonly property color islandCardPressed: inverted ? _palette.invertedIslandCardPressed : _palette.islandCardPressed
+    readonly property color islandHover: inverted ? _palette.invertedIslandHover : _palette.islandHover
+    readonly property color islandSelected: inverted ? _palette.invertedIslandSelected : _palette.islandSelected
+    readonly property color islandPressed: inverted ? _palette.invertedIslandPressed : _palette.islandPressed
     readonly property color controlThumb: _palette.controlThumb
     readonly property color line: _palette.line
     readonly property color lineStrong: _palette.lineStrong
@@ -130,10 +130,13 @@ QtObject {
     readonly property color calToday: _palette.calToday
     readonly property color calOnToday: _palette.calOnToday
 
-    // The layout (Settings › Appearance): classic | islands. Navigation sits on these colors,
-    // so every theme works in both layouts: surface in classic, chrome on islands.
+    // The layout (Settings › Appearance): classic | islands | inverted. Navigation sits on these
+    // colors, so every theme works in every layout: surface in classic, chrome on islands.
+    // Islands sit above a darker ground (Linear's order in dark themes); inverted islands sit
+    // below a lighter one (JetBrains Islands).
     property string layout: "classic"
-    readonly property bool islands: layout === "islands"
+    readonly property bool inverted: layout === "inverted"
+    readonly property bool islands: layout === "islands" || inverted
     readonly property color navGround: islands ? chrome : surface
     readonly property color navHover: islands ? chromeHover : surfaceHover
     readonly property color navSelected: islands ? chromeSelected : surfaceSelected
@@ -302,6 +305,17 @@ QtObject {
             islandHover: "#202124",
             islandSelected: "#252528",
             islandPressed: "#29292d",
+            invertedChrome: "#252528",
+            invertedChromeHover: "#2d2d31",
+            invertedChromeSelected: "#353538",
+            invertedChromePressed: "#3a3a3e",
+            invertedIsland: "#1a1a1d",
+            invertedIslandCard: "#232326",
+            invertedIslandCardHover: "#2b2b2e",
+            invertedIslandCardPressed: "#323235",
+            invertedIslandHover: "#1f1f22",
+            invertedIslandSelected: "#27272a",
+            invertedIslandPressed: "#2d2d31",
             controlThumb: "#3a3a3e",
             line: "#29292c",
             lineStrong: "#3b3b3e",
@@ -425,6 +439,17 @@ QtObject {
             islandHover: "#eeeef1",
             islandSelected: "#e3e3e6",
             islandPressed: "#d9d9dc",
+            invertedChrome: "#eaeaed",
+            invertedChromeHover: "#f1f1f4",
+            invertedChromeSelected: "#ffffff",
+            invertedChromePressed: "#e1e1e4",
+            invertedIsland: "#ffffff",
+            invertedIslandCard: "#ffffff",
+            invertedIslandCardHover: "#f1f1f4",
+            invertedIslandCardPressed: "#e7e7ea",
+            invertedIslandHover: "#eeeef1",
+            invertedIslandSelected: "#e3e3e6",
+            invertedIslandPressed: "#d9d9dc",
             controlThumb: "#ffffff",
             line: "#e3e3e6",
             lineStrong: "#d1d1d3",
@@ -548,6 +573,17 @@ QtObject {
             islandHover: "#1c231e",
             islandSelected: "#212723",
             islandPressed: "#252c27",
+            invertedChrome: "#212723",
+            invertedChromeHover: "#29302b",
+            invertedChromeSelected: "#313733",
+            invertedChromePressed: "#363d38",
+            invertedIsland: "#151c17",
+            invertedIslandCard: "#1f2521",
+            invertedIslandCardHover: "#272d29",
+            invertedIslandCardPressed: "#2e3530",
+            invertedIslandHover: "#1b211d",
+            invertedIslandSelected: "#242925",
+            invertedIslandPressed: "#29302b",
             controlThumb: "#363d38",
             line: "#242b26",
             lineStrong: "#363d38",
@@ -671,6 +707,17 @@ QtObject {
             islandHover: "#eaf1ec",
             islandSelected: "#dfe6e1",
             islandPressed: "#d5dbd6",
+            invertedChrome: "#e5ece7",
+            invertedChromeHover: "#edf4ef",
+            invertedChromeSelected: "#fafffc",
+            invertedChromePressed: "#dce3de",
+            invertedIsland: "#fafffc",
+            invertedIslandCard: "#fafffc",
+            invertedIslandCardHover: "#edf4ef",
+            invertedIslandCardPressed: "#e2e9e4",
+            invertedIslandHover: "#eaf1ec",
+            invertedIslandSelected: "#dfe6e1",
+            invertedIslandPressed: "#d5dbd6",
             controlThumb: "#ffffff",
             line: "#dfe6e1",
             lineStrong: "#ccd3ce",

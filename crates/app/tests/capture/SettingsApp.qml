@@ -21,7 +21,7 @@ Item {
     readonly property bool busy: true
     readonly property var args: Qt.application.arguments.filter(a => !a.startsWith("-qmljsdebugger="))
     readonly property string out: args[2]
-    readonly property var parts: String(out).split("/").pop().replace(/\.png$/, "").match(/^([\w+]+)-(dark|light)-(classic|islands)-(\d+)x(\d+)$/)
+    readonly property var parts: String(out).split("/").pop().replace(/\.png$/, "").match(/^([\w+]+)-(dark|light)-(classic|islands|inverted)-(\d+)x(\d+)$/)
     readonly property string page: parts[1].split("+")[0]
     readonly property string state: parts[1].split("+")[1] ?? ""
     readonly property string theme: parts[2]

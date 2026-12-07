@@ -614,14 +614,15 @@ Item {
                 }
                 SettingRow {
                     title: qsTr("Layout")
-                    description: qsTr("Islands sets the panes apart.")
+                    description: qsTr("Islands sets the panes apart. Inverted puts them on a lighter ground.")
                     Segmented {
                         id: layoutControl
                         Layout.preferredWidth: 240
                         label: qsTr("Layout")
                         options: [
                             { value: "classic", label: qsTr("Classic") },
-                            { value: "islands", label: qsTr("Islands") }
+                            { value: "islands", label: qsTr("Islands") },
+                            { value: "inverted", label: qsTr("Inverted") }
                         ]
                         value: root.appearance.layout
                         onActivated: v => root.appearance.layout = v

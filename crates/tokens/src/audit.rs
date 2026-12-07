@@ -156,6 +156,16 @@ pub const STATUS_SEPARATION: f64 = 6.0;
 /// ΔE between two status colors, in normal vision, so success never reads as warning.
 pub const STATUS_PAIR_SEPARATION: f64 = 8.0;
 
+/// The steps a state color keeps from the color under it: (ground, state, contrast), in the order a
+/// repair moves them (a hover before the pressed color past it).
+pub const STATE_STEPS: [(&str, &str, f64); 5] = [
+    ("surface-card", "surface-card-hover", 1.1),
+    ("surface-card-hover", "surface-card-pressed", 1.05),
+    ("surface-raised", "surface-raised-hover", 1.08),
+    ("surface", "surface-hover", 1.08),
+    ("surface-hover", "surface-selected", 1.08),
+];
+
 /// Reads colors of one theme by token name.
 pub struct Palette<'a>(pub &'a ThemeColors);
 
@@ -201,13 +211,7 @@ pub fn audit(colors: &ThemeColors) -> Result<Vec<String>, Error> {
             fails.push(format!("fg-disabled on {g} < 4.5"));
         }
     }
-    for (a, b, need) in [
-        ("surface-card", "surface-card-hover", 1.1),
-        ("surface-card-hover", "surface-card-pressed", 1.05),
-        ("surface-raised", "surface-raised-hover", 1.08),
-        ("surface", "surface-hover", 1.08),
-        ("surface-hover", "surface-selected", 1.08),
-    ] {
+    for (a, b, need) in STATE_STEPS {
         let ratio = contrast(p.rgb(a)?, p.rgb(b)?);
         if ratio < need {
             fails.push(format!("state {a}→{b} {ratio:.2} < {need}"));

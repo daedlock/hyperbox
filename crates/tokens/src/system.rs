@@ -17,8 +17,8 @@ use serde_json::{Map, Value};
 
 use crate::Error;
 use crate::audit::{
-    self, DOT_SEPARATION, DOTS, Palette, RULES, STATUS, STATUS_PAIR_SEPARATION, STATUS_SEPARATION,
-    ThemeColors,
+    self, DOT_SEPARATION, DOTS, Palette, RULES, STATE_STEPS, STATUS, STATUS_PAIR_SEPARATION,
+    STATUS_SEPARATION, ThemeColors,
 };
 use crate::color::{Oklch, Vision, contrast, delta_e, over};
 use crate::model::Tokens;
@@ -188,8 +188,13 @@ pub(crate) fn build(
                 h: (v.h + accent.h - sample_accent.h).rem_euclid(360.0),
                 ..v
             },
+            // A light theme's ground is its own color (Solarized's cream, Gruvbox's paper): its
+            // grounds take the neutral's full chroma, where the sample is near gray. Text and dark
+            // grounds keep the gentle scale.
             (Role::Neutral, _, Some((hue, chroma))) => Oklch {
-                c: v.c * (chroma / sample_neutral.c).clamp(0.0, 2.0),
+                c: v.c
+                    * (chroma / sample_neutral.c)
+                        .clamp(0.0, if !dark && is_ground(name) { 12.0 } else { 2.0 }),
                 h: (v.h + hue - sample_neutral.h).rem_euclid(360.0),
                 ..v
             },
@@ -198,7 +203,14 @@ pub(crate) fn build(
                 continue;
             }
         };
-        colors.insert(name.clone(), moved.into_gamut().to_string());
+        // A ground that moves next is fitted to the gamut after the move: near white there is no
+        // room for its chroma, at its new lightness there is.
+        let moved = if ground_shift != 0.0 && is_ground(name) {
+            moved
+        } else {
+            moved.into_gamut()
+        };
+        colors.insert(name.clone(), moved.to_string());
     }
     if ground_shift != 0.0 {
         for (_, value) in colors.iter_mut().filter(|(n, _)| is_ground(n)) {
@@ -222,6 +234,7 @@ pub(crate) fn build(
             repair(&mut colors, rule.token, dark)?;
         }
     }
+    keep_states_apart(&mut colors, dark)?;
     if ground_shift != 0.0 {
         keep_disabled_readable(&mut colors, dark)?;
     }
@@ -251,6 +264,24 @@ pub fn palettes_json(tokens: &Tokens, desktop: &DesktopColors) -> Result<String,
         out.insert(scheme.theme_id().to_string(), Value::Object(palette));
     }
     serde_json::to_string(&Value::Object(out)).map_err(|e| Error::new(e.to_string()))
+}
+
+/// Each state color keeps its step from the color under it (the audit's state rule). A strongly
+/// tinted light ground can shrink a step: the state moves further from its ground.
+fn keep_states_apart(colors: &mut ThemeColors, dark: bool) -> Result<(), Error> {
+    let step = if dark { L_STEP } else { -L_STEP };
+    for (ground, state, need) in STATE_STEPS {
+        let mut v = Palette(colors).get(state)?;
+        while contrast(Palette(colors).rgb(ground)?, v.srgb()) < need && v.l > 0.0 && v.l < 1.0 {
+            v = Oklch {
+                l: (v.l + step).clamp(0.0, 1.0),
+                ..v
+            }
+            .into_gamut();
+            colors.insert(state.to_string(), v.to_string());
+        }
+    }
+    Ok(())
 }
 
 /// Disabled text keeps 4.5:1 on the grounds a disabled control sits on (the audit's rule). Only a

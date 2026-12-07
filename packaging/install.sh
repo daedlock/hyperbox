@@ -2,12 +2,12 @@
 # Hyperbox installer: curl -fsSL https://hyperbox.email/install.sh | sh
 #
 # It installs the AppImage for your user, as ~/Applications/Hyperbox.AppImage (the usual place
-# for AppImages, a folder you can write to, so the app updates itself in place), links ~/.local/bin/hyperbox to it, and adds Hyperbox to
-# your launcher. Run it again to update or repair; `sh -s -- --uninstall` removes it. A Hyperbox
-# AppImage that you put in another place, as old as the release or older, is updated there: the
-# folder and the name are yours. When that copy is newer, managed by another tool (an AppImage
-# manager), or is the AUR package, it stops and changes nothing; `--force` installs its own copy
-# anyway.
+# for AppImages, a folder you can write to, so the app updates itself in place), links
+# ~/.local/bin/hyperbox to it, and adds Hyperbox to your launcher. It looks only at that file: an
+# older one is updated, the same one repaired, a newer one left as it is. AppImages in other
+# places are the person's; it does not look for them. Run it again to update or repair;
+# `sh -s -- --uninstall` removes it. With the AUR package installed, it stops; `--force` installs
+# the AppImage anyway.
 # docs/install.md has the same steps by hand. Everything runs from main() at the end, so a cut
 # download runs nothing.
 #
@@ -43,7 +43,7 @@ Install Hyperbox: hyper fast email client for the modern human, written in Rust.
 Options:
   --version X.Y.Z   install this release, not the latest (the app then updates itself)
   --uninstall       remove Hyperbox; your mail, settings and secrets stay
-  --force           install, also when Hyperbox is installed already in another place
+  --force           install, also when the AUR package (hyperbox-bin) is installed
   -h, --help        show this help
 
 Environment:
@@ -872,7 +872,8 @@ linux_install() {
         err "Cannot reach GitHub to download Hyperbox." "Check your network, then run this again."
     fi
     find_asset "linux-$arch" AppImage
-    check_other_install
+    check_aur
+    check_installed
     if have pacman && [ "$aur" = no ]; then
         say "Arch Linux: the AUR package is the native choice (pacman updates it):"
         cmd "yay -S hyperbox-bin"
@@ -897,15 +898,7 @@ linux_install() {
         fi
         ok "Checksum OK."
         chmod 755 "$tmp/$asset"
-        if [ "${app%/*}" != "$install_dir" ]; then
-            # Another folder may be on another file system: copy next to the AppImage first, so
-            # the AppImage changes with one rename.
-            part="${app%/*}/.Hyperbox.install.part"
-            cp "$tmp/$asset" "$part" && mv -f "$part" "$app" ||
-                { rm -f "$part"; err "Cannot write to ${app%/*}." "Check that you can write to it, then run this again."; }
-        else
-            mv -f "$tmp/$asset" "$app"
-        fi
+        mv -f "$tmp/$asset" "$app"
         ok "Installed $app"
     fi
 
@@ -940,16 +933,10 @@ linux_install() {
         fi
         note "It updates itself. Run this installer again to repair it."
     fi
-    if [ -n "$others" ] || [ "$aur" = yes ]; then
+    if [ "$aur" = yes ]; then
         printf '\n'
-        warn "Two copies of Hyperbox are installed now, and each one updates itself. Keep only one."
-        if [ "$aur" = yes ]; then
-            note "To remove the AUR package: sudo pacman -R hyperbox-bin"
-        fi
-        printf '%s\n' "$others" | while IFS= read -r other; do
-            [ -n "$other" ] || continue
-            note "To remove the other one, use the tool that installed it, or: rm \"$other\""
-        done
+        warn "Two copies of Hyperbox are installed now: the AUR package and this AppImage. Keep only one."
+        note "To remove the AUR package: sudo pacman -R hyperbox-bin"
         note "To remove this one: curl -fsSL https://hyperbox.email/install.sh | sh -s -- --uninstall"
     fi
     printf '\n'
@@ -976,138 +963,39 @@ running() {
     have pgrep && pgrep -f -- "^$1( |\$)" >/dev/null 2>&1
 }
 
-# --- another install --------------------------------------------------------------------------
+# --- what is installed -----------------------------------------------------------------------
 
-# Another Hyperbox (an AppImage in another place, the AUR package) updates itself: a second copy
-# means two updaters and two launcher entries. One AppImage that the person put somewhere, older
-# than the release or the same, is updated or repaired in its place (`app` becomes its path): the
-# folder and the name are theirs. Else (a newer one, one that another tool manages),
-# without --force, say where it is and stop; never change the other copy or its files. Sets
-# `others` (one path per line) and `aur`.
-check_other_install() {
+# The AUR package updates itself with pacman: a second copy means two updaters and two launcher
+# entries. Without --force, say so and stop. Sets `aur`.
+check_aur() {
     aur=no
     if have pacman && pacman -Q hyperbox-bin >/dev/null 2>&1; then
         aur=yes
     fi
-    app_real=$(readlink -f -- "$app" 2>/dev/null) || app_real=$app
-    others=$(other_appimages | awk 'NF && !seen[$0]++')
-    [ -n "$others" ] || [ "$aur" = yes ] || return 0
+    [ "$aur" = yes ] || return 0
     if [ "$force" = yes ]; then
-        [ "$aur" = no ] || warn "Hyperbox is installed with pacman (hyperbox-bin) already."
-        printf '%s\n' "$others" | while IFS= read -r other; do
-            [ -z "$other" ] || warn "Hyperbox is installed already at $other."
-        done
-        say "--force: installing a second copy."
+        warn "Hyperbox is installed with pacman (hyperbox-bin) already."
+        say "--force: installing the AppImage too."
         return 0
     fi
-    other_version=""
-    if [ "$aur" = no ] && [ "$(printf '%s\n' "$others" | wc -l)" -eq 1 ]; then
-        other_version=$(appimage_version "$others")
-        if [ -n "$other_version" ] && [ -n "$release_version" ] &&
-            version_ge "$release_version" "$other_version" && ! managed "$others"; then
-            if running "$others"; then
-                err "Hyperbox $other_version is running from $others." \
-                    "Quit it first (tray menu > Quit, or Ctrl+Q), then run this again: it updates that copy."
-            fi
-            if [ "$other_version" = "$release_version" ]; then
-                say "Hyperbox $other_version is installed at $others; checking it there."
-            else
-                say "Hyperbox $other_version is installed at $others; updating it there."
-            fi
-            app=$others
-            app_real=$app
-            others=""
-            return 0
-        fi
-    fi
-    if [ "$aur" = yes ]; then
-        say "Hyperbox is installed with pacman (hyperbox-bin). Update it with:"
-        cmd "yay -Syu hyperbox-bin"
-    fi
-    printf '%s\n' "$others" | while IFS= read -r other; do
-        [ -z "$other" ] || say "Hyperbox${other_version:+ $other_version} is already installed at $other (it updates itself)."
-    done
-    if [ -n "$other_version" ] && managed "$others"; then
-        note "Another tool manages that copy (its launcher entry names it); update it with that tool."
-    fi
+    say "Hyperbox is installed with pacman (hyperbox-bin). Update it with:"
+    cmd "yay -Syu hyperbox-bin"
     say "${bold}Nothing to do.${reset}"
-    if [ -e "$app" ]; then
-        note "This installer's copy at $app is a second one. To remove it:"
-        note "curl -fsSL https://hyperbox.email/install.sh | sh -s -- --uninstall"
-    fi
-    note "To install this installer's own copy anyway (two copies, two updaters), add --force:"
+    note "To install the AppImage anyway (two copies, two updaters), add --force:"
     note "curl -fsSL https://hyperbox.email/install.sh | sh -s -- --force"
     printf '\n'
     exit 0
 }
 
-# The Hyperbox AppImages in other places than $app: the ones that the launcher entry, the D-Bus
-# service file, a running Hyperbox and the `hyperbox` on the PATH name.
-other_appimages() {
-    for file in "$entry" "$service"; do
-        [ -f "$file" ] || continue
-        exec_paths "$file" | while IFS= read -r p; do other_appimage "$p"; done
-    done
-    if have pgrep; then
-        # The AppImage's runtime runs the AppImage file itself; the app in its mount has $APPIMAGE.
-        for pid in $(pgrep -f -i hyperbox 2>/dev/null); do
-            other_appimage "$(readlink "/proc/$pid/exe" 2>/dev/null)"
-            other_appimage "$(tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | sed -n 's/^APPIMAGE=//p')"
-        done
-    fi
-    if on_path=$(command -v hyperbox 2>/dev/null); then
-        other_appimage "$on_path"
-    fi
-}
-
-# exec_paths FILE: the absolute paths in the Exec and TryExec lines of a desktop entry or D-Bus
-# service file. Exec is split as the desktop entry spec does (words, "quoted" with \ escapes), so
-# a path in `sh -c "... || exec ..." "<path>"` or in an action is found too. TryExec is one path.
-exec_paths() {
-    awk '
-        /^TryExec=/ { print substr($0, 9); next }
-        /^Exec=/ {
-            s = substr($0, 6)
-            while (s != "") {
-                c = substr(s, 1, 1)
-                if (c == " ") { s = substr(s, 2); continue }
-                t = ""
-                if (c == "\"") {
-                    s = substr(s, 2)
-                    while (s != "" && substr(s, 1, 1) != "\"") {
-                        if (substr(s, 1, 1) == "\\") s = substr(s, 2)
-                        t = t substr(s, 1, 1); s = substr(s, 2)
-                    }
-                    s = substr(s, 2)
-                } else {
-                    i = index(s, " "); if (i == 0) i = length(s) + 1
-                    t = substr(s, 1, i - 1); s = substr(s, i + 1)
-                }
-                if (substr(t, 1, 1) == "/") print t
-            }
-        }' "$1"
-}
-
-# other_appimage PATH: prints the file that PATH names when it is a Hyperbox AppImage (an AppImage
-# with "hyperbox" in its name) and not the installer's own. The file, not PATH: a link (the
-# `hyperbox` on the PATH) and the file it names are one copy, and the link may be the one that
-# this install takes over.
-other_appimage() {
-    [ -n "$1" ] && [ -f "$1" ] || return 0
-    real=$(readlink -f -- "$1" 2>/dev/null) || return 0
-    [ "$real" != "$app" ] && [ "$real" != "$app_real" ] || return 0
-    hyperbox_appimage "$1" "$real" && printf '%s\n' "$real"
-    return 0
-}
-
-# hyperbox_appimage NAME FILE: FILE, which NAME names, is a Hyperbox AppImage: a type 2 AppImage
-# ("AI" and 2 at byte 8) with "hyperbox" in NAME or FILE.
-hyperbox_appimage() {
-    case "$(basename -- "$2" | tr '[:upper:]' '[:lower:]')$(basename -- "$1" | tr '[:upper:]' '[:lower:]')" in
-        *hyperbox*) ;;
-        *) return 1 ;;
-    esac
-    [ "$(od -An -tx1 -j8 -N3 -- "$2" 2>/dev/null | tr -d ' \n')" = 414902 ]
+# The AppImage at $app updates itself, so it can be newer than the release this installs (an
+# older --version, or a release that is still on its way): leave it as it is.
+check_installed() {
+    [ -f "$app" ] && [ -n "$release_version" ] || return 0
+    installed=$(appimage_version "$app")
+    [ -n "$installed" ] && ! version_ge "$release_version" "$installed" || return 0
+    say "Hyperbox $installed is installed at $app, newer than $release_version. ${bold}Nothing to do.${reset}"
+    printf '\n'
+    exit 0
 }
 
 # appimage_version PATH: the version of the Hyperbox AppImage at PATH (its Velopack sq.version),
@@ -1116,16 +1004,6 @@ appimage_version() {
     fuse_ok && [ -x "$1" ] || return 0
     mount_appimage "$1" && sed -n 's:.*<version>\(.*\)</version>.*:\1:p' "$mount_dir/usr/bin/sq.version" 2>/dev/null
     unmount
-}
-
-# managed PATH: a launcher entry of another tool (AppImageLauncher, Gear Lever) names PATH, so
-# that tool updates and moves it.
-managed() {
-    for file in "$data_home"/applications/*.desktop; do
-        [ -f "$file" ] && [ "$file" != "$entry" ] || continue
-        exec_paths "$file" | grep -qxF -- "$1" && return 0
-    done
-    return 1
 }
 
 check_glibc() {
@@ -1328,13 +1206,6 @@ names_app() {
 }
 
 linux_uninstall() {
-    # A copy that the installer updated in the person's own place: the link names it.
-    if [ ! -e "$app" ] && [ -L "$link" ]; then
-        named=$(readlink -f -- "$link" 2>/dev/null) || named=""
-        if [ -n "$named" ] && [ -f "$named" ] && [ "$named" != "$old_app" ] && hyperbox_appimage "$link" "$named"; then
-            app=$named
-        fi
-    fi
     if running "$app" || { [ -n "$old_app" ] && running "$old_app"; }; then
         err "Hyperbox is running." "Quit it first (tray menu > Quit, or Ctrl+Q), then run this again."
     fi

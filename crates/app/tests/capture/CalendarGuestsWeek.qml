@@ -51,8 +51,8 @@ Item {
         console.info("WALK: own address " + own + " -> note: " + row.note)
         type("Lina Haddad <lina@example.com>"); key(Qt.Key_Return)
         type("omar@example.org"); key(Qt.Key_Tab)
-        type("sam@example.net,")
-        if (!check(row.emails.join("|") === "lina@example.com|omar@example.org|sam@example.net", "three guests: " + row.emails)) return false
+        type("dana@example.net,")
+        if (!check(row.emails.join("|") === "lina@example.com|omar@example.org|dana@example.net", "three guests: " + row.emails)) return false
         console.info("WALK: three guests -> " + JSON.stringify(row.guests.map(g => g.name)))
         return true
     }
@@ -106,7 +106,7 @@ Item {
         }
         case 5: { // Saved: the store has the three guests; open the editor again for the capture.
             const saved = calendar.events.find(e => e.title === "Guest review")
-            if (editor?.visible || !saved?.guests.some(g => g.email === "sam@example.net")) return false
+            if (editor?.visible || !saved?.guests.some(g => g.email === "dana@example.net")) return false
             console.info("WALK: saved guests -> " + JSON.stringify(saved.guests.map(g => g.email)))
             return click(block("Guest review"))
         }
@@ -116,7 +116,7 @@ Item {
         case 7: {
             if (!editor?.opened) return false
             const row = named(editor.contentItem, "editGuestAddress")
-            if (!check(row.emails.join("|").includes("lina@example.com|omar@example.org|sam@example.net"), "saved guests are chips: " + row.emails)) return false
+            if (!check(row.emails.join("|").includes("lina@example.com|omar@example.org|dana@example.net"), "saved guests are chips: " + row.emails)) return false
             busy = false // capture the editor of the saved event
             return true
         }

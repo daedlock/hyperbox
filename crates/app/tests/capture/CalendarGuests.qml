@@ -47,7 +47,7 @@ Rectangle {
             if (root.step === 0 && create.opened) {
                 root.type("Design handoff")
                 root.click(root.find(create.contentItem, i => i.objectName === "addGuest"))
-                root.type("Lina Haddad <lina@example.com>, omar@example.org; sam@example.net")
+                root.type("Lina Haddad <lina@example.com>, omar@example.org; dana@example.net")
                 input.keyClick(Qt.Key_Return, Qt.NoModifier, -1)
                 root.click(root.find(create.contentItem, i => i.objectName === "calendarDraftTitle"))
                 edit.begin({key: "e:1", title: "Design review", etag: "\"v1\"", calendar: "Team", account: "Work", tone: 2,
@@ -58,7 +58,7 @@ Rectangle {
                 root.step = 1
             } else if (root.step === 1 && edit.opened) {
                 root.click(root.find(edit.contentItem, i => i.objectName === "addGuest"))
-                root.type("sam@example.net")
+                root.type("dana@example.net")
                 input.keyClick(Qt.Key_Tab, Qt.NoModifier, -1)
                 root.click(root.find(edit.contentItem, i => i.objectName === "editEventTitle"))
                 root.step = 2

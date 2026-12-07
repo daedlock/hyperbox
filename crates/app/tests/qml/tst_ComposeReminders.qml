@@ -175,8 +175,8 @@ Item {
               } },
             { what: "C opens the sheet", until: () => sheet.opened,
               then: () => {
-                  check(JSON.stringify(compose.internalDomains) === JSON.stringify(["example.com", "example.org"]),
-                        "the default domains are the accounts', without fastmail.com; got " + JSON.stringify(compose.internalDomains))
+                  check(JSON.stringify(compose.internalDomains) === JSON.stringify(["example.com", "example.net", "example.org"]),
+                        "the default domains are the accounts'; got " + JSON.stringify(compose.internalDomains))
                   sheet.recipientText = "lina@example.com, alex@partner.example"
                   key(Qt.Key_Comma)
               } },
@@ -191,7 +191,7 @@ Item {
               } },
             { what: "the checks count the outsider", until: () => dialog.opened,
               then: () => {
-                  check(JSON.stringify(dialog.details) === JSON.stringify(["1 person is outside example.com or example.org."]),
+                  check(JSON.stringify(dialog.details) === JSON.stringify(["1 person is outside example.com, example.net or example.org."]),
                         "got " + JSON.stringify(dialog.details))
                   key(Qt.Key_Escape)
               } },

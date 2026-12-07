@@ -49,12 +49,12 @@ Item {
     }
     // Fastmail, a known provider (MailOnboard password).
     function fastmail() {
-        other("me@fastmail.com")
-        AccountSetup.found(found("me@fastmail.com", {
+        other("sam@example.net")
+        AccountSetup.found(found("sam@example.net", {
             known: "fastmail", name: "Fastmail", source: "preset", from: "profile", verified: true, profile: "fastmail",
             calendar: true, calendar_host: "caldav.fastmail.com",
             help: { app_password: "https://www.fastmail.help/hc/en-us/articles/360058752854-App-passwords", settings: null, plans: null },
-            settings: { imap: server("imap.fastmail.com", 993), smtp: server("smtp.fastmail.com", 465), user: "me@fastmail.com", sent_copy: true }
+            settings: { imap: server("imap.fastmail.com", 993), smtp: server("smtp.fastmail.com", 465), user: "sam@example.net", sent_copy: true }
         }))
     }
     function proton() {
@@ -115,7 +115,7 @@ Item {
             flow.find()
             break
         case "looking":
-            other("me@fastmail.com")
+            other("sam@example.net")
             flow.busy = "finding"
             flow.lookingShown = true
             break

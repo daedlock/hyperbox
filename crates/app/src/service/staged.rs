@@ -149,11 +149,11 @@ impl Fix {
                 let settings = ImapSettings {
                     imap: tls("imap.fastmail.com", 993),
                     smtp: tls("smtp.fastmail.com", 465),
-                    user: "me@fastmail.com".into(),
+                    user: "sam@example.net".into(),
                     sent_copy: true,
                 };
                 super::password_account(
-                    "me@fastmail.com".into(),
+                    "sam@example.net".into(),
                     "Fastmail".into(),
                     demo.tone,
                     ProfileId::Fastmail,

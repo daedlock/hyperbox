@@ -973,7 +973,7 @@ impl State {
         // The demo accounts (`demo.json`): Gmail is Google, Fastmail and Work are CalDAV.
         for (id, kind, account) in [
             ("1", ConnectionKind::Google, "sam@example.com"),
-            ("2", ConnectionKind::CalDav, "me@fastmail.com"),
+            ("2", ConnectionKind::CalDav, "sam@example.net"),
             ("3", ConnectionKind::CalDav, "sam@example.org"),
         ] {
             self.connections.insert(

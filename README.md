@@ -141,6 +141,7 @@ On Linux it downloads the AppImage of the latest release, checks it against the 
 
 - **Arch Linux** and Arch-based systems: `yay -S hyperbox-bin` (AUR); pacman updates it.
 - **By hand:** the AppImage or the DMG from the [releases page](https://github.com/daedlock/hyperbox/releases). Make the AppImage executable and start it once; it adds itself to your launcher. Drag the DMG's Hyperbox to Applications.
+- **The first open on a Mac:** Hyperbox is signed, but not notarized by Apple. The one-line installer opens it with no prompt. A DMG from the browser gets the download quarantine: at the first open macOS says it cannot verify Hyperbox. Click **Done**, open **System Settings › Privacy & Security**, click **Open Anyway**, and open Hyperbox again. This happens once; its updates do not ask again.
 - **Tiling window managers** (Sway, Hyprland, i3): start a Secret Service keyring (gnome-keyring or KeePassXC) before you add an account.
 
 The steps for each system are in [docs/install.md](docs/install.md). A Windows package is planned ([ADR 0017](docs/adr/0017-distribution-and-updates.md)).

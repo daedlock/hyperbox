@@ -43,6 +43,13 @@ pub struct Account {
     pub settings: serde_json::Value,
 }
 
+impl Account {
+    /// The Account has no server: its mail is on this computer (contract v19).
+    pub fn is_local(&self) -> bool {
+        self.mail.backend == MailBackend::Local
+    }
+}
+
 /// The provider an Account was set up for (docs/adr/0016 D2). It gives the OAuth issuer, and
 /// the provider profiles give each one its setup, help pages and semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -56,6 +63,10 @@ pub enum ProfileId {
     /// Proton Mail through Proton Mail Bridge on this computer (contract v13c note).
     Proton,
     Generic,
+    /// Mail on this computer only, with no server (contract v19, docs/adr/0027): the mail
+    /// imported from other apps. Its services are `MailBackend::Local` and
+    /// `SubmitBackend::NoSending`, with `CredentialRef::NoSecret`.
+    Local,
 }
 
 impl ProfileId {
@@ -66,7 +77,11 @@ impl ProfileId {
             ProfileId::Microsoft => Some(Issuer::Microsoft),
             // Its native clients register themselves (contract v16e).
             ProfileId::Fastmail => Some(Issuer::Fastmail),
-            ProfileId::Icloud | ProfileId::Yahoo | ProfileId::Proton | ProfileId::Generic => None,
+            ProfileId::Icloud
+            | ProfileId::Yahoo
+            | ProfileId::Proton
+            | ProfileId::Generic
+            | ProfileId::Local => None,
         }
     }
 }
@@ -139,6 +154,10 @@ pub enum MailBackend {
     Jmap {
         session: String,
     },
+    /// No server: the mail is on this computer (contract v19, docs/adr/0027). Each Message is
+    /// a file of its original bytes, named by their SHA-256, and its `remote_id` is that hash.
+    /// The engine runs no sync for it; its actions change only the store.
+    Local,
 }
 
 /// Where mail is sent.
@@ -153,6 +172,9 @@ pub enum SubmitBackend {
     /// JMAP `EmailSubmission` on the session of `MailBackend::Jmap` (contract v17). The server
     /// keeps the Sent copy. An Account sends over JMAP only when it reads over JMAP.
     Jmap,
+    /// The Account cannot send (contract v19): the mail on this computer. It is never a From
+    /// choice, and a send from it is `Error::Rejected`.
+    NoSending,
 }
 
 /// An SMTP submission server (contract v14a).
@@ -214,6 +236,8 @@ pub enum CredentialRef {
     OAuth { grant: GrantId },
     /// The secret of the mail service (Microsoft: one refresh token for mail and calendar).
     SameAsMail,
+    /// No secret opens the service: the mail on this computer (contract v19).
+    NoSecret,
 }
 
 /// One OAuth refresh token of an Account, with its own keyring name (ADR 0011 keeps Google's
@@ -465,4 +489,71 @@ pub struct DraftAttachment {
     pub data: Vec<u8>,
     /// Set for an image the HTML shows inline (`cid:` + this id, without angle brackets).
     pub content_id: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The local account's services as JSON (contract v19), and records saved before it that
+    /// must still load as they were.
+    #[test]
+    fn the_local_services_round_trip_and_older_records_still_load() {
+        let mail = ServiceConfig::new(MailBackend::Local, CredentialRef::NoSecret);
+        let submit = ServiceConfig::new(SubmitBackend::NoSending, CredentialRef::NoSecret);
+        let mail_json = serde_json::to_value(&mail).unwrap();
+        let submit_json = serde_json::to_value(&submit).unwrap();
+        assert_eq!(
+            mail_json,
+            serde_json::json!({"backend": "local", "credential": "no_secret", "discovered": null})
+        );
+        assert_eq!(submit_json["backend"], "no_sending");
+        assert_eq!(
+            serde_json::from_value::<ServiceConfig<MailBackend>>(mail_json).unwrap(),
+            mail
+        );
+        assert_eq!(
+            serde_json::from_value::<ServiceConfig<SubmitBackend>>(submit_json).unwrap(),
+            submit
+        );
+        assert_eq!(serde_json::to_value(ProfileId::Local).unwrap(), "local");
+        assert_eq!(ProfileId::Local.issuer(), None);
+
+        // Rows as earlier versions wrote them.
+        let imap: ServiceConfig<MailBackend> = serde_json::from_str(
+            r#"{"backend":{"imap":{"host":"imap.example.com","port":993,"security":"tls",
+                "user":"lina@example.com"}},"credential":"password","discovered":null}"#,
+        )
+        .unwrap();
+        assert!(matches!(imap.backend, MailBackend::Imap(ref e) if e.host == "imap.example.com"));
+        assert_eq!(imap.credential, CredentialRef::Password);
+        let gmail: ServiceConfig<SubmitBackend> = serde_json::from_str(
+            r#"{"backend":"gmail_rest","credential":{"oauth":{"grant":"mail"}},"discovered":null}"#,
+        )
+        .unwrap();
+        assert_eq!(gmail.backend, SubmitBackend::GmailRest);
+        assert_eq!(
+            gmail.credential,
+            CredentialRef::OAuth {
+                grant: GrantId::Mail
+            }
+        );
+        let graph: ServiceConfig<MailBackend> = serde_json::from_str(
+            r#"{"backend":"graph","credential":"same_as_mail","discovered":{}}"#,
+        )
+        .unwrap();
+        assert_eq!(graph.backend, MailBackend::Graph);
+        for old in [
+            "google",
+            "microsoft",
+            "fastmail",
+            "icloud",
+            "yahoo",
+            "proton",
+            "generic",
+        ] {
+            let profile: ProfileId = serde_json::from_value(serde_json::json!(old)).unwrap();
+            assert_ne!(profile, ProfileId::Local, "{old}");
+        }
+    }
 }

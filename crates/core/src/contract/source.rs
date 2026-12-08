@@ -1,6 +1,8 @@
 //! A mail provider, as the sync engine sees it: Gmail (`hyperbox-gmail`), IMAP and SMTP
-//! (`hyperbox-imap`), Microsoft Graph (`hyperbox-graph`) or JMAP (`hyperbox-jmap`). A source knows the server, never the local database: it returns changes, and
-//! the sync engine parses them (`hyperbox-mime`) and stores them (`hyperbox-store`).
+//! (`hyperbox-imap`), Microsoft Graph (`hyperbox-graph`), JMAP (`hyperbox-jmap`), or the mail on
+//! this computer (`hyperbox_backends::local`, contract v19). A source knows the server, never the
+//! local database: it returns changes, and the sync engine parses them (`hyperbox-mime`) and
+//! stores them (`hyperbox-store`).
 
 use serde::{Deserialize, Serialize};
 

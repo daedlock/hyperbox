@@ -243,6 +243,14 @@ Reply to list. One additive field: `MessageMeta::list_post: Option<String>` (ser
 - Schema 26 adds the nullable column `messages.list_post`. Rows saved before it have `NULL` until the Message is saved again (a sync that reads it again); the step changes no row.
 - The app: Reply to list addresses the list only, and Reply all keeps the list in To. A Message with a list address never gets the "you were in Bcc" check before Reply all: the list, not the person, was in To.
 
+## Contract v19 (2026-12-08, owner-approved in docs/adr/0027)
+The mail on this computer: an Account with no server, for the mail imported from other apps.
+- `ProfileId::Local` (no OAuth issuer), `MailBackend::Local`, `SubmitBackend::NoSending`, `CredentialRef::NoSecret`; `Account::is_local`. The JSON forms are the new words `"local"`, `"no_sending"` and `"no_secret"`: rows saved before them load as they were, and no schema step is needed. The record's semantics are `MailSemantics::folders()`.
+- There is at most one such Account: `Store::add_account` refuses a second one (`Error::Invalid`).
+- Each Message is a file of its bytes, `<home>/local-mail/<first two hex>/<sha256>.eml`, without the mbox status headers (`Status`, `X-Status`, `X-Mozilla-Status`, `X-Mozilla-Status2`, `X-Mozilla-Keys`). Its `remote_id` is that SHA-256: the same Message with another read state is the same Message. `hyperbox_backends::local` keeps the files (`LocalMailbox`) and reads them (`LocalSource`).
+- The engine runs no sync, no folder page, no server search and no older page for it: its loop only applies the queued actions, which change nothing outside the store (`Applied::Unchanged`). A send from it is `Error::Rejected` before the Outbox. Its Folders are the imported paths; `remote_id` is the JSON array of the path, `name` the parts joined with `/`.
+- A file goes only after its row is gone and that change is committed. At start, files with no row are removed (a cut import or delete leaves such files, never a row with no file).
+
 ## Optimistic edits and recovery (HB-118)
 
 - The mail store and the action queue are separate SQLite databases. Before a flag or folder edit becomes visible, the queue saves the intended local result and the server action. Once the mail store has saved that result, the queue merges the action with unsent jobs and clears the intent in one transaction. Repeating an interrupted local write is safe.

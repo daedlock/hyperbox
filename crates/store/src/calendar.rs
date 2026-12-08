@@ -348,6 +348,22 @@ impl SqliteStore {
         .db()
     }
 
+    /// The uid of every object the calendar holds (an export reads each with
+    /// `Store::calendar_object`), in the order they were first saved.
+    pub fn calendar_uids(&self, calendar: i64) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT uid FROM calendar_items WHERE calendar = ?1
+                 GROUP BY uid ORDER BY min(id)",
+            )
+            .db()?;
+        stmt.query_map([calendar], |r| r.get(0))
+            .db()?
+            .collect::<rusqlite::Result<_>>()
+            .db()
+    }
+
     /// The events that overlap the range, with their stable ids, in the order they were first
     /// saved; the occurrences of each series first. An item is keyed by its id (an item without
     /// a provider `instance`, CalDAV, is named by its uid); an occurrence

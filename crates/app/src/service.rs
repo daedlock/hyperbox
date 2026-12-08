@@ -129,6 +129,9 @@ pub struct Service {
     /// The demo's fixed "now" (Unix seconds), so times read as the approved screens; `None` for
     /// real mail.
     pub now: Option<Timestamp>,
+    /// The data folder of real mail (the store, the files of the mail on this computer, the
+    /// import state); `None` in the demo.
+    data: Option<PathBuf>,
 }
 
 static MODE: OnceLock<Mode> = OnceLock::new();
@@ -209,6 +212,7 @@ fn start_once() -> std::result::Result<&'static Service, OpenFailure> {
     if moves_run() {
         service.start_moves();
     }
+    crate::migrate::resume_at_start(service);
     let waiting = std::mem::take(&mut *WHEN_STARTED.lock().unwrap_or_else(PoisonError::into_inner));
     for work in waiting {
         work(service);
@@ -307,6 +311,10 @@ impl Service {
             backends: parts.backends,
             calendar_epoch: Default::default(),
             now,
+            data: match mode {
+                Mode::Demo => None,
+                Mode::Real { data, .. } => Some(data.clone()),
+            },
         };
         Ok(service)
     }
@@ -611,6 +619,12 @@ impl Service {
         Ok(())
     }
 
+    /// Runs `work` on the mail runtime and waits for it, from a thread of its own (an import or
+    /// an export): never from the GUI thread or inside the runtime.
+    pub(crate) fn block_on<F: Future>(&self, work: F) -> F::Output {
+        self.runtime.block_on(work)
+    }
+
     /// Runs `work` on the mail runtime.
     pub fn spawn(
         &self,
@@ -728,6 +742,11 @@ impl Service {
     /// Tools and an explicitly offline profile have no desktop side effects.
     pub(crate) fn desktop_enabled(&self) -> bool {
         matches!(MODE.get(), Some(Mode::Real { offline: false, .. })) && !self.is_demo()
+    }
+
+    /// The data folder of real mail; `None` in the demo, whose store is in memory.
+    pub fn data_dir(&self) -> Option<&Path> {
+        self.data.as_deref()
     }
 
     /// The demo is showing (no real Account, or `--demo`).
@@ -934,7 +953,7 @@ fn password_account(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use hyperbox_auth::MemorySecrets;
     use hyperbox_core::contract::BoxFuture;
@@ -1112,7 +1131,7 @@ mod tests {
     }
 
     /// A real-mode service on a store in `dir` with these secrets.
-    pub(super) fn real_service(dir: &Path, secrets: Arc<dyn Secrets>) -> Service {
+    pub(crate) fn real_service(dir: &Path, secrets: Arc<dyn Secrets>) -> Service {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let parts = runtime.block_on(Service::open_real(dir, secrets)).unwrap();
         Service {
@@ -1128,6 +1147,7 @@ mod tests {
             backends: parts.backends,
             calendar_epoch: Default::default(),
             now: None,
+            data: Some(dir.to_path_buf()),
         }
     }
 

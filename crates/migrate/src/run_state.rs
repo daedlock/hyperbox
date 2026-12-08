@@ -106,6 +106,8 @@ pub struct SourceState {
     pub added: u64,
     /// Messages that the store had already.
     pub existing: u64,
+    /// Messages that came twice in this source (one message in two folders of the other app).
+    pub copies: u64,
     pub skipped: u64,
     pub problems: u64,
     pub done: bool,
@@ -116,6 +118,7 @@ pub struct SourceState {
 pub struct Batch {
     pub added: u64,
     pub existing: u64,
+    pub copies: u64,
     pub skipped: u64,
     pub problems: Vec<NewProblem>,
     /// The position after the batch.
@@ -176,6 +179,7 @@ impl RunState {
                      guard BLOB NOT NULL DEFAULT x'',
                      added INTEGER NOT NULL DEFAULT 0,
                      existing INTEGER NOT NULL DEFAULT 0,
+                     copies INTEGER NOT NULL DEFAULT 0,
                      skipped INTEGER NOT NULL DEFAULT 0,
                      problems INTEGER NOT NULL DEFAULT 0,
                      done INTEGER NOT NULL DEFAULT 0
@@ -230,6 +234,19 @@ impl RunState {
             .optional()?)
     }
 
+    /// The newest run that ended (done or cancelled): what Settings shows of the last import.
+    pub fn last_finished(&self) -> Result<Option<Run>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, status, started_ms, updated_ms FROM runs
+                 WHERE status IN ('done', 'cancelled') ORDER BY id DESC LIMIT 1",
+                [],
+                run_row,
+            )
+            .optional()?)
+    }
+
     pub fn run(&self, id: RunId) -> Result<Option<Run>> {
         Ok(self
             .conn
@@ -243,8 +260,8 @@ impl RunState {
 
     pub fn sources(&self, run: RunId) -> Result<Vec<SourceState>> {
         let mut statement = self.conn.prepare(
-            "SELECT id, kind, label, spec, folder, offset, guard, added, existing, skipped, problems,
-             done FROM sources WHERE run = ?1 ORDER BY ordinal",
+            "SELECT id, kind, label, spec, folder, offset, guard, added, existing, copies, skipped,
+             problems, done FROM sources WHERE run = ?1 ORDER BY ordinal",
         )?;
         let rows = statement.query_map([run.0], |r| {
             Ok(SourceState {
@@ -259,9 +276,10 @@ impl RunState {
                 },
                 added: count(r.get(7)?),
                 existing: count(r.get(8)?),
-                skipped: count(r.get(9)?),
-                problems: count(r.get(10)?),
-                done: r.get(11)?,
+                copies: count(r.get(9)?),
+                skipped: count(r.get(10)?),
+                problems: count(r.get(11)?),
+                done: r.get(12)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -275,8 +293,8 @@ impl RunState {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let changed = tx.execute(
             "UPDATE sources SET folder = ?2, offset = ?3, guard = ?4, added = added + ?5,
-                 existing = existing + ?6, skipped = skipped + ?7, problems = problems + ?8,
-                 done = ?9
+                 existing = existing + ?6, copies = copies + ?7, skipped = skipped + ?8,
+                 problems = problems + ?9, done = ?10
              WHERE id = ?1",
             params![
                 source.0,
@@ -285,6 +303,7 @@ impl RunState {
                 batch.next.guard,
                 saturating(batch.added),
                 saturating(batch.existing),
+                saturating(batch.copies),
                 saturating(batch.skipped),
                 saturating(batch.problems.len() as u64),
                 batch.done,
@@ -386,6 +405,7 @@ mod tests {
         let batch = Batch {
             added: 3,
             existing: 1,
+            copies: 1,
             skipped: 1,
             problems: vec![NewProblem {
                 folder: vec!["Inbox".into(), "it's \"quoted\"".into()],
@@ -411,15 +431,24 @@ mod tests {
             (
                 again[0].added,
                 again[0].existing,
+                again[0].copies,
                 again[0].skipped,
                 again[0].problems
             ),
-            (6, 2, 2, 2)
+            (6, 2, 2, 2, 2)
         );
         assert_eq!(
             state.unfinished().unwrap().unwrap().status,
             RunStatus::Paused
         );
+        assert_eq!(state.last_finished().unwrap(), None);
+        state.set_status(run, RunStatus::Done).unwrap();
+        let later = state.start(&[source("Later")]).unwrap();
+        assert_eq!(state.last_finished().unwrap().unwrap().id, run);
+        state.set_status(later, RunStatus::Cancelled).unwrap();
+        assert_eq!(state.last_finished().unwrap().unwrap().id, later);
+        assert_eq!(state.unfinished().unwrap(), None);
+        state.set_status(run, RunStatus::Paused).unwrap();
         let problems = state.problems(run).unwrap();
         assert_eq!(problems.len(), 2);
         assert_eq!(problems[0].folder, batch.problems[0].folder);

@@ -447,6 +447,7 @@ pub(super) mod tests {
                 backends: parts.backends,
                 calendar_epoch: Default::default(),
                 now: None,
+                data: Some(dir.clone()),
             };
             Self {
                 service,

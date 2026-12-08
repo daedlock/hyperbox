@@ -31,7 +31,7 @@ const MAX_NAME: usize = 200;
 
 /// A folder name that is safe as one file name: no `/`, `\`, NUL or control characters, no
 /// leading `.` (so no `.`, `..` or hidden name), never empty, at most [`MAX_NAME`] bytes.
-pub(crate) fn sanitize(name: &str) -> String {
+pub fn sanitize(name: &str) -> String {
     let mut out: String = name
         .chars()
         .map(|c| match c {
@@ -163,6 +163,13 @@ pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
         }
         Err(e) => Err(e.into()),
     }
+}
+
+/// Writes a whole new file at `target`: under a hidden temporary name, synced, then renamed. A
+/// file that has the name `target` is never replaced (an `AlreadyExists` error), and a cut write
+/// never leaves a half file with that name.
+pub fn write_new(target: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_atomic(target, &[bytes])
 }
 
 /// Writes a whole file under a temporary name, syncs it and renames it.

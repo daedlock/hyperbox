@@ -46,7 +46,9 @@ pub use run_state::{
 };
 pub use scan::scan;
 pub use space::free_space;
-pub use write::{EmlWriter, MailWriter, MaildirWriter, MboxWriter};
+pub use write::{
+    EmlWriter, MailWriter, MaildirWriter, MboxWriter, sanitize as safe_name, write_new,
+};
 
 /// The names inside an "Export everything" folder. `readme::write` names them, so the export
 /// must use these.

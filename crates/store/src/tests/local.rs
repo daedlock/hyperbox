@@ -99,3 +99,22 @@ fn folder_messages_page_through_each_folder_in_order() {
         ]
     );
 }
+
+/// The account on this computer has no address: mail with no sender address in another account
+/// is not taken for the person's own, and still notifies.
+#[test]
+fn the_empty_address_of_the_local_account_is_no_own_address() {
+    let mut f = fixture();
+    f.store.add_account(&local_account()).unwrap();
+    let meta = MessageMeta {
+        from: Address {
+            name: None,
+            email: String::new(),
+        },
+        folders: vec![f.inbox],
+        ..message(f.account, "nobody")
+    };
+    let id = f.add(&meta);
+    let notices = f.store.notification_mail(f.account, &[id]).unwrap();
+    assert_eq!(notices.len(), 1);
+}

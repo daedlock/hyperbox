@@ -729,8 +729,8 @@ impl Store for SqliteStore {
                 "SELECT m.id, m.thread, m.sender, m.subject, m.date, m.automated FROM messages m
              WHERE m.id IN (SELECT value FROM json_each(?2)) AND m.account = ?1
                AND NOT (m.seen OR m.draft)
-               AND NOT EXISTS (SELECT 1 FROM accounts a
-                    WHERE a.address = json_extract(m.sender, '$.email') COLLATE NOCASE)
+               AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.address != ''
+                    AND a.address = json_extract(m.sender, '$.email') COLLATE NOCASE)
                AND EXISTS (SELECT 1 FROM message_folders mf JOIN folders f ON f.id = mf.folder
                     WHERE mf.message = m.id AND f.role = 'inbox')
                AND NOT EXISTS (SELECT 1 FROM message_folders mf JOIN folders f ON f.id = mf.folder

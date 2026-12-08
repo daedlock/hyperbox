@@ -110,11 +110,13 @@ pub fn reply_from(account: &Account, original: &MessageMeta) -> String {
 }
 
 /// The person's own addresses: every Account's address and aliases. They are never recipients
-/// of a reply.
+/// of a reply. The mail on this computer has no address, so a message with no From address is
+/// not one of the person's own.
 pub fn own_addresses(accounts: &[Account]) -> Vec<String> {
     accounts
         .iter()
         .flat_map(|a| addresses(a).into_iter().map(|a| a.email))
+        .filter(|email| !email.is_empty())
         .collect()
 }
 
@@ -481,7 +483,9 @@ mod tests {
     }
 
     #[test]
-    fn own_addresses_hold_every_alias() {
+    fn own_addresses_hold_every_alias_and_no_empty_address() {
+        let local = hyperbox_backends::local::account(2);
+        assert!(own_addresses(&[local]).is_empty());
         let own = own_addresses(&[account()]);
         assert_eq!(own, ["me@example.com", "Help@Example.com"]);
     }

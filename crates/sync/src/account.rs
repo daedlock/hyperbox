@@ -128,6 +128,8 @@ pub struct Worker {
     /// `flush_queue` of this round stopped at a server error that did not count: a sync that
     /// works after it shows that the server works, and the job's next error counts.
     pub(crate) jobs_wait_for_sync: AtomicBool,
+    /// The Account has no server (contract v19): read once from its record.
+    pub(crate) no_server: tokio::sync::OnceCell<bool>,
 }
 
 impl Worker {
@@ -177,7 +179,26 @@ impl Worker {
         self.blocked.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The Account is the one on this computer (contract v19): it has no server, so its loop
+    /// never connects, syncs or pages, and a folder open or a search finds all of its mail in
+    /// the store already.
+    pub(crate) async fn has_no_server(&self) -> Result<bool> {
+        let account = self.account;
+        self.no_server
+            .get_or_try_init(|| {
+                self.db
+                    .call(move |s| Ok(crate::local::account(s.store.as_ref(), account)?.is_local()))
+            })
+            .await
+            .copied()
+    }
+
     pub async fn run(self: Arc<Self>) {
+        match self.has_no_server().await {
+            Ok(true) => return self.run_without_server().await,
+            Ok(false) => {}
+            Err(e) => log::warn!("account {}: its record did not load: {e}", self.account.0),
+        }
         let mut backoff = Backoff::default();
         let mut state = None;
         let mut sync_at = Instant::now();
@@ -256,6 +277,31 @@ impl Worker {
             tokio::select! {
                 () = wait => {}
                 () = self.signals.wake.notified() => sync_at = Instant::now(),
+                () = self.signals.kick.notified() => {}
+            }
+        }
+    }
+
+    /// The loop of the Account on this computer: it applies the queued actions when there is new
+    /// local work, and answers a request for older mail with "no more". It is always `Idle`:
+    /// there is no server to fail, sign in to or wait for.
+    async fn run_without_server(&self) {
+        let mut state = None;
+        self.report(&mut state, AccountState::Idle);
+        loop {
+            if let Err(e) = self.local_work().await {
+                log::warn!("account {}: actions on this computer: {e}", self.account.0);
+            }
+            if self.signals.take_older() {
+                self.emit(Event::Older {
+                    account: self.account,
+                    outcome: Ok(false),
+                });
+            }
+            let next = self.deadline(Instant::now() + MAX_SLEEP).await;
+            tokio::select! {
+                () = tokio::time::sleep_until(next) => {}
+                () = self.signals.wake.notified() => {}
                 () = self.signals.kick.notified() => {}
             }
         }

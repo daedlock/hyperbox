@@ -3,3 +3,6 @@ contact_links:
   - name: How to report a bug
     url: https://github.com/daedlock/hyperbox/blob/main/docs/bug-report.md
     about: Where the log and crash files are, how to get more detail, and what to remove first.
+  - name: Ask a question on Discord
+    url: https://discord.gg/SWndJDP7tn
+    about: Questions, ideas and help from other people who use Hyperbox.

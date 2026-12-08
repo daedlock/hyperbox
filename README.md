@@ -11,6 +11,7 @@
   <img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20macOS-5a49f0?style=flat-square&logo=linux&logoColor=white" alt="Platform: Linux and macOS">
   <img src="https://img.shields.io/badge/Rust-2024-5a49f0?style=flat-square&logo=rust&logoColor=white" alt="Rust 2024 edition">
   <img src="https://img.shields.io/badge/Qt-6%20%C2%B7%20QML-5a49f0?style=flat-square&logo=qt&logoColor=white" alt="Qt 6 and QML">
+  <a href="https://discord.gg/SWndJDP7tn"><img src="https://img.shields.io/badge/Discord-community-5a49f0?style=flat-square&logo=discord&logoColor=white" alt="Discord: the Hyperbox community"></a>
 </p>
 
 <p align="center">
@@ -19,6 +20,7 @@
   <a href="#install">Install</a> ·
   <a href="#keyboard">Keyboard</a> ·
   <a href="#architecture">Architecture</a> ·
+  <a href="#community">Community</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
@@ -284,6 +286,10 @@ The decisions behind the design are in [`docs/adr/`](docs/adr/), and the crate m
 ## How Hyperbox is made
 
 Hyperbox is made by one developer with Claude Code agents, and most of the code is written by the agents: 326 of the 348 commits name Claude as co-author. The agents work from written rules ([CLAUDE.md](CLAUDE.md)), the decisions in [`docs/adr/`](docs/adr/), and typed contracts between the crates. Changes go through pull requests that list the checks that ran: the crate tests, the QML tests, and captures of the running app. Each design starts as an artboard that the developer approves before it is built.
+
+## Community
+
+Ask a question, share an idea or talk with other people who use Hyperbox on [Discord](https://discord.gg/SWndJDP7tn).
 
 ## Contributing
 

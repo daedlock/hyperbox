@@ -77,6 +77,7 @@ QtObject {
                 if (m && mailSearch.threads.queryProblem(m[2]) === "") {
                     mailSearch.pane.search.chips = mailSearch.pane.search.chips.concat([m[2]])
                     mailSearch.pane.search.text = m[1]
+                    Analytics.count("search_filter", "key")
                 }
             }
             function onCleared() { mailSearch.pane.search.chips = [] }

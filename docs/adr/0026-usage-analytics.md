@@ -18,8 +18,9 @@ The owner's decisions (2026-12-08):
 - **The environment says no.** `HYPERBOX_NO_ANALYTICS=1`, or the common `DO_NOT_TRACK=1`: the app sends nothing at all (not even `analytics_disabled`), and the switch shows off and cannot be turned on.
 - **Install ID.** A random UUID v4, kept in the profile's settings. It is linked to no account. Turning the switch off sends `analytics_disabled` (with the old ID), then deletes the ID and the queue; turning it on again makes a new ID. While the switch is off, the app records nothing and sends nothing. Devel builds (`hyperbox_core::profile`) never send.
 - **Counted on the device.** Feature use is added up per day and sent as one `feature_used` event per feature with a count, never one event per click.
-- **Batched.** Events wait in a queue file in the profile's data folder (at most 500; older than 7 days are dropped). The app sends one gzipped `POST https://t.hyperbox.email/batch` every 30 minutes, at 50 events, or at quit, whichever comes first, and only while online. One request at a time, through `hyperbox-net` (rustls, HTTPS only, no redirects, timeouts). After a failure it waits longer each time, up to 6 hours; a `4xx` other than `429` drops the batch (never retried). A normal day is 1 or 2 requests.
+- **Batched.** Events wait in a queue file in the profile's data folder (at most 500; older than 7 days are dropped). The app sends one gzipped `POST https://t.hyperbox.email/batch` every 30 minutes or at 50 events, whichever comes first, and only while online. A quit only saves the queue (it never waits for the network): what waits goes at the next start. One request at a time, through `hyperbox-net` (rustls, HTTPS only, no redirects, timeouts). After a failure it waits longer each time, up to 6 hours; a `4xx` other than `429` drops the batch (never retried). A normal day is 1 or 2 requests.
 - **The Worker** (`services/telemetry`, `t.hyperbox.email`) is the second gate: it accepts only the events and properties listed here (it drops any other), checks sizes, reads the country from Cloudflare's request data, never forwards or stores the IP address, and sends the batch to PostHog EU (`eu.i.posthog.com/batch/`, with `$geoip_disable`). A scheduled run once a day reads each release file's `download_count` from GitHub and sends it as `release_downloads`.
+- **No cost to the app.** Nothing blocks the GUI thread: a count or an event from QML or Rust is one send on a channel. The analytics thread reads the files, the system facts and the crash reports; the start in `main()` only reads the switch and starts that thread. No timer, animation or per-frame work exists for analytics; that is why the app does not count missed frames.
 - **No SDK.** The `posthog` crate needs reqwest 0.13 (we use 0.12) and many compression and parsing crates, for features we do not use. The client is a small module over `hyperbox-net`.
 
 ### Common properties (on every event)
@@ -29,11 +30,11 @@ The owner's decisions (2026-12-08):
 | Event | When | Properties |
 | --- | --- | --- |
 | `app_started` | each start | `first_run`, `start_ms` (to the first window), `desktop` (kde, gnome, hyprland, sway, other, macos), `session` (wayland, x11, macos), `scale`, `gpu` (nvidia, amd, intel, apple, other) |
-| `app_active` | once per day the app runs | `accounts_<provider>` for each provider below, `mailbox` (range: lt1k, 1k-10k, 10k-100k, gt100k), `theme` (dark, light, system), `layout` (classic, islands, inverted), `frames_missed` (count of frames over budget that day; not measured yet), `memory_mb` (one PSS sample, rounded to 50) |
+| `app_active` | once per day the app runs | `accounts_<provider>` for each provider below, `mailbox` (range: lt1k, 1k-10k, 10k-100k, gt100k), `theme` (dark, light, system), `layout` (classic, islands, inverted), `memory_mb` (one PSS sample, rounded to 50) |
 | `feature_used` | once per day per feature used | `feature` (the list below), `count`, `via` (click, key, palette, menu, gesture), `page` (for `settings_page`) |
 | `onboarding_step` | each step of first run | `step` (started, provider_chosen, signed_in, first_sync_done, first_mail_opened), `provider` (gmail, microsoft, fastmail, icloud, yahoo, proton, imap) |
 | `account_added` / `account_removed` | an account is added or removed | `provider` |
-| `sync_done` | each full sync (one that brought mail in) | `provider`, `kind` (full), `ms` |
+| `sync_done` | each full sync (one that brought mail in) | `provider`, `kind` (full; a normal sync is not sent), `ms` |
 | `sync_error` | once per day per kind and provider | `provider`, `kind` (the contract kind), `count` |
 | `send_failed` | a mail could not be sent | `provider` (the Outbox gives no error kind) |
 | `crash` | at the next start, after a run that did not end cleanly | `ran_s`, `screen` (mail, calendar, settings, compose, booking), `panic_at` (file:line in our code, when a panic report exists) |
@@ -45,7 +46,7 @@ The owner's decisions (2026-12-08):
 | `analytics_enabled` | the switch is turned on again | `where` (onboarding, settings) |
 | `release_downloads` | Worker, daily | `file` (the release file name), `release`, `count` |
 
-Features (`feature_used.feature`): thread_open, reply, reply_all, forward, compose, send, undo_send, schedule_send, archive, delete, snooze, move, label, mark_read, star, spam, swipe, search, search_filter, search_result_open, palette, shortcuts_sheet, attachment_add, snippet, signature_edit, calendar_open, event_create, invite_reply, meet_link, booking_setup, booking_share, ai_ask, ai_action_approved, ai_action_rejected, settings_page (with `page`).
+Features (`feature_used.feature`): thread_open, reply, reply_all, forward, compose, send, undo_send, schedule_send, archive, delete, move, mark_read, star, spam, search, search_filter, search_result_open, palette, shortcuts_sheet, attachment_add, snippet, signature_edit, calendar_open, event_create, invite_reply, meet_link, booking_setup, booking_share, ai_ask, settings_page (with `page`). Each counts one action of the person, at one place in the code, never a keystroke or a frame. A swipe counts as the action it does, with `via` gesture.
 
 Providers: gmail, microsoft, fastmail, icloud, yahoo, proton, imap (`imap` is any other server). An installed update is seen at the next start: the version differs from the last run's (`analytics-version`).
 

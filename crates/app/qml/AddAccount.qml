@@ -2546,6 +2546,30 @@ Rectangle {
         }
     }
 
+    // The usage data notice of the first run (docs/adr/0026): a quiet line held at the bottom of
+    // the window, under the column, with no choice; the switch is in Settings › General.
+    RowLayout {
+        objectName: "usageNotice"
+        visible: root.firstRun && root.shownView === "welcome" && !Analytics.blocked
+        anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: Theme.space6 }
+        width: Math.min(implicitWidth, parent.width - 2 * Theme.space6)
+        spacing: 6
+        Label {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            style: Theme.text.caption
+            color: Theme.fgSubtle
+            wrapMode: Text.WordWrap
+            text: qsTr("Hyperbox sends anonymous usage data, never your mail. You can turn it off in Settings.")
+        }
+        TextLink {
+            objectName: "usageNoticeLink"
+            Layout.alignment: Qt.AlignTop
+            text: qsTr("What Hyperbox sends")
+            onClicked: root.openUrl("https://hyperbox.email/privacy")
+        }
+    }
+
     // A port: digits only; once the person types one, the security no longer changes it.
     component PortField: TextField {
         property int port

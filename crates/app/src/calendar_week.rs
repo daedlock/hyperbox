@@ -523,6 +523,10 @@ impl qobject::CalendarWeekModel {
         meet: bool,
         recurrence: QString,
     ) {
+        crate::analytics::used(hyperbox_analytics::Feature::EventCreate);
+        if meet {
+            crate::analytics::used(hyperbox_analytics::Feature::MeetLink);
+        }
         let key = key.to_string();
         let draft = mutations::Draft {
             recurrence: recurrence.to_string(),

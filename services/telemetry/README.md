@@ -29,6 +29,6 @@ Change `src/schema.json`, the app's enum (`crates/analytics`) and docs/adr/0026 
 ## Tests and deploy
 
 ```sh
-node --test services/telemetry/test/
+node --test 'services/telemetry/test/*.test.ts'
 services/telemetry/deploy.sh   # the tests, then wrangler deploy
 ```

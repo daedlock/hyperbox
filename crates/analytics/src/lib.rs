@@ -4,8 +4,9 @@
 //!
 //! The app records typed [`Event`]s and [`Count`]s from any thread; a thread of its own keeps them
 //! in a file in the profile's folder, adds the day's counts up, and sends a gzipped batch to
-//! `t.hyperbox.email` every 30 minutes, at 50 events, or at quit. After a failure it waits longer
-//! each time, up to 6 hours. Nothing here blocks the caller.
+//! `t.hyperbox.email` every 30 minutes or at 50 events. A quit only saves: what waits goes at the
+//! next start. After a failure it waits longer each time, up to 6 hours. Nothing here blocks the
+//! caller.
 
 mod client;
 mod count;
@@ -38,22 +39,36 @@ const PER_REQUEST: usize = 100;
 const SAVE_EVERY: Duration = Duration::from_secs(60);
 const FIRST_WAIT: u64 = 60;
 const LONGEST_WAIT: u64 = 6 * 3600;
-/// How long a quit or a switch-off waits for the last batch.
+/// How long a switch-off waits for the last batch (on the analytics thread).
 const LAST_SEND: Duration = Duration::from_secs(3);
+/// The longest a quit waits for the state file.
+const QUIT_SAVE: Duration = Duration::from_millis(500);
 
 /// What the analytics need from the app.
 pub struct Config {
     /// The profile's folder: the state file goes there.
     pub dir: PathBuf,
-    pub common: Common,
-    pub transport: Box<dyn Transport>,
+    /// Runs first, on the analytics thread: the work that reads files or starts processes stays
+    /// out of the app's start.
+    pub setup: Box<dyn FnOnce() -> Setup + Send>,
     /// The facts of an active day, asked once a day; the future may run its work elsewhere
     /// (the mail store's runtime) and only report here.
     pub active: Box<dyn Fn() -> BoxFuture<'static, Active> + Send>,
 }
 
+/// What [`Config::setup`] gives.
+pub struct Setup {
+    pub common: Common,
+    /// None: this run sends nothing (the queue waits for a run that can).
+    pub transport: Option<Box<dyn Transport>>,
+    /// Events of the last run that the setup found (a crash, an installed update).
+    pub events: Vec<Event>,
+}
+
 enum Command {
     Record(Event),
+    /// An event whose facts are read on the analytics thread.
+    RecordWith(Box<dyn FnOnce() -> Event + Send>),
     Count(Count),
     Switch(bool, Where),
     Quit(mpsc::Sender<()>),
@@ -99,6 +114,14 @@ impl Analytics {
         }
     }
 
+    /// Records the event that `make` gives; `make` runs on the analytics thread, so it may read
+    /// files.
+    pub fn record_with(&self, make: impl FnOnce() -> Event + Send + 'static) {
+        if self.enabled() {
+            let _ = self.tx.send(Command::RecordWith(Box::new(make)));
+        }
+    }
+
     pub fn count(&self, count: Count) {
         if self.enabled() {
             let _ = self.tx.send(Command::Count(count));
@@ -112,11 +135,12 @@ impl Analytics {
         let _ = self.tx.send(Command::Switch(on, place));
     }
 
-    /// Saves, and sends what waits for at most a few seconds. Call once, as the app ends.
+    /// Saves what waits, and sends nothing: the queue goes at the next start, so a quit never
+    /// waits for the network. Call once, as the app ends.
     pub fn quit(&self) {
         let (reply, done) = mpsc::channel();
         if self.tx.send(Command::Quit(reply)).is_ok() {
-            let _ = done.recv_timeout(LAST_SEND + Duration::from_secs(1));
+            let _ = done.recv_timeout(QUIT_SAVE);
         }
     }
 }
@@ -168,7 +192,10 @@ fn new_id() -> String {
 }
 
 struct Service {
-    config: Config,
+    dir: PathBuf,
+    common: Common,
+    transport: Option<Box<dyn Transport>>,
+    active: Box<dyn Fn() -> BoxFuture<'static, Active> + Send>,
     state: State,
     clock: fn() -> u64,
     failures: u32,
@@ -183,9 +210,13 @@ async fn run(
     enabled: Arc<AtomicBool>,
     clock: fn() -> u64,
 ) {
+    let setup = (config.setup)();
     let mut s = Service {
         state: State::load(&config.dir),
-        config,
+        dir: config.dir,
+        common: setup.common,
+        transport: setup.transport,
+        active: config.active,
         clock,
         failures: 0,
         retry_at: None,
@@ -199,6 +230,11 @@ async fn run(
     s.state.expire(now);
     s.state.roll(now / DAY_MS);
     enabled.store(s.state.enabled, Ordering::Relaxed);
+    if s.state.enabled {
+        for event in &setup.events {
+            s.push(event);
+        }
+    }
     s.save();
     let mut tick_at = Instant::now() + FIRST_TICK;
     loop {
@@ -214,9 +250,6 @@ async fn run(
             command = rx.recv() => match command {
                 None => break,
                 Some(Command::Quit(reply)) => {
-                    if s.state.enabled {
-                        let _ = timeout(LAST_SEND, s.flush()).await;
-                    }
                     s.save();
                     let _ = reply.send(());
                     return;
@@ -271,6 +304,10 @@ impl Service {
                 self.push(&event);
                 self.state.queue.len() >= BATCH_AT
             }
+            Command::RecordWith(make) if self.state.enabled => {
+                self.push(&make());
+                self.state.queue.len() >= BATCH_AT
+            }
             Command::Count(count) if self.state.enabled => {
                 self.state.roll(self.now() / DAY_MS);
                 self.state.add(&count, 1);
@@ -308,7 +345,7 @@ impl Service {
         self.state.roll(today);
         self.state.expire(self.now());
         if self.state.active_day != today {
-            let active = (self.config.active)().await;
+            let active = (self.active)().await;
             self.push(&Event::AppActive(active));
             self.state.active_day = today;
         }
@@ -317,7 +354,7 @@ impl Service {
 
     /// Sends the queue in batches until it is empty or the gate says later.
     async fn flush(&mut self) {
-        let Some(id) = self.state.id.clone() else {
+        let (Some(id), Some(transport)) = (self.state.id.clone(), self.transport.as_ref()) else {
             return;
         };
         while !self.state.queue.is_empty() {
@@ -326,11 +363,11 @@ impl Service {
                 .iter()
                 .map(|e| json!({ "event": e.event, "at": e.at, "props": e.props }))
                 .collect();
-            let body = json!({ "id": id, "common": self.config.common.props(), "events": events });
+            let body = json!({ "id": id, "common": self.common.props(), "events": events });
             let Ok(bytes) = serde_json::to_vec(&body) else {
                 return;
             };
-            match self.config.transport.send(bytes).await {
+            match transport.send(bytes).await {
                 Sent::Done => {
                     self.state.queue.drain(..n);
                     self.failures = 0;
@@ -355,7 +392,7 @@ impl Service {
     }
 
     fn save(&mut self) {
-        if let Err(e) = self.state.save(&self.config.dir) {
+        if let Err(e) = self.state.save(&self.dir) {
             log::warn!("analytics: could not save the state ({e})");
         }
         self.dirty = false;

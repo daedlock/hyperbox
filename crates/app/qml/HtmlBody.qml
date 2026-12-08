@@ -1,4 +1,5 @@
 import QtQuick
+import Hyperbox
 import Hyperbox.Ui
 
 // The HTML body of one open message (docs/adr/0007, 0022): the app's own page, as tall as its
@@ -49,7 +50,15 @@ Item {
     property string fallbackText
     property bool fallbackReady: false
     readonly property bool usingText: renderFailed || (page?.failed ?? false)
-    onUsingTextChanged: requestFallback()
+    onUsingTextChanged: {
+        requestFallback()
+        // The usage report counts each message whose page could not be laid out once.
+        if (usingText && messageId >= 0 && fallbackCounted !== messageId) {
+            fallbackCounted = messageId
+            Analytics.renderFallback()
+        }
+    }
+    property real fallbackCounted: -1
     function requestFallback() {
         if (usingText && request) {
             fallbackText = reader.bodyAsText(messageId)

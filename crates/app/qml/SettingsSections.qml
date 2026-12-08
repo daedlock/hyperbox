@@ -9,7 +9,7 @@ QtObject {
     readonly property var icons: ({ [qsTr("General")]: "sliders", [qsTr("Appearance")]: "droplet", [qsTr("Accounts")]: "people",
         [qsTr("Notifications")]: "bell", [qsTr("Privacy")]: "shield", [qsTr("Booking")]: "link", [qsTr("AI")]: "bot", [qsTr("Advanced")]: "settings",
         [qsTr("About")]: "info" })
-    readonly property var summaries: ({ [qsTr("General")]: qsTr("Startup and updates"),
+    readonly property var summaries: ({ [qsTr("General")]: qsTr("Startup, updates and usage data"),
         [qsTr("Appearance")]: qsTr("Theme, layout, mail list and messages"), [qsTr("Accounts")]: qsTr("Your accounts and sync"),
         [qsTr("Notifications")]: qsTr("New mail and bookings"), [qsTr("Privacy")]: qsTr("Remote images and sender photos"),
         [qsTr("Booking")]: qsTr("Link, event types and hours"), [qsTr("AI")]: qsTr("Agents that use your mail and calendar"),

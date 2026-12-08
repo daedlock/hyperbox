@@ -43,7 +43,10 @@ extern "C" fn hyperbox_qt_message(level: c_int, category: *const c_char, text: *
     };
     // A QML warning or error in one of Hyperbox's own files is counted for the usage report
     // (docs/adr/0026): its file name and line only, never the message.
+    // This runs for every Qt message: the cheap checks go first, and only a message of ours
+    // allocates (the file name).
     if level <= Level::Warn
+        && hyperbox_analytics::global().is_some_and(|a| a.enabled())
         && let Some((file, line)) = qml_place(&text)
     {
         hyperbox_analytics::count(hyperbox_analytics::Count::QmlError { file, line });
@@ -58,16 +61,16 @@ extern "C" fn hyperbox_qt_message(level: c_int, category: *const c_char, text: *
 /// The file and line a QML message starts with (`qrc:/qt/qml/Hyperbox/qml/ListPane.qml:120:5: …`),
 /// when the file is one of Hyperbox's.
 fn qml_place(text: &str) -> Option<(hyperbox_analytics::QmlFile, u32)> {
-    let (url, rest) = text.split_once(".qml:")?;
+    let end = text.find(".qml:")? + ".qml".len();
+    let (url, rest) = (&text[..end], &text[end + 1..]);
     let ours =
         url.contains("/Hyperbox/") || url.contains("/crates/app/") || url.contains("/crates/ui/");
-    let line = rest
-        .split(|c: char| !c.is_ascii_digit())
-        .next()?
-        .parse()
-        .ok()?;
-    let file = hyperbox_analytics::QmlFile::of(&format!("{url}.qml"))?;
-    ours.then_some((file, line))
+    if !ours {
+        return None;
+    }
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let line = rest[..digits].parse().ok()?;
+    Some((hyperbox_analytics::QmlFile::of(url)?, line))
 }
 
 #[cfg(test)]

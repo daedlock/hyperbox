@@ -788,6 +788,7 @@ Item {
         const writer = writerOf(host)
         writer.edit()
         writer.flush()
+        Analytics.count("attachment_add", "click")
     }
 
     // Quotes. A reply's quote and a forward's message wait folded under the text, and a send
@@ -896,6 +897,7 @@ Item {
         const state = stateOf(host)
         const snippet = snippets[index]
         if (!state || !snippet) return
+        Analytics.count("snippet", "click")
         const editor = editorOf(host)
         const values = JSON.stringify(snippetValues(state))
         const html = Composer.fillSnippet(snippet.html ?? "", values, true)
@@ -1363,7 +1365,9 @@ Item {
             files.push({fileId:"stored:" + pos++, name, sourceUrl, size:0, state:"adding"})
             added = true
         }
-        if (added) changeFiles(state, files, pos)
+        if (!added) return
+        changeFiles(state, files, pos)
+        Analytics.count("attachment_add", "click")
     }
     function removeFile(state, index) {
         if (!state) return
@@ -1934,12 +1938,14 @@ Item {
     function bookingMenu() { return popups.bookingMenu() }
     // The palette's booking commands, and "Back to your reply" after a setup.
     function insertBookingLink(eventType) {
+        Analytics.count("booking_share", "click")
         const editor = flow.replyEditor ?? sheet
         const menu = bookingMenu()
         menu.insert = text => editor.insertText(text)
         menu.insertLink(eventType)
     }
     function shareBookingTimes() {
+        Analytics.count("booking_share", "click")
         if (flow.replyState && flow.replyEditor) return openShareTimes(flow.replyEditor)
         newMessage()
         Qt.callLater(() => openShareTimes(sheet))

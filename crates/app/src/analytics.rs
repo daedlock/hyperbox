@@ -46,6 +46,11 @@ pub mod qobject {
         #[qinvokable]
         fn started(self: &Analytics, scale: f64);
 
+        /// A mail page could not be laid out, and its text shows instead. Call once per message.
+        #[qinvokable]
+        #[cxx_name = "renderFallback"]
+        fn render_fallback(self: &Analytics);
+
         /// What is on show now ("mail", "calendar", "settings", "compose", "booking"), for a
         /// hang or a crash.
         #[qinvokable]
@@ -65,8 +70,8 @@ use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use hyperbox_analytics::{
     Active, Analytics as Service, Arch, Common, Config, Count, Desktop, ErrorKind, Event, Feature,
-    Gpu, HttpTransport, Install, Layout, Mailbox, Os, Page, Provider, Screen, Session, SourcePlace,
-    Started, Step, SyncKind, Theme, UpdateStep, Version, Via, Where,
+    Gpu, HttpTransport, Install, Layout, Mailbox, Os, Page, Provider, Screen, Session, Setup,
+    SourcePlace, Started, Step, SyncKind, Theme, Transport, UpdateStep, Version, Via, Where,
 };
 use hyperbox_core::profile;
 
@@ -80,7 +85,8 @@ static FIRST_RUN: AtomicBool = AtomicBool::new(false);
 static SCREEN: AtomicU8 = AtomicU8::new(u8::MAX);
 
 /// Starts the analytics, when this build sends them. Call once in `main`, for the real profile
-/// only, after this process became its primary instance.
+/// only, after this process became its primary instance. It only reads the switch and starts the
+/// analytics thread: the files, the crash check and the system facts are read there.
 pub fn start() {
     START.get_or_init(Instant::now);
     let sends =
@@ -88,39 +94,55 @@ pub fn start() {
     if !sends || blocked() {
         return;
     }
-    let home = profile::home();
     // Hyperbox writes its settings file on the first run's first change: none yet is a first run.
     FIRST_RUN.store(!profile::settings_file().exists(), Ordering::Relaxed);
-    let crash = crashed_before(&home);
     let service = Service::start(Config {
-        dir: home.clone(),
-        common: common(),
-        transport: match HttpTransport::new() {
-            Some(t) => Box::new(t),
-            None => return log::warn!("analytics: no HTTP client"),
-        },
+        dir: profile::home(),
+        setup: Box::new(setup),
         active: Box::new(|| Box::pin(active())),
     });
     hyperbox_analytics::install(service);
-    if let Some(crash) = crash {
-        hyperbox_analytics::record(crash);
-    }
     crate::service::when_started(|service| {
         if !service.is_demo() {
             service.spawn(watch_mail(service));
         }
     });
+}
+
+/// The start's work on the analytics thread: a crash or an update since the last run, this run's
+/// mark, the install's facts and the HTTP client.
+fn setup() -> Setup {
+    let home = profile::home();
+    let mut events: Vec<Event> = crashed_before(&home).into_iter().collect();
     // A new version since the last run: an update was installed.
     let version = hyperbox_core::version();
     let last = fs::read_to_string(home.join(LAST_VERSION)).ok();
     if last.as_deref().is_some_and(|v| v.trim() != version) {
-        hyperbox_analytics::record(Event::Update {
+        events.push(Event::Update {
             step: UpdateStep::Installed,
             to_version: Version::parse(version),
         });
     }
     let _ = fs::write(home.join(LAST_VERSION), version);
     let _ = fs::write(home.join(RUNNING), now_ms().to_string());
+    let transport = HttpTransport::new().map(|t| Box::new(t) as Box<dyn Transport>);
+    if transport.is_none() {
+        log::warn!("analytics: no HTTP client");
+    }
+    Setup {
+        common: common(),
+        transport,
+        events,
+    }
+}
+
+/// Counts one use of `feature`, reached by a click. Only a channel send: safe on any thread.
+pub fn used(feature: Feature) {
+    hyperbox_analytics::count(Count::Feature {
+        feature,
+        via: Via::Click,
+        page: None,
+    });
 }
 
 /// The person's environment says no: `HYPERBOX_NO_ANALYTICS=1`, or the common
@@ -131,7 +153,8 @@ fn blocked() -> bool {
         .any(|name| std::env::var_os(name).is_some_and(|v| v == "1"))
 }
 
-/// The clean end of a run: the mark goes, and what waits is sent (a few seconds at most).
+/// The clean end of a run: the mark goes, and what waits is saved for the next start (nothing is
+/// sent, so the quit never waits for the network).
 pub fn quit() {
     let _ = fs::remove_file(profile::home().join(RUNNING));
     if let Some(analytics) = hyperbox_analytics::global() {
@@ -217,7 +240,8 @@ fn common() -> Common {
     }
 }
 
-fn started_event(scale: f64) -> Event {
+/// Reads the desktop and the GPU (files): it runs on the analytics thread.
+fn started_event(scale: f64, start_ms: u64) -> Event {
     let (desktop, session) = hyperbox_desktop::info::desktop_session();
     let desktop = desktop.to_lowercase();
     let desktop = [
@@ -242,7 +266,7 @@ fn started_event(scale: f64) -> Event {
         .unwrap_or(Gpu::Other);
     Event::AppStarted(Started {
         first_run: FIRST_RUN.load(Ordering::Relaxed),
-        start_ms: START.get().map_or(0, |s| s.elapsed().as_millis() as u64),
+        start_ms,
         desktop,
         session,
         scale,
@@ -370,7 +394,6 @@ async fn active() -> Active {
         mailbox: messages.map(Mailbox::of),
         theme,
         layout,
-        frames_missed: None,
         memory_mb: memory_mb(),
     }
 }
@@ -487,9 +510,22 @@ impl qobject::Analytics {
 
     fn started(&self, scale: f64) {
         static ONCE: AtomicBool = AtomicBool::new(false);
-        if hyperbox_analytics::global().is_some() && !ONCE.swap(true, Ordering::Relaxed) {
-            hyperbox_analytics::record(started_event(scale));
+        if ONCE.swap(true, Ordering::Relaxed) {
+            return;
         }
+        let Some(start) = START.get() else {
+            return;
+        };
+        // In the log with or without analytics, so the two starts can be compared.
+        let start_ms = start.elapsed().as_millis() as u64;
+        log::info!("first frame {start_ms} ms after the analytics start");
+        if let Some(analytics) = hyperbox_analytics::global() {
+            analytics.record_with(move || started_event(scale, start_ms));
+        }
+    }
+
+    fn render_fallback(&self) {
+        hyperbox_analytics::count(Count::RenderFallback);
     }
 
     fn screen(&self, screen: &QString) {

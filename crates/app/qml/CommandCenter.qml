@@ -1,4 +1,5 @@
 import QtQuick
+import Hyperbox
 import Hyperbox.Ui
 
 // The one command palette (Ctrl K) of the window. Each page and the window give CommandSource

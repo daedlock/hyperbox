@@ -87,8 +87,14 @@ fn common() -> Common {
 fn config(dir: &Path, fake: &Fake) -> Config {
     Config {
         dir: dir.to_owned(),
-        common: common(),
-        transport: Box::new(fake.clone()),
+        setup: {
+            let fake = fake.clone();
+            Box::new(move || Setup {
+                common: common(),
+                transport: Some(Box::new(fake)),
+                events: Vec::new(),
+            })
+        },
         active: Box::new(|| {
             Box::pin(async {
                 Active {
@@ -337,8 +343,6 @@ async fn off_sends_one_last_event_then_nothing_and_on_starts_a_new_id() {
 #[tokio::test(start_paused = true)]
 async fn the_queue_lasts_across_runs_and_old_events_expire() {
     let (dir, fake) = (dir(), Fake::default());
-    // The quit at the end of the first run cannot send.
-    fake.answer(Sent::Later(None));
     with_service(&dir, &fake, |tx, _fake, _dir| async move {
         tx.send(Command::Record(Event::AccountAdded(Provider::Fastmail)))
             .unwrap();
@@ -375,7 +379,7 @@ async fn the_queue_lasts_across_runs_and_old_events_expire() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn quit_sends_what_waits() {
+async fn quit_only_saves_and_the_queue_goes_at_the_next_start() {
     let (dir, fake) = (dir(), Fake::default());
     with_service(&dir, &fake, |tx, _fake, _dir| async move {
         tx.send(Command::Record(Event::Hang {
@@ -383,10 +387,20 @@ async fn quit_sends_what_waits() {
             screen: Some(Screen::Mail),
         }))
         .unwrap();
+        tx.send(feature(Feature::Reply, Via::Key)).unwrap();
         quit(&tx).await;
     })
     .await;
-    assert_eq!(fake.events(), ["hang"]);
+    assert!(fake.batches().is_empty(), "a quit sends nothing");
+    let state = State::load(&dir);
+    assert_eq!(state.queue.len(), 1, "the event waits in the file");
+    assert_eq!(state.counts.len(), 1, "the count waits in the file");
+    with_service(&dir, &fake, |tx, fake, _dir| async move {
+        advance(FIRST_TICK).await;
+        assert_eq!(fake.events(), ["hang", "app_active"]);
+        quit(&tx).await;
+    })
+    .await;
 }
 
 #[test]
@@ -516,7 +530,6 @@ fn every_event() -> Vec<Event> {
             mailbox: Some(Mailbox::of(12_000)),
             theme: Some(Theme::System),
             layout: Some(Layout::Classic),
-            frames_missed: Some(3),
             memory_mb: Some(412),
         }),
         Event::OnboardingStep {
@@ -614,6 +627,7 @@ fn every_event_and_property_is_in_the_workers_schema() {
     let schema: Value = serde_json::from_str(SCHEMA).unwrap();
     let events = schema["events"].as_object().unwrap();
     let mut seen = std::collections::BTreeSet::new();
+    let mut seen_props = std::collections::BTreeSet::new();
     for event in every_event() {
         let rules = events
             .get(event.name())
@@ -627,8 +641,18 @@ fn every_event_and_property_is_in_the_workers_schema() {
                 "{}.{key} = {value} is not allowed",
                 event.name()
             );
+            seen_props.insert(format!("{}.{key}", event.name()));
         }
         seen.insert(event.name());
+    }
+    // A property the schema allows but the app never sends is a stale entry.
+    for (name, rules) in events {
+        for key in rules.as_object().unwrap().keys() {
+            assert!(
+                seen_props.contains(&format!("{name}.{key}")),
+                "schema.json allows {name}.{key}, which the app never sends"
+            );
+        }
     }
     // And the other way: the schema names no event the app cannot send.
     for name in events.keys() {
@@ -656,6 +680,10 @@ fn every_event_and_property_is_in_the_workers_schema() {
     assert_eq!(
         list("feature_used", "feature"),
         names(&Feature::ALL.iter().map(|f| f.as_str()).collect::<Vec<_>>())
+    );
+    assert_eq!(
+        list("sync_done", "kind"),
+        names(&SyncKind::ALL.iter().map(|f| f.as_str()).collect::<Vec<_>>())
     );
     assert_eq!(
         list("sync_error", "kind"),

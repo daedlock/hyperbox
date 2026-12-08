@@ -10,6 +10,6 @@ cd "$(dirname "$0")"
 
 case "${1:-deploy}" in
   login) wr login ;;
-  deploy) need_account; node --test test/ && wr deploy ;;
+  deploy) need_account; node --test 'test/*.test.ts' && wr deploy ;;
   *) wr "$@" ;;
 esac

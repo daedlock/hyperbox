@@ -31,16 +31,13 @@ names!(
     Feature {
         ThreadOpen = "thread_open", Reply = "reply", ReplyAll = "reply_all", Forward = "forward",
         Compose = "compose", Send = "send", UndoSend = "undo_send", ScheduleSend = "schedule_send",
-        Archive = "archive", Delete = "delete", Snooze = "snooze", Move = "move", Label = "label",
-        MarkRead = "mark_read",
-        Star = "star",
-        Spam = "spam", Swipe = "swipe", Search = "search", SearchFilter = "search_filter",
+        Archive = "archive", Delete = "delete", Move = "move", MarkRead = "mark_read", Star = "star",
+        Spam = "spam", Search = "search", SearchFilter = "search_filter",
         SearchResultOpen = "search_result_open", Palette = "palette", ShortcutsSheet = "shortcuts_sheet",
         AttachmentAdd = "attachment_add", Snippet = "snippet", SignatureEdit = "signature_edit",
         CalendarOpen = "calendar_open", EventCreate = "event_create", InviteReply = "invite_reply",
         MeetLink = "meet_link", BookingSetup = "booking_setup", BookingShare = "booking_share",
-        AiAsk = "ai_ask", AiActionApproved = "ai_action_approved", AiActionRejected = "ai_action_rejected",
-        SettingsPage = "settings_page",
+        AiAsk = "ai_ask", SettingsPage = "settings_page",
     }
 );
 
@@ -86,7 +83,10 @@ names!(
 );
 
 names!(Where { Onboarding = "onboarding", Settings = "settings" });
-names!(SyncKind { Full = "full", Normal = "normal" });
+names!(
+    /// Only a full sync (one that brought mail in) is sent.
+    SyncKind { Full = "full" }
+);
 names!(UpdateStep { Found = "found", Installed = "installed", Failed = "failed" });
 names!(Desktop { Kde = "kde", Gnome = "gnome", Hyprland = "hyprland", Sway = "sway", Xfce = "xfce", Cinnamon = "cinnamon", Other = "other", Macos = "macos" });
 names!(Session { Wayland = "wayland", X11 = "x11", Macos = "macos" });
@@ -221,7 +221,6 @@ pub struct Active {
     pub mailbox: Option<Mailbox>,
     pub theme: Option<Theme>,
     pub layout: Option<Layout>,
-    pub frames_missed: Option<u64>,
     pub memory_mb: Option<u64>,
 }
 
@@ -340,9 +339,6 @@ impl Event {
                 }
                 if let Some(l) = a.layout {
                     put("layout", json!(l.as_str()));
-                }
-                if let Some(f) = a.frames_missed {
-                    put("frames_missed", json!(f));
                 }
                 if let Some(m) = a.memory_mb {
                     put("memory_mb", json!(m / 50 * 50));

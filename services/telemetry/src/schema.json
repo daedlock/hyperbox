@@ -27,18 +27,17 @@
       "mailbox": ["lt1k", "1k-10k", "10k-100k", "gt100k"],
       "theme": ["dark", "light", "system"],
       "layout": ["classic", "islands", "inverted"],
-      "frames_missed": "count",
       "memory_mb": "count"
     },
     "feature_used": {
       "feature": [
         "thread_open", "reply", "reply_all", "forward", "compose", "send", "undo_send", "schedule_send",
-        "archive", "delete", "snooze", "move", "label", "mark_read", "star", "spam", "swipe",
+        "archive", "delete", "move", "mark_read", "star", "spam",
         "search", "search_filter", "search_result_open", "palette", "shortcuts_sheet",
         "attachment_add", "snippet", "signature_edit",
         "calendar_open", "event_create", "invite_reply", "meet_link",
         "booking_setup", "booking_share",
-        "ai_ask", "ai_action_approved", "ai_action_rejected",
+        "ai_ask",
         "settings_page"
       ],
       "count": "count",
@@ -53,7 +52,7 @@
     "account_removed": { "provider": ["gmail", "microsoft", "fastmail", "icloud", "yahoo", "proton", "imap"] },
     "sync_done": {
       "provider": ["gmail", "microsoft", "fastmail", "icloud", "yahoo", "proton", "imap"],
-      "kind": ["full", "normal"],
+      "kind": ["full"],
       "ms": "count"
     },
     "sync_error": {

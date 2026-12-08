@@ -302,7 +302,11 @@ async fn dispatch(op: &str, args: &Value, consent: &dyn Consent) -> Answer<Value
         "setup" => to_json(b.start_setup().await?),
         "busy" => Ok(service().busy_day(&text(args, "date")).await),
         "saveSetup" => to_json(b.save_setup(parse(args)?).await?),
-        "turnOn" => to_json(b.turn_on(consent).await?),
+        "turnOn" => {
+            let on = to_json(b.turn_on(consent).await?);
+            crate::analytics::used(hyperbox_analytics::Feature::BookingSetup);
+            on
+        }
         "useTarget" => to_json(
             b.use_target(
                 account(),

@@ -199,6 +199,7 @@ QtObject {
         let rest = (text.slice(0, Math.max(0, start)) + text.slice(Math.max(start, end))).replace(/\s+/g, " ").trim()
         pendingKey = ""
         field.chips = field.chips.concat([clause])
+        Analytics.count("search_filter", "click")
         field.text = rest ? rest + " " : ""
         field.input.cursorPosition = field.text.length
     }

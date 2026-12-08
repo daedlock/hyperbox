@@ -8,6 +8,7 @@ mod bodies;
 mod calendar;
 mod contacts;
 mod files;
+mod local;
 mod search;
 mod store;
 mod threading;

@@ -10,6 +10,7 @@ mod calendar_series;
 mod codec;
 mod contacts;
 mod files;
+mod local;
 mod messages;
 mod schema;
 mod search;
@@ -17,6 +18,7 @@ mod text;
 mod threading;
 
 pub use contacts::{Correspondent, correspondents_in};
+pub use local::FolderMessage;
 /// The newest schema of the mail database that this build reads and writes.
 pub use schema::VERSION as SCHEMA_VERSION;
 pub use text::html_to_plain;
@@ -215,6 +217,19 @@ impl Store for SqliteStore {
 
     fn add_account(&mut self, account: &Account) -> Result<AccountId> {
         let tx = self.conn.savepoint().db()?;
+        if account.is_local()
+            && tx
+                .prepare_cached(
+                    "SELECT 1 FROM accounts WHERE json_extract(mail, '$.backend') = 'local'",
+                )
+                .db()?
+                .exists([])
+                .db()?
+        {
+            return Err(Error::Invalid(
+                "Hyperbox keeps the mail on this computer in one account.".into(),
+            ));
+        }
         let id = tx
             .query_row(
                 "INSERT INTO accounts (address, name, tone, settings)
@@ -714,8 +729,8 @@ impl Store for SqliteStore {
                 "SELECT m.id, m.thread, m.sender, m.subject, m.date, m.automated FROM messages m
              WHERE m.id IN (SELECT value FROM json_each(?2)) AND m.account = ?1
                AND NOT (m.seen OR m.draft)
-               AND NOT EXISTS (SELECT 1 FROM accounts a
-                    WHERE a.address = json_extract(m.sender, '$.email') COLLATE NOCASE)
+               AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.address != ''
+                    AND a.address = json_extract(m.sender, '$.email') COLLATE NOCASE)
                AND EXISTS (SELECT 1 FROM message_folders mf JOIN folders f ON f.id = mf.folder
                     WHERE mf.message = m.id AND f.role = 'inbox')
                AND NOT EXISTS (SELECT 1 FROM message_folders mf JOIN folders f ON f.id = mf.folder

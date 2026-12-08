@@ -206,11 +206,17 @@ pub struct Column {
     pub account: AccountId,
     /// Without a calendar the Account's calendar boxes do not apply.
     pub calendar: bool,
+    /// An Account that cannot send (the mail on this computer) gets no box to write drafts,
+    /// change signatures or send.
+    pub sends: bool,
 }
 
 impl Column {
     fn applies(self, action: Action) -> bool {
         match action.group() {
+            Group::Mail if matches!(action, Action::Draft | Action::Signatures | Action::Send) => {
+                self.sends
+            }
             Group::Mail => true,
             Group::Calendar => self.calendar,
             Group::Hyperbox => false,
@@ -328,12 +334,35 @@ mod tests {
             Column {
                 account: AccountId(1),
                 calendar: true,
+                sends: true,
             },
             Column {
                 account: AccountId(2),
                 calendar: false,
+                sends: true,
             },
         ]
+    }
+
+    /// The mail on this computer cannot send: no preset gives it drafts, signatures or Send.
+    #[test]
+    fn an_account_that_cannot_send_gets_no_writing_boxes() {
+        let mut columns = columns();
+        columns.push(Column {
+            account: AccountId(3),
+            calendar: false,
+            sends: false,
+        });
+        let mut access = Access::new(&columns);
+        access.set_preset(Preset::All, &columns);
+        for action in [Action::Read, Action::Flags, Action::Move, Action::Trash] {
+            assert!(access.allows(AccountId(3), action), "{action:?}");
+        }
+        for action in [Action::Draft, Action::Signatures, Action::Send] {
+            assert!(!access.allows(AccountId(3), action), "{action:?}");
+            assert!(access.allows(AccountId(1), action), "{action:?}");
+        }
+        assert_eq!(access.preset(&columns), Some(Preset::All));
     }
 
     #[test]

@@ -72,6 +72,7 @@ async fn an_agent_connects_with_its_key_only_and_a_new_key_cuts_it_off() {
     let columns = [1, 2].map(|n| Column {
         account: AccountId(n),
         calendar: true,
+        sends: true,
     });
     let (agent, key) = agents
         .add("Claude Code", Kind::Claude, &Access::new(&columns))

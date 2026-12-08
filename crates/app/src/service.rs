@@ -48,6 +48,7 @@ pub(crate) mod caldav;
 pub(crate) mod calendar;
 mod gmail;
 mod graph_move;
+mod local_mail;
 mod microsoft;
 mod opening;
 mod senders;
@@ -57,7 +58,9 @@ pub use gmail::{BROWSER_TEXT, WAITING_TEXT};
 #[cfg(test)]
 pub(crate) use gmail::{gmail_api_account, google_account};
 pub use hyperbox_backends::SyncWindow;
+pub use hyperbox_backends::local::{BatchResult, ImportItem};
 pub(crate) use hyperbox_backends::signs_in_with_google;
+pub use local_mail::{LocalCursor, LocalMessage, LocalPage, MissingMessage};
 #[cfg(test)]
 pub(crate) use microsoft::microsoft_account;
 pub use microsoft::{MICROSOFT_BROWSER_TEXT, MICROSOFT_WAITING_TEXT, SignedInSummary};
@@ -111,6 +114,8 @@ pub struct Service {
     reads: Option<Arc<Reads>>,
     accounts: tokio::sync::watch::Sender<HashMap<AccountId, Account>>,
     account_changes: tokio::sync::Mutex<()>,
+    /// Held while the files of the mail on this computer are written or removed.
+    local_writes: tokio::sync::Mutex<()>,
     /// The keyring, for real Accounts; `None` in demo mode.
     secrets: Option<Arc<dyn Secrets>>,
     /// The system keyring behind `secrets` in the app, for the check before an Account is
@@ -295,6 +300,7 @@ impl Service {
             reads: parts.reads,
             accounts: tokio::sync::watch::Sender::new(parts.accounts),
             account_changes: Default::default(),
+            local_writes: Default::default(),
             secrets: parts.secrets,
             keyring,
             sign_in: sign_in::BrowserSignIn::system(),
@@ -373,8 +379,10 @@ impl Service {
             DEFAULT_UNDO_WINDOW,
         )
         .await?;
+        // Before any loop or import starts: a cut import or delete left files with no row.
+        local_mail::settle_at_start(&engine, data).await;
         let saved = engine.read(|store| store.accounts()).await?;
-        let mut backends = Backends::new(Some(Arc::clone(&secrets)), google);
+        let mut backends = Backends::new(Some(Arc::clone(&secrets)), google).with_local_mail(data);
         if let Some(microsoft) = microsoft {
             backends = backends.with_microsoft(microsoft);
         }
@@ -527,10 +535,14 @@ impl Service {
     /// uses it any more); that is not an error.
     pub async fn remove_account(&self, id: AccountId) -> Result<()> {
         let _changing = self.account_changes.lock().await;
-        if self.account(id).is_none() {
+        let Some(account) = self.account(id) else {
             return Err(Error::Invalid("This account is already removed.".into()));
+        };
+        if account.is_local() {
+            self.remove_local_account(id).await?;
+        } else {
+            self.engine.remove_account(id).await?;
         }
-        self.engine.remove_account(id).await?;
         self.accounts.send_modify(|map| {
             map.remove(&id);
         });
@@ -1100,7 +1112,7 @@ mod tests {
     }
 
     /// A real-mode service on a store in `dir` with these secrets.
-    fn real_service(dir: &Path, secrets: Arc<dyn Secrets>) -> Service {
+    pub(super) fn real_service(dir: &Path, secrets: Arc<dyn Secrets>) -> Service {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let parts = runtime.block_on(Service::open_real(dir, secrets)).unwrap();
         Service {
@@ -1109,6 +1121,7 @@ mod tests {
             reads: parts.reads,
             accounts: tokio::sync::watch::Sender::new(parts.accounts),
             account_changes: Default::default(),
+            local_writes: Default::default(),
             secrets: parts.secrets,
             keyring: None,
             sign_in: sign_in::BrowserSignIn::system(),

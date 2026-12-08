@@ -303,14 +303,18 @@ fn rows(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<
 }
 
 /// Every address and identity of every Account, lower case: a Message from one is the
-/// person's own.
+/// person's own. The mail on this computer has no address, and an empty one is nobody's: a
+/// Message whose From has no address is not the person's.
 fn own_addresses(store: &dyn Store) -> Result<HashSet<String>> {
     let mut own = HashSet::new();
     for a in store.accounts()? {
-        own.insert(a.address.to_lowercase());
-        for i in a.identities {
-            own.insert(i.address.email.to_lowercase());
-        }
+        let identities = a.identities.into_iter().map(|i| i.address.email);
+        own.extend(
+            std::iter::once(a.address)
+                .chain(identities)
+                .filter(|address| !address.is_empty())
+                .map(|address| address.to_lowercase()),
+        );
     }
     Ok(own)
 }
@@ -616,4 +620,38 @@ pub(crate) fn release(conn: &Connection, outbox: OutboxId) -> Result<()> {
     )
     .db()
     .map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hyperbox_conformance::engine::gmail_account;
+    use hyperbox_core::contract::model::Identity;
+
+    #[test]
+    fn an_account_with_no_address_adds_no_own_address() {
+        let mut store = hyperbox_store::SqliteStore::in_memory().unwrap();
+        let mut gmail = gmail_account();
+        gmail.identities = vec![Identity {
+            address: Address {
+                name: None,
+                email: "Help@Example.org".into(),
+            },
+        }];
+        store.add_account(&gmail).unwrap();
+        let mut none = gmail_account();
+        none.address = String::new();
+        none.identities = vec![Identity {
+            address: Address {
+                name: None,
+                email: String::new(),
+            },
+        }];
+        store.add_account(&none).unwrap();
+        let own = own_addresses(&store).unwrap();
+        assert_eq!(
+            own,
+            HashSet::from([gmail.address.to_lowercase(), "help@example.org".to_owned()])
+        );
+    }
 }

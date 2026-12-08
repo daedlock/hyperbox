@@ -463,6 +463,7 @@ impl Host for AppHost {
             .into_iter()
             .map(|a| AccountInfo {
                 id: a.id,
+                sends: !a.is_local(),
                 calendar: a.calendar.is_some() || calendars.contains(&a.id.0),
                 name: a.name,
                 address: a.address,
@@ -868,6 +869,9 @@ impl Host for AppHost {
                     .account
                     .and_then(|a| s.account(a))
                     .ok_or_else(|| Error::NotFound("There is no such account.".into()))?;
+                if account.is_local() {
+                    return Err(hyperbox_backends::local::cannot_send());
+                }
                 let mut state = serde_json::to_value(Start::new_message()).unwrap_or_default();
                 state["account"] = json!(account.id.0);
                 state["from"] = json!(account.address);
@@ -887,6 +891,9 @@ impl Host for AppHost {
                 let account = s
                     .account(meta.account)
                     .ok_or_else(|| Error::NotFound("The account is removed.".into()))?;
+                if account.is_local() {
+                    return Err(hyperbox_backends::local::cannot_send());
+                }
                 let own = self.own_addresses();
                 let own: Vec<&str> = own.iter().map(String::as_str).collect();
                 let from = compose::sender::reply_from(&account, &meta);

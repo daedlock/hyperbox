@@ -47,6 +47,14 @@ Item {
             pending--
         })
     }
+    function findRail(item) {
+        if (item.moreNote !== undefined && item.profile !== undefined) return item
+        for (const child of item.children) {
+            const found = findRail(child)
+            if (found) return found
+        }
+        return null
+    }
     function pressEscape() {
         main.requestActivate()
         events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1)
@@ -67,6 +75,9 @@ Item {
             { what: "the window is up", until: () => !!test.shell && test.settled(2500), then: () => {
                 main.width = test.width // after openWindow, which restores the last saved size
                 main.height = test.height
+                // The README shows the release app: a debug build's rail has the "DEV" badge.
+                const rail = test.findRail(main.contentItem)
+                if (rail) rail.profile = ""
             } },
             ...test.still("inbox", () => {}),
             ...test.still("palette", () => test.shell.openCommandPalette()),
@@ -79,7 +90,8 @@ Item {
             { what: "the shortcuts close", then: () => test.pressEscape() },
             { what: "the shortcuts closed", until: () => test.settled(800) },
             ...test.still("calendar", () => main.requestWorkspace(true), () => main.displayingCalendar),
-            ...test.still("settings", () => main.showSettings(), () => main.settingsOpen),
+            ...test.still("settings", () => main.openSettingsSection(qsTr("Appearance")), () => main.settingsOpen),
+            ...test.still("booking", () => main.openSettingsSection(qsTr("Booking")), () => main.settingsOpen),
         ]
     }
 }

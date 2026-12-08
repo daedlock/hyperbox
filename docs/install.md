@@ -61,7 +61,7 @@ The other ways:
 yay -S hyperbox-bin        # or: paru -S hyperbox-bin
 ```
 
-The package holds the same files as the AppImage, with their own Qt and Qt WebEngine, in `/opt/hyperbox`, and installs the desktop entry, the D-Bus service file and the icons. pacman updates it; the app does not update itself.
+The package holds the same files as the AppImage, with its own Qt, in `/opt/hyperbox`, and installs the desktop entry, the D-Bus service file and the icons. pacman updates it; the app does not update itself.
 
 ## AppImage by hand (Ubuntu, Debian, Fedora and others)
 
@@ -75,7 +75,7 @@ The package holds the same files as the AppImage, with their own Qt and Qt WebEn
 
 3. Start it once: `~/Applications/Hyperbox.AppImage`. The first start adds Hyperbox to your launcher: it writes the desktop entry, the D-Bus service file and the icons in `~/.local/share` with the AppImage's path. When you move the AppImage, start it once from its new place.
 
-The AppImage brings its own Qt and Qt WebEngine. It needs FUSE to mount itself: Ubuntu 22.04 and later have it. If it does not start and says FUSE is missing, install `fuse3` (Ubuntu and Debian: `sudo apt install fuse3`; Fedora: `sudo dnf install fuse3`). It does not need `libfuse2`.
+The AppImage brings its own Qt. It has no browser engine: Hyperbox draws HTML mail itself ([ADR 0022](adr/0022-mail-pages-drawn-by-the-app.md)). It needs FUSE to mount itself: Ubuntu 22.04 and later have it. If it does not start and says FUSE is missing, install `fuse3` (Ubuntu and Debian: `sudo apt install fuse3`; Fedora: `sudo dnf install fuse3`). It does not need `libfuse2`.
 
 ### Updates
 
@@ -93,7 +93,7 @@ Your mail data and settings stay in `~/.hyperbox`.
 
 ## macOS
 
-Hyperbox for macOS is a disk image, `Hyperbox-X.Y.Z-macos-arm64.dmg`, with `Hyperbox.app` inside. It brings its own Qt and Qt WebEngine. It needs an Apple silicon Mac with macOS 15 or later.
+Hyperbox for macOS is a disk image, `Hyperbox-X.Y.Z-macos-arm64.dmg`, with `Hyperbox.app` inside. It brings its own Qt. It needs an Apple silicon Mac with macOS 15 or later.
 
 - **One line:** `curl -fsSL https://hyperbox.email/install.sh | sh` downloads the DMG, checks it against `SHA256SUMS`, copies `Hyperbox.app` to `/Applications` and links `~/.local/bin/hyperbox` to it. `sh -s -- --uninstall` removes both.
 - **By hand:** open the DMG from the [releases page](https://github.com/daedlock/hyperbox/releases) and drag Hyperbox to Applications.

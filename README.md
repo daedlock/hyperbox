@@ -16,7 +16,7 @@
 <p align="center">
   <a href="#features">Features</a> ·
   <a href="#screenshots">Screenshots</a> ·
-  <a href="#build-from-source">Install</a> ·
+  <a href="#install">Install</a> ·
   <a href="#keyboard">Keyboard</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
@@ -27,12 +27,12 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark-inbox.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/images/light-inbox.png">
-  <img src="docs/images/dark-inbox.png" alt="The Hyperbox window: the app rail, the sidebar with three accounts and their folders, the Unified Inbox, and an open thread with a PDF attachment.">
+  <img src="docs/images/dark-inbox.png" alt="The Hyperbox window in the Islands layout: the app rail, the sidebar with three accounts, the Unified Inbox, and an open thread with a PDF attachment.">
 </picture>
 
 <br>
 
-**Hyperbox** is a hyper fast email client for the modern human, written in Rust. It runs on Linux and macOS, has a calendar and booking pages too, shows every account in one calm window, keeps your mail on your computer, and works offline. The interface is Qt Quick, drawn on the GPU at your display's refresh rate. There is no Electron, and there is no Hyperbox server between you and your mail.
+**Hyperbox** is a hyper fast email client for the modern human, written in Rust. It runs on Linux and macOS. It shows every account in one calm window, with a calendar and booking links beside your mail. It keeps your mail on your computer and works offline. The interface is Qt Quick, drawn on the GPU at your display's refresh rate. There is no Electron, and there is no Hyperbox server between you and your mail.
 
 ## Features
 
@@ -48,9 +48,11 @@
 
 **Keyboard-capable.** Every action has a key, and <kbd>Ctrl</kbd>+<kbd>K</kbd> opens a command palette for the rest. The keys stay out of the way: they show only in tooltips, menus, the palette and the <kbd>?</kbd> sheet.
 
-**Private by design.** Mail is stored only on your computer. Passwords and tokens stay in the system keyring. HTML mail runs no JavaScript, and links open in your browser. One switch blocks all remote content, with a per-sender allow list.
+**Private by design.** Mail is stored only on your computer. Passwords and tokens stay in the system keyring. HTML mail runs no JavaScript, and links open in your browser. One switch blocks all remote content, with a per-sender allow list. Hyperbox sends anonymous usage data, never your mail, and you can turn it off ([what it sends](#usage-data)).
 
-**At home on your desktop.** Hyperbox follows your desktop's light or dark mode and its accent color (GNOME, KDE, and [matugen](https://github.com/InioX/matugen) palettes). Native Wayland, a tray icon that shows when mail waits, desktop notifications, and start at login.
+**AI agents, on your terms.** Claude Code, Codex, Cursor and other MCP clients on your computer can search, read and organize your mail and calendar, with the access you give each agent in each account. It is off until you turn it on. Nothing goes to other people without you ([ADR 0023](docs/adr/0023-mcp-server-and-agent-access.md)).
+
+**At home on your desktop.** Hyperbox follows your desktop's light or dark mode and its accent color (GNOME, KDE, and [matugen](https://github.com/InioX/matugen) palettes), or uses one of 10 stock themes (Catppuccin, Nord, Tokyo Night and others). Native Wayland, a tray icon that shows when mail waits, desktop notifications, and start at login.
 
 ## How Hyperbox compares
 
@@ -88,7 +90,7 @@
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark-booking.png">
         <source media="(prefers-color-scheme: light)" srcset="docs/images/light-booking.png">
-        <img src="docs/images/dark-booking.png" alt="Booking settings: the booking link, event types, hours and calendars.">
+        <img src="docs/images/dark-booking.png" alt="Booking settings: the booking link, three event types and the hours.">
       </picture>
       <p align="center"><b>Booking.</b> Your link, your event types, your hours.</p>
     </td>
@@ -106,9 +108,9 @@
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark-settings.png">
         <source media="(prefers-color-scheme: light)" srcset="docs/images/light-settings.png">
-        <img src="docs/images/dark-settings.png" alt="Appearance settings: theme, layout, density, timestamps and motion.">
+        <img src="docs/images/dark-settings.png" alt="Appearance settings: mode, layout, motion and the themes.">
       </picture>
-      <p align="center"><b>Appearance.</b> Your desktop's colors, two layouts, two densities.</p>
+      <p align="center"><b>Appearance.</b> Your desktop's colors or one of 10 themes, in three layouts.</p>
     </td>
   </tr>
 </table>
@@ -128,6 +130,20 @@ The screenshots use the demo accounts (`--demo`) and switch with your GitHub the
 | Any other server | Password | IMAP, SMTP, found from your address | CalDAV, when the server publishes it |
 
 Type your address, and Hyperbox finds the servers. For a custom domain, it reads the domain's mail records.
+
+## Usage data
+
+Hyperbox sends anonymous usage data, so its developer can see which features people use and what breaks. It never sends your mail. Turn it off in **Settings › General › Send anonymous usage data**; the first start tells you where the switch is. Set `DO_NOT_TRACK=1` or `HYPERBOX_NO_ANALYTICS=1` in your environment, and Hyperbox sends nothing at all.
+
+What it sends:
+- the app version and your system: Linux or macOS, its version and architecture, the desktop, the screen scale and the GPU maker;
+- a random install ID, linked to no account (turn the switch off and on, and you get a new one);
+- your country (the server reads it, then drops your IP address);
+- the type of each account you add (Gmail, Microsoft, IMAP), never its address or domain;
+- which features you use, as counts per day;
+- the start time, sync times, crashes, hangs and error types, never error text.
+
+It never sends an address, a name, a subject, mail text, search words, a folder name, a calendar event, a file name or a URL. Every event is a typed value in the code, so the app cannot send anything else, and the usage data server drops any field it does not know. The events wait in a queue and go in small batches, one or two requests on a normal day. Debug builds and `--demo` send nothing. The full list is in [ADR 0026](docs/adr/0026-usage-analytics.md).
 
 ## Install
 
@@ -264,6 +280,10 @@ The decisions behind the design are in [`docs/adr/`](docs/adr/), and the crate m
 | [Contributing](CONTRIBUTING.md) | The crates, the dev tools, and the rules for a good change. |
 | [Decisions](docs/adr/) | Architecture decision records. |
 | [Glossary](CONTEXT.md) | The words Hyperbox uses in code and UI. |
+
+## How Hyperbox is made
+
+Hyperbox is made by one developer with Claude Code agents, and most of the code is written by the agents: 326 of the 348 commits name Claude as co-author. The agents work from written rules ([CLAUDE.md](CLAUDE.md)), the decisions in [`docs/adr/`](docs/adr/), and typed contracts between the crates. Changes go through pull requests that list the checks that ran: the crate tests, the QML tests, and captures of the running app. Each design starts as an artboard that the developer approves before it is built.
 
 ## Contributing
 

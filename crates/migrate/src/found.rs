@@ -141,6 +141,7 @@ pub struct LocalStore {
     /// The other app's name for it ("Local Folders", "pop.example.com", "On My Mac").
     pub label: String,
     pub format: StoreFormat,
+    #[serde(with = "crate::path_text")]
     pub root: PathBuf,
     /// In reading order. A [`crate::Position`] names a folder by its index here.
     pub folders: Vec<LocalFolder>,
@@ -182,6 +183,7 @@ pub struct LocalFolder {
     /// The size on disk, for the disk space check.
     pub bytes: u64,
     /// The mbox file, the Maildir, MH or `.mbox` folder, or the folder of `.eml` files.
+    #[serde(with = "crate::path_text")]
     pub location: PathBuf,
 }
 

@@ -12,6 +12,8 @@
 //! calls that write or remove files take one lock (`local_writes`): an import that finds a file
 //! there already must not race a delete of that file, or its new row would have no file.
 
+use std::path::Path;
+
 use hyperbox_backends::local::{self, BatchResult, ImportItem, LocalMailbox};
 use hyperbox_core::contract::model::{Account, AccountId, Flags, FolderId, FolderRole, MessageId};
 use hyperbox_core::contract::{Error, Result};
@@ -251,6 +253,18 @@ impl Service {
     pub(super) async fn remove_local_account(&self, account: AccountId) -> Result<()> {
         let mailbox = self.local_mailbox(account)?;
         let _writing = self.local_writes.lock().await;
+        if let Some(data) = self.data_dir().map(Path::to_path_buf) {
+            let importing = tokio::task::spawn_blocking(move || import_unfinished(&data))
+                .await
+                .map_err(|e| Error::Storage(format!("an import state read stopped: {e}")))??;
+            if importing {
+                return Err(Error::Rejected(
+                    "Hyperbox is importing mail into this account. Cancel the import first, then \
+                     remove the account."
+                        .into(),
+                ));
+            }
+        }
         {
             let mailbox = mailbox.clone();
             tokio::task::spawn_blocking(move || mailbox.give_up())
@@ -275,6 +289,22 @@ impl Service {
             .map(|mailbox| (*mailbox).clone())
             .ok_or_else(|| Error::Invalid("The demo cannot keep mail on this computer.".into()))
     }
+}
+
+/// An import into the Account on this computer runs or waits for Continue (`<data>/import.sqlite`,
+/// docs/adr/0027): the Account stays while it does, or the import would go on into a new one
+/// with only the rest of its mail.
+fn import_unfinished(data: &Path) -> Result<bool> {
+    let path = data.join("import.sqlite");
+    if !path.exists() {
+        return Ok(false);
+    }
+    let state = hyperbox_migrate::RunState::open(&path)
+        .map_err(|e| Error::Storage(format!("the import state did not open: {e}")))?;
+    state
+        .unfinished()
+        .map(|run| run.is_some())
+        .map_err(|e| Error::Storage(format!("the import state did not read: {e}")))
 }
 
 /// Puts the files of the mailbox and the store in order ([`local::sweep`]): it removes the files

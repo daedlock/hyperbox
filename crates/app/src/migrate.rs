@@ -12,24 +12,36 @@
 //!   person can go on); `profile`: the profile's name when the app has several. `accounts`:
 //!   `[{key, address, label, kind, signIn, needsCheck, alreadyAdded, request}]` with `kind`
 //!   `imap`, `google`, `microsoft` or `pop`, `signIn` `password`, `oauth` or `other`,
-//!   `alreadyAdded` when an account has the address (any case), and `request` the JSON that
-//!   `AccountSetup.check`, `AccountSetup.save` and `AddAccount.fill()` take (`{address, name,
-//!   settings, profile}`; `null` for POP, which Hyperbox does not add). `local`: `[{key, label,
-//!   format, folders, messages, bytes}]`, `format` `mbox`, `maildir`, `mh`, `emlx` or `eml`,
-//!   `messages` -1 until `count` counted it. `signatures`: `[{key, address, isHtml}]`.
-//!   `needsAccess`: macOS keeps the app's folder (`accessPath`) from Hyperbox until the person
-//!   gives it Full Disk Access (`openAccessSettings`).
-//! - `run`: `{state, reason, message, label, done, total, added, existing, copies, problems,
-//!   bytesNeeded, startedAt, finishedAt, id, signatures: {added, existing, skipped}}`. `state` is
-//!   `idle`, `running`, `paused`, `done` or `cancelled`; `reason` (why it paused or did not
-//!   start) is `""`, `disk`, `error` or `access`, with `message` for people; `label` is the
-//!   source it reads; `done` of `total` messages read (`total` 0 while not counted); `existing`
-//!   were in Hyperbox already, `copies` came twice in one source, `problems` did not import (their
+//!   `alreadyAdded` when an account has the address (any case; it follows the accounts as they
+//!   change), and `request` the JSON that `AccountSetup.check`, `AccountSetup.save` and
+//!   `AddAccount.fill()` take (`{address, name, settings, profile}`; `null` for POP, which
+//!   Hyperbox does not add). `local`: `[{key, label, format, folders, messages, bytes}]`, `format`
+//!   `mbox`, `maildir`, `mh`, `emlx` or `eml`, `messages` -1 until `count` counted it.
+//!   `signatures`: `[{key, address, isHtml}]`. A `key` comes from the store's folder or the
+//!   signature's text, so a new scan never changes what it names. `needsAccess`: macOS keeps the
+//!   app's folder (`accessPath`) from Hyperbox until the person gives it Full Disk Access
+//!   (`openAccessSettings`).
+//! - `run`: `{state, reason, message, stopping, appId, label, done, total, added, existing,
+//!   copies, problems, bytesNeeded, startedAt, finishedAt, resumedAt, resumedDone, id,
+//!   signatures: {added, existing, skipped}, sources}`. `state` is `idle`, `running`, `paused`,
+//!   `done` or `cancelled`; `reason` (why it paused, ended by itself or did not start) is `""`,
+//!   `disk`, `error` or `access`, with `message` for people (a paused run keeps both after a
+//!   restart); `stopping` is `pause` or `cancel` while the run finishes its batch for that click;
+//!   `appId` is the `apps` id the run imports from, or `files`; `label` is the source it reads;
+//!   `done` of `total` messages read (`total` 0 while a source is not counted); `existing` were
+//!   in Hyperbox already, `copies` came twice in one source, `problems` did not import (their
 //!   bytes are in `problemsFolder()`); `bytesNeeded` is the space a `disk` reason asks for;
-//!   times are Unix milliseconds. It changes at most 10 times a second.
-//! - `lastRun`: `{finishedAt, app, added, existing, problems, problemsPath}` of the last run that
-//!   ended, or `null`; `problemsPath` is a `file:` URL, or empty with no problem kept.
-//! - `local`: `{messages, bytes, folders}` of the account on this computer; zeros without one.
+//!   times are Unix milliseconds; `resumedAt` and `resumedDone` are when the run last went on and
+//!   its `done` then, for the time left. `sources`: `[{label, kind, state, done, total, added,
+//!   existing, copies, skipped, problems, folder, folders}]` in order, `kind` `mail` or
+//!   `signatures`, `state` `done`, `current` or `waiting`, `total` -1 when not counted, `folder`
+//!   the folder it reads (from 1) of `folders`. It changes at most 10 times a second.
+//! - `lastRun`: `{finishedAt, state, app, appId, added, existing, copies, problems, problemsPath,
+//!   sources}` of the last run that ended, or `null`; `app` is the app's name; `problemsPath` is
+//!   a `file:` URL, or empty with no problem kept; `sources` as in `run`.
+//! - `local`: `{messages, bytes, folders, stores, calendars, people}`: the account on this
+//!   computer (zeros without one), `stores` the names of its top folders (one per imported
+//!   store), and the calendars and the people that an export writes.
 //! - `exporting`: `{state, what, path, message}`; `state` `idle`, `running`, `done` or `failed`;
 //!   `what` `mail`, `calendars`, `people`, `accounts` or `everything`; `path` the `file:` URL of
 //!   the new folder or file; `message` why it failed.
@@ -37,6 +49,7 @@
 //!   bytes}` or `{url, ok: false, unsupported, hint}`, `unsupported` `pst`, `olm`, `mab`,
 //!   `unknown`, or `""` when the file did not open; `hint` says what to do.
 //! - `finished(json)`: a run ended (`done` or `cancelled`), with the `run` JSON.
+//! - `spaceChecked(json)`, the answer of `space(selection)`: `{needed, free, enough}`.
 //! - `exported(json)`: `{ok, what, path, count, missing: [{folder, subject}], skipped,
 //!   message}`: `count` messages, events, people or accounts written; `missing` the messages whose
 //!   file was gone (the export went on); `skipped` events that did not write.
@@ -44,6 +57,9 @@
 //! A selection (`space`, `start`) is `{app: id, local: [keys], signatures: [keys]}` for an app of
 //! the last scan, or `{paths: [file URLs]}` for files and folders the person picked (`inspect`
 //! each first, so `space` knows its size).
+//!
+//! `Migrate` uses the mail service from its first use: touch it only behind `window.mailOpen`.
+//! Its setup runs on a thread, so the GUI thread never waits for the store.
 //!
 //! Test environment: `HYPERBOX_IMPORT_HOME` is a fake home folder that the scan reads in place of
 //! the person's (the fixtures of `hyperbox-migrate`), with the paths of this system.
@@ -76,10 +92,10 @@ pub mod qobject {
         /// new `count` or `scan` stops it.
         #[qinvokable]
         fn count(self: Pin<&mut Migrate>, app_id: &QString);
-        /// `{needed, free, enough}` in bytes for a selection: `enough` leaves 10% of `needed`
-        /// and 200 MB free.
+        /// `{needed, free, enough}` in bytes for a selection (`spaceChecked`): `enough` leaves
+        /// 10% of `needed` and 200 MB free.
         #[qinvokable]
-        fn space(self: &Migrate, selection: &QString) -> QString;
+        fn space(self: Pin<&mut Migrate>, selection: &QString);
         /// Starts an import of a selection. A run that does not start says why in `run`.
         #[qinvokable]
         fn start(self: Pin<&mut Migrate>, selection: &QString);
@@ -134,6 +150,9 @@ pub mod qobject {
         fn finished(self: Pin<&mut Migrate>, json: QString);
         #[qsignal]
         fn exported(self: Pin<&mut Migrate>, json: QString);
+        #[qsignal]
+        #[cxx_name = "spaceChecked"]
+        fn space_checked(self: Pin<&mut Migrate>, json: QString);
     }
 
     impl cxx_qt::Initialize for Migrate {}
@@ -146,7 +165,6 @@ pub(crate) mod run;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -155,11 +173,13 @@ use std::time::Duration;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
+use hyperbox_core::contract::model::Account;
 use hyperbox_migrate::{FoundApp, FromPathError, LocalStore, Roots, UnsupportedFormat};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::service::{Service, service};
+use apps::Counted;
 use export::{Exporter, Format, What};
 use run::{Importer, Limits, Plan, RunView, SignatureSpec};
 
@@ -173,16 +193,19 @@ pub struct MigrateRust {
     exporting: QString,
     /// What the last scan found, to resolve a selection.
     found: Vec<FoundApp>,
-    /// The messages of each counted local store, by app id and index.
-    counted: HashMap<(String, usize), u64>,
+    /// The accounts as they are now, for `alreadyAdded`.
+    accounts: Vec<Account>,
+    counted: Counted,
     /// The stores of the files and folders `inspect` read, by their URL.
-    picked: HashMap<String, LocalStore>,
+    picked: std::collections::HashMap<String, LocalStore>,
     /// Counts the scans: the answer of an older one is dropped.
     scans: u64,
     /// Stops the running count.
     count_stop: Arc<AtomicBool>,
     /// The state of the run last on show, to see it end.
     shown: (&'static str, i64),
+    /// The service's data folder, once the setup thread read it.
+    data: Option<PathBuf>,
 }
 
 impl Default for MigrateRust {
@@ -193,20 +216,22 @@ impl Default for MigrateRust {
             counting: false,
             run: QString::from(view_json(&RunView::idle()).as_str()),
             last_run: QString::from("null"),
-            local: QString::from(r#"{"messages":0,"bytes":0,"folders":0}"#),
+            local: QString::from(&*local_json(&LocalCounts::default()).to_string()),
             exporting: QString::from(r#"{"state":"idle","what":"","path":"","message":""}"#),
             found: Vec::new(),
-            counted: HashMap::new(),
-            picked: HashMap::new(),
+            accounts: Vec::new(),
+            counted: Counted::new(),
+            picked: std::collections::HashMap::new(),
             scans: 0,
             count_stop: Arc::new(AtomicBool::new(false)),
             shown: ("idle", 0),
+            data: None,
         }
     }
 }
 
 /// The import runs of the service's data folder; `None` in the demo, which keeps no mail on
-/// this computer.
+/// this computer. Its first use waits for the store: call it off the GUI thread.
 pub(crate) fn importer() -> Option<&'static Importer> {
     static IMPORTER: OnceLock<Option<Importer>> = OnceLock::new();
     IMPORTER
@@ -238,6 +263,16 @@ pub(crate) fn resume_at_start(service: &'static Service) {
         });
     if let Err(e) = started {
         log::warn!("the import state was not read at start: {e}");
+    }
+}
+
+/// Runs `work` with the importer on a thread of its own; `None` in the demo.
+fn with_importer(work: impl FnOnce(Option<&'static Importer>) + Send + 'static) {
+    if let Err(e) = std::thread::Builder::new()
+        .name("hyperbox-import-ask".into())
+        .spawn(move || work(importer()))
+    {
+        log::warn!("an import request did not start: {e}");
     }
 }
 
@@ -336,78 +371,173 @@ struct Selection {
     paths: Vec<String>,
 }
 
+/// The app id of a run of picked files and folders, and the app name of their sources.
+const FILES_ID: &str = "files";
+const FILES: &str = "Files";
+
 impl MigrateRust {
     /// The plan of a selection, and the picked paths `inspect` did not read yet.
-    fn plan(&self, selection: &Selection) -> (Plan, Vec<String>) {
-        let mut plan = Plan::default();
-        if let Some(app) = selection
+    fn plan(&self, selection: &Selection) -> Result<(Plan, Vec<String>), String> {
+        let app = selection
             .app
             .as_deref()
-            .and_then(|id| self.found.iter().find(|a| apps::app_id(a) == id))
-        {
+            .and_then(|id| self.found.iter().find(|a| apps::app_id(a) == id));
+        let mut plan = Plan::new(&app.map_or_else(|| FILES_ID.to_owned(), apps::app_id));
+        if let Some(app) = app {
+            let id = apps::app_id(app);
             let name = app.app.name();
-            for (i, store) in app.local.iter().enumerate() {
-                if selection.local.contains(&apps::local_key(i)) {
-                    plan.mail(name, store.clone());
+            for store in &app.local {
+                let key = apps::local_key(store);
+                if selection.local.contains(&key) {
+                    let total = self.counted.get(&(id.clone(), key)).copied();
+                    plan.mail(name, store.clone(), total)?;
                 }
             }
             let signatures: Vec<SignatureSpec> = app
                 .signatures
                 .iter()
-                .enumerate()
-                .filter(|(i, _)| selection.signatures.contains(&apps::signature_key(*i)))
-                .map(|(_, s)| s.into())
+                .filter(|s| selection.signatures.contains(&apps::signature_key(s)))
+                .map(Into::into)
                 .collect();
-            plan.signatures(name, signatures);
+            plan.signatures(name, signatures)?;
         }
         let mut unread = Vec::new();
         for url in &selection.paths {
             match self.picked.get(url) {
-                Some(store) => plan.mail(FILES, store.clone()),
+                Some(store) => plan.mail(FILES, store.clone(), None)?,
                 None => unread.push(url.clone()),
             }
         }
-        (plan, unread)
+        Ok((plan, unread))
     }
 }
 
-/// The app name of files and folders the person picked.
-const FILES: &str = "Files";
+/// What `local` shows.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct LocalCounts {
+    pub messages: usize,
+    pub bytes: u64,
+    pub folders: usize,
+    pub stores: Vec<String>,
+    pub calendars: usize,
+    pub people: usize,
+}
+
+fn local_json(counts: &LocalCounts) -> Value {
+    json!({
+        "messages": counts.messages,
+        "bytes": counts.bytes,
+        "folders": counts.folders,
+        "stores": counts.stores,
+        "calendars": counts.calendars,
+        "people": counts.people,
+    })
+}
+
+/// The mail on this computer, the calendars and the people, as `local` shows them. Blocks on the
+/// store: call it off the GUI thread.
+pub(crate) fn local_counts(s: &Service) -> LocalCounts {
+    let calendars = s
+        .block_on(s.calendar_read(|store| Ok(store.calendars()?.len())))
+        .unwrap_or_else(|e| {
+            log::warn!("the calendars were not counted: {e}");
+            0
+        });
+    let people = export::people(s).map_or(0, |people| people.len());
+    let Some(account) = s.block_on(s.local_account(false)).ok().flatten() else {
+        return LocalCounts {
+            calendars,
+            people,
+            ..LocalCounts::default()
+        };
+    };
+    let messages = s.block_on(s.local_message_count(account));
+    let folders = s
+        .block_on(s.read(move |store| store.folders(account)))
+        .unwrap_or_default();
+    let own = hyperbox_backends::local::first_folders();
+    let stores = folders
+        .iter()
+        .filter_map(|f| hyperbox_backends::local::folder_path(&f.remote_id))
+        .filter(|path| path.len() == 1)
+        .filter(|path| {
+            !own.iter().any(|f| f.name == path[0]) && path[0] != hyperbox_backends::local::RECOVERED
+        })
+        .map(|mut path| path.remove(0))
+        .collect();
+    let bytes = s
+        .data_dir()
+        .map_or(0, |data| folder_bytes(&data.join("local-mail")));
+    LocalCounts {
+        messages,
+        bytes,
+        folders: folders.len(),
+        stores,
+        calendars,
+        people,
+    }
+}
 
 impl cxx_qt::Initialize for qobject::Migrate {
-    /// Shows the run and the last run as they change (at most 10 times a second), and the mail on
-    /// this computer.
+    /// On a thread of its own (the store may still open): shows the run and the last run as they
+    /// change (at most 10 times a second), the mail on this computer, and `alreadyAdded` as the
+    /// accounts change.
     fn initialize(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
-        let run_qt = self.qt_thread();
-        self.refresh_local();
-        let Some(importer) = importer() else {
-            return;
-        };
-        let s = service();
-        let mut view = importer.view();
-        s.spawn(async move {
-            loop {
-                let shown = view.borrow_and_update().clone();
-                let queued = run_qt.queue(move |mut migrate| migrate.as_mut().show_run(shown));
-                if queued.is_err() || view.changed().await.is_err() {
-                    return;
-                }
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        });
-        let mut last = importer.last();
-        s.spawn(async move {
-            loop {
-                let text = last.borrow_and_update().to_string();
-                let queued = qt.queue(move |mut migrate| {
-                    migrate.as_mut().set_last_run(QString::from(text.as_str()));
+        let started = std::thread::Builder::new()
+            .name("hyperbox-migrate".into())
+            .spawn(move || {
+                let s = service();
+                let data = s.data_dir().map(Path::to_path_buf);
+                let _ = qt.queue(move |mut migrate| {
+                    migrate.as_mut().rust_mut().data = data;
+                    migrate.as_mut().refresh_local();
                 });
-                if queued.is_err() || last.changed().await.is_err() {
+                let mut accounts = s.watch_accounts();
+                let accounts_qt = qt.clone();
+                s.spawn(async move {
+                    loop {
+                        let now: Vec<Account> = accounts.borrow_and_update().values().cloned().collect();
+                        let queued = accounts_qt.queue(move |mut migrate| {
+                            migrate.as_mut().rust_mut().accounts = now;
+                            migrate.as_mut().show_apps();
+                        });
+                        if queued.is_err() || accounts.changed().await.is_err() {
+                            return;
+                        }
+                    }
+                });
+                let Some(importer) = importer() else {
                     return;
-                }
-            }
-        });
+                };
+                let mut view = importer.view();
+                let run_qt = qt.clone();
+                s.spawn(async move {
+                    loop {
+                        let shown = view.borrow_and_update().clone();
+                        let queued = run_qt.queue(move |mut migrate| migrate.as_mut().show_run(shown));
+                        if queued.is_err() || view.changed().await.is_err() {
+                            return;
+                        }
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                });
+                let mut last = importer.last();
+                s.spawn(async move {
+                    loop {
+                        let text = last.borrow_and_update().to_string();
+                        let queued = qt.queue(move |mut migrate| {
+                            migrate.as_mut().set_last_run(QString::from(text.as_str()));
+                        });
+                        if queued.is_err() || last.changed().await.is_err() {
+                            return;
+                        }
+                    }
+                });
+            });
+        if let Err(e) = started {
+            log::warn!("the import setup did not start: {e}");
+        }
     }
 }
 
@@ -432,6 +562,12 @@ impl qobject::Migrate {
     setter!(set_local, local, local_changed, QString);
     setter!(set_exporting, exporting, exporting_changed, QString);
 
+    /// `apps` from the last scan, the counts and the accounts now.
+    fn show_apps(self: Pin<&mut Self>) {
+        let json = apps::apps_json(&self.found, &self.accounts, &self.counted).to_string();
+        self.set_apps(QString::from(json.as_str()));
+    }
+
     fn show_run(mut self: Pin<&mut Self>, view: RunView) {
         let json = view_json(&view);
         let was = self.rust().shown;
@@ -448,21 +584,7 @@ impl qobject::Migrate {
     fn refresh_local(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         std::thread::spawn(move || {
-            let s = service();
-            let counts = (|| {
-                let Some(account) = s.block_on(s.local_account(false)).ok().flatten() else {
-                    return json!({ "messages": 0, "bytes": 0, "folders": 0 });
-                };
-                let messages = s.block_on(s.local_message_count(account));
-                let folders = s
-                    .block_on(s.read(move |store| store.folders(account)))
-                    .map_or(0, |f| f.len());
-                let bytes = s
-                    .data_dir()
-                    .map_or(0, |data| folder_bytes(&data.join("local-mail")));
-                json!({ "messages": messages, "bytes": bytes, "folders": folders })
-            })();
-            let text = counts.to_string();
+            let text = local_json(&local_counts(service())).to_string();
             let _ = qt.queue(move |mut migrate| {
                 migrate.as_mut().set_local(QString::from(text.as_str()));
             });
@@ -478,15 +600,22 @@ impl qobject::Migrate {
         let qt = self.qt_thread();
         std::thread::spawn(move || {
             let found = roots().map_or_else(Vec::new, |roots| hyperbox_migrate::scan(&roots));
-            let json = apps::apps_json(&found, &service().accounts(), &HashMap::new()).to_string();
             let _ = qt.queue(move |mut migrate| {
                 if migrate.rust().scans != scan {
                     return;
                 }
                 let mut this = migrate.as_mut().rust_mut();
+                // A store's count stays while the store does: its key names the same folder.
+                let ids: std::collections::HashSet<(String, String)> = found
+                    .iter()
+                    .flat_map(|app| {
+                        let id = apps::app_id(app);
+                        app.local.iter().map(move |s| (id.clone(), apps::local_key(s)))
+                    })
+                    .collect();
+                this.counted.retain(|key, _| ids.contains(key));
                 this.found = found;
-                this.counted.clear();
-                migrate.as_mut().set_apps(QString::from(json.as_str()));
+                migrate.as_mut().show_apps();
                 migrate.as_mut().set_scanning(false);
             });
         });
@@ -503,7 +632,7 @@ impl qobject::Migrate {
         self.as_mut().set_counting(true);
         let qt = self.qt_thread();
         std::thread::spawn(move || {
-            for (index, store) in app.local.iter().enumerate() {
+            for store in &app.local {
                 let Ok(counts) = hyperbox_migrate::count(store, &stop) else {
                     if stop.load(Ordering::Acquire) {
                         return;
@@ -511,20 +640,14 @@ impl qobject::Migrate {
                     continue;
                 };
                 let messages: u64 = counts.iter().map(|c| c.messages).sum();
-                let (id, stop) = (id.clone(), Arc::clone(&stop));
+                let key = (id.clone(), apps::local_key(store));
+                let stop = Arc::clone(&stop);
                 let _ = qt.queue(move |mut migrate| {
                     if stop.load(Ordering::Acquire) {
                         return;
                     }
-                    migrate
-                        .as_mut()
-                        .rust_mut()
-                        .counted
-                        .insert((id, index), messages);
-                    let json =
-                        apps::apps_json(&migrate.found, &service().accounts(), &migrate.counted)
-                            .to_string();
-                    migrate.as_mut().set_apps(QString::from(json.as_str()));
+                    migrate.as_mut().rust_mut().counted.insert(key, messages);
+                    migrate.as_mut().show_apps();
                 });
             }
             let _ = qt.queue(move |mut migrate| {
@@ -535,42 +658,50 @@ impl qobject::Migrate {
         });
     }
 
-    fn space(&self, selection: &QString) -> QString {
+    fn space(self: Pin<&mut Self>, selection: &QString) {
         let selection: Selection = serde_json::from_str(&selection.to_string()).unwrap_or_default();
-        let (plan, _) = self.plan(&selection);
-        let free = importer().map_or(0, Importer::free);
-        let json = json!({
-            "needed": plan.bytes,
-            "free": free,
-            "enough": run::enough(plan.bytes, free),
+        let needed = self.plan(&selection).map_or(0, |(plan, _)| plan.bytes);
+        let qt = self.qt_thread();
+        with_importer(move |importer| {
+            let free = importer.map_or(0, Importer::free);
+            let json = json!({
+                "needed": needed,
+                "free": free,
+                "enough": run::enough(needed, free),
+            })
+            .to_string();
+            let _ = qt.queue(move |migrate| migrate.space_checked(QString::from(json.as_str())));
         });
-        QString::from(json.to_string().as_str())
     }
 
-    fn start(mut self: Pin<&mut Self>, selection: &QString) {
-        let Some(importer) = importer() else {
-            self.as_mut()
-                .show_refused("The demo cannot keep mail on this computer.".into());
-            return;
-        };
+    fn start(self: Pin<&mut Self>, selection: &QString) {
         let selection: Selection = serde_json::from_str(&selection.to_string()).unwrap_or_default();
-        let (mut plan, unread) = self.plan(&selection);
+        let planned = self.plan(&selection);
         let qt = self.qt_thread();
-        std::thread::spawn(move || {
+        with_importer(move |importer| {
+            let refuse = |message: String| {
+                let _ = qt.queue(move |mut m| m.as_mut().show_refused(message));
+            };
+            let Some(importer) = importer else {
+                return refuse("The demo cannot keep mail on this computer.".into());
+            };
+            let (mut plan, unread) = match planned {
+                Ok(planned) => planned,
+                Err(message) => return refuse(message),
+            };
             for url in unread {
-                match inspect_json(&url) {
-                    (_, Some(store)) => plan.mail(FILES, store),
-                    (answer, None) => {
-                        let hint = answer["hint"].as_str().unwrap_or_default().to_owned();
-                        let _ = qt.queue(move |mut m| m.as_mut().show_refused(hint));
-                        return;
-                    }
+                let added = match inspect_json(&url) {
+                    (_, Some(store)) => plan.mail(FILES, store, None),
+                    (answer, None) => Err(answer["hint"].as_str().unwrap_or_default().to_owned()),
+                };
+                if let Err(message) = added {
+                    return refuse(message);
                 }
             }
             if let Err(message) = importer.start(plan) {
                 // A full disk shows in the run itself, with the space it needs.
                 if importer.view().borrow().reason != "disk" {
-                    let _ = qt.queue(move |mut m| m.as_mut().show_refused(message));
+                    refuse(message);
                 }
             }
         });
@@ -594,21 +725,27 @@ impl qobject::Migrate {
     }
 
     fn pause(self: Pin<&mut Self>) {
-        if let Some(importer) = importer() {
-            importer.pause();
-        }
+        with_importer(|importer| {
+            if let Some(importer) = importer {
+                importer.pause();
+            }
+        });
     }
 
     fn resume(self: Pin<&mut Self>) {
-        if let Some(importer) = importer() {
-            std::thread::spawn(|| importer.resume());
-        }
+        with_importer(|importer| {
+            if let Some(importer) = importer {
+                importer.resume();
+            }
+        });
     }
 
     fn cancel(self: Pin<&mut Self>) {
-        if let Some(importer) = importer() {
-            std::thread::spawn(|| importer.cancel());
-        }
+        with_importer(|importer| {
+            if let Some(importer) = importer {
+                importer.cancel();
+            }
+        });
     }
 
     fn inspect(self: Pin<&mut Self>, url: &QString) {
@@ -626,10 +763,19 @@ impl qobject::Migrate {
         });
     }
 
-    fn export_mail(self: Pin<&mut Self>, folder_url: &QString, format: &QString) {
+    fn export_mail(mut self: Pin<&mut Self>, folder_url: &QString, format: &QString) {
         match Format::parse(&format.to_string()) {
             Some(format) => self.export(What::Mail(format), folder_url),
-            None => log::warn!("an export asked for an unknown mail format"),
+            None => {
+                log::warn!("an export asked for an unknown mail format: {format}");
+                let (state, answer) = exported_json(
+                    "mail",
+                    &Err("Hyperbox cannot write mail in this format.".into()),
+                );
+                self.as_mut()
+                    .set_exporting(QString::from(state.to_string().as_str()));
+                self.exported(QString::from(answer.to_string().as_str()));
+            }
         }
     }
 
@@ -683,16 +829,16 @@ impl qobject::Migrate {
     }
 
     fn problems_folder(&self) -> QString {
-        let Some(importer) = importer() else {
+        let Some(data) = self.data.as_deref() else {
             return QString::default();
         };
         let shown: Value = serde_json::from_str(&self.run.to_string()).unwrap_or_default();
         let run = shown["id"].as_i64().filter(|id| *id > 0);
-        let folder = importer.problems_folder(run);
+        let folder = run::problems_folder(data, run);
         let folder = if folder.is_dir() {
             folder
         } else {
-            importer.problems_folder(None)
+            run::problems_folder(data, None)
         };
         QString::from(run::file_url(&folder).as_str())
     }

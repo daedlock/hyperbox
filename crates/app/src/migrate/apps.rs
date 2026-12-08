@@ -3,11 +3,13 @@
 //! `AddAccount.fill()` take, so the setup step opens with the other app's settings.
 
 use std::collections::HashMap;
+use std::os::unix::ffi::OsStrExt;
 
 use hyperbox_core::contract::model::{Account, ProfileId, Security as Encryption};
 use hyperbox_imap::{ImapSettings, Security, Server};
 use hyperbox_migrate::{
-    AccountKind, App, FoundAccount, FoundApp, Install, LocalStore, ScanProblem, SignIn, StoreFormat,
+    AccountKind, App, FoundAccount, FoundApp, FoundSignature, Install, LocalStore, ScanProblem,
+    SignIn, StoreFormat,
 };
 use serde_json::{Value, json};
 
@@ -21,23 +23,38 @@ pub(crate) fn app_id(app: &FoundApp) -> String {
     )
 }
 
-/// The key of a local store in its app's `local` list.
-pub(crate) fn local_key(index: usize) -> String {
-    format!("local-{index}")
+/// The key of a local store in its app's `local` list: from its folder, so the same store has
+/// the same key in every scan, and a new scan between a choice and Start never changes what a
+/// key names.
+pub(crate) fn local_key(store: &LocalStore) -> String {
+    format!("local-{:016x}", fnv(&[store.root.as_os_str().as_bytes()]))
 }
 
-/// The key of a signature in its app's `signatures` list.
-pub(crate) fn signature_key(index: usize) -> String {
-    format!("signature-{index}")
+/// The key of a signature in its app's `signatures` list: from its address and text, the same in
+/// every scan.
+pub(crate) fn signature_key(signature: &FoundSignature) -> String {
+    format!(
+        "signature-{:016x}",
+        fnv(&[signature.address.as_bytes(), signature.body.as_bytes()])
+    )
 }
+
+/// FNV-1a of the parts, each ended by a 0 byte: the same in every build.
+fn fnv(parts: &[&[u8]]) -> u64 {
+    parts
+        .iter()
+        .flat_map(|part| part.iter().chain(std::iter::once(&0)))
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+        })
+}
+
+/// The messages of each local store that `count` counted, by app id and store key.
+pub(crate) type Counted = HashMap<(String, String), u64>;
 
 /// `apps`: every app the scan found. `counted` holds the messages of each local store that
-/// `count` counted, by app id and index; a store not counted yet has `messages: -1`.
-pub(crate) fn apps_json(
-    apps: &[FoundApp],
-    accounts: &[Account],
-    counted: &HashMap<(String, usize), u64>,
-) -> Value {
+/// `count` counted; a store not counted yet has `messages: -1`.
+pub(crate) fn apps_json(apps: &[FoundApp], accounts: &[Account], counted: &Counted) -> Value {
     Value::Array(
         apps.iter()
             .map(|app| app_json(app, accounts, counted))
@@ -45,11 +62,7 @@ pub(crate) fn apps_json(
     )
 }
 
-fn app_json(
-    app: &FoundApp,
-    accounts: &[Account],
-    counted: &HashMap<(String, usize), u64>,
-) -> Value {
+fn app_json(app: &FoundApp, accounts: &[Account], counted: &Counted) -> Value {
     let id = app_id(app);
     let access = app.problems.iter().find_map(|p| match p {
         ScanProblem::NeedsAccess { path } => Some(path.display().to_string()),
@@ -64,11 +77,11 @@ fn app_json(
     let local: Vec<Value> = app
         .local
         .iter()
-        .enumerate()
-        .map(|(i, store)| {
-            let messages = counted.get(&(id.clone(), i)).map_or(-1, |n| *n as i64);
+        .map(|store| {
+            let key = local_key(store);
+            let messages = counted.get(&(id.clone(), key.clone())).map_or(-1, |n| *n as i64);
             json!({
-                "key": local_key(i),
+                "key": key,
                 "label": store.label,
                 "format": format_key(store.format),
                 "folders": store.folders.len(),
@@ -80,8 +93,7 @@ fn app_json(
     let signatures: Vec<Value> = app
         .signatures
         .iter()
-        .enumerate()
-        .map(|(i, s)| json!({ "key": signature_key(i), "address": s.address, "isHtml": s.is_html }))
+        .map(|s| json!({ "key": signature_key(s), "address": s.address, "isHtml": s.is_html }))
         .collect();
     json!({
         "id": id,

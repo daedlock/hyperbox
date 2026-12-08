@@ -170,9 +170,9 @@ fn files(data: &Path) -> (BTreeSet<String>, Vec<String>) {
 }
 
 fn plan_of(app: &str, stores: &[LocalStore]) -> Plan {
-    let mut plan = Plan::default();
+    let mut plan = Plan::new(&app.to_lowercase());
     for store in stores {
-        plan.mail(app, store.clone());
+        plan.mail(app, store.clone(), None).unwrap();
     }
     plan
 }
@@ -280,16 +280,23 @@ fn the_scan_of_thunderbird_gives_each_account_its_setup_request() {
 
     let local = app["local"].as_array().unwrap();
     assert_eq!(local.len(), 2);
-    assert_eq!(local[0]["key"], "local-0");
+    assert_eq!(local[0]["key"], super::apps::local_key(&found.local[0]));
+    assert_ne!(local[0]["key"], local[1]["key"]);
     assert_eq!(local[0]["format"], "maildir");
     assert_eq!(local[1]["label"], "Local Folders");
     assert_eq!(local[1]["format"], "mbox");
     assert_eq!(local[1]["folders"], 7);
     assert_eq!(local[1]["messages"], -1, "not counted yet");
     assert!(local[1]["bytes"].as_u64().unwrap() > 0);
-    let counted = [((super::apps::app_id(&found), 1), 12)]
-        .into_iter()
-        .collect();
+    let counted = [(
+        (
+            super::apps::app_id(&found),
+            super::apps::local_key(&found.local[1]),
+        ),
+        12,
+    )]
+    .into_iter()
+    .collect();
     let again = super::apps::apps_json(std::slice::from_ref(&found), &[], &counted);
     assert_eq!(again[0]["local"][1]["messages"], 12);
     assert_eq!(again[0]["accounts"][0]["alreadyAdded"], false);
@@ -363,7 +370,17 @@ fn a_run_imports_the_thunderbird_mail_and_a_second_run_adds_nothing() {
     }
     let last = importer.last().borrow().clone();
     assert_eq!(last["app"], "Thunderbird");
+    assert_eq!(last["appId"], "thunderbird");
+    assert_eq!(last["state"], "done");
     assert_eq!(last["added"], first.added);
+    let sources = last["sources"].as_array().unwrap();
+    assert_eq!(sources.len(), stores.len());
+    for (source, store) in sources.iter().zip(&stores) {
+        assert_eq!(source["label"], store.label.as_str());
+        assert_eq!(source["state"], "done");
+        assert_eq!(source["done"], source["total"], "{source}");
+        assert_eq!(source["folders"], store.folders.len());
+    }
 
     importer.start(plan_of("Thunderbird", &stores)).unwrap();
     importer.wait();
@@ -417,7 +434,8 @@ fn an_import_killed_at_any_point_goes_on_at_the_next_start_and_ends_as_one_that_
         .start(plan_of("Files", std::slice::from_ref(&store)))
         .unwrap();
     whole.wait();
-    assert_eq!(view(&whole).state, "done");
+    let reference = view(&whole);
+    assert_eq!(reference.state, "done");
     assert_eq!(snapshot(service), want);
     let batches = batches.load(Ordering::SeqCst);
     assert_eq!(batches, 6, "17 messages in batches of 3");
@@ -447,6 +465,16 @@ fn an_import_killed_at_any_point_goes_on_at_the_next_start_and_ends_as_one_that_
         again.wait();
         let ended = view(&again);
         assert_eq!(ended.state, "done", "{cut}: {ended:?}");
+        assert_eq!(
+            (ended.added, ended.existing, ended.copies, ended.done),
+            (
+                reference.added,
+                reference.existing,
+                reference.copies,
+                reference.done
+            ),
+            "{cut}: the counts"
+        );
         assert_eq!(snapshot(service), want, "{cut}");
         assert_eq!(
             files(data.path()),
@@ -632,13 +660,13 @@ fn the_bytes_of_messages_that_do_not_import_are_kept() {
     assert_eq!(problems.len(), 1);
     assert_eq!(problems[0].reason, "It is not a mail message.");
     let kept = PathBuf::from(problems[0].file.as_ref().unwrap());
-    assert!(kept.starts_with(importer.problems_folder(Some(run.id.0))));
+    assert!(kept.starts_with(super::run::problems_folder(dir.path(), Some(run.id.0))));
     assert_eq!(std::fs::read(&kept).unwrap(), garbage);
     let last = importer.last().borrow().clone();
     assert_eq!(last["problems"], 1);
     assert_eq!(
         last["problemsPath"],
-        super::run::file_url(&importer.problems_folder(Some(run.id.0)))
+        super::run::file_url(&super::run::problems_folder(dir.path(), Some(run.id.0)))
     );
 }
 
@@ -671,8 +699,8 @@ fn signatures_go_to_the_accounts_with_their_address() {
     let signatures: Vec<SignatureSpec> = thunderbird().signatures.iter().map(Into::into).collect();
     assert!(signatures.len() >= 2);
     let plan = || {
-        let mut plan = Plan::default();
-        plan.signatures("Thunderbird", signatures.clone());
+        let mut plan = Plan::new("thunderbird");
+        plan.signatures("Thunderbird", signatures.clone()).unwrap();
         plan
     };
     let importer = importer(service, dir.path(), 500);
@@ -1048,9 +1076,480 @@ fn a_view_serializes_with_the_names_qml_reads() {
         "bytesNeeded",
         "startedAt",
         "finishedAt",
+        "resumedAt",
+        "resumedDone",
+        "stopping",
+        "appId",
         "id",
         "signatures",
+        "sources",
     ] {
         assert!(json.get(key).is_some(), "{key}: {json}");
     }
+}
+
+/// Counts the hook's calls at `point`, and does `act` at the `n`-th one.
+fn at(
+    point: &'static str,
+    n: usize,
+    act: impl Fn() + Send + 'static,
+) -> (Arc<AtomicUsize>, super::run::Hook) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&calls);
+    let hook = Box::new(move |p: &str| {
+        if p == point && seen.fetch_add(1, Ordering::SeqCst) + 1 == n {
+            act();
+        }
+    });
+    (calls, hook)
+}
+
+#[test]
+fn a_store_whose_names_are_not_utf8_imports_whole() {
+    use std::os::unix::ffi::OsStringExt;
+    let source = tempfile::tempdir().unwrap();
+    let root = source
+        .path()
+        .join(std::ffi::OsString::from_vec(b"Archiv f\xfcr 2019".to_vec()));
+    let store = mbox_source(&root);
+    let dir = tempfile::tempdir().unwrap();
+    let service = open(dir.path());
+    let importer = importer(service, dir.path(), 4);
+    importer
+        .start(plan_of("Files", std::slice::from_ref(&store)))
+        .unwrap();
+    importer.wait();
+    let done = view(&importer);
+    assert_eq!((done.state, done.reason), ("done", ""), "{done:?}");
+    assert_eq!(snapshot(service), expected(&[store]));
+}
+
+#[test]
+fn each_source_is_counted_once_and_a_continue_counts_nothing_again() {
+    let source = tempfile::tempdir().unwrap();
+    let first = mbox_source(&source.path().join("One"));
+    let second = mbox_source(&source.path().join("Two"));
+    let dir = tempfile::tempdir().unwrap();
+    let service = open(dir.path());
+    let importer = importer(service, dir.path(), 3);
+    let counts = Arc::new(AtomicUsize::new(0));
+    let resumed = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (seen, pausing, watched) = (Arc::clone(&counts), importer.clone(), importer.view());
+    let shown = Arc::clone(&resumed);
+    let recorded = AtomicUsize::new(0);
+    importer.set_hook(Box::new(move |point| match point {
+        "counted" => {
+            seen.fetch_add(1, Ordering::SeqCst);
+        }
+        "recorded" => {
+            let view = watched.borrow();
+            shown.lock().unwrap().push((view.resumed_done, view.resumed_at > 0));
+            if recorded.fetch_add(1, Ordering::SeqCst) == 0 {
+                pausing.pause();
+            }
+        }
+        _ => {}
+    }));
+    importer
+        .start(plan_of("Files", &[first.clone(), second.clone()]))
+        .unwrap();
+    importer.wait();
+    let paused = view(&importer);
+    assert_eq!(paused.state, "paused", "{paused:?}");
+    assert_eq!(counts.load(Ordering::SeqCst), 2, "each source once");
+    assert_eq!(paused.total, 34);
+    assert_eq!(
+        paused
+            .sources
+            .iter()
+            .map(|s| (s.state, s.total, s.folder, s.folders))
+            .collect::<Vec<_>>(),
+        [("current", 17, 1, 2), ("waiting", 17, 1, 2)]
+    );
+
+    importer.resume();
+    importer.wait();
+    let done = view(&importer);
+    assert_eq!((done.state, done.done, done.total), ("done", 34, 34), "{done:?}");
+    assert_eq!(counts.load(Ordering::SeqCst), 2, "a Continue counts nothing again");
+    // The time left comes from what the run did since it went on.
+    assert_eq!(resumed.lock().unwrap()[..2], [(0, true), (3, true)]);
+
+    // A source that the scan counted is not counted again.
+    let mut plan = Plan::new("files");
+    plan.mail("Files", first, Some(17)).unwrap();
+    importer.start(plan).unwrap();
+    importer.wait();
+    assert_eq!(view(&importer).state, "done");
+    assert_eq!(counts.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_store_that_goes_during_a_run_pauses_it_with_nothing_lost_and_the_reason_kept() {
+    let source = tempfile::tempdir().unwrap();
+    let store = mbox_source(&source.path().join("Mailbox"));
+    let (here, away) = (
+        source.path().join("Mailbox"),
+        source.path().join("Mailbox.away"),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let service = open(dir.path());
+    let importer = importer(service, dir.path(), 3);
+    let (from, to) = (here.clone(), away.clone());
+    let (_, hook) = at("recorded", 1, move || std::fs::rename(&from, &to).unwrap());
+    importer.set_hook(hook);
+    importer
+        .start(plan_of("Files", std::slice::from_ref(&store)))
+        .unwrap();
+    importer.wait();
+    let paused = view(&importer);
+    assert_eq!((paused.state, paused.reason), ("paused", "error"), "{paused:?}");
+    assert!(paused.message.contains("Connect the disk"), "{paused:?}");
+    // The open Inbox reads to its end; the Work folder is gone with the store.
+    assert_eq!((paused.problems, paused.done), (0, 9), "{paused:?}");
+
+    // After a restart the pause shows why, and a run whose store is still gone does not go on.
+    let later = Importer::new(service, dir.path(), space().1, Limits::default());
+    later.at_start();
+    later.wait();
+    let shown = view(&later);
+    assert_eq!(
+        (shown.state, shown.reason, shown.message.as_str(), shown.total),
+        ("paused", "error", paused.message.as_str(), 17)
+    );
+    later.resume();
+    later.wait();
+    assert_eq!(view(&later).reason, "error");
+    assert_eq!(snapshot(service).1.len(), 9);
+
+    std::fs::rename(&away, &here).unwrap();
+    importer.set_hook(Box::new(|_| {}));
+    importer.resume();
+    importer.wait();
+    let done = view(&importer);
+    assert_eq!((done.state, done.problems), ("done", 0), "{done:?}");
+    assert_eq!(snapshot(service), expected(&[store]));
+}
+
+#[test]
+fn a_panic_in_a_run_pauses_it_and_pause_cancel_and_start_work_again() {
+    let source = tempfile::tempdir().unwrap();
+    let store = mbox_source(&source.path().join("Mailbox"));
+    let dir = tempfile::tempdir().unwrap();
+    let service = open(dir.path());
+    let importer = importer(service, dir.path(), 3);
+    let (_, hook) = at("read", 2, || panic!("a reader bug"));
+    importer.set_hook(hook);
+    importer
+        .start(plan_of("Files", std::slice::from_ref(&store)))
+        .unwrap();
+    importer.wait();
+    let paused = view(&importer);
+    assert_eq!((paused.state, paused.reason), ("paused", "error"), "{paused:?}");
+    assert!(!importer.driving());
+    let refused = importer
+        .start(plan_of("Files", std::slice::from_ref(&store)))
+        .unwrap_err();
+    assert!(refused.contains("paused"), "{refused}");
+
+    importer.set_hook(Box::new(|_| {}));
+    importer.resume();
+    importer.wait();
+    assert_eq!(view(&importer).state, "done");
+    assert_eq!(snapshot(service), expected(&[store]));
+}
+
+#[test]
+fn a_run_that_ended_the_app_after_it_went_on_by_itself_waits_for_continue() {
+    let source = tempfile::tempdir().unwrap();
+    let store = mbox_source(&source.path().join("Mailbox"));
+    let dir = tempfile::tempdir().unwrap();
+    let service = open(dir.path());
+    {
+        let mut state = RunState::open(&dir.path().join("import.sqlite")).unwrap();
+        let spec = super::run::MailSpec {
+            app: "Files".into(),
+            store: store.clone(),
+        };
+        let run = state
+            .start(
+                "files",
+                &[hyperbox_migrate::NewSource {
+                    kind: "mail".into(),
+                    label: store.label.clone(),
+                    spec: serde_json::to_string(&spec).unwrap(),
+                    total: None,
+                }],
+            )
+            .unwrap();
+        // A start went on with it, and the app ended before its first batch.
+        assert_eq!(state.resumed_by_itself(run).unwrap(), 1);
+    }
+    let importer = importer(service, dir.path(), 3);
+    importer.at_start();
+    importer.wait();
+    let waiting = view(&importer);
+    assert_eq!(
+        (waiting.state, waiting.reason, waiting.app_id.as_str()),
+        ("paused", "error", "files"),
+        "{waiting:?}"
+    );
+    assert!(waiting.message.contains("Continue"), "{waiting:?}");
+    assert_eq!(service.block_on(service.local_account(false)).unwrap(), None);
+
+    importer.resume();
+    importer.wait();
+    assert_eq!(view(&importer).state, "done");
+    assert_eq!(snapshot(service), expected(&[store]));
+}
+
+#[test]
+fn the_account_on_this_computer_stays_while_an_import_into_it_is_not_finished() {
+    let source = tempfile::tempdir().unwrap();
+    let store = mbox_source(&source.path().join("Mailbox"));
+    let dir = tempfile::tempdir().unwrap();
+    let service = open(dir.path());
+    let importer = importer(service, dir.path(), 3);
+    let refused = Arc::new(std::sync::Mutex::new(None));
+    let (answer, pausing) = (Arc::clone(&refused), importer.clone());
+    let (_, hook) = at("recorded", 1, move || {
+        let local = service
+            .block_on(service.local_account(false))
+            .unwrap()
+            .unwrap();
+        *answer.lock().unwrap() = Some(service.block_on(service.remove_account(local)));
+        pausing.pause();
+    });
+    importer.set_hook(hook);
+    importer
+        .start(plan_of("Files", std::slice::from_ref(&store)))
+        .unwrap();
+    importer.wait();
+    let while_running = refused.lock().unwrap().take().unwrap();
+    assert!(
+        matches!(&while_running, Err(hyperbox_core::contract::Error::Rejected(m)) if m.contains("Cancel the import")),
+        "{while_running:?}"
+    );
+    assert_eq!(view(&importer).state, "paused");
+    let local = service
+        .block_on(service.local_account(false))
+        .unwrap()
+        .unwrap();
+    assert!(service.block_on(service.remove_account(local)).is_err());
+
+    importer.cancel();
+    assert_eq!(view(&importer).state, "cancelled");
+    service.block_on(service.remove_account(local)).unwrap();
+    assert_eq!(service.block_on(service.local_account(false)).unwrap(), None);
+}
+
+#[test]
+fn an_account_removed_during_a_run_ends_it_and_makes_no_new_one() {
+    let source = tempfile::tempdir().unwrap();
+    let store = mbox_source(&source.path().join("Mailbox"));
+    let dir = tempfile::tempdir().unwrap();
+    let service = open(dir.path());
+    let importer = importer(service, dir.path(), 3);
+    let (_, hook) = at("read", 2, move || {
+        let local = service
+            .block_on(service.local_account(false))
+            .unwrap()
+            .unwrap();
+        crate::service::tests::remove_after_import_check(service, local);
+    });
+    importer.set_hook(hook);
+    importer
+        .start(plan_of("Files", std::slice::from_ref(&store)))
+        .unwrap();
+    importer.wait();
+    let ended = view(&importer);
+    assert_eq!(
+        (ended.state, ended.reason),
+        ("cancelled", "error"),
+        "{ended:?}"
+    );
+    assert!(ended.message.contains("removed"), "{ended:?}");
+    importer.resume();
+    importer.wait();
+    assert_eq!(view(&importer).state, "cancelled");
+    assert_eq!(service.block_on(service.local_account(false)).unwrap(), None);
+}
+
+#[test]
+fn a_continue_or_cancel_while_a_run_stops_is_never_lost() {
+    let source = tempfile::tempdir().unwrap();
+    let store = mbox_source(&source.path().join("Mailbox"));
+
+    // Pause, then Continue while the batch still runs: the run goes on.
+    let dir = tempfile::tempdir().unwrap();
+    let service = open(dir.path());
+    let importer = self::importer(service, dir.path(), 3);
+    let (clicks, watched) = (importer.clone(), importer.view());
+    let stopping = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let shown = Arc::clone(&stopping);
+    let (_, hook) = at("read", 1, move || {
+        clicks.pause();
+        shown.lock().unwrap().push(watched.borrow().stopping);
+        clicks.resume();
+        shown.lock().unwrap().push(watched.borrow().stopping);
+    });
+    importer.set_hook(hook);
+    importer
+        .start(plan_of("Files", std::slice::from_ref(&store)))
+        .unwrap();
+    importer.wait();
+    assert_eq!(view(&importer).state, "done", "{:?}", view(&importer));
+    assert_eq!(*stopping.lock().unwrap(), ["pause", ""]);
+
+    // Continue after the run paused, before its thread ended: the run goes on.
+    let dir = tempfile::tempdir().unwrap();
+    let service = open(dir.path());
+    let importer = self::importer(service, dir.path(), 3);
+    let clicks = importer.clone();
+    let pausing = importer.clone();
+    let recorded = AtomicUsize::new(0);
+    let stopped = AtomicUsize::new(0);
+    importer.set_hook(Box::new(move |point| match point {
+        "recorded" if recorded.fetch_add(1, Ordering::SeqCst) == 0 => pausing.pause(),
+        "stopped" if stopped.fetch_add(1, Ordering::SeqCst) == 0 => clicks.resume(),
+        _ => {}
+    }));
+    importer
+        .start(plan_of("Files", std::slice::from_ref(&store)))
+        .unwrap();
+    importer.wait();
+    assert_eq!(view(&importer).state, "done", "{:?}", view(&importer));
+    assert_eq!(snapshot(service), expected(std::slice::from_ref(&store)));
+
+    // Cancel after the run paused, before its thread ended: the run ends.
+    let dir = tempfile::tempdir().unwrap();
+    let service = open(dir.path());
+    let importer = self::importer(service, dir.path(), 3);
+    let clicks = importer.clone();
+    let pausing = importer.clone();
+    let recorded = AtomicUsize::new(0);
+    importer.set_hook(Box::new(move |point| match point {
+        "recorded" if recorded.fetch_add(1, Ordering::SeqCst) == 0 => pausing.pause(),
+        "stopped" => clicks.cancel(),
+        _ => {}
+    }));
+    importer
+        .start(plan_of("Files", std::slice::from_ref(&store)))
+        .unwrap();
+    importer.wait();
+    assert_eq!(view(&importer).state, "cancelled", "{:?}", view(&importer));
+    let state = RunState::open(&dir.path().join("import.sqlite")).unwrap();
+    assert_eq!(state.unfinished().unwrap(), None);
+}
+
+#[test]
+fn a_batch_that_fails_on_a_full_disk_pauses_with_its_files_rolled_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let source = tempfile::tempdir().unwrap();
+    let store = mbox_source(&source.path().join("Mailbox"));
+    let dir = tempfile::tempdir().unwrap();
+    let service = open(dir.path());
+    let (free, space) = space();
+    let importer = Importer::new(
+        service,
+        dir.path(),
+        space,
+        Limits {
+            messages: 3,
+            ..Limits::default()
+        },
+    );
+    let mail = dir.path().join("local-mail");
+    let locked = mail.clone();
+    let filling = Arc::clone(&free);
+    // The disk fills inside the second batch: enough before it, its writes fail.
+    let (_, hook) = at("read", 2, move || {
+        filling.store(MARGIN + 1, Ordering::SeqCst);
+        for dir in std::fs::read_dir(&locked).unwrap().map(Result::unwrap) {
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
+        }
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
+    });
+    importer.set_hook(hook);
+    importer
+        .start(plan_of("Files", std::slice::from_ref(&store)))
+        .unwrap();
+    importer.wait();
+    let paused = view(&importer);
+    assert_eq!((paused.state, paused.reason), ("paused", "disk"), "{paused:?}");
+    assert_eq!(paused.done, 3);
+
+    std::fs::set_permissions(&mail, std::fs::Permissions::from_mode(0o700)).unwrap();
+    for dir in std::fs::read_dir(&mail).unwrap().map(Result::unwrap) {
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let kept = snapshot(service);
+    assert_eq!(kept.1.len(), 3);
+    assert_eq!(
+        files(dir.path()),
+        (kept.1.keys().cloned().collect(), Vec::new())
+    );
+    free.store(u64::MAX / 4, Ordering::SeqCst);
+    importer.set_hook(Box::new(|_| {}));
+    importer.resume();
+    importer.wait();
+    assert_eq!(view(&importer).state, "done");
+    assert_eq!(snapshot(service), expected(&[store]));
+}
+
+#[test]
+fn a_choice_names_the_same_store_after_a_new_scan() {
+    let found = thunderbird();
+    let key = super::apps::local_key(&found.local[1]);
+    let selection = super::Selection {
+        app: Some(super::apps::app_id(&found)),
+        local: vec![key],
+        ..super::Selection::default()
+    };
+    let mut migrate = super::MigrateRust::default();
+    migrate.found = vec![found.clone()];
+    let (plan, _) = migrate.plan(&selection).unwrap();
+    assert_eq!(plan.bytes, super::apps::store_bytes(&found.local[1]));
+    assert_ne!(plan.bytes, super::apps::store_bytes(&found.local[0]));
+
+    // A new scan finds the stores in another order: the key still names the same store.
+    let mut again = found.clone();
+    again.local.reverse();
+    migrate.found = vec![again];
+    let (plan, _) = migrate.plan(&selection).unwrap();
+    assert_eq!(plan.bytes, super::apps::store_bytes(&found.local[1]));
+}
+
+#[test]
+fn an_export_that_fails_part_way_leaves_a_folder_named_not_complete() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, service, _) = imported();
+    let into = tempfile::tempdir().unwrap();
+    let shard = std::fs::read_dir(dir.path().join("local-mail"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.is_dir())
+        .unwrap();
+    std::fs::set_permissions(&shard, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let error = exporter(service)
+        .export(What::Everything, into.path())
+        .unwrap_err();
+    std::fs::set_permissions(&shard, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(error.contains("Try the export again"), "{error}");
+    let names = || -> BTreeSet<String> {
+        std::fs::read_dir(into.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect()
+    };
+    assert_eq!(
+        names(),
+        BTreeSet::from(["Hyperbox export 2026-12-08 (not complete)".to_owned()])
+    );
+
+    let done = exporter(service)
+        .export(What::Everything, into.path())
+        .unwrap();
+    assert_eq!(done.path, into.path().join("Hyperbox export 2026-12-08"));
+    assert_eq!(names().len(), 2, "{:?}", names());
 }

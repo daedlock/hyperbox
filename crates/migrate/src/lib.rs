@@ -19,6 +19,7 @@ mod config;
 mod found;
 pub mod ics;
 mod mail;
+mod path_text;
 pub mod readme;
 mod roots;
 mod run_state;
@@ -42,12 +43,13 @@ pub use mail::{
 pub use roots::{Os, Roots};
 pub use run_state::{
     Batch, NewProblem, NewSource, ProblemRow, Run, RunId, RunState, RunStatus, SourceId,
-    SourceState, StateError,
+    SourceState, StateError, Total,
 };
 pub use scan::scan;
 pub use space::free_space;
 pub use write::{
-    EmlWriter, MailWriter, MaildirWriter, MboxWriter, sanitize as safe_name, write_new,
+    EmlWriter, MailWriter, MaildirWriter, MboxWriter, rename_new, sanitize as safe_name,
+    write_new,
 };
 
 /// The names inside an "Export everything" folder. `readme::write` names them, so the export

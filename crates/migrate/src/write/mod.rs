@@ -144,7 +144,7 @@ fn taken(path: &Path) -> io::Error {
 /// between a check and the rename is never replaced (`RENAME_NOREPLACE` on Linux,
 /// `RENAME_EXCL` on macOS). A file system without that rename (some network and FAT disks)
 /// gets a check and a plain rename.
-pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
     use rustix::io::Errno;
     match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {

@@ -1130,6 +1130,15 @@ pub(crate) mod tests {
         }
     }
 
+    /// Removes an Account as a removal that raced the start of an import does: after its check
+    /// for an unfinished import, while the import already holds the Account's id.
+    pub(crate) fn remove_after_import_check(service: &Service, id: AccountId) {
+        service.block_on(service.engine.remove_account(id)).unwrap();
+        service.accounts.send_modify(|map| {
+            map.remove(&id);
+        });
+    }
+
     /// A real-mode service on a store in `dir` with these secrets.
     pub(crate) fn real_service(dir: &Path, secrets: Arc<dyn Secrets>) -> Service {
         let runtime = tokio::runtime::Runtime::new().unwrap();

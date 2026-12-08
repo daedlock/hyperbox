@@ -2,7 +2,8 @@
 //! every calendar (ICS), "People you mail" (vCard 3.0), the account list, and "Export
 //! everything". Each runs on a thread of its own and writes into a new folder or a new file in
 //! the folder the person picked: it never replaces a file, and every file is written whole under
-//! a temporary name first.
+//! a temporary name first. A new folder is written as "<name> (not complete)" and gets its name
+//! only when all of it is written, so an export that fails or is cut never looks complete.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -12,7 +13,7 @@ use hyperbox_core::contract::store::{ObjectCopy, Store};
 use hyperbox_migrate::accounts_list::{Listed, ListedKind};
 use hyperbox_migrate::vcard::Person;
 use hyperbox_migrate::{
-    EmlWriter, MailWriter, MaildirWriter, MboxWriter, layout, safe_name, write_new,
+    EmlWriter, MailWriter, MaildirWriter, MboxWriter, layout, rename_new, safe_name, write_new,
 };
 
 use super::run::{FreeSpace, size_text};
@@ -98,20 +99,20 @@ impl Exporter {
                     "Hyperbox keeps no mail on this computer to export.".to_owned()
                 })?;
                 self.check_space(into, self.local_bytes())?;
-                let dir = new_folder(into, &format!("Hyperbox mail {}", self.today))?;
-                let (count, missing) = self.mail(account, format, &dir)?;
+                let dir = NewFolder::begin(into, &format!("Hyperbox mail {}", self.today))?;
+                let (count, missing) = self.mail(account, format, &dir.temp)?;
                 Ok(Exported {
-                    path: dir,
+                    path: dir.finish()?,
                     count,
                     missing,
                     skipped: 0,
                 })
             }
             What::Calendars => {
-                let dir = new_folder(into, &format!("Hyperbox calendars {}", self.today))?;
-                let (count, skipped) = self.calendars(&dir)?;
+                let dir = NewFolder::begin(into, &format!("Hyperbox calendars {}", self.today))?;
+                let (count, skipped) = self.calendars(&dir.temp)?;
                 Ok(Exported {
-                    path: dir,
+                    path: dir.finish()?,
                     count,
                     skipped,
                     ..Exported::default()
@@ -146,11 +147,9 @@ impl Exporter {
         if account.is_some() {
             self.check_space(into, self.local_bytes())?;
         }
-        let dir = new_folder(into, &format!("Hyperbox export {}", self.today))?;
-        let mut done = Exported {
-            path: dir.clone(),
-            ..Exported::default()
-        };
+        let folder = NewFolder::begin(into, &format!("Hyperbox export {}", self.today))?;
+        let dir = folder.temp.clone();
+        let mut done = Exported::default();
         if let Some(account) = account {
             let (count, missing) = self.mail(account, Format::Mbox, &dir.join(layout::MAIL))?;
             done.count += count;
@@ -169,13 +168,14 @@ impl Exporter {
             &dir.join(layout::README),
             hyperbox_migrate::readme::write().as_bytes(),
         )?;
+        done.path = folder.finish()?;
         Ok(done)
     }
 
     fn local_account(&self) -> Result<Option<hyperbox_core::contract::model::AccountId>, String> {
         self.service
             .block_on(self.service.local_account(false))
-            .map_err(|e| e.to_string())
+            .map_err(|e| not_read("the account on this computer", e))
     }
 
     /// The bytes of the files of the mail on this computer.
@@ -216,7 +216,7 @@ impl Exporter {
             let page = self
                 .service
                 .block_on(self.service.local_messages(account, from, PAGE))
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| not_read("the mail on this computer", e))?;
             for message in &page.messages {
                 writer
                     .add(&message.folder, &message.raw, message.flags)
@@ -269,7 +269,7 @@ impl Exporter {
                 }
                 Ok(files)
             }))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| not_read("the calendars", e))?;
         let mut names: BTreeMap<String, usize> = BTreeMap::new();
         for (name, _, _, _) in &files {
             *names.entry(name.to_lowercase()).or_default() += 1;
@@ -289,23 +289,35 @@ impl Exporter {
         Ok((count, skipped))
     }
 
-    /// "People you mail": everyone Hyperbox knows from the mail, one card per address, with
-    /// the name used most. Empty in the demo, whose store is in memory.
+    /// "People you mail" as vCard text, and how many.
     fn people(&self) -> Result<(String, usize), String> {
-        let own = crate::compose::sender::own_addresses(&self.service.accounts());
-        let now = self.service.now.unwrap_or_else(|| {
+        let people = people(self.service)?;
+        Ok((hyperbox_migrate::vcard::write(&people), people.len()))
+    }
+
+    /// The account list, with no secret.
+    fn accounts(&self) -> (String, usize) {
+        let listed: Vec<Listed> = self.service.accounts().iter().map(listed).collect();
+        (
+            hyperbox_migrate::accounts_list::write(&listed),
+            listed.len(),
+        )
+    }
+}
+
+/// "People you mail": everyone Hyperbox knows from the mail, one card per address, with the name
+/// used most, in name order. Empty in the demo, whose store is in memory. Blocks on the store.
+pub(crate) fn people(service: &Service) -> Result<Vec<Person>, String> {
+        let own = crate::compose::sender::own_addresses(&service.accounts());
+        let now = service.now.unwrap_or_else(|| {
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs() as i64)
         });
-        let found = self
-            .service
-            .block_on(
-                self.service
-                    .store_read(move |store| store.correspondents(&own, now)),
-            )
+        let found = service
+            .block_on(service.store_read(move |store| store.correspondents(&own, now)))
             .transpose()
-            .map_err(|e| e.to_string())?
+            .map_err(|e| not_read("the people you mail", e))?
             .unwrap_or_default();
         let mut by_address: BTreeMap<String, (Person, u32)> = BTreeMap::new();
         for c in found {
@@ -337,17 +349,7 @@ impl Exporter {
             };
             (shown.to_lowercase(), p.address.to_lowercase())
         });
-        Ok((hyperbox_migrate::vcard::write(&people), people.len()))
-    }
-
-    /// The account list, with no secret.
-    fn accounts(&self) -> (String, usize) {
-        let listed: Vec<Listed> = self.service.accounts().iter().map(listed).collect();
-        (
-            hyperbox_migrate::accounts_list::write(&listed),
-            listed.len(),
-        )
-    }
+        Ok(people)
 }
 
 /// An account as the list names it: Google and Microsoft by their sign-in, the servers of an
@@ -391,19 +393,52 @@ fn listed(account: &Account) -> Listed {
     }
 }
 
-/// A new folder `<name>` in `into`, or `<name> 2`, `<name> 3`… when the name is taken.
-pub(crate) fn new_folder(into: &Path, name: &str) -> Result<PathBuf, String> {
-    let base = safe_name(name);
-    for n in 1..1000 {
-        let path = into.join(numbered(&base, n));
-        match std::fs::create_dir(&path) {
-            Ok(()) => return Ok(path),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(failed(into, &e)),
-        }
-    }
-    Err("This folder has too many exports. Pick another folder.".into())
+/// A new folder of an export: written as `<name> (not complete)` (or `… 2`, `… 3` when that is
+/// taken), and named `<name>` (or `<name> 2`, `<name> 3`) only when all of it is written. A
+/// folder that is never finished keeps its "not complete" name; Hyperbox removes nothing.
+pub(crate) struct NewFolder {
+    into: PathBuf,
+    base: String,
+    /// Where the export writes now.
+    pub temp: PathBuf,
 }
+
+impl NewFolder {
+    pub(crate) fn begin(into: &Path, name: &str) -> Result<NewFolder, String> {
+        let base = safe_name(name);
+        let temp_base = format!("{base} (not complete)");
+        for n in 1..1000 {
+            let temp = into.join(numbered(&temp_base, n));
+            match std::fs::create_dir(&temp) {
+                Ok(()) => {
+                    return Ok(NewFolder {
+                        into: into.to_path_buf(),
+                        base,
+                        temp,
+                    });
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(failed(into, &e)),
+            }
+        }
+        Err(TOO_MANY.into())
+    }
+
+    /// Gives the complete folder its name, the first one that is free.
+    pub(crate) fn finish(self) -> Result<PathBuf, String> {
+        for n in 1..1000 {
+            let path = self.into.join(numbered(&self.base, n));
+            match rename_new(&self.temp, &path) {
+                Ok(()) => return Ok(path),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(failed(&self.into, &e)),
+            }
+        }
+        Err(TOO_MANY.into())
+    }
+}
+
+const TOO_MANY: &str = "This folder has too many exports. Pick another folder.";
 
 /// A new file `<stem>.<extension>` in `dir` holding `bytes`, or `<stem> 2.<extension>`… when
 /// the name is taken.
@@ -417,7 +452,7 @@ fn new_file(dir: &Path, stem: &str, extension: &str, bytes: &[u8]) -> Result<Pat
             Err(e) => return Err(failed(dir, &e)),
         }
     }
-    Err("This folder has too many exports. Pick another folder.".into())
+    Err(TOO_MANY.into())
 }
 
 fn numbered(base: &str, n: usize) -> String {
@@ -442,6 +477,18 @@ fn failed(path: &Path, error: &std::io::Error) -> String {
         std::io::ErrorKind::StorageFull => {
             "The disk is full. Make space, or pick another folder.".to_owned()
         }
-        _ => format!("Hyperbox could not write in {}: {error}", path.display()),
+        _ => {
+            log::warn!("an export did not write in {}: {error}", path.display());
+            format!(
+                "Hyperbox could not write in {}. Check the disk, then try again.",
+                path.display()
+            )
+        }
     }
+}
+
+/// A read error of an export for people; the error goes to the log.
+fn not_read(what: &str, error: impl std::fmt::Display) -> String {
+    log::warn!("an export did not read {what}: {error}");
+    format!("Hyperbox could not read {what}. Try the export again.")
 }

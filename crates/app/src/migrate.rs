@@ -5,7 +5,7 @@
 //!
 //! JSON to QML, the answer of `scan()` in `scanned(json)`:
 //! `[{app, name, profile_name, accounts: [{address, name, label, kind, sign_in, needs_check,
-//! added, found}]}]`, one entry per app profile that has an account.
+//! check, added, found}]}]`, one entry per app profile that has an account.
 //! - `app` is `thunderbird`, `betterbird`, `seamonkey`, `geary`, `kmail`, `evolution` or
 //!   `claws`; `name` is the app's own name ("Claws Mail"); `profile_name` is the profile's name
 //!   when the app has several ("default-release"), else empty.
@@ -15,18 +15,21 @@
 //!   `pop` (Hyperbox does not read POP: the account cannot be added).
 //! - `sign_in` is how the other app signs in: `password`, `oauth` or `other`.
 //! - `needs_check`: a server has no encryption or a missing value; the person checks the server
-//!   settings before the sign-in.
+//!   settings before the sign-in. `check` says why: `security`, `missing`, or empty.
 //! - `added`: the address is already an account of Hyperbox, or an address of one (any case).
 //! - `found`: what `AccountSetup.found` gives for a typed address, so `AddAccount.fill()` takes
 //!   it unchanged: the same profile, help pages and calendar, with the other app's servers as
 //!   `settings` and `verified` true for them. `from` is `profile` when Hyperbox knows the
 //!   address's domain, else `app`. `null` for a POP account.
 //!
-//! The scan runs on a thread of its own, never on the GUI thread. In the demo the answer is
-//! `[]`.
+//! The scan runs on a thread of its own, never on the GUI thread. A scan that takes longer than
+//! [`SCAN_LIMIT`] (a home on a slow or hung network disk) answers `[]`: the first-run page then
+//! shows no card, as with no other app. In the demo the answer is `[]` (except for a fake home,
+//! below).
 //!
 //! Debug builds only: `HYPERBOX_IMPORT_HOME` is a fake home folder that the scan reads in place
-//! of the person's (the fixtures of `hyperbox-migrate`), for tests and captures.
+//! of the person's (the fixtures of `hyperbox-migrate`), for tests and captures, in the demo too.
+//! A relative path is in the source tree.
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -59,6 +62,8 @@ mod tests;
 
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::mpsc;
+use std::time::Duration;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
@@ -80,17 +85,11 @@ impl qobject::Migrate {
         // The first use of the service waits for the store: never on the GUI thread.
         std::thread::spawn(move || {
             let s = service();
-            let json = if s.is_demo() {
-                serde_json::Value::Array(Vec::new())
-            } else {
-                let found = roots().map_or_else(Vec::new, |roots| hyperbox_migrate::scan(&roots));
-                for app in &found {
-                    for problem in &app.problems {
-                        log::info!("{}: {problem:?}", app.app.name());
-                    }
-                }
-                accounts::apps_json(&found, &s.accounts())
+            let found = match roots() {
+                Some((roots, fake)) if fake || !s.is_demo() => scan_within(roots, SCAN_LIMIT),
+                _ => Vec::new(),
             };
+            let json = accounts::apps_json(&found, &s.accounts());
             let _ = qt.queue(move |migrate| {
                 if migrate.scans == scan {
                     migrate.scanned(QString::from(json.to_string().as_str()));
@@ -100,15 +99,57 @@ impl qobject::Migrate {
     }
 }
 
-/// The roots a scan reads: this user's, or `HYPERBOX_IMPORT_HOME` in a debug build.
-fn roots() -> Option<Roots> {
+/// The longest a scan may take. A scan reads a few small files and ends in milliseconds; a
+/// home on a network disk that does not answer must not hold the card back for good.
+const SCAN_LIMIT: Duration = Duration::from_secs(3);
+
+/// The scan, or nothing when it takes longer than `limit`.
+fn scan_within(roots: Roots, limit: Duration) -> Vec<hyperbox_migrate::FoundApp> {
+    let Some(found) = within(limit, move || hyperbox_migrate::scan(&roots)) else {
+        log::warn!("the scan for other mail apps took longer than {limit:?}");
+        return Vec::new();
+    };
+    for app in &found {
+        for problem in &app.problems {
+            log::info!("{}: {problem:?}", app.app.name());
+        }
+    }
+    found
+}
+
+/// `work` on a thread of its own, or `None` when it takes longer than `limit`. Late work ends
+/// on its own; its answer is dropped.
+fn within<T: Send + 'static>(
+    limit: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (send, answer) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("migrate-scan".into())
+        .spawn(move || {
+            let _ = send.send(work());
+        })
+        .ok()?;
+    answer.recv_timeout(limit).ok()
+}
+
+/// The roots a scan reads, and whether they are a fake home: this user's, or
+/// `HYPERBOX_IMPORT_HOME` in a debug build.
+fn roots() -> Option<(Roots, bool)> {
     let os = crate::platform::current().mail_apps_os()?;
     let fake = cfg!(debug_assertions)
         .then(|| std::env::var_os("HYPERBOX_IMPORT_HOME"))
         .flatten()
         .filter(|home| !home.is_empty());
     match fake {
-        Some(home) => Some(Roots::under(Path::new(&home), os)),
-        None => Roots::from_env(os),
+        // A relative home is in the source tree, as the tests name it: the QML tests run from
+        // the workspace (`hb.py qmltest`) or from this crate (`cargo test`).
+        Some(home) => Some((Roots::under(&source_tree().join(home), os), true)),
+        None => Roots::from_env(os).map(|roots| (roots, false)),
     }
+}
+
+/// The workspace this debug build was made from.
+fn source_tree() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }

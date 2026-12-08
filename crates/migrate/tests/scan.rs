@@ -2,7 +2,8 @@
 
 use hyperbox_core::contract::model::Security;
 use hyperbox_migrate::{
-    AccountKind, App, FoundAccount, FoundApp, Install, Os, Roots, ScanProblem, Server, SignIn, scan,
+    AccountKind, App, Check, FoundAccount, FoundApp, Install, Os, Roots, ScanProblem, Server,
+    SignIn, scan,
 };
 use std::path::{Path, PathBuf};
 
@@ -96,6 +97,7 @@ fn thunderbird_profiles() {
         "a server with no encryption must be checked"
     );
     assert!(matches!(&plain.kind, AccountKind::Imap { imap, .. } if imap.security.is_none()));
+    assert_eq!(plain.check(), Some(Check::Security), "why: the encryption");
 
     let old = &apps[1];
     assert_eq!(
@@ -107,6 +109,11 @@ fn thunderbird_profiles() {
         Some("Ana L\u{e9}a \u{1f600}")
     );
     assert!(old.accounts[0].needs_check(), "no socketType and no port");
+    assert_eq!(
+        old.accounts[0].check(),
+        Some(Check::Missing),
+        "no SMTP server: a value is missing"
+    );
 
     let flatpak = &apps[2];
     assert_eq!(

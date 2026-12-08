@@ -276,3 +276,23 @@ fn an_app_with_no_account_is_left_out() {
     apps[0].accounts.clear();
     assert_eq!(apps_json(&apps, &[]), json!([]));
 }
+
+#[test]
+fn a_slow_scan_ends_at_its_time_limit() {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let late = super::within(Duration::from_millis(50), || {
+        std::thread::sleep(Duration::from_secs(2));
+        1
+    });
+    assert_eq!(late, None, "a scan past its limit answers nothing");
+    assert!(
+        start.elapsed() < Duration::from_secs(1),
+        "the answer does not wait for the scan"
+    );
+    assert_eq!(
+        super::within(Duration::from_secs(5), || 2),
+        Some(2),
+        "a scan in time answers"
+    );
+}

@@ -1,7 +1,7 @@
 //! Evolution: the `sources/*.source` key files (an account, its identity and its transport are
 //! three files). The passwords are in the keyring and are never read.
 
-use super::{flatpak, kind_for, read_noting, sign_in};
+use super::{flatpak, kind_for, read_small_noting, sign_in};
 use crate::config::ini::Ini;
 use crate::config::mailbox;
 use crate::found::{AccountKind, App, FoundAccount, FoundApp, Install, ScanProblem, Server};
@@ -48,15 +48,12 @@ pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
 /// Every `.source` file by its uid (the file name).
 fn sources(dir: &Path, problems: &mut Vec<ScanProblem>) -> BTreeMap<String, Ini> {
     let mut out = BTreeMap::new();
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return out;
-    };
-    for entry in entries.filter_map(Result::ok) {
+    for entry in super::entries(dir) {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Some(uid) = name.strip_suffix(".source") else {
             continue;
         };
-        if let Some(bytes) = read_noting(&entry.path(), problems) {
+        if let Some(bytes) = read_small_noting(&entry.path(), problems) {
             out.insert(uid.to_owned(), Ini::parse(&bytes));
         }
     }

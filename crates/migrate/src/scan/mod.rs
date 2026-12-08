@@ -7,11 +7,18 @@ mod geary;
 mod kmail;
 mod mozilla;
 
-use crate::config::{ReadError, read_config};
+use crate::config::{MAX_SMALL, ReadError, read_at_most, read_config};
 use crate::found::{AccountKind, FoundApp, ScanProblem, Server, SignIn};
 use crate::roots::{Os, Roots};
 use hyperbox_core::contract::model::Security;
 use std::path::{Path, PathBuf};
+
+/// The most entries a scan reads from one folder, the most profiles it reads of one app, and
+/// the most accounts it keeps of one profile. A person has a few; a folder with more is not an
+/// app's config, and a list of thousands helps no one choose.
+const MAX_ENTRIES: usize = 512;
+const MAX_PROFILES: usize = 32;
+const MAX_ACCOUNTS: usize = 64;
 
 /// Every app profile with an account, or with a config file that did not read, in a fixed
 /// order.
@@ -24,7 +31,21 @@ pub fn scan(roots: &Roots) -> Vec<FoundApp> {
         evolution::scan(roots, &mut found);
     }
     claws::scan(roots, &mut found);
+    for app in &mut found {
+        app.accounts.truncate(MAX_ACCOUNTS);
+    }
     found
+}
+
+/// The entries of a folder, at most [`MAX_ENTRIES`], sorted by name. Empty when the folder
+/// does not read.
+fn entries(dir: &Path) -> Vec<std::fs::DirEntry> {
+    let Ok(list) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut entries: Vec<_> = list.filter_map(Result::ok).take(MAX_ENTRIES).collect();
+    entries.sort_by_key(std::fs::DirEntry::file_name);
+    entries
 }
 
 /// A Flatpak app's folder: `~/.var/app/<id>`.
@@ -34,7 +55,20 @@ fn flatpak(roots: &Roots, id: &str) -> PathBuf {
 
 /// Reads a config file. A file that is there but does not read is a problem of the app.
 fn read_noting(path: &Path, problems: &mut Vec<ScanProblem>) -> Option<Vec<u8>> {
-    match read_config(path) {
+    noting(read_config(path), path, problems)
+}
+
+/// [`read_noting`] for a file that holds a few hundred bytes ([`MAX_SMALL`]).
+fn read_small_noting(path: &Path, problems: &mut Vec<ScanProblem>) -> Option<Vec<u8>> {
+    noting(read_at_most(path, MAX_SMALL), path, problems)
+}
+
+fn noting(
+    read: Result<Vec<u8>, ReadError>,
+    path: &Path,
+    problems: &mut Vec<ScanProblem>,
+) -> Option<Vec<u8>> {
+    match read {
         Ok(bytes) => Some(bytes),
         Err(ReadError::Missing) => None,
         Err(ReadError::Unreadable) => {

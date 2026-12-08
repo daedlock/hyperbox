@@ -8,6 +8,9 @@ use std::path::Path;
 
 /// The most a config file may hold. A larger one is not a config file.
 pub(crate) const MAX_CONFIG: u64 = 8 * 1024 * 1024;
+/// The most a small config file may hold (`profiles.ini`, an Evolution `.source` file): these
+/// are a few hundred bytes.
+pub(crate) const MAX_SMALL: u64 = 1024 * 1024;
 
 /// Why a config file did not read.
 pub(crate) enum ReadError {
@@ -19,6 +22,11 @@ pub(crate) enum ReadError {
 
 /// Reads a config file, read-only, at most [`MAX_CONFIG`] bytes.
 pub(crate) fn read_config(path: &Path) -> Result<Vec<u8>, ReadError> {
+    read_at_most(path, MAX_CONFIG)
+}
+
+/// Reads a config file, read-only, at most `max` bytes.
+pub(crate) fn read_at_most(path: &Path, max: u64) -> Result<Vec<u8>, ReadError> {
     let kind = |e: std::io::Error| match e.kind() {
         std::io::ErrorKind::NotFound => ReadError::Missing,
         _ => ReadError::Unreadable,
@@ -30,18 +38,19 @@ pub(crate) fn read_config(path: &Path) -> Result<Vec<u8>, ReadError> {
     }
     let file = std::fs::File::open(path).map_err(kind)?;
     let mut out = Vec::new();
-    file.take(MAX_CONFIG + 1)
+    file.take(max + 1)
         .read_to_end(&mut out)
         .map_err(|_| ReadError::Unreadable)?;
-    if out.len() as u64 > MAX_CONFIG {
+    if out.len() as u64 > max {
         return Err(ReadError::Unreadable);
     }
     Ok(out)
 }
 
-/// Reads a small file, read-only. `None` when it is missing, unreadable or too large.
+/// Reads a small file, read-only. `None` when it is missing, unreadable or larger than
+/// [`MAX_SMALL`].
 pub(crate) fn read_small(path: &Path) -> Option<Vec<u8>> {
-    read_config(path).ok()
+    read_at_most(path, MAX_SMALL).ok()
 }
 
 /// Splits `Name <address>` (or a bare address) into its name and address.

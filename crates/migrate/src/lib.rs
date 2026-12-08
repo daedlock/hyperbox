@@ -17,6 +17,8 @@ mod scan;
 #[cfg(test)]
 mod fuzz;
 
-pub use found::{AccountKind, App, FoundAccount, FoundApp, Install, ScanProblem, Server, SignIn};
+pub use found::{
+    AccountKind, App, Check, FoundAccount, FoundApp, Install, ScanProblem, Server, SignIn,
+};
 pub use roots::{Os, Roots};
 pub use scan::scan;

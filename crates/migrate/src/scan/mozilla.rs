@@ -123,7 +123,10 @@ fn profiles(base: &Path) -> Vec<(String, PathBuf)> {
         list.push((first, name, dir));
     }
     list.sort_by_key(|(first, _, _)| !*first);
-    list.into_iter().map(|(_, name, dir)| (name, dir)).collect()
+    list.into_iter()
+        .take(super::MAX_PROFILES)
+        .map(|(_, name, dir)| (name, dir))
+        .collect()
 }
 
 fn profile(app: App, install: Install, dir: &Path, name: String) -> Option<FoundApp> {

@@ -17,15 +17,11 @@ pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
             flatpak(roots, "org.gnome.Geary").join("config/geary"),
         ),
     ] {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        let mut names: Vec<_> = entries
-            .filter_map(Result::ok)
+        let names: Vec<_> = super::entries(&dir)
+            .into_iter()
             .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
             .map(|e| e.path())
             .collect();
-        names.sort();
         let mut found = FoundApp {
             app: App::Geary,
             install,

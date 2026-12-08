@@ -4,7 +4,7 @@
 //! (`account_setup::found_json`), with the other app's servers in it.
 
 use hyperbox_core::contract::model::{Account, CredentialRef, Endpoint, ProfileId, Security};
-use hyperbox_migrate::{AccountKind, App, FoundAccount, FoundApp, Server, SignIn};
+use hyperbox_migrate::{AccountKind, App, Check, FoundAccount, FoundApp, Server, SignIn};
 use hyperbox_providers::discovery::{self, Candidate, Found, Step};
 use hyperbox_providers::{GENERIC, GOOGLE, MICROSOFT_365, Profile};
 use serde_json::{Value, json};
@@ -50,6 +50,11 @@ pub(crate) fn account_json(found: &FoundAccount, accounts: &[Account]) -> Value 
             SignIn::Other => "other",
         },
         "needs_check": found.needs_check(),
+        "check": match found.check() {
+            Some(Check::Missing) => "missing",
+            Some(Check::Security) => "security",
+            None => "",
+        },
         "added": added(address, accounts),
         "found": setup_found(found),
     })

@@ -72,16 +72,35 @@ pub struct FoundAccount {
 }
 
 impl FoundAccount {
-    /// The person must check the server settings before Hyperbox adds the account: a server
-    /// has no encryption (Hyperbox has no plain-text option) or a missing value.
-    pub fn needs_check(&self) -> bool {
-        match &self.kind {
-            AccountKind::Imap { imap, smtp } => {
-                imap.needs_check() || smtp.as_ref().is_none_or(Server::needs_check)
-            }
-            _ => false,
+    /// Why the person must check the server settings before Hyperbox adds the account, or
+    /// `None`. A missing value comes first: with it, no security can be checked.
+    pub fn check(&self) -> Option<Check> {
+        let AccountKind::Imap { imap, smtp } = &self.kind else {
+            return None;
+        };
+        let servers = || std::iter::once(imap).chain(smtp);
+        if smtp.is_none() || servers().any(Server::is_missing_a_value) {
+            Some(Check::Missing)
+        } else if servers().any(|s| s.security.is_none()) {
+            Some(Check::Security)
+        } else {
+            None
         }
     }
+
+    /// The person must check the server settings first ([`FoundAccount::check`]).
+    pub fn needs_check(&self) -> bool {
+        self.check().is_some()
+    }
+}
+
+/// Why the server settings of an account need the person's check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Check {
+    /// A server has no host or no port, or there is no SMTP server.
+    Missing,
+    /// A server has no encryption, and Hyperbox has no plain-text option.
+    Security,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,8 +128,8 @@ pub struct Server {
 }
 
 impl Server {
-    fn needs_check(&self) -> bool {
-        self.security.is_none() || self.host.is_empty() || self.port == 0
+    fn is_missing_a_value(&self) -> bool {
+        self.host.trim().is_empty() || self.port == 0
     }
 }
 

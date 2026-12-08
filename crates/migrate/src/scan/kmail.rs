@@ -54,12 +54,11 @@ fn read(install: Install, config: &Path) -> Option<FoundApp> {
     let transports = read_noting(&config.join("mailtransports"), &mut found.problems)
         .map(|b| Ini::parse(&b))
         .unwrap_or_default();
-    let mut resources: Vec<String> = std::fs::read_dir(config)
-        .ok()?
-        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+    let resources: Vec<String> = super::entries(config)
+        .into_iter()
+        .filter_map(|e| e.file_name().into_string().ok())
         .filter(|n| n.starts_with("akonadi_") && n.ends_with("rc"))
         .collect();
-    resources.sort();
     for file in resources {
         let instance = file.trim_end_matches("rc");
         let Some(bytes) = read_noting(&config.join(&file), &mut found.problems) else {

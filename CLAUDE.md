@@ -108,6 +108,7 @@ The design is not in this repo. It lives in claude.ai artifacts on the owner's p
 - Put evidence and notes in comments, not in edits of the description. To change a description, read it first and write only when that read succeeded (see Lessons).
 - A PR in `daedlock/hyperbox` names its task as `HYPERBOX-N`. The work item is private; write nothing private in the public PR.
 - Use Plane only when working on an existing work item or when the owner asks to track a planned item. Set its state (In Progress, Review, Blocked, Done) with a `PATCH`. Keep private planning details in Plane.
+- **Keep the work item current** (owner, 2026-12-09: agents did not do it). When a task has a work item, the session that does the task updates it at each step, not only at the end: set In Progress when you start; add a comment when you open the PR (the link), when you find a problem or change the plan, and when a decision for the owner is open (then set Blocked); set Review or Done with a last comment that says what changed, what you checked and what is still open. A delegate that works on a work item does the same, and the session that started it checks that it did.
 - Do not log time or add `## Time` sections. Ask the owner questions in chat, not in a separate work item.
 
 ## Design rules (from the owner)

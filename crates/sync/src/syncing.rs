@@ -377,7 +377,7 @@ impl Worker {
     ) -> Result<Option<SyncCursor>> {
         let mut selection = self.signals.folder_changes();
         let opening = selection.borrow_and_update().clone();
-        if opening.as_ref().is_none_or(|(name, _)| name != folder) || self.has_no_server().await? {
+        if opening.as_ref().is_none_or(|(name, _)| name != folder) {
             return Ok(None);
         }
         let acquire = self.signals.page_gate.clone().lock_owned();
@@ -579,10 +579,6 @@ impl Worker {
         limit: usize,
     ) -> Result<(Vec<hyperbox_core::contract::model::ThreadId>, bool)> {
         let account = self.account;
-        // The store's own search has every Message of an Account with no server.
-        if self.has_no_server().await? {
-            return Ok((Vec::new(), false));
-        }
         // Join the foreground queue before asking a background network read to yield.
         let acquire = self.signals.page_gate.clone().lock_owned();
         tokio::pin!(acquire);

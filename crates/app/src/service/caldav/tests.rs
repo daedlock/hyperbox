@@ -73,14 +73,12 @@ fn open(dir: &Path, secrets: Arc<dyn Secrets>, net: Arc<FakeCalDav>) -> Service 
         reads: parts.reads,
         accounts: tokio::sync::watch::Sender::new(parts.accounts),
         account_changes: Default::default(),
-        local_writes: Default::default(),
         secrets: Some(Arc::clone(&secrets)),
         keyring: None,
         sign_in: sign_in::BrowserSignIn::system(),
         backends: Backends::new(Some(secrets), None).with_caldav_net(net),
         calendar_epoch: Default::default(),
         now: None,
-        data: Some(dir.to_path_buf()),
     }
 }
 

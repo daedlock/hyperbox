@@ -467,7 +467,6 @@ fn secret(account: &Account, credential: &CredentialRef) -> SecretKind {
         CredentialRef::CalendarPassword => SecretKind::CalendarPassword,
         CredentialRef::OAuth { grant } => SecretKind::from(*grant),
         CredentialRef::SameAsMail => secret(account, &account.mail.credential),
-        CredentialRef::NoSecret => unreachable!("the migrated accounts all have a secret"),
     }
 }
 

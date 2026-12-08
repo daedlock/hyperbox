@@ -30,12 +30,10 @@ QtObject {
     // The computer is offline: the service cannot be reached and no account syncs (the demo
     // can switch it on).
     readonly property bool offline: (snapshot.offline ?? false) || reach === "unreachable" && mailOffline
-    readonly property bool mailOffline: allOffline(JSON.parse(MailService.offlineJson || "[]"), JSON.parse(MailService.accountsJson || "[]"))
-    // Every account with a server is offline (`offline`: their addresses). The mail on this
-    // computer has no server and is never offline, so it does not count.
-    function allOffline(offline, accounts) {
-        const servers = accounts.filter(a => a.signIn !== "none")
-        return servers.length > 0 && servers.every(a => offline.includes(a.address))
+    readonly property bool mailOffline: {
+        const off = JSON.parse(MailService.offlineJson || "[]")
+        const all = JSON.parse(MailService.accountsJson || "[]")
+        return all.length > 0 && off.length >= all.length
     }
     // The accounts whose calendars booking can check, with their calendars from this computer:
     // [{ id, name, address, tone, kind: "google"|"caldav", calendars: [{ remoteId, name, primary,

@@ -577,7 +577,6 @@ impl Engine {
             blocked: Default::default(),
             sync_works: std::sync::atomic::AtomicBool::new(true),
             jobs_wait_for_sync: Default::default(),
-            no_server: Default::default(),
         });
         let running = Arc::clone(&worker);
         let task = self.inner.runtime.spawn(async move {
@@ -924,69 +923,6 @@ impl Engine {
         source.attachment(&meta.remote_id, part).await
     }
 
-    /// Runs `write` with the store for the Account on this computer (contract v19), then the
-    /// lists reload. An import saves its Folders and Messages here
-    /// (`hyperbox_backends::local::Batch::save`): no server is told, and no action is queued.
-    /// `Error::Invalid` for an Account with a server, before `write` runs.
-    pub async fn write_local<R: Send + 'static>(
-        &self,
-        account: AccountId,
-        write: impl FnOnce(&mut dyn Store) -> Result<R> + Send + 'static,
-    ) -> Result<R> {
-        let done = self
-            .inner
-            .db
-            .call(move |s| {
-                if !local::account(s.store.as_ref(), account)?.is_local() {
-                    return Err(Error::Invalid(
-                        "Only the account on this computer is written here.".into(),
-                    ));
-                }
-                write(s.store.as_mut())
-            })
-            .await;
-        self.emit(Event::ThreadsChanged { account });
-        done
-    }
-
-    /// Removes Messages of the Account on this computer for good (contract v19), each row in
-    /// its own write. Returns the `remote_id`s whose rows are gone (or were gone already): only
-    /// their files may go now, after this returns. A Message with a queued action stays, and
-    /// so does its file. `Error::Invalid` for an Account with a server, before any change. After
-    /// another error, the rows removed before it stay removed, and their files go at the next
-    /// start (`hyperbox_backends::local::sweep`).
-    pub async fn remove_local(
-        &self,
-        account: AccountId,
-        remote_ids: Vec<String>,
-    ) -> Result<Vec<String>> {
-        let removed = self
-            .inner
-            .db
-            .call(move |s| {
-                if !local::account(s.store.as_ref(), account)?.is_local() {
-                    return Err(Error::Invalid(
-                        "Only the account on this computer is written here.".into(),
-                    ));
-                }
-                let pending = s.queue.pending_actions(account)?;
-                let mut removed = Vec::with_capacity(remote_ids.len());
-                for remote_id in remote_ids {
-                    if pending.contains_key(&remote_id) {
-                        continue;
-                    }
-                    match s.store.delete_message(account, &remote_id) {
-                        Ok(()) | Err(Error::NotFound(_)) => removed.push(remote_id),
-                        Err(e) => return Err(e),
-                    }
-                }
-                Ok(removed)
-            })
-            .await?;
-        self.emit(Event::ThreadsChanged { account });
-        Ok(removed)
-    }
-
     /// Changes a Message's flags: only the ones in `changes`, so a change made in another
     /// client stays.
     pub async fn set_flags(&self, message: MessageId, changes: FlagChanges) -> Result<()> {
@@ -1115,12 +1051,6 @@ impl Engine {
             .db
             .call(move |s| {
                 let record = local::account(s.store.as_ref(), account)?;
-                if record.is_local() {
-                    return Err(Error::Rejected(
-                        "The mail on this computer cannot be sent. Choose another account in From."
-                            .into(),
-                    ));
-                }
                 let (thread, known) = match reply {
                     Some(r) => {
                         let m = local::message(s.store.as_ref(), r)?;

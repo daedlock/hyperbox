@@ -22,7 +22,6 @@ async fn synced_then_offline(account: Account) -> Setup {
     let folders = match account.mail.backend {
         MailBackend::GmailRest => gmail_folders(),
         MailBackend::Imap(_) | MailBackend::Graph | MailBackend::Jmap { .. } => imap_folders(),
-        MailBackend::Local => unreachable!("the account on this computer never goes offline"),
     };
     let travel = folders.last().unwrap().remote_id.clone();
     let fake = Fake::new(folders);

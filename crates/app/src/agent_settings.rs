@@ -18,7 +18,7 @@ pub mod qobject {
         /// times in ms (`used` 0: never connected); `access` `{ accounts: { "<id>": [action] },
         /// later: [action] }`; `preset` `read`, `organize`, `all` or `custom`.
         #[qproperty(QString, agents_json, READ, NOTIFY, cxx_name = "agentsJson")]
-        /// The table's columns: `[{ id, name, calendar, sends }]`, the Accounts now.
+        /// The table's columns: `[{ id, name, calendar }]`, the Accounts now.
         #[qproperty(QString, columns_json, READ, NOTIFY, cxx_name = "columnsJson")]
         /// The binary that the commands start, by its absolute path.
         #[qproperty(QString, executable, READ, CONSTANT)]
@@ -131,7 +131,7 @@ fn snapshot(hub: &Hub<AppHost>) -> (bool, String, String) {
         .collect();
     let columns: Vec<Value> = names
         .iter()
-        .map(|a| json!({"id": a.id.0, "name": a.name, "calendar": a.calendar, "sends": a.sends}))
+        .map(|a| json!({"id": a.id.0, "name": a.name, "calendar": a.calendar}))
         .collect();
     (
         hub.agents.allowed(),

@@ -173,8 +173,7 @@ pub trait Store: Send {
     fn calendar_conflict(&self, calendar: i64, uid: &str) -> Result<Option<Conflict>>;
 
     /// Saves a new Account; `account.id` is ignored. Returns its id. `Error::Invalid` for an
-    /// OAuth credential on a profile without an issuer, and for a second Account on this
-    /// computer (`MailBackend::Local`, contract v19: there is at most one).
+    /// OAuth credential on a profile without an issuer.
     fn add_account(&mut self, account: &Account) -> Result<AccountId>;
     fn accounts(&self) -> Result<Vec<Account>>;
     /// Removes the Account and all its mail.

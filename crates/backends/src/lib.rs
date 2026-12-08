@@ -17,14 +17,12 @@ mod fallback;
 mod fastmail;
 mod google;
 mod google_calendar;
-pub mod local;
 mod microsoft;
 mod pins;
 mod window;
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -86,8 +84,6 @@ pub struct Backends {
     /// What CalDAV requests go through: the system, or a fake in tests. Made on first use,
     /// because the system resolver reads its configuration from disk.
     caldav_net: OnceLock<Arc<dyn Net>>,
-    /// The files of the Account on this computer; `None` builds no such Account (the demo).
-    local_mail: Option<Arc<local::LocalMailbox>>,
 }
 
 impl Backends {
@@ -105,19 +101,7 @@ impl Backends {
             #[cfg(any(test, feature = "fake"))]
             graph_origin: None,
             caldav_net: OnceLock::new(),
-            local_mail: None,
         }
-    }
-
-    /// The Account on this computer keeps its files in `<home>/local-mail` (contract v19).
-    pub fn with_local_mail(mut self, home: &Path) -> Self {
-        self.local_mail = Some(Arc::new(local::LocalMailbox::new(home)));
-        self
-    }
-
-    /// The files of the Account on this computer, when this build has them.
-    pub fn local_mail(&self) -> Option<Arc<local::LocalMailbox>> {
-        self.local_mail.clone()
     }
 
     /// Graph requests go to `origin` (a `FakeGraph`), also over plain HTTP.
@@ -173,9 +157,6 @@ impl Backends {
     /// Without a Google or Microsoft client such an Account still builds: its loop reports
     /// sign-in needed.
     pub fn build(&self, account: &Account) -> Result<Session> {
-        if account.is_local() {
-            return self.build_local(account);
-        }
         let plan = Plan::of(account)?;
         let secrets = self
             .secrets
@@ -257,29 +238,6 @@ impl Backends {
             calendar: plan.calendar.and_then(|calendar| {
                 self.calendar_part(calendar, account, || Some(account_tokens()))
             }),
-        })
-    }
-
-    /// The Account on this computer: it reads its files, sends nothing, has no calendar and
-    /// no secret. `Error::Invalid` for a record whose services are not all local.
-    fn build_local(&self, account: &Account) -> Result<Session> {
-        let local = account.submit.backend == SubmitBackend::NoSending
-            && account.mail.credential == CredentialRef::NoSecret
-            && account.submit.credential == CredentialRef::NoSecret
-            && account.calendar.is_none();
-        if !local {
-            return Err(Error::Invalid(
-                "This account's mail and sending servers do not fit together.".into(),
-            ));
-        }
-        let mailbox = self
-            .local_mail
-            .clone()
-            .ok_or_else(|| Error::Invalid("The demo has no mail on this computer.".into()))?;
-        Ok(Session {
-            mail: Arc::new(local::LocalSource::new(mailbox)),
-            submit: Arc::new(local::NoSending),
-            calendar: None,
         })
     }
 
@@ -587,10 +545,9 @@ pub fn moves_to_graph(account: &Account) -> bool {
 fn graph_resource(account: &Account) -> &'static Resource {
     match account.mail.backend {
         MailBackend::Graph => &MICROSOFT_GRAPH_MAIL,
-        MailBackend::Imap(_)
-        | MailBackend::GmailRest
-        | MailBackend::Jmap { .. }
-        | MailBackend::Local => &MICROSOFT_GRAPH,
+        MailBackend::Imap(_) | MailBackend::GmailRest | MailBackend::Jmap { .. } => {
+            &MICROSOFT_GRAPH
+        }
     }
 }
 
@@ -763,10 +720,9 @@ impl Plan {
                 };
                 let user = match &account.mail.backend {
                     MailBackend::Imap(endpoint) => endpoint.user.clone(),
-                    MailBackend::GmailRest
-                    | MailBackend::Graph
-                    | MailBackend::Jmap { .. }
-                    | MailBackend::Local => account.address.clone(),
+                    MailBackend::GmailRest | MailBackend::Graph | MailBackend::Jmap { .. } => {
+                        account.address.clone()
+                    }
                 };
                 Some(Calendar::CalDav {
                     quirks: Quirks::from_discovered(&calendar.discovered, &home),

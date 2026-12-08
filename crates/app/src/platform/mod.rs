@@ -104,16 +104,6 @@ pub trait Platform: Sync {
     /// The event loop ended and the app's last steps ran; the process ends next. A quit from the
     /// system that waited for the flow gets its answer, yes.
     fn ended(&self) {}
-
-    /// The system whose mail apps an import looks for (`hyperbox_migrate::scan`), or `None` where
-    /// Hyperbox knows of none.
-    fn mail_apps_os(&self) -> Option<hyperbox_migrate::Os> {
-        None
-    }
-
-    /// Opens the system's setting that lets Hyperbox read other apps' mail (macOS: Privacy &
-    /// Security › Full Disk Access). Elsewhere nothing keeps those files from Hyperbox.
-    fn open_disk_access_settings(&self) {}
 }
 
 /// The platform this build runs on.

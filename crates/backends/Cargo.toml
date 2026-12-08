@@ -18,11 +18,9 @@ hyperbox-core.workspace = true
 hyperbox-gmail = { path = "../gmail" }
 hyperbox-graph = { path = "../graph" }
 hyperbox-imap = { path = "../imap" }
-hyperbox-mime = { path = "../mime" }
 hyperbox-providers.workspace = true
 serde_json = "1"
-sha2 = "0.10"
-tokio = { version = "1", features = ["rt", "sync"] }
+tokio = { version = "1", features = ["sync"] }
 url = "2"
 
 [dev-dependencies]

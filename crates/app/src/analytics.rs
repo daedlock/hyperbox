@@ -337,16 +337,6 @@ fn started_event(scale: f64, start_ms: u64) -> Event {
 
 /// Accounts added and removed, sync errors by kind, the length of each full sync, and send
 /// failures, from the mail engine's events.
-/// Whether an Account of `provider` added now is the first sign-in of the first run. The mail on
-/// this computer has no sign-in: an import before the first account is not one, and does not
-/// keep the next account from being the first.
-fn signs_in_first(
-    known: &HashMap<hyperbox_core::contract::model::AccountId, Provider>,
-    provider: Provider,
-) -> bool {
-    provider != Provider::Local && known.values().all(|p| *p == Provider::Local)
-}
-
 async fn watch_mail(service: &'static crate::service::Service) {
     use hyperbox_sync::{AccountState, Event as Sync, OutboxState};
     use tokio::sync::broadcast::error::RecvError;
@@ -373,7 +363,7 @@ async fn watch_mail(service: &'static crate::service::Service) {
                 for (id, provider) in &now {
                     if !known.contains_key(id) {
                         hyperbox_analytics::record(Event::AccountAdded(*provider));
-                        if FIRST_RUN.load(Ordering::Relaxed) && signs_in_first(&known, *provider) {
+                        if FIRST_RUN.load(Ordering::Relaxed) && known.is_empty() {
                             hyperbox_analytics::record(Event::OnboardingStep {
                                 step: Step::SignedIn,
                                 provider: Some(*provider),
@@ -627,17 +617,5 @@ mod tests {
         let theirs = "at: /home/me/.cargo/registry/src/x/lib.rs:4:2\n";
         assert_eq!(panic_place(theirs), None);
         assert_eq!(panic_place("no place\n"), None);
-    }
-
-    #[test]
-    fn the_mail_on_this_computer_is_no_first_sign_in() {
-        use hyperbox_core::contract::model::AccountId;
-        let none = HashMap::new();
-        let local = HashMap::from([(AccountId(1), Provider::Local)]);
-        let gmail = HashMap::from([(AccountId(1), Provider::Gmail)]);
-        assert!(signs_in_first(&none, Provider::Gmail));
-        assert!(!signs_in_first(&none, Provider::Local));
-        assert!(signs_in_first(&local, Provider::Imap), "an import first");
-        assert!(!signs_in_first(&gmail, Provider::Imap));
     }
 }

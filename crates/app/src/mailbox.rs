@@ -235,52 +235,6 @@ mod tests {
         assert_eq!(Mailbox::parse("outbox", ""), None);
     }
 
-    /// Imported Folders nest as the other app showed them: each level of a path is a row, so two
-    /// Folders named "2024" sit under different parents, not side by side with no parent.
-    #[test]
-    fn imported_folders_show_each_level_of_their_path() {
-        use hyperbox_backends::local::{self, ImportItem, LocalMailbox};
-        use hyperbox_core::contract::model::Flags;
-        use hyperbox_core::contract::store::Store;
-        let home = tempfile::tempdir().unwrap();
-        let mut store = hyperbox_store::SqliteStore::in_memory().unwrap();
-        let id = store.add_account(&local::account(1)).unwrap();
-        store.set_folders(id, &local::first_folders()).unwrap();
-        let items: Vec<ImportItem> = [
-            (&["Local Folders", "Invoices", "2024"][..], None),
-            (&["Archives", "2024"][..], None),
-            (&["Local Folders", "Inbox"][..], Some(FolderRole::Inbox)),
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(n, (path, role))| ImportItem {
-            folder: path.iter().map(|p| (*p).to_owned()).collect(),
-            role,
-            raw: format!("From: lina@example.com\r\nSubject: {n}\r\n\r\n{n}\r\n").into_bytes(),
-            flags: Flags::default(),
-        })
-        .collect();
-        local::prepare(&LocalMailbox::new(home.path()), id, &items)
-            .unwrap()
-            .save(&mut store)
-            .unwrap();
-        let shown: Vec<(String, usize)> = rows(&store.folders(id).unwrap())
-            .into_iter()
-            .filter(|r| r.key.is_empty())
-            .map(|r| (r.label, r.depth))
-            .collect();
-        assert_eq!(
-            shown,
-            [
-                ("Archives".to_owned(), 0),
-                ("2024".to_owned(), 1),
-                ("Local Folders".to_owned(), 0),
-                ("Invoices".to_owned(), 1),
-                ("2024".to_owned(), 2),
-            ]
-        );
-    }
-
     #[test]
     fn rows_are_mailboxes_then_categories_then_folders_a_to_z_with_children() {
         let folders = [

@@ -186,7 +186,6 @@ fn main() {
                 "src/mail_service.rs",
                 "src/invitation_card.rs",
                 "src/mailboxes.rs",
-                "src/migrate.rs",
                 "src/system_setup.rs",
                 "src/page_heights.rs",
                 "src/platform_qml.rs",

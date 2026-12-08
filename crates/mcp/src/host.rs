@@ -17,8 +17,6 @@ pub struct AccountInfo {
     pub address: String,
     /// The Account has a calendar.
     pub calendar: bool,
-    /// The Account can send and hold drafts: not the mail on this computer (contract v19).
-    pub sends: bool,
 }
 
 /// What `organize_threads` does to each Thread.

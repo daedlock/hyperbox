@@ -440,14 +440,12 @@ pub(super) mod tests {
                 reads: parts.reads,
                 accounts: tokio::sync::watch::Sender::new(parts.accounts),
                 account_changes: Default::default(),
-                local_writes: Default::default(),
                 secrets: parts.secrets,
                 keyring: None,
                 sign_in: BrowserSignIn::with(timeout),
                 backends: parts.backends,
                 calendar_epoch: Default::default(),
                 now: None,
-                data: Some(dir.clone()),
             };
             Self {
                 service,

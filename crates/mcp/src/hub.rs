@@ -76,7 +76,6 @@ impl<H: Host> Hub<H> {
             .map(|a| Column {
                 account: a.id,
                 calendar: a.calendar,
-                sends: a.sends,
             })
             .collect()
     }

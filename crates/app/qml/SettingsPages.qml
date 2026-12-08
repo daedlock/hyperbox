@@ -332,10 +332,9 @@ Item {
 
     Connections {
         target: MailService
-        function onUnsentCounted(account, count, kept) {
+        function onUnsentCounted(account, count) {
             if (!root.removing || root.removing.id !== account) return
             removeDialog.unsent = count
-            removeDialog.kept = kept
             removeDialog.busy = false
             removeDialog.open()
         }
@@ -1601,16 +1600,10 @@ Item {
         property int unsent: 0
         // Drafts only on this computer: none until drafts are saved.
         property int localDrafts: 0
-        // The messages of the mail on this computer: no server has a copy.
-        property int kept: 0
         readonly property string name: root.removing ? root.removing.name : ""
-        readonly property bool local: root.removing?.provider === "local"
         title: qsTr("Remove %1?").arg(name)
-        body: local ? qsTr("Hyperbox deletes the mail it keeps on this computer. No server has a copy, so Hyperbox cannot get it back.")
-            : qsTr("Hyperbox deletes %1’s mail from this computer and its sign-in details from the keyring. Mail on the server stays.").arg(name)
+        body: qsTr("Hyperbox deletes %1’s mail from this computer and its sign-in details from the keyring. Mail on the server stays.").arg(name)
         details: [
-            ...(local && kept === 1 ? [qsTr("1 message will be deleted.")]
-                : local && kept > 1 ? [qsTr("%1 messages will be deleted.").arg(kept)] : []),
             ...(unsent === 1 ? [qsTr("1 unsent message in the Outbox will be deleted.")]
                 : unsent > 1 ? [qsTr("%1 unsent messages in the Outbox will be deleted.").arg(unsent)] : []),
             ...(localDrafts === 1 ? [qsTr("One draft that is only on this computer will be deleted.")]

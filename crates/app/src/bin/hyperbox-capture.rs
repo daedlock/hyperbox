@@ -51,29 +51,12 @@ fn main() {
             "HYPERBOX_HOME",
             std::env::temp_dir().join("hyperbox-capture-home"),
         );
-        // A relative `HYPERBOX_IMPORT_HOME` (the fake home an import scan reads) is a folder of
-        // this source tree: a test names a fixture of `hyperbox-migrate`.
-        if let Some(home) = std::env::var_os("HYPERBOX_IMPORT_HOME")
-            .map(std::path::PathBuf::from)
-            .filter(|h| h.is_relative() && !h.as_os_str().is_empty())
-        {
-            let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-            std::env::set_var("HYPERBOX_IMPORT_HOME", tree.join(home));
-        }
     }
     // With `HYPERBOX_DATA_DIR`, a copy of real mail in place of the demo: always offline, so a
     // driver never reaches a server or reads the keyring.
-    // A relative folder is one in `$TMPDIR`: a QML test's own scratch folder, new for each test
-    // (an import test runs on a store of its own).
     if let Some(data) = std::env::var_os("HYPERBOX_DATA_DIR").filter(|d| !d.is_empty()) {
-        let data = std::path::PathBuf::from(data);
-        let data = if data.is_relative() {
-            std::env::temp_dir().join(data)
-        } else {
-            data
-        };
         hyperbox::service::set_mode(hyperbox::service::Mode::Real {
-            data,
+            data: data.into(),
             offline: true,
         });
     }

@@ -64,7 +64,6 @@ impl Host for FakeHost {
                 name: name.into(),
                 address: format!("{}@example.com", name.to_lowercase()),
                 calendar: true,
-                sends: true,
             })
             .collect()
     }

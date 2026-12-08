@@ -48,25 +48,6 @@ impl Platform for MacOS {
         "macOS app"
     }
 
-    fn mail_apps_os(&self) -> Option<hyperbox_migrate::Os> {
-        Some(hyperbox_migrate::Os::MacOs)
-    }
-
-    /// Apple Mail's folders need Full Disk Access; Hyperbox asks for it here and never works
-    /// around it (docs/adr/0027).
-    fn open_disk_access_settings(&self) {
-        const PANE: &str =
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
-        match std::process::Command::new("/usr/bin/open")
-            .arg(PANE)
-            .spawn()
-        {
-            // Waited for on its own thread: `open` ends at once, and the GUI thread never waits.
-            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
-            Err(e) => log::warn!("the Full Disk Access settings did not open: {e}"),
-        }
-    }
-
     /// Cocoa draws the menu bar at the top of the screen (MacMenuBar).
     fn native_menu_bar(&self) -> bool {
         true

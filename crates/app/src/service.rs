@@ -48,7 +48,6 @@ pub(crate) mod caldav;
 pub(crate) mod calendar;
 mod gmail;
 mod graph_move;
-mod local_mail;
 mod microsoft;
 mod opening;
 mod senders;
@@ -58,9 +57,7 @@ pub use gmail::{BROWSER_TEXT, WAITING_TEXT};
 #[cfg(test)]
 pub(crate) use gmail::{gmail_api_account, google_account};
 pub use hyperbox_backends::SyncWindow;
-pub use hyperbox_backends::local::{BatchResult, ImportItem};
 pub(crate) use hyperbox_backends::signs_in_with_google;
-pub use local_mail::{LocalCursor, LocalMessage, LocalPage, MissingMessage};
 #[cfg(test)]
 pub(crate) use microsoft::microsoft_account;
 pub use microsoft::{MICROSOFT_BROWSER_TEXT, MICROSOFT_WAITING_TEXT, SignedInSummary};
@@ -114,8 +111,6 @@ pub struct Service {
     reads: Option<Arc<Reads>>,
     accounts: tokio::sync::watch::Sender<HashMap<AccountId, Account>>,
     account_changes: tokio::sync::Mutex<()>,
-    /// Held while the files of the mail on this computer are written or removed.
-    local_writes: tokio::sync::Mutex<()>,
     /// The keyring, for real Accounts; `None` in demo mode.
     secrets: Option<Arc<dyn Secrets>>,
     /// The system keyring behind `secrets` in the app, for the check before an Account is
@@ -129,9 +124,6 @@ pub struct Service {
     /// The demo's fixed "now" (Unix seconds), so times read as the approved screens; `None` for
     /// real mail.
     pub now: Option<Timestamp>,
-    /// The data folder of real mail (the store, the files of the mail on this computer, the
-    /// import state); `None` in the demo.
-    data: Option<PathBuf>,
 }
 
 static MODE: OnceLock<Mode> = OnceLock::new();
@@ -212,7 +204,6 @@ fn start_once() -> std::result::Result<&'static Service, OpenFailure> {
     if moves_run() {
         service.start_moves();
     }
-    crate::migrate::resume_at_start(service);
     let waiting = std::mem::take(&mut *WHEN_STARTED.lock().unwrap_or_else(PoisonError::into_inner));
     for work in waiting {
         work(service);
@@ -304,17 +295,12 @@ impl Service {
             reads: parts.reads,
             accounts: tokio::sync::watch::Sender::new(parts.accounts),
             account_changes: Default::default(),
-            local_writes: Default::default(),
             secrets: parts.secrets,
             keyring,
             sign_in: sign_in::BrowserSignIn::system(),
             backends: parts.backends,
             calendar_epoch: Default::default(),
             now,
-            data: match mode {
-                Mode::Demo => None,
-                Mode::Real { data, .. } => Some(data.clone()),
-            },
         };
         Ok(service)
     }
@@ -387,10 +373,8 @@ impl Service {
             DEFAULT_UNDO_WINDOW,
         )
         .await?;
-        // Before any loop or import starts: a cut import or delete left files with no row.
-        local_mail::settle_at_start(&engine, data).await;
         let saved = engine.read(|store| store.accounts()).await?;
-        let mut backends = Backends::new(Some(Arc::clone(&secrets)), google).with_local_mail(data);
+        let mut backends = Backends::new(Some(Arc::clone(&secrets)), google);
         if let Some(microsoft) = microsoft {
             backends = backends.with_microsoft(microsoft);
         }
@@ -543,14 +527,10 @@ impl Service {
     /// uses it any more); that is not an error.
     pub async fn remove_account(&self, id: AccountId) -> Result<()> {
         let _changing = self.account_changes.lock().await;
-        let Some(account) = self.account(id) else {
+        if self.account(id).is_none() {
             return Err(Error::Invalid("This account is already removed.".into()));
-        };
-        if account.is_local() {
-            self.remove_local_account(id).await?;
-        } else {
-            self.engine.remove_account(id).await?;
         }
+        self.engine.remove_account(id).await?;
         self.accounts.send_modify(|map| {
             map.remove(&id);
         });
@@ -617,12 +597,6 @@ impl Service {
         self.accounts
             .send_modify(|map| map.extend(accounts.into_iter().map(|a| (a.id, a))));
         Ok(())
-    }
-
-    /// Runs `work` on the mail runtime and waits for it, from a thread of its own (an import or
-    /// an export): never from the GUI thread or inside the runtime.
-    pub(crate) fn block_on<F: Future>(&self, work: F) -> F::Output {
-        self.runtime.block_on(work)
     }
 
     /// Runs `work` on the mail runtime.
@@ -742,11 +716,6 @@ impl Service {
     /// Tools and an explicitly offline profile have no desktop side effects.
     pub(crate) fn desktop_enabled(&self) -> bool {
         matches!(MODE.get(), Some(Mode::Real { offline: false, .. })) && !self.is_demo()
-    }
-
-    /// The data folder of real mail; `None` in the demo, whose store is in memory.
-    pub fn data_dir(&self) -> Option<&Path> {
-        self.data.as_deref()
     }
 
     /// The demo is showing (no real Account, or `--demo`).
@@ -953,7 +922,7 @@ fn password_account(
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
     use hyperbox_auth::MemorySecrets;
     use hyperbox_core::contract::BoxFuture;
@@ -1130,17 +1099,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// Removes an Account as a removal that raced the start of an import does: after its check
-    /// for an unfinished import, while the import already holds the Account's id.
-    pub(crate) fn remove_after_import_check(service: &Service, id: AccountId) {
-        service.block_on(service.engine.remove_account(id)).unwrap();
-        service.accounts.send_modify(|map| {
-            map.remove(&id);
-        });
-    }
-
     /// A real-mode service on a store in `dir` with these secrets.
-    pub(crate) fn real_service(dir: &Path, secrets: Arc<dyn Secrets>) -> Service {
+    fn real_service(dir: &Path, secrets: Arc<dyn Secrets>) -> Service {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let parts = runtime.block_on(Service::open_real(dir, secrets)).unwrap();
         Service {
@@ -1149,14 +1109,12 @@ pub(crate) mod tests {
             reads: parts.reads,
             accounts: tokio::sync::watch::Sender::new(parts.accounts),
             account_changes: Default::default(),
-            local_writes: Default::default(),
             secrets: parts.secrets,
             keyring: None,
             sign_in: sign_in::BrowserSignIn::system(),
             backends: parts.backends,
             calendar_epoch: Default::default(),
             now: None,
-            data: Some(dir.to_path_buf()),
         }
     }
 

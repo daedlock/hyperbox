@@ -101,7 +101,7 @@ fn config(dir: &Path, fake: &Fake) -> Config {
         active: Box::new(|| {
             Box::pin(async {
                 Active {
-                    accounts: vec![Provider::Gmail, Provider::Imap, Provider::Local],
+                    accounts: vec![Provider::Gmail, Provider::Imap],
                     ..Active::default()
                 }
             })
@@ -188,8 +188,6 @@ async fn events_wait_for_the_first_tick_then_go_in_one_batch() {
         assert_eq!(b["common"]["install"], "appimage");
         assert_eq!(b["events"][2]["props"]["accounts_gmail"], 1);
         assert_eq!(b["events"][2]["props"]["accounts_imap"], 1);
-        assert_eq!(b["events"][2]["props"]["accounts_local"], 1);
-        assert_eq!(b["events"][2]["props"]["accounts_proton"], 0);
         quit(&tx).await;
     })
     .await;

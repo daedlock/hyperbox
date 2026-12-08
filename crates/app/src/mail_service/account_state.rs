@@ -20,7 +20,7 @@ pub(super) fn accounts_text(s: &Service) -> String {
 }
 
 /// `provider`: the profile (`google`, `microsoft`, `fastmail`, `icloud`, `yahoo`, `proton`,
-/// `generic`, `local`: the mail on this computer, with no address, server or sign-in);
+/// `generic`);
 /// `providerName` names a Microsoft one ("Outlook" or "Microsoft 365"), else it is empty.
 /// `signIn`: the OAuth issuer of the mail grant (`google`, `microsoft`), else `password`; a
 /// password Account names its servers in `server`. `mailHost` and `sendHost`: the IMAP and
@@ -28,12 +28,10 @@ pub(super) fn accounts_text(s: &Service) -> String {
 /// `sendPort` their ports (0 for none);
 /// `calendar`: it has a calendar. `help`: the profile's
 /// pages (`settings`, `plans`), each a URL or null. `addresses`: the addresses it sends from,
-/// its own first, with their names and signatures (`compose::sender::view`); none for an
-/// Account that cannot send. `canSend`: it can be a From choice (not the mail on this computer).
+/// its own first, with their names and signatures (`compose::sender::view`).
 fn account_info(a: &Account) -> Value {
     let sign_in = match (&a.mail.credential, a.profile.issuer()) {
         (CredentialRef::OAuth { .. }, Some(issuer)) => json!(issuer),
-        (CredentialRef::NoSecret, _) => json!("none"),
         _ => json!("password"),
     };
     let servers = ImapSettings::from_account(a).ok();
@@ -73,8 +71,7 @@ fn account_info(a: &Account) -> Value {
         "calendar": a.calendar.is_some(),
         "help": { "settings": help.settings, "plans": help.plans },
         "syncWindow": SyncWindow::of(a).text(),
-        "canSend": !a.is_local(),
-        "addresses": if a.is_local() { json!([]) } else { sender::view(a) },
+        "addresses": sender::view(a),
     })
 }
 
@@ -139,7 +136,7 @@ pub(super) fn state_texts(s: &Service, since: &mut Since, now: i64) -> (&'static
     let mut states = Vec::with_capacity(accounts.len());
     let mut list = Vec::with_capacity(accounts.len());
     for account in &accounts {
-        let state = shown_state(account, engine.remove(&account.id));
+        let state = engine.remove(&account.id);
         let began = match &state {
             Some(state) => match since.get(&account.id) {
                 Some((old, at)) if old == state => *at,
@@ -163,16 +160,6 @@ pub(super) fn state_texts(s: &Service, since: &mut Since, now: i64) -> (&'static
         states.push(state);
     }
     (status_text(&states), Value::Array(list).to_string())
-}
-
-/// The state the list and the footer show. The mail on this computer has no server: it is never
-/// syncing, offline or signed out, also before its loop reports and when no loop runs.
-fn shown_state(account: &Account, state: Option<AccountState>) -> Option<AccountState> {
-    if account.is_local() {
-        Some(AccountState::Idle)
-    } else {
-        state
-    }
 }
 
 /// The Sending row says a Microsoft Account sends through Graph since its tenant turned SMTP
@@ -398,42 +385,6 @@ mod tests {
             imap.port = 0;
         }
         assert_eq!(account_info(&empty)["server"], "");
-    }
-
-    /// The mail on this computer: no address, server or sign-in, never a From choice, and
-    /// always idle.
-    #[test]
-    fn the_account_on_this_computer_has_no_server_and_never_sends() {
-        let local = Account {
-            id: AccountId(9),
-            ..hyperbox_backends::local::account(3)
-        };
-        let info = account_info(&local);
-        assert_eq!(info["provider"], "local");
-        assert_eq!(info["name"], "On this computer");
-        assert_eq!(info["address"], "");
-        assert_eq!(info["signIn"], "none");
-        for key in ["server", "mailHost", "sendHost"] {
-            assert_eq!(info[key], "", "{key}");
-        }
-        assert_eq!(info["canSend"], false);
-        assert_eq!(info["addresses"], json!([]));
-        assert_eq!(account_info(&gmail())["canSend"], true);
-        for engine in [
-            None,
-            Some(AccountState::Syncing),
-            Some(AccountState::SignInNeeded),
-            Some(AccountState::Failed(Error::Rejected("x".into()))),
-        ] {
-            let state = shown_state(&local, engine);
-            let entry = account_state(&local, state.as_ref(), &HashMap::new(), 0);
-            assert_eq!(
-                (&entry["state"], &entry["reason"], &entry["fix"]),
-                (&json!("idle"), &json!(""), &json!(""))
-            );
-        }
-        assert_eq!(shown_state(&gmail(), None), None);
-        assert_eq!(status_text(&[shown_state(&local, None)]), "Synced just now");
     }
 
     #[test]

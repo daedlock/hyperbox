@@ -259,6 +259,7 @@ The decisions behind the design are in [`docs/adr/`](docs/adr/), and the crate m
 | [Install](docs/install.md) | The installer, the AUR package, the AppImage, the keyring, and a source install. |
 | [Release](docs/release.md) | How a release (Linux and macOS) is built and published: the secrets, the tag, the AUR. |
 | [Report a bug](docs/bug-report.md) | What to put in a bug report, where the log and crash files are, and what to remove first. |
+| [Security](SECURITY.md) | How to report a vulnerability in private, and what is in scope. |
 | [Contributing](CONTRIBUTING.md) | The crates, the dev tools, and the rules for a good change. |
 | [Decisions](docs/adr/) | Architecture decision records. |
 | [Glossary](CONTEXT.md) | The words Hyperbox uses in code and UI. |

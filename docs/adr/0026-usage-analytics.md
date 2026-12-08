@@ -10,7 +10,8 @@ The owner's decisions (2026-12-08):
 - Analytics are **on by default**. The person can turn them off at any time with the switch "Send anonymous usage data" (Settings › General, beside the update setting, not Privacy, which is about the person's mail; the first run shows a notice with a way to turn it off). Before a person reaches the switch, the first events have gone: that is accepted. Turning it off sends one last `app.settings.usage_data.disabled` event, then nothing until the person turns it on again.
 - **Granular** (the owner, 2026-12-08): each use of a feature is its own event, with the path the person took (a toolbar button, the context menu, a shortcut, the palette…); every setting is reported; the queue goes every minute or at 50 events; crashes and errors also go to PostHog's error tracking.
 - **Names** (the owner, 2026-12-08): every event name starts with `app.` and names the area, the thing and what happened: `app.<area>.<thing>.<past verb>` (`app.calendar.event.created`, `app.settings.changed`).
-- The country is kept. In-app feedback comes later. Native crash dumps (minidumps and symbols) come later.
+- The country is kept. In-app feedback comes later.
+- **Error and crash reports of the best quality** (the owner, 2026-12-08: "we want top tier error reporting and crash reporting so we can improve our app"): every crash, hang and panic goes with its stack, named by the release's symbols, and every logged error by its place. This replaces the earlier "native crash dumps come later": stacks, not memory dumps.
 
 ## Decision
 
@@ -47,8 +48,10 @@ shortcut, palette (Ctrl K), context_menu, toolbar (the reader's), selection_bar,
 | `app.sync.completed` | each full sync (one that brought mail in) | `provider`, `kind` (full; a normal sync is not sent), `ms` |
 | `app.sync.failed` | each minute with sync errors, per kind and provider | `provider`, `kind` (the contract kind), `count` |
 | `app.mail.send.failed` | a mail could not be sent | `provider`, `kind` when the engine gave one |
-| `app.crashed` | at the next start, after a run that did not end cleanly | `ran_s`, `screen` (mail, calendar, settings, compose, booking, other), `panic_at` (file:line in our code, when a panic report exists) |
-| `app.hung` | a hang report was written | `seconds`, `screen` |
+| `app.crashed` | at the next start, after a run that did not end cleanly | `ran_s`, `screen` (mail, calendar, settings, compose, booking, other), `panic_at` (file:line in our code, when a panic report exists), `stack` (below) |
+| `app.hung` | the window answers again after a hang report | `seconds`, `screen`, `stack` (the GUI thread's, while it did not answer) |
+| `app.panicked` | a panic on a thread other than the GUI thread (that thread or task ended; the app runs on) | `stack` |
+| `app.error.logged` | each minute with `log::error!` lines, per place | `place` (file:line in our code), `count` |
 | `app.ui.qml.failed` | each minute with QML errors, per place | `file` (our QML file name), `line`, `count` |
 | `app.mail.render.failed` | each minute with such mails | `count` (mails litehtml could not lay out) |
 | `app.update.found` / `.installed` / `.failed` | the updater finds, installs or fails | `to_version` |
@@ -63,9 +66,15 @@ Settings (`Setting`, with their values): default_mail (yes, no, unsupported), st
 Providers: gmail, microsoft, fastmail, icloud, yahoo, proton, imap (`imap` is any other server). An installed update is seen at the next start: the version differs from the last run's (`analytics-version`).
 
 ### Crashes and errors
-A "running" mark (`analytics-running` in the profile's folder) holds the start time, the last minute the app ran and the screen on show; the analytics thread writes it at start and each minute, and it goes when the app ends cleanly (after the analytics thread stopped). A mark found at the next start is one `app.crashed`: `ran_s` comes from the panic report, or else from the last minute marked (a kill, a signal), and `screen` from the mark. When the run wrote a panic report (0018), `panic_at` is its place in our source (no path outside the repo, no message). A crash in Qt's C++ gives the time and the screen until native dumps come. The Worker sends each crash, hang and QML error to PostHog's error tracking too (above).
+A "running" mark (`analytics-running` in the profile's folder) holds the start time, the last minute the app ran and the screen on show; the analytics thread writes it at start and each minute, and it goes when the app ends cleanly (after the analytics thread stopped). A mark found at the next start is one `app.crashed`: `ran_s` comes from the panic report, the fatal signal's time, or else the last minute marked (a kill, a power cut), and `screen` from the mark. When the run wrote a panic report (0018), `panic_at` is its place in our source (no path outside the repo, no message).
 
-## Consequences
+**Stacks** (`crates/crash`, 2026-12-08). The run leaves where it was, and the event takes the first of these: a panic's stack (the panic hook), a fatal signal's stack (a segfault, a bus error, an abort or a trap in Qt's C++, an Objective-C exception: a signal handler unwinds the interrupted thread and writes `native-<run>.txt` with only signal-safe calls, then gives the signal back to the earlier handler, so the system's crash report and core dump still happen), or a hang that never ended (the person ended the app). A hang that ends sends its stack with `app.hung`: the hang watch asks the GUI thread for its stack with a signal after 5 s. A stack is:
+- the frames, innermost first, at most 64: each a code address, the module that holds it, and for a library frame its exported name (`QQuickItem::polish()`, from this process: system and Qt libraries have no uploaded symbols);
+- the modules that hold a frame, at most 32: the GNU build ID (Linux) or the Mach-O UUID (macOS), the load address and size, and the file name only (never its folder, which can hold the home folder); a run writes its module list to `modules-<run>.txt` at start and each minute, because a signal handler cannot list them;
+- `kind` (panic, signal, hang), `thread` (gui, other), the signal's name, and a panic's text only when it is static text in our code (`called Option::unwrap() on a None value`): a formatted panic text can hold mail data and stays home;
+- `recent`: the last 10 events before it (their names from this ADR's list, and `app.screen.<screen>`), with the seconds before it.
+
+No memory, no registers but the code addresses, no paths, no thread names. The Worker checks every field's shape (`services/telemetry/src/stack.ts`) and drops a stack with anything else whole, then sends it to PostHog's error tracking as raw native frames with `$debug_images`. **Symbols**: release builds keep line tables (`[profile.release] debug = "line-tables-only"`; the shipped binary is stripped, and macOS keeps them in a dSYM), and the release workflow uploads them to PostHog (`posthog-cli symbol-sets upload`, the secret `POSTHOG_CLI_API_KEY`), which names each frame of our code with its function, file and line, inlined frames too. PostHog groups by the named frames. A crash, a hang, a panic, a logged error and a QML error each go to error tracking (above); a logged error goes by its place, never its text.## Consequences
 - The numbers miss people who turned analytics off; `app.settings.usage_data.disabled` counts how many did, and when. Downloads come from GitHub and the website, which do not depend on the switch.
 - The privacy policy says what goes (each feature use with its path, the settings as choices, switches and counts, crashes and errors with the place in our code) and how to turn it off.
 - A new event, path, setting or property needs a change to this ADR, the enums and the Worker's `schema.json`, in one PR, and the Worker deployed before the release that sends it (the Worker drops what it does not know).

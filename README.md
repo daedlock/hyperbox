@@ -141,7 +141,7 @@ What it sends:
 - your country (the server reads it, then drops your IP address);
 - the type of each account you add (Gmail, Microsoft, IMAP), never its address or domain;
 - which features you use, as counts per day;
-- the start time, sync times, crashes, hangs and error types, never error text.
+- the start time, sync times, crashes, hangs and error types, never error text. A crash, a hang or a panic goes with its stack: the code addresses of the functions that ran, the libraries that hold them (file name and build ID), the names of library functions and the last events before it, never memory contents. An error goes with its place in Hyperbox's code.
 
 It never sends an address, a name, a subject, mail text, search words, a folder name, a calendar event, a file name or a URL. Every event is a typed value in the code, so the app cannot send anything else, and the usage data server drops any field it does not know. The events wait in a queue and go in small batches, one or two requests on a normal day. Debug builds and `--demo` send nothing. The full list is in [ADR 0026](docs/adr/0026-usage-analytics.md).
 

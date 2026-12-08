@@ -69,6 +69,7 @@ impl Log for Logger {
         if !self.filter.matches(record) {
             return;
         }
+        count_error(record);
         let line = line(record);
         WRITING.set(true);
         let _ = io::stderr().write_all(line.as_bytes());
@@ -79,6 +80,21 @@ impl Log for Logger {
     }
 
     fn flush(&self) {}
+}
+
+/// An error line in our code counts for the usage report by its place (docs/adr/0026), never
+/// its text. Qt's lines are counted as QML errors (`qt.rs`).
+fn count_error(record: &Record) {
+    if record.level() != log::Level::Error || record.target() == "qt" {
+        return;
+    }
+    if let Some(place) = record
+        .file()
+        .zip(record.line())
+        .and_then(|(file, line)| hyperbox_analytics::SourcePlace::of(file, line))
+    {
+        hyperbox_analytics::count(hyperbox_analytics::Count::LogError { place });
+    }
 }
 
 /// `2026-11-30 14:03:22.123 +01:00 WARN  hyperbox::service: text`, in local time, so a person

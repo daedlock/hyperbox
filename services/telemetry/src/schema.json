@@ -1,5 +1,5 @@
 {
-  "$comment": "The only events and properties the app may send (docs/adr/0026). The Worker drops anything else; the app's crate (crates/analytics) tests every event against this file. A list is the allowed values; a type name is checked by the Worker (types in schema.ts). Every event name is app.<area>.<thing>.<what happened>. \"$settings\" adds every setting in \"settings\" as a property; the kind \"setting\" is one of their names. \"legacy\" renames the events of 0.1.38, which sent the first names, and \"legacy_via\" its paths; a count of uses that 0.1.38 sent keeps its \"count\".",
+  "$comment": "The only events and properties the app may send (docs/adr/0026). The Worker drops anything else; the app's crate (crates/analytics) tests every event against this file. A list is the allowed values; a type name is checked by the Worker (types in schema.ts). Every event name is app.<area>.<thing>.<what happened>. \"$settings\" adds every setting in \"settings\" as a property; the kind \"setting\" is one of their names; the kind \"stack\" is a crash's, a hang's or a panic's stack (stack.ts). \"legacy\" renames the events of 0.1.38, which sent the first names, and \"legacy_via\" its paths; a count of uses that 0.1.38 sent keeps its \"count\".",
   "common": {
     "version": "version",
     "os": ["linux", "macos"],
@@ -55,8 +55,10 @@
   "events": {
     "app.started": {"first_run": "bool", "start_ms": "count", "desktop": ["kde", "gnome", "hyprland", "sway", "xfce", "cinnamon", "other", "macos"], "session": ["wayland", "x11", "macos"], "scale": "scale", "gpu": ["nvidia", "amd", "intel", "apple", "other"]},
     "app.active": {"accounts_gmail": "count", "accounts_microsoft": "count", "accounts_fastmail": "count", "accounts_icloud": "count", "accounts_yahoo": "count", "accounts_proton": "count", "accounts_imap": "count", "mailbox": ["lt1k", "1k-10k", "10k-100k", "gt100k"], "memory_mb": "count"},
-    "app.crashed": {"ran_s": "count", "screen": ["mail", "calendar", "settings", "compose", "booking", "other"], "panic_at": "source_place"},
-    "app.hung": {"seconds": "count", "screen": ["mail", "calendar", "settings", "compose", "booking", "other"]},
+    "app.crashed": {"ran_s": "count", "screen": ["mail", "calendar", "settings", "compose", "booking", "other"], "panic_at": "source_place", "stack": "stack"},
+    "app.hung": {"seconds": "count", "screen": ["mail", "calendar", "settings", "compose", "booking", "other"], "stack": "stack"},
+    "app.panicked": {"stack": "stack"},
+    "app.error.logged": {"place": "source_place", "count": "count"},
     "app.ui.qml.failed": {"file": "qml_file", "line": "count", "count": "count"},
     "app.update.found": {"to_version": "version"},
     "app.update.installed": {"to_version": "version"},

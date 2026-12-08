@@ -32,7 +32,14 @@ macdeployqt="$(dirname "$("$qmake" -query QT_HOST_BINS)/x")/macdeployqt"
 # The oldest macOS the bundle runs on: Qt 6.12 and Homebrew's ICU set the floor (docs/release.md).
 export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-15.0}
 export CARGO_BUILD_RUSTC_WRAPPER=${CARGO_BUILD_RUSTC_WRAPPER:-}
+# The line tables go to a dSYM beside the binary, for the release workflow's symbol upload
+# (docs/adr/0026); the app's binary keeps none. Its UUID ties a crash's frames to it.
+export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed
 cargo build --release --locked -p hyperbox --bin hyperbox
+# Beside the release folder, whose files all go to the release.
+rm -rf dist/symbols
+mkdir -p dist/symbols
+cp -R "$target/release/hyperbox.dSYM" dist/symbols/
 
 work=$(mktemp -d)
 app="$work/Hyperbox.app"

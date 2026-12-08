@@ -3,13 +3,23 @@
 //! A count is kept across runs under a key such as `sync_error|gmail|auth`. A feature is not
 //! counted: each use goes out as its own event.
 
-use crate::event::{ErrorKind, Event, Provider, QmlFile};
+use crate::event::{ErrorKind, Event, Provider, QmlFile, SourcePlace};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Count {
-    SyncError { provider: Provider, kind: ErrorKind },
-    QmlError { file: QmlFile, line: u32 },
+    SyncError {
+        provider: Provider,
+        kind: ErrorKind,
+    },
+    QmlError {
+        file: QmlFile,
+        line: u32,
+    },
     RenderFallback,
+    /// A `log::error!` line in our code, by its place.
+    LogError {
+        place: SourcePlace,
+    },
 }
 
 impl Count {
@@ -20,6 +30,7 @@ impl Count {
             }
             Count::QmlError { file, line } => format!("qml_error|{}|{line}", file.as_str()),
             Count::RenderFallback => "render_fallback".into(),
+            Count::LogError { place } => format!("log_error|{}", place.as_str()),
         }
     }
 
@@ -35,6 +46,12 @@ impl Count {
                 line: l.parse().ok()?,
             }),
             ["render_fallback"] => Some(Count::RenderFallback),
+            ["log_error", place] => {
+                let (file, line) = place.rsplit_once(':')?;
+                Some(Count::LogError {
+                    place: SourcePlace::of(file, line.parse().ok()?)?,
+                })
+            }
             _ => None,
         }
     }
@@ -48,6 +65,7 @@ impl Count {
             },
             Count::QmlError { file, line } => Event::QmlError { file, line, count },
             Count::RenderFallback => Event::RenderFallback { count },
+            Count::LogError { place } => Event::ErrorLogged { place, count },
         }
     }
 }

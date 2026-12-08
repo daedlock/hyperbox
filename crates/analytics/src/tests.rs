@@ -3,6 +3,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::Mutex;
 
+use hyperbox_crash::Kind;
 use serde_json::{Map, Value, json};
 use tokio::task::LocalSet;
 
@@ -507,6 +508,7 @@ async fn quit_only_saves_and_the_queue_goes_at_the_next_start() {
         tx.send(Command::Record(Event::Hang {
             seconds: 7,
             screen: Some(Screen::Mail),
+            stack: None,
         }))
         .unwrap();
         tx.send(Command::Count(Count::RenderFallback)).unwrap();
@@ -662,10 +664,17 @@ fn every_event() -> Vec<Event> {
             ran_s: Some(30),
             screen: Some(Screen::Compose),
             panic_at: SourcePlace::of("crates/app/src/service.rs", 9),
+            stack: Some(sample_stack(Kind::Signal)),
         },
         Event::Hang {
             seconds: 6,
             screen: Some(Screen::Calendar),
+            stack: Some(sample_stack(Kind::Hang)),
+        },
+        Event::Panicked(sample_stack(Kind::Panic)),
+        Event::ErrorLogged {
+            place: SourcePlace::of("crates/sync/src/engine.rs", 40).unwrap(),
+            count: 3,
         },
         Event::QmlError {
             file: QmlFile::of("Main.qml").unwrap(),
@@ -769,10 +778,99 @@ fn allowed(rule: &Value, value: &Value) -> bool {
                 .is_some_and(|s| s.starts_with("crates/") && s.contains(".rs:")),
             "qml_file" => value.as_str().and_then(QmlFile::of).is_some(),
             "setting" => value.as_str().and_then(Setting::parse).is_some(),
+            "stack" => stack_allowed(value),
             other => panic!("schema.json names a kind this test does not know: {other}"),
         },
         _ => false,
     }
+}
+
+/// A stack of this test's thread, as a crash report would hold it.
+fn sample_stack(kind: Kind) -> StackReport {
+    hyperbox_crash::crumb("app.mail.thread.opened");
+    let mut stack = hyperbox_crash::capture(
+        kind,
+        true,
+        Some("called `Option::unwrap()` on a `None` value"),
+        0,
+    );
+    if kind == Kind::Signal {
+        stack.signal = Some(11);
+    }
+    StackReport::new(stack)
+}
+
+/// The Worker's `stack` kind (`services/telemetry/src/schema.ts`).
+fn stack_allowed(value: &Value) -> bool {
+    let hex = |v: &Value| {
+        v.as_str().is_some_and(|s| {
+            s.starts_with("0x")
+                && (3..=18).contains(&s.len())
+                && s[2..].bytes().all(|b| b.is_ascii_hexdigit())
+        })
+    };
+    let frames = value["frames"].as_array();
+    let images = value["images"].as_array();
+    let (Some(frames), Some(images)) = (frames, images) else {
+        return false;
+    };
+    ["panic", "signal", "hang"].contains(&value["kind"].as_str().unwrap_or_default())
+        && (1..=64).contains(&frames.len())
+        && images.len() <= 32
+        && frames.iter().all(|f| {
+            hex(&f["addr"])
+                && f["image"]
+                    .as_u64()
+                    .is_none_or(|i| (i as usize) < images.len())
+        })
+        && images.iter().all(|i| {
+            hex(&i["addr"])
+                && i["debug_id"].as_str().is_some_and(|d| d.len() == 36)
+                && i["file"].as_str().is_some_and(|f| !f.contains('/'))
+        })
+        && value["recent"].as_array().is_some_and(|r| r.len() <= 10)
+}
+
+#[test]
+fn a_stack_goes_with_its_modules_and_events_and_no_paths() {
+    hyperbox_crash::crumb("app.calendar.opened");
+    let report = sample_stack(Kind::Signal);
+    let json = report.json();
+    assert_eq!(json["kind"], "signal");
+    assert_eq!(json["signal"], "SIGSEGV");
+    assert_eq!(json["thread"], "gui");
+    assert_eq!(
+        json["message"],
+        "called `Option::unwrap()` on a `None` value"
+    );
+    let recent = json["recent"].as_array().unwrap();
+    assert_eq!(recent.last().unwrap()["event"], "app.mail.thread.opened");
+    let images = json["images"].as_array().unwrap();
+    assert!(!images.is_empty());
+    // Every image holds a frame; the test binary is one of them, by file name only.
+    for at in 0..images.len() {
+        assert!(
+            json["frames"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|f| f["image"] == at)
+        );
+    }
+    let exe = std::env::current_exe().unwrap();
+    let exe = exe.file_name().unwrap().to_str().unwrap();
+    assert!(images.iter().any(|i| i["file"] == exe), "{images:?}");
+    assert!(!json.to_string().contains("/home"), "a path went out");
+    assert!(stack_allowed(&json));
+}
+
+#[test]
+fn a_logged_error_counts_by_its_place() {
+    let count = Count::LogError {
+        place: SourcePlace::of("crates/sync/src/engine.rs", 40).unwrap(),
+    };
+    assert_eq!(Count::parse(&count.key()), Some(count));
+    assert_eq!(Count::parse("log_error|/home/x.rs:1"), None);
 }
 
 #[test]

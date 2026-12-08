@@ -26,6 +26,10 @@ target=${CARGO_TARGET_DIR:-target}
 # crates/auth/build.rs writes, so a changed value compiles again.
 export CARGO_BUILD_RUSTC_WRAPPER=${CARGO_BUILD_RUSTC_WRAPPER:-}
 cargo build --release --locked -p hyperbox --bin hyperbox
+# The binary with its line tables, for the release workflow's symbol upload (docs/adr/0026); the
+# AppDir's copy is stripped. Its build ID ties a crash's frames to it.
+mkdir -p "${OUT:-dist}/symbols"
+cp "$target/release/hyperbox" "${OUT:-dist}/symbols/"
 
 data=crates/desktop/data
 install -Dm755 "$target/release/hyperbox" "$appdir/usr/bin/hyperbox"

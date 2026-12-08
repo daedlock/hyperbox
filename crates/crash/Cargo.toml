@@ -1,0 +1,13 @@
+[package]
+name = "hyperbox-crash"
+description = "Hyperbox crash and hang stacks (docs/adr/0018, 0026): the loaded modules, the unwinding of a thread, the handler of fatal signals, the sampling of a hung thread and the last events before a crash. No Qt."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# The loaded modules and their build IDs (ELF) or UUIDs (Mach-O): the server finds the symbols
+# of a frame's module by them.
+findshlibs = "0.10"
+libc = "0.2"

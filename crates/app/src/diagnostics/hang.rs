@@ -1,14 +1,19 @@
 //! Hang reports: a window that stops answering leaves no panic and no crash report, and the
 //! person can only kill it. A timer on the GUI thread counts a beat each second; a watch thread
 //! sees the count stop. After [`LIMIT`] it logs an error and writes `hang-<time>.txt` next to the
-//! log: the version and system, and the state of each thread (`hyperbox_desktop::info::threads`;
-//! a GUI thread in a futex wait beside a render thread in one is a deadlock). When the window answers again, the report and
-//! the log say after how long.
+//! log: the version and system, the GUI thread's stack (asked with a signal, `hyperbox_crash`)
+//! and the state of each thread (`hyperbox_desktop::info::threads`; a GUI thread in a futex wait
+//! beside a render thread in one is a deadlock). The stack is also saved as `hang-<time>.stack`.
+//! When the window answers again, the report and the log say after how long, and the usage
+//! report sends the hang with its stack; a stack still there at the next start is a hang that
+//! never ended (the person ended the app).
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+use hyperbox_crash::{Kind, Stack};
 
 const PREFIX: &str = "hang-";
 const SUFFIX: &str = ".txt";
@@ -17,6 +22,10 @@ const KEPT: usize = 5;
 /// Longer than any wait the GUI thread may do on purpose.
 const LIMIT: Duration = Duration::from_secs(5);
 const LOOK: Duration = Duration::from_secs(1);
+/// How long the GUI thread has to answer the stack signal.
+const SAMPLE_WAIT: Duration = Duration::from_millis(500);
+/// The module snapshot is written again this often (in checks): plugins load after start.
+const MODULES_EVERY: u32 = 60;
 
 unsafe extern "C" {
     fn hyperbox_app_start_heartbeat();
@@ -46,17 +55,26 @@ fn watch(dir: &Path, system: &str) {
     let mut seen = 0;
     let mut since = Instant::now();
     let mut report: Option<PathBuf> = None;
+    let mut looks = 0u32;
     loop {
         std::thread::sleep(LOOK);
+        looks = looks.wrapping_add(1);
+        if looks.is_multiple_of(MODULES_EVERY) {
+            super::stacks::save_modules(dir);
+        }
         let now = beats();
         if now != seen {
             if let Some(path) = report.take() {
                 let after = since.elapsed().as_secs();
                 log::warn!("the window answers again after {after} s");
+                let stack = path.with_extension("stack");
                 hyperbox_analytics::record(hyperbox_analytics::Event::Hang {
                     seconds: after,
                     screen: crate::analytics::current_screen(),
+                    stack: Stack::load(&stack).map(hyperbox_analytics::StackReport::new),
                 });
+                // Sent: a stack left at the next start is a hang that never ended.
+                let _ = fs::remove_file(stack);
                 let _ = append(
                     &path,
                     &format!("\nthe window answered again after {after} s\n"),
@@ -70,7 +88,10 @@ fn watch(dir: &Path, system: &str) {
             continue;
         }
         let secs = since.elapsed().as_secs();
-        match write(dir, system, secs) {
+        // Asked first, so the stack is the one of the hang, not of a later recovery.
+        let stack = hyperbox_crash::sample(SAMPLE_WAIT)
+            .map(|frames| Stack::live(Kind::Hang, true, None, &frames));
+        match write(dir, system, secs, stack.as_ref()) {
             Ok(path) => {
                 log::error!(
                     "the window has not answered for {secs} s; hang report: {}",
@@ -86,7 +107,7 @@ fn watch(dir: &Path, system: &str) {
     }
 }
 
-fn write(dir: &Path, system: &str, secs: u64) -> io::Result<PathBuf> {
+fn write(dir: &Path, system: &str, secs: u64, stack: Option<&Stack>) -> io::Result<PathBuf> {
     fs::create_dir_all(dir)?;
     let now = jiff::Zoned::now();
     let path = dir.join(format!(
@@ -99,11 +120,16 @@ fn write(dir: &Path, system: &str, secs: u64) -> io::Result<PathBuf> {
          {system}\
          the window has not answered for {secs} s\n\
          \n\
+         GUI thread:\n{}\n\
          threads (id, name, state, wait):\n{}",
         now.strftime("%Y-%m-%d %H:%M:%S%.3f %:z"),
+        stack.map_or_else(|| "  (it did not answer)\n".into(), super::stacks::text),
         hyperbox_desktop::info::threads(),
     );
     append(&path, &report)?;
+    if let Some(stack) = stack {
+        stack.save(&path.with_extension("stack"))?;
+    }
     Ok(path)
 }
 

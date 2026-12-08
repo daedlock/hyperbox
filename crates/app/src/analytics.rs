@@ -81,9 +81,11 @@ use cxx_qt_lib::QString;
 use hyperbox_analytics::{
     Active, Analytics as Service, Arch, Common, Config, Count, Desktop, Detail, ErrorKind, Event,
     Feature, Gpu, HttpTransport, Install, Mailbox, Os, Page, Provider, Screen, Session, Settings,
-    Setup, SourcePlace, Started, Step, SyncKind, Transport, UpdateStep, Version, Via, View, Where,
+    Setup, SourcePlace, StackReport, Started, Step, SyncKind, Transport, UpdateStep, Version, Via,
+    View, Where,
 };
 use hyperbox_core::profile;
+use hyperbox_crash::Stack;
 
 /// The file that says this run has not ended cleanly yet.
 const RUNNING: &str = "analytics-running";
@@ -137,7 +139,8 @@ fn setup() -> Setup {
         });
     }
     let _ = fs::write(home.join(LAST_VERSION), version);
-    let _ = STARTED_MS.set(now_ms());
+    // The same key as the run's crash files (`diagnostics::stacks`).
+    let _ = STARTED_MS.set(crate::diagnostics::run_started());
     mark_running();
     let transport = HttpTransport::new().map(|t| Box::new(t) as Box<dyn Transport>);
     if transport.is_none() {
@@ -201,21 +204,39 @@ fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-/// A crash of the last run: its mark is still there. The place comes from a panic report that
-/// the run wrote, when there is one.
+/// A crash of the last run: its mark is still there. The place and the stack come from what the
+/// run left: a panic report, else the stack of a fatal signal, else a hang that never ended
+/// (the person ended the app).
 fn crashed_before(home: &Path) -> Option<Event> {
     let mark = fs::read_to_string(home.join(RUNNING)).ok()?;
     let (started, alive, screen) = read_mark(&mark)?;
-    let report = newest_crash_report(&profile::logs(), started);
-    let (ended, panic_at) = match report {
-        Some((at, text)) => (Some(at), panic_place(&text)),
-        // No report (a kill, a signal, a power cut): the last minute the app marked.
-        None => (alive, None),
+    let logs = profile::logs();
+    let report = newest_report(&logs, "crash-", ".txt", started);
+    let native = crate::diagnostics::native_stack(&logs, started);
+    let hang =
+        newest_report(&logs, "hang-", ".stack", started).and_then(|(_, path)| Stack::load(&path));
+    let (ended, panic_at, stack) = match report {
+        Some((at, path)) => (
+            Some(at),
+            fs::read_to_string(&path)
+                .ok()
+                .as_deref()
+                .and_then(panic_place),
+            Stack::load(&path.with_extension("stack")).or(native),
+        ),
+        // No panic: the time of the signal, else the last minute the app marked (a kill, a
+        // power cut).
+        None => (
+            native.as_ref().map(|s| s.at).or(alive),
+            None,
+            native.or(hang),
+        ),
     };
     Some(Event::Crash {
         ran_s: ended.map(|at| at.saturating_sub(started) / 1000),
         screen,
         panic_at,
+        stack: stack.map(StackReport::new),
     })
 }
 
@@ -228,12 +249,16 @@ fn read_mark(text: &str) -> Option<(u64, Option<u64>, Option<Screen>)> {
     Some((started, alive, screen))
 }
 
-/// The newest `crash-*.txt` written after `since` (ms), with its time and text.
-fn newest_crash_report(dir: &Path, since: u64) -> Option<(u64, String)> {
+/// The newest `<prefix>*<suffix>` written after `since` (ms), with its time.
+fn newest_report(dir: &Path, prefix: &str, suffix: &str, since: u64) -> Option<(u64, PathBuf)> {
     let mut reports: Vec<(u64, PathBuf)> = fs::read_dir(dir)
         .ok()?
         .filter_map(|e| e.ok())
-        .filter(|e| e.file_name().to_string_lossy().starts_with("crash-"))
+        .filter(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with(prefix) && name.ends_with(suffix)
+        })
         .filter_map(|e| {
             let modified = e.metadata().ok()?.modified().ok()?;
             let ms = modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
@@ -241,8 +266,7 @@ fn newest_crash_report(dir: &Path, since: u64) -> Option<(u64, String)> {
         })
         .collect();
     reports.sort();
-    let (ms, path) = reports.pop()?;
-    Some((ms, fs::read_to_string(path).ok()?))
+    reports.pop()
 }
 
 /// The `at:` line of a panic report (`crates/app/src/service.rs:120:9`), as a place in our
@@ -556,7 +580,11 @@ impl qobject::Analytics {
     }
 
     fn screen(&self, screen: &QString) {
-        let index = Screen::parse(&screen.to_string())
+        let screen = Screen::parse(&screen.to_string());
+        if let Some(screen) = screen {
+            hyperbox_crash::crumb(screen.crumb());
+        }
+        let index = screen
             .and_then(|s| Screen::ALL.iter().position(|x| *x == s))
             .map_or(u8::MAX, |i| i as u8);
         SCREEN.store(index, Ordering::Relaxed);

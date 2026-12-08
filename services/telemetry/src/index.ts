@@ -4,6 +4,7 @@
 // it also sends the download count of each release file on GitHub. README.md has the API.
 
 import { check, MAX_EVENTS } from "./schema.ts";
+import { errorTracking, type Stack } from "./stack.ts";
 
 export interface Env {
   POSTHOG_KEY: string;
@@ -50,20 +51,22 @@ async function batch(req: Request, env: Env): Promise<Response> {
   if (checked.events.length === 0) return status(204);
   const country = (req as Request & { cf?: { country?: string } }).cf?.country;
   const events = checked.events.flatMap((e) => {
+    // A stack goes only with the $exception event, where error tracking reads it.
+    const { stack: _, ...props } = e.props;
     const event = {
       event: e.event,
       distinct_id: checked.id,
       timestamp: new Date(e.at).toISOString(),
       properties: {
         ...checked.common,
-        ...e.props,
+        ...props,
         source: "app",
         ...(country && /^[A-Z]{2}$/.test(country) ? { $geoip_country_code: country } : {}),
         $geoip_disable: true,
         $process_person_profile: false,
       },
     };
-    const issue = exception(e.event, e.props);
+    const issue = exception(e.event, e.props, checked.common.arch);
     return issue ? [event, { ...event, event: "$exception", properties: { ...event.properties, ...issue } }] : [event];
   });
   const sent = await posthog(env, events);
@@ -147,26 +150,49 @@ function status(code: number): Response {
 }
 
 /**
- * A crash, a hang or a QML error as PostHog Error Tracking takes it (`$exception`), beside the
- * app's own event: its kind, where in Hyperbox's source it happened (a file and line, never a
- * message or a path on the person's computer), and a fingerprint that groups the same place.
+ * A crash, a hang, a panic, a logged error or a QML error as PostHog Error Tracking takes it
+ * (`$exception`), beside the app's own event. With a stack, PostHog symbolicates the frames and
+ * groups by them; without one, the event's place in Hyperbox's source (a file and line, never a
+ * message or a path on the person's computer) is its one frame and its fingerprint.
  */
-export function exception(event: string, props: Record<string, unknown>): Record<string, unknown> | undefined {
+export function exception(event: string, props: Record<string, unknown>, arch?: unknown): Record<string, unknown> | undefined {
   const frame = (filename: string, lineno: number | undefined, lang: string) => ({
     platform: "custom", lang, filename, ...(lineno ? { lineno } : {}), function: "", in_app: true, resolved: true,
   });
-  let type: string, value: string, frames: object[] = [], fingerprint: string;
+  const screen = props.screen ?? "unknown";
+  const stack = props.stack as Stack | undefined;
+  let type: string, value: string, frames: object[] = [], fingerprint: string, handled = true, level = "error";
   if (event === "app.crashed") {
     const place = typeof props.panic_at === "string" ? props.panic_at : undefined;
     const [file, line] = place ? place.split(":") : [];
-    type = place ? "Panic" : "Crash";
-    value = place ? `Hyperbox panicked at ${place}` : `Hyperbox ended without a clean quit (screen: ${props.screen ?? "unknown"})`;
+    handled = false;
+    level = "fatal";
+    if (stack?.kind === "signal") {
+      type = stack.signal ?? "Signal";
+      value = `Hyperbox ended with ${type} (screen: ${screen})`;
+    } else if (stack?.kind === "hang") {
+      type = "Hang";
+      value = `The GUI thread stopped answering and Hyperbox was ended (screen: ${screen})`;
+    } else {
+      type = place || stack ? "Panic" : "Crash";
+      value = stack?.message ?? (place ? `Hyperbox panicked at ${place}` : `Hyperbox ended without a clean quit (screen: ${screen})`);
+    }
     if (file) frames = [frame(file, Number(line), "rust")];
-    fingerprint = `crash:${place ?? props.screen ?? "unknown"}`;
+    fingerprint = `crash:${place ?? screen}`;
   } else if (event === "app.hung") {
     type = "Hang";
-    value = `The GUI thread did not answer for ${props.seconds ?? "?"} s (screen: ${props.screen ?? "unknown"})`;
-    fingerprint = `hang:${props.screen ?? "unknown"}`;
+    value = `The GUI thread did not answer for ${props.seconds ?? "?"} s (screen: ${screen})`;
+    fingerprint = `hang:${screen}`;
+  } else if (event === "app.panicked" && stack) {
+    type = "Panic";
+    value = stack.message ?? "A Hyperbox thread panicked";
+    fingerprint = "panic";
+  } else if (event === "app.error.logged" && typeof props.place === "string") {
+    const [file, line] = props.place.split(":");
+    type = "LoggedError";
+    value = `Hyperbox logged an error at ${props.place}`;
+    frames = [frame(file, Number(line), "rust")];
+    fingerprint = `log:${props.place}`;
   } else if (event === "app.ui.qml.failed" && typeof props.file === "string") {
     type = "QmlError";
     value = `QML error at ${props.file}:${props.line ?? "?"}`;
@@ -175,15 +201,16 @@ export function exception(event: string, props: Record<string, unknown>): Record
   } else {
     return undefined;
   }
+  // With a stack, PostHog groups by its symbolicated frames: no fingerprint of ours.
+  if (stack) return { ...errorTracking(stack, type, value, handled, arch), $exception_level: level };
   return {
     $exception_list: [{
       type,
       value,
-      mechanism: { handled: event !== "app.crashed", synthetic: false },
+      mechanism: { handled, synthetic: false },
       ...(frames.length ? { stacktrace: { type: "resolved", frames } } : {}),
     }],
     $exception_fingerprint: fingerprint,
-    $exception_level: event === "app.ui.qml.failed" ? "error" : "fatal",
+    $exception_level: level,
   };
 }
-

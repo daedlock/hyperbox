@@ -1,38 +1,20 @@
 //! What is counted on the device and sent once a minute as one event per kind (docs/adr/0026):
-//! features, sync errors, QML errors and mail pages litehtml could not lay out. A count is kept
-//! across runs under a key such as `feature|reply|key|`.
+//! sync errors, QML errors and mail pages litehtml could not lay out, which can come in bursts.
+//! A count is kept across runs under a key such as `sync_error|gmail|auth`. A feature is not
+//! counted: each use goes out as its own event.
 
-use crate::event::{ErrorKind, Event, Feature, Page, Provider, QmlFile, Via};
+use crate::event::{ErrorKind, Event, Provider, QmlFile};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Count {
-    Feature {
-        feature: Feature,
-        via: Via,
-        page: Option<Page>,
-    },
-    SyncError {
-        provider: Provider,
-        kind: ErrorKind,
-    },
-    QmlError {
-        file: QmlFile,
-        line: u32,
-    },
+    SyncError { provider: Provider, kind: ErrorKind },
+    QmlError { file: QmlFile, line: u32 },
     RenderFallback,
 }
 
 impl Count {
     pub fn key(&self) -> String {
         match self {
-            Count::Feature { feature, via, page } => {
-                format!(
-                    "feature|{}|{}|{}",
-                    feature.as_str(),
-                    via.as_str(),
-                    page.map_or("", |p| p.as_str())
-                )
-            }
             Count::SyncError { provider, kind } => {
                 format!("sync_error|{}|{}", provider.as_str(), kind.as_str())
             }
@@ -44,15 +26,6 @@ impl Count {
     pub fn parse(key: &str) -> Option<Count> {
         let parts: Vec<&str> = key.split('|').collect();
         match parts.as_slice() {
-            ["feature", f, v, p] => Some(Count::Feature {
-                feature: Feature::parse(f)?,
-                via: Via::parse(v)?,
-                page: if p.is_empty() {
-                    None
-                } else {
-                    Some(Page::parse(p)?)
-                },
-            }),
             ["sync_error", p, k] => Some(Count::SyncError {
                 provider: Provider::parse(p)?,
                 kind: ErrorKind::parse(k)?,
@@ -68,12 +41,6 @@ impl Count {
 
     pub fn event(self, count: u64) -> Event {
         match self {
-            Count::Feature { feature, via, page } => Event::FeatureUsed {
-                feature,
-                via,
-                page,
-                count,
-            },
             Count::SyncError { provider, kind } => Event::SyncError {
                 provider,
                 kind,

@@ -5,6 +5,8 @@
 
 use serde_json::{Map, Value, json};
 
+use crate::settings::{Setting, Settings};
+
 /// A closed set of names: `as_str` gives the name that goes out, `parse` reads one (from QML).
 macro_rules! names {
     ($(#[$meta:meta])* $name:ident { $($variant:ident = $text:literal),+ $(,)? }) => {
@@ -27,24 +29,116 @@ macro_rules! names {
 }
 
 names!(
-    /// What a person used. Counted on the device and sent once a minute.
+    /// What a person used, by the id the app gives. Each use goes out as its own event
+    /// ([`Feature::event`]).
     Feature {
         ThreadOpen = "thread_open", Reply = "reply", ReplyAll = "reply_all", Forward = "forward",
         Compose = "compose", Send = "send", UndoSend = "undo_send", ScheduleSend = "schedule_send",
         Archive = "archive", Delete = "delete", Move = "move", MarkRead = "mark_read", Star = "star",
         Spam = "spam", Search = "search", SearchFilter = "search_filter",
         SearchResultOpen = "search_result_open", Palette = "palette", ShortcutsSheet = "shortcuts_sheet",
-        AttachmentAdd = "attachment_add", Snippet = "snippet", SignatureEdit = "signature_edit",
-        CalendarOpen = "calendar_open", EventCreate = "event_create", InviteReply = "invite_reply",
-        MeetLink = "meet_link", BookingSetup = "booking_setup", BookingShare = "booking_share",
-        AiAsk = "ai_ask", SettingsPage = "settings_page",
+        AttachmentAdd = "attachment_add", Snippet = "snippet", SignatureCreate = "signature_create",
+        SignatureEdit = "signature_edit", CalendarOpen = "calendar_open",
+        CalendarView = "calendar_view", EventCreate = "event_create", EventEdit = "event_edit",
+        EventMove = "event_move", EventDelete = "event_delete", EventRemove = "event_remove",
+        InviteReply = "invite_reply", MeetLink = "meet_link", BookingSetup = "booking_setup",
+        BookingShare = "booking_share", AiAsk = "ai_ask", SettingsPage = "settings_page",
+    }
+);
+
+impl Feature {
+    /// The event it goes out as: `app.<area>.<thing>.<what happened>`.
+    pub fn event(self) -> &'static str {
+        match self {
+            Feature::ThreadOpen => "app.mail.thread.opened",
+            Feature::Reply => "app.mail.reply.started",
+            Feature::ReplyAll => "app.mail.reply_all.started",
+            Feature::Forward => "app.mail.forward.started",
+            Feature::Compose => "app.mail.compose.started",
+            Feature::Send => "app.mail.message.sent",
+            Feature::UndoSend => "app.mail.send.undone",
+            Feature::ScheduleSend => "app.mail.message.scheduled",
+            Feature::Archive => "app.mail.thread.archived",
+            Feature::Delete => "app.mail.thread.deleted",
+            Feature::Move => "app.mail.thread.moved",
+            Feature::MarkRead => "app.mail.thread.marked_read",
+            Feature::Star => "app.mail.thread.starred",
+            Feature::Spam => "app.mail.thread.marked_spam",
+            Feature::Search => "app.search.started",
+            Feature::SearchFilter => "app.search.filter.added",
+            Feature::SearchResultOpen => "app.search.result.opened",
+            Feature::Palette => "app.palette.opened",
+            Feature::ShortcutsSheet => "app.shortcuts.opened",
+            Feature::AttachmentAdd => "app.compose.attachment.added",
+            Feature::Snippet => "app.compose.snippet.inserted",
+            Feature::SignatureCreate => "app.signature.created",
+            Feature::SignatureEdit => "app.signature.edited",
+            Feature::CalendarOpen => "app.calendar.opened",
+            Feature::CalendarView => "app.calendar.view.changed",
+            Feature::EventCreate => "app.calendar.event.created",
+            Feature::EventEdit => "app.calendar.event.edited",
+            Feature::EventMove => "app.calendar.event.moved",
+            Feature::EventDelete => "app.calendar.event.deleted",
+            Feature::EventRemove => "app.calendar.event.removed",
+            Feature::InviteReply => "app.calendar.invite.answered",
+            Feature::MeetLink => "app.calendar.meet_link.added",
+            Feature::BookingSetup => "app.booking.setup.completed",
+            Feature::BookingShare => "app.booking.link.shared",
+            Feature::AiAsk => "app.ai.asked",
+            Feature::SettingsPage => "app.settings.page.opened",
+        }
+    }
+}
+
+names!(
+    /// The path a person took to a feature: which control, menu or key.
+    Via {
+        Shortcut = "shortcut", Palette = "palette", ContextMenu = "context_menu",
+        Toolbar = "toolbar", SelectionBar = "selection_bar", RowSwipe = "row_swipe",
+        MessageCard = "message_card", ReplyBox = "reply_box", ComposeSheet = "compose_sheet",
+        ComposeWindow = "compose_window", Sidebar = "sidebar", EmptyState = "empty_state",
+        Search = "search", Settings = "settings", Calendar = "calendar", Invitation = "invitation",
+        List = "list", Toast = "toast", AppMenu = "app_menu", Tray = "tray", Link = "link",
+        Drag = "drag", Gesture = "gesture", Paste = "paste", Button = "button",
     }
 );
 
 names!(
-    /// How the person reached a feature.
-    Via { Click = "click", Key = "key", Palette = "palette", Menu = "menu", Gesture = "gesture" }
+    /// A calendar view, for `calendar_view`.
+    View { Day = "day", Week = "week", Month = "month" }
 );
+
+/// What a feature names besides itself: the Settings page, the calendar view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Detail {
+    Page(Page),
+    View(View),
+}
+
+impl Detail {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Detail::Page(p) => p.as_str(),
+            Detail::View(v) => v.as_str(),
+        }
+    }
+
+    /// The detail `feature` takes, read from its text.
+    pub fn parse(feature: Feature, text: &str) -> Option<Detail> {
+        match feature {
+            Feature::SettingsPage => Page::parse(text).map(Detail::Page),
+            Feature::CalendarView => View::parse(text).map(Detail::View),
+            _ => None,
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Detail::Page(_) => "page",
+            Detail::View(_) => "view",
+        }
+    }
+}
 
 names!(
     /// A Settings page, for `settings_page`.
@@ -92,8 +186,6 @@ names!(Desktop { Kde = "kde", Gnome = "gnome", Hyprland = "hyprland", Sway = "sw
 names!(Session { Wayland = "wayland", X11 = "x11", Macos = "macos" });
 names!(Gpu { Nvidia = "nvidia", Amd = "amd", Intel = "intel", Apple = "apple", Other = "other" });
 names!(Mailbox { Under1k = "lt1k", To10k = "1k-10k", To100k = "10k-100k", Over100k = "gt100k" });
-names!(Theme { Dark = "dark", Light = "light", System = "system" });
-names!(Layout { Classic = "classic", Islands = "islands", Inverted = "inverted" });
 names!(Os { Linux = "linux", Macos = "macos" });
 names!(Arch { X86_64 = "x86_64", Aarch64 = "aarch64", Other = "other" });
 names!(Install { AppImage = "appimage", Aur = "aur", Package = "package", Dmg = "dmg", Source = "source" });
@@ -214,18 +306,16 @@ pub struct Started {
     pub gpu: Gpu,
 }
 
-/// The facts of one active day.
+/// The facts of one active day. The look and every other setting go in `app.settings.snapshot`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Active {
     pub accounts: Vec<Provider>,
     pub mailbox: Option<Mailbox>,
-    pub theme: Option<Theme>,
-    pub layout: Option<Layout>,
     pub memory_mb: Option<u64>,
 }
 
-/// An event that goes out as it happens. The counted ones (features, sync errors, QML errors,
-/// render fallbacks) go through [`crate::Count`] instead.
+/// An event that goes out as it happens. The counted ones (sync errors, QML errors, render
+/// fallbacks) go through [`crate::Count`] instead.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     AppStarted(Started),
@@ -233,8 +323,7 @@ pub enum Event {
     FeatureUsed {
         feature: Feature,
         via: Via,
-        page: Option<Page>,
-        count: u64,
+        detail: Option<Detail>,
     },
     OnboardingStep {
         step: Step,
@@ -285,27 +374,43 @@ pub enum Event {
     AnalyticsEnabled {
         place: Where,
     },
+    /// Every setting's value, once a day.
+    SettingsSnapshot(Settings),
+    SettingChanged(Setting, Value),
 }
 
 impl Event {
+    /// Every name is `app.<area>.<thing>.<what happened>` (owner, 2026-12-08).
     pub fn name(&self) -> &'static str {
         match self {
-            Event::AppStarted(_) => "app_started",
-            Event::AppActive(_) => "app_active",
-            Event::FeatureUsed { .. } => "feature_used",
-            Event::OnboardingStep { .. } => "onboarding_step",
-            Event::AccountAdded(_) => "account_added",
-            Event::AccountRemoved(_) => "account_removed",
-            Event::SyncDone { .. } => "sync_done",
-            Event::SyncError { .. } => "sync_error",
-            Event::SendFailed { .. } => "send_failed",
-            Event::Crash { .. } => "crash",
-            Event::Hang { .. } => "hang",
-            Event::QmlError { .. } => "qml_error",
-            Event::RenderFallback { .. } => "render_fallback",
-            Event::Update { .. } => "update",
-            Event::AnalyticsDisabled { .. } => "analytics_disabled",
-            Event::AnalyticsEnabled { .. } => "analytics_enabled",
+            Event::AppStarted(_) => "app.started",
+            Event::AppActive(_) => "app.active",
+            Event::FeatureUsed { feature, .. } => feature.event(),
+            Event::OnboardingStep { step, .. } => match step {
+                Step::Started => "app.onboarding.started",
+                Step::ProviderChosen => "app.onboarding.provider.chosen",
+                Step::SignedIn => "app.onboarding.signed_in",
+                Step::FirstSyncDone => "app.onboarding.first_sync.completed",
+                Step::FirstMailOpened => "app.onboarding.first_mail.opened",
+            },
+            Event::AccountAdded(_) => "app.accounts.account.added",
+            Event::AccountRemoved(_) => "app.accounts.account.removed",
+            Event::SyncDone { .. } => "app.sync.completed",
+            Event::SyncError { .. } => "app.sync.failed",
+            Event::SendFailed { .. } => "app.mail.send.failed",
+            Event::Crash { .. } => "app.crashed",
+            Event::Hang { .. } => "app.hung",
+            Event::QmlError { .. } => "app.ui.qml.failed",
+            Event::RenderFallback { .. } => "app.mail.render.failed",
+            Event::Update { step, .. } => match step {
+                UpdateStep::Found => "app.update.found",
+                UpdateStep::Installed => "app.update.installed",
+                UpdateStep::Failed => "app.update.failed",
+            },
+            Event::AnalyticsDisabled { .. } => "app.settings.usage_data.disabled",
+            Event::AnalyticsEnabled { .. } => "app.settings.usage_data.enabled",
+            Event::SettingsSnapshot(_) => "app.settings.snapshot",
+            Event::SettingChanged(..) => "app.settings.changed",
         }
     }
 
@@ -334,31 +439,17 @@ impl Event {
                 if let Some(m) = a.mailbox {
                     put("mailbox", json!(m.as_str()));
                 }
-                if let Some(t) = a.theme {
-                    put("theme", json!(t.as_str()));
-                }
-                if let Some(l) = a.layout {
-                    put("layout", json!(l.as_str()));
-                }
                 if let Some(m) = a.memory_mb {
                     put("memory_mb", json!(m / 50 * 50));
                 }
             }
-            Event::FeatureUsed {
-                feature,
-                via,
-                page,
-                count,
-            } => {
-                put("feature", json!(feature.as_str()));
+            Event::FeatureUsed { via, detail, .. } => {
                 put("via", json!(via.as_str()));
-                if let Some(page) = page {
-                    put("page", json!(page.as_str()));
+                if let Some(detail) = detail {
+                    put(detail.key(), json!(detail.as_str()));
                 }
-                put("count", json!(count));
             }
-            Event::OnboardingStep { step, provider } => {
-                put("step", json!(step.as_str()));
+            Event::OnboardingStep { provider, .. } => {
                 if let Some(provider) = provider {
                     put("provider", json!(provider.as_str()));
                 }
@@ -413,8 +504,7 @@ impl Event {
                 put("count", json!(count));
             }
             Event::RenderFallback { count } => put("count", json!(count)),
-            Event::Update { step, to_version } => {
-                put("step", json!(step.as_str()));
+            Event::Update { to_version, .. } => {
                 if let Some(v) = to_version {
                     put("to_version", json!(v.0));
                 }
@@ -424,6 +514,10 @@ impl Event {
                 put("days", json!(days));
             }
             Event::AnalyticsEnabled { place } => put("where", json!(place.as_str())),
+            Event::SettingsSnapshot(settings) => return settings.to_map(),
+            Event::SettingChanged(setting, value) => {
+                return Settings::changed_props(*setting, value);
+            }
         }
         p
     }

@@ -601,7 +601,7 @@ Item {
                     description: Analytics.blocked
                         ? qsTr("HYPERBOX_NO_ANALYTICS or DO_NOT_TRACK is set, so Hyperbox sends no usage data.")
                         : Analytics.enabled
-                            ? qsTr("Hyperbox sends feature counts, crashes and system details to find what to fix.")
+                            ? qsTr("Hyperbox sends which features and settings you use, crashes and system details to find what to fix.")
                             : qsTr("Hyperbox sends no usage data.")
                     details: ColumnLayout {
                         Layout.fillWidth: true
@@ -631,8 +631,9 @@ Item {
                                         qsTr("A random install ID that is not linked to any account. Hyperbox makes a new one each time you turn this on again."),
                                         qsTr("Your country. The server reads it, then drops your IP address."),
                                         qsTr("The type of each account you add (Gmail, Microsoft, IMAP), never its address or domain."),
-                                        qsTr("Which features you use, as counts, never single clicks."),
-                                        qsTr("Start time, sync times, crashes, hangs and error types, never error text."),
+                                        qsTr("Which features you use and how you reach them (a button, a menu, a shortcut), as you use them."),
+                                        qsTr("Your settings as choices, switches and counts, never their text."),
+                                        qsTr("Start time, sync times, crashes, hangs and error types, never error text. Crashes and errors go to the error tracker with the file and line in Hyperbox's own code."),
                                         qsTr("When you turn this off: one last event that says so, then nothing.")
                                     ]
                                     delegate: RowLayout {

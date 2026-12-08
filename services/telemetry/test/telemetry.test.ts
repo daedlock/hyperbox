@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
-import worker, { type Env, MAX_GZIP, releaseDownloads } from "../src/index.ts";
+import worker, { type Env, MAX_GZIP, exception, releaseDownloads } from "../src/index.ts";
 import { allowed, check } from "../src/schema.ts";
 import schema from "../src/schema.json" with { type: "json" };
 
@@ -38,8 +38,8 @@ const good = {
   id: ID,
   common: { version: "0.3.1", os: "linux", os_version: "6.18", arch: "x86_64", install: "appimage" },
   events: [
-    { event: "app_started", at: NOW - 1000, props: { first_run: true, start_ms: 420, desktop: "kde", session: "wayland", scale: 1.5, gpu: "nvidia" } },
-    { event: "feature_used", at: NOW, props: { feature: "reply", count: 3, via: "key" } },
+    { event: "app.started", at: NOW - 1000, props: { first_run: true, start_ms: 420, desktop: "kde", session: "wayland", scale: 1.5, gpu: "nvidia" } },
+    { event: "app.mail.reply.started", at: NOW, props: { via: "shortcut" } },
   ],
 };
 
@@ -60,10 +60,11 @@ test("a batch goes to PostHog with the common properties, the country and no add
   assert.equal(api_key, "phc_test");
   assert.equal(batch.length, 2);
   assert.equal(batch[0].distinct_id, ID);
-  assert.equal(batch[0].event, "app_started");
+  assert.equal(batch[0].event, "app.started");
+  assert.equal(batch[1].event, "app.mail.reply.started");
   assert.deepEqual(batch[1].properties, {
     version: "0.3.1", os: "linux", os_version: "6.18", arch: "x86_64", install: "appimage",
-    feature: "reply", count: 3, via: "key",
+    via: "shortcut",
     source: "app", $geoip_country_code: "DE", $geoip_disable: true, $process_person_profile: false,
   });
   assert.ok(!JSON.stringify(calls[0].body).includes("203.0.113.9"));
@@ -75,26 +76,67 @@ test("an unknown event, an unknown property and a wrong value are dropped", () =
     common: { version: "0.3.1", os: "windows", email: "a@example.com" },
     events: [
       { event: "secret", at: NOW, props: {} },
-      { event: "feature_used", at: NOW, props: { feature: "reply", count: -1, via: "key", subject: "Hello", page: "nope" } },
-      { event: "crash", at: NOW, props: { ran_s: 30, screen: "mail", panic_at: "/home/me/.cargo/registry/x.rs:4" } },
-      { event: "crash", at: NOW, props: { panic_at: "crates/app/src/service.rs:120" } },
-      { event: "qml_error", at: NOW, props: { file: "../../etc/passwd.qml", line: 3 } },
+      { event: "$identify", at: NOW, props: {} },
+      { event: "app.mail.reply.started", at: NOW, props: { count: 2, via: "key", subject: "Hello", page: "nope" } },
+      { event: "app.crashed", at: NOW, props: { ran_s: 30, screen: "mail", panic_at: "/home/me/.cargo/registry/x.rs:4" } },
+      { event: "app.crashed", at: NOW, props: { panic_at: "crates/app/src/service.rs:120" } },
+      { event: "app.ui.qml.failed", at: NOW, props: { file: "../../etc/passwd.qml", line: 3 } },
     ],
   }, NOW)!;
   assert.deepEqual(out.common, { version: "0.3.1" });
-  assert.deepEqual(out.events.map((e) => e.event), ["feature_used", "crash", "crash", "qml_error"]);
-  assert.deepEqual(out.events[0].props, { feature: "reply", via: "key" });
+  assert.deepEqual(out.events.map((e) => e.event), ["app.mail.reply.started", "app.crashed", "app.crashed", "app.ui.qml.failed"]);
+  assert.deepEqual(out.events[0].props, {});
   assert.deepEqual(out.events[1].props, { ran_s: 30, screen: "mail" });
   assert.deepEqual(out.events[2].props, { panic_at: "crates/app/src/service.rs:120" });
   assert.deepEqual(out.events[3].props, { line: 3 });
 });
 
+test("the events of 0.1.38 arrive under their current names", () => {
+  const out = check({ id: ID, events: [
+    { event: "app_started", at: NOW, props: { first_run: false, gpu: "amd" } },
+    { event: "feature_used", at: NOW, props: { feature: "settings_page", via: "click", page: "general", count: 2 } },
+    { event: "feature_used", at: NOW, props: { feature: "event_create", via: "click", count: 1 } },
+    { event: "feature_used", at: NOW, props: { feature: "snooze", via: "click", count: 1 } },
+    { event: "onboarding_step", at: NOW, props: { step: "signed_in", provider: "gmail" } },
+    { event: "update", at: NOW, props: { step: "installed", to_version: "0.1.39" } },
+    { event: "analytics_disabled", at: NOW, props: { where: "settings", days: 3 } },
+  ] }, NOW)!;
+  assert.deepEqual(out.events.map((e) => [e.event, e.props]), [
+    ["app.started", { first_run: false, gpu: "amd" }],
+    ["app.settings.page.opened", { via: "button", page: "general", count: 2 }],
+    ["app.calendar.event.created", { via: "button", count: 1 }],
+    ["app.onboarding.signed_in", { provider: "gmail" }],
+    ["app.update.installed", { to_version: "0.1.39" }],
+    ["app.settings.usage_data.disabled", { where: "settings", days: 3 }],
+  ]);
+});
+
+test("settings go out as choices, switches and counts only", () => {
+  const out = check({ id: ID, events: [
+    { event: "app.settings.snapshot", at: NOW, props: { density: "comfortable", undo_send: 10, ai: false, my_domains: "example.com", theme: "custom:7" } },
+    { event: "app.settings.changed", at: NOW, props: { setting: "density", density: "compact" } },
+    { event: "app.settings.changed", at: NOW, props: { setting: "internal_domains", density: "nope" } },
+  ] }, NOW)!;
+  assert.deepEqual(out.events.map((e) => e.props), [
+    { density: "comfortable", undo_send: 10, ai: false },
+    { setting: "density", density: "compact" },
+    {},
+  ]);
+});
+
+test("every event name starts with app.", () => {
+  for (const name of Object.keys(schema.events)) assert.match(name, /^app(\.[a-z_]+)+$/);
+  for (const target of Object.values(schema.legacy).flatMap((l) => (typeof l === "string" ? [l] : Object.values(l.to)))) {
+    assert.ok(Object.hasOwn(schema.events, target), `legacy points at ${target}, which schema.json does not list`);
+  }
+});
+
 test("events too old or from the future are dropped", () => {
   const out = check({ id: ID, events: [
-    { event: "render_fallback", at: NOW - 9 * 86400e3, props: { count: 1 } },
-    { event: "render_fallback", at: NOW + 2 * 3600e3, props: { count: 1 } },
-    { event: "render_fallback", at: "yesterday", props: { count: 1 } },
-    { event: "render_fallback", at: NOW - 7 * 86400e3, props: { count: 1 } },
+    { event: "app.mail.render.failed", at: NOW - 9 * 86400e3, props: { count: 1 } },
+    { event: "app.mail.render.failed", at: NOW + 2 * 3600e3, props: { count: 1 } },
+    { event: "app.mail.render.failed", at: "yesterday", props: { count: 1 } },
+    { event: "app.mail.render.failed", at: NOW - 7 * 86400e3, props: { count: 1 } },
   ] }, NOW)!;
   assert.equal(out.events.length, 1);
 });
@@ -168,7 +210,42 @@ test("the daily run sends each release file's download count", async () => {
   ]);
 });
 
+test("a crash, a hang and a QML error also reach PostHog's error tracking", async () => {
+  const calls = capture();
+  const res = await worker.fetch(post({ id: ID, common: good.common, events: [
+    { event: "app.crashed", at: NOW, props: { ran_s: 30, screen: "mail", panic_at: "crates/app/src/service.rs:120" } },
+    { event: "app.hung", at: NOW, props: { seconds: 6, screen: "calendar" } },
+    { event: "app.ui.qml.failed", at: NOW, props: { file: "Main.qml", line: 40, count: 2 } },
+    { event: "app.mail.reply.started", at: NOW, props: { via: "shortcut" } },
+  ] }), env());
+  assert.equal(res.status, 204);
+  const batch = calls[0].body.batch;
+  assert.deepEqual(batch.map((e: any) => e.event), [
+    "app.crashed", "$exception", "app.hung", "$exception", "app.ui.qml.failed", "$exception", "app.mail.reply.started",
+  ]);
+  const crash = batch[1].properties;
+  assert.equal(crash.$exception_list[0].type, "Panic");
+  assert.equal(crash.$exception_list[0].mechanism.handled, false);
+  assert.deepEqual(crash.$exception_list[0].stacktrace.frames[0].filename, "crates/app/src/service.rs");
+  assert.equal(crash.$exception_list[0].stacktrace.frames[0].lineno, 120);
+  assert.equal(crash.$exception_fingerprint, "crash:crates/app/src/service.rs:120");
+  assert.equal(crash.distinct_id, undefined);
+  assert.equal(batch[1].distinct_id, ID);
+  assert.equal(batch[3].properties.$exception_list[0].type, "Hang");
+  // A crash with no panic (a kill, a signal): its kind and the screen, no frame.
+  const killed = exception("app.crashed", { ran_s: 60, screen: "calendar" })!;
+  assert.equal((killed.$exception_list as any)[0].type, "Crash");
+  assert.equal((killed.$exception_list as any)[0].stacktrace, undefined);
+  assert.equal(killed.$exception_fingerprint, "crash:calendar");
+  assert.equal(batch[5].properties.$exception_fingerprint, "qml:Main.qml:40");
+  assert.equal(batch[5].properties.$exception_level, "error");
+});
+
 test("every kind in schema.json is known", () => {
-  const rules = [...Object.values(schema.common), ...Object.values(schema.events).flatMap((e) => Object.values(e))];
+  const rules = [
+    ...Object.values(schema.common),
+    ...Object.values(schema.settings),
+    ...Object.values(schema.events).flatMap((e) => Object.entries(e).filter(([k]) => k !== "$settings").map(([, v]) => v)),
+  ];
   for (const rule of rules) assert.doesNotThrow(() => allowed(rule as string | string[], null));
 });

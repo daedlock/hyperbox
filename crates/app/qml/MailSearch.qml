@@ -40,7 +40,7 @@ QtObject {
     function countSearch() {
         if (!query || query === countedQuery) return
         countedQuery = query
-        Analytics.count("search", "key")
+        Analytics.count("search", "search")
     }
     function searchNames(accounts) {
         if (accounts.length > 2) return qsTr("%1 accounts").arg(accounts.length)
@@ -77,7 +77,7 @@ QtObject {
                 if (m && mailSearch.threads.queryProblem(m[2]) === "") {
                     mailSearch.pane.search.chips = mailSearch.pane.search.chips.concat([m[2]])
                     mailSearch.pane.search.text = m[1]
-                    Analytics.count("search_filter", "key")
+                    Analytics.count("search_filter", "search")
                 }
             }
             function onCleared() { mailSearch.pane.search.chips = [] }

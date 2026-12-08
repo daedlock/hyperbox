@@ -3,10 +3,11 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::Mutex;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use tokio::task::LocalSet;
 
 use super::*;
+use crate::store::MINUTE_MS;
 
 const SCHEMA: &str = include_str!("../../../services/telemetry/src/schema.json");
 const DAY: u64 = DAY_MS;
@@ -104,6 +105,7 @@ fn config(dir: &Path, fake: &Fake) -> Config {
                 }
             })
         }),
+        tick: Box::new(|| {}),
     }
 }
 
@@ -146,10 +148,10 @@ async fn quit(tx: &UnboundedSender<Command>) {
 }
 
 fn feature(feature: Feature, via: Via) -> Command {
-    Command::Count(Count::Feature {
+    Command::Record(Event::FeatureUsed {
         feature,
         via,
-        page: None,
+        detail: None,
     })
 }
 
@@ -169,10 +171,17 @@ async fn events_wait_for_the_first_tick_then_go_in_one_batch() {
             fake.batches().is_empty(),
             "nothing goes before the first tick"
         );
-        advance(TICK).await;
+        advance(FIRST_TICK).await;
         let batches = fake.batches();
         assert_eq!(batches.len(), 1);
-        assert_eq!(fake.events(), ["account_added", "update", "app_active"]);
+        assert_eq!(
+            fake.events(),
+            [
+                "app.accounts.account.added",
+                "app.update.found",
+                "app.active"
+            ]
+        );
         let b = &batches[0];
         assert!(b["id"].as_str().unwrap().len() == 36);
         assert_eq!(b["common"]["install"], "appimage");
@@ -184,59 +193,149 @@ async fn events_wait_for_the_first_tick_then_go_in_one_batch() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn counts_add_up_and_go_each_minute() {
+async fn each_use_is_its_own_event_and_errors_add_up_for_a_minute() {
     let (dir, fake) = (dir(), Fake::default());
     with_service(&dir, &fake, |tx, fake, _dir| async move {
+        tx.send(feature(Feature::Reply, Via::Shortcut)).unwrap();
+        tx.send(feature(Feature::Reply, Via::ContextMenu)).unwrap();
         for _ in 0..3 {
-            tx.send(feature(Feature::Reply, Via::Key)).unwrap();
+            tx.send(Command::Count(Count::SyncError {
+                provider: Provider::Imap,
+                kind: ErrorKind::Offline,
+            }))
+            .unwrap();
         }
-        tx.send(feature(Feature::Reply, Via::Click)).unwrap();
-        tx.send(Command::Count(Count::SyncError {
-            provider: Provider::Imap,
-            kind: ErrorKind::Offline,
-        }))
-        .unwrap();
         settle().await;
-        assert!(fake.batches().is_empty(), "counts wait for the tick");
-        set_clock(START + 60_000);
-        advance(TICK).await;
+        set_clock(START + MINUTE_MS);
+        advance(FIRST_TICK).await;
         let sent: Vec<Value> = fake
             .batches()
             .iter()
             .flat_map(|b| b["events"].as_array().unwrap().clone())
             .collect();
-        let reply: Vec<_> = sent
+        let replies: Vec<_> = sent
             .iter()
-            .filter(|e| e["props"]["feature"] == "reply")
-            .map(|e| (e["props"]["via"].clone(), e["props"]["count"].clone()))
+            .filter(|e| e["event"] == "app.mail.reply.started")
+            .map(|e| e["props"].clone())
             .collect();
-        assert!(reply.contains(&(Value::from("key"), Value::from(3))));
-        assert!(reply.contains(&(Value::from("click"), Value::from(1))));
-        assert!(
-            sent.iter()
-                .any(|e| e["event"] == "sync_error" && e["props"]["count"] == 1)
+        assert_eq!(
+            replies,
+            [
+                json!({ "via": "shortcut" }),
+                json!({ "via": "context_menu" })
+            ]
         );
-        assert!(
-            sent.iter()
-                .filter(|e| e["event"] == "feature_used")
-                .all(|e| e["at"] == START + 60_000),
-            "counts are stamped when they go"
+        let errors: Vec<_> = sent
+            .iter()
+            .filter(|e| e["event"] == "app.sync.failed")
+            .collect();
+        assert_eq!(errors.len(), 1, "a minute's errors go as one event");
+        assert_eq!(errors[0]["props"]["count"], 3);
+        // Stamped inside the minute they happened in.
+        assert_eq!(
+            errors[0]["at"].as_u64().unwrap() / MINUTE_MS,
+            START / MINUTE_MS
         );
-        // The next minute sends only what was counted since.
-        tx.send(feature(Feature::Search, Via::Palette)).unwrap();
-        tx.send(feature(Feature::Search, Via::Palette)).unwrap();
+        // The next minute's errors wait for that minute's end.
+        tx.send(Command::Count(Count::RenderFallback)).unwrap();
         advance(TICK).await;
-        let batches = fake.batches();
-        assert_eq!(batches.len(), 2);
-        let last = batches[1]["events"].as_array().unwrap();
-        assert_eq!(last.len(), 1);
-        assert_eq!(last[0]["props"]["feature"], "search");
-        assert_eq!(last[0]["props"]["count"], 2);
-        // A minute with nothing to send sends nothing.
+        assert!(!fake.events().contains(&"app.mail.render.failed".to_owned()));
+        set_clock(START + 2 * MINUTE_MS);
         advance(TICK).await;
-        assert_eq!(fake.batches().len(), 2);
+        assert!(fake.events().contains(&"app.mail.render.failed".to_owned()));
         set_clock(START);
         quit(&tx).await;
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_queue_goes_every_minute() {
+    let (dir, fake) = (dir(), Fake::default());
+    with_service(&dir, &fake, |tx, fake, _dir| async move {
+        advance(FIRST_TICK).await;
+        let first = fake.batches().len();
+        tx.send(feature(Feature::Archive, Via::Toolbar)).unwrap();
+        advance(Duration::from_secs(60)).await;
+        assert_eq!(fake.batches().len(), first + 1);
+        assert_eq!(
+            fake.events().last().map(String::as_str),
+            Some("app.mail.thread.archived")
+        );
+        quit(&tx).await;
+    })
+    .await;
+}
+
+fn settings(json: Value) -> Command {
+    Command::Settings(Settings::parse(&json.to_string()))
+}
+
+#[tokio::test(start_paused = true)]
+async fn settings_go_once_a_day_and_each_change_goes_as_it_happens() {
+    let (dir, fake) = (dir(), Fake::default());
+    with_service(&dir, &fake, |tx, fake, d| async move {
+        // A start: the first values are no change, and the day's snapshot takes them.
+        tx.send(settings(
+            json!({ "density": "compact", "undo_send": 10, "ai": false }),
+        ))
+        .unwrap();
+        // The same again (a start's second reading), then one change, and one value that
+        // could not be read this time (left out: no change).
+        tx.send(settings(
+            json!({ "density": "compact", "undo_send": 10, "ai": false }),
+        ))
+        .unwrap();
+        tx.send(settings(
+            json!({ "density": "comfortable", "undo_send": 10 }),
+        ))
+        .unwrap();
+        // Outside the rules: a free text, an unknown setting, a wrong kind.
+        tx.send(settings(
+            json!({ "my_domains": "example.com", "subject": "x", "undo_send": "ten" }),
+        ))
+        .unwrap();
+        advance(FIRST_TICK).await;
+        let sent: Vec<Value> = fake
+            .batches()
+            .iter()
+            .flat_map(|b| b["events"].as_array().unwrap().clone())
+            .collect();
+        let names: Vec<&str> = sent.iter().map(|e| e["event"].as_str().unwrap()).collect();
+        assert_eq!(
+            names,
+            [
+                "app.settings.snapshot",
+                "app.settings.changed",
+                "app.active"
+            ]
+        );
+        assert_eq!(
+            sent[0]["props"],
+            json!({ "density": "compact", "undo_send": 10, "ai": false })
+        );
+        assert_eq!(
+            sent[1]["props"],
+            json!({ "setting": "density", "density": "comfortable" })
+        );
+        assert_eq!(
+            State::load(&d).settings,
+            *json!({ "density": "comfortable", "undo_send": 10, "ai": false })
+                .as_object()
+                .unwrap()
+        );
+        // The next day's first reading sends the snapshot again, with the kept values.
+        set_clock(START + DAY);
+        tx.send(settings(json!({ "undo_send": 5 }))).unwrap();
+        quit(&tx).await;
+        let state = State::load(&d);
+        let last: Vec<_> = state.queue.iter().map(|e| e.event.as_str()).collect();
+        assert_eq!(last, ["app.settings.changed", "app.settings.snapshot"]);
+        assert_eq!(
+            Value::Object(state.queue[1].props.clone()),
+            json!({ "density": "comfortable", "undo_send": 5, "ai": false })
+        );
+        set_clock(START);
     })
     .await;
 }
@@ -264,14 +363,14 @@ async fn a_failure_keeps_the_batch_and_waits_longer_each_time() {
     with_service(&dir, &fake, |tx, fake, _dir| async move {
         tx.send(Command::Record(Event::AccountAdded(Provider::Microsoft)))
             .unwrap();
-        advance(TICK).await;
+        advance(FIRST_TICK).await;
         assert!(fake.batches().is_empty());
         advance(Duration::from_secs(FIRST_WAIT)).await;
         assert!(fake.batches().is_empty(), "the second try fails too");
         advance(Duration::from_secs(FIRST_WAIT)).await;
         assert!(fake.batches().is_empty(), "the wait doubled");
         advance(Duration::from_secs(FIRST_WAIT)).await;
-        assert_eq!(fake.events(), ["account_added", "app_active"]);
+        assert_eq!(fake.events(), ["app.accounts.account.added", "app.active"]);
         quit(&tx).await;
     })
     .await;
@@ -284,7 +383,7 @@ async fn a_refused_batch_is_dropped_not_sent_again() {
     with_service(&dir, &fake, |tx, fake, dir| async move {
         tx.send(Command::Record(Event::AccountAdded(Provider::Microsoft)))
             .unwrap();
-        advance(TICK).await;
+        advance(FIRST_TICK).await;
         advance(TICK).await;
         assert!(fake.batches().is_empty());
         assert!(State::load(&dir).queue.is_empty());
@@ -302,15 +401,25 @@ async fn off_sends_one_last_event_then_nothing_and_on_starts_a_new_id() {
         with_service(&dir, &fake, |tx, f, d| async move {
             tx.send(Command::Record(Event::AccountAdded(Provider::Gmail)))
                 .unwrap();
-            tx.send(feature(Feature::Reply, Via::Key)).unwrap();
+            tx.send(feature(Feature::Reply, Via::Shortcut)).unwrap();
+            // This minute's counts go with the last batch, not lost.
+            tx.send(Command::Count(Count::SyncError {
+                provider: Provider::Imap,
+                kind: ErrorKind::Offline,
+            }))
+            .unwrap();
             settle().await;
             *got.lock().unwrap() = State::load(&d).id.unwrap_or_default();
             tx.send(Command::Switch(false, Where::Settings)).unwrap();
             settle().await;
             assert_eq!(
                 f.events(),
-                ["account_added", "feature_used", "analytics_disabled"],
-                "the counts so far go with the last batch"
+                [
+                    "app.accounts.account.added",
+                    "app.mail.reply.started",
+                    "app.sync.failed",
+                    "app.settings.usage_data.disabled"
+                ]
             );
             let state = State::load(&d);
             assert!(
@@ -322,8 +431,8 @@ async fn off_sends_one_last_event_then_nothing_and_on_starts_a_new_id() {
             // Off: nothing is kept or sent, also at the next ticks.
             tx.send(Command::Record(Event::AccountAdded(Provider::Gmail)))
                 .unwrap();
-            advance(TICK + TICK).await;
-            assert_eq!(f.events().len(), 3);
+            advance(FIRST_TICK + TICK).await;
+            assert_eq!(f.events().len(), 4);
             assert!(State::load(&d).queue.is_empty());
             quit(&tx).await;
         })
@@ -337,12 +446,12 @@ async fn off_sends_one_last_event_then_nothing_and_on_starts_a_new_id() {
     );
     // The next start stays off.
     with_service(&dir, &fake, |tx, fake, _dir| async move {
-        advance(TICK).await;
-        assert_eq!(fake.events().len(), 3);
+        advance(FIRST_TICK).await;
+        assert_eq!(fake.events().len(), 4);
         tx.send(Command::Switch(true, Where::Settings)).unwrap();
         settle().await;
         let events = fake.events();
-        assert_eq!(events.last().unwrap(), "analytics_enabled");
+        assert_eq!(events.last().unwrap(), "app.settings.usage_data.enabled");
         let last = fake.batches().last().unwrap().clone();
         assert_ne!(last["id"], first_id.as_str());
         quit(&tx).await;
@@ -364,15 +473,18 @@ async fn the_queue_lasts_across_runs_and_old_events_expire() {
     // A day later the event is still sent.
     set_clock(START + DAY);
     with_service(&dir, &fake, |tx, fake, _dir| async move {
-        advance(TICK).await;
-        assert!(fake.events().contains(&"account_added".to_owned()));
+        advance(FIRST_TICK).await;
+        assert!(
+            fake.events()
+                .contains(&"app.accounts.account.added".to_owned())
+        );
         quit(&tx).await;
     })
     .await;
     // Eight days later an unsent event is gone.
     let mut state = State::load(&dir);
     state.push(Queued {
-        event: "account_added".into(),
+        event: "app.accounts.account.added".into(),
         at: START + DAY,
         props: Map::new(),
     });
@@ -380,8 +492,8 @@ async fn the_queue_lasts_across_runs_and_old_events_expire() {
     set_clock(START + 9 * DAY);
     let fake = Fake::default();
     with_service(&dir, &fake, |tx, fake, _dir| async move {
-        advance(TICK).await;
-        assert_eq!(fake.events(), ["app_active"]);
+        advance(FIRST_TICK).await;
+        assert_eq!(fake.events(), ["app.active"]);
         quit(&tx).await;
     })
     .await;
@@ -397,21 +509,17 @@ async fn quit_only_saves_and_the_queue_goes_at_the_next_start() {
             screen: Some(Screen::Mail),
         }))
         .unwrap();
-        tx.send(feature(Feature::Reply, Via::Key)).unwrap();
+        tx.send(Command::Count(Count::RenderFallback)).unwrap();
         quit(&tx).await;
     })
     .await;
     assert!(fake.batches().is_empty(), "a quit sends nothing");
     let state = State::load(&dir);
-    assert_eq!(
-        state.queue.len(),
-        2,
-        "the event and the count wait in the file"
-    );
-    assert!(state.counts.is_empty());
+    assert_eq!(state.queue.len(), 1, "the event waits in the file");
+    assert_eq!(state.counts.len(), 1, "the count waits in the file");
     with_service(&dir, &fake, |tx, fake, _dir| async move {
-        advance(TICK).await;
-        assert_eq!(fake.events(), ["hang", "feature_used", "app_active"]);
+        advance(FIRST_TICK).await;
+        assert_eq!(fake.events(), ["app.hung", "app.active"]);
         quit(&tx).await;
     })
     .await;
@@ -502,16 +610,6 @@ fn ids_are_uuid_v4() {
 #[test]
 fn counts_keep_their_key_across_runs() {
     let counts = [
-        Count::Feature {
-            feature: Feature::SettingsPage,
-            via: Via::Click,
-            page: Some(Page::General),
-        },
-        Count::Feature {
-            feature: Feature::Reply,
-            via: Via::Key,
-            page: None,
-        },
         Count::SyncError {
             provider: Provider::Gmail,
             kind: ErrorKind::Auth,
@@ -525,7 +623,8 @@ fn counts_keep_their_key_across_runs() {
     for c in counts {
         assert_eq!(Count::parse(&c.key()), Some(c));
     }
-    assert_eq!(Count::parse("feature|nope|key|"), None);
+    // A feature count that 0.1.38 kept is not read again.
+    assert_eq!(Count::parse("feature|reply|key|"), None);
 }
 
 /// Every event, with every optional property set: what the app can send.
@@ -542,8 +641,6 @@ fn every_event() -> Vec<Event> {
         Event::AppActive(Active {
             accounts: Provider::ALL.to_vec(),
             mailbox: Some(Mailbox::of(12_000)),
-            theme: Some(Theme::System),
-            layout: Some(Layout::Classic),
             memory_mb: Some(412),
         }),
         Event::OnboardingStep {
@@ -593,11 +690,34 @@ fn every_event() -> Vec<Event> {
             all.push(Event::FeatureUsed {
                 feature,
                 via,
-                page: Some(Page::About),
-                count: 1,
+                detail: None,
             });
         }
     }
+    for &update in UpdateStep::ALL {
+        all.push(Event::Update {
+            step: update,
+            to_version: Version::parse("1.0.0"),
+        });
+    }
+    for &step in Step::ALL {
+        all.push(Event::OnboardingStep {
+            step,
+            provider: Some(Provider::Gmail),
+        });
+    }
+    for &v in View::ALL {
+        all.push(Event::FeatureUsed {
+            feature: Feature::CalendarView,
+            via: Via::Shortcut,
+            detail: Some(Detail::View(v)),
+        });
+    }
+    let every_setting = Settings(Setting::ALL.iter().map(|&s| (s, example(s))).collect());
+    for &s in Setting::ALL {
+        all.push(Event::SettingChanged(s, example(s)));
+    }
+    all.push(Event::SettingsSnapshot(every_setting));
     for &kind in ErrorKind::ALL {
         all.push(Event::SyncError {
             provider: Provider::Gmail,
@@ -608,12 +728,30 @@ fn every_event() -> Vec<Event> {
     for &p in Page::ALL {
         all.push(Event::FeatureUsed {
             feature: Feature::SettingsPage,
-            via: Via::Click,
-            page: Some(p),
-            count: 1,
+            via: Via::Button,
+            detail: Some(Detail::Page(p)),
         });
     }
     all
+}
+
+/// A value each setting may take.
+fn example(setting: Setting) -> Value {
+    match setting.rule() {
+        Rule::Bool => json!(true),
+        Rule::Choice(list) => json!(list[0]),
+        Rule::Count => json!(3),
+    }
+}
+
+/// An event's rules in schema.json, with `$settings` turned into every setting's rule (as
+/// `schema.ts` does).
+fn rules_of(schema: &Value, name: &str) -> Option<serde_json::Map<String, Value>> {
+    let mut rules = schema["events"].get(name)?.as_object()?.clone();
+    if rules.remove("$settings").is_some() {
+        rules.extend(schema["settings"].as_object().unwrap().clone());
+    }
+    Some(rules)
 }
 
 /// The Worker's rule for one value (`services/telemetry/src/schema.ts`).
@@ -630,6 +768,7 @@ fn allowed(rule: &Value, value: &Value) -> bool {
                 .as_str()
                 .is_some_and(|s| s.starts_with("crates/") && s.contains(".rs:")),
             "qml_file" => value.as_str().and_then(QmlFile::of).is_some(),
+            "setting" => value.as_str().and_then(Setting::parse).is_some(),
             other => panic!("schema.json names a kind this test does not know: {other}"),
         },
         _ => false,
@@ -643,8 +782,7 @@ fn every_event_and_property_is_in_the_workers_schema() {
     let mut seen = std::collections::BTreeSet::new();
     let mut seen_props = std::collections::BTreeSet::new();
     for event in every_event() {
-        let rules = events
-            .get(event.name())
+        let rules = rules_of(&schema, event.name())
             .unwrap_or_else(|| panic!("{} is not in schema.json", event.name()));
         for (key, value) in event.props() {
             let rule = rules
@@ -660,8 +798,8 @@ fn every_event_and_property_is_in_the_workers_schema() {
         seen.insert(event.name());
     }
     // A property the schema allows but the app never sends is a stale entry.
-    for (name, rules) in events {
-        for key in rules.as_object().unwrap().keys() {
+    for name in events.keys() {
+        for key in rules_of(&schema, name).unwrap().keys() {
             assert!(
                 seen_props.contains(&format!("{name}.{key}")),
                 "schema.json allows {name}.{key}, which the app never sends"
@@ -700,16 +838,23 @@ fn every_event_and_property_is_in_the_workers_schema() {
             .collect()
     };
     let names = |all: &[&str]| all.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    // Every setting has the Worker's rule for its own.
+    let settings = schema["settings"].as_object().unwrap();
+    assert_eq!(settings.len(), Setting::ALL.len());
+    for &s in Setting::ALL {
+        let rule = &settings[s.as_str()];
+        match s.rule() {
+            Rule::Bool => assert_eq!(rule, "bool", "{}", s.as_str()),
+            Rule::Count => assert_eq!(rule, "count", "{}", s.as_str()),
+            Rule::Choice(choices) => assert_eq!(rule, &json!(choices), "{}", s.as_str()),
+        }
+    }
     assert_eq!(
-        list("feature_used", "feature"),
-        names(&Feature::ALL.iter().map(|f| f.as_str()).collect::<Vec<_>>())
-    );
-    assert_eq!(
-        list("sync_done", "kind"),
+        list("app.sync.completed", "kind"),
         names(&SyncKind::ALL.iter().map(|f| f.as_str()).collect::<Vec<_>>())
     );
     assert_eq!(
-        list("sync_error", "kind"),
+        list("app.sync.failed", "kind"),
         names(
             &ErrorKind::ALL
                 .iter()

@@ -41,6 +41,8 @@ pub mod qobject {
         // The system has a notification settings page that Hyperbox can open (`openSettings`);
         // a desktop without one gets no button.
         #[qproperty(bool, opens_settings, READ, CONSTANT, cxx_name = "opensSettings")]
+        // Every state above was read once: before that, they hold their defaults.
+        #[qproperty(bool, read, READ, NOTIFY)]
         type SystemSetup = super::SystemSetupRust;
 
         /// Reads every state again, off the GUI thread.
@@ -81,6 +83,7 @@ pub struct SystemSetupRust {
     badge: QString,
     tray: QString,
     opens_settings: bool,
+    read: bool,
 }
 
 impl Default for SystemSetupRust {
@@ -96,6 +99,7 @@ impl Default for SystemSetupRust {
             badge: unsupported.clone(),
             tray: unsupported,
             opens_settings: system::has_settings_page(Page::Notifications),
+            read: false,
         }
     }
 }
@@ -231,5 +235,6 @@ impl qobject::SystemSetup {
         set!(banners_off, banners_off_changed, reading.banners_off);
         set!(badge, badge_changed, QString::from(reading.badge));
         set!(tray, tray_changed, QString::from(reading.tray));
+        set!(read, read_changed, true);
     }
 }

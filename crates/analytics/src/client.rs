@@ -38,7 +38,7 @@ pub struct HttpTransport {
     http: Http,
 }
 
-/// The gate takes 30 batches a minute from one address; the app sends one or two a day.
+/// The gate takes 30 batches a minute from one address; the app sends at most one a minute.
 const BUDGET: Budget = Budget {
     rate: 1.0 / 60.0,
     min_rate: 1.0 / 600.0,

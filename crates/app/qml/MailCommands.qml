@@ -14,7 +14,7 @@ Item {
     readonly property var sources: [thread, reply, page]
 
     function openShortcuts() {
-        Analytics.count("shortcuts_sheet", "key")
+        Analytics.count("shortcuts_sheet", "shortcut")
         shortcuts.open()
     }
 

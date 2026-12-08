@@ -62,7 +62,7 @@ Item {
                   check(test.row && test.usageSwitch && test.toggle && test.list, "the usage data row, its switch, toggle and list")
                   check(Analytics.enabled && !Analytics.blocked, "analytics are on by default")
                   check(test.usageSwitch.checked && test.usageSwitch.enabled, "the switch shows on")
-                  check(test.row.description === "Hyperbox sends feature counts, crashes and system details to find what to fix.",
+                  check(test.row.description === "Hyperbox sends which features and settings you use, crashes and system details to find what to fix.",
                         "the on text, got " + test.row.description)
                   check(!test.list.expanded, "the list starts closed")
                   test.click(test.usageSwitch)
@@ -80,14 +80,14 @@ Item {
                   const lines = []
                   const walk = item => { for (const c of item.children) { if (c.text !== undefined && c.text !== "") lines.push(c.text); walk(c) } }
                   walk(test.list.item)
-                  check(lines.length === 7, "seven lines in the list, got " + lines.length)
+                  check(lines.length === 8, "eight lines in the list, got " + lines.length)
                   check(lines[0].startsWith("The app version and your system"), "the first line, got " + lines[0])
                   test.click(test.usageSwitch)
               } },
             { what: "a second click turns analytics on again", until: () => Analytics.enabled,
               then: () => {
                   check(test.usageSwitch.checked, "the switch shows on again")
-                  check(test.row.description.startsWith("Hyperbox sends feature counts"), "the on text again")
+                  check(test.row.description.startsWith("Hyperbox sends which features"), "the on text again")
                   test.pages.toast.dismiss()
               } },
             { what: "the toast closes", until: () => !test.pages.toast.visible }

@@ -76,6 +76,7 @@ fn main() {
                     "qml/MailSidebarState.qml",
                     "qml/UpdateFlow.qml",
                     "qml/UpdateStatus.qml",
+                    "qml/UsageSettings.qml",
                     "qml/ReaderActions.qml",
                     "qml/ReaderState.qml",
                     "qml/MailCommands.qml",

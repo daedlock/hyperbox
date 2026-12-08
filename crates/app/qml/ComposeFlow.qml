@@ -381,9 +381,10 @@ Item {
     }
     Binding { target: Spelling; property: "choice"; value: settings.spelling }
 
-    function newMessage() { open("new", -1) }
-    function newMessageTo(address) {
-        if (address) open("new", -1, address)
+    // `via`: the path the person took (docs/adr/0026: a shortcut, the sidebar, the tray…).
+    function newMessage(via = "button") { open("new", -1, "", null, "", via) }
+    function newMessageTo(address, via = "message_card") {
+        if (address) open("new", -1, address, null, "", via)
     }
     function reply(all) {
         const target = keyTarget()
@@ -397,7 +398,9 @@ Item {
         const target = keyTarget()
         if (target < 0) return
         const all = defaultReplyAll !== other
-        answer(all && canReplyAllTo(target) ? "replyAll" : "reply", target)
+        const kind = all && canReplyAllTo(target) ? "replyAll" : "reply"
+        Analytics.count(kind === "replyAll" ? "reply_all" : "reply", "shortcut")
+        answer(kind, target)
     }
     // Reply to list (Ctrl Shift L): only to mail that came through a list people can post to.
     property var canReplyListTo: id => false
@@ -433,7 +436,7 @@ Item {
     // subject and body.
     function newMessageFromLink(link) {
         const fields = mailtoFields(link)
-        open("new", -1, fields.to, fields)
+        open("new", -1, fields.to, fields, "", "link")
     }
     // The parts of a mailto: link: { to, cc, bcc, subject, body }. The link is the sender's
     // text: an escape that does not decode stays as it is written, and nothing throws.
@@ -578,8 +581,8 @@ Item {
 
     // `link`: a mailto: link's { cc, bcc, subject, body } for a new message. `selection`: the
     // text selected in the reader, which a new reply quotes alone.
-    function open(kind, msg, address = "", link = null, selection = "") {
-        if (kind === "new") Analytics.count("compose", "click")
+    function open(kind, msg, address = "", link = null, selection = "", via = "button") {
+        if (kind === "new") Analytics.count("compose", via)
         if (kind !== "new" && replyState && inThread(msg)) {
             // One box per thread. On its own Message only the mode changes.
             if (replyState.message === msg) {
@@ -772,7 +775,12 @@ Item {
         try { return decodeURIComponent(tail) } catch (e) { return tail }
     }
     // Image files into the text of composer `x` at `position` (the caret when left out).
-    function addImages(x, urls, position) {
+    // The path of a composer, for the counts: the reply in the reader, the sheet or a window.
+    function pathOf(x) {
+        const host = hostOf(x)
+        return host === replyEditor ? "reply_box" : host === sheet ? "compose_sheet" : "compose_window"
+    }
+    function addImages(x, urls, position, via = "drag") {
         const host = hostOf(x)
         if (!stateOf(host) || !urls.length) return
         const editor = editorOf(host)
@@ -788,7 +796,7 @@ Item {
         const writer = writerOf(host)
         writer.edit()
         writer.flush()
-        Analytics.count("attachment_add", "click")
+        Analytics.count("attachment_add", via)
     }
 
     // Quotes. A reply's quote and a forward's message wait folded under the text, and a send
@@ -897,7 +905,7 @@ Item {
         const state = stateOf(host)
         const snippet = snippets[index]
         if (!state || !snippet) return
-        Analytics.count("snippet", "click")
+        Analytics.count("snippet", pathOf(x))
         const editor = editorOf(host)
         const values = JSON.stringify(snippetValues(state))
         const html = Composer.fillSnippet(snippet.html ?? "", values, true)
@@ -1143,7 +1151,7 @@ Item {
             return
         if (!options.checked && askBeforeSend(state, options))
             return
-        Analytics.count(options.at ? "schedule_send" : "send", "click")
+        Analytics.count(options.at ? "schedule_send" : "send", options.via ?? "button")
         const host = hostWhere(s => s.key === state.key) ?? sheet
         const watch = watchOf(formOf(host)?.sendButton ?? null, options.at ?? null)
         const writer = writerOf(host)
@@ -1322,10 +1330,10 @@ Item {
         const images = editor ? urls.filter(url => editor.takesImage(url)) : []
         if (images.length) {
             if (editor.selectionStart !== editor.selectionEnd) editor.remove(editor.selectionStart, editor.selectionEnd)
-            addImages(host, images)
+            addImages(host, images, undefined, "paste")
         }
         const files = urls.filter(url => !images.includes(url))
-        if (files.length) addFiles(state.draftId, files)
+        if (files.length) addFiles(state.draftId, files, "paste")
         return true
     }
     function filesOf(state) {
@@ -1343,7 +1351,7 @@ Item {
         writer.edit()
         writer.flush()
     }
-    function addFiles(draftId, urls) {
+    function addFiles(draftId, urls, via = "button") {
         const host = hostWhere(s => s.draftId === draftId)
         const state = stateOf(host)
         if (!state || !urls.length) return
@@ -1367,7 +1375,7 @@ Item {
         }
         if (!added) return
         changeFiles(state, files, pos)
-        Analytics.count("attachment_add", "click")
+        Analytics.count("attachment_add", via)
     }
     function removeFile(state, index) {
         if (!state) return
@@ -1403,8 +1411,8 @@ Item {
     }
 
     // Undo of a send, from the toast of `slot` (the app's, or a window's).
-    function undo(outbox, slot = flow) {
-        Analytics.count("undo_send", "click")
+    function undo(outbox, slot = flow, via = "toast") {
+        Analytics.count("undo_send", via)
         Composer.undo(outbox)
         if (slot !== flow && slot.sentOutbox === outbox) slot.undoing = true
         slot.toast.close()
@@ -1569,7 +1577,7 @@ Item {
     // A hidden editor must not keep the focus: it would take the keys of the shortcuts.
     onReplyingChanged: if (!replying && replyEditor.editor.activeFocus) forceActiveFocus()
 
-    Shortcut { sequence: "C"; enabled: !flow.inlineEditing && !flow.menusOpen && !sheet.visible; onActivated: flow.newMessage() }
+    Shortcut { sequence: "C"; enabled: !flow.inlineEditing && !flow.menusOpen && !sheet.visible; onActivated: flow.newMessage("shortcut") }
     Shortcut { sequence: "R"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(false) }
     Shortcut { sequence: "Shift+R"; enabled: (flow.defaultReplyAll || flow.replyEditor.canReplyAll) && !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(true) }
     Shortcut { sequence: "Ctrl+Shift+L"; enabled: !flow.replyFocused && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyToList() }
@@ -1937,15 +1945,15 @@ Item {
     signal bookingSetupRequested(string reply)
     function bookingMenu() { return popups.bookingMenu() }
     // The palette's booking commands, and "Back to your reply" after a setup.
-    function insertBookingLink(eventType) {
-        Analytics.count("booking_share", "click")
+    function insertBookingLink(eventType, via = "palette") {
+        Analytics.count("booking_share", via)
         const editor = flow.replyEditor ?? sheet
         const menu = bookingMenu()
         menu.insert = text => editor.insertText(text)
         menu.insertLink(eventType)
     }
-    function shareBookingTimes() {
-        Analytics.count("booking_share", "click")
+    function shareBookingTimes(via = "palette") {
+        Analytics.count("booking_share", via)
         if (flow.replyState && flow.replyEditor) return openShareTimes(flow.replyEditor)
         newMessage()
         Qt.callLater(() => openShareTimes(sheet))
@@ -1980,9 +1988,9 @@ Item {
         function onRecipientEntered(text, field) { flow.editRecipients(true, JSON.parse(Composer.recipients(text)), field) }
         function onSuggestionAccepted(index, field) { flow.acceptPerson(true, flow.replyEditor.suggestions[index], field) }
         function onRecipientRemoved(index) { flow.editRecipients(true, [], "", index) }
-        function onSendClicked() { if (flow.workspaceActive) flow.send(flow.replyFields()) }
-        function onSendLaterChosen(when) { if (flow.workspaceActive) flow.send(flow.replyFields(), { at: when }) }
-        function onSendAndArchiveClicked() { if (flow.workspaceActive) flow.send(flow.replyFields(), { archive: true }) }
+        function onSendClicked() { if (flow.workspaceActive) flow.send(flow.replyFields(), { via: "reply_box" }) }
+        function onSendLaterChosen(when) { if (flow.workspaceActive) flow.send(flow.replyFields(), { at: when, via: "reply_box" }) }
+        function onSendAndArchiveClicked() { if (flow.workspaceActive) flow.send(flow.replyFields(), { archive: true, via: "reply_box" }) }
         function onCloseRequested() { flow.closeReply() }
         function onDiscardClicked() {
             const state = flow.replyFields()
@@ -2015,7 +2023,7 @@ Item {
         onAttachClicked: flow.chooseFiles(flow.sheetState)
         canMore: true
         onMoreClicked: anchor => flow.openBookingMenu(anchor, sheet)
-        onFilesDropped: urls => { if (flow.sheetState) flow.addFiles(flow.sheetState.draftId, urls) }
+        onFilesDropped: urls => { if (flow.sheetState) flow.addFiles(flow.sheetState.draftId, urls, "drag") }
         onImagesDropped: (urls, position) => flow.addImages(false, urls, position)
         quoteFolded: flow.canUnfold(flow.sheetState)
         quoteLabel: flow.sheetState?.kind === "forward" ? qsTr("Show forwarded message") : qsTr("Show quoted text")
@@ -2044,9 +2052,9 @@ Item {
         onRecipientEntered: (text, field) => flow.editRecipients(false, JSON.parse(Composer.recipients(text)), field)
         onRecipientRemoved: index => flow.editRecipients(false, [], "", index)
         onFromChanged: address => flow.chooseFrom(false, address)
-        onSendClicked: if (flow.workspaceActive && !flow.sheetSuspended) flow.send(flow.sheetFields())
-        onSendLaterChosen: when => { if (flow.workspaceActive && !flow.sheetSuspended) flow.send(flow.sheetFields(), { at: when }) }
-        onSendAndArchiveClicked: if (flow.workspaceActive && !flow.sheetSuspended) flow.send(flow.sheetFields(), { archive: true })
+        onSendClicked: if (flow.workspaceActive && !flow.sheetSuspended) flow.send(flow.sheetFields(), { via: "compose_sheet" })
+        onSendLaterChosen: when => { if (flow.workspaceActive && !flow.sheetSuspended) flow.send(flow.sheetFields(), { at: when, via: "compose_sheet" }) }
+        onSendAndArchiveClicked: if (flow.workspaceActive && !flow.sheetSuspended) flow.send(flow.sheetFields(), { archive: true, via: "compose_sheet" })
         onDiscardClicked: {
             const state = flow.sheetFields()
             flow.sheetState = null
@@ -2226,7 +2234,7 @@ Item {
             form.onAttachClicked: flow.chooseFiles(w.state)
             form.canMore: true
             form.onMoreClicked: anchor => flow.openBookingMenu(anchor, w.form)
-            form.onFilesDropped: urls => { if (w.state) flow.addFiles(w.state.draftId, urls) }
+            form.onFilesDropped: urls => { if (w.state) flow.addFiles(w.state.draftId, urls, "drag") }
             form.onImagesDropped: (urls, position) => flow.addImages(w, urls, position)
             form.quoteFolded: flow.canUnfold(w.state)
             form.quoteLabel: w.state?.kind === "forward" ? qsTr("Show forwarded message") : qsTr("Show quoted text")
@@ -2261,11 +2269,11 @@ Item {
             form.onRecipientEntered: (text, field) => flow.editRecipients(w, JSON.parse(Composer.recipients(text)), field)
             form.onRecipientRemoved: index => flow.editRecipients(w, [], "", index)
             form.onFromChanged: address => flow.chooseFrom(w, address)
-            form.onSendClicked: flow.send(flow.fieldsOf(w))
-            form.onSendLaterChosen: when => flow.send(flow.fieldsOf(w), { at: when })
+            form.onSendClicked: flow.send(flow.fieldsOf(w), { via: "compose_window" })
+            form.onSendLaterChosen: when => flow.send(flow.fieldsOf(w), { at: when, via: "compose_window" })
             form.sendButton.canCancelOnReply: flow.isReply(w.state?.kind)
             form.recipientEditor.externalEmails: flow.externalOf(w.state)
-            form.onSendAndArchiveClicked: flow.send(flow.fieldsOf(w), { archive: true })
+            form.onSendAndArchiveClicked: flow.send(flow.fieldsOf(w), { archive: true, via: "compose_window" })
             form.onDiscardClicked: {
                 const state = flow.fieldsOf(w)
                 flow.releaseWindow(w)

@@ -16,6 +16,8 @@ Item {
     readonly property var selected: shell.selection.ids ?? []
     // The open menu is the selection menu of the ActionBar's More button.
     property bool fromBar: false
+    // The path of the open menu, for the counts (docs/adr/0026).
+    property string menuVia: "context_menu"
     property var current: null
     property var paletteItems: []
     property var pending: null
@@ -112,16 +114,16 @@ Item {
         picker.close()
     }
     // `bulk`: act on the selection whatever `id` is (the bar, its keys, the palette).
-    // `via`: how the person asked, for the usage count ("key", "click", "palette", "gesture").
-    function request(id, kind, anchor, x, y, keyboard, command, bulk = false, above = false, via = "key") {
+    // `via`: the path the person took, for the usage count ("shortcut", "toolbar", "palette", "row_swipe"…).
+    function request(id, kind, anchor, x, y, keyboard, command, bulk = false, above = false, via = "shortcut") {
         if (id < 0) return
         const ids = bulk || selected.includes(id) ? selected.slice() : [id]
         pending = { id, ids, kind, point: anchor ? anchor.mapToItem(actions, x, y) : Qt.point(0, 0),
                     keyboard, command, above, via, data: {} }
         for (const item of ids) MailService.requestThreadMenu(item)
     }
-    function showThread(id, anchor, x, y, keyboard) {
-        request(id, "menu", anchor, x, y, keyboard, "")
+    function showThread(id, anchor, x, y, keyboard, via = "context_menu") {
+        request(id, "menu", anchor, x, y, keyboard, "", false, false, via)
     }
     // The thread an action without a target acts on: the last checked one stands for the selection.
     readonly property real target: selected.length ? selected[selected.length - 1] : shell.currentThread
@@ -130,10 +132,10 @@ Item {
         paletteItems = []
         request(target, "palette", null, 0, 0, false, "", selected.length > 0)
     }
-    function runCurrent(id, via = "key") { request(target, "action", null, 0, 0, false, id, selected.length > 0, false, via) }
+    function runCurrent(id, via = "shortcut") { request(target, "action", null, 0, 0, false, id, selected.length > 0, false, via) }
     // The ActionBar's More: the selection menu above the bar, at its right edge.
     function showSelection(bar) {
-        request(target, "menu", bar, bar.width, 0, false, "", true, true)
+        request(target, "menu", bar, bar.width, 0, false, "", true, true, "selection_bar")
     }
     Connections {
         target: MailService
@@ -158,6 +160,7 @@ Item {
             if (req.kind === "menu") {
                 actions.menuThread = req.id
                 actions.fromBar = req.above
+                actions.menuVia = req.via
                 actions.show(items, req.point, req.keyboard, req.above)
             } else {
                 const match = items.find(a => a.id === req.command || (req.command === "archiveKey" && a.kbd === "E")
@@ -170,6 +173,7 @@ Item {
     function showMessage(m, anchor, x, y, keyboard, page) {
         pending = null
         fromBar = false
+        menuVia = "context_menu"
         messageTarget = m
         pageTarget = page
         messageThread = shell.currentThread
@@ -206,7 +210,7 @@ Item {
     readonly property var features: ({reply: "reply", replyAll: "reply_all", replyList: "reply_all", forward: "forward",
         forwardAttached: "forward", archive: "archive", delete: "delete", inbox: "move", move: "move", spam: "spam",
         notSpam: "spam", star: "star", unstar: "star", read: "mark_read", unread: "mark_read", fromSender: "search"})
-    function run(id, via = "menu") {
+    function run(id, via = "context_menu") {
         const m = messageTarget, rows = targets, c = rows[0]
         if (m && messageThread !== shell.currentThread) return
         if (features[id]) Analytics.count(features[id], via)
@@ -260,7 +264,7 @@ Item {
             reason: entry.reason
             enabled: !reason
             danger: entry.danger
-            onTriggered: actions.run(entry.id)
+            onTriggered: actions.run(entry.id, actions.menuVia)
         }
     }
     CommandPalette {

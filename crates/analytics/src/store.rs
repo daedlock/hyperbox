@@ -1,6 +1,6 @@
 //! What the analytics keep between runs, in one JSON file in the profile's folder: the switch, the
-//! install ID, and the counts and events not sent yet. Written whole to a new file, then renamed
-//! over the old one, so a cut write leaves the last good state.
+//! install ID, the minute's counts and the events not sent yet. Written whole to a new file, then
+//! renamed over the old one, so a cut write leaves the last good state.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -17,6 +17,8 @@ pub const MAX_QUEUE: usize = 500;
 /// An event older than this is not sent (the Worker takes 8 days).
 pub const MAX_AGE_MS: u64 = 7 * DAY_MS;
 pub const DAY_MS: u64 = 86_400_000;
+/// Counts (errors, mail pages that fell back) add up for a minute, then go out as one event.
+pub const MINUTE_MS: u64 = 60_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Queued {
@@ -35,10 +37,16 @@ pub struct State {
     pub id: Option<String>,
     /// When the ID was made, in milliseconds since 1970.
     pub id_made: u64,
+    /// The minute (minutes since 1970) that `counts` belong to.
+    pub minute: u64,
     /// The last day an `app_active` went into the queue.
     pub active_day: u64,
     pub counts: BTreeMap<String, u64>,
     pub queue: Vec<Queued>,
+    /// The last settings the app gave, so a change can be told apart from a start.
+    pub settings: Map<String, Value>,
+    /// The last day an `app.settings.snapshot` went into the queue.
+    pub settings_day: u64,
 }
 
 impl Default for State {
@@ -47,9 +55,12 @@ impl Default for State {
             enabled: true,
             id: None,
             id_made: 0,
+            minute: 0,
             active_day: 0,
             counts: BTreeMap::new(),
             queue: Vec::new(),
+            settings: Map::new(),
+            settings_day: 0,
         }
     }
 }
@@ -98,8 +109,13 @@ impl State {
         *self.counts.entry(count.key()).or_default() += n;
     }
 
-    /// The counts so far as events stamped `at`, and the counts cleared.
-    pub fn drain(&mut self, at: u64) {
+    /// The counts of an earlier minute as events, stamped at that minute's end, and the counts
+    /// cleared for `minute`.
+    pub fn roll(&mut self, minute: u64) {
+        if self.minute == minute {
+            return;
+        }
+        let at = (self.minute + 1) * MINUTE_MS - 1_000;
         for (key, n) in std::mem::take(&mut self.counts) {
             if let Some(event) = Count::parse(&key).map(|c| c.event(n)) {
                 self.push(Queued {
@@ -109,6 +125,7 @@ impl State {
                 });
             }
         }
+        self.minute = minute;
     }
 
     /// Off: no ID, no counts, no queue.
@@ -117,5 +134,7 @@ impl State {
         self.id_made = 0;
         self.counts.clear();
         self.queue.clear();
+        self.settings.clear();
+        self.settings_day = 0;
     }
 }

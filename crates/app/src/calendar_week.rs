@@ -523,9 +523,15 @@ impl qobject::CalendarWeekModel {
         meet: bool,
         recurrence: QString,
     ) {
-        crate::analytics::used(hyperbox_analytics::Feature::EventCreate);
+        crate::analytics::used(
+            hyperbox_analytics::Feature::EventCreate,
+            hyperbox_analytics::Via::Calendar,
+        );
         if meet {
-            crate::analytics::used(hyperbox_analytics::Feature::MeetLink);
+            crate::analytics::used(
+                hyperbox_analytics::Feature::MeetLink,
+                hyperbox_analytics::Via::Calendar,
+            );
         }
         let key = key.to_string();
         let draft = mutations::Draft {

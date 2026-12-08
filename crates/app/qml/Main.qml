@@ -47,7 +47,7 @@ Window {
     readonly property bool calendarPending: calendarOpen && !displayingCalendar
     onCalendarOpenChanged: if (calendarOpen) {
         calendarVisited = true
-        Analytics.count("calendar_open", "click")
+        Analytics.count("calendar_open", workspaceFocusReason === Qt.MouseFocusReason ? "button" : "shortcut")
     }
     // Usage analytics (docs/adr/0026): the first frame, and what is on show for a hang report.
     readonly property string analyticsScreen: settingsOpen ? "settings" : displayingCalendar ? "calendar" : "mail"
@@ -521,6 +521,8 @@ Window {
         function onOpenRequested(kind, account, target) { window.openAgentTarget(kind, account, target) }
     }
     // An agent reads and changes settings through the same Settings objects (docs/adr/0023).
+    // Every setting's value for the usage data (docs/adr/0026), once the mail service runs.
+    UsageSettings { running: window.mailOpen && Analytics.enabled }
     AgentSettings {
         source: window.mailOpen ? Agents : null
         stores: ({ appearance: appearanceSettings, compose: composeSettings, privacy: privacySettings,
@@ -622,14 +624,14 @@ Window {
     }
     // A new message from the tray or the desktop entry's Compose action.
     function composeFromLaunch() {
-        onMail(() => shell.item?.compose.newMessage())
+        onMail(() => shell.item?.compose.newMessage("tray"))
     }
     // A new message from a mailto: link that the desktop opened with Hyperbox. The app read the
     // link (hyperbox_desktop::mailto): `fields` is JSON { to, cc, bcc, subject, body }.
     function composeFromMailto(fields: string) {
         let link
         try { link = JSON.parse(fields) } catch (e) { return }
-        onMail(() => shell.item?.compose.open("new", -1, link.to, link))
+        onMail(() => shell.item?.compose.open("new", -1, link.to, link, "", "link"))
     }
     // Shows the window in front, from the tray.
     function bringToFront() {

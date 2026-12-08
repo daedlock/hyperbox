@@ -96,7 +96,7 @@ setup_colors() {
     size=$(stty size 2>/dev/null </dev/tty) || size=""
     cols=${size#* }
     case "$cols" in
-        "" | *[!0-9]*) cols=80 ;;
+        "" | 0 | *[!0-9]*) cols=80 ;;
     esac
 }
 
@@ -142,8 +142,8 @@ intro() {
     wide=0
     [ "$cols" -lt 80 ] || wide=1
     awk -v depth="$depth" -v wide="$wide" \
-        -v tag1="hyper fast email and calendar" -v tag2="software for the modern human" \
-        -v tag3="written in rust" '
+        -v tag1="Hyper fast email client" -v tag2="for the modern human," \
+        -v tag3="written in Rust." '
         function sq(x) { return x * x }
         # The nearest of the 256 colors: of the cube colors around it, the one with the least
         # distance in each channel and in the hue (r - g, g - b), so indigo does not turn purple.
@@ -378,8 +378,11 @@ download() {
     spin_stop
     if [ "$fancy" = no ]; then
         say "Downloading $label..."
-        fetch "$1" "$2"
-        return
+        bar=yes
+        status=0
+        fetch "$1" "$2" || status=$?
+        bar=no
+        return $status
     fi
     : >"$tmp/headers"
     dl_file=$2
@@ -573,12 +576,28 @@ ask() {
 
 # fetch URL FILE [HEADERS]: retries, a connect timeout, and a stop when the transfer stalls for a
 # minute. With HEADERS, it writes the response headers there for the progress bar, and it runs in
-# the background (download): exec, so that a kill of its pid stops the transfer.
+# the background (download): exec, so that a kill of its pid stops the transfer. With `bar=yes`
+# (the app's download in plain output) on a terminal, curl draws its own bar; other fetches are
+# quiet. A retry that then succeeds also writes errors, so they go to a file, and only the last
+# one shows, when the fetch fails.
 fetch() {
     if have curl; then
-        if [ -t 2 ] && [ -z "${3:-}" ]; then progress="-#"; else progress="-sS"; fi
-        ${3:+exec} curl -fL "$progress" -D "${3:-/dev/null}" --retry 3 --retry-delay 2 --connect-timeout 15 \
-            --speed-limit 1024 --speed-time 60 --proto-redir =https -o "$2" "$1"
+        set -- "$1" "$2" "${3:-}"
+        if [ -n "$3" ]; then
+            exec curl -fL -sS -D "$3" --retry 3 --retry-delay 2 --connect-timeout 15 \
+                --speed-limit 1024 --speed-time 60 --proto-redir =https -o "$2" "$1"
+        fi
+        if [ "${bar:-no}" = yes ] && [ -t 2 ]; then
+            curl -fL -# --retry 3 --retry-delay 2 --connect-timeout 15 \
+                --speed-limit 1024 --speed-time 60 --proto-redir =https -o "$2" "$1"
+            return
+        fi
+        fetch_status=0
+        curl -fL -sS --retry 3 --retry-delay 2 --connect-timeout 15 \
+            --speed-limit 1024 --speed-time 60 --proto-redir =https -o "$2" "$1" 2>"$tmp/fetch-error" ||
+            fetch_status=$?
+        [ $fetch_status = 0 ] || tail -n 1 "$tmp/fetch-error" >&2
+        return $fetch_status
     elif [ -n "${3:-}" ]; then
         exec wget -S --tries=3 --timeout=60 -O "$2" "$1" 2>"$3"
     else
@@ -691,7 +710,9 @@ main() {
 
 # macOS: the DMG of the release (Apple silicon), checked against SHA256SUMS, mounted, and its
 # Hyperbox.app copied to /Applications (or ~/Applications when /Applications is not yours), with
-# ~/.local/bin/hyperbox linked to the binary. The app then updates itself.
+# ~/.local/bin/hyperbox linked to the binary. The app then updates itself. As on Linux, it looks
+# only at that Hyperbox.app: an older one is updated, the same one repaired (its signature checked,
+# nothing downloaded), a newer one left as it is.
 macos_main() {
     if [ "$arch" != aarch64 ]; then
         err "Hyperbox for Intel Macs is not out yet; it runs on Apple silicon." \
@@ -730,60 +751,96 @@ macos_install() {
         if [ -n "$version" ]; then
             err "Cannot download Hyperbox $version." "Check the version on https://github.com/$REPO/releases and your network, then run this again."
         fi
-        err "Cannot reach GitHub to download Hyperbox." "Check your network, then run this again."
+        err "Cannot download the list of files from $releases." "Check your network, then run this again."
     fi
     find_asset macos-arm64 dmg
-    download "$base/$asset" "$tmp/$asset" ||
-        err "The download did not finish." "Check your network, then run this again: it starts from the beginning."
-    if [ "$fancy" = yes ]; then
-        mb "$got"
-        ok "Downloaded $label ($mb in $took)."
-    fi
-    spin_start "Checking the SHA-256 of the download"
-    actual=$(sha256 "$tmp/$asset")
-    if [ "$actual" != "$expected" ]; then
-        err "The download is not the file of the release (SHA-256 is $actual, the release says $expected). Nothing was installed." \
-            "Run this again. If it happens again, tell us: https://github.com/$REPO/issues"
-    fi
-    ok "Checksum OK."
+    macos_check_installed
 
-    if have pgrep && pgrep -f -- "^$app/Contents/MacOS/hyperbox( |\$)" >/dev/null 2>&1; then
-        err "Hyperbox is running." "Quit it first (Hyperbox > Quit, or Cmd+Q), then run this again."
+    [ -z "$installed" ] || [ "$installed" != "$release_version" ] || spin_start "Checking the installed copy"
+    if [ -n "$installed" ] && [ "$installed" = "$release_version" ] &&
+        codesign --verify --deep --strict "$app" >/dev/null 2>&1; then
+        ok "$label is installed already; checking the rest."
+    else
+        if macos_running; then
+            err "Hyperbox is running." "Quit it first (Hyperbox > Quit, or Cmd+Q), then run this again."
+        fi
+        download "$base/$asset" "$tmp/$asset" ||
+            err "The download did not finish." "Check your network, then run this again: it starts from the beginning."
+        if [ "$fancy" = yes ]; then
+            mb "$got"
+            ok "Downloaded $label ($mb in $took)."
+        fi
+        spin_start "Checking the SHA-256 of the download"
+        actual=$(sha256 "$tmp/$asset")
+        if [ "$actual" != "$expected" ]; then
+            err "The download is not the file of the release (SHA-256 is $actual, the release says $expected). Nothing was installed." \
+                "Run this again. If it happens again, tell us: https://github.com/$REPO/issues"
+        fi
+        ok "Checksum OK."
+
+        spin_start "Installing $app"
+        mkdir -p "$mount_dir"
+        hdiutil attach -nobrowse -readonly -quiet -mountpoint "$mount_dir" "$tmp/$asset" ||
+            err "Cannot open the disk image." "Run this again. If it happens again, tell us: https://github.com/$REPO/issues"
+        [ -d "$mount_dir/Hyperbox.app" ] || err "The disk image has no Hyperbox.app." "Tell us: https://github.com/$REPO/issues"
+        rm -rf "$tmp/Hyperbox.app"
+        ditto "$mount_dir/Hyperbox.app" "$tmp/Hyperbox.app"
+        macos_unmount
+        rm -rf "$app"
+        mv "$tmp/Hyperbox.app" "$app"
+        ok "Installed $app"
     fi
-    spin_start "Installing $app"
-    mkdir -p "$mount_dir"
-    hdiutil attach -nobrowse -readonly -quiet -mountpoint "$mount_dir" "$tmp/$asset" ||
-        err "Cannot open the disk image." "Run this again. If it happens again, tell us: https://github.com/$REPO/issues"
-    [ -d "$mount_dir/Hyperbox.app" ] || err "The disk image has no Hyperbox.app." "Tell us: https://github.com/$REPO/issues"
-    rm -rf "$tmp/Hyperbox.app"
-    ditto "$mount_dir/Hyperbox.app" "$tmp/Hyperbox.app"
-    macos_unmount
-    rm -rf "$app"
-    mv "$tmp/Hyperbox.app" "$app"
-    ok "Installed $app"
+    macos_unquarantine
     install_link
     path_help
     printf '\n'
-    # Gatekeeper asks only for an app that carries the download quarantine. curl sets none, so
-    # an app this installer copied opens at once; a copy someone quarantined asks once.
-    gatekeeper=no
-    if xattr -p com.apple.quarantine "$app/Contents/MacOS/hyperbox" >/dev/null 2>&1 &&
-        ! spctl --assess --type execute "$app" >/dev/null 2>&1; then
-        gatekeeper=yes
-    fi
+    case "$apps_dir" in
+        /Applications | "$HOME/Applications") where="Open it from Launchpad or the Applications folder" ;;
+        *) where="Open $app" ;;
+    esac
     if [ "$fancy" = yes ]; then
-        ready_card "Hyperbox is installed." "Open it from Launchpad or the Applications folder, or run: hyperbox" \
+        ready_card "Hyperbox is installed." "$where, or run: hyperbox" \
             "It updates itself. Run this installer again to repair it."
     else
-        say "${bold}Hyperbox is installed.${reset} Open it from the Applications folder, or run: hyperbox"
+        say "${bold}Hyperbox is installed.${reset} $where, or run: hyperbox"
         note "It updates itself. Run this installer again to repair it."
     fi
     if [ "$gatekeeper" = yes ]; then
         printf '\n'
         warn "This build is not notarized by Apple, so the first open asks you to allow it:"
-        note "open Hyperbox once, then System Settings > Privacy & Security > Open Anyway."
+        note "open Hyperbox once, click Done, then System Settings > Privacy & Security > Open Anyway."
     fi
     printf '\n'
+}
+
+macos_running() {
+    have pgrep && pgrep -f -- "^$app/Contents/MacOS/hyperbox( |\$)" >/dev/null 2>&1
+}
+
+# The app at $app updates itself, so it can be newer than the release this installs (an older
+# --version, or a release that is still on its way): leave it as it is. Sets `installed`.
+macos_check_installed() {
+    installed=""
+    [ -d "$app" ] && [ -n "$release_version" ] || return 0
+    installed=$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist" 2>/dev/null) || installed=""
+    [ -n "$installed" ] && ! version_ge "$release_version" "$installed" || return 0
+    say "Hyperbox $installed is installed at $app, newer than $release_version. ${bold}Nothing to do.${reset}"
+    printf '\n'
+    exit 0
+}
+
+# Hyperbox is signed with its own certificate, not notarized by Apple, so Gatekeeper blocks a copy
+# that carries the download quarantine (a DMG from the browser). curl sets none; a copy that has
+# one (dragged from such a DMG, then repaired here) is the release this run checked, so the
+# installer takes the quarantine off. Sets `gatekeeper` when it stays.
+macos_unquarantine() {
+    gatekeeper=no
+    xattr -p com.apple.quarantine "$app/Contents/MacOS/hyperbox" >/dev/null 2>&1 || return 0
+    if xattr -dr com.apple.quarantine "$app" 2>/dev/null; then
+        ok "Removed the download quarantine, so Hyperbox opens with no Gatekeeper prompt."
+    elif ! spctl --assess --type execute "$app" >/dev/null 2>&1; then
+        gatekeeper=yes
+    fi
 }
 
 macos_unmount() {
@@ -807,10 +864,11 @@ macos_uninstall() {
     fi
     if [ "$removed" = 0 ]; then
         say "Hyperbox was not installed in $apps_dir; nothing to remove."
-    else
         printf '\n'
-        ok "${bold}Hyperbox is removed.${reset}"
+        return
     fi
+    printf '\n'
+    ok "${bold}Hyperbox is removed.${reset}"
     note "Your mail, settings and secrets stay. To remove them too (this cannot be undone):"
     cmd "rm -rf ~/.hyperbox"
     note "The secrets are in Keychain Access, under $APP_ID."
@@ -869,7 +927,7 @@ linux_install() {
         if [ -n "$version" ]; then
             err "Cannot download Hyperbox $version." "Check the version on https://github.com/$REPO/releases and your network, then run this again."
         fi
-        err "Cannot reach GitHub to download Hyperbox." "Check your network, then run this again."
+        err "Cannot download the list of files from $releases." "Check your network, then run this again."
     fi
     find_asset "linux-$arch" AppImage
     check_aur
@@ -1260,10 +1318,11 @@ linux_uninstall() {
     fi
     if [ "$removed" = 0 ]; then
         say "Hyperbox was not installed by this installer; nothing to remove."
-    else
         printf '\n'
-        ok "${bold}Hyperbox is removed.${reset}"
+        return
     fi
+    printf '\n'
+    ok "${bold}Hyperbox is removed.${reset}"
     note "Your mail, settings and secrets stay. To remove them too (this cannot be undone):"
     note "  data:       rm -rf \"$HOME/.hyperbox\""
     note "  Qt cache:   rm -rf \"${XDG_CACHE_HOME:-$HOME/.cache}/Hyperbox\""

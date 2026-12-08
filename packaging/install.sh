@@ -96,7 +96,7 @@ setup_colors() {
     size=$(stty size 2>/dev/null </dev/tty) || size=""
     cols=${size#* }
     case "$cols" in
-        "" | *[!0-9]*) cols=80 ;;
+        "" | 0 | *[!0-9]*) cols=80 ;;
     esac
 }
 
@@ -142,8 +142,8 @@ intro() {
     wide=0
     [ "$cols" -lt 80 ] || wide=1
     awk -v depth="$depth" -v wide="$wide" \
-        -v tag1="hyper fast email and calendar" -v tag2="software for the modern human" \
-        -v tag3="written in rust" '
+        -v tag1="Hyper fast email client" -v tag2="for the modern human," \
+        -v tag3="written in Rust." '
         function sq(x) { return x * x }
         # The nearest of the 256 colors: of the cube colors around it, the one with the least
         # distance in each channel and in the hue (r - g, g - b), so indigo does not turn purple.
@@ -751,7 +751,7 @@ macos_install() {
         if [ -n "$version" ]; then
             err "Cannot download Hyperbox $version." "Check the version on https://github.com/$REPO/releases and your network, then run this again."
         fi
-        err "Cannot reach GitHub to download Hyperbox." "Check your network, then run this again."
+        err "Cannot download the list of files from $releases." "Check your network, then run this again."
     fi
     find_asset macos-arm64 dmg
     macos_check_installed
@@ -927,7 +927,7 @@ linux_install() {
         if [ -n "$version" ]; then
             err "Cannot download Hyperbox $version." "Check the version on https://github.com/$REPO/releases and your network, then run this again."
         fi
-        err "Cannot reach GitHub to download Hyperbox." "Check your network, then run this again."
+        err "Cannot download the list of files from $releases." "Check your network, then run this again."
     fi
     find_asset "linux-$arch" AppImage
     check_aur

@@ -1,0 +1,22 @@
+164          
+From: Ana Lima <ana@example.com>
+To: bob@example.org
+Subject: Apple nested
+Date: Tue, 2 Jan 2024 10:00:00 +0000
+Message-ID: <1173.Apple-nested@example.com>
+
+Hello.
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>date-received</key>
+	<integer>1704189600</integer>
+	<key>flags</key>
+	<integer>5</integer>
+	<key>remote-id</key>
+	<string>1</string>
+	<key>subject</key>
+	<string>x &amp; y</string>
+</dict>
+</plist>

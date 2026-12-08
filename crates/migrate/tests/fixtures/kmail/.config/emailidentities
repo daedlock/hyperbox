@@ -1,0 +1,21 @@
+[General]
+Default Identity=1234567
+
+[Identity #0]
+uoid=1234567
+Identity=Work
+Name=Alice Example
+Email Address=alice@example.com
+Email Aliases=alice.e@example.com,not an address
+Transport=987654
+Signature Type=inline
+Inline Signature=Alice\n--\nExample Corp
+Inlined Html=false
+
+[Identity #1]
+uoid=7654321
+Identity=Script
+Name=Alice Script
+Email Address=script@example.com
+Signature Type=command
+Signature Command=fortune

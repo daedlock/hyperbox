@@ -1,0 +1,9 @@
+[Data Source]
+DisplayName=alex@example.org
+Enabled=true
+
+[Collection]
+BackendName=google
+
+[GNOME Online Accounts]
+AccountId=account_1

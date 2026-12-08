@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<folderlist>
+    <folder type="mh" name="Mailbox" path="Mail" collapsed="0">
+        <folderitem type="inbox" name="inbox" path="inbox" mtime="1700000000">
+            <folderitem type="normal" name="lists" path="inbox/lists" mtime="0" />
+        </folderitem>
+        <folderitem type="outbox" name="sent" path="sent" mtime="0" />
+        <folderitem type="queue" name="queue" path="queue" mtime="0" />
+        <folderitem type="trash" name="trash" path="trash" mtime="0" />
+        <folderitem type="draft" name="draft" path="draft" mtime="0" />
+        <folderitem type="normal" name="escape" path="../../etc" mtime="0" />
+    </folder>
+    <folder type="imap" name="Work" account_id="1" />
+</folderlist>

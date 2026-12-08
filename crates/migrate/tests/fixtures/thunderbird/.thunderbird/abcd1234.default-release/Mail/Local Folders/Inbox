@@ -1,0 +1,61 @@
+From - Tue Jan  2 10:00:00 2024
+X-Mozilla-Status: 0001
+X-Mozilla-Status2: 00000000
+X-Mozilla-Keys:                                                                                 
+From: Ana Lima <ana@example.com>
+To: bob@example.org
+Subject: Plain read
+Date: Tue, 2 Jan 2024 10:00:00 +0000
+Message-ID: <944.Plain-read@example.com>
+
+Hello.
+
+From - Tue Jan  2 11:00:00 2024
+X-Mozilla-Status: 0005
+X-Mozilla-Status2: 10000000
+From: Ana Lima <ana@example.com>
+To: bob@example.org
+Subject: Escaped from
+Date: Tue, 2 Jan 2024 10:00:00 +0000
+Message-ID: <1161.Escaped-from@example.com>
+
+Before.
+
+>From the archive, a line.
+>>From two levels.
+From inside text 10:00, no blank before.
+
+From - Tue Jan  2 12:00:00 2024
+X-Mozilla-Status: 0009
+X-Mozilla-Status2: 00000000
+From: Ana Lima <ana@example.com>
+To: bob@example.org
+Subject: Deleted one
+Date: Tue, 2 Jan 2024 10:00:00 +0000
+Message-ID: <1049.Deleted-one@example.com>
+
+Hello.
+
+From - Tue Jan  2 13:00:00 2024
+X-Mozilla-Status: 0002
+X-Mozilla-Keys: $label1
+From: Ana Lima <ana@example.com>
+To: bob@example.org
+Subject: Windows lines
+Date: Tue, 2 Jan 2024 10:00:00 +0000
+Message-ID: <1318.Windows-lines@example.com>
+
+Line one.
+Line two.
+
+From jose@example.com Wed Jan  3 08:30:00 2024
+Subject: GrÃ¼ÃŸe aus KÃ¶ln
+From: José <jose@example.com>
+To: bob@example.org
+Date: Wed, 3 Jan 2024 09:30:00 +0100
+Message-ID: <8bit@example.com>
+Status: RO
+X-Status: A
+
+Café à 8 bits.
+

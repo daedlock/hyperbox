@@ -1,0 +1,9 @@
+S:ada@example.com
+SSV:smtp.example.com
+From: Ana Lima <ana@example.com>
+To: bob@example.org
+Subject: queued
+Date: Tue, 2 Jan 2024 10:00:00 +0000
+Message-ID: <649.queued@example.com>
+
+Hello.

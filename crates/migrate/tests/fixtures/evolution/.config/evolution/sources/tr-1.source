@@ -1,0 +1,16 @@
+[Data Source]
+DisplayName=Work
+Enabled=true
+Parent=acct-1
+
+[Mail Transport]
+BackendName=smtp
+
+[Authentication]
+Host=smtp.example.com
+Port=587
+User=alex@example.com
+Method=PLAIN
+
+[Security]
+Method=starttls-on-standard-port

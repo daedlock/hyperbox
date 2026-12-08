@@ -1,0 +1,40 @@
+[Account: 1]
+account_name=Work
+is_default=1
+name=Ada Example
+address=ada@example.com
+protocol=1
+receive_server=imap.example.com
+smtp_server=smtp.example.com
+user_id=ada@example.com
+set_imapport=1
+imap_port=993
+ssl_imap=1
+imap_auth_method=0
+use_smtp_auth=1
+smtp_auth_method=0
+smtp_user_id=ada@example.com
+set_smtpport=1
+smtp_port=587
+ssl_smtp=2
+signature_type=2
+signature_path=Ada\nExample Ltd
+password=never-read
+
+[Account: 2]
+account_name=Home
+name=Ada
+address=ada@example.org
+protocol=0
+receive_server=pop.example.org
+signature_type=1
+signature_path=fortune
+
+[Account: 3]
+account_name=Gmail
+address=ada.g@example.net
+protocol=1
+receive_server=imap.gmail.com
+imap_auth_method=256
+smtp_auth_method=32
+oauth2_auth_provider=0

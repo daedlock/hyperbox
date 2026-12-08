@@ -2049,6 +2049,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "hyperbox-migrate"
+version = "0.0.0-dev"
+dependencies = [
+ "chrono",
+ "hyperbox-core",
+ "hyperbox-ical",
+ "memchr",
+ "quick-xml",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "hyperbox-mime"
 version = "0.0.0-dev"
 dependencies = [

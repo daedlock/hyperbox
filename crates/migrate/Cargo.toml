@@ -1,0 +1,21 @@
+[package]
+name = "hyperbox-migrate"
+description = "Import from and export to other mail apps: finding their accounts, signatures and local mail, the mbox, Maildir, MH and emlx readers, the mbox, Maildir and .eml writers, vCard and ICS export, and the state of an import run. No Qt."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+hyperbox-core.workspace = true
+hyperbox-ical = { path = "../ical" }
+memchr = "2"
+quick-xml = "0.39"
+rusqlite = { version = "0.40", features = ["bundled"] }
+rustix = { version = "1", features = ["fs"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

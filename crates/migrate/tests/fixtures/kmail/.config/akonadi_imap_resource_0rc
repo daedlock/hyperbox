@@ -1,0 +1,10 @@
+[network]
+ImapServer=imap.example.com
+ImapPort=993
+UserName=alice@example.com
+Safety=SSL
+Authentication=1
+
+[cache]
+UseDefaultIdentity=false
+AccountIdentity=1234567

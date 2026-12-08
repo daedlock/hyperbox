@@ -58,7 +58,7 @@ Before this change Hyperbox had no account without a server, the store kept no o
 ### Code
 - **Crate `hyperbox-migrate`** (no Qt): finding the apps (all paths come from a `Roots` value, so tests use fake homes), the account and signature readers, the mail readers and writers, vCard and ICS writers, the run state. Fixtures use example.com only. Every reader has a fuzz test: untrusted bytes never panic.
 - The local account lives where the other backends live (`hyperbox-backends`, the store, the engine). The app crate gets one bridge (`Migrate`) for finding, running, pausing and exporting, with progress as properties; blocking work runs on a worker thread, never the GUI thread. Platform paths (Flatpak and Snap folders, `~/Library`) come from `platform::current()`.
-- New dependencies: none beyond what the workspace has (`sha2`, `rusqlite`, `quick-xml`, `walkdir`, `memchr`, `tempfile` for tests); a new one is named here with its license before it goes in.
+- New dependencies: none beyond what the workspace has. `hyperbox-migrate` uses `hyperbox-core`, `hyperbox-ical` (to write an event from its stored fields), `rusqlite` (the run state), `quick-xml` (Claws Mail's folder list, the plist of an `.emlx`), `memchr`, `chrono` (the date of an mbox `From ` line), `rustix` (free disk space), `serde` and `serde_json`, and `tempfile` for tests. A new one is named here with its license before it goes in.
 
 ## Consequences
 - An account with no server is a new kind: every `match` on the backends handles it, and the UI never offers it to send.

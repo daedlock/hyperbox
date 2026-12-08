@@ -1518,6 +1518,19 @@ Item {
                 }
             }
         }
+        SettingGroup {
+            title: qsTr("Community")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Discord")
+                    description: qsTr("Ask a question, or talk with other people who use Hyperbox.")
+                    ExternalLink {
+                        text: "discord.gg/SWndJDP7tn"
+                        onClicked: root.openUrl("https://discord.gg/SWndJDP7tn")
+                    }
+                }
+            }
+        }
     }
     // A link that opens the browser: the text and the external mark.
     component ExternalLink: RowLayout {

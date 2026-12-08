@@ -104,6 +104,12 @@ pub trait Platform: Sync {
     /// The event loop ended and the app's last steps ran; the process ends next. A quit from the
     /// system that waited for the flow gets its answer, yes.
     fn ended(&self) {}
+
+    /// The system whose mail apps Hyperbox looks for accounts in (`hyperbox_migrate::scan`), or
+    /// `None` where Hyperbox knows of none.
+    fn mail_apps_os(&self) -> Option<hyperbox_migrate::Os> {
+        None
+    }
 }
 
 /// The platform this build runs on.

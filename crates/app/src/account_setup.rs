@@ -934,7 +934,7 @@ pub fn caldav_discovered(quirks: &Quirks) -> Value {
 
 /// The `found` answer for what discovery found. Without settings, suggest conventional
 /// hostnames in the editable form; the source "none" tells the UI they are unverified.
-fn found_json(address: &str, found: Option<Found>) -> Value {
+pub(crate) fn found_json(address: &str, found: Option<Found>) -> Value {
     let domain = address
         .rsplit_once('@')
         .map_or("", |(_, d)| d)

@@ -1812,13 +1812,11 @@ dependencies = [
  "hyperbox-gmail",
  "hyperbox-graph",
  "hyperbox-imap",
- "hyperbox-mime",
  "hyperbox-providers",
  "hyperbox-store",
  "hyperbox-sync",
  "log",
  "serde_json",
- "sha2 0.10.9",
  "tempfile",
  "tokio",
  "url",
@@ -2055,15 +2053,7 @@ dependencies = [
 name = "hyperbox-migrate"
 version = "0.0.0-dev"
 dependencies = [
- "chrono",
  "hyperbox-core",
- "hyperbox-ical",
- "memchr",
- "quick-xml",
- "rusqlite",
- "rustix",
- "serde",
- "serde_json",
  "tempfile",
 ]
 

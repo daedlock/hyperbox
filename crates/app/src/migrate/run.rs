@@ -159,7 +159,7 @@ pub(crate) struct SignatureCounts {
 }
 
 impl RunView {
-    fn idle() -> RunView {
+    pub(crate) fn idle() -> RunView {
         RunView {
             state: "idle",
             ..RunView::default()
@@ -316,7 +316,7 @@ impl Importer {
             return Err("Pick something to import.".into());
         }
         if inner.control.driving.swap(true, Ordering::AcqRel) {
-            return Err("An import runs already.".into());
+            return Err("An import runs now. Wait for it to end, or cancel it.".into());
         }
         let started = (|| -> StateResult<Result<RunId, String>> {
             let mut state = inner.open_state()?;

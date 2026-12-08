@@ -180,7 +180,11 @@ fn plan_of(app: &str, stores: &[LocalStore]) -> Plan {
 /// An mbox tree of 17 messages in two folders: some read, one message in both folders.
 fn mbox_source(dir: &Path) -> LocalStore {
     let message = |n: u32| {
-        let status = if n % 2 == 0 { "Status: RO\n" } else { "" };
+        let status = if n.is_multiple_of(2) {
+            "Status: RO\n"
+        } else {
+            ""
+        };
         format!(
             "From lina@example.com Tue Dec  1 10:00:00 2026\nFrom: Lina <lina@example.com>\n\
              To: sam@example.org\nSubject: Note {n}\nMessage-ID: <note-{n}@example.com>\n\
@@ -203,7 +207,7 @@ fn the_scan_of_thunderbird_gives_each_account_its_setup_request() {
     let mut added = local::account(1);
     added.mail.backend = hyperbox_core::contract::model::MailBackend::GmailRest;
     added.address = "ANA@Example.com".into();
-    let apps = super::apps::apps_json(&[found.clone()], &[added], &Default::default());
+    let apps = super::apps::apps_json(std::slice::from_ref(&found), &[added], &Default::default());
     let app = &apps[0];
     assert_eq!(app["app"], "thunderbird");
     assert_eq!(app["name"], "Thunderbird");
@@ -286,7 +290,7 @@ fn the_scan_of_thunderbird_gives_each_account_its_setup_request() {
     let counted = [((super::apps::app_id(&found), 1), 12)]
         .into_iter()
         .collect();
-    let again = super::apps::apps_json(&[found.clone()], &[], &counted);
+    let again = super::apps::apps_json(std::slice::from_ref(&found), &[], &counted);
     assert_eq!(again[0]["local"][1]["messages"], 12);
     assert_eq!(again[0]["accounts"][0]["alreadyAdded"], false);
 
@@ -757,11 +761,14 @@ fn exporter(service: &'static Service) -> Exporter {
 
 /// Each message of an export, read back with `hyperbox-migrate`: its folder, its bytes (with a
 /// line break at the end, which mbox adds) and its flags.
-fn read_back(path: &Path) -> BTreeSet<(String, String, (bool, bool, bool, bool))> {
+/// Each message as `read_back` and `held` give it: its folder, its id, its flags.
+type Exported = BTreeSet<(String, String, (bool, bool, bool, bool))>;
+
+fn read_back(path: &Path) -> Exported {
     let store = LocalStore::from_path(path).unwrap();
     hyperbox_migrate::read(&store, Position::START)
-        .filter_map(|item| match item {
-            Item::Message(m) => Some((m.folder.join("/"), with_end(&m.raw), flags(m.flags))),
+        .map(|item| match item {
+            Item::Message(m) => (m.folder.join("/"), with_end(&m.raw), flags(m.flags)),
             other => panic!("{other:?}"),
         })
         .collect()
@@ -777,10 +784,7 @@ fn with_end(raw: &[u8]) -> String {
 
 /// What the account on this computer holds, as `read_back` gives it; `rename` maps a folder
 /// name as the format writes it.
-fn held(
-    service: &Service,
-    rename: &dyn Fn(String) -> String,
-) -> BTreeSet<(String, String, (bool, bool, bool, bool))> {
+fn held(service: &Service, rename: &dyn Fn(String) -> String) -> Exported {
     let account = service
         .block_on(service.local_account(false))
         .unwrap()

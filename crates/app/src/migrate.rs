@@ -191,7 +191,7 @@ impl Default for MigrateRust {
             apps: QString::from("[]"),
             scanning: false,
             counting: false,
-            run: QString::from(view_json(&RunView::default()).as_str()),
+            run: QString::from(view_json(&RunView::idle()).as_str()),
             last_run: QString::from("null"),
             local: QString::from(r#"{"messages":0,"bytes":0,"folders":0}"#),
             exporting: QString::from(r#"{"state":"idle","what":"","path":"","message":""}"#),
@@ -578,6 +578,12 @@ impl qobject::Migrate {
 
     /// A run that did not start: `run` says why.
     fn show_refused(self: Pin<&mut Self>, message: String) {
+        // A run that runs or waits stays on show: the UI offers no new run then.
+        let shown: Value = serde_json::from_str(&self.run.to_string()).unwrap_or_default();
+        if matches!(shown["state"].as_str(), Some("running" | "paused")) {
+            log::warn!("an import did not start: {message}");
+            return;
+        }
         let view = RunView {
             state: "idle",
             reason: "error",

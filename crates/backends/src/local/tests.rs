@@ -62,6 +62,71 @@ fn normalize_removes_only_the_status_headers_of_the_header_section() {
     assert_eq!(&*normalize(b""), b"");
 }
 
+/// Old Mac apps and damaged exports end header lines with a bare CR. Each such line is a line:
+/// a status header at the top takes only its own line, not the headers after it.
+#[test]
+fn normalize_ends_a_header_line_at_a_bare_cr_too() {
+    let raw = b"Status: RO\rFrom: a@example.com\rSubject: x\r\rbody\nmore";
+    assert_eq!(
+        &*normalize(raw),
+        b"From: a@example.com\rSubject: x\r\rbody\nmore"
+    );
+    assert_eq!(&*normalize(b"Status: RO\r"), b"");
+    let mixed = b"From: a@example.com\r\nX-Status: A\rSubject: x\n\r\nStatus: body\r";
+    assert_eq!(
+        &*normalize(mixed),
+        b"From: a@example.com\r\nSubject: x\n\r\nStatus: body\r"
+    );
+    assert!(is_mail(&normalize(raw)));
+}
+
+/// Bytes become a Message only with the shape of mail; the rest is an import problem.
+#[test]
+fn only_bytes_with_the_shape_of_mail_are_mail() {
+    for mail_like in [
+        &b"From: a@example.com\r\n\r\nx"[..],
+        b"Subject: x\nDate: Tue, 1 Dec 2026 10:00:00 +0000\n\nx",
+        b"Received: from x\n by y\nmessage-id : <a@example.com>\n\n",
+        b"From: a@example.com",
+    ] {
+        assert!(is_mail(mail_like), "{}", String::from_utf8_lossy(mail_like));
+    }
+    let five_mb = vec![b'A'; 5 << 20];
+    for not_mail in [
+        &b""[..],
+        b"\n",
+        b"no colon at all",
+        b"\0\0\0\xff\xfe",
+        b"Subject: only a subject\r\n\r\nFrom: in the body",
+        b" From: a folded first line\r\n",
+        b"From a@example.com Tue Dec  1 10:00:00 2026\nFrom: a@example.com\n",
+        &five_mb,
+    ] {
+        assert!(
+            !is_mail(not_mail),
+            "{:?}",
+            &not_mail[..not_mail.len().min(40)]
+        );
+    }
+    let home = tempfile::tempdir().unwrap();
+    let mailbox = LocalMailbox::new(home.path());
+    let (mut store, id) = local_store();
+    let items: Vec<ImportItem> = [&b"\n"[..], b"no colon at all", b"\0\0\0\xff\xfe", &five_mb]
+        .iter()
+        .map(|raw| item(&["A"], raw.to_vec()))
+        .collect();
+    let result = prepare(&mailbox, id, &items)
+        .unwrap()
+        .save(&mut store)
+        .unwrap();
+    assert_eq!(result.unreadable, vec![0, 1, 2, 3]);
+    assert!(store.remote_ids(id).unwrap().is_empty());
+    assert!(
+        !home.path().join("local-mail").exists(),
+        "nothing is written"
+    );
+}
+
 #[test]
 fn the_same_message_with_another_read_state_has_the_same_id() {
     let unread = mail(1, "X-Mozilla-Status: 0000\r\nStatus: O\r\n");
@@ -102,28 +167,57 @@ fn put_writes_once_and_read_and_remove_follow_it() {
 }
 
 #[test]
-fn sweep_removes_files_and_temporary_files_with_no_row_and_nothing_else() {
+fn sweep_removes_temporary_files_and_journaled_files_with_no_row_and_nothing_else() {
     let home = tempfile::tempdir().unwrap();
     let mailbox = LocalMailbox::new(home.path());
-    let kept = mailbox.put(&mail(1, "")).unwrap();
-    let orphan = mailbox.put(&mail(2, "")).unwrap();
+    let (mut store, id) = local_store();
+    prepare(&mailbox, id, &[item(&["A"], mail(1, ""))])
+        .unwrap()
+        .save(&mut store)
+        .unwrap();
+    let kept = message_id(&mail(1, ""));
+    // A cut import: its journal names the file, and its row never came.
+    let cut = message_id(&mail(2, ""));
+    let journal = mailbox.journal(std::slice::from_ref(&cut)).unwrap();
+    mailbox.put(&mail(2, "")).unwrap();
+    drop(journal);
+    // A file that nothing gave up: the only copy of mail from a lost store.
+    let lost = mailbox.put(&mail(3, "")).unwrap();
     let dir = home.path().join("local-mail");
     let temporary = dir.join(&kept[..2]).join(format!(".{kept}.1-1.tmp"));
     fs::write(&temporary, b"cut").unwrap();
     let foreign = dir.join("notes.txt");
     fs::write(&foreign, b"not ours").unwrap();
-    let keep = HashSet::from([kept.clone()]);
-    assert_eq!(mailbox.sweep(&keep).unwrap(), 2);
+    assert_eq!(
+        sweep(&mailbox, &store).unwrap(),
+        Swept {
+            removed: 2,
+            found: vec![lost.clone()]
+        }
+    );
     assert!(mailbox.read(&kept).is_ok());
-    assert!(matches!(mailbox.read(&orphan), Err(Error::NotFound(_))));
+    assert!(mailbox.read(&lost).is_ok());
+    assert!(matches!(mailbox.read(&cut), Err(Error::NotFound(_))));
     assert!(!temporary.exists());
     assert!(foreign.exists());
-    assert_eq!(mailbox.sweep(&keep).unwrap(), 0);
+    assert!(
+        !fs::read_dir(&dir).unwrap().any(|e| e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("journal-")),
+        "the journals are settled"
+    );
     assert_eq!(
-        LocalMailbox::new(&home.path().join("none"))
-            .sweep(&keep)
-            .unwrap(),
-        0
+        sweep(&mailbox, &store).unwrap(),
+        Swept {
+            removed: 0,
+            found: vec![lost]
+        }
+    );
+    assert_eq!(
+        sweep(&LocalMailbox::new(&home.path().join("none")), &store).unwrap(),
+        Swept::default()
     );
 }
 
@@ -162,6 +256,7 @@ fn an_import_done_twice_adds_nothing_the_second_time() {
         BatchResult {
             added: 2,
             existing: 0,
+            copies: 1,
             unreadable: vec![3]
         }
     );
@@ -174,6 +269,7 @@ fn an_import_done_twice_adds_nothing_the_second_time() {
         BatchResult {
             added: 0,
             existing: 2,
+            copies: 1,
             unreadable: vec![3]
         }
     );
@@ -185,24 +281,28 @@ fn an_import_done_twice_adds_nothing_the_second_time() {
         names,
         [
             ("Trash", Some(FolderRole::Trash)),
+            ("Archive", Some(FolderRole::Archive)),
+            // Each level above a Folder is a Folder too, so the sidebar nests them.
+            ("Local Folders", None),
             ("Local Folders/Inbox", Some(FolderRole::Inbox)),
+            ("Local Folders/Invoices", None),
             ("Local Folders/Invoices/2024", None),
         ]
     );
     assert_eq!(
-        folder_path(&folders[2].remote_id).unwrap(),
+        folder_path(&folders[5].remote_id).unwrap(),
         ["Local Folders", "Invoices", "2024"]
     );
     let one = message_id(&mail(1, ""));
     let (flags, held) = store.message_state(id, &one).unwrap().unwrap();
     assert!(flags.seen && flags.starred && !flags.answered);
-    assert_eq!(held, vec![folders[1].id, folders[2].id]);
+    assert_eq!(held, vec![folders[3].id, folders[5].id]);
     let mut ids = store.remote_ids(id).unwrap();
     ids.sort();
     let mut files = vec![one, message_id(&mail(2, ""))];
     files.sort();
     assert_eq!(ids, files);
-    assert_eq!(sweep(&mailbox, &store).unwrap(), 0);
+    assert_eq!(sweep(&mailbox, &store).unwrap(), Swept::default());
 }
 
 #[test]
@@ -216,27 +316,158 @@ fn only_the_account_on_this_computer_takes_imported_mail() {
     let batch = prepare(&mailbox, other, &[item(&["A"], mail(1, ""))]).unwrap();
     assert!(matches!(batch.save(&mut store), Err(Error::Invalid(_))));
     assert!(store.remote_ids(other).unwrap().is_empty());
-    assert!(matches!(
-        prepare(&mailbox, other, &[item(&[], mail(1, ""))]),
-        Err(Error::Invalid(_))
-    ));
-    assert!(matches!(
-        prepare(&mailbox, other, &[item(&["A", ""], mail(1, ""))]),
-        Err(Error::Invalid(_))
-    ));
 }
 
+/// The files go with the Account only when its removal marked them: a store that was lost or
+/// replaced (deleted to fix a broken cache, an older backup) has no Account on this computer, and
+/// its files are the only copy of that mail.
 #[test]
-fn an_account_with_no_local_mail_left_loses_every_file_at_the_sweep() {
+fn the_files_go_only_when_the_removed_account_gave_them_up() {
     let home = tempfile::tempdir().unwrap();
     let mailbox = LocalMailbox::new(home.path());
     let (mut store, id) = local_store();
-    prepare(&mailbox, id, &[item(&["A"], mail(1, ""))])
+    prepare(
+        &mailbox,
+        id,
+        &[item(&["A"], mail(1, "")), item(&["B"], mail(2, ""))],
+    )
+    .unwrap()
+    .save(&mut store)
+    .unwrap();
+    let ids = [message_id(&mail(1, "")), message_id(&mail(2, ""))];
+
+    // The store is lost: a new store has no Account on this computer.
+    let empty = SqliteStore::in_memory().unwrap();
+    assert_eq!(sweep(&mailbox, &empty).unwrap(), Swept::default());
+    for id in &ids {
+        assert!(mailbox.read(id).is_ok(), "no file is lost");
+    }
+
+    // A removal that did not finish: the Account is still there, and so are its files.
+    mailbox.give_up().unwrap();
+    assert_eq!(sweep(&mailbox, &store).unwrap(), Swept::default());
+    store.remove_account(id).unwrap();
+    assert_eq!(sweep(&mailbox, &store).unwrap(), Swept::default());
+    for id in &ids {
+        assert!(
+            mailbox.read(id).is_ok(),
+            "the mark went with the failed removal"
+        );
+    }
+
+    // The removal as the app does it: the mark, then the Account.
+    mailbox.give_up().unwrap();
+    assert_eq!(sweep(&mailbox, &store).unwrap().removed, 2);
+    for id in &ids {
+        assert!(matches!(mailbox.read(id), Err(Error::NotFound(_))));
+    }
+    assert!(!home.path().join("local-mail").join("removed").exists());
+}
+
+/// A new store with an Account on this computer finds the files of the lost one, and they come
+/// back in the Folder "Recovered", read.
+#[test]
+fn the_files_of_a_lost_store_come_back_to_a_new_account() {
+    let home = tempfile::tempdir().unwrap();
+    let mailbox = LocalMailbox::new(home.path());
+    let (mut old, old_id) = local_store();
+    prepare(&mailbox, old_id, &[item(&["A"], mail(1, ""))])
+        .unwrap()
+        .save(&mut old)
+        .unwrap();
+    drop(old);
+    let (mut store, id) = local_store();
+    let found = sweep(&mailbox, &store).unwrap().found;
+    assert_eq!(found, vec![message_id(&mail(1, ""))]);
+    let items = recovered(&mailbox, &found).unwrap();
+    let result = prepare(&mailbox, id, &items)
         .unwrap()
         .save(&mut store)
         .unwrap();
-    store.remove_account(id).unwrap();
-    assert_eq!(sweep(&mailbox, &store).unwrap(), 1);
+    assert_eq!(result.added, 1);
+    let (flags, held) = store.message_state(id, &found[0]).unwrap().unwrap();
+    assert!(flags.seen);
+    let recovered = store
+        .folders(id)
+        .unwrap()
+        .into_iter()
+        .find(|f| f.name == RECOVERED)
+        .unwrap();
+    assert_eq!(held, vec![recovered.id]);
+    assert_eq!(sweep(&mailbox, &store).unwrap(), Swept::default());
+}
+
+/// A Message the Account has gets the Folders of a later batch, and keeps its flags; one the
+/// person moved to the trash stays there.
+#[test]
+fn a_message_in_a_later_batch_gets_its_other_folder() {
+    let home = tempfile::tempdir().unwrap();
+    let mailbox = LocalMailbox::new(home.path());
+    let (mut store, id) = local_store();
+    for raw in [mail(1, ""), mail(2, "")] {
+        prepare(&mailbox, id, &[item(&["Inbox"], raw)])
+            .unwrap()
+            .save(&mut store)
+            .unwrap();
+    }
+    let (one, two) = (message_id(&mail(1, "")), message_id(&mail(2, "")));
+    store
+        .set_flags(
+            id,
+            &one,
+            Flags {
+                starred: true,
+                ..Flags::default()
+            },
+        )
+        .unwrap();
+    let folders = store.folders(id).unwrap();
+    let find = |name: &str| folders.iter().find(|f| f.name == name).unwrap().id;
+    store
+        .set_message_folders(id, &two, &[find("Trash")])
+        .unwrap();
+    let later = [
+        item(&["Archive", "2024"], mail(1, "Status: RO\r\n")),
+        item(&["Archive", "2024"], mail(2, "")),
+    ];
+    let result = prepare(&mailbox, id, &later)
+        .unwrap()
+        .save(&mut store)
+        .unwrap();
+    assert_eq!((result.added, result.existing), (0, 2));
+    let folders = store.folders(id).unwrap();
+    let find = |name: &str| folders.iter().find(|f| f.name == name).unwrap().id;
+    let (flags, held) = store.message_state(id, &one).unwrap().unwrap();
+    assert!(flags.starred && !flags.seen, "the person's flags stay");
+    assert_eq!(held, vec![find("Inbox"), find("Archive/2024")]);
+    let (_, held) = store.message_state(id, &two).unwrap().unwrap();
+    assert_eq!(held, vec![find("Trash")]);
+}
+
+/// A Folder of the other app with an empty name part does not stop the batch: the part is left
+/// out, and a path with no part left is the Folder "Unnamed".
+#[test]
+fn a_folder_with_no_name_does_not_stop_the_batch() {
+    let home = tempfile::tempdir().unwrap();
+    let mailbox = LocalMailbox::new(home.path());
+    let (mut store, id) = local_store();
+    let items = [
+        item(&[], mail(1, "")),
+        item(&["", ""], mail(2, "")),
+        item(&["A", "", "B"], mail(3, "")),
+    ];
+    let result = prepare(&mailbox, id, &items)
+        .unwrap()
+        .save(&mut store)
+        .unwrap();
+    assert_eq!(result.added, 3);
+    let names: Vec<String> = store
+        .folders(id)
+        .unwrap()
+        .into_iter()
+        .map(|f| f.name)
+        .collect();
+    assert_eq!(names, ["Trash", "Archive", "Unnamed", "A", "A/B"]);
 }
 
 #[tokio::test]
@@ -302,10 +533,12 @@ fn untrusted_bytes_never_panic_the_import() {
         .map(|end| base[..end].to_vec())
         .collect();
     let mut rng = Rng(0x10ca_1001);
-    let pieces: [&[u8]; 9] = [
+    let pieces: [&[u8]; 11] = [
         b"Status:",
         b"X-Status: ",
         b"\r\n",
+        b"\r",
+        b"\n\r",
         b"\n",
         b" ",
         b"\t",
@@ -343,11 +576,19 @@ fn untrusted_bytes_never_panic_the_import() {
             .unwrap()
             .save(&mut store)
             .unwrap();
-        assert!(result.added + result.existing + result.unreadable.len() <= items.len());
+        assert_eq!(
+            result.added + result.existing + result.copies + result.unreadable.len(),
+            items.len()
+        );
+        for &i in &result.unreadable {
+            assert!(!is_mail(&normalize(&items[i].raw)));
+        }
     }
     let ids: HashSet<String> = store.remote_ids(id).unwrap().into_iter().collect();
     for remote_id in &ids {
-        assert_eq!(&message_id(&mailbox.read(remote_id).unwrap()), remote_id);
+        let raw = mailbox.read(remote_id).unwrap();
+        assert_eq!(&message_id(&raw), remote_id);
+        assert!(is_mail(&raw), "only mail is kept");
     }
-    assert_eq!(sweep(&mailbox, &store).unwrap(), 0);
+    assert_eq!(sweep(&mailbox, &store).unwrap(), Swept::default());
 }

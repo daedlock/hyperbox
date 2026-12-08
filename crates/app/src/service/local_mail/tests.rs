@@ -142,7 +142,10 @@ fn the_account_on_this_computer_imports_exports_and_survives_a_restart() {
         let mailbox = hyperbox_backends::local::LocalMailbox::new(dir.path());
         assert!(matches!(mailbox.read(&gone), Err(Error::NotFound(_))));
 
-        // A file a cut import left, with no row.
+        // A file a cut import left, with no row: its journal names it.
+        let _cut = mailbox
+            .journal(&[hyperbox_backends::local::message_id(&mail(9, ""))])
+            .unwrap();
         mailbox.put(&mail(9, "")).unwrap();
         service.engine.shutdown().await;
         id
@@ -173,5 +176,99 @@ fn the_account_on_this_computer_imports_exports_and_survives_a_restart() {
             Err(Error::Invalid(_))
         ));
         after.engine.shutdown().await;
+    });
+}
+
+fn all_pages(service: &Service, id: AccountId) -> LocalPage {
+    service.runtime.block_on(async {
+        let mut all = LocalPage::default();
+        let mut from = None;
+        loop {
+            let page = service.local_messages(id, from, 2).await.unwrap();
+            if page.messages.is_empty() && page.missing.is_empty() {
+                return all;
+            }
+            all.messages.extend(page.messages);
+            all.missing.extend(page.missing);
+            from = page.next;
+        }
+    })
+}
+
+/// The files are the only copy of this mail. A store that is deleted (the usual fix for a
+/// broken cache of server mail) loses no file, and the mail comes back with the account; a file
+/// that is gone does not stop an export; the removal of the account deletes its files, and says
+/// how many messages go first.
+#[test]
+fn the_mail_on_this_computer_outlives_its_store_and_goes_only_with_its_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = Arc::new(MemorySecrets::new());
+    let service = real_service(dir.path(), secrets.clone());
+    let mailbox = hyperbox_backends::local::LocalMailbox::new(dir.path());
+    let ids: Vec<String> = (1..=3)
+        .map(|n| hyperbox_backends::local::message_id(&mail(n, "")))
+        .collect();
+    service.runtime.block_on(async {
+        let id = service.local_account(true).await.unwrap().unwrap();
+        let items = (1..=3)
+            .map(|n| item(&["Local Folders", "Notes"], None, mail(n, ""), false))
+            .collect();
+        assert_eq!(service.import_batch(id, items).await.unwrap().added, 3);
+        service.engine.shutdown().await;
+    });
+    drop(service);
+
+    for name in ["mail.sqlite", "mail.sqlite-wal", "mail.sqlite-shm"] {
+        let _ = std::fs::remove_file(dir.path().join(name));
+    }
+    let service = real_service(dir.path(), secrets.clone());
+    let id = service.runtime.block_on(async {
+        assert_eq!(service.local_account(false).await.unwrap(), None);
+        for id in &ids {
+            assert!(mailbox.read(id).is_ok(), "the start kept every file");
+        }
+        service.local_account(true).await.unwrap().unwrap()
+    });
+    let page = all_pages(&service, id);
+    let mut back: Vec<String> = page
+        .messages
+        .iter()
+        .map(|m| {
+            assert_eq!(m.folder, ["Recovered"]);
+            assert!(m.flags.seen);
+            hyperbox_backends::local::message_id(&m.raw)
+        })
+        .collect();
+    back.sort();
+    let mut want = ids.clone();
+    want.sort();
+    assert_eq!(back, want, "the account took its files back");
+
+    // A file that is gone: the export names it and goes on.
+    std::fs::remove_file(
+        dir.path()
+            .join("local-mail")
+            .join(&ids[1][..2])
+            .join(format!("{}.eml", ids[1])),
+    )
+    .unwrap();
+    let page = all_pages(&service, id);
+    assert_eq!(page.messages.len(), 2);
+    assert_eq!(
+        page.missing,
+        vec![MissingMessage {
+            folder: vec!["Recovered".into()],
+            subject: "Note 2".into()
+        }]
+    );
+
+    service.runtime.block_on(async {
+        assert_eq!(service.local_message_count(id).await, 3);
+        service.remove_account(id).await.unwrap();
+        for id in &ids {
+            assert!(matches!(mailbox.read(id), Err(Error::NotFound(_))));
+        }
+        assert_eq!(service.local_account(false).await.unwrap(), None);
+        service.engine.shutdown().await;
     });
 }

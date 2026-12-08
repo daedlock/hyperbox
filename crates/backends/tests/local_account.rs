@@ -16,10 +16,11 @@ use hyperbox_store::SqliteStore;
 use hyperbox_sync::{AccountState, DEFAULT_POLL, DEFAULT_UNDO_WINDOW, Engine, Event};
 
 const MESSAGES: u32 = 120;
-const BATCH: usize = 25;
+/// Not a multiple of 5: the copy of message 23 (item 24) is in the next batch.
+const BATCH: usize = 24;
 
-/// A message with an attached file. Every fifth one comes again with another read state, as two
-/// mbox files of one app can hold it.
+/// A message with an attached file. Every fifth item is the message before it again, with
+/// another read state and in another folder, as two mbox files of one app can hold it.
 fn raw(n: u32, status: &str) -> Vec<u8> {
     let filler = "Line of the invoice text.\r\n".repeat(60);
     format!(
@@ -78,7 +79,8 @@ fn items() -> Vec<ImportItem> {
         .collect()
 }
 
-/// The import as the app runs it: each batch's files, then its rows.
+/// The import as the app runs it: each batch's files, then its rows. Returns how many messages
+/// were added and how many were there.
 fn import(store: &mut dyn Store, mailbox: &LocalMailbox, account: AccountId) -> (usize, usize) {
     let (mut added, mut existing) = (0, 0);
     for batch in items().chunks(BATCH) {
@@ -87,6 +89,11 @@ fn import(store: &mut dyn Store, mailbox: &LocalMailbox, account: AccountId) -> 
             .save(store)
             .unwrap();
         assert!(result.unreadable.is_empty());
+        assert_eq!(
+            result.added + result.existing + result.copies,
+            batch.len(),
+            "every item is counted once"
+        );
         added += result.added;
         existing += result.existing;
     }
@@ -119,7 +126,7 @@ fn seen(store: &dyn Store, account: AccountId) -> Seen {
     (list, messages)
 }
 
-/// The ids of the files in the mailbox, and every name in it that is not one.
+/// The ids of the files in the mailbox, and every other name in it (temporary files, journals).
 fn files(home: &Path) -> (BTreeSet<String>, Vec<String>) {
     let mut ids = BTreeSet::new();
     let mut other = Vec::new();
@@ -127,7 +134,13 @@ fn files(home: &Path) -> (BTreeSet<String>, Vec<String>) {
         return (ids, other);
     };
     for folder in folders {
-        for file in std::fs::read_dir(folder.unwrap().path()).unwrap() {
+        let folder = folder.unwrap();
+        if !folder.path().is_dir() {
+            // A journal or the removal mark.
+            other.push(folder.file_name().to_string_lossy().into_owned());
+            continue;
+        }
+        for file in std::fs::read_dir(folder.path()).unwrap() {
             let name = file.unwrap().file_name().to_string_lossy().into_owned();
             match name.strip_suffix(".eml") {
                 Some(id) if id.len() == 64 => {
@@ -222,6 +235,8 @@ fn an_import_killed_at_any_write_ends_as_one_that_was_not() {
             "files" => {}
             "half" => {
                 // Inside the batch's files: some are whole, one is cut in its temporary file.
+                let ids: Vec<String> = next.iter().map(|i| local::message_id(&i.raw)).collect();
+                mailbox.journal(&ids).unwrap();
                 for item in &next[..next.len() / 2] {
                     mailbox.put(&item.raw).unwrap();
                 }
@@ -251,7 +266,8 @@ fn an_import_killed_at_any_write_ends_as_one_that_was_not() {
         let mut store = SqliteStore::open(reference_home.path().join("mail.sqlite")).unwrap();
         let mailbox = LocalMailbox::new(reference_home.path());
         let (added, existing) = import(&mut store, &mailbox, account);
-        assert_eq!((added, existing), (96, 0), "every fifth message is a copy");
+        // Every fifth item is a copy; one copy is in the batch after its first item.
+        assert_eq!((added, existing), (96, 1));
         seen(&store, account)
     };
     let took = started.elapsed().as_micros() as u64;
@@ -277,7 +293,12 @@ fn an_import_killed_at_any_write_ends_as_one_that_was_not() {
         // The restart: the sweep, then the whole import again.
         let mut store = SqliteStore::open(home.path().join("mail.sqlite")).unwrap();
         let mailbox = LocalMailbox::new(home.path());
-        local::sweep(&mailbox, &store).unwrap();
+        let swept = local::sweep(&mailbox, &store).unwrap();
+        assert_eq!(
+            swept.found,
+            Vec::<String>::new(),
+            "{cut}: every orphan was journaled"
+        );
         assert_eq!(
             files(home.path()),
             (rows.clone(), Vec::new()),
@@ -285,7 +306,7 @@ fn an_import_killed_at_any_write_ends_as_one_that_was_not() {
         );
         let (added, existing) = import(&mut store, &mailbox, account);
         assert_eq!(added, 96 - rows.len(), "{cut}");
-        assert_eq!(existing, rows.len(), "{cut}");
+        assert_eq!(existing, rows.len() + 1, "{cut}");
         assert_eq!(seen(&store, account), reference, "{cut}");
         let ids: BTreeSet<String> = reference.1.keys().cloned().collect();
         assert_eq!(files(home.path()), (ids, Vec::new()), "{cut}: the files");
@@ -293,15 +314,27 @@ fn an_import_killed_at_any_write_ends_as_one_that_was_not() {
 }
 
 /// A second import of the same mail adds nothing, also when the other app changed the read
-/// state; the person's own changes since the first import stay.
+/// state; the person's own changes since the first import stay, and a message in the trash does
+/// not come back to its folders.
 #[test]
 fn a_second_import_adds_nothing_and_keeps_the_persons_changes() {
     let (home, account) = new_home();
     let mut store = SqliteStore::open(home.path().join("mail.sqlite")).unwrap();
     let mailbox = LocalMailbox::new(home.path());
-    assert_eq!(import(&mut store, &mailbox, account), (96, 0));
+    assert_eq!(import(&mut store, &mailbox, account), (96, 1));
     let first = local::message_id(&raw(0, ""));
     store.set_flags(account, &first, Flags::default()).unwrap();
+    // A message in two folders that the person threw away stays only in the trash.
+    let thrown = local::message_id(&raw(23, ""));
+    let trash = store
+        .folders(account)
+        .unwrap()
+        .into_iter()
+        .find(|f| f.role == Some(FolderRole::Trash))
+        .unwrap();
+    store
+        .set_message_folders(account, &thrown, &[trash.id])
+        .unwrap();
     let changed = seen(&store, account);
     let again: Vec<ImportItem> = items()
         .into_iter()
@@ -319,8 +352,8 @@ fn a_second_import_adds_nothing_and_keeps_the_persons_changes() {
             .unwrap();
         total = (total.0 + r.added, total.1 + r.existing);
     }
-    // The second copy of every fifth message is in the same batch as the first: 96 found.
-    assert_eq!(total, (0, 96));
+    // 96 messages, and the copy of message 23 in the batch after it.
+    assert_eq!(total, (0, 97));
     assert_eq!(seen(&store, account), changed);
 }
 
@@ -347,6 +380,8 @@ fn the_sweep_keeps_every_file_with_a_row_and_a_cut_delete_leaves_only_an_orphan(
                 local::message_id(&raw(0, "")),
                 local::message_id(&raw(1, "")),
             ];
+            // As the app deletes: the journal, the rows, then the files.
+            LocalMailbox::new(&home).journal(&gone).unwrap();
             assert_eq!(
                 engine.remove_local(account, gone.clone()).await.unwrap(),
                 gone
@@ -373,12 +408,15 @@ fn the_sweep_keeps_every_file_with_a_row_and_a_cut_delete_leaves_only_an_orphan(
         "the files stay until the rows are gone"
     );
     let mailbox = LocalMailbox::new(home.path());
-    assert_eq!(local::sweep(&mailbox, &store).unwrap(), 2);
+    assert_eq!(local::sweep(&mailbox, &store).unwrap().removed, 2);
     assert_eq!(files(home.path()).0, rows);
     for id in &rows {
         assert!(mailbox.read(id).is_ok());
     }
-    assert_eq!(local::sweep(&mailbox, &store).unwrap(), 0);
+    assert_eq!(
+        local::sweep(&mailbox, &store).unwrap(),
+        local::Swept::default()
+    );
 }
 
 async fn engine(home: &Path) -> Engine {
@@ -415,8 +453,8 @@ async fn message(engine: &Engine, account: AccountId, remote_id: &str) -> Messag
         .unwrap()
 }
 
-/// The engine with the account on this computer: a flag change, a move to another local folder
-/// and a move to the trash change the store and stay after a restart; the bodies and the files
+/// The engine with the account on this computer: a flag change, a move to another local folder,
+/// archive and its undo, and a move to the trash change the store and stay after a restart; the bodies and the files
 /// read back from the files; the account is always idle, never syncs or fails; a send is
 /// refused before the Outbox; a folder open and a server search find nothing more.
 #[tokio::test(flavor = "multi_thread")]
@@ -471,6 +509,33 @@ async fn the_engine_changes_the_account_on_this_computer_only_in_the_store() {
         .await
         .unwrap();
     engine.trash(thread(second.clone()).await).await.unwrap();
+    // Archive and its undo: the account has its own Archive folder.
+    let fourth = local::message_id(&raw(3, ""));
+    let archive = find("Archive");
+    let held = |remote: String| {
+        let engine = &engine;
+        async move {
+            let (_, held) = engine
+                .read(move |s| s.message_state(id, &remote))
+                .await
+                .unwrap()
+                .unwrap();
+            held.into_iter().collect::<BTreeSet<_>>()
+        }
+    };
+    engine.archive(thread(fourth.clone()).await).await.unwrap();
+    assert_eq!(
+        held(fourth.clone()).await,
+        BTreeSet::from([invoices, archive])
+    );
+    engine
+        .unarchive(thread(fourth.clone()).await)
+        .await
+        .unwrap();
+    assert_eq!(
+        held(fourth.clone()).await,
+        BTreeSet::from([inbox, invoices])
+    );
     // The loop applies the actions at once; a failed one would be reported.
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(engine.failed_actions(id).await.unwrap().is_empty());
@@ -570,5 +635,52 @@ async fn the_engine_changes_the_account_on_this_computer_only_in_the_store() {
     assert_eq!(held, vec![invoices]);
     assert!(store.message_state(id, &second).unwrap().is_none());
     assert!(store.message_state(id, &third).unwrap().is_some());
-    assert_eq!(local::sweep(&mailbox, &store).unwrap(), 0);
+    assert_eq!(
+        local::sweep(&mailbox, &store).unwrap(),
+        local::Swept::default()
+    );
+}
+
+/// Each file is synced, but each folder only once per batch, and a few files at a time: 2,000
+/// messages write in about a second on a Linux disk. With a folder sync after each file they
+/// took 12 s, and much longer on a Mac, where a sync is a full flush. The disk sets the speed,
+/// so the test compares a batch with files written one at a time (`put`) on the same disk.
+#[test]
+fn an_import_writes_its_files_with_one_folder_sync_per_batch() {
+    let note = |n: u32| {
+        format!(
+            "From: lina@example.com\r\nSubject: Note {n}\r\nMessage-ID: <note-{n}@example.com>\r\n\r\nNote {n}\r\n"
+        )
+        .into_bytes()
+    };
+    let (home, account) = new_home();
+    let mut store = SqliteStore::open(home.path().join("mail.sqlite")).unwrap();
+    let mailbox = LocalMailbox::new(home.path());
+    let one_by_one = Instant::now();
+    for n in 0..200 {
+        mailbox.put(&note(100_000 + n)).unwrap();
+    }
+    let single = one_by_one.elapsed() / 200;
+
+    let items: Vec<ImportItem> = (0..2000)
+        .map(|n| ImportItem {
+            folder: vec!["Inbox".into()],
+            role: Some(FolderRole::Inbox),
+            raw: note(n),
+            flags: Flags::default(),
+        })
+        .collect();
+    let mut files = Duration::ZERO;
+    for batch in items.chunks(500) {
+        let written = Instant::now();
+        let batch = local::prepare(&mailbox, account, batch).unwrap();
+        files += written.elapsed();
+        assert_eq!(batch.save(&mut store).unwrap().added, 500);
+    }
+    let batched = files / 2000;
+    eprintln!("a file alone: {single:?}, in a batch: {batched:?}, 2,000 files: {files:?}");
+    assert!(
+        files < Duration::from_secs(1) || batched * 2 < single,
+        "2,000 files took {files:?}: {batched:?} each, {single:?} alone"
+    );
 }

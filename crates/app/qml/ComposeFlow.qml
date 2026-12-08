@@ -85,6 +85,14 @@ Item {
     }
     // The sender with `address` (the From pickers, the last From of a new message).
     function senderAt(address) { return senders.find(s => sameAddress(s.address, address)) ?? null }
+    // A draft of an account that cannot send (a draft imported to the mail on this computer)
+    // opens from the address used last, as a new message does. `all`: every account, with the
+    // ones that cannot send.
+    function withSendingAccount(state, all) {
+        if (!state || state.account === -1 || !all.some(a => a.id === state.account && a.canSend === false)) return state
+        const from = senderAt(settings.lastFrom) ?? accountAt(settings.lastFrom)
+        return Object.assign({}, state, { account: from ? (from.account ?? from.id) : -1, from: from?.address ?? "" })
+    }
     function withAvailableSender(state) {
         if (!state || state.account === -1 || account(state.account)) return state
         return Object.assign({}, state, {account: -1})
@@ -230,6 +238,7 @@ Item {
     // An offline or missing original still allows editing the saved text in the sheet.
     Timer { id: replyLoadDeadline; interval: 1500; onTriggered: flow.finishOpeningReply() }
     function restored(state) {
+        state = withSendingAccount(state, JSON.parse(MailService.accountsJson))
         state.key = nextKey++
         if (state.signature === undefined) state.signature = null
         if (!state.draftId) state.draftId = Composer.newDraftId()

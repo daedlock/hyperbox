@@ -12,6 +12,7 @@ mod client;
 mod count;
 mod event;
 mod settings;
+mod stack;
 mod store;
 
 use std::path::PathBuf;
@@ -28,6 +29,7 @@ pub use client::{ENDPOINT, HttpTransport, Sent, Transport};
 pub use count::Count;
 pub use event::*;
 pub use settings::{Rule, Setting, Settings};
+pub use stack::StackReport;
 use store::{DAY_MS, MINUTE_MS, Queued, State};
 
 /// The first send after a start, so the mail store and the window come first.
@@ -171,7 +173,10 @@ pub fn global() -> Option<&'static Analytics> {
     GLOBAL.get()
 }
 
+/// Sends `event`, and keeps its name as the newest event before a crash (also when nothing is
+/// sent: a crash report on disk names them too).
 pub fn record(event: Event) {
+    hyperbox_crash::crumb(event.name());
     if let Some(a) = GLOBAL.get() {
         a.record(event);
     }

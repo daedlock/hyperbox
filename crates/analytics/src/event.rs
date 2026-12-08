@@ -6,6 +6,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::settings::{Setting, Settings};
+use crate::stack::StackReport;
 
 /// A closed set of names: `as_str` gives the name that goes out, `parse` reads one (from QML).
 macro_rules! names {
@@ -169,6 +170,20 @@ names!(
     Screen { Mail = "mail", Calendar = "calendar", Settings = "settings", Compose = "compose", Booking = "booking", Other = "other" }
 );
 
+impl Screen {
+    /// Its name among the events before a crash.
+    pub fn crumb(self) -> &'static str {
+        match self {
+            Screen::Mail => "app.screen.mail",
+            Screen::Calendar => "app.screen.calendar",
+            Screen::Settings => "app.screen.settings",
+            Screen::Compose => "app.screen.compose",
+            Screen::Booking => "app.screen.booking",
+            Screen::Other => "app.screen.other",
+        }
+    }
+}
+
 names!(
     Step {
         Started = "started", ProviderChosen = "provider_chosen", SignedIn = "signed_in",
@@ -274,6 +289,10 @@ impl SourcePlace {
             && line < 1_000_000;
         ok.then(|| SourcePlace(format!("{file}:{line}")))
     }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 /// One of the app's QML files (`ListPane.qml`), by name only.
@@ -350,10 +369,21 @@ pub enum Event {
         ran_s: Option<u64>,
         screen: Option<Screen>,
         panic_at: Option<SourcePlace>,
+        /// Where it crashed: a panic's, a fatal signal's or a hang's stack that the run left.
+        stack: Option<StackReport>,
     },
     Hang {
         seconds: u64,
         screen: Option<Screen>,
+        /// The GUI thread's stack while it did not answer.
+        stack: Option<StackReport>,
+    },
+    /// A panic on a thread other than the GUI thread: that thread or task ended, the app runs on.
+    Panicked(StackReport),
+    /// `log::error!` lines in one place of our code, each minute.
+    ErrorLogged {
+        place: SourcePlace,
+        count: u64,
     },
     QmlError {
         file: QmlFile,
@@ -400,6 +430,8 @@ impl Event {
             Event::SendFailed { .. } => "app.mail.send.failed",
             Event::Crash { .. } => "app.crashed",
             Event::Hang { .. } => "app.hung",
+            Event::Panicked(_) => "app.panicked",
+            Event::ErrorLogged { .. } => "app.error.logged",
             Event::QmlError { .. } => "app.ui.qml.failed",
             Event::RenderFallback { .. } => "app.mail.render.failed",
             Event::Update { step, .. } => match step {
@@ -481,7 +513,11 @@ impl Event {
                 ran_s,
                 screen,
                 panic_at,
+                stack,
             } => {
+                if let Some(stack) = stack {
+                    put("stack", stack.json());
+                }
                 if let Some(s) = ran_s {
                     put("ran_s", json!(s));
                 }
@@ -492,8 +528,15 @@ impl Event {
                     put("panic_at", json!(place.0));
                 }
             }
-            Event::Hang { seconds, screen } => {
+            Event::Hang {
+                seconds,
+                screen,
+                stack,
+            } => {
                 put("seconds", json!(seconds));
+                if let Some(stack) = stack {
+                    put("stack", stack.json());
+                }
                 if let Some(screen) = screen {
                     put("screen", json!(screen.as_str()));
                 }
@@ -504,6 +547,11 @@ impl Event {
                 put("count", json!(count));
             }
             Event::RenderFallback { count } => put("count", json!(count)),
+            Event::Panicked(stack) => put("stack", stack.json()),
+            Event::ErrorLogged { place, count } => {
+                put("place", json!(place.0));
+                put("count", json!(count));
+            }
             Event::Update { to_version, .. } => {
                 if let Some(v) = to_version {
                     put("to_version", json!(v.0));

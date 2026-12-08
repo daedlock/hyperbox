@@ -1,7 +1,9 @@
 //! Crash reports: a panic writes `crash-<time>.txt` next to the log files (the message, the
-//! place, a backtrace, the version and the system), then Rust's default hook runs. The next
-//! start says in the log which reports are new. docs/adr/0018 says why a panic on the GUI
-//! thread still stops the app.
+//! place, a backtrace, the stack with its modules, the version and the system) and the stack as
+//! `crash-<time>.stack`, then Rust's default hook runs. The next start says in the log which
+//! reports are new. docs/adr/0018 says why a panic on the GUI thread still stops the app; a
+//! panic on another thread ends only that thread or task, and the usage report sends it at once
+//! (docs/adr/0026).
 
 use std::cell::RefCell;
 use std::fs::{self, OpenOptions};
@@ -9,6 +11,8 @@ use std::io::{self, Write};
 use std::panic::{self, PanicHookInfo};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+use hyperbox_crash::{Kind, Stack};
 
 use super::logger;
 use super::redact::redact;
@@ -71,6 +75,15 @@ fn write(dir: &Path, system: &str, info: &PanicHookInfo) -> io::Result<PathBuf> 
                 "{PREFIX}{}{SUFFIX}",
                 now.strftime("%Y%m%d-%H%M%S%.3f")
             ));
+            let stack = stack(info);
+            if let Some(stack) = &stack {
+                let _ = stack.save(&path.with_extension("stack"));
+                if !stack.gui_thread {
+                    hyperbox_analytics::record(hyperbox_analytics::Event::Panicked(
+                        hyperbox_analytics::StackReport::new(stack.clone()),
+                    ));
+                }
+            }
             let report = format!(
                 "Hyperbox crash report\n\
                  time: {}\n\
@@ -79,12 +92,14 @@ fn write(dir: &Path, system: &str, info: &PanicHookInfo) -> io::Result<PathBuf> 
                  panic: {}\n\
                  at: {}\n\
                  \n\
-                 backtrace:\n{}\n",
+                 backtrace:\n{}\n\
+                 stack:\n{}",
                 now.strftime("%Y-%m-%d %H:%M:%S%.3f %:z"),
                 std::thread::current().name().unwrap_or("unnamed"),
                 message(info),
                 location(info),
                 redact(&std::backtrace::Backtrace::force_capture().to_string()),
+                stack.as_ref().map(super::stacks::text).unwrap_or_default(),
             );
             (path, report)
         }
@@ -97,6 +112,23 @@ fn write(dir: &Path, system: &str, info: &PanicHookInfo) -> io::Result<PathBuf> 
         .open(&path)?
         .write_all(report.as_bytes())?;
     Ok(path)
+}
+
+/// This thread's stack, with the panic's text only when it is static text in the code (a
+/// formatted one, such as an `unwrap` of an error, can hold mail data). None for a panic inside
+/// the capture itself.
+fn stack(info: &PanicHookInfo) -> Option<Stack> {
+    thread_local! {
+        static CAPTURING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if CAPTURING.replace(true) {
+        return None;
+    }
+    let text = info.payload().downcast_ref::<&'static str>().copied();
+    // The two innermost frames are the unwinder's call and the capture.
+    let stack = hyperbox_crash::capture(Kind::Panic, hyperbox_crash::on_watched_thread(), text, 2);
+    CAPTURING.set(false);
+    Some(stack)
 }
 
 fn message(info: &PanicHookInfo) -> String {

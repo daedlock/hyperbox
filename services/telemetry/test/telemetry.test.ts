@@ -249,3 +249,81 @@ test("every kind in schema.json is known", () => {
   ];
   for (const rule of rules) assert.doesNotThrow(() => allowed(rule as string | string[], null));
 });
+
+// A stack as crates/analytics/src/stack.rs sends it: the crash in the app binary, one frame in a
+// library with its exported name, and the events before it.
+const STACK = {
+  kind: "signal",
+  thread: "gui",
+  signal: "SIGSEGV",
+  frames: [
+    { addr: "0x5581aa10", image: 0 },
+    { addr: "0x7f10c2201234", image: 1, function: "QQuickItem::polish()" },
+    { addr: "0x5581ab00", image: 0 },
+  ],
+  images: [
+    { type: "elf", debug_id: "85095c9b-6092-9903-1a35-c0c2b8a8a7f9", code_id: "9b44085924603099ca8f2200b6c352c7af03505e", addr: "0x5581a000", size: 88432920, vmaddr: "0x0", file: "hyperbox" },
+    { type: "elf", debug_id: "11111111-2222-3333-4444-555555555555", addr: "0x7f10c2000000", size: 4000000, vmaddr: "0x0", file: "libQt6Quick.so.6" },
+  ],
+  recent: [{ event: "app.mail.thread.opened", ago_s: 4 }],
+};
+
+test("a crash with a stack goes to error tracking as raw frames and debug images", async () => {
+  const calls = capture();
+  const res = await worker.fetch(post({ id: ID, common: good.common, events: [
+    { event: "app.crashed", at: NOW, props: { ran_s: 30, screen: "mail", stack: { ...STACK, extra: "dropped" } } },
+  ] }), env());
+  assert.equal(res.status, 204);
+  const [crash, issue] = calls[0].body.batch;
+  assert.equal(crash.properties.stack, undefined, "the stack goes only with $exception");
+  const p = issue.properties;
+  const item = p.$exception_list[0];
+  assert.equal(item.type, "SIGSEGV");
+  assert.equal(item.mechanism.handled, false);
+  assert.equal(item.stacktrace.type, "raw");
+  // Outermost first, as PostHog reads them; the crash is the last frame.
+  assert.deepEqual(item.stacktrace.frames.map((f: any) => f.instruction_addr), ["0x5581ab00", "0x7f10c2201234", "0x5581aa10"]);
+  assert.equal(item.stacktrace.frames[2].in_app, true);
+  assert.equal(item.stacktrace.frames[1].in_app, false);
+  assert.equal(item.stacktrace.frames[1].function, "QQuickItem::polish()");
+  assert.equal(item.stacktrace.frames[1].client_resolved, true);
+  assert.equal(item.stacktrace.frames[2].image_addr, "0x5581a000");
+  assert.equal(p.$debug_images[0].debug_id, STACK.images[0].debug_id);
+  assert.equal(p.$debug_images[0].code_file, "hyperbox");
+  assert.equal(p.$debug_images[0].arch, "x86_64");
+  assert.equal(p.$exception_fingerprint, undefined, "PostHog groups by the frames");
+  assert.equal(p.$exception_level, "fatal");
+  assert.deepEqual(p.recent_events, STACK.recent);
+  assert.equal(JSON.stringify(calls[0].body).includes("dropped"), false);
+});
+
+test("a hang, a worker panic and a logged error reach error tracking", () => {
+  const hang = exception("app.hung", { seconds: 9, screen: "mail", stack: { ...STACK, kind: "hang", signal: undefined } })!;
+  assert.equal((hang.$exception_list as any)[0].type, "Hang");
+  assert.equal((hang.$exception_list as any)[0].mechanism.handled, true);
+  const panic = exception("app.panicked", { stack: { ...STACK, kind: "panic", thread: "other", signal: undefined, message: "called `Option::unwrap()` on a `None` value" } })!;
+  assert.equal((panic.$exception_list as any)[0].value, "called `Option::unwrap()` on a `None` value");
+  assert.equal(panic.thread, "other");
+  const logged = exception("app.error.logged", { place: "crates/sync/src/engine.rs:40", count: 3 })!;
+  assert.equal(logged.$exception_fingerprint, "log:crates/sync/src/engine.rs:40");
+  assert.equal((logged.$exception_list as any)[0].stacktrace.frames[0].lineno, 40);
+});
+
+test("a stack with a path, a long text or a bad address is dropped whole", () => {
+  const bad = [
+    { ...STACK, images: [{ ...STACK.images[0], file: "/home/someone/hyperbox" }] },
+    { ...STACK, message: "x".repeat(201) },
+    { ...STACK, message: "line\nbreak" },
+    { ...STACK, frames: [{ addr: "1234" }] },
+    { ...STACK, frames: [{ addr: "0x1", image: 5 }] },
+    { ...STACK, frames: [] },
+    { ...STACK, frames: Array(65).fill({ addr: "0x1" }) },
+    { ...STACK, recent: [{ event: "someone@example.com", ago_s: 1 }] },
+    { ...STACK, signal: "SIGKILL" },
+    { ...STACK, kind: "other" },
+  ];
+  for (const stack of bad) {
+    const out = check({ id: ID, common: good.common, events: [{ event: "app.panicked", at: NOW, props: { stack } }] }, NOW)!;
+    assert.equal(out.events[0].props.stack, undefined, JSON.stringify(stack).slice(0, 80));
+  }
+});

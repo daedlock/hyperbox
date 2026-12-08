@@ -1,5 +1,5 @@
 //! What a person attaches to a bug report: the log files, the crash reports and the hang
-//! reports, in the profile's logs folder (`hyperbox_core::profile::logs`), without personal data.
+//! reports with their stacks, in the profile's logs folder (`hyperbox_core::profile::logs`), without personal data.
 //! docs/adr/0018, docs/bug-report.md.
 
 mod crash;
@@ -7,6 +7,9 @@ mod hang;
 mod logger;
 mod qt;
 pub mod redact;
+mod stacks;
+
+pub use stacks::{native_stack, run_started};
 
 use std::ffi::{CStr, c_char};
 
@@ -21,8 +24,8 @@ unsafe extern "C" {
     fn qVersion() -> *const c_char;
 }
 
-/// The app's start: the logger (stderr and the log file), the crash report hook, and a note
-/// of the crash reports since the last start. Call it first in `main`.
+/// The app's start: the logger (stderr and the log file), the crash report hook, the stack of a
+/// fatal signal, and a note of the crash reports since the last start. Call it first in `main`.
 pub fn start() {
     let dir = profile::logs();
     logger::init(Some(&dir));
@@ -30,12 +33,22 @@ pub fn start() {
     let system = system();
     log::info!("{}", system.trim_end().replace('\n', "; "));
     crash::install_hook(dir.clone(), system);
+    stacks::start(&dir);
     crash::note_earlier(&dir);
+    stacks::note_earlier(&dir);
 }
 
-/// Writes a hang report when the window stops answering. Call after the QGuiApplication exists,
-/// from the GUI thread.
+/// The clean end of a run.
+pub fn ended() {
+    stacks::ended(&profile::logs());
+}
+
+/// Writes a hang report with the GUI thread's stack when the window stops answering. Call after
+/// the QGuiApplication exists, from the GUI thread.
 pub fn watch_hangs() {
+    if let Err(e) = hyperbox_crash::watch_thread() {
+        log::warn!("hang reports without a stack: {e}");
+    }
     hang::start(profile::logs(), system());
 }
 

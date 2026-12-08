@@ -27,6 +27,7 @@ hyperbox-core.workspace = true
 hyperbox-mcp.workspace = true
 hyperbox-ai = { path = "../ai" }
 hyperbox-analytics = { path = "../analytics" }
+hyperbox-crash = { path = "../crash" }
 hyperbox-signature = { path = "../signature" }
 # The image host names an image by the SHA-256 of its bytes; its install key is random.
 sha2 = "0.10"

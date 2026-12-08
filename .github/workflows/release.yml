@@ -218,6 +218,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "v$VERSION" files/* --repo "$GITHUB_REPOSITORY" --clobber
+      # The symbols of this build's binary (line tables), so PostHog names the frames of the crash
+      # and hang stacks it sends (docs/adr/0026). posthog-cli matches them by the build ID (ELF) or
+      # the UUID (dSYM). Without the key, stacks of this release show addresses only.
+      - name: Symbols to PostHog
+        if: ${{ !inputs.dry_run }}
+        env:
+          POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+          POSTHOG_CLI_HOST: https://eu.posthog.com
+          POSTHOG_CLI_PROJECT_ID: "388262"
+        run: |
+          if [ -z "$POSTHOG_CLI_API_KEY" ]; then
+            echo "::warning::secret POSTHOG_CLI_API_KEY is not set: the crash stacks of this release name no Hyperbox function"
+            exit 0
+          fi
+          npm install -g @posthog/cli@0.20.2
+          posthog-cli symbol-sets upload --directory dist/symbols --release-name hyperbox --release-version "$VERSION"
       # The sums, for publish and aur (small; the files themselves go to the release).
       - uses: actions/upload-artifact@v4
         with:
@@ -360,6 +376,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "v$VERSION" files/* --repo "$GITHUB_REPOSITORY" --clobber
+      # The symbols of this build's binary (line tables), so PostHog names the frames of the crash
+      # and hang stacks it sends (docs/adr/0026). posthog-cli matches them by the build ID (ELF) or
+      # the UUID (dSYM). Without the key, stacks of this release show addresses only.
+      - name: Symbols to PostHog
+        if: ${{ !inputs.dry_run }}
+        env:
+          POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+          POSTHOG_CLI_HOST: https://eu.posthog.com
+          POSTHOG_CLI_PROJECT_ID: "388262"
+        run: |
+          if [ -z "$POSTHOG_CLI_API_KEY" ]; then
+            echo "::warning::secret POSTHOG_CLI_API_KEY is not set: the crash stacks of this release name no Hyperbox function"
+            exit 0
+          fi
+          npm install -g @posthog/cli@0.20.2
+          posthog-cli symbol-sets upload --directory dist/symbols --release-name hyperbox --release-version "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: sums-macos-${{ matrix.arch }}

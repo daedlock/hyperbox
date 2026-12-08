@@ -118,6 +118,7 @@ fn main() {
         primary.stop_accepting();
         hyperbox::analytics::quit();
     }
+    hyperbox::diagnostics::ended();
     #[cfg(feature = "updater")]
     hyperbox::updater::apply_on_quit();
     hyperbox::updates::after_quit();

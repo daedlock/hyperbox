@@ -3,9 +3,10 @@
 // reaches PostHog without passing here.
 
 import schema from "./schema.json" with { type: "json" };
+import { cleanStack, type Stack } from "./stack.ts";
 
 type Rule = string | string[];
-type Props = Record<string, string | number | boolean>;
+type Props = Record<string, string | number | boolean | Stack>;
 
 /** The value kinds that schema.json names. */
 const KINDS: Record<string, (v: unknown) => boolean> = {
@@ -19,6 +20,8 @@ const KINDS: Record<string, (v: unknown) => boolean> = {
   qml_file: (v) => typeof v === "string" && /^[A-Za-z0-9_]{1,60}\.qml$/.test(v),
   // The name of one setting in schema.json's "settings".
   setting: (v) => typeof v === "string" && Object.hasOwn(schema.settings, v),
+  // A crash's, a hang's or a panic's stack (stack.ts); pick keeps only its known fields.
+  stack: (v) => cleanStack(v) !== undefined,
 };
 
 /** Each event's rules, with "$settings" turned into every setting's rule. */
@@ -59,7 +62,10 @@ function pick(rules: Record<string, Rule>, given: unknown): Props {
   if (!given || typeof given !== "object") return out;
   for (const [name, value] of Object.entries(given)) {
     const rule = rules[name];
-    if (rule !== undefined && allowed(rule, value)) out[name] = value as Props[string];
+    if (rule === "stack") {
+      const stack = cleanStack(value);
+      if (stack) out[name] = stack;
+    } else if (rule !== undefined && allowed(rule, value)) out[name] = value as Props[string];
   }
   return out;
 }

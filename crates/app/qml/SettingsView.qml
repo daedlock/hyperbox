@@ -40,6 +40,7 @@ AppFrame {
     property ThemeState themeState: null
 
     readonly property alias section: pages.section
+    onSectionChanged: if (section) Analytics.settingsPage(section)
     readonly property alias pages: pages
 
     // For tst_Settings.qml.

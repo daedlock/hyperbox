@@ -496,6 +496,12 @@ impl Worker {
                 });
             }
             Ok(Some(found)) => {
+                if self.found.as_ref() != Some(&found.version) {
+                    hyperbox_analytics::record(hyperbox_analytics::Event::Update {
+                        step: hyperbox_analytics::UpdateStep::Found,
+                        to_version: hyperbox_analytics::Version::parse(&found.version),
+                    });
+                }
                 self.found = Some(found.version.clone());
                 let report = Report {
                     new_version: Some(found.version),
@@ -568,6 +574,13 @@ impl Worker {
     /// download is quiet: it shows as U9 and starts again at the next check.
     fn downloaded(&mut self, ok: bool) {
         if !ok {
+            hyperbox_analytics::record(hyperbox_analytics::Event::Update {
+                step: hyperbox_analytics::UpdateStep::Failed,
+                to_version: self
+                    .found
+                    .as_deref()
+                    .and_then(hyperbox_analytics::Version::parse),
+            });
             self.report(Report {
                 state: Some(if self.found.is_some() && !self.install_automatically {
                     "available"

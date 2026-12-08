@@ -1,4 +1,5 @@
 import QtQuick
+import Hyperbox
 import Hyperbox.Ui
 
 // The one command palette (Ctrl K) of the window. Each page and the window give CommandSource
@@ -42,6 +43,7 @@ Item {
         return result
     }
     function open() {
+        Analytics.count("palette", "key")
         for (const source of activeSources) source.prepare?.()
         box.query = ""
         box.open()

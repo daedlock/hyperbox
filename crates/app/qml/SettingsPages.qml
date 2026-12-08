@@ -7,7 +7,8 @@ import Hyperbox.Ui
 // The pages of Settings (Hyperbox Screens, page Settings: SettingsLayout): General, Appearance,
 // Accounts, Notifications, Privacy, Booking and About, an account's page over Accounts, and in a
 // narrow window the section list as a page of its own. Each page is a centered column of groups,
-// each group a card of rows. Changes apply at once and show no toast; an error shows an error toast.
+// each group a card of rows. Changes apply at once and show no toast (except turning usage data
+// off); an error shows an error toast.
 //
 // Not shown until the app can honor them (no dead controls): Accent and Quiet mode, "Allowed
 // senders", the account page's "Edit" server and "Change password" (no flows yet), and the
@@ -582,6 +583,100 @@ Item {
                         checked: generalPage.flow.prefs.installAutomatically
                         enabled: !generalPage.settling
                         onToggled: generalPage.flow.prefs.installAutomatically = checked
+                    }
+                }
+            }
+        }
+        // Usage analytics (docs/adr/0026): on by default, one switch turns them off. The
+        // environment (HYPERBOX_NO_ANALYTICS, DO_NOT_TRACK) can block them; the switch then shows
+        // off and cannot change.
+        SettingGroup {
+            title: qsTr("Usage data")
+            SettingCard {
+                SettingRow {
+                    id: usageRow
+                    objectName: "usageDataRow"
+                    property bool listOpen: false
+                    title: qsTr("Send anonymous usage data")
+                    description: Analytics.blocked
+                        ? qsTr("HYPERBOX_NO_ANALYTICS or DO_NOT_TRACK is set, so Hyperbox sends no usage data.")
+                        : Analytics.enabled
+                            ? qsTr("Hyperbox sends feature counts, crashes and system details to find what to fix.")
+                            : qsTr("Hyperbox sends no usage data.")
+                    details: ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        Button {
+                            objectName: "usageDataToggle"
+                            Layout.alignment: Qt.AlignLeft
+                            Layout.leftMargin: -leftPadding
+                            variant: "ghost"; size: "sm"
+                            text: qsTr("What Hyperbox sends")
+                            icon.name: "chevron-right"
+                            iconRotation: 90 * usageList.progress
+                            Accessible.description: usageRow.listOpen ? qsTr("Expanded") : qsTr("Collapsed")
+                            onClicked: usageRow.listOpen = !usageRow.listOpen
+                        }
+                        Disclosure {
+                            id: usageList
+                            objectName: "usageDataList"
+                            Layout.fillWidth: true
+                            expanded: usageRow.listOpen
+                            topInset: 4
+                            sourceComponent: ColumnLayout {
+                                spacing: 6
+                                Repeater {
+                                    model: [
+                                        qsTr("The app version and your system: Linux or macOS, its version and architecture, the desktop, the screen scale and the GPU maker."),
+                                        qsTr("A random install ID that is not linked to any account. Hyperbox makes a new one each time you turn this on again."),
+                                        qsTr("Your country. The server reads it, then drops your IP address."),
+                                        qsTr("The type of each account you add (Gmail, Microsoft, IMAP), never its address or domain."),
+                                        qsTr("Which features you use, as counts per day."),
+                                        qsTr("Start time, sync times, crashes, hangs and error types, never error text."),
+                                        qsTr("When you turn this off: one last event that says so, then nothing.")
+                                    ]
+                                    delegate: RowLayout {
+                                        required property string modelData
+                                        Layout.fillWidth: true
+                                        Layout.maximumWidth: 560
+                                        spacing: 8
+                                        Rectangle {
+                                            Layout.alignment: Qt.AlignTop
+                                            Layout.topMargin: 8
+                                            implicitWidth: 4; implicitHeight: 4; radius: 2
+                                            color: Theme.fgSubtle
+                                        }
+                                        Label {
+                                            Layout.fillWidth: true
+                                            style: Theme.text.row
+                                            color: Theme.fgSubtle
+                                            wrapMode: Text.WordWrap
+                                            text: modelData
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Switch {
+                        objectName: "usageDataSwitch"
+                        text: qsTr("Send anonymous usage data")
+                        hideLabel: true
+                        enabled: !Analytics.blocked
+                        checked: Analytics.enabled && !Analytics.blocked
+                        onToggled: {
+                            Analytics.setEnabled(checked, "settings")
+                            if (!checked) root.showToast(qsTr("Hyperbox stopped sending usage data"), false)
+                        }
+                    }
+                }
+                SettingRow {
+                    title: qsTr("Hyperbox never sends")
+                    description: qsTr("Addresses, names, domains, subjects, mail text, search words, folder or label names, contacts, calendar events or your IP address.")
+                    ExternalLink {
+                        objectName: "privacyPolicyLink"
+                        text: qsTr("Privacy policy")
+                        onClicked: root.openUrl("https://hyperbox.email/privacy")
                     }
                 }
             }

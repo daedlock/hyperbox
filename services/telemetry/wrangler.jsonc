@@ -1,0 +1,19 @@
+{
+  "name": "hyperbox-telemetry",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-18",
+  "observability": { "enabled": true },
+  "account_id": "d1ece8e0b7b6b95fc45b6b9de46cb192",
+  // t.hyperbox.email is the only address (docs/adr/0026): the app sends its analytics there.
+  "workers_dev": false,
+  "routes": [{ "pattern": "t.hyperbox.email", "custom_domain": true }],
+
+  // Once a day: the download count of each release file on GitHub.
+  "triggers": { "crons": ["17 3 * * *"] },
+
+  // Batches for each client address; the app sends one or two a day.
+  "ratelimits": [{ "name": "IP_LIMIT", "namespace_id": "2101", "simple": { "limit": 30, "period": 60 } }],
+
+  // The PostHog project's key is public: it can only send events.
+  "vars": { "POSTHOG_KEY": "phc_mU4oojayLZRwNU2AYSmE8QB963CmfQaEjAoYQthcnjTz", "POSTHOG_HOST": "eu.i.posthog.com" }
+}

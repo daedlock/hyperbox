@@ -579,6 +579,7 @@ Item {
     // `link`: a mailto: link's { cc, bcc, subject, body } for a new message. `selection`: the
     // text selected in the reader, which a new reply quotes alone.
     function open(kind, msg, address = "", link = null, selection = "") {
+        if (kind === "new") Analytics.count("compose", "click")
         if (kind !== "new" && replyState && inThread(msg)) {
             // One box per thread. On its own Message only the mode changes.
             if (replyState.message === msg) {
@@ -787,6 +788,7 @@ Item {
         const writer = writerOf(host)
         writer.edit()
         writer.flush()
+        Analytics.count("attachment_add", "click")
     }
 
     // Quotes. A reply's quote and a forward's message wait folded under the text, and a send
@@ -895,6 +897,7 @@ Item {
         const state = stateOf(host)
         const snippet = snippets[index]
         if (!state || !snippet) return
+        Analytics.count("snippet", "click")
         const editor = editorOf(host)
         const values = JSON.stringify(snippetValues(state))
         const html = Composer.fillSnippet(snippet.html ?? "", values, true)
@@ -1140,6 +1143,7 @@ Item {
             return
         if (!options.checked && askBeforeSend(state, options))
             return
+        Analytics.count(options.at ? "schedule_send" : "send", "click")
         const host = hostWhere(s => s.key === state.key) ?? sheet
         const watch = watchOf(formOf(host)?.sendButton ?? null, options.at ?? null)
         const writer = writerOf(host)
@@ -1361,7 +1365,9 @@ Item {
             files.push({fileId:"stored:" + pos++, name, sourceUrl, size:0, state:"adding"})
             added = true
         }
-        if (added) changeFiles(state, files, pos)
+        if (!added) return
+        changeFiles(state, files, pos)
+        Analytics.count("attachment_add", "click")
     }
     function removeFile(state, index) {
         if (!state) return
@@ -1398,6 +1404,7 @@ Item {
 
     // Undo of a send, from the toast of `slot` (the app's, or a window's).
     function undo(outbox, slot = flow) {
+        Analytics.count("undo_send", "click")
         Composer.undo(outbox)
         if (slot !== flow && slot.sentOutbox === outbox) slot.undoing = true
         slot.toast.close()
@@ -1931,12 +1938,14 @@ Item {
     function bookingMenu() { return popups.bookingMenu() }
     // The palette's booking commands, and "Back to your reply" after a setup.
     function insertBookingLink(eventType) {
+        Analytics.count("booking_share", "click")
         const editor = flow.replyEditor ?? sheet
         const menu = bookingMenu()
         menu.insert = text => editor.insertText(text)
         menu.insertLink(eventType)
     }
     function shareBookingTimes() {
+        Analytics.count("booking_share", "click")
         if (flow.replyState && flow.replyEditor) return openShareTimes(flow.replyEditor)
         newMessage()
         Qt.callLater(() => openShareTimes(sheet))

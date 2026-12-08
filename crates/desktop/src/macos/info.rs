@@ -15,6 +15,21 @@ pub fn os_name() -> String {
     }
 }
 
+/// The macOS version (`26.1`), from `sw_vers`.
+pub fn os_version() -> Option<String> {
+    let out = std::process::Command::new("/usr/bin/sw_vers")
+        .arg("-productVersion")
+        .output()
+        .ok()?;
+    let version = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    (out.status.success() && !version.is_empty()).then_some(version)
+}
+
+/// Apple silicon draws with Apple's GPU; an Intel Mac's maker is not read.
+pub fn gpu_vendor() -> Option<&'static str> {
+    (std::env::consts::ARCH == "aarch64").then_some("apple")
+}
+
 /// The desktop is Aqua, and the session Cocoa's.
 pub fn desktop_session() -> (String, String) {
     ("Aqua".into(), "cocoa".into())

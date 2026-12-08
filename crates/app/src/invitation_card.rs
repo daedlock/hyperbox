@@ -363,6 +363,7 @@ impl qobject::InvitationModel {
         let Some((account, id)) = self.shown.filter(|(_, id)| *id >= 0) else {
             return;
         };
+        crate::analytics::used(hyperbox_analytics::Feature::InviteReply);
         let qt = self.qt_thread();
         let request = format!("invitation:{}", uuid::Uuid::new_v4().simple());
         service().spawn(async move {

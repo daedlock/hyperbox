@@ -1155,12 +1155,14 @@ impl qobject::SignatureEditor {
     }
 
     fn suggest(self: Pin<&mut Self>) {
+        crate::analytics::used(hyperbox_analytics::Feature::AiAsk);
         self.start_ai(None);
     }
 
     fn change(self: Pin<&mut Self>, words: &QString) {
         let words = words.to_string();
         if !words.trim().is_empty() {
+            crate::analytics::used(hyperbox_analytics::Feature::AiAsk);
             self.start_ai(Some(words));
         }
     }
@@ -1368,6 +1370,7 @@ impl qobject::SignatureEditor {
         }
         match self.rust().logo_state.to_string().as_str() {
             "up" => {
+                crate::analytics::used(hyperbox_analytics::Feature::SignatureEdit);
                 self.as_mut().rust_mut().save_waits = true;
                 self.as_mut().set_saving(true);
                 return QString::from("waiting");
@@ -1376,6 +1379,7 @@ impl qobject::SignatureEditor {
             "failed" => self.as_mut().remove_logo(),
             _ => {}
         }
+        crate::analytics::used(hyperbox_analytics::Feature::SignatureEdit);
         self.as_mut().set_saving(true);
         self.start_save();
         QString::from("saved")

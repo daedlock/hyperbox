@@ -77,6 +77,10 @@ fn main() {
         }
         hyperbox::service::Mode::Demo => None,
     };
+    // Usage analytics (docs/adr/0026): the real profile's primary instance only.
+    if instance.is_some() {
+        hyperbox::analytics::start();
+    }
     hyperbox::service::set_mode(mode);
     hyperbox::agents::start();
     let qml_preview = hyperbox::qml_dev::requested();
@@ -112,6 +116,7 @@ fn main() {
     let code = hyperbox::exec(app, engine);
     if let Some(primary) = &instance {
         primary.stop_accepting();
+        hyperbox::analytics::quit();
     }
     #[cfg(feature = "updater")]
     hyperbox::updater::apply_on_quit();

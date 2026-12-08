@@ -521,6 +521,7 @@ Rectangle {
     // A chooser button. Google and Microsoft sign in in the browser with no lookup; Other provider
     // asks for the address. What was typed and found before stays.
     function pick(key) {
+        if (firstRun) Analytics.step("provider_chosen", ({google: "gmail", microsoft: "microsoft"})[key] ?? "imap")
         profile = key === "other" ? "" : key
         problem = null
         switch (key) {
@@ -1388,6 +1389,7 @@ Rectangle {
         }
     }
     Component.onCompleted: {
+        if (firstRun) Analytics.step("started", "")
         onboarding = firstRun
         resizing.start()
         show()
@@ -2541,6 +2543,30 @@ Rectangle {
                 elide: Text.ElideRight
                 text: index % 2 === 0 ? fact.label : fact.value
             }
+        }
+    }
+
+    // The usage data notice of the first run (docs/adr/0026): a quiet line held at the bottom of
+    // the window, under the column, with no choice; the switch is in Settings › General.
+    RowLayout {
+        objectName: "usageNotice"
+        visible: root.firstRun && root.shownView === "welcome" && !Analytics.blocked
+        anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: Theme.space6 }
+        width: Math.min(implicitWidth, parent.width - 2 * Theme.space6)
+        spacing: 6
+        Label {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            style: Theme.text.caption
+            color: Theme.fgSubtle
+            wrapMode: Text.WordWrap
+            text: qsTr("Hyperbox sends anonymous usage data, never your mail. You can turn it off in Settings.")
+        }
+        TextLink {
+            objectName: "usageNoticeLink"
+            Layout.alignment: Qt.AlignTop
+            text: qsTr("What Hyperbox sends")
+            onClicked: root.openUrl("https://hyperbox.email/privacy")
         }
     }
 

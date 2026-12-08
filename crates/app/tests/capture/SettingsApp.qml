@@ -4,6 +4,7 @@ import QtQuick.Templates as T
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
+import "../../../ui/tests/support/reveal.js" as Scroll
 
 // Captures of each Settings page on the real window (Main.qml) in the demo. The out file's name
 // picks the page, the theme, the layout and the window size:
@@ -12,7 +13,9 @@ import "../../../ui/tests/support"
 // booking, about), "account" (the first account's page) and "home" (Settings as it opens: in a
 // narrow window, the section list). A state after a "+" sets up the page first: accounts+note (a
 // new sync window), account+N (the account at index N), privacy+blocked, booking+off,
-// booking+loading, booking+unreachable, booking+paused, booking+calError. Page "switch" records the change from the first section to
+// booking+loading, booking+unreachable, booking+paused, booking+calError, general+usage (the
+// usage data group in view, on), general+usageoff (turned off, with its toast), general+usagelist
+// (its list open); run general+usage with HYPERBOX_NO_ANALYTICS=1 for the blocked state. Page "switch" records the change from the first section to
 // the second as frames in <dir>/<name>/fNNN-<ms>.png. The motion runs 8 times slower (the
 // offscreen clock runs ahead of the wall clock); <ms> is the time at normal speed.
 // Before it saves, the capture prints what LayoutAudit finds wrong in the layout ("layout: …" lines).
@@ -102,7 +105,20 @@ Item {
         fakeSystem.badge = notifications !== "on" ? "unknown" : badge === "nobadge" ? "needsYou" : "ok"
         pages().system = fakeSystem
     }
+    // The usage data states: the group scrolled into view, then turned off or its list opened.
+    function usage() {
+        if (page !== "general" || !state.startsWith("usage")) return false
+        const row = find(main.contentItem, i => i.objectName === "usageDataRow")
+        if (state === "usageoff") Analytics.setEnabled(false, "settings")
+        if (state === "usageoff") pages().showToast(qsTr("Hyperbox stopped sending usage data"), false)
+        if (state === "usagelist") row.listOpen = true
+        Qt.callLater(() => Scroll.reveal(find(main.contentItem, i => i.objectName === "privacyPolicyLink")))
+        return true
+    }
+    property bool shot: false
     function shoot() {
+        if (shot) return
+        shot = true
         audit.run(main, probe.overlay)
         main.contentItem.grabToImage(result => {
             if (!result.saveToFile(test.out)) console.error("cannot write " + test.out)
@@ -134,12 +150,15 @@ Item {
             { what: "its size", until: () => test.main.width === test.windowWidth && test.main.height === test.windowHeight },
             { what: "the mail is there", until: () => !!test.shell().mailboxChosen, then: () => { test.open(); test.mark = Date.now() } },
             { what: "settled", until: () => test.since(1200), then: () => {
+                if (test.usage()) return test.mark = Date.now()
                 if (test.page !== "switch") return test.shoot()
                 Theme.motionScale = test.slow
                 test.mark = Date.now()
                 test.pages().openSection(test.pages().sections[1])
                 recorder.start()
-            } }
+            } },
+            // Only the usage data states reach it: every other page saved and quit above.
+            { what: "the usage data state settled", until: () => test.state.startsWith("usage") && test.since(900), then: () => test.shoot() }
         ]
     }
 }

@@ -27,6 +27,51 @@ pub fn desktop_session() -> (String, String) {
     (var("XDG_CURRENT_DESKTOP"), var("XDG_SESSION_TYPE"))
 }
 
+/// The kernel's version as `major.minor` (`6.18`): what a usage report says about the system.
+pub fn os_version() -> Option<String> {
+    let release = fs::read_to_string("/proc/sys/kernel/osrelease").ok()?;
+    major_minor(release.trim())
+}
+
+fn major_minor(release: &str) -> Option<String> {
+    let mut parts = release.split(|c: char| !c.is_ascii_digit());
+    let (major, minor) = (parts.next()?, parts.next()?);
+    (!major.is_empty() && !minor.is_empty()).then(|| format!("{major}.{minor}"))
+}
+
+/// The maker of the GPU that drives the display, from its PCI vendor ID: `nvidia`, `amd`,
+/// `intel` or `other`. The boot display's card wins when there are several.
+pub fn gpu_vendor() -> Option<&'static str> {
+    let cards = fs::read_dir("/sys/class/drm").ok()?;
+    let mut found: Option<(bool, &'static str)> = None;
+    for card in cards.filter_map(|e| e.ok()) {
+        let name = card.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with("card") || name.contains('-') {
+            continue;
+        }
+        let device = card.path().join("device");
+        let Ok(vendor) = fs::read_to_string(device.join("vendor")) else {
+            continue;
+        };
+        let boot = fs::read_to_string(device.join("boot_vga")).is_ok_and(|b| b.trim() == "1");
+        let maker = vendor_name(vendor.trim());
+        if found.is_none_or(|(was_boot, _)| boot && !was_boot) {
+            found = Some((boot, maker));
+        }
+    }
+    found.map(|(_, maker)| maker)
+}
+
+fn vendor_name(pci_id: &str) -> &'static str {
+    match pci_id {
+        "0x10de" => "nvidia",
+        "0x1002" => "amd",
+        "0x8086" => "intel",
+        _ => "other",
+    }
+}
+
 /// One line for each thread of this process, from `/proc/self/task`: id, name, state and the
 /// kernel function it waits in.
 pub fn threads() -> String {
@@ -63,6 +108,19 @@ fn state(stat: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_kernel_version_is_major_minor() {
+        assert_eq!(major_minor("6.18.2-arch1-1").as_deref(), Some("6.18"));
+        assert_eq!(major_minor("7.3.5-arch1-1").as_deref(), Some("7.3"));
+        assert_eq!(major_minor("weird"), None);
+    }
+
+    #[test]
+    fn pci_vendors_have_names() {
+        assert_eq!(vendor_name("0x10de"), "nvidia");
+        assert_eq!(vendor_name("0x1234"), "other");
+    }
 
     #[test]
     fn the_pretty_name_loses_its_quotes() {

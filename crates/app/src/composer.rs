@@ -686,6 +686,7 @@ impl qobject::Composer {
     }
 
     fn attach_message(&self, message: f64) {
+        crate::analytics::used(hyperbox_analytics::Feature::AttachmentAdd);
         let qt = self.qt_thread();
         let s = service();
         s.spawn(async move {

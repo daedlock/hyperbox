@@ -112,11 +112,12 @@ Item {
         picker.close()
     }
     // `bulk`: act on the selection whatever `id` is (the bar, its keys, the palette).
-    function request(id, kind, anchor, x, y, keyboard, command, bulk = false, above = false) {
+    // `via`: how the person asked, for the usage count ("key", "click", "palette", "gesture").
+    function request(id, kind, anchor, x, y, keyboard, command, bulk = false, above = false, via = "key") {
         if (id < 0) return
         const ids = bulk || selected.includes(id) ? selected.slice() : [id]
         pending = { id, ids, kind, point: anchor ? anchor.mapToItem(actions, x, y) : Qt.point(0, 0),
-                    keyboard, command, above, data: {} }
+                    keyboard, command, above, via, data: {} }
         for (const item of ids) MailService.requestThreadMenu(item)
     }
     function showThread(id, anchor, x, y, keyboard) {
@@ -129,7 +130,7 @@ Item {
         paletteItems = []
         request(target, "palette", null, 0, 0, false, "", selected.length > 0)
     }
-    function runCurrent(id) { request(target, "action", null, 0, 0, false, id, selected.length > 0) }
+    function runCurrent(id, via = "key") { request(target, "action", null, 0, 0, false, id, selected.length > 0, false, via) }
     // The ActionBar's More: the selection menu above the bar, at its right edge.
     function showSelection(bar) {
         request(target, "menu", bar, bar.width, 0, false, "", true, true)
@@ -162,7 +163,7 @@ Item {
                 const match = items.find(a => a.id === req.command || (req.command === "archiveKey" && a.kbd === "E")
                     || (req.command === "readKey" && a.kbd === "U") || (req.command === "starKey" && a.kbd === "S"))
                 if (match?.reason) actions.shell.refuse(match)
-                else if (match) actions.run(match.id)
+                else if (match) actions.run(match.id, req.via)
             }
         }
     }
@@ -201,9 +202,14 @@ Item {
     function move(rows, destination) {
         for (const c of rows) MailService.moveThread(c.id, destination, sourceFolder(c))
     }
-    function run(id) {
+    // The usage count of each action (docs/adr/0026); the others count nothing.
+    readonly property var features: ({reply: "reply", replyAll: "reply_all", replyList: "reply_all", forward: "forward",
+        forwardAttached: "forward", archive: "archive", delete: "delete", inbox: "move", move: "move", spam: "spam",
+        notSpam: "spam", star: "star", unstar: "star", read: "mark_read", unread: "mark_read", fromSender: "search"})
+    function run(id, via = "menu") {
         const m = messageTarget, rows = targets, c = rows[0]
         if (m && messageThread !== shell.currentThread) return
+        if (features[id]) Analytics.count(features[id], via)
         switch (id) {
         case "reply": case "replyAll": case "replyList": case "forward": shell.compose.open(id, m ? m.id : c.newest); return
         case "forwardAttached": shell.compose.forwardAsAttachment(m ? m.id : c.newest); return

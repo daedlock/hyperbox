@@ -48,6 +48,7 @@ pub(crate) mod caldav;
 pub(crate) mod calendar;
 mod gmail;
 mod graph_move;
+mod local_mail;
 mod microsoft;
 mod opening;
 mod senders;
@@ -57,7 +58,9 @@ pub use gmail::{BROWSER_TEXT, WAITING_TEXT};
 #[cfg(test)]
 pub(crate) use gmail::{gmail_api_account, google_account};
 pub use hyperbox_backends::SyncWindow;
+pub use hyperbox_backends::local::{BatchResult, ImportItem};
 pub(crate) use hyperbox_backends::signs_in_with_google;
+pub use local_mail::{LocalCursor, LocalMessage, LocalPage};
 #[cfg(test)]
 pub(crate) use microsoft::microsoft_account;
 pub use microsoft::{MICROSOFT_BROWSER_TEXT, MICROSOFT_WAITING_TEXT, SignedInSummary};
@@ -373,8 +376,10 @@ impl Service {
             DEFAULT_UNDO_WINDOW,
         )
         .await?;
+        // Before any loop or import starts: a cut import or delete left these files.
+        local_mail::sweep(&engine, data).await;
         let saved = engine.read(|store| store.accounts()).await?;
-        let mut backends = Backends::new(Some(Arc::clone(&secrets)), google);
+        let mut backends = Backends::new(Some(Arc::clone(&secrets)), google).with_local_mail(data);
         if let Some(microsoft) = microsoft {
             backends = backends.with_microsoft(microsoft);
         }
@@ -1100,7 +1105,7 @@ mod tests {
     }
 
     /// A real-mode service on a store in `dir` with these secrets.
-    fn real_service(dir: &Path, secrets: Arc<dyn Secrets>) -> Service {
+    pub(super) fn real_service(dir: &Path, secrets: Arc<dyn Secrets>) -> Service {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let parts = runtime.block_on(Service::open_real(dir, secrets)).unwrap();
         Service {

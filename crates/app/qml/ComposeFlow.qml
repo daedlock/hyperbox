@@ -70,7 +70,8 @@ Item {
     // An Account is offline: the quit warning says when the mail leaves.
     property bool offline: false
 
-    readonly property var accounts: JSON.parse(MailService.accountsJson)
+    // The accounts that can send: the mail on this computer is never a From choice.
+    readonly property var accounts: JSON.parse(MailService.accountsJson).filter(a => a.canSend !== false)
     // Every address to send from: each account's own address, then its aliases, as
     // { account, tone, address, name, own, signature } (`addresses` in accountsJson).
     readonly property var senders: accounts.reduce((all, a) => all.concat((a.addresses ?? [{ address: a.address, name: "", own: true, signature: null }])

@@ -577,11 +577,19 @@ impl qobject::Composer {
             let start = original.as_ref().map(|original| match (kind, original) {
                 (Some(kind), Some((_, meta, _))) => {
                     let own: Vec<&str> = own.iter().map(String::as_str).collect();
-                    let from = s
-                        .account(meta.account)
-                        .map(|a| sender::reply_from(&a, meta))
+                    let account = s.account(meta.account);
+                    let from = account
+                        .as_ref()
+                        .map(|a| sender::reply_from(a, meta))
                         .unwrap_or_default();
-                    Start::of(kind, meta, &own, from)
+                    let mut start = Start::of(kind, meta, &own, from);
+                    // The mail on this computer cannot send: the app picks the From, as for a
+                    // new message.
+                    if account.is_some_and(|a| a.is_local()) {
+                        start.account = -1;
+                        start.from = String::new();
+                    }
+                    start
                 }
                 _ => Start::new_message(),
             });
@@ -695,12 +703,13 @@ impl qobject::Composer {
                     .read(move |store| store.message(MessageId(message as i64)))
                     .await?;
                 let file = original_files::message_file(s, &meta).await?;
-                let from = s
-                    .account(meta.account)
-                    .map(|a| sender::reply_from(&a, &meta))
+                let account = s.account(meta.account).filter(|a| !a.is_local());
+                let from = account
+                    .as_ref()
+                    .map(|a| sender::reply_from(a, &meta))
                     .unwrap_or_default();
                 Ok::<_, Error>(json!({
-                    "account": meta.account.0,
+                    "account": account.map_or(-1, |a| a.id.0),
                     "from": from,
                     "subject": crate::compose::forward_subject(&meta.subject),
                     "file": file,

@@ -148,6 +148,8 @@ pub(super) fn read_days(
         })
         .collect();
     let mut accounts = store.accounts()?;
+    // The mail on this computer has no calendar to show or to connect.
+    accounts.retain(|account| !account.is_local());
     accounts.sort_by_key(|account| (account.tone, account.id));
     let calendars = store.calendars()?;
     let colors = super::colors::colors(&calendars, grounds);
@@ -349,7 +351,7 @@ fn provider(account: &hyperbox_core::contract::model::Account) -> &'static str {
         ProfileId::Icloud => "iCloud",
         ProfileId::Yahoo => "Yahoo",
         ProfileId::Proton => "Proton",
-        ProfileId::Generic => "",
+        ProfileId::Generic | ProfileId::Local => "",
     }
 }
 

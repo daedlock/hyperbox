@@ -152,7 +152,7 @@ names!(
 
 names!(
     /// The kind of an account, never its address or domain.
-    Provider { Gmail = "gmail", Microsoft = "microsoft", Fastmail = "fastmail", Icloud = "icloud", Yahoo = "yahoo", Proton = "proton", Imap = "imap" }
+    Provider { Gmail = "gmail", Microsoft = "microsoft", Fastmail = "fastmail", Icloud = "icloud", Yahoo = "yahoo", Proton = "proton", Imap = "imap", Local = "local" }
 );
 
 names!(
@@ -227,6 +227,7 @@ impl Provider {
             P::Yahoo => Provider::Yahoo,
             P::Proton => Provider::Proton,
             P::Generic => Provider::Imap,
+            P::Local => Provider::Local,
         }
     }
 }

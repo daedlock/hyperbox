@@ -14,7 +14,7 @@ SettingsPage {
     id: root
 
     // { id, tone, name, address, provider: google | microsoft | fastmail | icloud | yahoo |
-    // proton | generic, providerName, signIn: google | microsoft | password, server, mailHost,
+    // proton | generic | local (the mail on this computer: no address, server or sign-in), providerName, signIn: google | microsoft | password, server, mailHost,
     // sendHost, mailPort, sendPort, calendar, help: { settings, plans } } (MailService.accountsJson).
     required property var account
     // Every account, for the marks in use.
@@ -63,10 +63,12 @@ SettingsPage {
     readonly property bool google: account.signIn === "google"
     readonly property bool microsoft: account.signIn === "microsoft"
     readonly property bool proton: account.provider === "proton"
-    readonly property bool imap: !google && !microsoft && !proton
+    readonly property bool local: account.provider === "local"
+    readonly property bool imap: !google && !microsoft && !proton && !local
     readonly property string providerName: account.providerName || (({
         google: qsTr("Google"), microsoft: qsTr("Microsoft"), fastmail: qsTr("Fastmail"),
-        icloud: qsTr("iCloud"), yahoo: qsTr("Yahoo"), proton: qsTr("Proton Mail Bridge")
+        icloud: qsTr("iCloud"), yahoo: qsTr("Yahoo"), proton: qsTr("Proton Mail Bridge"),
+        local: qsTr("On this computer")
     })[account.provider] ?? qsTr("IMAP"))
     // The other accounts' names by mark, for the swatches' tooltips.
     readonly property var usedBy: {
@@ -186,7 +188,7 @@ SettingsPage {
     }
 
     title: account.name
-    lede: account.address + " · " + providerName
+    lede: account.address ? account.address + " · " + providerName : providerName
     back: qsTr("Accounts")
     heading: AccountAvatar {
         name: root.account.name
@@ -236,6 +238,8 @@ SettingsPage {
     }
 
     SettingGroup {
+        // The mail on this computer has no server to sign in to.
+        visible: !root.local
         title: qsTr("Sign-in")
         SettingCard {
             // IMAP. "Edit" (a new connection test) and "Change password" come with their flows;
@@ -530,6 +534,7 @@ SettingsPage {
     // The account's own choice lives in Settings › Notifications.
     AccountSending {
         id: sending
+        visible: !root.local
         account: root.account
         providerName: root.providerName
         importing: root.importing
@@ -560,7 +565,8 @@ SettingsPage {
         SettingCard {
             SettingRow {
                 title: qsTr("Remove from this computer")
-                description: qsTr("The mail stays on the server.")
+                description: root.local ? qsTr("Hyperbox deletes the mail it keeps on this computer.")
+                    : qsTr("The mail stays on the server.")
                 Button {
                     id: remove
                     variant: "danger"

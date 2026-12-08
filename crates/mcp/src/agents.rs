@@ -571,6 +571,7 @@ mod tests {
         vec![Column {
             account: AccountId(1),
             calendar: true,
+            sends: true,
         }]
     }
 

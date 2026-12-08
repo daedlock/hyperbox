@@ -49,19 +49,23 @@ async function batch(req: Request, env: Env): Promise<Response> {
   if (!checked) return status(400);
   if (checked.events.length === 0) return status(204);
   const country = (req as Request & { cf?: { country?: string } }).cf?.country;
-  const events = checked.events.map((e) => ({
-    event: e.event,
-    distinct_id: checked.id,
-    timestamp: new Date(e.at).toISOString(),
-    properties: {
-      ...checked.common,
-      ...e.props,
-      source: "app",
-      ...(country && /^[A-Z]{2}$/.test(country) ? { $geoip_country_code: country } : {}),
-      $geoip_disable: true,
-      $process_person_profile: false,
-    },
-  }));
+  const events = checked.events.flatMap((e) => {
+    const event = {
+      event: e.event,
+      distinct_id: checked.id,
+      timestamp: new Date(e.at).toISOString(),
+      properties: {
+        ...checked.common,
+        ...e.props,
+        source: "app",
+        ...(country && /^[A-Z]{2}$/.test(country) ? { $geoip_country_code: country } : {}),
+        $geoip_disable: true,
+        $process_person_profile: false,
+      },
+    };
+    const issue = exception(e.event, e.props);
+    return issue ? [event, { ...event, event: "$exception", properties: { ...event.properties, ...issue } }] : [event];
+  });
   const sent = await posthog(env, events);
   // The app sends the batch again later only when PostHog could not take it now.
   return status(sent ? 204 : 503);
@@ -141,3 +145,45 @@ export async function releaseDownloads(env: Env): Promise<void> {
 function status(code: number): Response {
   return new Response(null, { status: code, headers: { "cache-control": "no-store" } });
 }
+
+/**
+ * A crash, a hang or a QML error as PostHog Error Tracking takes it (`$exception`), beside the
+ * app's own event: its kind, where in Hyperbox's source it happened (a file and line, never a
+ * message or a path on the person's computer), and a fingerprint that groups the same place.
+ */
+export function exception(event: string, props: Record<string, unknown>): Record<string, unknown> | undefined {
+  const frame = (filename: string, lineno: number | undefined, lang: string) => ({
+    platform: "custom", lang, filename, ...(lineno ? { lineno } : {}), function: "", in_app: true, resolved: true,
+  });
+  let type: string, value: string, frames: object[] = [], fingerprint: string;
+  if (event === "app.crashed") {
+    const place = typeof props.panic_at === "string" ? props.panic_at : undefined;
+    const [file, line] = place ? place.split(":") : [];
+    type = place ? "Panic" : "Crash";
+    value = place ? `Hyperbox panicked at ${place}` : `Hyperbox ended without a clean quit (screen: ${props.screen ?? "unknown"})`;
+    if (file) frames = [frame(file, Number(line), "rust")];
+    fingerprint = `crash:${place ?? props.screen ?? "unknown"}`;
+  } else if (event === "app.hung") {
+    type = "Hang";
+    value = `The GUI thread did not answer for ${props.seconds ?? "?"} s (screen: ${props.screen ?? "unknown"})`;
+    fingerprint = `hang:${props.screen ?? "unknown"}`;
+  } else if (event === "app.ui.qml.failed" && typeof props.file === "string") {
+    type = "QmlError";
+    value = `QML error at ${props.file}:${props.line ?? "?"}`;
+    frames = [frame(props.file, Number(props.line), "javascript")];
+    fingerprint = `qml:${props.file}:${props.line ?? ""}`;
+  } else {
+    return undefined;
+  }
+  return {
+    $exception_list: [{
+      type,
+      value,
+      mechanism: { handled: event !== "app.crashed", synthetic: false },
+      ...(frames.length ? { stacktrace: { type: "resolved", frames } } : {}),
+    }],
+    $exception_fingerprint: fingerprint,
+    $exception_level: event === "app.ui.qml.failed" ? "error" : "fatal",
+  };
+}
+

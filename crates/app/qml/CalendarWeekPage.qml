@@ -257,8 +257,10 @@ FocusScope {
     readonly property int firstVisibleDay: frame.first
     // A view change from a person animates (M5); one from a new window width does not.
     property bool viewChangeAnimated: false
-    function changeView(mode, immediate = false) {
+    // `via`: the path a person took (docs/adr/0026); empty for a change the app makes.
+    function changeView(mode, immediate = false, via = "") {
         if (mode === viewMode) return
+        if (via) Analytics.calendarView(mode, via)
         viewChangeAnimated = !immediate
         if (compact) compactViewMode = mode
         else wideViewMode = mode
@@ -647,7 +649,7 @@ FocusScope {
     function openDay(date) {
         viewDate = date
         if (viewMode === "day") selectDate(date, "view")
-        else changeView("day")
+        else changeView("day", false, "button")
     }
     function resetMissingScope() {
         if (scope && week.startDate && !accounts.some(a => a.key === scope || a.calendars.some(c => c.key === scope)))
@@ -710,6 +712,7 @@ FocusScope {
         return e.editable && !e.cancelled && !(e.guests ?? []).some(g => g.status !== "organizer")
     }
     function moveEvent(e, startMs, endMs) {
+        Analytics.count("event_move", "drag")
         const id = weekModel.newEventId()
         writeKinds.set(id, "move")
         range.settleKey = e.key
@@ -907,9 +910,9 @@ FocusScope {
     Shortcut { sequence: "L"; enabled: root.activePage && !root.workspaceMenuOpen && (root.calendarKeys || root.navigationOpen); onActivated: root.toggleNavigation() }
     Shortcut { sequence: "Escape"; enabled: root.navigationOpen && root.activePage && !root.workspaceMenuOpen; onActivated: root.closeNavigation() }
     Shortcut { sequences: ["N", "Ctrl+N"]; enabled: root.calendarKeys && !!root.defaultCalendar; onActivated: root.createOnDate(root.viewDate) }
-    Shortcut { sequence: "D"; enabled: root.calendarKeys; onActivated: root.changeView("day", root.repeated("D")) }
-    Shortcut { sequence: "W"; enabled: root.calendarKeys; onActivated: root.changeView("week", root.repeated("W")) }
-    Shortcut { sequence: "M"; enabled: root.calendarKeys; onActivated: root.changeView("month", root.repeated("M")) }
+    Shortcut { sequence: "D"; enabled: root.calendarKeys; onActivated: root.changeView("day", root.repeated("D"), "shortcut") }
+    Shortcut { sequence: "W"; enabled: root.calendarKeys; onActivated: root.changeView("week", root.repeated("W"), "shortcut") }
+    Shortcut { sequence: "M"; enabled: root.calendarKeys; onActivated: root.changeView("month", root.repeated("M"), "shortcut") }
     Shortcut { sequence: "J"; enabled: root.calendarKeys; onActivated: root.stepRange(1, root.repeated("J")) }
     Shortcut { sequence: "K"; enabled: root.calendarKeys; onActivated: root.stepRange(-1, root.repeated("K")) }
     Shortcut { sequence: "T"; enabled: root.calendarKeys; onActivated: root.goToday(root.repeated("T")) }
@@ -1050,7 +1053,7 @@ FocusScope {
                 onBackRequested: reason => root.toggleNavigation(reason)
                 onTodayRequested: root.goToday()
                 onStepRequested: step => root.stepRange(step)
-                onViewRequested: mode => root.changeView(mode)
+                onViewRequested: mode => root.changeView(mode, false, "button")
                 onScopeCleared: root.chooseScope("")
                 onRefreshRequested: root.refreshDue("*")
             }
@@ -1182,7 +1185,7 @@ FocusScope {
                             }
                             range.hourZoom = Math.max(0, to - 2)
                             if (to > from && date) root.viewDate = date
-                            root.changeView(["month", "week", "day"][Math.min(2, to)])
+                            root.changeView(["month", "week", "day"][Math.min(2, to)], false, "gesture")
                         }
                         // The keyboard zooms around the date on the screen and the middle of the hours.
                         function keyboard(n) {

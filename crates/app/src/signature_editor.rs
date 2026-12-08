@@ -1155,14 +1155,20 @@ impl qobject::SignatureEditor {
     }
 
     fn suggest(self: Pin<&mut Self>) {
-        crate::analytics::used(hyperbox_analytics::Feature::AiAsk);
+        crate::analytics::used(
+            hyperbox_analytics::Feature::AiAsk,
+            hyperbox_analytics::Via::Settings,
+        );
         self.start_ai(None);
     }
 
     fn change(self: Pin<&mut Self>, words: &QString) {
         let words = words.to_string();
         if !words.trim().is_empty() {
-            crate::analytics::used(hyperbox_analytics::Feature::AiAsk);
+            crate::analytics::used(
+                hyperbox_analytics::Feature::AiAsk,
+                hyperbox_analytics::Via::Settings,
+            );
             self.start_ai(Some(words));
         }
     }
@@ -1368,9 +1374,15 @@ impl qobject::SignatureEditor {
         if !self.edits().is_some_and(Edits::dirty) && !without_logo {
             return QString::from("nothing");
         }
+        // The first save of a signature that had none makes it; every later one edits it.
+        let used = if self.edits().is_some_and(|e| e.saved.is_none()) {
+            hyperbox_analytics::Feature::SignatureCreate
+        } else {
+            hyperbox_analytics::Feature::SignatureEdit
+        };
         match self.rust().logo_state.to_string().as_str() {
             "up" => {
-                crate::analytics::used(hyperbox_analytics::Feature::SignatureEdit);
+                crate::analytics::used(used, hyperbox_analytics::Via::Settings);
                 self.as_mut().rust_mut().save_waits = true;
                 self.as_mut().set_saving(true);
                 return QString::from("waiting");
@@ -1379,7 +1391,7 @@ impl qobject::SignatureEditor {
             "failed" => self.as_mut().remove_logo(),
             _ => {}
         }
-        crate::analytics::used(hyperbox_analytics::Feature::SignatureEdit);
+        crate::analytics::used(used, hyperbox_analytics::Via::Settings);
         self.as_mut().set_saving(true);
         self.start_save();
         QString::from("saved")

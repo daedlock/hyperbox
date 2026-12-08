@@ -55,7 +55,7 @@ Item {
                 rows.push({id: "search", label: qsTr("Search"), icon: "search", kbd: "/", run: () => page.focusSearch()})
             rows.push(...[
                 ["day", qsTr("Day view"), "D"], ["week", qsTr("Week view"), "W"], ["month", qsTr("Month view"), "M"]
-            ].map(([mode, label, kbd]) => ({id: "view:" + mode, label, kbd, icon: "calendar", current: mode === page.viewMode, run: () => page.changeView(mode)})))
+            ].map(([mode, label, kbd]) => ({id: "view:" + mode, label, kbd, icon: "calendar", current: mode === page.viewMode, run: () => page.changeView(mode, false, "palette")})))
             rows.push({id: "shortcuts", label: qsTr("Keyboard shortcuts"), icon: "keyboard", kbd: "?", run: () => commands.openShortcuts()})
             return [{title: qsTr("Calendar"), items: rows}]
         }

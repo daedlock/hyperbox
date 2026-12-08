@@ -43,7 +43,7 @@ Item {
         return result
     }
     function open() {
-        Analytics.count("palette", "key")
+        Analytics.count("palette", "shortcut")
         for (const source of activeSources) source.prepare?.()
         box.query = ""
         box.open()

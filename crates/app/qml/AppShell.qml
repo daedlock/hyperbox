@@ -317,10 +317,10 @@ AppFrame {
     // Archive and trash take the row out at once; the next older thread opens (triage.md T1).
     // The keyboard focus stays in the list, also after a click on the toolbar.
     function stopAutoRead() { markRead.stop() }
-    function archive(via = "key") { actions.runCurrent("archiveKey", via) }
-    function trash(via = "key") { actions.runCurrent("delete", via) }
-    function toggleStar(via = "key") { actions.runCurrent("starKey", via) }
-    function markUnread(via = "key") { actions.runCurrent("readKey", via) }
+    function archive(via = "shortcut") { actions.runCurrent("archiveKey", via) }
+    function trash(via = "shortcut") { actions.runCurrent("delete", via) }
+    function toggleStar(via = "shortcut") { actions.runCurrent("starKey", via) }
+    function markUnread(via = "shortcut") { actions.runCurrent("readKey", via) }
     // An action that cannot run: Move across accounts shows its reason above Move at once, any
     // other reason is an error toast.
     function refuse(entry) {
@@ -481,11 +481,11 @@ AppFrame {
         deleteBlocked: place === "trash" ? qsTr("Delete forever is not available yet.") : ""
         menuOpen: actions.menu.visible && actions.fromBar
         onClearClicked: inbox.clearChecked()
-        onArchiveClicked: root.archive("click")
-        onMoveClicked: actions.runCurrent("move", "click")
-        onStarClicked: root.toggleStar("click")
-        onMarkClicked: root.markUnread("click")
-        onDeleteClicked: root.trash("click")
+        onArchiveClicked: root.archive("selection_bar")
+        onMoveClicked: actions.runCurrent("move", "selection_bar")
+        onStarClicked: root.toggleStar("selection_bar")
+        onMarkClicked: root.markUnread("selection_bar")
+        onDeleteClicked: root.trash("selection_bar")
         onMenuRequested: actions.showSelection(contentItem)
     }
 
@@ -1204,7 +1204,7 @@ AppFrame {
                 // The header gives up its space as the account name flies to the list.
                 headerReveal: root.docked && root.scopeFlightNeeded ? dockMotion.progress : 1
                 titleHidden: scopeFlight.visible
-                onComposeClicked: root.compose.newMessage()
+                onComposeClicked: root.compose.newMessage("sidebar")
                 onMailboxActivated: (account, key, folderName) => {
                     root.go(account, key, folderName)
                     root.showPage(1)
@@ -1358,7 +1358,7 @@ AppFrame {
                 selectedFolder: root.folder
                 unified: root.newTotal
                 outbox: root.nav.outbox
-                onComposeClicked: { overlay.finishChoice(); root.compose.newMessage() }
+                onComposeClicked: { overlay.finishChoice(); root.compose.newMessage("sidebar") }
                 onMailboxActivated: (account, key, folderName) => { overlay.finishChoice(); root.go(account, key, folderName) }
                 onAccountToggled: (index, open) => root.setOpen(root.nav.accounts[index].id, open)
             }
@@ -1506,7 +1506,11 @@ AppFrame {
         Layout.maximumWidth: root.compact ? Number.POSITIVE_INFINITY : list.chosenWidth
         back: root.compact ? qsTr("Mailboxes") : ""
         onBackClicked: navigation.back()
-        onThreadOpened: (index, previousIndex) => root.openPage(index, previousIndex)
+        onThreadOpened: (index, previousIndex) => {
+            // A click or Enter on a row (docs/adr/0026); the arrows move the cursor only.
+            if (!root.draftsView && !root.outboxView) Analytics.count(inbox.searching ? "search_result_open" : "thread_open", "list")
+            root.openPage(index, previousIndex)
+        }
         // "Search Legal" in a folder, "Search Work" in one account's mailbox (sidebar.md S3).
         search.placeholderText: root.folder ? qsTr("Search %1").arg(root.folder)
             : root.scopeAccount && !root.singleAccount ? qsTr("Search %1").arg(root.scopeAccount.name)
@@ -1555,12 +1559,11 @@ AppFrame {
         swipeActions: true
         // A swipe runs the same action as its key: Archive (E), Delete (#), Mark read or unread (U).
         onRowSwipeAction: (thread, action) => actions.request(thread, "action", null, 0, 0, false,
-            ({ archive: "archiveKey", delete: "delete", read: "readKey" })[action], false, false, "gesture")
+            ({ archive: "archiveKey", delete: "delete", read: "readKey" })[action], false, false, "row_swipe")
         plainRows: root.draftsView || root.outboxView
         replyDraftThreads: draftRows.replyThreads
         onRowRested: index => root.prepareThread(inbox.threadId(index))
         onRowActivated: index => {
-            if (!root.draftsView && !root.outboxView && index >= 0) Analytics.count(inbox.searching ? "search_result_open" : "thread_open", "click")
             if (root.outboxView && root.compact) root.showPage(2)
             if (!root.draftsView || index < 0 || index >= draftRows.count) return
             const row = draftRows.get(index)
@@ -1767,7 +1770,7 @@ AppFrame {
             body: words.body
             actions: words.actions ?? []
             onActionClicked: index => {
-                if (actions[index].key === "compose") compose.newMessage()
+                if (actions[index].key === "compose") compose.newMessage("empty_state")
                 else root.go(-1, "inbox", "")
             }
         }
@@ -1946,7 +1949,7 @@ AppFrame {
         message: root.outboxMessage
         account: root.accounts.find(a => a.id === message?.account) ?? null
         waiting: outboxRows.signIn.includes(message?.account ?? -1)
-        onEditClicked: root.compose.undo(message.id)
+        onEditClicked: root.compose.undo(message.id, root.compose, "button")
         onDeleteClicked: root.compose.deleteOutbox(message.id)
         onRetryClicked: Composer.retry(message.id)
         onSendNowClicked: {
@@ -2000,14 +2003,14 @@ AppFrame {
         Connections {
             target: pane.toolbar
             function onBackClicked() { navigation.back() }
-            function onArchiveClicked() { root.archive() }
-            function onDeleteClicked() { root.trash() }
+            function onArchiveClicked() { root.archive("toolbar") }
+            function onDeleteClicked() { root.trash("toolbar") }
             function onMoreClicked() {
                 const button = pane.toolbar.moreButton
-                actions.showThread(root.currentThread, button, 0, button.height, false)
+                actions.showThread(root.currentThread, button, 0, button.height, false, "toolbar")
             }
-            function onMoveClicked() { actions.runCurrent("move", "click") }
-            function onStarClicked() { root.toggleStar() }
+            function onMoveClicked() { actions.runCurrent("move", "toolbar") }
+            function onStarClicked() { root.toggleStar("toolbar") }
         }
         ThreadHeader {
             id: threadHeader
@@ -2045,7 +2048,7 @@ AppFrame {
             menusOpen: !root.mailContentActive || actions.menusOpen || root.globalMenusOpen || compose.sheet.visible
             onMessageMenuRequested: (message, anchor, x, y, keyboard, page) => actions.showMessage(message, anchor, x, y, keyboard, page)
             onComposeRequested: (kind, message) => {
-                Analytics.count(({reply: "reply", replyAll: "reply_all", replyList: "reply_all", forward: "forward"})[kind] ?? "", "click")
+                Analytics.count(({reply: "reply", replyAll: "reply_all", replyList: "reply_all", forward: "forward"})[kind] ?? "", "message_card")
                 compose.isReply(kind) ? compose.answer(kind, message) : compose.open(kind, message)
             }
             replyMessage: compose.replyMessage

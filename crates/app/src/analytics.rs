@@ -38,6 +38,16 @@ pub mod qobject {
         #[cxx_name = "settingsPage"]
         fn settings_page(self: &Analytics, page: &QString);
 
+        /// A calendar view a person chose (`day`, `week`, `month`).
+        #[qinvokable]
+        #[cxx_name = "calendarView"]
+        fn calendar_view(self: &Analytics, view: &QString, via: &QString);
+
+        /// Every setting's value, as a JSON object (UsageSettings.qml): only the names and values
+        /// that `hyperbox_analytics::Setting` lists go on.
+        #[qinvokable]
+        fn settings(self: &Analytics, json: &QString);
+
         /// A step of the first run, with the account's provider when it has one.
         #[qinvokable]
         fn step(self: &Analytics, step: &QString, provider: &QString);
@@ -69,9 +79,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use hyperbox_analytics::{
-    Active, Analytics as Service, Arch, Common, Config, Count, Desktop, ErrorKind, Event, Feature,
-    Gpu, HttpTransport, Install, Layout, Mailbox, Os, Page, Provider, Screen, Session, Setup,
-    SourcePlace, Started, Step, SyncKind, Theme, Transport, UpdateStep, Version, Via, Where,
+    Active, Analytics as Service, Arch, Common, Config, Count, Desktop, Detail, ErrorKind, Event,
+    Feature, Gpu, HttpTransport, Install, Mailbox, Os, Page, Provider, Screen, Session, Settings,
+    Setup, SourcePlace, Started, Step, SyncKind, Transport, UpdateStep, Version, Via, View, Where,
 };
 use hyperbox_core::profile;
 
@@ -83,6 +93,7 @@ const LAST_VERSION: &str = "analytics-version";
 static START: OnceLock<Instant> = OnceLock::new();
 static FIRST_RUN: AtomicBool = AtomicBool::new(false);
 static SCREEN: AtomicU8 = AtomicU8::new(u8::MAX);
+static STARTED_MS: OnceLock<u64> = OnceLock::new();
 
 /// Starts the analytics, when this build sends them. Call once in `main`, for the real profile
 /// only, after this process became its primary instance. It only reads the switch and starts the
@@ -101,6 +112,7 @@ pub fn start() {
         dir: profile::home(),
         setup: Box::new(setup),
         active: Box::new(|| Box::pin(active())),
+        tick: Box::new(mark_running),
     });
     hyperbox_analytics::install(service);
     crate::service::when_started(|service| {
@@ -125,7 +137,8 @@ fn setup() -> Setup {
         });
     }
     let _ = fs::write(home.join(LAST_VERSION), version);
-    let _ = fs::write(home.join(RUNNING), now_ms().to_string());
+    let _ = STARTED_MS.set(now_ms());
+    mark_running();
     let transport = HttpTransport::new().map(|t| Box::new(t) as Box<dyn Transport>);
     if transport.is_none() {
         log::warn!("analytics: no HTTP client");
@@ -137,30 +150,42 @@ fn setup() -> Setup {
     }
 }
 
-/// Counts one use of `feature`, reached by a click. Only a channel send: safe on any thread.
-pub fn used(feature: Feature) {
-    hyperbox_analytics::count(Count::Feature {
+/// Counts one use of `feature`, reached by `via`. Only a channel send: safe on any thread.
+pub fn used(feature: Feature, via: Via) {
+    hyperbox_analytics::record(Event::FeatureUsed {
         feature,
-        via: Via::Click,
-        page: None,
+        via,
+        detail: None,
     });
 }
 
 /// The person's environment says no: `HYPERBOX_NO_ANALYTICS=1`, or the common
-/// `DO_NOT_TRACK=1`. The app then sends nothing at all, not even `analytics_disabled`.
+/// `DO_NOT_TRACK=1`. The app then sends nothing at all, not even `app.settings.usage_data.disabled`.
 fn blocked() -> bool {
     ["HYPERBOX_NO_ANALYTICS", "DO_NOT_TRACK"]
         .iter()
         .any(|name| std::env::var_os(name).is_some_and(|v| v == "1"))
 }
 
-/// The clean end of a run: the mark goes, and what waits is saved for the next start (nothing is
-/// sent, so the quit never waits for the network).
+/// The clean end of a run: what waits is saved for the next start (nothing is sent, so the quit
+/// never waits for the network), then the mark goes; the analytics thread writes no mark after
+/// its quit.
 pub fn quit() {
-    let _ = fs::remove_file(profile::home().join(RUNNING));
     if let Some(analytics) = hyperbox_analytics::global() {
         analytics.quit();
     }
+    let _ = fs::remove_file(profile::home().join(RUNNING));
+}
+
+/// The mark of a running app, written at start and each minute on the analytics thread: when it
+/// started, when it last ran and what was on show. Still there at the next start, it is a crash.
+fn mark_running() {
+    let started = STARTED_MS.get().copied().unwrap_or_else(now_ms);
+    let screen = current_screen().map_or("other", Screen::as_str);
+    let _ = fs::write(
+        profile::home().join(RUNNING),
+        format!("{started} {} {screen}", now_ms()),
+    );
 }
 
 /// What is on show, for a hang report.
@@ -179,18 +204,28 @@ fn now_ms() -> u64 {
 /// A crash of the last run: its mark is still there. The place comes from a panic report that
 /// the run wrote, when there is one.
 fn crashed_before(home: &Path) -> Option<Event> {
-    let mark = home.join(RUNNING);
-    let started: u64 = fs::read_to_string(&mark).ok()?.trim().parse().ok()?;
+    let mark = fs::read_to_string(home.join(RUNNING)).ok()?;
+    let (started, alive, screen) = read_mark(&mark)?;
     let report = newest_crash_report(&profile::logs(), started);
-    let (ran_s, panic_at) = match report {
-        Some((at, text)) => (Some(at.saturating_sub(started) / 1000), panic_place(&text)),
-        None => (None, None),
+    let (ended, panic_at) = match report {
+        Some((at, text)) => (Some(at), panic_place(&text)),
+        // No report (a kill, a signal, a power cut): the last minute the app marked.
+        None => (alive, None),
     };
     Some(Event::Crash {
-        ran_s,
-        screen: None,
+        ran_s: ended.map(|at| at.saturating_sub(started) / 1000),
+        screen,
         panic_at,
     })
+}
+
+/// The running mark: `started [alive screen]` (an older mark holds the start only).
+fn read_mark(text: &str) -> Option<(u64, Option<u64>, Option<Screen>)> {
+    let mut parts = text.split_whitespace();
+    let started = parts.next()?.parse().ok()?;
+    let alive = parts.next().and_then(|v| v.parse().ok());
+    let screen = parts.next().and_then(Screen::parse);
+    Some((started, alive, screen))
 }
 
 /// The newest `crash-*.txt` written after `since` (ms), with its time and text.
@@ -374,7 +409,7 @@ async fn watch_mail(service: &'static crate::service::Service) {
     }
 }
 
-/// The day's facts: the accounts by provider, the mailbox's size, the look, the memory.
+/// The day's facts: the accounts by provider, the mailbox's size, the memory.
 async fn active() -> Active {
     let (tx, rx) = tokio::sync::oneshot::channel();
     crate::service::when_started(move |service| {
@@ -390,39 +425,11 @@ async fn active() -> Active {
     });
     // The store may still be opening: the facts it gives wait for the next day.
     let (accounts, messages) = rx.await.unwrap_or_default();
-    let (theme, layout) = look(&profile::settings_file());
     Active {
         accounts,
         mailbox: messages.map(Mailbox::of),
-        theme,
-        layout,
         memory_mb: memory_mb(),
     }
-}
-
-/// The theme's mode and the layout, from the `[appearance]` part of the settings file.
-fn look(settings: &Path) -> (Option<Theme>, Option<Layout>) {
-    let Ok(text) = fs::read_to_string(settings) else {
-        return (None, None);
-    };
-    let mut in_appearance = false;
-    let (mut theme, mut layout) = (None, None);
-    for line in text.lines().map(str::trim) {
-        if line.starts_with('[') {
-            in_appearance = line == "[appearance]";
-        } else if in_appearance && let Some((key, value)) = line.split_once('=') {
-            match key.trim() {
-                "mode" => theme = Theme::parse(value.trim()),
-                "layout" => layout = Layout::parse(value.trim()),
-                _ => {}
-            }
-        }
-    }
-    // The defaults in Main.qml: a key that was never changed is not in the file.
-    (
-        theme.or(Some(Theme::System)),
-        layout.or(Some(Layout::Classic)),
-    )
 }
 
 /// This process's proportional memory (PSS), where the system tells it (`/proc`).
@@ -476,10 +483,10 @@ impl qobject::Analytics {
         ) else {
             return;
         };
-        hyperbox_analytics::count(Count::Feature {
+        hyperbox_analytics::record(Event::FeatureUsed {
             feature,
             via,
-            page: None,
+            detail: None,
         });
         static FIRST_MAIL: AtomicBool = AtomicBool::new(false);
         if feature == Feature::ThreadOpen
@@ -495,11 +502,29 @@ impl qobject::Analytics {
 
     fn settings_page(&self, page: &QString) {
         if let Some(page) = Page::parse(&page.to_string().to_lowercase()) {
-            hyperbox_analytics::count(Count::Feature {
+            hyperbox_analytics::record(Event::FeatureUsed {
                 feature: Feature::SettingsPage,
-                via: Via::Click,
-                page: Some(page),
+                via: Via::Settings,
+                detail: Some(Detail::Page(page)),
             });
+        }
+    }
+
+    fn calendar_view(&self, view: &QString, via: &QString) {
+        if let (Some(view), Some(via)) =
+            (View::parse(&view.to_string()), Via::parse(&via.to_string()))
+        {
+            hyperbox_analytics::record(Event::FeatureUsed {
+                feature: Feature::CalendarView,
+                via,
+                detail: Some(Detail::View(view)),
+            });
+        }
+    }
+
+    fn settings(&self, json: &QString) {
+        if let Some(analytics) = hyperbox_analytics::global() {
+            analytics.settings(Settings::parse(&json.to_string()));
         }
     }
 
@@ -543,6 +568,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_running_mark_gives_the_start_the_last_minute_and_the_screen() {
+        assert_eq!(
+            read_mark("1000 61000 calendar"),
+            Some((1000, Some(61000), Some(Screen::Calendar)))
+        );
+        assert_eq!(read_mark("1000"), Some((1000, None, None)));
+        assert_eq!(read_mark("1000 x nope"), Some((1000, None, None)));
+        assert_eq!(read_mark(""), None);
+    }
+
+    #[test]
     fn a_panic_place_is_read_only_from_our_source() {
         let report =
             "Hyperbox crash report\ntime: x\npanic: boom\nat: crates/app/src/service.rs:120:9\n";
@@ -553,21 +589,5 @@ mod tests {
         let theirs = "at: /home/me/.cargo/registry/src/x/lib.rs:4:2\n";
         assert_eq!(panic_place(theirs), None);
         assert_eq!(panic_place("no place\n"), None);
-    }
-
-    #[test]
-    fn the_look_comes_from_the_appearance_part_only() {
-        let dir = std::env::temp_dir().join(format!("hb-look-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("settings.conf");
-        fs::write(
-            &file,
-            "[advanced]\nlayout=nope\n[appearance]\nlayout=islands\nmode=dark\n[booking]\nmode=x\n",
-        )
-        .unwrap();
-        assert_eq!(look(&file), (Some(Theme::Dark), Some(Layout::Islands)));
-        fs::write(&file, "[appearance]\nmotion=reduced\n").unwrap();
-        assert_eq!(look(&file), (Some(Theme::System), Some(Layout::Classic)));
-        let _ = fs::remove_dir_all(dir);
     }
 }

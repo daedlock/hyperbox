@@ -1,16 +1,17 @@
 //! Hyperbox usage analytics (docs/adr/0026). On by default; the switch in Settings › General turns
-//! it off, and the app then sends one last `analytics_disabled` and nothing more until it is on
-//! again.
+//! it off, and the app then sends one last `app.settings.usage_data.disabled` and nothing more
+//! until it is on again.
 //!
 //! The app records typed [`Event`]s and [`Count`]s from any thread; a thread of its own keeps them
-//! in a file in the profile's folder, adds the day's counts up, and sends a gzipped batch to
-//! `t.hyperbox.email` every 30 minutes or at 50 events. A quit only saves: what waits goes at the
+//! in a file in the profile's folder, adds each minute's counts up, and sends a gzipped batch to
+//! `t.hyperbox.email` every minute or at 50 events. A quit only saves: what waits goes at the
 //! next start. After a failure it waits longer each time, up to 6 hours. Nothing here blocks the
 //! caller.
 
 mod client;
 mod count;
 mod event;
+mod settings;
 mod store;
 
 use std::path::PathBuf;
@@ -26,11 +27,13 @@ use tokio::time::{Instant, sleep_until, timeout};
 pub use client::{ENDPOINT, HttpTransport, Sent, Transport};
 pub use count::Count;
 pub use event::*;
-use store::{DAY_MS, Queued, State};
+pub use settings::{Rule, Setting, Settings};
+use store::{DAY_MS, MINUTE_MS, Queued, State};
 
 /// The first send after a start, so the mail store and the window come first.
-const FIRST_TICK: Duration = Duration::from_secs(120);
-const TICK: Duration = Duration::from_secs(30 * 60);
+const FIRST_TICK: Duration = Duration::from_secs(60);
+/// What waits goes out once a minute (or at once at `BATCH_AT` events).
+const TICK: Duration = Duration::from_secs(60);
 /// A queue this long goes out at once.
 const BATCH_AT: usize = 50;
 /// The most events in one request (the gate takes 100).
@@ -54,6 +57,8 @@ pub struct Config {
     /// The facts of an active day, asked once a day; the future may run its work elsewhere
     /// (the mail store's runtime) and only report here.
     pub active: Box<dyn Fn() -> BoxFuture<'static, Active> + Send>,
+    /// Runs each minute on the analytics thread (the app marks that it still runs, and where).
+    pub tick: Box<dyn Fn() + Send>,
 }
 
 /// What [`Config::setup`] gives.
@@ -70,6 +75,7 @@ enum Command {
     /// An event whose facts are read on the analytics thread.
     RecordWith(Box<dyn FnOnce() -> Event + Send>),
     Count(Count),
+    Settings(Settings),
     Switch(bool, Where),
     Quit(mpsc::Sender<()>),
 }
@@ -128,7 +134,15 @@ impl Analytics {
         }
     }
 
-    /// The switch. Off sends `analytics_disabled`, then forgets the install ID, the counts and
+    /// The current settings: a change from the last ones goes out as `app.settings.changed`, and
+    /// the first of each day as `app.settings.snapshot`.
+    pub fn settings(&self, settings: Settings) {
+        if self.enabled() {
+            let _ = self.tx.send(Command::Settings(settings));
+        }
+    }
+
+    /// The switch. Off sends `app.settings.usage_data.disabled`, then forgets the install ID, the counts and
     /// the queue; on makes a new ID.
     pub fn set_enabled(&self, on: bool, place: Where) {
         self.enabled.store(on, Ordering::Relaxed);
@@ -196,6 +210,7 @@ struct Service {
     common: Common,
     transport: Option<Box<dyn Transport>>,
     active: Box<dyn Fn() -> BoxFuture<'static, Active> + Send>,
+    on_tick: Box<dyn Fn() + Send>,
     state: State,
     clock: fn() -> u64,
     failures: u32,
@@ -217,6 +232,7 @@ async fn run(
         common: setup.common,
         transport: setup.transport,
         active: config.active,
+        on_tick: config.tick,
         clock,
         failures: 0,
         retry_at: None,
@@ -228,7 +244,7 @@ async fn run(
     }
     let now = clock();
     s.state.expire(now);
-    s.state.roll(now / DAY_MS);
+    s.state.roll(now / MINUTE_MS);
     enabled.store(s.state.enabled, Ordering::Relaxed);
     if s.state.enabled {
         for event in &setup.events {
@@ -309,8 +325,23 @@ impl Service {
                 self.state.queue.len() >= BATCH_AT
             }
             Command::Count(count) if self.state.enabled => {
-                self.state.roll(self.now() / DAY_MS);
+                self.state.roll(self.now() / MINUTE_MS);
                 self.state.add(&count, 1);
+                self.dirty = true;
+                self.state.queue.len() >= BATCH_AT
+            }
+            Command::Settings(newer) if self.state.enabled => {
+                let known = Settings::from_map(&self.state.settings);
+                for (setting, value) in known.changes(&newer) {
+                    self.push(&Event::SettingChanged(setting, value));
+                }
+                let all = known.merged(&newer);
+                let today = self.now() / DAY_MS;
+                if self.state.settings_day != today && !all.is_empty() {
+                    self.push(&Event::SettingsSnapshot(all.clone()));
+                    self.state.settings_day = today;
+                }
+                self.state.settings = all.to_map();
                 self.dirty = true;
                 self.state.queue.len() >= BATCH_AT
             }
@@ -326,7 +357,7 @@ impl Service {
             }
             Command::Switch(true, place) if !self.state.enabled => {
                 self.state.enabled = true;
-                self.state.day = self.now() / DAY_MS;
+                self.state.minute = self.now() / MINUTE_MS;
                 self.new_id();
                 self.push(&Event::AnalyticsEnabled { place });
                 self.save();
@@ -336,13 +367,14 @@ impl Service {
         }
     }
 
-    /// Once in a while: the day's counts after midnight, and the day's `app_active`.
+    /// Each minute: the last minute's counts, and the day's `app.active`.
     async fn tick(&mut self) {
         if !self.state.enabled {
             return;
         }
+        (self.on_tick)();
         let today = self.now() / DAY_MS;
-        self.state.roll(today);
+        self.state.roll(self.now() / MINUTE_MS);
         self.state.expire(self.now());
         if self.state.active_day != today {
             let active = (self.active)().await;

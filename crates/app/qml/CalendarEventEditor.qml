@@ -81,6 +81,7 @@ CalendarQuickCard {
             data.startMs = startValue.getTime()
             data.endMs = endValue.getTime()
         }
+        Analytics.count("event_edit", "calendar")
         saving=true; failure="";model.updateEvent(JSON.stringify(data),requestId)
     }
     Connections {

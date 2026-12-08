@@ -217,8 +217,58 @@ Item {
             { what: "Open the inbox", until: () => test.addedName !== "",
               then: () => {
                   check(test.addedName === "ana.lima@example.net" && flow.handedOff, "the account that came in, got " + test.addedName)
-                  // Nothing that Hyperbox can add: no card.
                   flow.handedOff = false
+                  flow.importResults = []
+                  test.scans = 0
+                  flow.step = "welcome"
+              } },
+            // Google accounts, one address in two apps (the test sets the scan's answer).
+            { what: "the chooser again", until: () => flow.settled && test.scans > 0,
+              then: () => {
+                  const google = address => ({ address: address, name: "", label: "", kind: "google", sign_in: "oauth",
+                                               needs_check: false, check: "", added: false, found: { profile: "google" } })
+                  flow.mailApps = [
+                      { app: "thunderbird", name: "Thunderbird", profile_name: "", accounts: [google("w@example.net"), google("x@example.net"), google("y@example.net")] },
+                      { app: "geary", name: "Geary", profile_name: "", accounts: [google("x@example.net")] }
+                  ]
+              } },
+            { what: "one address in two apps is one account", until: () => flow.settled && flow.importCard.visible,
+              then: () => {
+                  check(flow.importCard.subtitle === "3 accounts you can add", "three addresses, got " + flow.importCard.subtitle)
+                  click(flow.importCard.headButton)
+              } },
+            { what: "its first row is on", until: () => flow.settled && flow.step === "importChoose",
+              then: () => {
+                  check(row(0, 1).on && !row(1, 0).on && flow.importCount === 3, "Thunderbird's row only")
+                  clickRow(row(1, 0))
+                  check(!row(0, 1).on && row(1, 0).on && flow.importCount === 3, "Geary's row instead of Thunderbird's")
+                  click(flow.primaryButton)
+              } },
+            { what: "account 1", until: () => flow.settled && flow.step === "importSignIn" && flow.importIndex === 0,
+              then: () => {
+                  check(flow.importQueue.map(q => q.account.address + "/" + q.app).join(" ")
+                        === "w@example.net/Thunderbird y@example.net/Thunderbird x@example.net/Geary",
+                        "the queue in the list's order, got " + JSON.stringify(flow.importQueue))
+                  click(flow.primaryButton)
+              } },
+            { what: "Google says it is in Hyperbox already", until: () => flow.step === "google",
+              then: () => MailService.googleSignIn(-1, "duplicate", "This account is already in Hyperbox.", "", "") },
+            { what: "skipped with its reason: account 2", until: () => flow.settled && flow.step === "importSignIn" && flow.importIndex === 1,
+              then: () => {
+                  check(flow.importResults.length === 1 && !flow.importResults[0].done
+                        && flow.importResults[0].reason === "It is already in Hyperbox.", "the reason, got " + JSON.stringify(flow.importResults))
+                  click(flow.primaryButton)
+              } },
+            // In the browser, the person signs in to another account: the queue's x.
+            { what: "Google adds another account than asked", until: () => flow.step === "google",
+              then: () => MailService.googleSignIn(-1, "done", "x@example.net added", "", "") },
+            { what: "the account that came in is not added twice: the summary",
+              until: () => flow.settled && flow.step === "importSummary",
+              then: () => {
+                  const r = flow.importResults
+                  check(r.length === 3 && r[1].done && r[1].name === "x@example.net" && !r[2].done
+                        && r[2].address === "x@example.net" && r[2].reason === "It is already in Hyperbox.",
+                        "the results, got " + JSON.stringify(r))
                   flow.importResults = []
                   test.scans = 0
                   flow.step = "welcome"

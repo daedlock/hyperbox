@@ -631,7 +631,7 @@ Item {
                                         qsTr("A random install ID that is not linked to any account. Hyperbox makes a new one each time you turn this on again."),
                                         qsTr("Your country. The server reads it, then drops your IP address."),
                                         qsTr("The type of each account you add (Gmail, Microsoft, IMAP), never its address or domain."),
-                                        qsTr("Which features you use, as counts per day."),
+                                        qsTr("Which features you use, as counts, never single clicks."),
                                         qsTr("Start time, sync times, crashes, hangs and error types, never error text."),
                                         qsTr("When you turn this off: one last event that says so, then nothing.")
                                     ]

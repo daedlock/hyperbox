@@ -3,10 +3,10 @@
 //! again.
 //!
 //! The app records typed [`Event`]s and [`Count`]s from any thread; a thread of its own keeps them
-//! in a file in the profile's folder, adds the day's counts up, and sends a gzipped batch to
-//! `t.hyperbox.email` every 30 minutes or at 50 events. A quit only saves: what waits goes at the
-//! next start. After a failure it waits longer each time, up to 6 hours. Nothing here blocks the
-//! caller.
+//! in a file in the profile's folder, adds the counts up, and once a minute turns them into events
+//! and sends what waits as one gzipped batch to `t.hyperbox.email` (at once at 50 events). A quit
+//! only saves: what waits goes at the next start. After a failure it waits longer each time, up to
+//! 6 hours. Nothing here blocks the caller.
 
 mod client;
 mod count;
@@ -28,9 +28,9 @@ pub use count::Count;
 pub use event::*;
 use store::{DAY_MS, Queued, State};
 
-/// The first send after a start, so the mail store and the window come first.
-const FIRST_TICK: Duration = Duration::from_secs(120);
-const TICK: Duration = Duration::from_secs(30 * 60);
+/// How often the counts become events and the queue goes out, when it holds anything. The first
+/// tick is one minute after the start, so the mail store and the window come first.
+const TICK: Duration = Duration::from_secs(60);
 /// A queue this long goes out at once.
 const BATCH_AT: usize = 50;
 /// The most events in one request (the gate takes 100).
@@ -128,8 +128,8 @@ impl Analytics {
         }
     }
 
-    /// The switch. Off sends `analytics_disabled`, then forgets the install ID, the counts and
-    /// the queue; on makes a new ID.
+    /// The switch. Off sends the counts so far and `analytics_disabled`, then forgets the install
+    /// ID and the queue; on makes a new ID.
     pub fn set_enabled(&self, on: bool, place: Where) {
         self.enabled.store(on, Ordering::Relaxed);
         let _ = self.tx.send(Command::Switch(on, place));
@@ -226,9 +226,7 @@ async fn run(
     if s.state.enabled && s.state.id.is_none() {
         s.new_id();
     }
-    let now = clock();
-    s.state.expire(now);
-    s.state.roll(now / DAY_MS);
+    s.state.expire(clock());
     enabled.store(s.state.enabled, Ordering::Relaxed);
     if s.state.enabled {
         for event in &setup.events {
@@ -236,7 +234,7 @@ async fn run(
         }
     }
     s.save();
-    let mut tick_at = Instant::now() + FIRST_TICK;
+    let mut tick_at = Instant::now() + TICK;
     loop {
         let mut wake = tick_at;
         if let Some(at) = s.retry_at.filter(|_| !s.state.queue.is_empty()) {
@@ -250,6 +248,7 @@ async fn run(
             command = rx.recv() => match command {
                 None => break,
                 Some(Command::Quit(reply)) => {
+                    s.state.drain(s.now());
                     s.save();
                     let _ = reply.send(());
                     return;
@@ -266,7 +265,11 @@ async fn run(
                 }
             }
         }
-        if send && s.state.enabled && s.retry_at.is_none_or(|at| Instant::now() >= at) {
+        if send
+            && s.state.enabled
+            && !s.state.queue.is_empty()
+            && s.retry_at.is_none_or(|at| Instant::now() >= at)
+        {
             s.flush().await;
         }
         if s.dirty && s.saved_at.elapsed() >= SAVE_EVERY {
@@ -309,13 +312,13 @@ impl Service {
                 self.state.queue.len() >= BATCH_AT
             }
             Command::Count(count) if self.state.enabled => {
-                self.state.roll(self.now() / DAY_MS);
                 self.state.add(&count, 1);
                 self.dirty = true;
-                self.state.queue.len() >= BATCH_AT
+                false
             }
             Command::Switch(false, place) if self.state.enabled => {
                 let days = self.now().saturating_sub(self.state.id_made) / DAY_MS;
+                self.state.drain(self.now());
                 self.push(&Event::AnalyticsDisabled { place, days });
                 self.retry_at = None;
                 let _ = timeout(LAST_SEND, self.flush()).await;
@@ -326,7 +329,6 @@ impl Service {
             }
             Command::Switch(true, place) if !self.state.enabled => {
                 self.state.enabled = true;
-                self.state.day = self.now() / DAY_MS;
                 self.new_id();
                 self.push(&Event::AnalyticsEnabled { place });
                 self.save();
@@ -336,20 +338,24 @@ impl Service {
         }
     }
 
-    /// Once in a while: the day's counts after midnight, and the day's `app_active`.
+    /// Every minute: the counts so far as events, and the day's `app_active`.
     async fn tick(&mut self) {
         if !self.state.enabled {
             return;
         }
         let today = self.now() / DAY_MS;
-        self.state.roll(today);
+        let before = (self.state.counts.len(), self.state.queue.len());
+        self.state.drain(self.now());
         self.state.expire(self.now());
         if self.state.active_day != today {
             let active = (self.active)().await;
             self.push(&Event::AppActive(active));
             self.state.active_day = today;
         }
-        self.dirty = true;
+        // An idle minute writes no file.
+        if (self.state.counts.len(), self.state.queue.len()) != before {
+            self.dirty = true;
+        }
     }
 
     /// Sends the queue in batches until it is empty or the gate says later.

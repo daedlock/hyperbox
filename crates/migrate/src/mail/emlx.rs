@@ -5,7 +5,7 @@
 
 use crate::config::plist;
 use hyperbox_core::contract::model::Flags;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The flag bits of the plist (Mozilla's `nsEmlxHelperUtils.h`).
 const READ: i64 = 1 << 0;
@@ -66,9 +66,19 @@ struct Leaf {
     moved: bool,
 }
 
-/// The message with each moved attachment body put back. `Err` names the parts whose file is
-/// missing: the message is then kept as a problem, never with invented bytes.
-pub(crate) fn rebuild(raw: &[u8], dir: &Path, limit: usize) -> Result<Vec<u8>, Vec<String>> {
+/// Why a partial message was not put back together.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Rebuild {
+    /// These parts' files are missing: the message is kept as a problem, never with invented
+    /// bytes.
+    Missing(Vec<String>),
+    /// This attachment file makes the message larger than the limit. It is not read.
+    TooLarge { file: PathBuf, length: u64 },
+}
+
+/// The message with each moved attachment body put back. Memory stays under a few times
+/// `limit`: a file that cannot fit is never read.
+pub(crate) fn rebuild(raw: &[u8], dir: &Path, limit: usize) -> Result<Vec<u8>, Rebuild> {
     let mut leaves = Vec::new();
     walk(raw, 0..raw.len(), String::new(), 0, &mut leaves);
     let eol: &[u8] = super::headers::line_end(raw);
@@ -80,29 +90,56 @@ pub(crate) fn rebuild(raw: &[u8], dir: &Path, limit: usize) -> Result<Vec<u8>, V
             continue;
         }
         let part_dir = dir.join(&leaf.number);
-        let file = only_file(&part_dir);
-        let bytes = match file {
-            Some(file) => std::fs::read(file).ok(),
-            None => None,
-        };
-        let Some(bytes) = bytes else {
+        let Some(file) = only_file(&part_dir) else {
             if leaf.moved || part_dir.exists() {
                 missing.push(leaf.number);
             }
             continue;
         };
+        let Ok(length) = std::fs::metadata(&file).map(|m| m.len()) else {
+            missing.push(leaf.number);
+            continue;
+        };
+        let room = limit.saturating_sub(out.len() + (leaf.body.start - copied)) as u64;
+        if length > limit as u64 || encoded_at_least(length, &leaf.encoding) > room {
+            return Err(Rebuild::TooLarge { file, length });
+        }
+        let bytes = match crate::config::read_capped(&file, limit as u64) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => {
+                return Err(Rebuild::TooLarge { file, length });
+            }
+            Err(_) => {
+                missing.push(leaf.number);
+                continue;
+            }
+        };
         out.extend_from_slice(&raw[copied..leaf.body.start]);
         out.extend_from_slice(&encode(&bytes, &leaf.encoding, eol));
         copied = leaf.body.end;
         if out.len() > limit {
-            return Err(vec![leaf.number]);
+            return Err(Rebuild::TooLarge {
+                file,
+                length: bytes.len() as u64,
+            });
         }
     }
     if !missing.is_empty() {
-        return Err(missing);
+        return Err(Rebuild::Missing(missing));
     }
     out.extend_from_slice(&raw[copied..]);
     Ok(out)
+}
+
+/// The fewest bytes a file of `length` bytes takes in this transfer encoding. Base64 adds a
+/// third; quoted-printable can halve a file of empty CRLF lines; the others keep all but the
+/// line breaks at the end.
+fn encoded_at_least(length: u64, encoding: &str) -> u64 {
+    match encoding {
+        "base64" => length.div_ceil(3) * 4,
+        "quoted-printable" => length / 2,
+        _ => 0,
+    }
 }
 
 /// The one regular file in a folder, not a link.

@@ -40,7 +40,7 @@ pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
         .flatten()
         .filter_map(Result::ok)
         .filter_map(|e| {
-            let name = e.file_name().into_string().ok()?;
+            let name = e.file_name().to_string_lossy().into_owned();
             let label = name.strip_prefix("POP-")?.to_owned();
             e.file_type().ok()?.is_dir().then(|| (label, e.path()))
         })

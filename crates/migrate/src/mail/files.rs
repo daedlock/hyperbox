@@ -1,11 +1,14 @@
 //! The stores with one file per message: Maildir, MH, `.emlx` and `.eml` folders. A folder's
-//! files are listed in a fixed order, so a file index is a position that a later run finds
-//! again.
+//! files are listed in the order of a key that stays when the other app changes the folder
+//! (a Maildir file that moves from `new/` to `cur/`, a new message, an expunge), so a later
+//! run goes on after the key of the last file it read and skips no file.
 
 use crate::found::StoreFormat;
 use hyperbox_core::contract::model::Flags;
 use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::io;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
 /// The deepest folder walk inside one Apple Mail `.mbox` folder.
@@ -16,6 +19,8 @@ pub(crate) struct Entry {
     pub(crate) path: PathBuf,
     pub(crate) size: u64,
     pub(crate) mark: Mark,
+    /// The reading order. Bytes compare as the order does.
+    pub(crate) key: Vec<u8>,
 }
 
 /// What the store says about a file before it is read.
@@ -28,15 +33,17 @@ pub(crate) enum Mark {
     Deleted,
 }
 
-/// The files of one folder, in reading order.
+/// The files of one folder, in reading order (by key, then by path).
 pub(crate) fn list(format: StoreFormat, location: &Path) -> io::Result<Vec<Entry>> {
-    match format {
-        StoreFormat::Maildir { .. } => maildir(location),
-        StoreFormat::Mh => mh(location),
-        StoreFormat::Emlx => emlx(location),
-        StoreFormat::Eml => eml(location),
-        StoreFormat::Mbox => Ok(Vec::new()),
-    }
+    let mut entries = match format {
+        StoreFormat::Maildir { .. } => maildir(location)?,
+        StoreFormat::Mh => mh(location)?,
+        StoreFormat::Emlx => emlx(location)?,
+        StoreFormat::Eml => eml(location)?,
+        StoreFormat::Mbox => Vec::new(),
+    };
+    entries.sort_by(|a, b| (&a.key, &a.path).cmp(&(&b.key, &b.path)));
+    Ok(entries)
 }
 
 /// The size of a regular file, `None` for anything else. Links are not followed: a folder of
@@ -47,23 +54,27 @@ fn regular(entry: &std::fs::DirEntry) -> Option<u64> {
         .then(|| entry.metadata().map(|m| m.len()).unwrap_or(0))
 }
 
-fn sorted_names(dir: &Path) -> io::Result<Vec<(String, PathBuf, u64)>> {
+/// The regular files of `dir` that are not hidden. A name need not be UTF-8: old exports
+/// from other systems have such names, and their messages count as much as the others.
+fn files_of(dir: &Path) -> io::Result<Vec<(OsString, PathBuf, u64)>> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let Some(size) = regular(&entry) else {
             continue;
         };
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
-        };
-        if name.starts_with('.') {
+        let name = entry.file_name();
+        if name.as_bytes().starts_with(b".") {
             continue;
         }
         out.push((name, entry.path(), size));
     }
-    out.sort();
     Ok(out)
+}
+
+/// A Maildir file name's unique part: the name without its `:2,` flags.
+fn unique(name: &[u8]) -> &[u8] {
+    memchr::memmem::rfind(name, b":2,").map_or(name, |at| &name[..at])
 }
 
 fn maildir(dir: &Path) -> io::Result<Vec<Entry>> {
@@ -73,14 +84,16 @@ fn maildir(dir: &Path) -> io::Result<Vec<Entry>> {
         if !path.is_dir() {
             continue;
         }
-        for (name, path, size) in sorted_names(&path)? {
-            let mark = match name.rsplit_once(":2,") {
-                Some((_, info)) if info.contains('T') => Mark::Deleted,
-                Some((_, info)) => Mark::Flags(Flags {
-                    seen: info.contains('S'),
-                    starred: info.contains('F'),
-                    answered: info.contains('R'),
-                    draft: info.contains('D'),
+        for (name, path, size) in files_of(&path)? {
+            let name = name.as_bytes();
+            let key = unique(name).to_vec();
+            let mark = match name.get(key.len() + 3..) {
+                Some(info) if info.contains(&b'T') => Mark::Deleted,
+                Some(info) => Mark::Flags(Flags {
+                    seen: info.contains(&b'S'),
+                    starred: info.contains(&b'F'),
+                    answered: info.contains(&b'R'),
+                    draft: info.contains(&b'D'),
                 }),
                 None => Mark::None,
             };
@@ -89,18 +102,22 @@ fn maildir(dir: &Path) -> io::Result<Vec<Entry>> {
                 ("new", Mark::None) => Mark::Flags(Flags::default()),
                 (_, mark) => mark,
             };
-            out.push(Entry { path, size, mark });
+            out.push(Entry {
+                path,
+                size,
+                mark,
+                key,
+            });
         }
     }
     Ok(out)
 }
 
 fn mh(dir: &Path) -> io::Result<Vec<Entry>> {
-    let mut numbered: Vec<(u32, PathBuf, u64)> = sorted_names(dir)?
+    let numbered: Vec<(u32, PathBuf, u64)> = files_of(dir)?
         .into_iter()
-        .filter_map(|(name, path, size)| Some((name.parse().ok()?, path, size)))
+        .filter_map(|(name, path, size)| Some((mh_number(&name)?, path, size)))
         .collect();
-    numbered.sort();
     let marks = claws_marks(dir);
     let unseen = if marks.is_none() {
         mh_unseen(dir)
@@ -118,9 +135,22 @@ fn mh(dir: &Path) -> io::Result<Vec<Entry>> {
                 }),
                 (None, None) => Mark::None,
             };
-            Entry { path, size, mark }
+            Entry {
+                path,
+                size,
+                mark,
+                key: number.to_be_bytes().to_vec(),
+            }
         })
         .collect())
+}
+
+fn mh_number(name: &OsStr) -> Option<u32> {
+    let name = name.to_str()?;
+    if !name.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    name.parse().ok()
 }
 
 /// Claws Mail and Sylpheed message flag bits (`procmsg.h`).
@@ -205,20 +235,27 @@ pub(crate) fn parse_unseen(text: &str) -> HashSet<u32> {
 /// its child `.mbox` folders.
 fn emlx(dir: &Path) -> io::Result<Vec<Entry>> {
     if dir.is_file() {
-        let size = std::fs::metadata(dir)?.len();
-        return Ok(vec![Entry {
-            path: dir.to_path_buf(),
-            size,
-            mark: Mark::None,
-        }]);
+        return single(dir);
     }
     let mut found = Vec::new();
-    walk_emlx(dir, 0, &mut found)?;
-    found.sort_by_key(|entry| emlx_key(&entry.path));
+    walk_emlx(dir, dir, 0, &mut found)?;
     Ok(found)
 }
 
-fn walk_emlx(dir: &Path, depth: usize, out: &mut Vec<Entry>) -> io::Result<()> {
+/// A folder that is one picked file.
+fn single(path: &Path) -> io::Result<Vec<Entry>> {
+    let size = std::fs::metadata(path)?.len();
+    Ok(vec![Entry {
+        path: path.to_path_buf(),
+        size,
+        mark: Mark::None,
+        key: path
+            .file_name()
+            .map_or_else(Vec::new, |n| n.as_bytes().to_vec()),
+    }])
+}
+
+fn walk_emlx(top: &Path, dir: &Path, depth: usize, out: &mut Vec<Entry>) -> io::Result<()> {
     if depth > MAX_DEPTH {
         return Ok(());
     }
@@ -231,47 +268,54 @@ fn walk_emlx(dir: &Path, depth: usize, out: &mut Vec<Entry>) -> io::Result<()> {
         };
         if kind.is_dir() {
             if !name.ends_with(".mbox") && name != "Attachments" {
-                walk_emlx(&entry.path(), depth + 1, out)?;
+                walk_emlx(top, &entry.path(), depth + 1, out)?;
             }
         } else if kind.is_file() && name.ends_with(".emlx") && !name.starts_with('.') {
             let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            let path = entry.path();
+            let key = emlx_key(top, &path);
             out.push(Entry {
-                path: entry.path(),
+                path,
                 size,
                 mark: Mark::None,
+                key,
             });
         }
     }
     Ok(())
 }
 
-/// Apple Mail numbers its messages: sort by the number, then by the path.
-fn emlx_key(path: &Path) -> (u64, PathBuf) {
+/// Apple Mail numbers its messages: the number, then the path under the folder. A partial
+/// message that Apple Mail downloads in full keeps its number (`7.partial.emlx`, `7.emlx`).
+fn emlx_key(top: &Path, path: &Path) -> Vec<u8> {
     let number = path
         .file_name()
         .and_then(|n| n.to_str())
         .and_then(|n| n.split('.').next())
-        .and_then(|n| n.parse().ok())
+        .and_then(|n| n.parse::<u64>().ok())
         .unwrap_or(u64::MAX);
-    (number, path.to_path_buf())
+    let mut key = number.to_be_bytes().to_vec();
+    key.extend_from_slice(
+        path.strip_prefix(top)
+            .unwrap_or(path)
+            .as_os_str()
+            .as_bytes(),
+    );
+    key
 }
 
 fn eml(location: &Path) -> io::Result<Vec<Entry>> {
     if location.is_file() {
-        let size = std::fs::metadata(location)?.len();
-        return Ok(vec![Entry {
-            path: location.to_path_buf(),
-            size,
-            mark: Mark::None,
-        }]);
+        return single(location);
     }
-    Ok(sorted_names(location)?
+    Ok(files_of(location)?
         .into_iter()
-        .filter(|(name, _, _)| is_eml_name(name))
-        .map(|(_, path, size)| Entry {
+        .filter(|(name, _, _)| is_eml_name(&name.to_string_lossy()))
+        .map(|(name, path, size)| Entry {
             path,
             size,
             mark: Mark::None,
+            key: name.into_vec(),
         })
         .collect())
 }

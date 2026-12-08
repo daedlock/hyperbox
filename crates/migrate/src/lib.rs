@@ -11,7 +11,8 @@
 //!
 //! Every file of another app is opened read-only, and nothing here locks, moves or writes it.
 //! Every reader takes untrusted bytes: it never panics, and a message it cannot read is an
-//! [`Item::Problem`] with its bytes.
+//! [`Item::Problem`] with its bytes. An error that can pass (a disk or network error) is an
+//! [`Item::Stopped`]: the run pauses there and goes on from the same place.
 
 pub mod accounts_list;
 mod config;

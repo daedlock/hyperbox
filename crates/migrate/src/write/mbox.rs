@@ -9,6 +9,10 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
+/// The mbox writer. A message that does not end with a line break gets one: the mbox format
+/// has no way to keep such an end (an empty line comes before each `From ` line), and every
+/// reader gives the line break back. Such a message read back has another hash, so an import
+/// of this export adds it again; the Maildir and `.eml` writers keep every byte.
 pub struct MboxWriter {
     dir: PathBuf,
     names: Names,
@@ -63,6 +67,9 @@ impl MboxWriter {
                         std::fs::create_dir_all(parent)?;
                     }
                     let temp = Temp::new(target)?;
+                    // A folder that is there stops the export at once, not after hours of
+                    // writing.
+                    temp.check_free()?;
                     let file = create_new(&temp.temp)?;
                     self.files.insert(disk.clone(), temp);
                     file
@@ -132,9 +139,15 @@ impl MailWriter for MboxWriter {
         for parent in parents {
             if !self.files.contains_key(&parent) {
                 let temp = Temp::new(self.target(&parent))?;
+                temp.check_free()?;
                 create_new(&temp.temp)?.sync_all()?;
                 self.files.insert(parent, temp);
             }
+        }
+        // Every name is checked before the first rename, so a file that came after its
+        // folder started stops the export with no folder renamed.
+        for temp in self.files.values() {
+            temp.check_free()?;
         }
         for temp in self.files.values() {
             temp.commit()?;

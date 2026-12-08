@@ -67,7 +67,7 @@ fn a_large_mbox_reads_in_bounded_memory() {
             expected.len() + BODY_LINES * line.len() + extra
         );
         assert!(message.flags.seen);
-        assert!(message.next > last);
+        assert!(message.next.offset > last.offset);
         last = message.next;
         seen += 1;
     }

@@ -147,7 +147,7 @@ fn profile(
         install,
         profile: dir.to_path_buf(),
         profile_name: name,
-        running: running(roots, app, dir),
+        running: running(roots, app, install, dir),
         accounts: Vec::new(),
         local: Vec::new(),
         signatures: Vec::new(),
@@ -198,28 +198,45 @@ fn profile(
     has_something.then_some(found)
 }
 
-/// Thunderbird keeps a `lock` link while it runs: `<host>:+<pid>`. A Flatpak or Snap copy runs
-/// in its own process space, so its name is checked too.
-fn running(roots: &Roots, app: App, dir: &Path) -> bool {
-    let lock = dir.join("lock");
-    let Ok(target) = std::fs::read_link(&lock) else {
+/// Thunderbird holds a lock on `.parentlock` while it runs, on Linux and macOS, also from a
+/// Flatpak or Snap sandbox. Hyperbox asks the system whether another process holds it, and
+/// takes no lock. Where that does not answer, the `lock` link (`<host>:+<pid>`, Linux only)
+/// tells: its process id is checked for a native copy, and the process name for a sandboxed
+/// one, whose id counts in the sandbox's own process space.
+fn running(roots: &Roots, app: App, install: Install, dir: &Path) -> bool {
+    if let Some(held) = lock_held(&dir.join(".parentlock")) {
+        return held;
+    }
+    let Ok(target) = std::fs::read_link(dir.join("lock")) else {
         return false;
     };
-    let pid = target
-        .to_string_lossy()
-        .rsplit_once('+')
-        .and_then(|(_, pid)| pid.parse::<u32>().ok());
     let names: &[&str] = match app {
         App::SeaMonkey => &["seamonkey"],
         App::Betterbird => &["betterbird"],
         _ => &["thunderbird"],
     };
+    if install != Install::Native {
+        return process_runs(roots, names);
+    }
+    let pid = target
+        .to_string_lossy()
+        .rsplit_once('+')
+        .and_then(|(_, pid)| pid.parse::<u32>().ok());
     match pid.and_then(|pid| pid_runs(roots, pid)) {
         Some(true) => true,
         Some(false) => process_runs(roots, names),
         // No process list: the lock is all Hyperbox knows.
         None => roots.proc_dir.is_none(),
     }
+}
+
+/// Another process holds a POSIX lock on the file. `None` when the file is not there or the
+/// system does not answer. The file is opened read-only and is not locked.
+pub(crate) fn lock_held(path: &Path) -> Option<bool> {
+    use rustix::process::{Flock, FlockType, fcntl_getlk};
+    let file = std::fs::File::open(path).ok()?;
+    let held = fcntl_getlk(&file, &Flock::from(FlockType::WriteLock)).ok()?;
+    Some(held.is_some())
 }
 
 fn account_of(

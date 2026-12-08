@@ -431,13 +431,34 @@ fn an_export_never_replaces_a_file() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("Inbox"), "mine").unwrap();
     let mut writer = MboxWriter::create(dir.path()).unwrap();
-    writer
+    // The folder that is there stops the export at once, not at its end.
+    let error = writer
         .add(&["Inbox".into()], raw, Flags::default())
-        .unwrap();
-    let error = writer.finish().unwrap_err();
+        .unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+    drop(writer);
     assert_eq!(
         std::fs::read_to_string(dir.path().join("Inbox")).unwrap(),
+        "mine"
+    );
+
+    // A file that comes while the export runs: no folder gets its final name.
+    let late = tempfile::tempdir().unwrap();
+    let mut writer = MboxWriter::create(late.path()).unwrap();
+    for folder in ["Archive", "Inbox", "Sent"] {
+        writer.add(&[folder.into()], raw, Flags::default()).unwrap();
+    }
+    std::fs::write(late.path().join("Inbox"), "mine").unwrap();
+    let error = writer.finish().unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+    drop(writer);
+    let left: Vec<String> = std::fs::read_dir(late.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(left, ["Inbox"], "a half export never looks final");
+    assert_eq!(
+        std::fs::read_to_string(late.path().join("Inbox")).unwrap(),
         "mine"
     );
 
@@ -530,4 +551,254 @@ fn picked_files_and_folders() {
     assert_eq!(mh.format, StoreFormat::Mh);
     let paths: Vec<String> = mh.folders.iter().map(|f| f.path.join("/")).collect();
     assert_eq!(paths, ["inbox", "inbox/lists"]);
+}
+
+fn subjects(items: &[Item]) -> Vec<String> {
+    items
+        .iter()
+        .map(|item| match item {
+            Item::Message(m) => String::from_utf8_lossy(&m.raw)
+                .lines()
+                .find_map(|l| l.strip_prefix("Subject: ").map(str::to_owned))
+                .unwrap_or_default(),
+            other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+fn one_folder(format: StoreFormat, location: &Path) -> LocalStore {
+    LocalStore {
+        label: "test".into(),
+        format,
+        root: location.to_path_buf(),
+        folders: vec![hyperbox_migrate::LocalFolder {
+            path: vec!["Inbox".into()],
+            role: None,
+            bytes: 0,
+            location: location.to_path_buf(),
+        }],
+    }
+}
+
+#[test]
+fn a_maildir_that_changes_between_runs_loses_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["cur", "new", "tmp"] {
+        std::fs::create_dir(dir.path().join(sub)).unwrap();
+    }
+    let put = |name: &str, subject: &str| {
+        let body = format!("Subject: {subject}\n\nx\n");
+        std::fs::write(dir.path().join(name), body).unwrap();
+    };
+    put("cur/100.a:2,S", "a");
+    put("new/200.b", "b");
+    put("cur/300.c:2,S", "c");
+    let store = one_folder(
+        StoreFormat::Maildir {
+            flavor: hyperbox_migrate::MaildirFlavor::Plain,
+        },
+        dir.path(),
+    );
+    let first: Vec<Item> = read(&store, Position::START).take(1).collect();
+    assert_eq!(subjects(&first), ["a"]);
+
+    // The other app runs on: it reads b (new/ to cur/), expunges a, and gets a new message.
+    std::fs::rename(
+        dir.path().join("new/200.b"),
+        dir.path().join("cur/200.b:2,S"),
+    )
+    .unwrap();
+    std::fs::remove_file(dir.path().join("cur/100.a:2,S")).unwrap();
+    put("new/400.d", "d");
+    let rest: Vec<Item> = read(&store, first[0].next()).collect();
+    assert_eq!(subjects(&rest), ["b", "c", "d"]);
+    let Item::Message(b) = &rest[0] else {
+        unreachable!()
+    };
+    assert!(b.flags.seen, "b is read from its new name");
+}
+
+#[test]
+fn a_file_that_moves_while_its_folder_is_read_is_read() {
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["cur", "new", "tmp"] {
+        std::fs::create_dir(dir.path().join(sub)).unwrap();
+    }
+    let fill = || {
+        for name in ["a", "b", "c"] {
+            let path = dir.path().join(format!("new/{name}"));
+            std::fs::write(path, format!("Subject: {name}\n\nx\n")).unwrap();
+        }
+    };
+    let store = one_folder(
+        StoreFormat::Maildir {
+            flavor: hyperbox_migrate::MaildirFlavor::Plain,
+        },
+        dir.path(),
+    );
+
+    // The other app reads b (new/ to cur/) after the listing, before Hyperbox reads it.
+    fill();
+    let mut reader = read(&store, Position::START);
+    let a = reader.next().unwrap();
+    std::fs::rename(dir.path().join("new/b"), dir.path().join("cur/b:2,RS")).unwrap();
+    let rest: Vec<Item> = reader.collect();
+    assert_eq!(subjects(&[a]), ["a"]);
+    assert_eq!(subjects(&rest), ["b", "c"]);
+    let Item::Message(b) = &rest[0] else {
+        unreachable!()
+    };
+    assert!(b.flags.answered, "b is read at its new name");
+
+    // The other app removes b: it is skipped, and the rest reads.
+    std::fs::remove_file(dir.path().join("cur/b:2,RS")).unwrap();
+    fill();
+    let mut reader = read(&store, Position::START);
+    reader.next().unwrap();
+    std::fs::remove_file(dir.path().join("new/b")).unwrap();
+    let rest: Vec<Item> = reader.collect();
+    assert!(matches!(rest[0], Item::Skipped { .. }), "{rest:?}");
+    assert_eq!(subjects(&rest[1..]), ["c"]);
+}
+
+#[test]
+fn an_mbox_that_changes_between_runs_loses_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Inbox");
+    let message = |subject: &str| {
+        format!("From - Mon Jan  1 00:00:00 2024\nSubject: {subject}\n\nbody {subject}\n\n")
+    };
+    let all = |names: &[&str]| names.iter().map(|n| message(n)).collect::<String>();
+    std::fs::write(&path, all(&["one", "two", "three"])).unwrap();
+    let store = one_folder(StoreFormat::Mbox, &path);
+    let first: Vec<Item> = read(&store, Position::START).take(2).collect();
+    assert_eq!(subjects(&first), ["one", "two"]);
+
+    // Thunderbird appends a message: the run goes on where it was.
+    std::fs::write(&path, all(&["one", "two", "three", "four"])).unwrap();
+    let rest: Vec<Item> = read(&store, first[1].next()).collect();
+    assert_eq!(subjects(&rest), ["three", "four"]);
+
+    // Thunderbird compacts the file (one is gone): the offset no longer holds, so the folder
+    // is read again from its start, and the import finds the messages it has by their hash.
+    std::fs::write(&path, all(&["two", "three", "four", "five"])).unwrap();
+    let rest: Vec<Item> = read(&store, first[1].next()).collect();
+    assert_eq!(subjects(&rest), ["two", "three", "four", "five"]);
+
+    // A file cut shorter than the offset.
+    std::fs::write(&path, all(&["one"])).unwrap();
+    let rest: Vec<Item> = read(&store, first[1].next()).collect();
+    assert_eq!(subjects(&rest), ["one"]);
+}
+
+#[test]
+fn an_error_that_can_pass_stops_the_run_where_it_is() {
+    // Reading this file at offset 0 fails with EIO, as a failing disk does.
+    let mem = Path::new("/proc/self/mem");
+    if !mem.exists() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let inbox = dir.path().join("Inbox");
+    std::fs::write(&inbox, "From a 00:00\nSubject: one\n\nx\n").unwrap();
+    let mut store = one_folder(StoreFormat::Mbox, &inbox);
+    let mut failing = store.folders[0].clone();
+    failing.path = vec!["Failing".into()];
+    failing.location = mem.to_path_buf();
+    store.folders.insert(0, failing);
+    let items: Vec<Item> = read(&store, Position::START).collect();
+    let [Item::Stopped { folder, at, .. }] = &items[..] else {
+        panic!("{items:?}");
+    };
+    assert_eq!(folder, &["Failing"]);
+    assert_eq!(*at, Position::START, "Continue tries the same place again");
+
+    // A loop of links does not pass: it is a problem, and the run goes on.
+    let looped = dir.path().join("loop");
+    std::os::unix::fs::symlink(&looped, &looped).unwrap();
+    store.folders[0].location = looped;
+    let items: Vec<Item> = read(&store, Position::START).collect();
+    assert!(matches!(
+        &items[0],
+        Item::Problem {
+            reason: ProblemReason::Io(_),
+            ..
+        }
+    ));
+    assert_eq!(subjects(&items[1..]), ["one"]);
+}
+
+#[test]
+fn names_that_are_not_utf8_are_read() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    let latin1 = |name: &[u8]| dir.path().join(std::ffi::OsStr::from_bytes(name));
+    std::fs::write(dir.path().join("a.eml"), "Subject: a\n\nx\n").unwrap();
+    // macOS file systems refuse such names; there is nothing to read then.
+    if std::fs::write(latin1(b"R\xe9sum\xe9.eml"), "Subject: resume\n\nx\n").is_err() {
+        return;
+    }
+    std::fs::create_dir(latin1(b"Caf\xe9")).unwrap();
+    std::fs::write(latin1(b"Caf\xe9/x.eml"), "Subject: cafe\n\nx\n").unwrap();
+    let store = LocalStore::from_path(dir.path()).unwrap();
+    let all = messages(&store);
+    let mut found: Vec<(String, String)> = all
+        .iter()
+        .map(|g| {
+            let text = String::from_utf8_lossy(&g.raw).into_owned();
+            (g.folder.clone(), text.lines().next().unwrap().to_owned())
+        })
+        .collect();
+    found.sort();
+    let top = store.folders[0].path.join("/");
+    let mut expected = vec![
+        (top.clone(), "Subject: a".to_owned()),
+        (top.clone(), "Subject: resume".to_owned()),
+        (format!("{top}/Caf\u{fffd}"), "Subject: cafe".to_owned()),
+    ];
+    expected.sort();
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn an_envelope_line_at_the_start_of_a_file_is_not_kept() {
+    // Older Thunderbird maildir stores and some delivery agents write it.
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["cur", "new", "tmp"] {
+        std::fs::create_dir(dir.path().join(sub)).unwrap();
+    }
+    std::fs::write(
+        dir.path().join("cur/1.a:2,S"),
+        "From - Mon Jan  1 00:00:00 2024\nSubject: old\n\nx\n",
+    )
+    .unwrap();
+    let store = one_folder(
+        StoreFormat::Maildir {
+            flavor: hyperbox_migrate::MaildirFlavor::Thunderbird,
+        },
+        dir.path(),
+    );
+    assert_eq!(messages(&store)[0].raw, b"Subject: old\n\nx\n");
+}
+
+#[test]
+fn any_mbox_file_is_a_folder_whatever_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["Inbox", "Logs.txt", "Receipts 2023.dat", "notes.bak"] {
+        std::fs::write(
+            dir.path().join(name),
+            format!("From - Mon Jan  1 00:00:00 2024\nSubject: {name}\n\nx\n"),
+        )
+        .unwrap();
+    }
+    for side in ["Inbox.msf", "msgFilterRules.dat", "popstate.dat"] {
+        std::fs::write(dir.path().join(side), "version=9\n").unwrap();
+    }
+    let store = LocalStore::from_path(dir.path()).unwrap();
+    let mut names: Vec<String> = store.folders.iter().map(|f| f.path.join("/")).collect();
+    names.sort();
+    assert_eq!(
+        names,
+        ["Inbox", "Logs.txt", "Receipts 2023.dat", "notes.bak"]
+    );
 }

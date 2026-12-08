@@ -210,6 +210,7 @@ fn read_as(dir: &Path, format: StoreFormat, bytes: &[u8], n: usize) {
             Item::Message(m) => assert!(m.raw.len() <= bytes.len() * 2 + limit),
             Item::Problem { bytes: kept, .. } => assert!(kept.len() <= bytes.len() + limit),
             Item::Skipped { .. } => {}
+            Item::Stopped { .. } => panic!("a fixture on a local disk never stops"),
         }
     }
 }

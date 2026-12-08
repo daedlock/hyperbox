@@ -173,6 +173,7 @@ impl RunState {
                      spec TEXT NOT NULL,
                      folder INTEGER NOT NULL DEFAULT 0,
                      offset INTEGER NOT NULL DEFAULT 0,
+                     guard BLOB NOT NULL DEFAULT x'',
                      added INTEGER NOT NULL DEFAULT 0,
                      existing INTEGER NOT NULL DEFAULT 0,
                      skipped INTEGER NOT NULL DEFAULT 0,
@@ -242,8 +243,8 @@ impl RunState {
 
     pub fn sources(&self, run: RunId) -> Result<Vec<SourceState>> {
         let mut statement = self.conn.prepare(
-            "SELECT id, kind, label, spec, folder, offset, added, existing, skipped, problems, done
-             FROM sources WHERE run = ?1 ORDER BY ordinal",
+            "SELECT id, kind, label, spec, folder, offset, guard, added, existing, skipped, problems,
+             done FROM sources WHERE run = ?1 ORDER BY ordinal",
         )?;
         let rows = statement.query_map([run.0], |r| {
             Ok(SourceState {
@@ -254,12 +255,13 @@ impl RunState {
                 position: Position {
                     folder: u32::try_from(r.get::<_, i64>(4)?).unwrap_or(u32::MAX),
                     offset: u64::try_from(r.get::<_, i64>(5)?).unwrap_or(0),
+                    guard: r.get(6)?,
                 },
-                added: count(r.get(6)?),
-                existing: count(r.get(7)?),
-                skipped: count(r.get(8)?),
-                problems: count(r.get(9)?),
-                done: r.get(10)?,
+                added: count(r.get(7)?),
+                existing: count(r.get(8)?),
+                skipped: count(r.get(9)?),
+                problems: count(r.get(10)?),
+                done: r.get(11)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -272,14 +274,15 @@ impl RunState {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let changed = tx.execute(
-            "UPDATE sources SET folder = ?2, offset = ?3, added = added + ?4,
-                 existing = existing + ?5, skipped = skipped + ?6, problems = problems + ?7,
-                 done = ?8
+            "UPDATE sources SET folder = ?2, offset = ?3, guard = ?4, added = added + ?5,
+                 existing = existing + ?6, skipped = skipped + ?7, problems = problems + ?8,
+                 done = ?9
              WHERE id = ?1",
             params![
                 source.0,
                 i64::from(batch.next.folder),
                 i64::try_from(batch.next.offset).unwrap_or(i64::MAX),
+                batch.next.guard,
                 saturating(batch.added),
                 saturating(batch.existing),
                 saturating(batch.skipped),
@@ -392,6 +395,7 @@ mod tests {
             next: Position {
                 folder: 2,
                 offset: 4096,
+                guard: vec![0, 0xff, 7],
             },
             done: false,
         };

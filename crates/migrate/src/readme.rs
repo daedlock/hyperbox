@@ -20,12 +20,20 @@ Mail on IMAP, Gmail and Microsoft accounts stays on the server. Add the account 
 app, and that app gets the mail from the server.
 
 Thunderbird, Betterbird or SeaMonkey
-1. Close Thunderbird.
-2. Open your profile folder (Help > Troubleshooting Information > Profile Folder).
-3. Copy the files and the .sbd folders of {MAIL} into Mail/Local Folders.
-4. Start Thunderbird. The folders show under Local Folders.
-Another way: install the add-on ImportExportTools NG, then use Tools > ImportExportTools NG >
-Import mbox file.
+The easy way: install the add-on ImportExportTools NG, then use Tools > ImportExportTools NG >
+Import mbox file, and select the files in {MAIL}.
+Without the add-on (only when Thunderbird keeps one file for each folder, which is the usual
+setting):
+1. In Thunderbird, right-click Local Folders, select New Folder, and make the folder
+   \"Hyperbox\".
+2. Close Thunderbird.
+3. Open your profile folder (Help > Troubleshooting Information > Profile Folder), then open
+   Mail/Local Folders.
+4. Make a new folder with the name \"Hyperbox.sbd\" next to the file \"Hyperbox\".
+5. Copy the files and the .sbd folders of {MAIL} into Hyperbox.sbd.
+6. Start Thunderbird. The folders show under Local Folders > Hyperbox.
+Do not copy the files into Local Folders itself, and never replace a file there: it can have
+the same name (Inbox, Sent, Trash) and holds your mail.
 Calendars: File > Import, then pick the .ics file. People: Tools > Import > Address book.
 
 Apple Mail
@@ -73,5 +81,17 @@ mod tests {
             assert!(text.contains(word), "{word}");
         }
         assert!(!text.contains('\u{2014}'), "no em dashes");
+    }
+
+    #[test]
+    fn the_thunderbird_steps_never_replace_its_folders() {
+        let text = super::write();
+        let copy = format!(
+            "Copy the files and the .sbd folders of {} into Hyperbox.sbd.",
+            crate::layout::MAIL
+        );
+        assert!(text.contains(&copy));
+        assert!(text.contains("never replace a file"));
+        assert!(!text.contains("into Mail/Local Folders"));
     }
 }

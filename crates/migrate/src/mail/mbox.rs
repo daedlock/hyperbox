@@ -2,10 +2,12 @@
 //! offsets of its `From ` line and of the next one. It never holds more than one message, and
 //! never more than the caller's limit of it.
 //!
-//! A `From ` line starts a message when it starts the file, or when it follows an empty line
-//! and looks like a `From_` line (a sender and a time). Mail apps write the empty line; a body
-//! line that starts with "From " after an empty line is escaped by every writer, and the time
-//! check catches the rest. `>From `, `>>From `… lose one `>` (mboxrd); an mboxo file reads the
+//! A `From ` line starts a message when it starts the file, when it follows an empty line and
+//! looks like a `From_` line (a sender and a time), or anywhere when it is a full `From_` line
+//! (a sender with no spaces and an `asctime` date). Most apps write the empty line, but old
+//! files and files joined by hand do not, and every other reader splits them too. A body line
+//! that starts with "From " is escaped by every writer; the time and date checks catch the
+//! rest. `>From `, `>>From `… lose one `>` (mboxrd); an mboxo file reads the
 //! same way. `Content-Length` is not read: apps write it wrong.
 
 use std::io::{self, BufRead, BufReader, Read};
@@ -88,7 +90,12 @@ impl<R: Read> Mbox<R> {
             if line.len == 0 {
                 break;
             }
-            if blank_before.is_some() && line.short && is_from_line(&self.head) {
+            let starts = if blank_before.is_some() {
+                is_from_line(&self.head)
+            } else {
+                is_full_from_line(&self.head)
+            };
+            if line.short && starts {
                 body.truncate(body_start);
                 self.next_start = Some(line_start);
                 break;
@@ -184,6 +191,56 @@ pub(crate) fn is_from_line(line: &[u8]) -> bool {
     })
 }
 
+/// A full `From_` line: "From ", a sender with no spaces, and an `asctime` date
+/// ("Mon Jan  1 00:00:00 2024"), with a zone after the time or the year (Google Takeout writes
+/// "Mon Jan 01 00:00:00 +0000 2024").
+pub(crate) fn is_full_from_line(line: &[u8]) -> bool {
+    let Some(rest) = line.strip_prefix(b"From ") else {
+        return false;
+    };
+    let Ok(rest) = std::str::from_utf8(super::headers::trim_line_end(rest)) else {
+        return false;
+    };
+    let mut words = rest.split_ascii_whitespace();
+    if rest.starts_with(|c: char| c.is_ascii_whitespace()) || words.next().is_none() {
+        return false;
+    }
+    let mut date: Vec<&str> = words.collect();
+    if date.len() == 6 {
+        let zone = if is_zone(date[4]) { 4 } else { 5 };
+        if !is_zone(date[zone]) {
+            return false;
+        }
+        date.remove(zone);
+    }
+    let [day, month, number, time, year] = date[..] else {
+        return false;
+    };
+    const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let digits = |s: &str, min: usize, max: usize| {
+        (min..=max).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
+    };
+    let clock: Vec<&str> = time.split(':').collect();
+    DAYS.contains(&day)
+        && MONTHS.contains(&month)
+        && digits(number, 1, 2)
+        && (2..=3).contains(&clock.len())
+        && clock.iter().all(|part| digits(part, 2, 2))
+        && digits(year, 4, 4)
+}
+
+/// A time zone: `+0100`, `-0500`, or a name (`UTC`, `GMT`, `EST`).
+fn is_zone(word: &str) -> bool {
+    let bytes = word.as_bytes();
+    match bytes.first() {
+        Some(b'+' | b'-') => bytes.len() == 5 && bytes[1..].iter().all(u8::is_ascii_digit),
+        _ => (1..=5).contains(&bytes.len()) && bytes.iter().all(u8::is_ascii_uppercase),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,6 +272,54 @@ From c@example.com Tue Jan  2 10:00:00 2024\nSubject: c\n\nFrom the start, no ti
         assert_eq!(parts[0].1.end, parts[1].1.start);
         assert_eq!(parts[2].1.end, data.len() as u64);
         assert!(parts.iter().all(|(_, s)| s.from_line && !s.overflow));
+    }
+
+    #[test]
+    fn a_full_from_line_starts_a_message_without_an_empty_line() {
+        let data = b"From - Mon Jan  1 00:00:00 2024\nSubject: one\n\nbody one\n\
+From - Mon Jan  1 00:00:01 2024\nSubject: two\n\nbody two\n\
+From me 10:00 is a body line\n\
+From 1745@xxx Wed Jun 01 12:00:00 +0000 2022\nSubject: three\n\nbody three\n";
+        let parts = split(data, usize::MAX);
+        let bodies: Vec<&[u8]> = parts.iter().map(|(b, _)| b.as_slice()).collect();
+        assert_eq!(
+            bodies,
+            [
+                &b"Subject: one\n\nbody one\n"[..],
+                b"Subject: two\n\nbody two\nFrom me 10:00 is a body line\n",
+                b"Subject: three\n\nbody three\n",
+            ]
+        );
+    }
+
+    #[test]
+    fn full_from_lines() {
+        for line in [
+            &b"From - Mon Jan  1 00:00:00 2024\n"[..],
+            b"From a@example.com Tue Jan 2 10:00 2024\r\n",
+            b"From x Sat Jan  3 01:05:34 1996 +0000\n",
+            b"From x Wed Jun 01 12:00:00 +0000 2022\n",
+            b"From MAILER-DAEMON Fri Jul  8 12:08:34 2011 UTC\n",
+        ] {
+            assert!(is_full_from_line(line), "{}", String::from_utf8_lossy(line));
+        }
+        for line in [
+            &b"From me 10:00\n"[..],
+            b"From  Mon Jan  1 00:00:00 2024\n",
+            b"From the shop on Mon Jan  1 00:00:00 2024\n",
+            b"From x Mon Jan  1 00:00:00 2024 and more\n",
+            b"From x Mon Foo  1 00:00:00 2024\n",
+            b"From x Mon Jan  1 0:00:00 2024\n",
+            b"From x Mon Jan  1 00:00:00 24\n",
+            b"From x Mon Jan  1 00:00:00 +01 2024\n",
+            b"From x\n",
+        ] {
+            assert!(
+                !is_full_from_line(line),
+                "{}",
+                String::from_utf8_lossy(line)
+            );
+        }
     }
 
     #[test]

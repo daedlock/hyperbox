@@ -1,6 +1,7 @@
 //! The mail writers of an export: mbox, Maildir and `.eml`. Each file is written to a hidden
 //! temporary name in its own folder, synced, and renamed when it is complete, so a cut export
-//! never leaves a half file with a final name. A writer never replaces a file that is there.
+//! never leaves a half file with a final name. A writer never replaces a file that is there:
+//! the rename itself refuses to (see [`rename_new`]).
 
 mod eml;
 mod maildir;
@@ -120,13 +121,47 @@ impl Temp {
 
     /// Gives the file its final name, unless a file has that name.
     pub(crate) fn commit(&self) -> io::Result<()> {
+        rename_new(&self.temp, &self.target)
+    }
+
+    /// An error when a file has the final name already.
+    pub(crate) fn check_free(&self) -> io::Result<()> {
         if self.target.symlink_metadata().is_ok() {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                format!("{} is there", self.target.display()),
-            ));
+            return Err(taken(&self.target));
         }
-        std::fs::rename(&self.temp, &self.target)
+        Ok(())
+    }
+}
+
+fn taken(path: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        format!("{} is there", path.display()),
+    )
+}
+
+/// Renames `from` to `to` when no file has the name `to`, in one step, so a file that comes
+/// between a check and the rename is never replaced (`RENAME_NOREPLACE` on Linux,
+/// `RENAME_EXCL` on macOS). A file system without that rename (some network and FAT disks)
+/// gets a check and a plain rename.
+pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    use rustix::io::Errno;
+    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
+        Ok(()) => Ok(()),
+        Err(e) if e == Errno::EXIST => Err(taken(to)),
+        Err(e)
+            if e == Errno::INVAL
+                || e == Errno::NOSYS
+                || e == Errno::NOTSUP
+                || e == Errno::OPNOTSUPP =>
+        {
+            if to.symlink_metadata().is_ok() {
+                return Err(taken(to));
+            }
+            std::fs::rename(from, to)
+        }
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -176,6 +211,21 @@ fn finished() -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rename_never_replaces_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("from"), dir.path().join("to"));
+        std::fs::write(&from, "new").unwrap();
+        std::fs::write(&to, "mine").unwrap();
+        let error = rename_new(&from, &to).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "mine");
+        assert!(from.is_file());
+        std::fs::remove_file(&to).unwrap();
+        rename_new(&from, &to).unwrap();
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "new");
+    }
 
     #[test]
     fn sanitize_keeps_names_inside_their_folder() {

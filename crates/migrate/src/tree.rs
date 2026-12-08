@@ -3,6 +3,8 @@
 
 use crate::found::{LocalFolder, MaildirFlavor};
 use hyperbox_core::contract::model::FolderRole;
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
 
 /// The deepest folder tree Hyperbox follows. Deeper is a loop or a mistake.
@@ -34,17 +36,29 @@ fn folder(path: Vec<String>, location: &Path, bytes: u64) -> LocalFolder {
     }
 }
 
-/// The child folders and files of `dir`, sorted, without links.
+/// The child folders and files of `dir`, sorted, without links, each with its name as text.
+/// A name that is not UTF-8 shows with a replacement character; its entry keeps the real
+/// name, which every path is made from.
 fn children(dir: &Path) -> Vec<(String, std::fs::DirEntry)> {
     let Ok(read) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut out: Vec<_> = read
         .filter_map(Result::ok)
-        .filter_map(|e| Some((e.file_name().into_string().ok()?, e)))
+        .map(|e| (e.file_name(), e))
         .collect();
-    out.sort_by(|a, b| a.0.cmp(&b.0));
-    out
+    out.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+    out.into_iter()
+        .map(|(name, e)| (name.to_string_lossy().into_owned(), e))
+        .collect()
+}
+
+/// `prefix`, the real name, then `suffix`: a path of a name that need not be UTF-8.
+fn around(prefix: &str, name: &OsStr, suffix: &str) -> OsString {
+    let mut out = prefix.as_bytes().to_vec();
+    out.extend_from_slice(name.as_bytes());
+    out.extend_from_slice(suffix.as_bytes());
+    OsString::from_vec(out)
 }
 
 fn is_dir(entry: &std::fs::DirEntry) -> bool {
@@ -79,14 +93,23 @@ fn unescape_name(name: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| name.to_owned())
 }
 
-/// Files beside the mbox files that are not folders.
+/// Files beside the mbox files that are not folders: Thunderbird's own files. Any other file
+/// is a folder when it starts with a `From ` line, whatever its name ("Logs.txt" can be one).
 fn is_mbox_side_file(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    let suffixes = [
-        ".msf", ".dat", ".json", ".html", ".htm", ".sqlite", ".mozlz4", ".lock", ".bak", ".tmp",
-        ".sbd", ".log", ".txt",
+    let own = [
+        "msgfilterrules.dat",
+        "popstate.dat",
+        "foldertree.json",
+        "panacea.dat",
+        "filterlog.html",
+        "junklog.html",
     ];
-    lower.starts_with('.') || suffixes.iter().any(|s| lower.ends_with(s))
+    lower.starts_with('.')
+        || lower.ends_with(".msf")
+        || lower.ends_with(".sbd")
+        || lower.ends_with(".mozlz4")
+        || own.contains(&lower.as_str())
 }
 
 /// An mbox file starts with `From `, or is empty.
@@ -120,10 +143,14 @@ fn mbox_level(dir: &Path, prefix: &mut Vec<String>, depth: usize, out: &mut Vec<
         return;
     }
     let entries = children(dir);
-    let mut sbd: Vec<String> = entries
+    let mut sbd: Vec<OsString> = entries
         .iter()
         .filter(|(name, e)| is_dir(e) && name.ends_with(".sbd"))
-        .map(|(name, _)| name.trim_end_matches(".sbd").to_owned())
+        .map(|(_, e)| {
+            let name = e.file_name();
+            let stem = &name.as_bytes()[..name.len() - ".sbd".len()];
+            OsStr::from_bytes(stem).to_owned()
+        })
         .collect();
     for (name, entry) in &entries {
         let Some(size) = file_size(entry) else {
@@ -134,16 +161,17 @@ fn mbox_level(dir: &Path, prefix: &mut Vec<String>, depth: usize, out: &mut Vec<
         }
         prefix.push(unescape_name(name));
         out.push(folder(prefix.clone(), &entry.path(), size));
-        if let Some(i) = sbd.iter().position(|s| s == name) {
+        let real = entry.file_name();
+        if let Some(i) = sbd.iter().position(|s| *s == real) {
             sbd.remove(i);
-            mbox_level(&dir.join(format!("{name}.sbd")), prefix, depth + 1, out);
+            mbox_level(&dir.join(around("", &real, ".sbd")), prefix, depth + 1, out);
         }
         prefix.pop();
     }
     // A `.sbd` folder whose mbox file is gone still holds folders.
-    for name in sbd {
-        prefix.push(unescape_name(&name));
-        mbox_level(&dir.join(format!("{name}.sbd")), prefix, depth + 1, out);
+    for stem in sbd {
+        prefix.push(unescape_name(&stem.to_string_lossy()));
+        mbox_level(&dir.join(around("", &stem, ".sbd")), prefix, depth + 1, out);
         prefix.pop();
     }
 }
@@ -231,7 +259,7 @@ fn kde_level(dir: &Path, prefix: &mut Vec<String>, depth: usize, out: &mut Vec<L
             &entry.path(),
             maildir_size(&entry.path()),
         ));
-        let sub = dir.join(format!(".{name}.directory"));
+        let sub = dir.join(around(".", &entry.file_name(), ".directory"));
         if sub.is_dir() {
             kde_level(&sub, prefix, depth + 1, out);
         }
@@ -262,7 +290,7 @@ fn thunderbird_maildir(
             &entry.path(),
             maildir_size(&entry.path()),
         ));
-        let sub = dir.join(format!("{name}.sbd"));
+        let sub = dir.join(around("", &entry.file_name(), ".sbd"));
         if sub.is_dir() {
             thunderbird_maildir(&sub, prefix, depth + 1, out);
         }

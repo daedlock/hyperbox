@@ -22,7 +22,10 @@ pub(crate) fn read_capped(path: &Path, cap: u64) -> std::io::Result<Vec<u8>> {
     let mut out = Vec::new();
     file.take(cap + 1).read_to_end(&mut out)?;
     if out.len() as u64 > cap {
-        return Err(std::io::Error::other("the file is too large"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::FileTooLarge,
+            "the file is too large",
+        ));
     }
     Ok(out)
 }

@@ -202,6 +202,129 @@ fn thunderbird_running() {
     assert!(!scan(&roots)[2].running, "Betterbird has no lock");
 }
 
+/// A copy of a fixture home, links too, to change in a test.
+fn copy_home(name: &str) -> tempfile::TempDir {
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            let kind = entry.file_type().unwrap();
+            if kind.is_symlink() {
+                let link = std::fs::read_link(entry.path()).unwrap();
+                std::os::unix::fs::symlink(link, target).unwrap();
+            } else if kind.is_dir() {
+                copy(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+    let home = tempfile::tempdir().unwrap();
+    copy(&fixture(name), home.path());
+    home
+}
+
+/// Another process that holds a POSIX lock on a file, as a running Thunderbird holds
+/// `.parentlock`. The lock goes when the value is dropped.
+struct LockHolder {
+    child: std::process::Child,
+    out: std::io::BufReader<std::process::ChildStdout>,
+}
+
+impl LockHolder {
+    fn hold(path: &Path) -> LockHolder {
+        use std::io::BufRead;
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "lock_holder", "--nocapture", "--test-threads=1"])
+            .env("HYPERBOX_TEST_HOLD_LOCK", path)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut out = std::io::BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        // The test runner writes "test lock_holder ... " before the holder's own words.
+        while out.read_line(&mut line).unwrap() > 0 {
+            if line.trim_end().ends_with("hyperbox-lock-held") {
+                return LockHolder { child, out };
+            }
+            line.clear();
+        }
+        let _ = child.wait();
+        panic!("the lock holder did not start");
+    }
+}
+
+impl Drop for LockHolder {
+    fn drop(&mut self) {
+        use std::io::Read;
+        drop(self.child.stdin.take());
+        let _ = self.out.read_to_end(&mut Vec::new());
+        let _ = self.child.wait();
+    }
+}
+
+/// Not a check: the process that [`LockHolder`] starts. Without its variable it does nothing.
+#[test]
+fn lock_holder() {
+    use std::io::Read;
+    let Some(path) = std::env::var_os("HYPERBOX_TEST_HOLD_LOCK") else {
+        return;
+    };
+    let file = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open(path)
+        .unwrap();
+    rustix::fs::fcntl_lock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap();
+    println!("hyperbox-lock-held");
+    let _ = std::io::stdin().read_to_end(&mut Vec::new());
+}
+
+#[test]
+fn the_profile_lock_tells_whether_thunderbird_runs() {
+    let home = copy_home("thunderbird");
+    let profile = home.path().join(".thunderbird/abcd1234.default-release");
+    let parentlock = profile.join(".parentlock");
+    std::fs::write(&parentlock, "").unwrap();
+    // No process list, as on macOS: the old way trusted the `lock` link alone.
+    let roots = Roots::under(home.path(), Os::Linux);
+    // A `lock` link that a crash left: the lock itself is free.
+    assert!(!scan(&roots)[0].running, "a free lock is not a running app");
+    let holder = LockHolder::hold(&parentlock);
+    assert!(scan(&roots)[0].running, "the lock is held");
+    std::fs::remove_file(profile.join("lock")).unwrap();
+    assert!(scan(&roots)[0].running, "the held lock alone tells");
+    drop(holder);
+    assert!(!scan(&roots)[0].running, "the app ended");
+}
+
+#[test]
+fn a_sandboxed_copy_is_not_found_by_its_lock_process_id() {
+    let home = copy_home("thunderbird");
+    let profile = home
+        .path()
+        .join(".var/app/eu.betterbird.Betterbird/.thunderbird/bb.default");
+    // The id counts in the sandbox's process space: on the host, 2 is another process.
+    std::os::unix::fs::symlink("127.0.1.1:+2", profile.join("lock")).unwrap();
+    let proc_dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(proc_dir.path().join("2")).unwrap();
+    std::fs::write(proc_dir.path().join("2/comm"), "kthreadd\n").unwrap();
+    let mut roots = Roots::under(home.path(), Os::Linux);
+    roots.proc_dir = Some(proc_dir.path().to_path_buf());
+    let betterbird = |roots: &Roots| {
+        scan(roots)
+            .into_iter()
+            .find(|a| a.app == App::Betterbird)
+            .unwrap()
+    };
+    assert!(!betterbird(&roots).running);
+    std::fs::create_dir(proc_dir.path().join("90")).unwrap();
+    std::fs::write(proc_dir.path().join("90/comm"), "betterbird\n").unwrap();
+    assert!(betterbird(&roots).running);
+}
+
 #[test]
 fn geary_accounts() {
     let apps = scan(&linux("geary"));
@@ -464,5 +587,7 @@ fn the_scan_is_fast() {
     for name in ["thunderbird", "geary", "kmail", "evolution", "claws"] {
         scan(&linux(name));
     }
-    assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    // These scans take milliseconds. The limit is high so that a loaded machine (several
+    // builds at once) does not fail it; only a scan that reads mail is that slow.
+    assert!(start.elapsed() < std::time::Duration::from_secs(10));
 }

@@ -112,15 +112,7 @@ impl MailWriter for MaildirWriter {
                 other => other?,
             };
             let written = file.write_all(&raw).and_then(|()| file.sync_all());
-            let result = written.and_then(|()| {
-                if target.exists() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::AlreadyExists,
-                        "the file is there",
-                    ));
-                }
-                std::fs::rename(&temp, &target)
-            });
+            let result = written.and_then(|()| super::rename_new(&temp, &target));
             if result.is_err() {
                 let _ = std::fs::remove_file(&temp);
             }

@@ -47,7 +47,11 @@ impl MailWriter for EmlWriter {
             if target.symlink_metadata().is_ok() {
                 continue;
             }
-            return write_atomic(&target, &[&message]);
+            match write_atomic(&target, &[&message]) {
+                // A file came between the check and the rename: take the next number.
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                other => return other,
+            }
         }
     }
 

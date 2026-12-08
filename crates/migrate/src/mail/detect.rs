@@ -106,7 +106,7 @@ impl LocalStore {
         }
         let names: Vec<String> = std::fs::read_dir(path)
             .map_err(FromPathError::Io)?
-            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter_map(|e| Some(e.ok()?.file_name().to_string_lossy().into_owned()))
             .collect();
         let emlx = tree::emlx_tree(path);
         if !emlx.is_empty() {

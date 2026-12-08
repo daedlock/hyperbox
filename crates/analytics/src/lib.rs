@@ -347,6 +347,8 @@ impl Service {
             }
             Command::Switch(false, place) if self.state.enabled => {
                 let days = self.now().saturating_sub(self.state.id_made) / DAY_MS;
+                // This minute's counts go with the last batch.
+                self.state.roll(self.now() / MINUTE_MS + 1);
                 self.push(&Event::AnalyticsDisabled { place, days });
                 self.retry_at = None;
                 let _ = timeout(LAST_SEND, self.flush()).await;
@@ -374,6 +376,7 @@ impl Service {
         }
         (self.on_tick)();
         let today = self.now() / DAY_MS;
+        let before = (self.state.counts.len(), self.state.queue.len());
         self.state.roll(self.now() / MINUTE_MS);
         self.state.expire(self.now());
         if self.state.active_day != today {
@@ -381,7 +384,10 @@ impl Service {
             self.push(&Event::AppActive(active));
             self.state.active_day = today;
         }
-        self.dirty = true;
+        // An idle minute writes no file.
+        if (self.state.counts.len(), self.state.queue.len()) != before {
+            self.dirty = true;
+        }
     }
 
     /// Sends the queue in batches until it is empty or the gate says later.

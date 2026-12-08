@@ -402,6 +402,12 @@ async fn off_sends_one_last_event_then_nothing_and_on_starts_a_new_id() {
             tx.send(Command::Record(Event::AccountAdded(Provider::Gmail)))
                 .unwrap();
             tx.send(feature(Feature::Reply, Via::Shortcut)).unwrap();
+            // This minute's counts go with the last batch, not lost.
+            tx.send(Command::Count(Count::SyncError {
+                provider: Provider::Imap,
+                kind: ErrorKind::Offline,
+            }))
+            .unwrap();
             settle().await;
             *got.lock().unwrap() = State::load(&d).id.unwrap_or_default();
             tx.send(Command::Switch(false, Where::Settings)).unwrap();
@@ -411,6 +417,7 @@ async fn off_sends_one_last_event_then_nothing_and_on_starts_a_new_id() {
                 [
                     "app.accounts.account.added",
                     "app.mail.reply.started",
+                    "app.sync.failed",
                     "app.settings.usage_data.disabled"
                 ]
             );
@@ -425,7 +432,7 @@ async fn off_sends_one_last_event_then_nothing_and_on_starts_a_new_id() {
             tx.send(Command::Record(Event::AccountAdded(Provider::Gmail)))
                 .unwrap();
             advance(FIRST_TICK + TICK).await;
-            assert_eq!(f.events().len(), 3);
+            assert_eq!(f.events().len(), 4);
             assert!(State::load(&d).queue.is_empty());
             quit(&tx).await;
         })
@@ -440,7 +447,7 @@ async fn off_sends_one_last_event_then_nothing_and_on_starts_a_new_id() {
     // The next start stays off.
     with_service(&dir, &fake, |tx, fake, _dir| async move {
         advance(FIRST_TICK).await;
-        assert_eq!(fake.events().len(), 3);
+        assert_eq!(fake.events().len(), 4);
         tx.send(Command::Switch(true, Where::Settings)).unwrap();
         settle().await;
         let events = fake.events();

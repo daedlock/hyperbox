@@ -2,8 +2,8 @@
 //! install's facts, the crash mark, and `Analytics`, the QML singleton that the screens count
 //! features through and that the switch in Settings › General drives.
 //!
-//! Only the release app sends (a dev profile sends only with `HYPERBOX_ANALYTICS=1`); the demo
-//! never does.
+//! Only a release build of the release app sends: a debug build never does, whatever its profile,
+//! and neither does the demo.
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -89,8 +89,9 @@ static SCREEN: AtomicU8 = AtomicU8::new(u8::MAX);
 /// analytics thread: the files, the crash check and the system facts are read there.
 pub fn start() {
     START.get_or_init(Instant::now);
-    let sends =
-        profile::RELEASE || std::env::var_os("HYPERBOX_ANALYTICS").is_some_and(|v| v == "1");
+    // A debug build (`cargo run`, `hb.py run`) is a developer's: it never sends, also with
+    // `HYPERBOX_PROFILE=release`.
+    let sends = profile::RELEASE && !cfg!(debug_assertions);
     if !sends || blocked() {
         return;
     }
@@ -237,6 +238,7 @@ fn common() -> Common {
         os_version: hyperbox_desktop::info::os_version(),
         arch: Arch::parse(std::env::consts::ARCH).unwrap_or(Arch::Other),
         install,
+        internal: std::env::var_os("HYPERBOX_ANALYTICS_INTERNAL").is_some_and(|v| v == "1"),
     }
 }
 

@@ -209,6 +209,21 @@ A deb or rpm package writes the same file with its own values (for example `{"ma
 
 `packaging/aur/PKGBUILD.source` is a draft of a source package `hyperbox` that builds against Arch's Qt 6 on the person's machine. It is not published.
 
+## Discord
+
+The `discord` job posts each published release in the Discord releases channel: the version, the changelog (the release's notes, one line per pull request), the install command and the download links. It runs after `publish`, never in a dry run. A failed post fails only this job: the release stays published.
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `DISCORD_RELEASES_WEBHOOK` | secret of the `release` environment | The webhook URL of the releases channel (Discord: channel settings → Integrations → Webhooks). Without it, the job writes a warning and posts nothing. |
+
+By hand (the same script), for example to post a release again:
+
+```sh
+packaging/discord-release.py v0.1.41 --dry-run                          # prints the message
+DISCORD_RELEASES_WEBHOOK=<url> packaging/discord-release.py v0.1.41     # posts it
+```
+
 ## macOS
 
 The job `build-macos` runs `packaging/macos/build.sh` on a Mac runner (`macos-15`, Apple silicon; the repo variable `RUNNER_MACOS_ARM64` names another). One cargo build, then:

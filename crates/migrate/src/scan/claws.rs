@@ -7,9 +7,11 @@ use crate::found::{AccountKind, App, FoundAccount, FoundApp, Install, Server};
 use crate::roots::Roots;
 use hyperbox_core::contract::model::Security;
 
-/// `protocol` values of Claws Mail.
+/// `protocol` values of Claws Mail (`RecvProtocol` in prefs_account.h).
 const PROTOCOL_POP3: i64 = 0;
-const PROTOCOL_IMAP: i64 = 1;
+const PROTOCOL_APOP: i64 = 1;
+const PROTOCOL_RPOP: i64 = 2;
+const PROTOCOL_IMAP: i64 = 3;
 /// `ssl_*` values.
 const SSL_TUNNEL: i64 = 1;
 const SSL_STARTTLS: i64 = 2;
@@ -55,7 +57,7 @@ fn read_accounts(ini: &Ini, found: &mut FoundApp) {
         let smtp_auth = ini.int(group, "smtp_auth_method").unwrap_or(0);
         let oauth = imap_auth == IMAP_OAUTH2 || smtp_auth == SMTP_OAUTH2;
         let kind = match protocol {
-            Some(PROTOCOL_POP3) => AccountKind::Pop,
+            Some(PROTOCOL_POP3 | PROTOCOL_APOP | PROTOCOL_RPOP) => AccountKind::Pop,
             Some(PROTOCOL_IMAP) => {
                 let provider = ini.int(group, "oauth2_auth_provider");
                 match (oauth, provider) {

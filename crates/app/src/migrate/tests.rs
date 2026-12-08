@@ -256,7 +256,15 @@ fn the_scan_of_a_fixture_home() {
         .iter()
         .map(|a| &a["kind"])
         .collect();
-    assert_eq!(kinds, [&json!("imap"), &json!("pop"), &json!("google")]);
+    assert_eq!(
+        kinds,
+        [
+            &json!("imap"),
+            &json!("pop"),
+            &json!("google"),
+            &json!("pop")
+        ]
+    );
 }
 
 #[test]

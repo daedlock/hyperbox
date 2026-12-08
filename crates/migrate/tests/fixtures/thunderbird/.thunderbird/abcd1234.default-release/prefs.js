@@ -34,6 +34,7 @@ user_pref("mail.server.server1.directory", "/home/ana/.thunderbird/abcd1234.defa
 user_pref("mail.server.server1.directory-rel", "[ProfD]ImapMail/imap.example.com");
 user_pref("mail.server.server1.hostname", "imap.example.com");
 user_pref("mail.server.server1.name", "Work");
+user_pref("mail.server.server1.password", "never-read");
 user_pref("mail.server.server1.port", 993);
 user_pref("mail.server.server1.socketType", 3);
 user_pref("mail.server.server1.storeContractID", "@mozilla.org/msgstore/berkeleystore;1");

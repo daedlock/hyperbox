@@ -119,16 +119,18 @@ fn thunderbird_profiles() {
     assert_eq!(
         club.kind,
         AccountKind::Imap {
-            imap: server("mail.example.org", 143, Some(Security::StartTls), "femi"),
+            imap: server("imap.example.org", 143, Some(Security::StartTls), "femi.o"),
             smtp: Some(server(
                 "mail.example.org",
                 587,
                 Some(Security::StartTls),
                 "femi"
             )),
-        }
+        },
+        "realhostname and realuserName win over hostname and userName"
     );
     assert!(!club.needs_check());
+    assert_eq!(flatpak.profile_name, "", "a lone profile has no name");
 
     let bb = &apps[3];
     assert_eq!((bb.app, bb.install), (App::Betterbird, Install::Flatpak));
@@ -136,20 +138,22 @@ fn thunderbird_profiles() {
     assert_eq!(bb.accounts[0].sign_in, SignIn::OAuth);
 }
 
-/// A copy of a fixture home, to change in a test.
-fn copy_home(name: &str) -> tempfile::TempDir {
-    fn copy(from: &Path, to: &Path) {
-        std::fs::create_dir_all(to).unwrap();
-        for entry in std::fs::read_dir(from).unwrap() {
-            let entry = entry.unwrap();
-            let target = to.join(entry.file_name());
-            if entry.file_type().unwrap().is_dir() {
-                copy(&entry.path(), &target);
-            } else {
-                std::fs::copy(entry.path(), target).unwrap();
-            }
+/// Copies a folder and all it holds.
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
         }
     }
+}
+
+/// A copy of a fixture home, to change in a test.
+fn copy_home(name: &str) -> tempfile::TempDir {
     let home = tempfile::tempdir().unwrap();
     copy(&fixture(name), home.path());
     home
@@ -168,6 +172,29 @@ fn a_config_file_that_does_not_read_is_a_problem() {
     let apps = scan(&Roots::under(home.path(), Os::Linux));
     assert_eq!(apps.len(), 1, "{apps:#?}");
     assert!(apps[0].accounts.is_empty());
+    assert_eq!(
+        apps[0].problems,
+        [ScanProblem::Unreadable { path: accountrc }]
+    );
+}
+
+#[test]
+fn a_config_file_that_is_a_fifo_does_not_block_the_scan() {
+    let home = copy_home("claws");
+    let accountrc = home.path().join(".claws-mail/accountrc");
+    std::fs::remove_file(&accountrc).unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(&accountrc)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let roots = Roots::under(home.path(), Os::Linux);
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || send.send(scan(&roots)).unwrap());
+    let apps = receive
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the scan waited on the FIFO");
+    assert_eq!(apps.len(), 1, "{apps:#?}");
     assert_eq!(
         apps[0].problems,
         [ScanProblem::Unreadable { path: accountrc }]
@@ -195,7 +222,8 @@ fn geary_accounts() {
         [
             "jane@example.com",
             "jane.d@example.org",
-            "jane@goa.example.net"
+            "jane@goa.example.net",
+            "jane@office.example.net"
         ]
     );
     let work = &geary.accounts[0];
@@ -232,6 +260,12 @@ fn geary_accounts() {
                 "jane"
             )),
         }
+    );
+
+    assert_eq!(
+        (geary.accounts[3].kind.clone(), geary.accounts[3].sign_in),
+        (AccountKind::Microsoft, SignIn::OAuth),
+        "GOA's Microsoft 365 provider is ms_graph"
     );
 
     let flatpak = &apps[1];
@@ -338,6 +372,12 @@ fn claws_accounts() {
     );
     assert_eq!(account(claws, "ada@example.org").kind, AccountKind::Pop);
     assert_eq!(
+        account(claws, "ada.apop@example.org").kind,
+        AccountKind::Pop,
+        "APOP (protocol 1) is POP, not IMAP"
+    );
+    assert_eq!(claws.accounts.len(), 4);
+    assert_eq!(
         account(claws, "ada.g@example.net").kind,
         AccountKind::Google
     );
@@ -367,6 +407,89 @@ fn thunderbird_on_a_mac() {
     assert_eq!(apps.len(), 1, "{apps:#?}");
     assert_eq!(apps[0].app, App::Thunderbird);
     assert_eq!(apps[0].accounts.len(), 4);
+}
+
+#[test]
+fn the_other_mozilla_installs() {
+    // One profile in each base: its name is not shown.
+    let profile = fixture("thunderbird").join(".var/app/org.mozilla.Thunderbird/.thunderbird");
+    for (os, base, app, install) in [
+        (
+            Os::Linux,
+            ".mozilla/seamonkey",
+            App::SeaMonkey,
+            Install::Native,
+        ),
+        (
+            Os::Linux,
+            "snap/thunderbird/common/.thunderbird",
+            App::Thunderbird,
+            Install::Snap,
+        ),
+        (
+            Os::MacOs,
+            "Library/Application Support/SeaMonkey",
+            App::SeaMonkey,
+            Install::Native,
+        ),
+        (
+            Os::MacOs,
+            "Library/Betterbird",
+            App::Betterbird,
+            Install::Native,
+        ),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        copy(&profile, &home.path().join(base));
+        let apps = scan(&Roots::under(home.path(), os));
+        assert_eq!(apps.len(), 1, "{base}: {apps:#?}");
+        assert_eq!((apps[0].app, apps[0].install), (app, install), "{base}");
+        assert_eq!(
+            apps[0].profile_name, "",
+            "{base}: a lone profile has no name"
+        );
+        assert_eq!(apps[0].accounts[0].address, "femi@example.org", "{base}");
+    }
+}
+
+#[test]
+fn the_other_kmail_installs() {
+    // The KMail Flatpak on its own, and the Kontact Snap. The auth numbers are
+    // MailTransport's: 4 is DIGEST-MD5 (a password), 6 is GSSAPI (Kerberos).
+    let config = fixture("kmail").join(".config");
+    for (base, install, auth, sign_in) in [
+        (
+            ".var/app/org.kde.kmail2/config",
+            Install::Flatpak,
+            4,
+            SignIn::Password,
+        ),
+        (
+            "snap/kontact/current/.config",
+            Install::Snap,
+            6,
+            SignIn::Other,
+        ),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let to = home.path().join(base);
+        copy(&config, &to);
+        let rc = to.join("akonadi_imap_resource_0rc");
+        let text = std::fs::read_to_string(&rc).unwrap();
+        std::fs::write(
+            &rc,
+            text.replace("Authentication=1", &format!("Authentication={auth}")),
+        )
+        .unwrap();
+        let apps = scan(&Roots::under(home.path(), Os::Linux));
+        assert_eq!(apps.len(), 1, "{base}: {apps:#?}");
+        assert_eq!((apps[0].app, apps[0].install), (App::KMail, install));
+        assert_eq!(
+            account(&apps[0], "alice@example.com").sign_in,
+            sign_in,
+            "{base}"
+        );
+    }
 }
 
 #[test]

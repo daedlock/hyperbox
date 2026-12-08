@@ -116,7 +116,8 @@ fn from_goa(goa: &Ini, id: &str) -> Option<(AccountKind, SignIn)> {
     let provider = goa.text(&group, "Provider")?;
     match provider {
         "google" => Some((AccountKind::Google, SignIn::OAuth)),
-        "ms365" | "windows_live" | "exchange" => Some((AccountKind::Microsoft, SignIn::OAuth)),
+        // GOA's Microsoft 365 is `ms_graph`; `windows_live` is only in old configs.
+        "ms_graph" | "windows_live" | "exchange" => Some((AccountKind::Microsoft, SignIn::OAuth)),
         "imap_smtp" => {
             let goa_server = |prefix: &str, tls: u16, plain: u16| {
                 let security = if goa.bool(&group, &format!("{prefix}UseSsl")) == Some(true) {

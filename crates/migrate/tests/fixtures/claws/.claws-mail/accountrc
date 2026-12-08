@@ -3,7 +3,7 @@ account_name=Work
 is_default=1
 name=Ada Example
 address=ada@example.com
-protocol=1
+protocol=3
 receive_server=imap.example.com
 smtp_server=smtp.example.com
 user_id=ada@example.com
@@ -33,8 +33,15 @@ signature_path=fortune
 [Account: 3]
 account_name=Gmail
 address=ada.g@example.net
-protocol=1
+protocol=3
 receive_server=imap.gmail.com
 imap_auth_method=256
 smtp_auth_method=32
 oauth2_auth_provider=0
+
+
+[Account: 4]
+account_name=Old POP
+address=ada.apop@example.org
+protocol=1
+receive_server=pop.example.org

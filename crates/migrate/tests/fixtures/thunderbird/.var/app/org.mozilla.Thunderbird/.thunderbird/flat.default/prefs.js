@@ -12,6 +12,8 @@ user_pref("mail.server.server1.port", 143);
 user_pref("mail.server.server1.socketType", 2);
 user_pref("mail.server.server1.authMethod", 4);
 user_pref("mail.server.server1.userName", "femi");
+user_pref("mail.server.server1.realhostname", "imap.example.org");
+user_pref("mail.server.server1.realuserName", "femi.o");
 user_pref("mail.smtpserver.smtp1.hostname", "mail.example.org");
 user_pref("mail.smtpserver.smtp1.port", 587);
 user_pref("mail.smtpserver.smtp1.try_ssl", 2);

@@ -25,7 +25,11 @@ pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
         if !base.join("profiles.ini").is_file() || same_place(&mut seen, &base) {
             continue;
         }
-        for (name, dir) in profiles(&base) {
+        let profiles = profiles(&base);
+        // A name shows only when it tells profiles apart.
+        let named = profiles.len() > 1;
+        for (name, dir) in profiles {
+            let name = if named { name } else { String::new() };
             if let Some(found) = profile(app, install, &dir, name) {
                 out.push(found);
             }
@@ -174,7 +178,10 @@ fn account_of(
         })
         .collect();
     let (address, display_name) = addresses.first().cloned()?;
-    let host = prefs.str(&key("hostname")).unwrap_or("").to_owned();
+    // A server name or login changed in Account Settings goes in `realhostname` and
+    // `realuserName`; the old value stays, as the folder paths use it.
+    let real = |name: &str, old: &str| prefs.str(&key(name)).or_else(|| prefs.str(&key(old)));
+    let host = real("realhostname", "hostname").unwrap_or("").to_owned();
     let label = prefs.str(&key("name")).unwrap_or(&address).to_owned();
     let auth = prefs.int(&key("authMethod")).unwrap_or(AUTH_PASSWORD_CLEAR);
     let kind = match kind {
@@ -198,7 +205,9 @@ fn account_of(
                 host,
                 port: port_or(port, security, 993, 143),
                 security,
-                user: prefs.str(&key("userName")).unwrap_or(&address).to_owned(),
+                user: real("realuserName", "userName")
+                    .unwrap_or(&address)
+                    .to_owned(),
             };
             let smtp_id = identities
                 .first()

@@ -19,10 +19,16 @@ pub(crate) enum ReadError {
 
 /// Reads a config file, read-only, at most [`MAX_CONFIG`] bytes.
 pub(crate) fn read_config(path: &Path) -> Result<Vec<u8>, ReadError> {
-    let file = std::fs::File::open(path).map_err(|e| match e.kind() {
+    let kind = |e: std::io::Error| match e.kind() {
         std::io::ErrorKind::NotFound => ReadError::Missing,
         _ => ReadError::Unreadable,
-    })?;
+    };
+    // An open of a FIFO (or a link to one) waits for a writer that may never come, and the
+    // scan then never ends. `metadata` follows links and does not open the file.
+    if !std::fs::metadata(path).map_err(kind)?.is_file() {
+        return Err(ReadError::Unreadable);
+    }
+    let file = std::fs::File::open(path).map_err(kind)?;
     let mut out = Vec::new();
     file.take(MAX_CONFIG + 1)
         .read_to_end(&mut out)

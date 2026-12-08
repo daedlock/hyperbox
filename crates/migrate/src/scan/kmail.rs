@@ -10,7 +10,7 @@ use hyperbox_core::contract::model::Security;
 use std::path::Path;
 
 /// MailTransport's authentication values.
-const AUTH_GSSAPI: i64 = 4;
+const AUTH_GSSAPI: i64 = 6;
 const AUTH_NTLM: i64 = 5;
 const AUTH_XOAUTH2: i64 = 9;
 
@@ -20,6 +20,10 @@ pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
         (
             Install::Flatpak,
             flatpak(roots, "org.kde.kontact").join("config"),
+        ),
+        (
+            Install::Flatpak,
+            flatpak(roots, "org.kde.kmail2").join("config"),
         ),
         (
             Install::Snap,

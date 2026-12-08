@@ -155,6 +155,20 @@ impl Rich {
         rich
     }
 
+    /// What plain text loses of this text: whether any words have a mark (bold, italic,
+    /// underline, strike, code), and how many links it has. Lists and quotes stay as text.
+    pub(crate) fn formats(&self) -> (bool, usize) {
+        let mut marked = false;
+        let mut links = 0;
+        for inline in self.blocks.iter().flat_map(|b| &b.inlines) {
+            if let Inline::Text { marks, link, .. } = inline {
+                marked |= *marks != Marks::default();
+                links += usize::from(link.is_some());
+            }
+        }
+        (marked, links)
+    }
+
     /// The HTML part's content, to go inside its `<body>`.
     pub(crate) fn mail_html(&self) -> String {
         self.write(Dialect::Mail)
@@ -1371,6 +1385,21 @@ mod tests {
 
     fn text(html: &str) -> String {
         Rich::parse(html).text()
+    }
+
+    #[test]
+    fn formats_name_what_plain_text_loses() {
+        assert_eq!(
+            Rich::parse("<p>Hi</p><ul><li>one</li></ul><blockquote><p>q</p></blockquote>")
+                .formats(),
+            (false, 0)
+        );
+        assert_eq!(Rich::parse("<p>a <b>b</b></p>").formats(), (true, 0));
+        assert_eq!(
+            Rich::parse("<p><a href=\"https://example.com\">x</a> and <a href=\"mailto:a@example.com\">y</a></p>").formats(),
+            (false, 2)
+        );
+        assert_eq!(Rich::from_text("plain *text*").formats(), (false, 0));
     }
 
     #[test]

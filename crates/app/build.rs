@@ -190,6 +190,7 @@ fn main() {
                 "src/page_heights.rs",
                 "src/platform_qml.rs",
                 "src/desktop_theme.rs",
+                "src/text_editor.rs",
                 "src/themes.rs",
                 "src/spelling.rs",
                 "src/startup.rs",

@@ -18,9 +18,6 @@ pub struct Roots {
     /// `$XDG_DATA_HOME`, else `~/.local/share`.
     pub data_home: PathBuf,
     pub os: Os,
-    /// The process folder (`/proc` on Linux), to see which apps run. `None`: Hyperbox cannot
-    /// see processes (macOS), and only lock files tell.
-    pub proc_dir: Option<PathBuf>,
 }
 
 impl Roots {
@@ -32,15 +29,11 @@ impl Roots {
             absolute(std::env::var_os(name).map(PathBuf::from))
                 .unwrap_or_else(|| home.join(fallback))
         };
-        let proc_dir = Path::new("/proc/self")
-            .exists()
-            .then(|| PathBuf::from("/proc"));
         Some(Roots {
             config_home: xdg("XDG_CONFIG_HOME", ".config"),
             data_home: xdg("XDG_DATA_HOME", ".local/share"),
             home,
             os,
-            proc_dir,
         })
     }
 
@@ -51,7 +44,6 @@ impl Roots {
             config_home: home.join(".config"),
             data_home: home.join(".local/share"),
             os,
-            proc_dir: None,
         }
     }
 }

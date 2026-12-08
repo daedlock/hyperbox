@@ -1,12 +1,10 @@
-//! Geary: one `geary.ini` per account (accounts and signatures only: `geary.db` is a server
-//! copy). An account from GNOME Online Accounts has its servers in GOA's `accounts.conf`.
+//! Geary: one `geary.ini` per account. An account from GNOME Online Accounts has its servers
+//! in GOA's `accounts.conf`. The passwords are in the keyring and are never read.
 
-use super::{flatpak, kind_for, process_runs};
+use super::{flatpak, kind_for, read_noting};
 use crate::config::ini::Ini;
-use crate::config::{looks_like_html, mailbox, read_small};
-use crate::found::{
-    AccountKind, App, FoundAccount, FoundApp, FoundSignature, Install, Server, SignIn,
-};
+use crate::config::{mailbox, read_small};
+use crate::found::{AccountKind, App, FoundAccount, FoundApp, Install, Server, SignIn};
 use crate::roots::Roots;
 use hyperbox_core::contract::model::Security;
 
@@ -33,20 +31,18 @@ pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
             install,
             profile: dir.clone(),
             profile_name: String::new(),
-            running: process_runs(roots, &["geary"]),
             accounts: Vec::new(),
-            local: Vec::new(),
-            signatures: Vec::new(),
             problems: Vec::new(),
         };
         for account_dir in names {
-            let Some(bytes) = read_small(&account_dir.join("geary.ini")) else {
+            let Some(bytes) = read_noting(&account_dir.join("geary.ini"), &mut found.problems)
+            else {
                 continue;
             };
             let ini = Ini::parse(&bytes);
             read_account(&ini, goa.as_ref(), &mut found);
         }
-        if !found.accounts.is_empty() {
+        if !found.accounts.is_empty() || !found.problems.is_empty() {
             out.push(found);
         }
     }
@@ -85,15 +81,6 @@ fn read_account(ini: &Ini, goa: Option<&Ini>, found: &mut FoundApp) {
             (kind_for(imap, Some(smtp)), SignIn::Password)
         }
     };
-    if ini.bool("Account", "use_signature") == Some(true)
-        && let Some(body) = ini.text("Account", "signature")
-    {
-        found.signatures.push(FoundSignature {
-            address: address.clone(),
-            body: body.to_owned(),
-            is_html: looks_like_html(body),
-        });
-    }
     found.accounts.push(FoundAccount {
         address,
         display_name,
@@ -176,10 +163,7 @@ pub(crate) fn parse_for_fuzz(bytes: &[u8]) {
         install: Install::Native,
         profile: std::path::PathBuf::from("/"),
         profile_name: String::new(),
-        running: false,
         accounts: Vec::new(),
-        local: Vec::new(),
-        signatures: Vec::new(),
         problems: Vec::new(),
     };
     read_account(&ini, Some(&ini), &mut found);

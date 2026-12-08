@@ -44,18 +44,6 @@ impl Prefs {
         }
     }
 
-    pub(crate) fn bool(&self, key: &str) -> Option<bool> {
-        match self.0.get(key)? {
-            Pref::Bool(b) => Some(*b),
-            Pref::Str(s) => match s.as_str() {
-                "true" => Some(true),
-                "false" => Some(false),
-                _ => None,
-            },
-            Pref::Int(_) => None,
-        }
-    }
-
     /// A comma list ("account1,account2").
     pub(crate) fn list(&self, key: &str) -> Vec<String> {
         self.str(key)
@@ -278,7 +266,11 @@ user_pref("negative", -1);
             ["account1", "account2"]
         );
         assert_eq!(prefs.int("mail.server.server1.port"), Some(993));
-        assert_eq!(prefs.bool("mail.identity.id1.htmlSigFormat"), Some(true));
+        assert_eq!(
+            prefs.str("mail.identity.id1.htmlSigFormat"),
+            None,
+            "a boolean"
+        );
         assert_eq!(
             prefs.str("mail.identity.id1.htmlSigText"),
             Some("<b>Ana</b>\n\u{e9} \"q\" \u{1f600}")

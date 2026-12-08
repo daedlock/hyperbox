@@ -7,7 +7,6 @@ Parent=acct-1
 Name=Alex Example
 Address=alex@example.com
 Aliases=Alex <alex.e@example.com>, other@example.com
-SignatureUid=sig-1
 
 [Mail Submission]
 TransportUid=tr-1

@@ -1,19 +1,20 @@
-//! Finding the other mail apps: their config files and folder listings only, read-only. No
-//! message is read, so a scan takes well under a second.
+//! Finding the other mail apps and their accounts: their config files only, read-only. No
+//! message, password or token is read, so a scan takes well under a second.
 
-mod apple;
 mod claws;
 mod evolution;
 mod geary;
 mod kmail;
 mod mozilla;
 
-use crate::found::{AccountKind, FoundApp, Server, SignIn};
+use crate::config::{ReadError, read_config};
+use crate::found::{AccountKind, FoundApp, ScanProblem, Server, SignIn};
 use crate::roots::{Os, Roots};
 use hyperbox_core::contract::model::Security;
 use std::path::{Path, PathBuf};
 
-/// Every app with something to import, in a fixed order.
+/// Every app profile with an account, or with a config file that did not read, in a fixed
+/// order.
 pub fn scan(roots: &Roots) -> Vec<FoundApp> {
     let mut found = Vec::new();
     mozilla::scan(roots, &mut found);
@@ -23,9 +24,6 @@ pub fn scan(roots: &Roots) -> Vec<FoundApp> {
         evolution::scan(roots, &mut found);
     }
     claws::scan(roots, &mut found);
-    if roots.os == Os::MacOs {
-        apple::scan(roots, &mut found);
-    }
     found
 }
 
@@ -34,32 +32,18 @@ fn flatpak(roots: &Roots, id: &str) -> PathBuf {
     roots.home.join(".var/app").join(id)
 }
 
-/// A process whose name starts with one of `names` runs. `false` when Hyperbox cannot see
-/// processes.
-fn process_runs(roots: &Roots, names: &[&str]) -> bool {
-    let Some(dir) = &roots.proc_dir else {
-        return false;
-    };
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    entries.filter_map(Result::ok).any(|entry| {
-        let is_pid = entry
-            .file_name()
-            .to_str()
-            .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()));
-        is_pid
-            && std::fs::read(entry.path().join("comm")).is_ok_and(|comm| {
-                let comm = String::from_utf8_lossy(&comm);
-                let comm = comm.trim();
-                names.iter().any(|n| comm.starts_with(n))
-            })
-    })
-}
-
-/// A process with this id runs. `None` when Hyperbox cannot see processes.
-fn pid_runs(roots: &Roots, pid: u32) -> Option<bool> {
-    Some(roots.proc_dir.as_ref()?.join(pid.to_string()).exists())
+/// Reads a config file. A file that is there but does not read is a problem of the app.
+fn read_noting(path: &Path, problems: &mut Vec<ScanProblem>) -> Option<Vec<u8>> {
+    match read_config(path) {
+        Ok(bytes) => Some(bytes),
+        Err(ReadError::Missing) => None,
+        Err(ReadError::Unreadable) => {
+            problems.push(ScanProblem::Unreadable {
+                path: path.to_path_buf(),
+            });
+            None
+        }
+    }
 }
 
 /// The kind of an account on this host: Gmail and Microsoft hosts get their own sign-in.
@@ -111,17 +95,6 @@ fn sign_in(oauth: bool, password: bool) -> SignIn {
     } else {
         SignIn::Other
     }
-}
-
-/// Reads a signature file of another app, at most 1 MiB, as text.
-fn signature_file(path: &Path) -> Option<String> {
-    let meta = std::fs::symlink_metadata(path).ok()?;
-    if !meta.is_file() {
-        return None;
-    }
-    let bytes = crate::config::read_capped(path, 1024 * 1024).ok()?;
-    let text = String::from_utf8_lossy(&bytes).trim_end().to_owned();
-    (!text.trim().is_empty()).then_some(text)
 }
 
 /// The same folder reached by two paths (a link from `~/.config/thunderbird` to

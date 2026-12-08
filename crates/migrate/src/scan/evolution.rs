@@ -1,19 +1,13 @@
 //! Evolution: the `sources/*.source` key files (an account, its identity and its transport are
-//! three files), the signatures folder, and the local Maildir "On This Computer". The IMAP
-//! cache in `~/.cache/evolution` is a server copy and is never read.
+//! three files). The passwords are in the keyring and are never read.
 
-use super::{flatpak, kind_for, process_runs, sign_in};
+use super::{flatpak, kind_for, read_noting, sign_in};
 use crate::config::ini::Ini;
-use crate::config::{mailbox, read_small};
-use crate::found::{
-    AccountKind, App, FoundAccount, FoundApp, FoundSignature, Install, LocalStore, MaildirFlavor,
-    Server, StoreFormat,
-};
+use crate::config::mailbox;
+use crate::found::{AccountKind, App, FoundAccount, FoundApp, Install, ScanProblem, Server};
 use crate::roots::Roots;
-use crate::tree;
 use hyperbox_core::contract::model::Security;
 use std::collections::BTreeMap;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
@@ -32,8 +26,7 @@ pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
     ] {
         // GNOME Calendar and Contacts make `sources/` without Evolution: only these folders
         // show that Evolution itself ran.
-        let local = data.join("mail/local");
-        if !config.join("mail").is_dir() && !local.is_dir() {
+        if !config.join("mail").is_dir() && !data.join("mail").is_dir() {
             continue;
         }
         let mut found = FoundApp {
@@ -41,33 +34,19 @@ pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
             install,
             profile: config.clone(),
             profile_name: String::new(),
-            running: process_runs(roots, &["evolution"]),
             accounts: Vec::new(),
-            local: Vec::new(),
-            signatures: Vec::new(),
             problems: Vec::new(),
         };
-        let sources = sources(&config.join("sources"));
-        read_accounts(&sources, &config.join("signatures"), &mut found);
-        let folders = tree::evolution_tree(&local);
-        if !folders.is_empty() {
-            found.local.push(LocalStore {
-                label: "On This Computer".into(),
-                format: StoreFormat::Maildir {
-                    flavor: MaildirFlavor::Plus,
-                },
-                root: local,
-                folders,
-            });
-        }
-        if !found.accounts.is_empty() || !found.local.is_empty() || !found.signatures.is_empty() {
+        let sources = sources(&config.join("sources"), &mut found.problems);
+        read_accounts(&sources, &mut found);
+        if !found.accounts.is_empty() || !found.problems.is_empty() {
             out.push(found);
         }
     }
 }
 
 /// Every `.source` file by its uid (the file name).
-fn sources(dir: &Path) -> BTreeMap<String, Ini> {
+fn sources(dir: &Path, problems: &mut Vec<ScanProblem>) -> BTreeMap<String, Ini> {
     let mut out = BTreeMap::new();
     let Ok(entries) = std::fs::read_dir(dir) else {
         return out;
@@ -77,18 +56,14 @@ fn sources(dir: &Path) -> BTreeMap<String, Ini> {
         let Some(uid) = name.strip_suffix(".source") else {
             continue;
         };
-        if let Some(bytes) = read_small(&entry.path()) {
+        if let Some(bytes) = read_noting(&entry.path(), problems) {
             out.insert(uid.to_owned(), Ini::parse(&bytes));
         }
     }
     out
 }
 
-pub(crate) fn read_accounts(
-    sources: &BTreeMap<String, Ini>,
-    signatures: &Path,
-    found: &mut FoundApp,
-) {
+fn read_accounts(sources: &BTreeMap<String, Ini>, found: &mut FoundApp) {
     for (uid, source) in sources {
         let Some(backend) = source.text("Mail Account", "BackendName") else {
             continue;
@@ -135,9 +110,6 @@ pub(crate) fn read_accounts(
                 kind_for(imap, smtp)
             }
         };
-        if let Some(signature) = signature(identity, sources, signatures, &address) {
-            found.signatures.push(signature);
-        }
         let aliases = identity
             .text("Mail Identity", "Aliases")
             .map(|a| {
@@ -177,35 +149,6 @@ fn server(source: &Ini, tls: u16, plain: u16) -> Server {
     }
 }
 
-/// An identity's signature: a `[Mail Signature]` source and its file. A script signature is
-/// a link to a program or a program file, which Hyperbox never runs.
-fn signature(
-    identity: &Ini,
-    sources: &BTreeMap<String, Ini>,
-    dir: &Path,
-    address: &str,
-) -> Option<FoundSignature> {
-    let uid = identity.text("Mail Identity", "SignatureUid")?;
-    if uid == "none" || uid.contains(['/', '\\']) || uid.starts_with('.') {
-        return None;
-    }
-    let mime = sources
-        .get(uid)?
-        .text("Mail Signature", "MimeType")
-        .unwrap_or("text/plain");
-    let path = dir.join(uid);
-    let meta = std::fs::symlink_metadata(&path).ok()?;
-    if !meta.is_file() || meta.permissions().mode() & 0o111 != 0 {
-        return None;
-    }
-    let body = super::signature_file(&path)?;
-    Some(FoundSignature {
-        address: address.to_owned(),
-        body,
-        is_html: mime.eq_ignore_ascii_case("text/html"),
-    })
-}
-
 #[cfg(test)]
 pub(crate) fn parse_for_fuzz(bytes: &[u8]) {
     let mut sources = BTreeMap::new();
@@ -217,11 +160,8 @@ pub(crate) fn parse_for_fuzz(bytes: &[u8]) {
         install: Install::Native,
         profile: std::path::PathBuf::from("/"),
         profile_name: String::new(),
-        running: false,
         accounts: Vec::new(),
-        local: Vec::new(),
-        signatures: Vec::new(),
         problems: Vec::new(),
     };
-    read_accounts(&sources, Path::new("/nonexistent"), &mut found);
+    read_accounts(&sources, &mut found);
 }

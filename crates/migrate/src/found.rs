@@ -1,11 +1,10 @@
-//! What a scan finds: the apps, their accounts, their local mail and their signatures.
+//! What a scan finds: the apps and their accounts.
 
-use hyperbox_core::contract::model::{FolderRole, Security};
-use serde::{Deserialize, Serialize};
+use hyperbox_core::contract::model::Security;
 use std::path::PathBuf;
 
-/// A mail app that Hyperbox can import from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// A mail app that Hyperbox can find accounts in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum App {
     Thunderbird,
     Betterbird,
@@ -14,7 +13,6 @@ pub enum App {
     KMail,
     Evolution,
     ClawsMail,
-    AppleMail,
 }
 
 impl App {
@@ -28,13 +26,12 @@ impl App {
             App::KMail => "KMail",
             App::Evolution => "Evolution",
             App::ClawsMail => "Claws Mail",
-            App::AppleMail => "Apple Mail",
         }
     }
 }
 
 /// How the app is installed: its files are in other folders for each.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Install {
     Native,
     Flatpak,
@@ -50,23 +47,15 @@ pub struct FoundApp {
     pub profile: PathBuf,
     /// The profile's name when the app has several ("default-release"), else empty.
     pub profile_name: String,
-    /// The app runs now (a lock file or a process). Hyperbox only reads, so the person can go
-    /// on, but mail that arrives meanwhile may be missing.
-    pub running: bool,
     pub accounts: Vec<FoundAccount>,
-    /// Mail that is only on this computer. Never a server copy (Thunderbird `ImapMail`).
-    pub local: Vec<LocalStore>,
-    pub signatures: Vec<FoundSignature>,
     pub problems: Vec<ScanProblem>,
 }
 
 /// Something the scan could not read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScanProblem {
-    /// macOS keeps this folder from Hyperbox until the person gives it Full Disk Access.
-    NeedsAccess { path: PathBuf },
-    /// A file that exists but did not read or parse.
-    Unreadable { path: PathBuf, reason: String },
+    /// A config file that exists but did not read (no permission, too large).
+    Unreadable { path: PathBuf },
 }
 
 /// An account of another app: its settings, never its password or token.
@@ -105,8 +94,7 @@ pub enum AccountKind {
     Google,
     /// Outlook and Microsoft 365: Hyperbox signs in with Microsoft.
     Microsoft,
-    /// A POP account. Hyperbox does not read POP: its mail on the computer comes in as local
-    /// mail, and the account is not added.
+    /// A POP account. Hyperbox does not read POP, so the account is shown but not added.
     Pop,
 }
 
@@ -133,64 +121,4 @@ pub enum SignIn {
     OAuth,
     /// Kerberos, NTLM, a client certificate: the person must pick a sign-in.
     Other,
-}
-
-/// Mail of another app that is only on this computer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LocalStore {
-    /// The other app's name for it ("Local Folders", "pop.example.com", "On My Mac").
-    pub label: String,
-    pub format: StoreFormat,
-    #[serde(with = "crate::path_text")]
-    pub root: PathBuf,
-    /// In reading order. A [`crate::Position`] names a folder by its index here.
-    pub folders: Vec<LocalFolder>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum StoreFormat {
-    /// One file per folder, `From ` lines between the messages.
-    Mbox,
-    Maildir {
-        flavor: MaildirFlavor,
-    },
-    /// One numbered file per message (Claws Mail).
-    Mh,
-    /// Apple Mail's `.emlx` files.
-    Emlx,
-    /// A folder of `.eml` files.
-    Eml,
-}
-
-/// How the folders of a Maildir store nest.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum MaildirFlavor {
-    /// Maildir++: the root is the Inbox, `.A.B` is the folder `A/B` (Evolution, Dovecot).
-    Plus,
-    /// KMail: `A/` is a folder, its subfolders are in `.A.directory/`.
-    Kde,
-    /// Thunderbird: `A/` is a folder, its subfolders are in `A.sbd/`, no flags in file names.
-    Thunderbird,
-    /// Folders as plain folders, each a Maildir (`Mail/Work/cur`).
-    Plain,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LocalFolder {
-    /// The folder's names from the top ("Archives", "2019").
-    pub path: Vec<String>,
-    pub role: Option<FolderRole>,
-    /// The size on disk, for the disk space check.
-    pub bytes: u64,
-    /// The mbox file, the Maildir, MH or `.mbox` folder, or the folder of `.eml` files.
-    #[serde(with = "crate::path_text")]
-    pub location: PathBuf,
-}
-
-/// A signature of one address, to become a `Custom` signature (docs/adr/0025).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FoundSignature {
-    pub address: String,
-    pub body: String,
-    pub is_html: bool,
 }

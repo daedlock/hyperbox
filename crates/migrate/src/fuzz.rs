@@ -1,12 +1,9 @@
 //! Fuzz-style checks: every cut of every fixture file, and seeded random changes of them, go
-//! through each reader and config parser. Nothing may panic, hang or break the readers' own
-//! rules (positions only move forward, an item's bytes are at most the limit). Seeded, so a
+//! through each config parser and account reader. Nothing may panic or hang. Seeded, so a
 //! failure repeats.
 
-use crate::config::{ini::Ini, plist, prefs::Prefs, xml};
-use crate::found::{LocalFolder, LocalStore, StoreFormat};
-use crate::mail::{Item, Position, Reader};
-use std::path::{Path, PathBuf};
+use crate::config::{ini::Ini, mailbox, prefs::Prefs};
+use std::path::Path;
 
 /// xorshift64*: small, seeded, good enough to pick bytes.
 struct Rng(u64);
@@ -29,8 +26,6 @@ const TOKENS: &[&[u8]] = &[
     b"\n",
     b"\r\n",
     b"\n\n",
-    b"From - Mon Jan  1 00:00:00 2024\n",
-    b">From ",
     b"[",
     b"]",
     b"=",
@@ -43,16 +38,10 @@ const TOKENS: &[&[u8]] = &[
     b"/*",
     b"<",
     b">",
-    b"</",
-    b"<dict>",
-    b"<key>flags</key><integer>",
-    b"&amp;",
-    b"&#x",
-    b"--b1",
-    b"--b1--",
-    b"boundary=\"b1\"",
-    b"Content-Type: multipart/mixed;",
-    b"X-Mozilla-Status: 0009\n",
+    b"@",
+    b",",
+    b"[Account: ",
+    b"[Identity #",
     b"\x00",
     b"\xff\xfe",
     b"999999999999999999999",
@@ -155,89 +144,15 @@ fn parse_configs(bytes: &[u8]) {
     let _ = (
         prefs.list("mail.accountmanager.accounts"),
         prefs.int("x"),
-        prefs.bool("x"),
+        prefs.str("x"),
     );
-    let _ = xml::parse(bytes);
-    let _ = plist::top_integer(bytes, "flags");
+    let _ = mailbox(&String::from_utf8_lossy(bytes));
     crate::scan::parse_for_fuzz(bytes);
-    crate::mail::parse_marks_for_fuzz(bytes);
-    let _ = crate::ics::join(Some("x"), &[String::from_utf8_lossy(bytes)]);
-    let _ = crate::vcard::write(&[crate::vcard::Person {
-        name: String::from_utf8_lossy(bytes).into_owned(),
-        address: "a@example.com".into(),
-    }]);
 }
 
 #[test]
 fn config_parsers_never_panic() {
     for bytes in inputs(0x5eed_0001, 12, true) {
         parse_configs(&bytes);
-    }
-}
-
-/// Reads `bytes` as a one-folder store of `format`, with a small message limit, and checks the
-/// reader's rules.
-fn read_as(dir: &Path, format: StoreFormat, bytes: &[u8], n: usize) {
-    let location: PathBuf = match format {
-        StoreFormat::Mbox => dir.join(format!("m{n}")),
-        StoreFormat::Emlx => dir.join(format!("e{n}.mbox/Messages/7.partial.emlx")),
-        _ => dir.join(format!("d{n}/cur/1.x:2,S")),
-    };
-    std::fs::create_dir_all(location.parent().unwrap()).unwrap();
-    std::fs::write(&location, bytes).unwrap();
-    let folder_dir = match format {
-        StoreFormat::Mbox => location.clone(),
-        StoreFormat::Emlx => dir.join(format!("e{n}.mbox")),
-        _ => dir.join(format!("d{n}")),
-    };
-    let store = LocalStore {
-        label: "fuzz".into(),
-        format,
-        root: dir.to_path_buf(),
-        folders: vec![LocalFolder {
-            path: vec!["F".into()],
-            role: None,
-            bytes: 0,
-            location: folder_dir,
-        }],
-    };
-    let limit = 4096;
-    let mut last = Position::START;
-    for item in Reader::new(store, Position::START, limit) {
-        assert!(item.next() > last, "positions move forward");
-        last = item.next();
-        match item {
-            Item::Message(m) => assert!(m.raw.len() <= bytes.len() * 2 + limit),
-            Item::Problem { bytes: kept, .. } => assert!(kept.len() <= bytes.len() + limit),
-            Item::Skipped { .. } => {}
-            Item::Stopped { .. } => panic!("a fixture on a local disk never stops"),
-        }
-    }
-}
-
-#[test]
-fn mail_readers_never_panic() {
-    let dir = tempfile::tempdir().unwrap();
-    let formats = [
-        StoreFormat::Mbox,
-        StoreFormat::Emlx,
-        StoreFormat::Maildir {
-            flavor: crate::found::MaildirFlavor::Plus,
-        },
-    ];
-    for (n, bytes) in inputs(0x5eed_0002, 6, false).into_iter().enumerate() {
-        read_as(dir.path(), formats[n % formats.len()], &bytes, n);
-    }
-}
-
-#[test]
-fn status_headers_and_partial_messages_never_panic() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join("2")).unwrap();
-    std::fs::write(dir.path().join("2/file.bin"), b"attachment").unwrap();
-    for bytes in inputs(0x5eed_0003, 8, true) {
-        let (out, _) = crate::mail::headers::strip_status(&bytes);
-        assert!(out.len() <= bytes.len());
-        let _ = crate::mail::rebuild_for_fuzz(&bytes, dir.path());
     }
 }

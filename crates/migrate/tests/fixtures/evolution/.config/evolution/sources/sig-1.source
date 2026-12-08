@@ -1,6 +1,0 @@
-[Data Source]
-DisplayName=Work signature
-Enabled=true
-
-[Mail Signature]
-MimeType=text/html

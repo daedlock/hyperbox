@@ -1,17 +1,11 @@
-//! Claws Mail: `accountrc` for the accounts and signatures, `folderlist.xml` for the MH
-//! mailboxes. `imapcache/` and `newscache/` are server copies and are never read.
+//! Claws Mail: `accountrc`. The passwords (`passwordstorerc`, and the `password` key of old
+//! versions) are never read.
 
-use super::{kind_for, process_runs, sign_in, signature_file};
+use super::{kind_for, read_noting, sign_in};
 use crate::config::ini::Ini;
-use crate::config::{expand_home, looks_like_html, read_small, xml};
-use crate::found::{
-    AccountKind, App, FoundAccount, FoundApp, FoundSignature, Install, LocalFolder, LocalStore,
-    Server, StoreFormat,
-};
+use crate::found::{AccountKind, App, FoundAccount, FoundApp, Install, Server};
 use crate::roots::Roots;
-use crate::tree;
-use hyperbox_core::contract::model::{FolderRole, Security};
-use std::path::Path;
+use hyperbox_core::contract::model::Security;
 
 /// `protocol` values of Claws Mail.
 const PROTOCOL_POP3: i64 = 0;
@@ -22,9 +16,6 @@ const SSL_STARTTLS: i64 = 2;
 /// OAuth2 in `imap_auth_method` and `smtp_auth_method`.
 const IMAP_OAUTH2: i64 = 256;
 const SMTP_OAUTH2: i64 = 32;
-/// `signature_type` values.
-const SIGNATURE_FILE: i64 = 0;
-const SIGNATURE_TEXT: i64 = 2;
 /// `oauth2_auth_provider` values that Hyperbox signs in to itself.
 const OAUTH_GOOGLE: i64 = 0;
 const OAUTH_OUTLOOK: i64 = 1;
@@ -33,31 +24,23 @@ const OAUTH_EXCHANGE: i64 = 2;
 pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
     // The Flatpak copy reads the same folder (it has the home folder).
     let dir = roots.home.join(".claws-mail");
-    let (Some(accountrc), Some(folderlist)) = (
-        read_small(&dir.join("accountrc")),
-        read_small(&dir.join("folderlist.xml")),
-    ) else {
-        return;
-    };
     let mut found = FoundApp {
         app: App::ClawsMail,
         install: Install::Native,
         profile: dir.clone(),
         profile_name: String::new(),
-        running: process_runs(roots, &["claws-mail"]),
         accounts: Vec::new(),
-        local: Vec::new(),
-        signatures: Vec::new(),
         problems: Vec::new(),
     };
-    read_accounts(&Ini::parse(&accountrc), &roots.home, &mut found);
-    found.local = stores(&folderlist, &roots.home);
-    if !found.accounts.is_empty() || !found.local.is_empty() || !found.signatures.is_empty() {
+    if let Some(accountrc) = read_noting(&dir.join("accountrc"), &mut found.problems) {
+        read_accounts(&Ini::parse(&accountrc), &mut found);
+    }
+    if !found.accounts.is_empty() || !found.problems.is_empty() {
         out.push(found);
     }
 }
 
-pub(crate) fn read_accounts(ini: &Ini, home: &Path, found: &mut FoundApp) {
+fn read_accounts(ini: &Ini, found: &mut FoundApp) {
     for group in ini.groups().filter(|g| g.starts_with("Account:")) {
         let Some(address) = ini.text(group, "address").map(String::from) else {
             continue;
@@ -101,9 +84,6 @@ pub(crate) fn read_accounts(ini: &Ini, home: &Path, found: &mut FoundApp) {
             }
             _ => continue,
         };
-        if let Some(signature) = signature(ini, group, &address, home) {
-            found.signatures.push(signature);
-        }
         found.accounts.push(FoundAccount {
             address,
             display_name: ini.text(group, "name").map(String::from),
@@ -139,107 +119,6 @@ fn port(
     super::port_or(value, security, tls, plain)
 }
 
-fn signature(ini: &Ini, group: &str, address: &str, home: &Path) -> Option<FoundSignature> {
-    let value = ini.text(group, "signature_path")?;
-    let body = match ini.int(group, "signature_type") {
-        Some(SIGNATURE_FILE) => signature_file(&expand_home(value, home))?,
-        Some(SIGNATURE_TEXT) => value.to_owned(),
-        // A command signature runs a program: Hyperbox never runs it.
-        _ => return None,
-    };
-    Some(FoundSignature {
-        address: address.to_owned(),
-        is_html: looks_like_html(&body),
-        body,
-    })
-}
-
-/// The mailboxes of `folderlist.xml`: MH mailboxes with their folders, and mbox files of the
-/// mailmbox plugin.
-pub(crate) fn stores(bytes: &[u8], home: &Path) -> Vec<LocalStore> {
-    let Some(root) = xml::parse(bytes) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for mailbox in root.children.iter().filter(|c| c.name == "folder") {
-        let (Some(kind), Some(path)) = (mailbox.attribute("type"), mailbox.attribute("path"))
-        else {
-            continue;
-        };
-        let label = mailbox.attribute("name").unwrap_or(path).to_owned();
-        let location = if Path::new(path).is_absolute() {
-            Path::new(path).to_path_buf()
-        } else {
-            home.join(path)
-        };
-        match kind {
-            "mh" => {
-                let mut folders = Vec::new();
-                items(mailbox, &location, &mut Vec::new(), 0, &mut folders);
-                if !folders.is_empty() {
-                    out.push(LocalStore {
-                        label,
-                        format: StoreFormat::Mh,
-                        root: location,
-                        folders,
-                    });
-                }
-            }
-            "mailmbox" if location.is_file() => out.push(LocalStore {
-                label: label.clone(),
-                format: StoreFormat::Mbox,
-                root: location.clone(),
-                folders: vec![LocalFolder {
-                    path: vec![label],
-                    role: None,
-                    bytes: std::fs::metadata(&location).map(|m| m.len()).unwrap_or(0),
-                    location,
-                }],
-            }),
-            _ => {}
-        }
-    }
-    out
-}
-
-fn items(
-    parent: &xml::Element,
-    root: &Path,
-    names: &mut Vec<String>,
-    depth: usize,
-    out: &mut Vec<LocalFolder>,
-) {
-    if depth > 24 {
-        return;
-    }
-    for item in parent.children.iter().filter(|c| c.name == "folderitem") {
-        let (Some(name), Some(path)) = (item.attribute("name"), item.attribute("path")) else {
-            continue;
-        };
-        let kind = item.attribute("type").unwrap_or("normal");
-        names.push(name.to_owned());
-        // The queue holds mail with Claws's own send lines in front: it is not mail to keep.
-        let safe = !Path::new(path)
-            .components()
-            .any(|c| !matches!(c, std::path::Component::Normal(_)));
-        if kind != "queue" && safe {
-            let role = match kind {
-                "inbox" => Some(FolderRole::Inbox),
-                "outbox" => Some(FolderRole::Sent),
-                "draft" => Some(FolderRole::Drafts),
-                "trash" => Some(FolderRole::Trash),
-                _ => None,
-            };
-            let dir = root.join(path);
-            if dir.is_dir() {
-                out.push(tree::mh_folder(names.clone(), &dir, role));
-            }
-        }
-        items(item, root, names, depth + 1, out);
-        names.pop();
-    }
-}
-
 #[cfg(test)]
 pub(crate) fn parse_for_fuzz(bytes: &[u8]) {
     let mut found = FoundApp {
@@ -247,12 +126,8 @@ pub(crate) fn parse_for_fuzz(bytes: &[u8]) {
         install: Install::Native,
         profile: std::path::PathBuf::from("/"),
         profile_name: String::new(),
-        running: false,
         accounts: Vec::new(),
-        local: Vec::new(),
-        signatures: Vec::new(),
         problems: Vec::new(),
     };
-    read_accounts(&Ini::parse(bytes), Path::new("/nonexistent"), &mut found);
-    stores(bytes, Path::new("/nonexistent"));
+    read_accounts(&Ini::parse(bytes), &mut found);
 }

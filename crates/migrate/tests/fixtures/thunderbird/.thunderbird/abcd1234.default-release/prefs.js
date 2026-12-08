@@ -17,18 +17,13 @@ user_pref("mail.accountmanager.accounts", "account1,account2,account4,account5,a
 user_pref("mail.accountmanager.defaultaccount", "account1");
 user_pref("mail.accountmanager.localfoldersserver", "server3");
 user_pref("mail.identity.id1.fullName", "Ana Lima");
-user_pref("mail.identity.id1.htmlSigFormat", true);
-user_pref("mail.identity.id1.htmlSigText", "<p>Ana Lima<br>\n<i>Example \"Co\"</i></p>");
 user_pref("mail.identity.id1.smtpServer", "smtp1");
 user_pref("mail.identity.id1.useremail", "ana@example.com");
 user_pref("mail.identity.id1.valid", true);
 user_pref("mail.identity.id2.fullName", "Ana Lima");
 user_pref("mail.identity.id2.smtpServer", "smtp1");
 user_pref("mail.identity.id2.useremail", "info@example.com");
-user_pref("mail.identity.id3.attach_signature", true);
 user_pref("mail.identity.id3.fullName", "Bruno Costa");
-user_pref("mail.identity.id3.sig_file", "/nonexistent/signature.txt");
-user_pref("mail.identity.id3.sig_file-rel", "[ProfD]signature.txt");
 user_pref("mail.identity.id3.useremail", "bruno@example.org");
 user_pref("mail.identity.id4.fullName", "Carla Dias");
 user_pref("mail.identity.id4.useremail", "carla@example.net");

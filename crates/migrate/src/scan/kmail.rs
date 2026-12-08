@@ -1,16 +1,11 @@
-//! KMail (Akonadi): the IMAP and POP resources' rc files, `emailidentities`, `mailtransports`,
-//! and the local Maildir of each Maildir resource (KDE's `.Name.directory` folders). The
-//! Akonadi database is a server copy and is never read.
+//! KMail (Akonadi): the IMAP and POP resources' rc files, `emailidentities` and
+//! `mailtransports`. The passwords are in KWallet and are never read.
 
-use super::{flatpak, kind_for, process_runs, sign_in, signature_file};
+use super::{flatpak, kind_for, read_noting, sign_in};
 use crate::config::ini::Ini;
-use crate::config::{expand_home, looks_like_html, read_small};
-use crate::found::{
-    AccountKind, App, FoundAccount, FoundApp, FoundSignature, Install, LocalStore, MaildirFlavor,
-    Server, StoreFormat,
-};
+use crate::config::read_small;
+use crate::found::{AccountKind, App, FoundAccount, FoundApp, Install, Server, SignIn};
 use crate::roots::Roots;
-use crate::tree;
 use hyperbox_core::contract::model::Security;
 use std::path::Path;
 
@@ -20,62 +15,50 @@ const AUTH_NTLM: i64 = 5;
 const AUTH_XOAUTH2: i64 = 9;
 
 pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
-    let kontact = flatpak(roots, "org.kde.kontact");
-    let snap = roots.home.join("snap/kontact/current");
-    for (install, config, data) in [
-        (
-            Install::Native,
-            roots.config_home.clone(),
-            roots.data_home.clone(),
-        ),
+    for (install, config) in [
+        (Install::Native, roots.config_home.clone()),
         (
             Install::Flatpak,
-            kontact.join("config"),
-            kontact.join("data"),
+            flatpak(roots, "org.kde.kontact").join("config"),
         ),
         (
             Install::Snap,
-            snap.join(".config"),
-            snap.join(".local/share"),
+            roots.home.join("snap/kontact/current/.config"),
         ),
     ] {
         if !config.join("emailidentities").is_file() && !config.join("akonadi/agentsrc").is_file() {
             continue;
         }
-        if let Some(found) = read(roots, install, &config, &data) {
+        if let Some(found) = read(install, &config) {
             out.push(found);
         }
     }
 }
 
-fn read(roots: &Roots, install: Install, config: &Path, data: &Path) -> Option<FoundApp> {
-    let identities = read_small(&config.join("emailidentities"))
-        .map(|b| Ini::parse(&b))
-        .unwrap_or_default();
-    let transports = read_small(&config.join("mailtransports"))
-        .map(|b| Ini::parse(&b))
-        .unwrap_or_default();
+fn read(install: Install, config: &Path) -> Option<FoundApp> {
     let mut found = FoundApp {
         app: App::KMail,
         install,
         profile: config.to_path_buf(),
         profile_name: String::new(),
-        running: process_runs(roots, &["kmail", "kontact"]),
         accounts: Vec::new(),
-        local: Vec::new(),
-        signatures: Vec::new(),
         problems: Vec::new(),
     };
+    let identities = read_noting(&config.join("emailidentities"), &mut found.problems)
+        .map(|b| Ini::parse(&b))
+        .unwrap_or_default();
+    let transports = read_noting(&config.join("mailtransports"), &mut found.problems)
+        .map(|b| Ini::parse(&b))
+        .unwrap_or_default();
     let mut resources: Vec<String> = std::fs::read_dir(config)
         .ok()?
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter(|n| n.starts_with("akonadi_") && n.ends_with("rc"))
         .collect();
     resources.sort();
-    let mut maildirs = 0;
     for file in resources {
         let instance = file.trim_end_matches("rc");
-        let Some(bytes) = read_small(&config.join(&file)) else {
+        let Some(bytes) = read_noting(&config.join(&file), &mut found.problems) else {
             continue;
         };
         let rc = Ini::parse(&bytes);
@@ -86,47 +69,21 @@ fn read(roots: &Roots, install: Install, config: &Path, data: &Path) -> Option<F
             if let Some(account) = imap_account(&rc, &identities, &transports, name) {
                 found.accounts.push(account);
             }
-        } else if instance.starts_with("akonadi_pop3_resource_") {
-            if let Some(identity) = default_identity(&identities) {
-                let address = identities
-                    .text(&identity, "Email Address")
-                    .unwrap_or("")
-                    .to_owned();
-                if !address.is_empty() {
-                    found.accounts.push(FoundAccount {
-                        label: name.unwrap_or_else(|| address.clone()),
-                        display_name: identities.text(&identity, "Name").map(String::from),
-                        address,
-                        kind: AccountKind::Pop,
-                        sign_in: crate::found::SignIn::Password,
-                        other_addresses: Vec::new(),
-                    });
-                }
-            }
-        } else if instance.starts_with("akonadi_maildir_resource_") {
-            maildirs += 1;
-            let path = rc
-                .text("General", "Path")
-                .map(|p| expand_home(p.trim_start_matches("file://"), &roots.home))
-                .unwrap_or_else(|| data.join("local-mail"));
-            if let Some(store) = store(&path, name.unwrap_or_else(|| "Local Folders".into())) {
-                found.local.push(store);
-            }
+        } else if instance.starts_with("akonadi_pop3_resource_")
+            && let Some(identity) = default_identity(&identities)
+            && let Some(address) = identities.text(&identity, "Email Address")
+        {
+            found.accounts.push(FoundAccount {
+                label: name.unwrap_or_else(|| address.to_owned()),
+                display_name: identities.text(&identity, "Name").map(String::from),
+                address: address.to_owned(),
+                kind: AccountKind::Pop,
+                sign_in: SignIn::Password,
+                other_addresses: Vec::new(),
+            });
         }
     }
-    if maildirs == 0
-        && let Some(store) = store(&data.join("local-mail"), "Local Folders".into())
-    {
-        found.local.push(store);
-    }
-    for group in identities.groups().filter(|g| g.starts_with("Identity")) {
-        if let Some(signature) = signature(&identities, group, &roots.home) {
-            found.signatures.push(signature);
-        }
-    }
-    let has_something =
-        !found.accounts.is_empty() || !found.local.is_empty() || !found.signatures.is_empty();
-    has_something.then_some(found)
+    (!found.accounts.is_empty() || !found.problems.is_empty()).then_some(found)
 }
 
 /// The name the person gave a resource: `akonadi/agent_config_<instance>`, `[Agent] Name`.
@@ -137,17 +94,6 @@ fn agent_name(config: &Path, instance: &str) -> Option<String> {
             .join(format!("agent_config_{instance}")),
     )?;
     Ini::parse(&bytes).text("Agent", "Name").map(String::from)
-}
-
-fn store(path: &Path, label: String) -> Option<LocalStore> {
-    let flavor = MaildirFlavor::Kde;
-    let folders = tree::maildir_tree(path, flavor);
-    (!folders.is_empty()).then(|| LocalStore {
-        label,
-        format: StoreFormat::Maildir { flavor },
-        root: path.to_path_buf(),
-        folders,
-    })
 }
 
 /// The group of the default identity.
@@ -260,41 +206,11 @@ fn smtp(transports: &Ini, group: &str) -> Option<Server> {
     })
 }
 
-fn signature(identities: &Ini, group: &str, home: &Path) -> Option<FoundSignature> {
-    let address = identities.text(group, "Email Address")?.to_owned();
-    if identities.bool(group, "Signature Enabled") == Some(false) {
-        return None;
-    }
-    let html = identities.bool(group, "Inlined Html").unwrap_or(false);
-    match identities.text(group, "Signature Type")? {
-        "inline" => {
-            let body = identities.text(group, "Inline Signature")?.to_owned();
-            Some(FoundSignature {
-                address,
-                is_html: html || looks_like_html(&body),
-                body,
-            })
-        }
-        "file" => {
-            let path = expand_home(identities.text(group, "Signature File")?, home);
-            let body = signature_file(&path)?;
-            Some(FoundSignature {
-                address,
-                is_html: looks_like_html(&body),
-                body,
-            })
-        }
-        // A command signature runs a program: Hyperbox never runs it.
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 pub(crate) fn parse_for_fuzz(bytes: &[u8]) {
     let ini = Ini::parse(bytes);
     let _ = imap_account(&ini, &ini, &ini, None);
     for group in ini.groups() {
-        let _ = signature(&ini, group, Path::new("/nonexistent"));
         let _ = smtp(&ini, group);
     }
 }

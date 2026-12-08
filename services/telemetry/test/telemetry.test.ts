@@ -43,6 +43,13 @@ const good = {
   ],
 };
 
+test("the team's own install keeps its internal mark", async () => {
+  const calls = capture();
+  const res = await worker.fetch(post({ ...good, common: { ...good.common, internal: true } }, { country: "DE" }), env());
+  assert.equal(res.status, 204);
+  assert.equal(calls[0].body.batch[0].properties.internal, true);
+});
+
 test("a batch goes to PostHog with the common properties, the country and no address", async () => {
   const calls = capture();
   const res = await worker.fetch(post(good, { country: "DE" }), env());

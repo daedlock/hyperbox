@@ -437,6 +437,9 @@ pub struct Common {
     pub os_version: Option<String>,
     pub arch: Arch,
     pub install: Install,
+    /// The team's own install (`HYPERBOX_ANALYTICS_INTERNAL=1`): its events carry `internal`, so
+    /// PostHog can leave them out.
+    pub internal: bool,
 }
 
 impl Common {
@@ -456,6 +459,9 @@ impl Common {
         }
         p.insert("arch".into(), json!(self.arch.as_str()));
         p.insert("install".into(), json!(self.install.as_str()));
+        if self.internal {
+            p.insert("internal".into(), json!(true));
+        }
         p
     }
 }

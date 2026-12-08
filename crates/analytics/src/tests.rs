@@ -81,6 +81,7 @@ fn common() -> Common {
         os_version: Some("6.18".into()),
         arch: Arch::X86_64,
         install: Install::AppImage,
+        internal: false,
     }
 }
 
@@ -661,7 +662,16 @@ fn every_event_and_property_is_in_the_workers_schema() {
             "schema.json lists {name}, which the app never sends"
         );
     }
-    for (key, value) in common().props() {
+    let internal = Common {
+        internal: true,
+        ..common()
+    };
+    assert_eq!(internal.props()["internal"], true);
+    assert!(
+        !common().props().contains_key("internal"),
+        "a user's install says nothing"
+    );
+    for (key, value) in internal.props() {
         assert!(
             allowed(&schema["common"][&key], &value),
             "common.{key} = {value}"

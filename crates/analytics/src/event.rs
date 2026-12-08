@@ -27,7 +27,7 @@ macro_rules! names {
 }
 
 names!(
-    /// What a person used. Counted on the device and sent once a day.
+    /// What a person used. Counted on the device and sent once a minute.
     Feature {
         ThreadOpen = "thread_open", Reply = "reply", ReplyAll = "reply_all", Forward = "forward",
         Compose = "compose", Send = "send", UndoSend = "undo_send", ScheduleSend = "schedule_send",

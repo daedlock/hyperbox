@@ -169,7 +169,7 @@ async fn events_wait_for_the_first_tick_then_go_in_one_batch() {
             fake.batches().is_empty(),
             "nothing goes before the first tick"
         );
-        advance(FIRST_TICK).await;
+        advance(TICK).await;
         let batches = fake.batches();
         assert_eq!(batches.len(), 1);
         assert_eq!(fake.events(), ["account_added", "update", "app_active"]);
@@ -184,7 +184,7 @@ async fn events_wait_for_the_first_tick_then_go_in_one_batch() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn counts_add_up_and_go_once_after_the_day() {
+async fn counts_add_up_and_go_each_minute() {
     let (dir, fake) = (dir(), Fake::default());
     with_service(&dir, &fake, |tx, fake, _dir| async move {
         for _ in 0..3 {
@@ -196,40 +196,45 @@ async fn counts_add_up_and_go_once_after_the_day() {
             kind: ErrorKind::Offline,
         }))
         .unwrap();
-        advance(FIRST_TICK).await;
-        assert_eq!(
-            fake.events(),
-            ["app_active"],
-            "the day's counts wait for the day's end"
-        );
-        set_clock(START + DAY);
-        tx.send(feature(Feature::Search, Via::Palette)).unwrap();
+        settle().await;
+        assert!(fake.batches().is_empty(), "counts wait for the tick");
+        set_clock(START + 60_000);
         advance(TICK).await;
         let sent: Vec<Value> = fake
             .batches()
             .iter()
             .flat_map(|b| b["events"].as_array().unwrap().clone())
             .collect();
-        let reply_key: Vec<_> = sent
+        let reply: Vec<_> = sent
             .iter()
             .filter(|e| e["props"]["feature"] == "reply")
             .map(|e| (e["props"]["via"].clone(), e["props"]["count"].clone()))
             .collect();
-        assert!(reply_key.contains(&(Value::from("key"), Value::from(3))));
-        assert!(reply_key.contains(&(Value::from("click"), Value::from(1))));
+        assert!(reply.contains(&(Value::from("key"), Value::from(3))));
+        assert!(reply.contains(&(Value::from("click"), Value::from(1))));
         assert!(
             sent.iter()
                 .any(|e| e["event"] == "sync_error" && e["props"]["count"] == 1)
         );
         assert!(
-            !sent.iter().any(|e| e["props"]["feature"] == "search"),
-            "today's counts stay"
+            sent.iter()
+                .filter(|e| e["event"] == "feature_used")
+                .all(|e| e["at"] == START + 60_000),
+            "counts are stamped when they go"
         );
-        // Yesterday's counts are stamped inside yesterday.
-        let at = sent.iter().find(|e| e["event"] == "feature_used").unwrap()["at"]
-            .as_u64()
-            .unwrap();
-        assert_eq!(at / DAY, START / DAY);
+        // The next minute sends only what was counted since.
+        tx.send(feature(Feature::Search, Via::Palette)).unwrap();
+        tx.send(feature(Feature::Search, Via::Palette)).unwrap();
+        advance(TICK).await;
+        let batches = fake.batches();
+        assert_eq!(batches.len(), 2);
+        let last = batches[1]["events"].as_array().unwrap();
+        assert_eq!(last.len(), 1);
+        assert_eq!(last[0]["props"]["feature"], "search");
+        assert_eq!(last[0]["props"]["count"], 2);
+        // A minute with nothing to send sends nothing.
+        advance(TICK).await;
+        assert_eq!(fake.batches().len(), 2);
         set_clock(START);
         quit(&tx).await;
     })
@@ -259,7 +264,7 @@ async fn a_failure_keeps_the_batch_and_waits_longer_each_time() {
     with_service(&dir, &fake, |tx, fake, _dir| async move {
         tx.send(Command::Record(Event::AccountAdded(Provider::Microsoft)))
             .unwrap();
-        advance(FIRST_TICK).await;
+        advance(TICK).await;
         assert!(fake.batches().is_empty());
         advance(Duration::from_secs(FIRST_WAIT)).await;
         assert!(fake.batches().is_empty(), "the second try fails too");
@@ -279,7 +284,7 @@ async fn a_refused_batch_is_dropped_not_sent_again() {
     with_service(&dir, &fake, |tx, fake, dir| async move {
         tx.send(Command::Record(Event::AccountAdded(Provider::Microsoft)))
             .unwrap();
-        advance(FIRST_TICK).await;
+        advance(TICK).await;
         advance(TICK).await;
         assert!(fake.batches().is_empty());
         assert!(State::load(&dir).queue.is_empty());
@@ -302,7 +307,11 @@ async fn off_sends_one_last_event_then_nothing_and_on_starts_a_new_id() {
             *got.lock().unwrap() = State::load(&d).id.unwrap_or_default();
             tx.send(Command::Switch(false, Where::Settings)).unwrap();
             settle().await;
-            assert_eq!(f.events(), ["account_added", "analytics_disabled"]);
+            assert_eq!(
+                f.events(),
+                ["account_added", "feature_used", "analytics_disabled"],
+                "the counts so far go with the last batch"
+            );
             let state = State::load(&d);
             assert!(
                 !state.enabled
@@ -313,8 +322,8 @@ async fn off_sends_one_last_event_then_nothing_and_on_starts_a_new_id() {
             // Off: nothing is kept or sent, also at the next ticks.
             tx.send(Command::Record(Event::AccountAdded(Provider::Gmail)))
                 .unwrap();
-            advance(FIRST_TICK + TICK).await;
-            assert_eq!(f.events().len(), 2);
+            advance(TICK + TICK).await;
+            assert_eq!(f.events().len(), 3);
             assert!(State::load(&d).queue.is_empty());
             quit(&tx).await;
         })
@@ -328,8 +337,8 @@ async fn off_sends_one_last_event_then_nothing_and_on_starts_a_new_id() {
     );
     // The next start stays off.
     with_service(&dir, &fake, |tx, fake, _dir| async move {
-        advance(FIRST_TICK).await;
-        assert_eq!(fake.events().len(), 2);
+        advance(TICK).await;
+        assert_eq!(fake.events().len(), 3);
         tx.send(Command::Switch(true, Where::Settings)).unwrap();
         settle().await;
         let events = fake.events();
@@ -355,7 +364,7 @@ async fn the_queue_lasts_across_runs_and_old_events_expire() {
     // A day later the event is still sent.
     set_clock(START + DAY);
     with_service(&dir, &fake, |tx, fake, _dir| async move {
-        advance(FIRST_TICK).await;
+        advance(TICK).await;
         assert!(fake.events().contains(&"account_added".to_owned()));
         quit(&tx).await;
     })
@@ -371,7 +380,7 @@ async fn the_queue_lasts_across_runs_and_old_events_expire() {
     set_clock(START + 9 * DAY);
     let fake = Fake::default();
     with_service(&dir, &fake, |tx, fake, _dir| async move {
-        advance(FIRST_TICK).await;
+        advance(TICK).await;
         assert_eq!(fake.events(), ["app_active"]);
         quit(&tx).await;
     })
@@ -394,11 +403,15 @@ async fn quit_only_saves_and_the_queue_goes_at_the_next_start() {
     .await;
     assert!(fake.batches().is_empty(), "a quit sends nothing");
     let state = State::load(&dir);
-    assert_eq!(state.queue.len(), 1, "the event waits in the file");
-    assert_eq!(state.counts.len(), 1, "the count waits in the file");
+    assert_eq!(
+        state.queue.len(),
+        2,
+        "the event and the count wait in the file"
+    );
+    assert!(state.counts.is_empty());
     with_service(&dir, &fake, |tx, fake, _dir| async move {
-        advance(FIRST_TICK).await;
-        assert_eq!(fake.events(), ["hang", "app_active"]);
+        advance(TICK).await;
+        assert_eq!(fake.events(), ["hang", "feature_used", "app_active"]);
         quit(&tx).await;
     })
     .await;

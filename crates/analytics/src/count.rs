@@ -1,4 +1,4 @@
-//! What is counted on the device and sent once a day as one event per kind (docs/adr/0026):
+//! What is counted on the device and sent once a minute as one event per kind (docs/adr/0026):
 //! features, sync errors, QML errors and mail pages litehtml could not lay out. A count is kept
 //! across runs under a key such as `feature|reply|key|`.
 

@@ -1,6 +1,6 @@
 //! What the analytics keep between runs, in one JSON file in the profile's folder: the switch, the
-//! install ID, the day's counts and the events not sent yet. Written whole to a new file, then
-//! renamed over the old one, so a cut write leaves the last good state.
+//! install ID, and the counts and events not sent yet. Written whole to a new file, then renamed
+//! over the old one, so a cut write leaves the last good state.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -35,8 +35,6 @@ pub struct State {
     pub id: Option<String>,
     /// When the ID was made, in milliseconds since 1970.
     pub id_made: u64,
-    /// The day (days since 1970, UTC) that `counts` belong to.
-    pub day: u64,
     /// The last day an `app_active` went into the queue.
     pub active_day: u64,
     pub counts: BTreeMap<String, u64>,
@@ -49,7 +47,6 @@ impl Default for State {
             enabled: true,
             id: None,
             id_made: 0,
-            day: 0,
             active_day: 0,
             counts: BTreeMap::new(),
             queue: Vec::new(),
@@ -101,13 +98,8 @@ impl State {
         *self.counts.entry(count.key()).or_default() += n;
     }
 
-    /// The counts of an earlier day as events, stamped at that day's last minute, and the
-    /// counts cleared for `today`.
-    pub fn roll(&mut self, today: u64) {
-        if self.day == today {
-            return;
-        }
-        let at = (self.day + 1) * DAY_MS - 60_000;
+    /// The counts so far as events stamped `at`, and the counts cleared.
+    pub fn drain(&mut self, at: u64) {
         for (key, n) in std::mem::take(&mut self.counts) {
             if let Some(event) = Count::parse(&key).map(|c| c.event(n)) {
                 self.push(Queued {
@@ -117,7 +109,6 @@ impl State {
                 });
             }
         }
-        self.day = today;
     }
 
     /// Off: no ID, no counts, no queue.

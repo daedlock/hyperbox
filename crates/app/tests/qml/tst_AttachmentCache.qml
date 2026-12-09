@@ -105,7 +105,11 @@ Item {
                   return test.seenPercents.length >= 2
               }, then: () => {} },
             { what: "the image arrives", until: () => stack.previewer.phase === "ready",
-              then: () => stack.previewer.navigate(2) },
+              then: () => {
+                  // The tile needs no restart for it: a PDF tile shows no page without one.
+                  check(test.tile(stack, 1).thumbnailSource.toString().startsWith("file:"), "the download brings the thumbnail")
+                  stack.previewer.navigate(2)
+              } },
             { what: "the PDF starts to download", until: () => (test.stateOf(stack, 2).received ?? 0) > 0,
               then: () => {
                   test.cancelledAt = Date.now()

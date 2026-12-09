@@ -1,15 +1,15 @@
 //! Dev tool: runs the Inbox screen on the real display and measures the time between frames while
 //! it scrolls 10,000 rows, opens threads, resizes the list, opens a tooltip and switches the theme.
 //! Prints "BENCH <json>".
-//! Usage: hyperbox-bench [rows] [scenario,scenario…]
+//! Usage: hyperbox-bench [rows] [scenario,scenario…] [soak options as JSON]
 
 use cxx_qt_lib::{QByteArray, QGuiApplication, QQmlApplicationEngine, QUrl};
 
 const DRIVER: &str = include_str!("bench.qml");
 
 fn main() {
-    if std::env::args().len() > 3 {
-        eprintln!("usage: hyperbox-bench [rows] [scenario,scenario…]");
+    if std::env::args().len() > 4 {
+        eprintln!("usage: hyperbox-bench [rows] [scenario,scenario…] [soak options as JSON]");
         std::process::exit(64);
     }
     // SAFETY: no other thread exists yet.
@@ -37,16 +37,19 @@ fn main() {
             .unwrap_or(10_000);
         std::env::set_var("HYPERBOX_DEMO_COPIES", rows.div_ceil(16).to_string());
     }
-    // With `HYPERBOX_DATA_DIR`, a copy of real mail in place of the demo: always offline, so the
-    // bench never reaches a server or reads the keyring.
+    // With `HYPERBOX_DATA_DIR`, a copy of real mail in place of the demo: offline, so the bench
+    // never reaches a server or reads the keyring. The soak (tools/soak.py) sets
+    // `HYPERBOX_BENCH_SYNC=1` with an empty folder: the Accounts it adds sync from a local IMAP
+    // server, with a keyring of its own on the private bus.
     if let Some(data) = std::env::var_os("HYPERBOX_DATA_DIR").filter(|d| !d.is_empty()) {
         hyperbox::service::set_mode(hyperbox::service::Mode::Real {
             data: data.into(),
-            offline: true,
+            offline: std::env::var_os("HYPERBOX_BENCH_SYNC").is_none_or(|v| v != "1"),
         });
     }
     hyperbox::init();
     let mut app = QGuiApplication::new();
+    hyperbox::memory::start();
     hyperbox_ui::register_fonts();
     if let Some(app) = app.as_mut() {
         hyperbox::set_identity(app);

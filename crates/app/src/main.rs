@@ -93,6 +93,7 @@ fn main() {
     hyperbox::set_desktop_identity();
     let mut app = QGuiApplication::new();
     hyperbox::diagnostics::watch_hangs();
+    hyperbox::memory::start();
     hyperbox_ui::register_fonts();
     hyperbox::install_wheel_debug();
     hyperbox::attachment_files::watch_input();

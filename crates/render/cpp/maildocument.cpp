@@ -8,6 +8,7 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QLoggingCategory>
+#include <QtCore/QPointer>
 #include <QtCore/QRunnable>
 #include <QtCore/QThread>
 #include <QtCore/QVariantList>
@@ -30,6 +31,7 @@
 #include <QtGui/QPainterPath>
 
 #include <algorithm>
+#include <atomic>
 #include <vector>
 
 namespace {
@@ -45,6 +47,25 @@ constexpr qreal MIN_FIT = 0.25;
 // the last of them.
 constexpr int IMAGES_WAIT = 500;
 constexpr int IMAGES_SETTLE = 100;
+
+// The decoded images of all pages together, in bytes. A page keeps its images decoded at their
+// drawn size only to make their textures again (a new layout, a lost scene graph); once the
+// textures exist, the pixels are a second copy. Reading real mail held 79 MB of them at the peak
+// (2026-12-09, heaptrack), most of them for pages that had their textures already. 32 MiB holds
+// the images of the largest newsletters measured (about 20 MB at their drawn size) and of the
+// open cards beside one; above it, the least recently shown page drops its images first, and a
+// later layout of that page decodes them again from their bytes in the worker.
+constexpr qint64 DECODED_IMAGES_BUDGET = 32ll * 1024 * 1024;
+
+// The image textures that pages made and did not delete yet (`liveTextures`, for tests).
+std::atomic<int> liveTextureCount { 0 };
+
+// Every page, the least recently shown first (`MailDocument::trimMemory`). GUI thread only.
+std::vector<MailDocument*>& pageOrder()
+{
+    static std::vector<MailDocument*> pages;
+    return pages;
+}
 
 // The image with its corners rounded by `radius` (an avatar, a card's picture).
 QImage rounded(const QImage& image, qreal radius, const QSizeF& shown)
@@ -109,6 +130,20 @@ void collectMarks(const litehtml::element::ptr& el, const char* attribute, std::
     }
 }
 
+} // namespace
+
+// Deletes textures on the render thread, where they live.
+class TextureCleanup : public QRunnable {
+public:
+    explicit TextureCleanup(QList<QSGTexture*> textures) : m_textures(std::move(textures)) { }
+    void run() override { MailDocument::deleteTextures(m_textures); }
+
+private:
+    QList<QSGTexture*> m_textures;
+};
+
+namespace {
+
 QThread* layoutThread()
 {
     static QThread* thread = [] {
@@ -145,11 +180,27 @@ MailDocument::MailDocument(QQuickItem* parent) : QQuickItem(parent)
     m_worker = new LayoutWorker;
     m_worker->moveToThread(layoutThread());
     connect(m_worker, &LayoutWorker::done, this, &MailDocument::takeResult);
+    pageOrder().push_back(this);
 }
 
 MailDocument::~MailDocument()
 {
-    // The worker goes in its thread, after the layout it may be in.
+    auto& pages = pageOrder();
+    pages.erase(std::remove(pages.begin(), pages.end(), this), pages.end());
+    // The textures go on the render thread. `releaseResources` does not run for a page that is
+    // deleted in its window: the base destructor calls it, after this class is gone. Every page
+    // that went (a card's, the shelf's) left its image textures in the GPU driver.
+    if (!m_textures.isEmpty() && window()) {
+        window()->scheduleRenderJob(new TextureCleanup(m_textures.values()), QQuickWindow::BeforeSynchronizingStage);
+        m_textures.clear();
+    }
+    // The worker goes in its thread, after the layout it may be in; the document goes with it.
+    if (m_document || m_container) {
+        auto old = std::make_shared<LayoutResult>();
+        old->container = std::move(m_container);
+        old->document = std::move(m_document);
+        QMetaObject::invokeMethod(m_worker, [old] {}, Qt::QueuedConnection);
+    }
     m_worker->deleteLater();
 }
 
@@ -368,7 +419,14 @@ void LayoutWorker::run(LayoutJobPtr job)
         }
     }
     c.fetchImage = nullptr;
-    if (document) {
+    if (document && job->restore) {
+        // The page draws already: only the document comes back, for links, clicks and the next
+        // layout. Its images and runs would be a second copy of what the page shows.
+        result->container = container;
+        result->document = document;
+        result->fit = fit;
+        result->height = qMax<qreal>(1, height * fit);
+    } else if (document) {
         QElapsedTimer after;
         after.start();
         c.decodeDrawn(fit * job->devicePixelRatio, job->decoded);
@@ -412,6 +470,7 @@ void MailDocument::updatePolish()
 {
     takeResult();
     if (m_layoutDue) layout();
+    else if (m_restoreDue) restore();
 }
 
 void MailDocument::takeResult()
@@ -432,16 +491,15 @@ void MailDocument::geometryChange(const QRectF& now, const QRectF& before)
     scheduleLayout("width");
 }
 
-namespace {
-// Deletes textures on the render thread, where they live.
-class TextureCleanup : public QRunnable {
-public:
-    explicit TextureCleanup(QList<QSGTexture*> textures) : m_textures(std::move(textures)) { }
-    void run() override { qDeleteAll(m_textures); }
+void MailDocument::deleteTextures(const QList<QSGTexture*>& textures)
+{
+    liveTextureCount -= int(textures.size());
+    qDeleteAll(textures);
+}
 
-private:
-    QList<QSGTexture*> m_textures;
-};
+int MailDocument::liveTextures() const
+{
+    return liveTextureCount;
 }
 
 void MailDocument::releaseResources()
@@ -453,14 +511,21 @@ void MailDocument::releaseResources()
 
 void MailDocument::invalidateSceneGraph()
 {
-    qDeleteAll(m_textures);
+    deleteTextures(m_textures.values());
     m_textures.clear();
 }
 
 void MailDocument::itemChange(ItemChange change, const ItemChangeData& value)
 {
     QQuickItem::itemChange(change, value);
-    if (change == ItemSceneChange && value.window && m_layoutDue) polish();
+    if (change == ItemSceneChange && value.window && (m_layoutDue || m_restoreDue)) polish();
+    if (change == ItemVisibleHasChanged) {
+        if (value.boolValue) {
+            touch();
+            restoreDocument();
+        }
+        trimMemory();
+    }
 }
 
 QString MailDocument::documentWithOpenQuotes() const
@@ -519,6 +584,56 @@ void MailDocument::layout()
     QMetaObject::invokeMethod(m_worker, [worker = m_worker, job] { worker->run(job); }, Qt::QueuedConnection);
 }
 
+void MailDocument::restoreDocument()
+{
+    if (m_document || !m_drawing || m_html.isEmpty() || idle()) return;
+    m_restoreDue = true;
+    polish();
+}
+
+// Parses the document of the drawing the page shows, at the width and scale it was laid out at:
+// the same layout, so the document's boxes are the drawing's.
+void MailDocument::restore()
+{
+    if (m_document || !m_drawing || m_html.isEmpty() || idle()) {
+        m_restoreDue = false;
+        return;
+    }
+    // The running layout brings a document; the restore waits for it (`applyLayout`).
+    if (m_running) return;
+    m_restoreDue = false;
+    auto job = std::make_shared<LayoutJob>();
+    job->generation = m_generation;
+    job->why = "restore";
+    job->restore = true;
+    job->html = documentWithOpenQuotes();
+    job->width = m_layoutWidth;
+    job->viewportHeight = m_viewportHeight;
+    job->textZoom = m_textZoom;
+    job->keepScale = true;
+    job->fitScale = m_fitScale;
+    job->defaultFont = m_defaultFont;
+    job->remoteImages = m_images;
+    job->markAttribute = m_markAttribute.toUtf8();
+    windowMetrics(job->screen, job->devicePixelRatio);
+    job->sources = m_sources;
+    m_running = true;
+    job->sent.start();
+    qCDebug(lcPage).nospace() << "job [restore, page " << static_cast<const void*>(this) << "] " << job->width << " px, parse";
+    QMetaObject::invokeMethod(m_worker, [worker = m_worker, job] { worker->run(job); }, Qt::QueuedConnection);
+}
+
+void MailDocument::adoptDocument(const LayoutResultPtr& result)
+{
+    m_container = result->container;
+    m_document = result->document;
+    m_container->anchorClicked = [this](const QUrl& url) { emit linkClicked(url); };
+    m_container->quoteToggled = [this](int index) {
+        m_openQuotes.insert(index);
+        scheduleLayout("quote");
+    };
+}
+
 void MailDocument::applyLayout(const LayoutResultPtr& result)
 {
     m_running = false;
@@ -532,6 +647,21 @@ void MailDocument::applyLayout(const LayoutResultPtr& result)
     windowMetrics(screen, devicePixelRatio);
     const bool same = job.html == documentWithOpenQuotes() && job.defaultFont == m_defaultFont && job.remoteImages == m_images
         && qFuzzyCompare(job.textZoom, m_textZoom) && job.screen == screen && qFuzzyCompare(job.devicePixelRatio, devicePixelRatio);
+    if (job.restore) {
+        // Only the document, for the drawing on show: none other came meanwhile.
+        if (result->container && same && !m_document && qFuzzyCompare(job.fitScale, m_fitScale)
+            && qFuzzyCompare(job.width, m_layoutWidth)) {
+            adoptDocument(result);
+        } else {
+            QMetaObject::invokeMethod(m_worker, [result] {}, Qt::QueuedConnection);
+        }
+        qCDebug(lcPage).nospace() << "restore " << result->ms << " ms [page " << static_cast<const void*>(this) << "]"
+                                  << (m_document == result->document ? "" : ": dropped");
+        if (m_pending) layout();
+        else if (m_layoutDue) polish();
+        trimMemory();
+        return;
+    }
     if (!result->container || !(current || same)) {
         // Its document goes in the worker, not in a frame here. The page's own document stays,
         // or went with this job (then the next layout parses the changed document anyway).
@@ -548,15 +678,10 @@ void MailDocument::applyLayout(const LayoutResultPtr& result)
             old->drawing = std::move(m_drawing);
             QMetaObject::invokeMethod(m_worker, [old] {}, Qt::QueuedConnection);
         }
-        m_container = result->container;
-        m_document = result->document;
+        adoptDocument(result);
         m_drawing = result->drawing;
         m_imagesDropped = false;
-        m_container->anchorClicked = [this](const QUrl& url) { emit linkClicked(url); };
-        m_container->quoteToggled = [this](int index) {
-            m_openQuotes.insert(index);
-            scheduleLayout("quote");
-        };
+        m_restoreDue = false;
         m_texturesStale = true;
         for (const QUrl& url : result->wanted) m_wanted.insert(url.toString());
         requestImages();
@@ -602,7 +727,11 @@ void MailDocument::applyLayout(const LayoutResultPtr& result)
         layout();
     } else if (!current) {
         scheduleLayout("stale");
+    } else if (m_restoreDue) {
+        polish();
     }
+    if (!idle()) touch();
+    trimMemory();
 }
 
 void MailDocument::windowMetrics(QSizeF& screen, qreal& devicePixelRatio) const
@@ -641,7 +770,7 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
         }
         if (m_texturesStale) {
             m_texturesStale = false;
-            qDeleteAll(m_textures);
+            deleteTextures(m_textures.values());
             m_textures.clear();
         }
         QMatrix4x4 matrix;
@@ -706,6 +835,7 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
                 // A texture of its own, never in the atlas: an atlas texture has no mipmaps,
                 // and a mipmapped sampler then reads it as black.
                 texture = window()->createTextureFromImage(rounded(*decoded, op.radius, op.rect.size()));
+                ++liveTextureCount;
                 m_textures.insert(key, texture);
             }
             QSGImageNode* node = window()->createImageNode();
@@ -763,8 +893,12 @@ QSGNode* MailDocument::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
         ++m_syncs;
         // Queued: the sync runs on the render thread, and the signal reaches the GUI thread after it.
         QMetaObject::invokeMethod(this, &MailDocument::syncsChanged, Qt::QueuedConnection);
-        // On the shelf already: the textures are made, the decoded images can go (`shelve`).
-        if (!m_listened) QMetaObject::invokeMethod(this, [this] { if (!m_listened) shelve(); }, Qt::QueuedConnection);
+        // The textures are made: a page on the shelf drops its decoded images now (`shelve`), and
+        // the images of all pages go back into their budget (`trimMemory`).
+        QMetaObject::invokeMethod(this, [this] {
+            if (!m_listened) shelve();
+            else trimMemory();
+        }, Qt::QueuedConnection);
     } else {
         // The rest in the next frame (`update` belongs to the GUI thread).
         QMetaObject::invokeMethod(this, [this] { update(); }, Qt::QueuedConnection);
@@ -781,6 +915,8 @@ void MailDocument::listenForImages(bool listened)
     m_listened = listened;
     if (listened) {
         requestImages();
+        touch();
+        restoreDocument();
         return;
     }
     // An answer for a request on its way reaches no one now: it is asked again later.
@@ -799,13 +935,90 @@ void MailDocument::shelve()
     // the sync has made the textures from them (it drops them then): dropped before, the sync
     // found no image and laid the page out again for them. The fonts' word widths (about 1 MB
     // for a long newsletter) served the layouts while the page showed; the next one measures again.
-    const bool built = m_drawing && !m_nodesDirty && m_buildAt >= m_drawing->ops.size();
-    if (built && !m_drawing->images.isEmpty()) {
-        m_drawing->images.clear();
-        m_imagesDropped = true;
-    }
+    dropImages();
     if (m_container)
         for (auto& font : m_container->fonts) font.widths.clear();
+    trimMemory();
+}
+
+// Page memory
+
+void MailDocument::touch()
+{
+    auto& pages = pageOrder();
+    const auto at = std::find(pages.begin(), pages.end(), this);
+    if (at != pages.end()) std::rotate(at, at + 1, pages.end());
+}
+
+qint64 MailDocument::decodedBytes() const
+{
+    qint64 bytes = 0;
+    if (m_drawing)
+        for (const QImage& image : std::as_const(m_drawing->images)) bytes += image.sizeInBytes();
+    return bytes;
+}
+
+void MailDocument::dropImages()
+{
+    if (!built() || m_drawing->images.isEmpty()) return;
+    m_drawing->images.clear();
+    m_imagesDropped = true;
+}
+
+void MailDocument::dropDocument()
+{
+    // A layout has the document in the worker (`m_running`): its result brings it back, and the
+    // trim after it drops it then.
+    if (!m_document && !m_container) return;
+    auto old = std::make_shared<LayoutResult>();
+    old->container = std::move(m_container);
+    old->document = std::move(m_document);
+    QMetaObject::invokeMethod(m_worker, [old] {}, Qt::QueuedConnection);
+    setHoveredLink(QUrl());
+}
+
+void MailDocument::trimMemory()
+{
+    // A copy: a dropped document clears the hovered link, and a handler of that may make or
+    // delete a page.
+    const std::vector<MailDocument*> pages = pageOrder();
+    // A page that does not show keeps only its drawing and its textures, which show it at once
+    // when it comes back: its parsed document (with its fonts, styles and boxes, 5 to 10 MB for a
+    // long newsletter) comes back from the worker then, and its images once their textures exist.
+    // Reading real mail held 107 MB of documents at the peak (2026-12-09), most of them for pages
+    // on the shelf and in closed cards.
+    for (MailDocument* page : pages) {
+        if (!page->idle()) continue;
+        page->dropDocument();
+        page->dropImages();
+    }
+    qint64 decoded = 0;
+    for (const MailDocument* page : pages) decoded += page->decodedBytes();
+    for (MailDocument* page : pages) {
+        if (decoded <= DECODED_IMAGES_BUDGET) break;
+        if (!page->built()) continue;
+        decoded -= page->decodedBytes();
+        page->dropImages();
+    }
+}
+
+void MailDocument::releaseAll()
+{
+    QList<QPointer<MailDocument>> pages;
+    for (MailDocument* page : pageOrder()) {
+        page->dropImages();
+        pages.append(page);
+    }
+    trimMemory();
+    // A handler may destroy its page (later, as QML's `destroy` does) or touch others.
+    for (const QPointer<MailDocument>& page : std::as_const(pages)) {
+        if (page && !page->m_listened) emit page->released();
+    }
+}
+
+extern "C" void hyperbox_render_release_memory()
+{
+    MailDocument::releaseAll();
 }
 
 int MailDocument::decodedImages() const

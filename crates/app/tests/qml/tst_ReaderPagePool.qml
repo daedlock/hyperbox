@@ -8,7 +8,8 @@ import "../../../ui/tests/support"
 // the pointer) gets its page on the stack's shelf before the thread opens; when it opens, its card
 // takes that page (no new view), so the page shows in the next frame with no skeleton. The page of
 // the thread you leave waits on the shelf too, and the page of the thread that opens is pinned:
-// preparing its new neighbors never pushes it out.
+// preparing its new neighbors never pushes it out. When the app gives memory back, the shelf lets
+// its pages go.
 Item {
     id: test
     width: 900
@@ -104,7 +105,17 @@ Item {
                 check(test.shelved(1) === null, "thread 10 took its kept page back")
                 check(stack.shelfPages.filter(e => e.prepared).length <= 2, "at most 2 prepared pages stay, got "
                       + stack.shelfPages.filter(e => e.prepared).length)
+                check(stack.shelfPages.length > 0, "pages wait on the shelf")
+                test.prepared = test.body().page
+                // The app gives memory back (every window hidden for a while): the shelf empties.
+                test.prepared.releaseMemory()
             }},
+            { what: "the shelf lets its pages go, the page on show stays", until: () => stack.shelfPages.length === 0, then: () => {
+                check(test.body().page === test.prepared && test.body().ready, "the card keeps its page")
+                check(test.prepared.hasDocument(), "the page on show keeps its document")
+                stack.prepareThread(30)
+            }},
+            { what: "a later read ahead prepares a page again", until: () => test.shelved(3)?.measured },
         ]
     }
 }

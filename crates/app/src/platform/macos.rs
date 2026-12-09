@@ -1,5 +1,5 @@
 //! macOS: Qt's Cocoa theme (native dialogs and menus), the Dock badge and the menu bar item in
-//! place of a tray, the background priority class.
+//! place of a tray, the background priority class, the system's memory pressure.
 
 use super::Platform;
 use crate::tray::TrayBackend;
@@ -9,6 +9,7 @@ pub mod dock;
 #[path = "../macos_ffi.rs"]
 mod macos_ffi;
 pub mod menubar;
+mod pressure;
 
 use macos_ffi::ffi;
 
@@ -85,6 +86,16 @@ impl Platform for MacOS {
 
     fn ended(&self) {
         ffi::hyperbox_app_answer_quit();
+    }
+
+    /// macOS malloc gives memory back by itself; under pressure every zone gives back all it can.
+    fn relieve_heap(&self) {
+        pressure::relieve_heap();
+    }
+
+    /// A dispatch source for the system's memory pressure warnings (`pressure`).
+    fn watch_memory_pressure(&self, relieve: extern "C" fn()) {
+        pressure::watch(relieve);
     }
 
     /// The background class (CPU and I/O), for the calling thread.

@@ -789,16 +789,22 @@ struct Reads {
     calendar_writer: Mutex<SqliteStore>,
 }
 
+/// The page cache of each shared read connection and of the calendar writer, in KiB. They read
+/// counts, one thread, calendar items: a few pages each, which the system's file cache holds too.
+/// The engine's writer and the list keep the store's default (`hyperbox_store::CACHE_KIB`,
+/// 8 MiB), so the store's page cache stays under 22 MiB (it was 40 MiB, and held 24 MB after a
+/// first sync of real mail, 2026-12-09). SQLite sizes one page cache for all the connections of
+/// the process by the sum of their budgets.
+const SMALL_READ_CACHE_KIB: u32 = 2048;
+
 impl Reads {
     fn open(path: &Path) -> Result<Self> {
+        let small = || SqliteStore::open_with_cache(path, SMALL_READ_CACHE_KIB).map(Mutex::new);
         Ok(Self {
             list: Mutex::new(SqliteStore::open(path)?),
-            connections: [
-                Mutex::new(SqliteStore::open(path)?),
-                Mutex::new(SqliteStore::open(path)?),
-            ],
+            connections: [small()?, small()?],
             free: Arc::new(tokio::sync::Semaphore::new(2)),
-            calendar_writer: Mutex::new(SqliteStore::open(path)?),
+            calendar_writer: small()?,
         })
     }
 
@@ -951,6 +957,20 @@ mod tests {
             &settings,
             None,
         )
+    }
+
+    /// The read connections keep their page cache budgets: the list the store's default, the
+    /// shared reads and the calendar writer the small one.
+    #[test]
+    fn read_connections_keep_their_cache_budgets() {
+        let dir = tempfile::tempdir().unwrap();
+        let reads = Reads::open(&dir.path().join("mail.sqlite")).unwrap();
+        let kib = |store: &Mutex<SqliteStore>| store.lock().unwrap().cache_kib().unwrap();
+        assert_eq!(kib(&reads.list), hyperbox_store::CACHE_KIB);
+        for connection in &reads.connections {
+            assert_eq!(kib(connection), SMALL_READ_CACHE_KIB);
+        }
+        assert_eq!(kib(&reads.calendar_writer), SMALL_READ_CACHE_KIB);
     }
 
     /// The Account keeps the profile setup gives it; Gmail servers typed for an unknown

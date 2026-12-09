@@ -343,6 +343,8 @@ impl qobject::ThreadReader {
         self.as_mut().mark_read_failure(-1.0, "");
         let Some(id) = id else {
             self.show(None);
+            // The reader closed: its pages and their layouts left holes in the heap.
+            crate::memory::after_burst();
             return;
         };
         if let Some(index) = self.cache.iter().position(|r| r.id == id) {

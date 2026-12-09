@@ -206,6 +206,7 @@ fn main() {
             .cpp_file("cpp/instance.cpp")
             .cpp_file("cpp/quit.cpp")
             .cpp_file("cpp/diagnostics.cpp")
+            .cpp_file("cpp/memory.cpp")
             .cpp_file("cpp/wheel.cpp")
             .cpp_file("cpp/qml_dev.cpp")
             .cpp_file("cpp/clipboard_file.cpp")

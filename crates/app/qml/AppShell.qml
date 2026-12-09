@@ -30,6 +30,9 @@ AppFrame {
     property bool matchHtmlMail: true
     // Settings › Compose › Default reply: R and the main reply buttons reply to all.
     property bool defaultReplyAll: false
+    // Settings › Advanced › Text editor (Main's `advancedSettings`), for the composers.
+    property QtObject editorSettings: null
+    signal editorSettingsRequested()
     // Settings › Compose › Mark addresses outside my domains, and the domains typed there.
     property bool markExternal: false
     property string internalDomainsText: ""
@@ -505,6 +508,8 @@ AppFrame {
             if (root.mailbox === "inbox" && root.folder === "" && !inbox.searching) root.unarchived = thread
         }
         defaultReplyAll: root.defaultReplyAll
+        editorSettings: root.editorSettings
+        onEditorSettingsRequested: root.editorSettingsRequested()
         internalDomains: {
             if (!root.markExternal) return []
             // With no domain typed they are the accounts': read again when the accounts change.

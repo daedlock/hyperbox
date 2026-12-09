@@ -214,7 +214,8 @@ pub struct Terminal {
     pub argv: Vec<String>,
 }
 
-/// The answer to a check, for QML: `{ ok, name, terminal, fromEnv, problem, program, fix }`.
+/// The answer to a check, for QML: `{ ok, name, terminal, fromEnv, envCommand, problem, program,
+/// fix }`. `envCommand` is `$VISUAL` or `$EDITOR` when the field is empty (its placeholder).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Check {
@@ -222,6 +223,7 @@ pub struct Check {
     name: String,
     terminal: String,
     from_env: String,
+    env_command: String,
     #[serde(flatten)]
     problem: Option<Problem>,
 }
@@ -269,22 +271,57 @@ pub fn resolve(command: &str, env: &Env) -> Result<Editor, Problem> {
 
 /// `resolve` as QML reads it.
 pub fn check(command: &str, env: &Env) -> Check {
+    let env_command = if command.trim().is_empty() {
+        env.visual
+            .clone()
+            .or(env.editor.clone())
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
     match resolve(command, env) {
         Ok(editor) => Check {
             ok: true,
             name: editor.name,
             terminal: editor.terminal.map(|t| t.name).unwrap_or_default(),
             from_env: editor.from_env.unwrap_or_default().into(),
+            env_command,
             problem: None,
         },
         Err(problem) => Check {
             ok: false,
-            name: String::new(),
+            // "VS Code closes at once…": the problems of a program that exists name it.
+            name: match problem {
+                Problem::NoWait { .. } | Problem::NoTerminal => editor_name(command, env),
+                _ => String::new(),
+            },
             terminal: String::new(),
-            from_env: String::new(),
+            from_env: match (&env.visual, &env.editor) {
+                _ if !command.trim().is_empty() => String::new(),
+                (Some(_), _) => "$VISUAL".into(),
+                (None, Some(_)) => "$EDITOR".into(),
+                (None, None) => String::new(),
+            },
+            env_command,
             problem: Some(problem),
         },
     }
+}
+
+/// The name of the command's program ("VS Code"), whether or not it can run.
+fn editor_name(command: &str, env: &Env) -> String {
+    let command = if command.trim().is_empty() {
+        env.visual
+            .as_deref()
+            .or(env.editor.as_deref())
+            .unwrap_or("")
+    } else {
+        command
+    };
+    shlex::split(command)
+        .and_then(|argv| argv.into_iter().next())
+        .map(|program| name_of(&base_name(&program)))
+        .unwrap_or_default()
 }
 
 /// The program and arguments that open `file` in `editor`, writing the exit status to
@@ -631,5 +668,23 @@ mod tests {
         assert_eq!(bad["ok"], false);
         assert_eq!(bad["problem"], "notFound");
         assert_eq!(bad["program"], "nvm");
+        let (_d, env) = bin(&["code", "nvim"]);
+        let wait = serde_json::to_value(check("code", &env)).unwrap();
+        assert_eq!(wait["problem"], "noWait");
+        assert_eq!(wait["name"], "VS Code");
+        assert_eq!(wait["fix"], "code --wait");
+        assert_eq!(
+            serde_json::to_value(check("nvim", &env)).unwrap()["name"],
+            "Neovim"
+        );
+        let (_d, mut env) = bin(&["gedit"]);
+        env.editor = Some("gedit -w".into());
+        let empty = serde_json::to_value(check("", &env)).unwrap();
+        assert_eq!(empty["fromEnv"], "$EDITOR");
+        assert_eq!(empty["envCommand"], "gedit -w");
+        assert_eq!(
+            serde_json::to_value(check("gedit -w", &env)).unwrap()["envCommand"],
+            ""
+        );
     }
 }

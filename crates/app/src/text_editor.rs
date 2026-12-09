@@ -121,20 +121,26 @@ impl qobject::TextEditor {
         std::thread::Builder::new()
             .name("text-editor".into())
             .spawn(move || {
-                // A stopped session says nothing more: its draft may have a new one by now.
-                let tell = |outcome: &'static str, detail: String| {
-                    if stop.is_stopped() {
-                        return;
-                    }
+                // Every signal is checked on the GUI thread, where `stop` and a new `open` run: a
+                // stopped session says nothing more, as its draft may have a new one by then.
+                let post = |f: Box<dyn FnOnce(Pin<&mut qobject::TextEditor>, &str) + Send>| {
+                    let stop = stop.clone();
                     let draft = draft.clone();
-                    let _ = qt.queue(move |mut editor| {
-                        editor.as_mut().rust_mut().sessions.remove(&draft);
+                    let _ = qt.queue(move |editor| {
+                        if !stop.is_stopped() {
+                            f(editor, &draft);
+                        }
+                    });
+                };
+                let tell = |outcome: &'static str, detail: String| {
+                    post(Box::new(move |mut editor, draft| {
+                        editor.as_mut().rust_mut().sessions.remove(draft);
                         editor.ended(
-                            QString::from(draft.as_str()),
+                            QString::from(draft),
                             QString::from(outcome),
                             QString::from(detail.as_str()),
-                        )
-                    });
+                        );
+                    }));
                 };
                 let editor = match command::resolve(&command, &env()) {
                     Ok(editor) => editor,
@@ -150,34 +156,20 @@ impl qobject::TextEditor {
                     Err(e) => return tell("notStarted", e.to_string()),
                 };
                 session::clean(&dir);
-                session::run(&editor, &dir, &text, &stop, |event| {
-                    if stop.is_stopped() {
-                        return;
+                session::run(&editor, &dir, &text, &stop, |event| match event {
+                    Event::Saved(text) => post(Box::new(move |editor, draft| {
+                        editor.saved(QString::from(draft), QString::from(text.as_str()))
+                    })),
+                    Event::HandedOff => post(Box::new(|editor, draft| {
+                        editor.handed_off(QString::from(draft))
+                    })),
+                    Event::Done => tell("done", String::new()),
+                    Event::Failed(code) => tell("failed", code.to_string()),
+                    Event::NotStarted(why) => {
+                        log::warn!("the text editor did not start: {why}");
+                        tell("notStarted", why)
                     }
-                    match event {
-                        Event::Saved(text) => {
-                            let draft = draft.clone();
-                            let _ = qt.queue(move |editor| {
-                                editor.saved(
-                                    QString::from(draft.as_str()),
-                                    QString::from(text.as_str()),
-                                )
-                            });
-                        }
-                        Event::HandedOff => {
-                            let draft = draft.clone();
-                            let _ = qt.queue(move |editor| {
-                                editor.handed_off(QString::from(draft.as_str()))
-                            });
-                        }
-                        Event::Done => tell("done", String::new()),
-                        Event::Failed(code) => tell("failed", code.to_string()),
-                        Event::NotStarted(why) => {
-                            log::warn!("the text editor did not start: {why}");
-                            tell("notStarted", why)
-                        }
-                        Event::TooLarge => tell("tooLarge", String::new()),
-                    }
+                    Event::TooLarge => tell("tooLarge", String::new()),
                 });
             })
             .expect("the text editor thread starts");

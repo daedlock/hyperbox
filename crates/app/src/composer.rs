@@ -232,7 +232,8 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "plainText"]
         fn plain_text(self: &Composer, html: &QString) -> QString;
-        /// What the editor's HTML loses as plain text: JSON `{ marks: bool, links: n }`.
+        /// What the editor's HTML loses as plain text: JSON `{ marks: ["bold", …], links: n }`
+        /// (the marks: bold, italic, underline, strike, code).
         #[qinvokable]
         #[cxx_name = "plainLoss"]
         fn plain_loss(self: &Composer, html: &QString) -> QString;

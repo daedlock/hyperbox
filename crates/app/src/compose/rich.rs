@@ -155,18 +155,34 @@ impl Rich {
         rich
     }
 
-    /// What plain text loses of this text: whether any words have a mark (bold, italic,
-    /// underline, strike, code), and how many links it has. Lists and quotes stay as text.
-    pub(crate) fn formats(&self) -> (bool, usize) {
-        let mut marked = false;
+    /// What plain text loses of this text: the marks its words have (bold, italic, underline,
+    /// strike, code, in that order), and how many links it has. Lists and quotes stay as text.
+    pub(crate) fn formats(&self) -> (Vec<&'static str>, usize) {
+        let mut all = Marks::default();
         let mut links = 0;
         for inline in self.blocks.iter().flat_map(|b| &b.inlines) {
             if let Inline::Text { marks, link, .. } = inline {
-                marked |= *marks != Marks::default();
+                all.bold |= marks.bold;
+                all.italic |= marks.italic;
+                all.underline |= marks.underline;
+                all.strike |= marks.strike;
+                all.code |= marks.code;
                 links += usize::from(link.is_some());
             }
         }
-        (marked, links)
+        let names = [
+            (all.bold, "bold"),
+            (all.italic, "italic"),
+            (all.underline, "underline"),
+            (all.strike, "strike"),
+            (all.code, "code"),
+        ];
+        let marks = names
+            .iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, n)| *n)
+            .collect();
+        (marks, links)
     }
 
     /// The HTML part's content, to go inside its `<body>`.
@@ -1389,17 +1405,21 @@ mod tests {
 
     #[test]
     fn formats_name_what_plain_text_loses() {
+        let none: Vec<&str> = Vec::new();
         assert_eq!(
             Rich::parse("<p>Hi</p><ul><li>one</li></ul><blockquote><p>q</p></blockquote>")
                 .formats(),
-            (false, 0)
+            (none.clone(), 0)
         );
-        assert_eq!(Rich::parse("<p>a <b>b</b></p>").formats(), (true, 0));
+        assert_eq!(
+            Rich::parse("<p>a <b>b</b> <code>c</code> <b><i>d</i></b></p>").formats(),
+            (vec!["bold", "italic", "code"], 0)
+        );
         assert_eq!(
             Rich::parse("<p><a href=\"https://example.com\">x</a> and <a href=\"mailto:a@example.com\">y</a></p>").formats(),
-            (false, 2)
+            (none.clone(), 2)
         );
-        assert_eq!(Rich::from_text("plain *text*").formats(), (false, 0));
+        assert_eq!(Rich::from_text("plain *text*").formats(), (none, 0));
     }
 
     #[test]

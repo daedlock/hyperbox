@@ -84,6 +84,8 @@ fn main() {
                     "qml/CommandSource.qml",
                     "qml/GlobalCommands.qml",
                     "qml/ThemeState.qml",
+                    "qml/TextEditorFlow.qml",
+                    "qml/TextEditorSettings.qml",
                     "qml/ThemeSection.qml",
                     "qml/ThemeEditor.qml",
                     "qml/ThemeImport.qml",

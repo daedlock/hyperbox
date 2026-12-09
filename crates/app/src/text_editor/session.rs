@@ -95,6 +95,8 @@ pub fn run(editor: &Editor, dir: &Path, text: &str, stop: &Stop, mut report: imp
         report(Event::NotStarted(e.to_string()));
         return;
     }
+    // The stamp from before the start: a fast editor may save before the first look.
+    let mut seen = stamp(&file);
     let argv = command::launch(editor, &file, &status);
     let mut child = match spawn(&argv) {
         Ok(child) => child,
@@ -105,7 +107,6 @@ pub fn run(editor: &Editor, dir: &Path, text: &str, stop: &Stop, mut report: imp
     };
     let started = Instant::now();
     let mut last = body;
-    let mut seen = stamp(&file);
     let mut saved = false;
     let mut process_ended = false;
     // After a hand-off only the saves are left to watch.
@@ -171,8 +172,13 @@ pub fn run(editor: &Editor, dir: &Path, text: &str, stop: &Stop, mut report: imp
             }
         }
     }
-    let _ = child.try_wait();
     drop(cleanup);
+    // An editor left open (Edit here instead) is reaped when it closes, never left a zombie.
+    if !matches!(child.try_wait(), Ok(Some(_))) {
+        let _ = std::thread::Builder::new()
+            .name("text-editor-reap".into())
+            .spawn(move || child.wait());
+    }
 }
 
 /// Text from the editor as the composer takes it: Unix line ends and no final newline.
@@ -319,6 +325,14 @@ mod tests {
     }
 
     #[test]
+    fn an_editor_that_saves_and_quits_at_once_is_done_not_handed_off() {
+        let dir = Dir::new();
+        let ed = dir.program("ed", r#"printf 'fast' > "$1""#);
+        let got = events(&dir, gui(ed), "x", |_| {});
+        assert_eq!(got, [Event::Saved("fast".into()), Event::Done]);
+    }
+
+    #[test]
     fn an_error_exit_reports_failed_and_the_text_is_not_final() {
         let dir = Dir::new();
         let ed = dir.program("ed", r#"printf 'half written' > "$1"; sleep 0.4; exit 1"#);
@@ -409,7 +423,8 @@ mod tests {
         let dir = Dir::new();
         let ed = dir.program(
             "ed",
-            r#"stat -c %a "$1" > "$1.mode" 2>/dev/null || stat -f %Lp "$1" > "$1.mode""#,
+            // It saves too: an editor that quits at once with no save has handed off.
+            r#"(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1") > "$1.mode"; printf x > "$1""#,
         );
         events(&dir, gui(ed), "x", |_| {});
         let mode = fs::read_dir(&dir.0)

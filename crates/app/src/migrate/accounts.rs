@@ -4,16 +4,18 @@
 //! (`account_setup::found_json`), with the other app's servers in it.
 
 use hyperbox_core::contract::model::{Account, CredentialRef, Endpoint, ProfileId, Security};
-use hyperbox_migrate::{AccountKind, Check, FoundAccount, FoundApp, Server, SignIn};
+use hyperbox_migrate::{AccountKind, Check, FoundAccount, FoundApp, Install, Server, SignIn};
 use hyperbox_providers::discovery::{self, Candidate, Found, Step};
 use hyperbox_providers::{GENERIC, GOOGLE, MICROSOFT_365, PROTON, Profile};
 use serde_json::{Value, json};
+use std::path::Path;
 
 use crate::account_setup::found_json;
 use crate::compose::sender;
 
 /// The answer of a scan: every app profile with an account, with `added` from `accounts`.
-pub(crate) fn apps_json(apps: &[FoundApp], accounts: &[Account]) -> Value {
+/// `home` is the home folder that was scanned, for the profiles' places.
+pub(crate) fn apps_json(apps: &[FoundApp], home: Option<&Path>, accounts: &[Account]) -> Value {
     Value::Array(
         apps.iter()
             .filter(|app| !app.accounts.is_empty())
@@ -21,6 +23,12 @@ pub(crate) fn apps_json(apps: &[FoundApp], accounts: &[Account]) -> Value {
                 json!({
                     "app": app.app.id,
                     "name": app.app.name,
+                    "install": match app.install {
+                        Install::Native => "",
+                        Install::Flatpak(_) => "flatpak",
+                        Install::Snap(_) => "snap",
+                    },
+                    "place": place(&app.profile, home),
                     "profile_name": app.profile_name,
                     "accounts": app
                         .accounts
@@ -31,6 +39,14 @@ pub(crate) fn apps_json(apps: &[FoundApp], accounts: &[Account]) -> Value {
             })
             .collect(),
     )
+}
+
+/// Where a profile is, for a person: from `~` when it is in the home folder.
+fn place(profile: &Path, home: Option<&Path>) -> String {
+    match home.and_then(|home| profile.strip_prefix(home).ok()) {
+        Some(inside) => format!("~/{}", inside.display()),
+        None => profile.display().to_string(),
+    }
 }
 
 pub(crate) fn account_json(found: &FoundAccount, accounts: &[Account]) -> Value {

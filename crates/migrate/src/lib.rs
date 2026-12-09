@@ -20,7 +20,7 @@
 //! 2. Add the struct to `CLIENTS` in `src/clients/mod.rs`, and its `mod` line.
 //! 3. Add the files that the real app wrote, at their place in a home folder:
 //!    `tests/fixtures/real/<id>/native/` (Linux; `macos/` for an app only on macOS), with the
-//!    accounts the scan must find in `expected.txt` (`HYPERBOX_BLESS=1 cargo test -p
+//!    accounts the scan must find in `expected.txt` (`HYPERBOX_BLESS=<id> cargo test -p
 //!    hyperbox-migrate --test conformance` writes it; compare it with what the app shows).
 //! 4. Paste the table that `cargo test -p hyperbox-migrate --test conformance` prints into
 //!    docs/adr/0027.

@@ -15,8 +15,9 @@
 //! Every other home that a real app wrote (`tests/fixtures/real/<id>/<install>/`: `flatpak…`,
 //! `snap…`, `tarball…`, `macos…`) finds its own `expected.txt`, in a location of that install.
 //!
-//! `HYPERBOX_BLESS=1` writes each `expected.txt` from the scan: compare it with what the app
-//! shows before you commit it. The support matrix in docs/adr/0027 is made from `CLIENTS`: a
+//! `HYPERBOX_BLESS=<id>/<install>` writes that home's `expected.txt` from the scan
+//! (`HYPERBOX_BLESS=<id>`: each home of the client; `all`: every home), and the other homes are
+//! still checked. Compare a written file with what the app shows before you commit it. The support matrix in docs/adr/0027 is made from `CLIENTS`: a
 //! failing `the_support_matrix_is_in_the_adr` prints the table to paste.
 
 use hyperbox_migrate::{
@@ -189,20 +190,47 @@ fn scan_within(roots: &Roots, what: &str) -> Vec<FoundApp> {
         .unwrap_or_else(|_| panic!("{what}: the scan panicked or did not end"))
 }
 
+/// Whether `HYPERBOX_BLESS` asks to write the `expected.txt` of a home ("thunderbird/snap"):
+/// `all`, the client's id, or the home's own name. Only the named homes are written; the others
+/// are still checked, so a change in another app's result cannot be written over by mistake.
+fn bless(home: &str) -> bool {
+    std::env::var("HYPERBOX_BLESS").is_ok_and(|asked| {
+        asked == "all" || asked == home || home.starts_with(&format!("{asked}/"))
+    })
+}
+
+/// The names of the folders in a folder, sorted; files (a `.DS_Store`) are not homes.
+fn folders(dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .map(|e| e.unwrap())
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
 /// The expected text of a client, or `None` while it is being written.
 fn expected(client: &dyn MailClient) -> Option<String> {
     let (home, _) = fixture(client);
     let path = home.join("expected.txt");
-    if std::env::var_os("HYPERBOX_BLESS").is_some() {
+    let name = home
+        .strip_prefix(manifest().join("tests/fixtures/real"))
+        .unwrap();
+    if bless(&name.to_string_lossy()) {
         let roots = Roots::under(&home, fixture(client).1);
         std::fs::write(&path, seen(&scan(&roots), &roots)).unwrap();
         return None;
     }
     Some(std::fs::read_to_string(&path).unwrap_or_else(|_| {
         panic!(
-            "{}: no {}; HYPERBOX_BLESS=1 writes it",
+            "{}: no {}; HYPERBOX_BLESS={} writes it",
             client.app().id,
-            path.display()
+            path.display(),
+            client.app().id
         )
     }))
 }
@@ -301,18 +329,25 @@ fn every_real_home_finds_its_expected_accounts() {
     // Each home that a real app wrote, in each install it ran in: the scan finds its
     // `expected.txt` (checked against what the app shows), in a location of that install.
     let real = manifest().join("tests/fixtures/real");
-    let bless = std::env::var_os("HYPERBOX_BLESS").is_some();
-    let mut homes = 0;
+    let (mut homes, mut checked, mut blessed) = (0, 0, 0);
+    // Every folder is a client's: a home under another name would never be checked.
+    for id in folders(&real) {
+        assert!(
+            CLIENTS.iter().any(|c| c.app().id == id),
+            "real/{id} is no client's"
+        );
+    }
     for client in CLIENTS {
-        let Ok(variants) = std::fs::read_dir(real.join(client.app().id)) else {
-            continue;
-        };
-        for variant in variants.map(|v| v.unwrap().path()) {
+        for name in folders(&real.join(client.app().id)) {
+            let variant = real.join(client.app().id).join(&name);
+            let what = format!("{}/{name}", client.app().id);
+            homes += 1;
             let expected = variant.join("expected.txt");
-            if !expected.is_file() && !bless {
-                continue;
-            }
-            let name = variant.file_name().unwrap().to_string_lossy().into_owned();
+            let bless = bless(&what);
+            assert!(
+                bless || expected.is_file(),
+                "{what}: no expected.txt; HYPERBOX_BLESS={what} writes it"
+            );
             let platform = if name.starts_with("macos") {
                 Platform::MacOs
             } else {
@@ -326,10 +361,10 @@ fn every_real_home_finds_its_expected_accounts() {
             let apps = scan(&roots);
             if bless {
                 std::fs::write(&expected, seen(&apps, &roots)).unwrap();
+                blessed += 1;
                 continue;
             }
-            homes += 1;
-            let what = format!("{}/{name}", client.app().id);
+            checked += 1;
             assert!(
                 apps.iter().any(|a| a.app == client.app()),
                 "{what}: nothing found: {apps:#?}"
@@ -360,7 +395,15 @@ fn every_real_home_finds_its_expected_accounts() {
             );
         }
     }
-    assert!(bless || homes >= CLIENTS.len(), "{homes} real homes");
+    let asked = std::env::var("HYPERBOX_BLESS").ok();
+    assert!(
+        asked.is_none() || blessed > 0,
+        "HYPERBOX_BLESS={asked:?} names no home: give <id>, <id>/<install> or all"
+    );
+    assert!(
+        checked + blessed == homes && homes >= CLIENTS.len(),
+        "{checked} of {homes} real homes"
+    );
 }
 
 /// The addresses of the expected accounts.

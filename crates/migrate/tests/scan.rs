@@ -753,3 +753,159 @@ fn a_name_that_is_the_address_is_no_name() {
         Some("Alex  E.")
     );
 }
+
+#[test]
+fn betterbird_and_claws_on_a_mac() {
+    // The folders the Mac apps write: Betterbird shares Thunderbird's (betterbird.eu/support),
+    // Claws Mail from Homebrew or MacPorts keeps its Linux folder (`get_rc_dir` in utils.c).
+    let home = tempfile::tempdir().unwrap();
+    let profile = home.path().join("Library/Thunderbird/bb.default");
+    copy(
+        &fixture("thunderbird").join(".var/app/org.mozilla.Thunderbird/.thunderbird"),
+        &home.path().join("Library/Thunderbird"),
+    );
+    let ini = home.path().join("Library/Thunderbird/profiles.ini");
+    let text = std::fs::read_to_string(&ini).unwrap();
+    let dir = text
+        .lines()
+        .find_map(|l| l.strip_prefix("Path="))
+        .unwrap()
+        .to_owned();
+    std::fs::rename(home.path().join("Library/Thunderbird").join(&dir), &profile).unwrap();
+    std::fs::write(
+        &ini,
+        text.replace(&format!("Path={dir}"), "Path=bb.default"),
+    )
+    .unwrap();
+    std::fs::write(
+        profile.join("compatibility.ini"),
+        "[Compatibility]\nLastAppDir=/Applications/Betterbird.app/Contents/MacOS\n",
+    )
+    .unwrap();
+    copy(&fixture("claws"), home.path());
+    let apps = scan(&Roots::under(home.path(), Platform::MacOs));
+    let found: Vec<(&str, Install, &Path)> = apps
+        .iter()
+        .map(|a| (a.app.id, a.install, a.profile.as_path()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("betterbird", Install::Native, profile.as_path()),
+            (
+                "claws",
+                Install::Native,
+                home.path().join(".claws-mail").as_path()
+            ),
+        ],
+        "{apps:#?}"
+    );
+}
+
+#[test]
+fn the_xdg_folders_follow_xdg_config_home() {
+    // `$XDG_CONFIG_HOME` is not `~/.config`: the XDG apps and Geary's GNOME Online Accounts are
+    // there, and the same files in `~/.config` are not read.
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path().join("cfg");
+    for app in ["geary", "evolution", "kmail"] {
+        copy(&fixture(app).join(".config"), &config);
+        copy(&fixture(app).join(".config"), &home.path().join(".config"));
+    }
+    // GNOME Online Accounts only where `$XDG_CONFIG_HOME` is: Geary reads it there.
+    std::fs::remove_dir_all(home.path().join(".config/goa-1.0")).unwrap();
+    copy(
+        &fixture("thunderbird").join(".thunderbird"),
+        &config.join("thunderbird"),
+    );
+    let roots = Roots {
+        home: home.path().to_path_buf(),
+        config_home: config.clone(),
+        platform: Platform::Linux,
+    };
+    let apps = scan(&roots);
+    let ids: Vec<&str> = apps.iter().map(|a| a.app.id).collect();
+    assert_eq!(
+        ids,
+        ["thunderbird", "thunderbird", "geary", "kmail", "evolution"],
+        "{apps:#?}"
+    );
+    assert!(
+        apps.iter().all(|a| a.profile.starts_with(&config)),
+        "{apps:#?}"
+    );
+    let geary = &apps[2];
+    assert!(
+        geary
+            .accounts
+            .iter()
+            .any(|a| a.address == "jane@goa.example.net"),
+        "the GOA account: {geary:#?}"
+    );
+}
+
+#[test]
+fn a_profile_reached_through_a_link_is_read_once() {
+    // The Snap's own folder, and `~/.thunderbird` as a link to it.
+    let home = tempfile::tempdir().unwrap();
+    let snap = home.path().join("snap/thunderbird/common/.thunderbird");
+    copy(&fixture("thunderbird").join(".thunderbird"), &snap);
+    std::os::unix::fs::symlink(&snap, home.path().join(".thunderbird")).unwrap();
+    let apps = scan(&Roots::under(home.path(), Platform::Linux));
+    let found: Vec<(&str, Install)> = apps.iter().map(|a| (a.app.id, a.install)).collect();
+    assert_eq!(
+        found,
+        [
+            ("thunderbird", Install::Native),
+            ("thunderbird", Install::Native)
+        ],
+        "each profile once, by the first location: {apps:#?}"
+    );
+}
+
+#[test]
+fn a_kmail_account_with_no_identity_key_is_its_login_s() {
+    // KConfig leaves `UseDefaultIdentity=true` out of the file. The login has an identity of its
+    // own, which is not the default one.
+    let home = copy_home("kmail");
+    let rc = home.path().join(".config/akonadi_imap_resource_0rc");
+    let text = std::fs::read_to_string(&rc).unwrap();
+    let text = text
+        .replace("UserName=alice@example.com", "UserName=script@example.com")
+        .replace("UseDefaultIdentity=false\n", "")
+        .replace("AccountIdentity=1234567\n", "");
+    std::fs::write(&rc, text).unwrap();
+    let apps = scan(&Roots::under(home.path(), Platform::Linux));
+    let imap: Vec<&str> = (apps[0].accounts.iter())
+        .filter(|a| matches!(&a.kind, AccountKind::Imap { imap, .. } if imap.host == "imap.example.com"))
+        .map(|a| a.address.as_str())
+        .collect();
+    assert_eq!(imap, ["script@example.com"], "{apps:#?}");
+}
+
+#[test]
+fn an_address_that_is_not_an_address_is_not_offered() {
+    // Claws Mail saves any address that is not empty.
+    let home = copy_home("claws");
+    let accountrc = home.path().join(".claws-mail/accountrc");
+    let text = std::fs::read_to_string(&accountrc).unwrap();
+    let addresses: Vec<String> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("address="))
+        .map(String::from)
+        .collect();
+    assert!(addresses.len() >= 4, "{addresses:?}");
+    let broken = ["bob", "bob@", "@example.org", "bob smith@example.org"];
+    let mut text = text;
+    for (old, new) in addresses.iter().zip(broken) {
+        text = text.replacen(&format!("address={old}\n"), &format!("address={new}\n"), 1);
+    }
+    std::fs::write(&accountrc, text).unwrap();
+    let apps = scan(&Roots::under(home.path(), Platform::Linux));
+    let found: Vec<&str> = apps
+        .iter()
+        .flat_map(|a| &a.accounts)
+        .map(|a| a.address.as_str())
+        .collect();
+    assert_eq!(found, &addresses[broken.len()..], "{apps:#?}");
+}

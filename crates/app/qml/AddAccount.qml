@@ -219,7 +219,7 @@ Rectangle {
 
     // ---- Accounts from other mail apps (artboard MoveIn, docs/adr/0027) ----
 
-    // Migrate's answer: [{ app, name, profile_name, accounts }], or null until it comes. Each
+    // Migrate's answer: [{ app, name, install, place, profile_name, accounts }], or null until it comes. Each
     // account that Hyperbox can add carries `found`, the answer `fill()` takes.
     property var mailApps: null
     // The choose step's rows that are on, by key "<group>/<row>" (ImportList).

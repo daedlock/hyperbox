@@ -32,12 +32,15 @@ pub(super) fn profiles(base: &Path, files: &mut Files) -> Vec<Profile> {
             PathBuf::from(path)
         }
     };
-    // The `[Install…]` section names the profile that opens; it wins over `Default=1`.
-    let installed: Option<PathBuf> = ini
+    // Each install's `[Install…]` section names the profile that it opens; they win over
+    // `Default=1`. Thunderbird and Betterbird share one `profiles.ini` with a section each, in
+    // any order, so every section counts: the split by app then puts each app's own first.
+    let installed: Vec<PathBuf> = ini
         .groups()
         .filter(|g| g.starts_with("Install"))
-        .find_map(|g| ini.text(g, "Default"))
-        .map(|p| resolve(p, !Path::new(p).is_absolute()));
+        .filter_map(|g| ini.text(g, "Default"))
+        .map(|p| resolve(p, !Path::new(p).is_absolute()))
+        .collect();
     let mut list: Vec<(bool, String, PathBuf)> = Vec::new();
     for group in ini.groups().filter(|g| g.starts_with("Profile")) {
         let Some(path) = ini.text(group, "Path") else {
@@ -45,9 +48,10 @@ pub(super) fn profiles(base: &Path, files: &mut Files) -> Vec<Profile> {
         };
         let relative = ini.int(group, "IsRelative").unwrap_or(1) != 0;
         let dir = resolve(path, relative);
-        let first = match &installed {
-            Some(installed) => *installed == dir,
-            None => ini.int(group, "Default") == Some(1),
+        let first = if installed.is_empty() {
+            ini.int(group, "Default") == Some(1)
+        } else {
+            installed.contains(&dir)
         };
         let name = ini.text(group, "Name").unwrap_or(path).to_owned();
         list.push((first, name, dir));

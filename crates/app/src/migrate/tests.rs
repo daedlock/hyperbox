@@ -291,12 +291,24 @@ fn added_compares_the_addresses_of_every_account_in_any_case() {
 fn the_scan_of_a_fixture_home() {
     let home = Path::new(env!("CARGO_MANIFEST_DIR")).join("../migrate/tests/fixtures/claws");
     let apps = hyperbox_migrate::scan(&Roots::under(&home, Platform::Linux));
-    let json = apps_json(&apps, &[]);
+    let json = apps_json(&apps, Some(&home), &[]);
     assert_eq!(json.as_array().unwrap().len(), 1);
     let claws = &json[0];
     assert_eq!(
-        (&claws["app"], &claws["name"], &claws["profile_name"]),
-        (&json!("claws"), &json!("Claws Mail"), &json!(""))
+        (
+            &claws["app"],
+            &claws["name"],
+            &claws["install"],
+            &claws["place"],
+            &claws["profile_name"]
+        ),
+        (
+            &json!("claws"),
+            &json!("Claws Mail"),
+            &json!(""),
+            &json!("~/.claws-mail"),
+            &json!("")
+        )
     );
     let kinds: Vec<&Value> = claws["accounts"]
         .as_array()
@@ -325,7 +337,7 @@ fn an_app_with_no_account_is_left_out() {
         Platform::Linux,
     ));
     apps[0].accounts.clear();
-    assert_eq!(apps_json(&apps, &[]), json!([]));
+    assert_eq!(apps_json(&apps, None, &[]), json!([]));
 }
 
 #[test]
@@ -409,4 +421,20 @@ fn a_saved_account_keeps_the_other_apps_label_and_name() {
     // A sender name that is set stays.
     crate::compose::sender::set_sender_name(&mut account, "Ana");
     assert_eq!(kept_names(&account, "", "Ana Example").1, None);
+}
+
+#[test]
+fn a_flatpak_says_its_install_and_place() {
+    let home =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../migrate/tests/fixtures/real/geary/flatpak");
+    let apps = hyperbox_migrate::scan(&Roots::under(&home, Platform::Linux));
+    let json = apps_json(&apps, Some(&home), &[]);
+    assert_eq!(
+        (&json[0]["app"], &json[0]["install"], &json[0]["place"]),
+        (
+            &json!("geary"),
+            &json!("flatpak"),
+            &json!("~/.var/app/org.gnome.Geary/config/geary")
+        )
+    );
 }

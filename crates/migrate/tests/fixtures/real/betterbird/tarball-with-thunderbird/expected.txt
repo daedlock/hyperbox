@@ -1,43 +1,6 @@
 [
     Seen {
         app: "thunderbird",
-        profile: "wl0xaiip.second",
-        profile_name: "second",
-        accounts: [
-            FoundAccount {
-                address: "gina@example.net",
-                display_name: Some(
-                    "Gina Example",
-                ),
-                label: "gina@example.net",
-                kind: Imap {
-                    imap: Server {
-                        host: "mail.example.net",
-                        port: 993,
-                        security: Some(
-                            Tls,
-                        ),
-                        user: "gina@example.net",
-                    },
-                    smtp: Some(
-                        Server {
-                            host: "mail.example.net",
-                            port: 465,
-                            security: Some(
-                                Tls,
-                            ),
-                            user: "gina@example.net",
-                        },
-                    ),
-                },
-                sign_in: Password,
-                other_addresses: [],
-            },
-        ],
-        problems: [],
-    },
-    Seen {
-        app: "thunderbird",
         profile: "w1v1kb45.default-default",
         profile_name: "default-default",
         accounts: [
@@ -150,6 +113,43 @@
                             port: 25,
                             security: None,
                             user: "frank@example.com",
+                        },
+                    ),
+                },
+                sign_in: Password,
+                other_addresses: [],
+            },
+        ],
+        problems: [],
+    },
+    Seen {
+        app: "thunderbird",
+        profile: "wl0xaiip.second",
+        profile_name: "second",
+        accounts: [
+            FoundAccount {
+                address: "gina@example.net",
+                display_name: Some(
+                    "Gina Example",
+                ),
+                label: "gina@example.net",
+                kind: Imap {
+                    imap: Server {
+                        host: "mail.example.net",
+                        port: 993,
+                        security: Some(
+                            Tls,
+                        ),
+                        user: "gina@example.net",
+                    },
+                    smtp: Some(
+                        Server {
+                            host: "mail.example.net",
+                            port: 465,
+                            security: Some(
+                                Tls,
+                            ),
+                            user: "gina@example.net",
                         },
                     ),
                 },

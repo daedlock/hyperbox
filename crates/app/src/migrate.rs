@@ -4,11 +4,13 @@
 //! Hyperbox, and the mail comes from the server.
 //!
 //! JSON to QML, the answer of `scan()` in `scanned(json)`:
-//! `[{app, name, profile_name, accounts: [{address, name, label, kind, sign_in, needs_check,
-//! check, added, found}]}]`, one entry per app profile that has an account.
-//! - `app` is `thunderbird`, `betterbird`, `seamonkey`, `geary`, `kmail`, `evolution` or
-//!   `claws`; `name` is the app's own name ("Claws Mail"); `profile_name` is the profile's name
-//!   when the app has several ("default-release"), else empty.
+//! `[{app, name, install, place, profile_name, accounts: [{address, name, label, kind, sign_in,
+//! needs_check, check, added, found}]}]`, one entry per app profile that has an account.
+//! - `app` is the client's id (`hyperbox_migrate::App`, "thunderbird"); `name` is the app's own
+//!   name ("Claws Mail"); `install` is `flatpak`, `snap`, or empty for the app installed with the
+//!   system; `place` is the profile's folder, from `~` when it is in the home folder
+//!   ("~/.var/app/org.mozilla.thunderbird/.thunderbird/x.default"); `profile_name` is the
+//!   profile's name when the app has several ("default-release"), else empty.
 //! - `address`, `name` (the person's name, or empty) and `label` (the other app's name for the
 //!   account, "Work") are the other app's values.
 //! - `kind` is `imap`, `google` (Hyperbox signs in with Google), `microsoft` (with Microsoft) or
@@ -99,11 +101,14 @@ impl qobject::Migrate {
         // The first use of the service waits for the store: never on the GUI thread.
         std::thread::spawn(move || {
             let s = service();
-            let found = match roots() {
-                Some((roots, fake)) if fake || !s.is_demo() => scan_within(roots, SCAN_LIMIT),
-                _ => Vec::new(),
+            let (found, home) = match roots() {
+                Some((roots, fake)) if fake || !s.is_demo() => {
+                    let home = roots.home.clone();
+                    (scan_within(roots, SCAN_LIMIT), Some(home))
+                }
+                _ => (Vec::new(), None),
             };
-            let json = accounts::apps_json(&found, &s.accounts());
+            let json = accounts::apps_json(&found, home.as_deref(), &s.accounts());
             let _ = qt.queue(move |migrate| {
                 if migrate.scans == scan {
                     migrate.scanned(QString::from(json.to_string().as_str()));

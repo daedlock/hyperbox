@@ -12,7 +12,7 @@ import Hyperbox.Ui
 ColumnLayout {
     id: root
 
-    // Migrate's answer: [{ app, name, profile_name, accounts: [{ address, label, kind, added, … }] }]
+    // Migrate's answer: [{ app, name, install, place, profile_name, accounts: [{ address, label, kind, added, … }] }]
     property var apps: []
     // The rows that are on, by key "<group>/<row>".
     property var checked: ({})
@@ -36,9 +36,20 @@ ColumnLayout {
         return account.kind === "google" ? qsTr("Google sign-in")
             : account.kind === "microsoft" ? qsTr("Microsoft sign-in") : qsTr("Password")
     }
-    // A group's caption: the app's name, with the profile's name when the app has several.
+    // A group's caption: the app's name; its install (Flatpak, Snap) when the same app is found
+    // in another install too; the profile's name when the app has several. When two groups
+    // would still read the same (two Flatpaks of one app, two folders of one install), each
+    // also says its folder.
     function caption(app) {
-        return app.profile_name !== "" ? qsTr("%1 · %2").arg(app.name).arg(app.profile_name) : app.name
+        const name = shortCaption(app)
+        const same = root.apps.filter(other => shortCaption(other) === name).length > 1
+        return same && (app.place ?? "") !== "" ? qsTr("%1 · %2").arg(name).arg(app.place) : name
+    }
+    function shortCaption(app) {
+        const twice = root.apps.some(other => other.app === app.app && (other.install ?? "") !== (app.install ?? ""))
+        const install = !twice ? "" : app.install === "flatpak" ? qsTr("Flatpak") : app.install === "snap" ? qsTr("Snap") : ""
+        const name = install !== "" ? qsTr("%1 · %2").arg(app.name).arg(install) : app.name
+        return app.profile_name !== "" ? qsTr("%1 · %2").arg(name).arg(app.profile_name) : name
     }
 
     // For tests: the row of an account (its `box` is the check box), by group and index.
@@ -79,7 +90,8 @@ ColumnLayout {
                 style: Theme.text.caption
                 font.weight: Font.Medium
                 color: Theme.fgMuted
-                elide: Text.ElideRight
+                // A long folder keeps its start and its end, which tell two groups apart.
+                elide: Text.ElideMiddle
                 text: root.caption(group.app)
             }
             Repeater {

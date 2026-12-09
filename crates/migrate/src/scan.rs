@@ -55,12 +55,13 @@ pub fn scan(roots: &Roots) -> Vec<FoundApp> {
                 }
                 let mut files = Files::new(roots);
                 let mut accounts = client.accounts(&profile, &mut files);
+                accounts.iter_mut().for_each(tidy);
+                accounts.retain(|a| is_address(&a.address));
+                accounts.truncate(MAX_ACCOUNTS);
                 files.problems.retain(|p| told.insert(p.clone()));
                 if accounts.is_empty() && files.problems.is_empty() {
                     continue;
                 }
-                accounts.truncate(MAX_ACCOUNTS);
-                accounts.iter_mut().for_each(tidy);
                 found.push(FoundApp {
                     app: client.app(),
                     install: location.install,
@@ -91,10 +92,29 @@ fn real_path(path: &Path) -> PathBuf {
 /// others write the address there), is no name, so Hyperbox never sends with the address as
 /// the sender name.
 fn tidy(account: &mut FoundAccount) {
-    let address = account.address.trim().to_owned();
+    account.address = account.address.trim().to_owned();
+    let address = &account.address;
     account.display_name = account
         .display_name
         .take()
         .map(|name| name.trim().to_owned())
-        .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case(&address));
+        .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case(address));
+}
+
+/// An address the account can be added with: one `@` between a local part and a domain with a
+/// dot, no space, no control character, no `<>` or `,`. Some apps save any text there (Claws
+/// Mail checks only that it is not empty), and such an account is not offered.
+fn is_address(address: &str) -> bool {
+    let bad = |c: char| c.is_whitespace() || c.is_control() || "<>,;\"".contains(c);
+    match address.split_once('@') {
+        Some((local, domain)) => {
+            !local.is_empty()
+                && !domain.starts_with('.')
+                && !domain.ends_with('.')
+                && domain.contains('.')
+                && !domain.contains('@')
+                && !address.contains(bad)
+        }
+        None => false,
+    }
 }

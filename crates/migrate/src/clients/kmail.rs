@@ -229,13 +229,17 @@ fn imap_account(
     transports: &Ini,
     name: Option<String>,
 ) -> Option<FoundAccount> {
+    let user = rc.text("network", "UserName").unwrap_or("").to_owned();
+    // `UseDefaultIdentity` is true by default, and KConfig leaves a default out of the file:
+    // an account added in KMail without a change of identity names none. A login with its own
+    // identity is then that identity's account, not the default identity's.
     let use_default = rc.bool("cache", "UseDefaultIdentity").unwrap_or(true);
     let identity = match rc.text("cache", "AccountIdentity") {
         Some(uoid) if !use_default => identities.by_uoid(uoid),
         _ => None,
     }
+    .or_else(|| identities.by_address(&user))
     .or_else(|| identities.default());
-    let user = rc.text("network", "UserName").unwrap_or("").to_owned();
     let address = identities
         .text(identity, "Email Address")
         .map(String::from)

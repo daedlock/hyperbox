@@ -768,7 +768,7 @@ fn matrix() -> String {
                 .map(|l| format!("`{}`", l.dir(&tilde).display()))
                 .collect();
             let cell = if cell.is_empty() {
-                "—".to_owned()
+                "none".to_owned()
             } else {
                 cell.join("<br>")
             };

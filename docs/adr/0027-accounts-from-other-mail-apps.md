@@ -80,27 +80,27 @@ The bridge and the UI name no client: they show `App.id` and `App.name`.
 | App | Linux | Linux Flatpak | Linux Snap | macOS |
 | --- | --- | --- | --- | --- |
 | Thunderbird | `~/.thunderbird`<br>`~/.config/thunderbird` | `~/.var/app/org.mozilla.thunderbird/.thunderbird`<br>`~/.var/app/org.mozilla.thunderbird_esr/.thunderbird`<br>`~/.var/app/org.mozilla.Thunderbird/.thunderbird` | `~/snap/thunderbird/common/.thunderbird`<br>`~/snap/thunderbird/current/.config/thunderbird` | `~/Library/Thunderbird` |
-| Betterbird | `~/.thunderbird`<br>`~/.config/thunderbird` | `~/.var/app/eu.betterbird.Betterbird/.thunderbird` | — | `~/Library/Thunderbird` |
-| SeaMonkey | `~/.mozilla/seamonkey` | — | — | `~/Library/Application Support/SeaMonkey` |
-| Geary | `~/.config/geary` | `~/.var/app/org.gnome.Geary/config/geary` | — | — |
-| KMail | `~/.config` | `~/.var/app/org.kde.kontact/config` | — | — |
-| Evolution | `~/.config/evolution` | `~/.var/app/org.gnome.Evolution/config/evolution` | — | — |
-| Claws Mail | `~/.claws-mail` | `~/.claws-mail` | — | `~/.claws-mail` |
+| Betterbird | `~/.thunderbird`<br>`~/.config/thunderbird` | `~/.var/app/eu.betterbird.Betterbird/.thunderbird` | none | `~/Library/Thunderbird` |
+| SeaMonkey | `~/.mozilla/seamonkey` | none | none | `~/Library/Application Support/SeaMonkey` |
+| Geary | `~/.config/geary` | `~/.var/app/org.gnome.Geary/config/geary` | none | none |
+| KMail | `~/.config` | `~/.var/app/org.kde.kontact/config` | none | none |
+| Evolution | `~/.config/evolution` | `~/.var/app/org.gnome.Evolution/config/evolution` | none | none |
+| Claws Mail | `~/.claws-mail` | `~/.claws-mail` | none | `~/.claws-mail` |
 <!-- support-matrix:end -->
 
 Not in the matrix, because the install does not exist (checked 2026-12-09): a Snap of Betterbird, SeaMonkey, Geary, Evolution, KMail or Kontact, or Claws Mail (only `claws-mail-moon127`, an old 3.19.1 build of one person); a Flatpak of SeaMonkey, or of KMail on its own (`org.kde.kmail2` is not on Flathub; KMail is in `org.kde.kontact`); Geary, Evolution and KMail on macOS.
 
-**Evidence** (2026-12-09, Linux). For each cell: the real packaged app wrote its own files through its own windows (the fixture home in `tests/fixtures/real/<id>/<install>/`); the scan's fields compared with what the app shows; and the Hyperbox journey on that home (`HYPERBOX_IMPORT_HOME`, a debug build): found card, choose list, real IMAP and SMTP sign-ins to a test mail server, summary, inbox synced. Gmail and Microsoft accounts go to the browser sign-in, which the test server cannot do, so they were skipped there. "n/a" is an install that does not exist (see the list above: snapcraft.io and flathub.org, checked 2026-12-09). On macOS the cells have the conformance test and the literal-path tests only; the real Mac apps are tested on the Mac.
+**Evidence** (2026-12-09, Linux). For each cell: the real packaged app wrote its own files through its own windows (the fixture home in `tests/fixtures/real/<id>/<install>/`); the scan's fields compared with what the app shows; and the Hyperbox journey on that home (`HYPERBOX_IMPORT_HOME`, a debug build): found card, choose list, real IMAP and SMTP sign-ins to a test mail server, summary, inbox synced. Gmail and Microsoft accounts go to the browser sign-in, which the test server cannot do, so they were skipped there. "n/a" is an install that does not exist (see the list above: snapcraft.io and flathub.org, checked 2026-12-09). On macOS (Mac mini, macOS 27, 2026-12-09) the real apps made their profiles with test accounts through their own account code; the cells say what ran.
 
 | App | Linux | Linux Flatpak | Linux Snap | macOS |
 | --- | --- | --- | --- | --- |
-| Thunderbird | `~/.thunderbird`: Debian 153.8esr wrote it; 74/74 fields; journey and 4 sign-ins. `~/.config/thunderbird`: tarball 162 wrote it; 28/28; journey and 2 sign-ins | `org.mozilla.thunderbird` 162: 28/28; journey and 2 sign-ins. `org.mozilla.thunderbird_esr` 153.9: 28/28; journey and 2 sign-ins. `org.mozilla.Thunderbird`: end of life, rebased to `thunderbird_esr` (same layout), not run | `current/.config/thunderbird`: Snap 161 (rev 1346) wrote it; 28/28; journey and 2 sign-ins. `common/.thunderbird`: older revisions only, not written by 161 | conformance only |
-| Betterbird | `~/.thunderbird`: tarball 153.9-bb15 wrote it, alone (26/26; journey and 1 sign-in) and beside Thunderbird's profiles (28/28; journey and 4 sign-ins, each profile under its own app). `~/.config/thunderbird`: no Betterbird writes it yet (153 is before the change), not run | `eu.betterbird.Betterbird` 153.8-bb14: 28/28; journey and 2 sign-ins | n/a | conformance only |
-| SeaMonkey | tarball 2.53.24 wrote it; 28/28; journey and 2 sign-ins | n/a | n/a | conformance only |
+| Thunderbird | `~/.thunderbird`: Debian 153.8esr wrote it; 74/74 fields; journey and 4 sign-ins. `~/.config/thunderbird`: tarball 162 wrote it; 28/28; journey and 2 sign-ins | `org.mozilla.thunderbird` 162: 28/28; journey and 2 sign-ins. `org.mozilla.thunderbird_esr` 153.9: 28/28; journey and 2 sign-ins. `org.mozilla.Thunderbird`: end of life, rebased to `thunderbird_esr` (same layout), not run | `current/.config/thunderbird`: Snap 161 (rev 1346) wrote it; 28/28; journey and 2 sign-ins. `common/.thunderbird`: older revisions only, not written by 161 | Thunderbird 161 wrote it; 62/62 fields; journey, real IMAP and SMTP sign-ins and a send, the calendar step asks only the account's own host |
+| Betterbird | `~/.thunderbird`: tarball 153.9-bb15 wrote it, alone (26/26; journey and 1 sign-in) and beside Thunderbird's profiles (28/28; journey and 4 sign-ins, each profile under its own app). `~/.config/thunderbird`: no Betterbird writes it yet (153 is before the change), not run | `eu.betterbird.Betterbird` 153.8-bb14: 28/28; journey and 2 sign-ins | n/a | Betterbird 153.9-bb15 wrote it (it shares `~/Library/Thunderbird`); 62/62 fields, and 62 + 29 in a home with both apps |
+| SeaMonkey | tarball 2.53.24 wrote it; 28/28; journey and 2 sign-ins | n/a | n/a | conformance only: the macOS build (2.53.24) is x86_64 only, and the test Mac has no Rosetta |
 | Geary | Debian 46.0 (with GNOME Online Accounts 3.54) wrote it; 56/56; journey and 4 sign-ins | `org.gnome.Geary` 46.0: 28/28; journey and 2 sign-ins | n/a | n/a |
 | KMail | Debian KMail 6.3.3 (Gear 24.12) wrote it; 54/54; journey and 3 sign-ins | `org.kde.kontact` (KMail 6.8.3, Gear 26.08): 28/28; journey and 2 sign-ins | n/a | n/a |
 | Evolution | Debian 3.56.2 wrote it; 66/66; journey and 3 sign-ins | `org.gnome.Evolution` 3.62.2: 28/28; journey and 2 sign-ins | n/a | n/a |
-| Claws Mail | Debian 4.3.1 wrote it; 74/74; journey and 4 sign-ins | `org.claws_mail.Claws-Mail` 4.4.0 writes `~/.claws-mail` (found as the native app): 42/42; journey and 3 sign-ins | n/a | conformance only |
+| Claws Mail | Debian 4.3.1 wrote it; 74/74; journey and 4 sign-ins | `org.claws_mail.Claws-Mail` 4.4.0 writes `~/.claws-mail` (found as the native app): 42/42; journey and 3 sign-ins | n/a | conformance only: no official macOS build exists |
 
 ### Code
 - **Crate `hyperbox-migrate`** (no Qt, no store, no network): `scan(&Roots)` gives the apps and their accounts (see The clients). All paths come from a `Roots` value, so tests use fake homes with each app's real file layout. Every config parser takes untrusted bytes and never panics (a fuzz test of the parsers, and the conformance test of each client). It depends only on `hyperbox-core`.

@@ -1,0 +1,14 @@
+[General]
+default-transport=987654
+
+[Transport 987654]
+id=987654
+name=smtp.example.com
+identifier=SMTP
+host=smtp.example.com
+port=587
+user=alice@example.com
+auth=true
+storepass=true
+encryption=TLS
+authtype=PLAIN

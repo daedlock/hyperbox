@@ -27,6 +27,10 @@ impl Platform for Linux {
         Some("opengl")
     }
 
+    fn mail_apps_platform(&self) -> Option<hyperbox_migrate::Platform> {
+        Some(hyperbox_migrate::Platform::Linux)
+    }
+
     /// A StatusNotifierItem: KDE Plasma, most bars, and GNOME with the AppIndicator extension.
     fn tray(&self) -> Box<dyn TrayBackend> {
         Box::new(tray::StatusNotifier::default())

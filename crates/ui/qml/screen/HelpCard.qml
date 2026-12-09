@@ -23,8 +23,10 @@ T.Control {
     property string text
     // Text.RichText for a text made with `rich()` (strong parts, like the steps).
     property alias textFormat: textLabel.textFormat
-    // The head's button, with the external icon: the provider's page.
+    // The head's button: by default with the external icon, for the provider's page. An action
+    // in the app (artboard MoveIn: "Add them") sets `headIcon: ""`.
     property string headAction
+    property string headIcon: "external"
     // Each step is a string, or a list of parts: a string, { path } (a place in the provider's
     // app, muted) or { strong } (the exact name of a choice). At most four (the own Google app's
     // guide).
@@ -135,7 +137,7 @@ T.Control {
                     Layout.bottomMargin: -3
                     size: "sm"
                     onCard: true
-                    icon.name: "external"
+                    icon.name: root.headIcon
                     text: root.headAction
                     onClicked: root.headActionClicked()
                 }

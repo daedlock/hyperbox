@@ -76,16 +76,19 @@ pub struct SignedInSummary {
 impl Service {
     /// Signs in with Microsoft in the browser (`browser` gets the page once; the UI opens it)
     /// and keeps the sign-in until [`Service::add_microsoft_account`]. An address that is an
-    /// Account already is refused. Cancel works as for [`Service::add_gmail_account`].
+    /// Account already is refused. Cancel works as for [`Service::add_gmail_account`]. `hint`:
+    /// the address Microsoft's page offers first.
     pub fn sign_in_with_microsoft(
         &self,
+        hint: Option<String>,
         browser: impl FnOnce(&str) + Send,
     ) -> impl Future<Output = std::result::Result<SignedInSummary, SignInError>> + Send {
         let mut ticket = self.sign_in.begin();
         async move {
             self.keyring()?;
-            let (oauth, grant, address) =
-                ticket.guard(self.microsoft_sign_in(None, browser)).await?;
+            let (oauth, grant, address) = ticket
+                .guard(self.microsoft_sign_in(None, hint.as_deref(), browser))
+                .await?;
             if self.account_with_address(&address).is_some() {
                 return Err(SignInError::AlreadyAdded(address));
             }
@@ -133,14 +136,18 @@ impl Service {
     }
 
     /// Starts a Microsoft sign-in, gives its page to `browser`, and waits for the grant and its
-    /// address. The caller's ticket bounds the wait.
+    /// address. The caller's ticket bounds the wait. `hint`: the address the page offers first.
     pub(super) async fn microsoft_sign_in(
         &self,
         expected: Option<&str>,
+        hint: Option<&str>,
         browser: impl FnOnce(&str) + Send,
     ) -> std::result::Result<(OAuth, Grant, String), SignInError> {
         let microsoft = self.backends.microsoft()?;
         let mut sign_in = microsoft.oauth.sign_in().await?;
+        if let Some(address) = hint {
+            sign_in = sign_in.hint(address);
+        }
         if let Some(address) = expected {
             sign_in = sign_in.expecting(address);
         }

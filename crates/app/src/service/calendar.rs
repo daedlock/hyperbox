@@ -101,7 +101,7 @@ pub(crate) fn calendarless(account: &Account) -> bool {
     !connected(account)
         && !supports_google(account)
         && !super::caldav::can_connect(account)
-        && super::caldav::profile_of(account).calendar.is_none()
+        && hyperbox_providers::of_account(account).calendar.is_none()
 }
 
 pub(crate) fn valid_guests(guests: &[String]) -> Result<()> {

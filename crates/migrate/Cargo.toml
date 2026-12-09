@@ -1,0 +1,13 @@
+[package]
+name = "hyperbox-migrate"
+description = "Finds the accounts of other mail apps on this computer: their addresses and server settings, never their passwords. No Qt."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hyperbox-core.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,18 @@
+[Data Source]
+DisplayName=Work
+Enabled=true
+Parent=
+
+[Mail Account]
+BackendName=imapx
+IdentityUid=id-1
+
+[Authentication]
+Host=imap.example.com
+Port=993
+User=alex@example.com
+Method=PLAIN
+RememberPassword=true
+
+[Security]
+Method=ssl-on-alternate-port

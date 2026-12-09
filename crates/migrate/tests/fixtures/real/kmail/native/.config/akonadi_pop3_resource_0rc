@@ -1,0 +1,10 @@
+[General]
+host=mail.example.net
+leaveOnServerCount=0
+leaveOnServerDays=0
+leaveOnServerSize=0
+login=erin@example.org
+name=POP3 Account
+port=995
+targetCollection=7
+useSSL=true

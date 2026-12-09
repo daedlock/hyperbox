@@ -7,7 +7,7 @@ use hyperbox_auth::{MemorySecrets, Secrets};
 use hyperbox_backends::Backends;
 use hyperbox_conformance::caldav::{DavState, FakeCalDav, PASSWORD};
 use hyperbox_core::contract::BoxFuture;
-use hyperbox_core::contract::model::{Endpoint, Security};
+use hyperbox_core::contract::model::{Endpoint, ProfileId, Security};
 use hyperbox_core::contract::store::Store;
 use hyperbox_store::SqliteStore;
 use std::path::Path;
@@ -243,7 +243,10 @@ fn an_account_without_a_calendar_is_not_found() {
     let proton = imap("lina@proton.me", "127.0.0.1", ProfileId::Proton);
     assert!(!can_connect(&proton));
     let gmx = imap("lina@gmx.net", "imap.gmx.net", ProfileId::Generic);
-    assert_eq!(profile_of(&gmx).key, hyperbox_providers::GMX_NET.key);
+    assert_eq!(
+        hyperbox_providers::of_account(&gmx).key,
+        hyperbox_providers::GMX_NET.key
+    );
     assert!(can_connect(&gmx));
 }
 

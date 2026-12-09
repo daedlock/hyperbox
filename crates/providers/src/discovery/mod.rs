@@ -136,6 +136,14 @@ pub fn by_profile(address: &str) -> Result<Found, Error> {
     from_profile(profile, address, Step::Profile, true).ok_or(Error::NothingFound)
 }
 
+/// The settings of a profile for an address on any domain, with no network: a provider that
+/// another mail app on this computer names for the address (docs/adr/0027).
+pub fn with_profile(profile: &'static Profile, address: &str) -> Result<Found, Error> {
+    domain_of(address).ok_or(Error::NotAnAddress)?;
+    local_part(address).ok_or(Error::NotAnAddress)?;
+    from_profile(profile, address, Step::Profile, true).ok_or(Error::NothingFound)
+}
+
 /// The ranked parallel ladder over a [`Net`].
 pub struct Ladder<N> {
     net: N,
@@ -350,8 +358,9 @@ fn ispdb(domain: &str) -> String {
     format!("https://autoconfig.thunderbird.net/v1.1/{domain}")
 }
 
-/// The profile whose IMAP server this is (an autoconfig file for a hosted domain).
-fn by_server(host: &str) -> Option<&'static Profile> {
+/// The profile whose IMAP server this is (an autoconfig file for a hosted domain, or the server
+/// that another mail app on this computer uses).
+pub fn by_server(host: &str) -> Option<&'static Profile> {
     PROFILES
         .iter()
         .copied()

@@ -1,0 +1,13 @@
+[Data Source]
+DisplayName=alex@example.com
+Enabled=true
+Parent=acct-1
+
+[Mail Identity]
+Name=Alex Example
+Address=alex@example.com
+Aliases=Alex <alex.e@example.com>, other@example.com
+
+[Mail Submission]
+TransportUid=tr-1
+SentFolder=folder://acct-1/Sent

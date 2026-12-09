@@ -1,0 +1,14 @@
+[Data Source]
+DisplayName=alex@example.org
+Enabled=true
+Parent=goa-coll
+
+[Mail Account]
+BackendName=imapx
+IdentityUid=id-g
+
+[Authentication]
+Host=imap.gmail.com
+Port=993
+User=alex@example.org
+Method=XOAUTH2

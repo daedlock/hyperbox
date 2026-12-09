@@ -196,7 +196,7 @@ use hyperbox_core::contract::model::{AccountId, ProfileId};
 use hyperbox_imap::setup::{self, CertificateReason, Problem, ProblemKind, Side};
 use hyperbox_imap::{Fingerprint, ImapSettings, Security, Server};
 use hyperbox_providers::discovery::{self, Cancel, Discovery, Found, Ladder, Step};
-use hyperbox_providers::{CalendarService, PROFILES, Profile};
+use hyperbox_providers::{CalendarService, Profile};
 use hyperbox_sync::{AccountState, Event};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -811,8 +811,8 @@ async fn find_calendar(net: Arc<dyn Net>, request: &CalendarRequest, password: &
         None => {
             let host = request
                 .profile
-                .and_then(|id| PROFILES.iter().find(|p| p.id == id))
-                .and_then(|p| caldav_host(p));
+                .map(|id| calendar_profile(id, &request.address))
+                .and_then(caldav_host);
             find_home(&discovery, &request.address, host).await
         }
     };
@@ -862,6 +862,16 @@ async fn find_calendar(net: Arc<dyn Net>, request: &CalendarRequest, password: &
         "discovered": caldav_discovered(&service.quirks),
         "calendars": calendars,
     })
+}
+
+/// The provider profile whose CalDAV host a calendar check may ask. Several providers share
+/// `ProfileId::Generic` (AOL, GMX, web.de, Yandex, Zoho): for it only the address's own provider
+/// counts, so an account on another domain never sends its password to one of their servers.
+fn calendar_profile(id: ProfileId, address: &str) -> &'static Profile {
+    match id {
+        ProfileId::Generic => hyperbox_providers::by_address(address),
+        id => hyperbox_providers::by_id(id),
+    }
 }
 
 /// The CalDAV host of a provider profile, if its calendar is on CalDAV.
@@ -934,7 +944,7 @@ pub fn caldav_discovered(quirks: &Quirks) -> Value {
 
 /// The `found` answer for what discovery found. Without settings, suggest conventional
 /// hostnames in the editable form; the source "none" tells the UI they are unverified.
-fn found_json(address: &str, found: Option<Found>) -> Value {
+pub(crate) fn found_json(address: &str, found: Option<Found>) -> Value {
     let domain = address
         .rsplit_once('@')
         .map_or("", |(_, d)| d)
@@ -1383,6 +1393,50 @@ mod tests {
             let json = find(fake, address, ProfileId::Fastmail, None, PASSWORD).await;
             assert_eq!(json["ok"], true, "{json}");
             assert_eq!(json["host"], "caldav.fastmail.com");
+        }
+
+        /// Several providers share `ProfileId::Generic` (AOL, GMX, web.de, Yandex, Zoho). An
+        /// address on another domain, such as an IMAP account from another mail app, asks none
+        /// of their servers: AOL's host once got such an account's password, refused it, and the
+        /// page said the password was for mail only. An AOL address still asks AOL's host.
+        #[tokio::test]
+        async fn a_generic_profile_asks_only_the_address_providers_host() {
+            let aol = || DavState {
+                user: "lina@aol.com".into(),
+                ..DavState::default()
+            };
+            let mut fake = FakeCalDav::new();
+            fake.host("caldav.aol.com", aol()).await;
+            fake.host(
+                "north.example",
+                DavState {
+                    user: "lina@north.example".into(),
+                    ..DavState::default()
+                },
+            )
+            .await;
+            let fake = Arc::new(fake);
+            let request = CalendarRequest {
+                address: "lina@north.example".into(),
+                user: "lina@north.example".into(),
+                profile: Some(ProfileId::Generic),
+                url: None,
+            };
+            let json = find_calendar(fake.clone(), &request, PASSWORD).await;
+            assert_eq!(json, json!({ "ok": false, "kind": "not_found" }));
+            assert_eq!(fake.requests("caldav.aol.com").await, Vec::<String>::new());
+
+            let mut fake = FakeCalDav::new();
+            fake.host("caldav.aol.com", aol()).await;
+            let fake = Arc::new(fake);
+            let request = CalendarRequest {
+                address: "lina@aol.com".into(),
+                user: "lina@aol.com".into(),
+                profile: Some(ProfileId::Generic),
+                url: None,
+            };
+            find_calendar(fake.clone(), &request, PASSWORD).await;
+            assert!(!fake.requests("caldav.aol.com").await.is_empty());
         }
 
         /// The states the cards show: a refused password, nothing found, an unverified host, a

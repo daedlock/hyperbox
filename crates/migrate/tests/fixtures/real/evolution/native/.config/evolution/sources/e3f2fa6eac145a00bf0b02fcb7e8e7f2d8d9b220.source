@@ -1,0 +1,27 @@
+[Data Source]
+DisplayName=frank@example.com
+Enabled=true
+Parent=fbc1b5af56d71b46069dd06abc9447fb4ef73761
+
+[Authentication]
+Host=plain.example.org
+Method=PLAIN
+Port=25
+ProxyUid=system-proxy
+RememberPassword=true
+User=frank@example.com
+CredentialName=
+IsExternal=false
+
+[Security]
+Method=none
+
+[Mail Transport]
+BackendName=smtp
+
+[Smtp Backend]
+ReencodeData=false
+DsnRetFull=false
+DsnNotifySuccess=true
+DsnNotifyFailure=true
+DsnNotifyDelay=true

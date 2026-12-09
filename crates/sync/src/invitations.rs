@@ -197,7 +197,9 @@ impl Mail {
     }
 }
 
-/// The authserv-id of the account's receiving server, when its provider documents it.
+/// The authserv-id of the account's receiving server, when its provider documents it. By the
+/// profile id only: a generic account's mail can reach it through any server, so no provider's
+/// authserv-id is trusted for it by its address or host.
 pub(crate) fn trusted_server(
     account: &hyperbox_core::contract::model::Account,
 ) -> Option<&'static str> {

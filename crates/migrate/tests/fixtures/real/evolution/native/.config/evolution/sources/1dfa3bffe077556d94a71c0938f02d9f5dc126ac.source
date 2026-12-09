@@ -1,0 +1,29 @@
+[Data Source]
+DisplayName=dave@example.net
+Enabled=true
+Parent=f3d9b2848da7a8a7ea3427797eff25141589801f
+
+[Mail Submission]
+SentFolder=folder://f3d9b2848da7a8a7ea3427797eff25141589801f/Sent
+TransportUid=0c6d53e76d81edd8ef09871e068739fb43bc9133
+RepliesToOriginFolder=false
+UseSentFolder=true
+
+[Mail Composition]
+Bcc=
+Cc=
+DraftsFolder=folder://f3d9b2848da7a8a7ea3427797eff25141589801f/Drafts
+ReplyStyle=default
+SignImip=true
+TemplatesFolder=folder://local/Templates
+StartBottom=inconsistent
+TopSignature=inconsistent
+Language=
+
+[Mail Identity]
+Address=dave@example.net
+Aliases=
+Name=Dave Example
+Organization=
+ReplyTo=
+SignatureUid=none

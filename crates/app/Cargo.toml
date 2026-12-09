@@ -40,6 +40,8 @@ hyperbox-ical = { path = "../ical" }
 hyperbox-imap = { path = "../imap" }
 hyperbox-providers.workspace = true
 hyperbox-mime = { path = "../mime" }
+# Finds the accounts of other mail apps on this computer (docs/adr/0027).
+hyperbox-migrate = { path = "../migrate" }
 hyperbox-demo = { path = "../demo" }
 hyperbox-store = { path = "../store" }
 hyperbox-spell = { path = "../spell" }

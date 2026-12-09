@@ -60,7 +60,7 @@ use std::time::Duration;
 use hyperbox_core::debug_fetch::{self, Tag};
 use tokio::time::Instant;
 
-use hyperbox_core::contract::model::{Flags, MailSemantics, ProfileId};
+use hyperbox_core::contract::model::{Flags, MailSemantics};
 use hyperbox_core::contract::query::Query;
 use hyperbox_core::contract::source::{
     Action, Applied, Change, Changes, MailCapabilities, MailSource, Priority, Progress, PushKind,
@@ -168,11 +168,6 @@ impl ImapSource {
             self.tls = pin::pinned_tls(pin);
         }
         self
-    }
-
-    /// [`Self::with_limits`] with the traffic budget of the Account's profile.
-    pub fn with_profile_limits(self, semantics: &MailSemantics, profile: ProfileId) -> Self {
-        self.with_limits(semantics, hyperbox_providers::by_id(profile).imap_limits)
     }
 
     /// The account's connection cap (`semantics.max_connections`) and its profile's traffic

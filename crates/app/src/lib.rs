@@ -31,6 +31,7 @@ pub mod mailbox;
 pub mod mailboxes;
 pub mod memory;
 mod menu_actions;
+pub mod migrate;
 mod notifications;
 mod outbox;
 pub mod page_heights;

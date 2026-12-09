@@ -172,8 +172,8 @@ pub(super) fn read_days(
                 "provider":provider(account),
                 "address":account.address,"google":crate::service::calendar::supports_google(account),
                 "caldav":crate::service::caldav::can_connect(account),
-                "service":crate::service::caldav::profile_of(account).name,
-                "passwordHelp":crate::service::caldav::profile_of(account).help.app_password,
+                "service":hyperbox_providers::of_account(account).name,
+                "passwordHelp":hyperbox_providers::of_account(account).help.app_password,
                 "connected":crate::service::calendar::connected(account),
                 "calendarless":crate::service::calendar::calendarless(account)}),
         );

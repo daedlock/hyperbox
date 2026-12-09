@@ -1037,9 +1037,14 @@ Window {
         if (shell.item.compose.mayQuit()) shell.item.compose.quit()
         else window.bringToFront()
     }
+    // The setup page covers the mail while it adds accounts (the queue of accounts from
+    // other apps too): the mail's own Ctrl Q cannot see the key there. On macOS the menu bar's
+    // Quit owns the key (MacMenuBar): a second Ctrl Q here makes the key ambiguous, and Qt then
+    // runs neither.
     Shortcut {
         sequence: "Ctrl+Q"
-        enabled: !shell.item || window.settingsOpen || window.calendarOpen
+        enabled: !Platform.nativeMenuBar
+            && (!shell.item || window.setupShown || window.settingsOpen || window.calendarOpen)
         onActivated: window.requestQuit()
     }
     // The entry points of the native menu bar on macOS (MacMenuBar): what the rail, the keys and
@@ -1063,6 +1068,7 @@ Window {
     }
     // The native menu bar, where the system draws one (the rail and the keys are the menu elsewhere).
     Component { id: macMenuBar; MacMenuBar { host: window } }
+    property QtObject menuBar: null
 
     readonly property bool workspaceKeys: mailReady && !adding && !settingsOpen
         && (calendarPending || ((displayingCalendar ? calendar.item?.calendarKeys : shell.item?.mailKeys) ?? false))
@@ -1210,7 +1216,7 @@ Window {
 
     // A fixed mode with a theme that needs nothing from the desktop: the first frame has it.
     Component.onCompleted: {
-        if (Platform.nativeMenuBar) macMenuBar.createObject(window)
+        if (Platform.nativeMenuBar) menuBar = macMenuBar.createObject(window)
         if (updateFlow.startToast === "") updateFlow.firstRun()
         appTheme.migrate()
         if (appearanceSettings.mode !== "system" && appearanceSettings.theme !== "desktop"

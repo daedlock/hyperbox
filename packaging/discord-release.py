@@ -21,6 +21,8 @@ SITE = "https://hyperbox.email"
 INSTALL = f"curl -fsSL {SITE}/install.sh | sh"
 SLOGAN = "Hyper fast email client for the modern human, written in Rust."
 ACCENT = 0x5A49F0
+# Each post names its sender, so an edit of the webhook's profile in Discord changes nothing.
+AVATAR = f"https://raw.githubusercontent.com/{REPO}/main/crates/desktop/data/icons/hicolor/256x256/apps/email.hyperbox.Hyperbox.png"
 # Discord limits an embed's description to 4096 characters; keep room for the last line.
 DESCRIPTION_MAX = 3800
 
@@ -87,6 +89,7 @@ def message(rel: dict) -> dict:
         embed["timestamp"] = rel["publishedAt"]
     return {
         "username": "Hyperbox",
+        "avatar_url": AVATAR,
         "embeds": [embed],
         # The notes name GitHub users and PR titles: never ping anyone.
         "allowed_mentions": {"parse": []},

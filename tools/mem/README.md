@@ -44,6 +44,9 @@ On macOS use `vmmap --summary <pid>` (malloc zones, IOSurface, IOAccelerator) an
 
 - `tools/bench.py --headless --data <store copy>` runs the bench in a headless Weston on the GPU
   (Linux) and samples its memory: the baseline in `docs/bench/` comes from this.
+- `tools/soak.py --minutes 120` runs hours of mixed use on accounts that sync from a local IMAP server
+  (new mail arrives during the run) and records the memory every minute, with the main process's
+  anonymous memory by class every 5 minutes. See `docs/bench/README.md` ("Soak").
 - A store copy is a copy of `mail.sqlite` made with `sqlite3 <store>/mail.sqlite ".backup <copy>/mail.sqlite"`
   (consistent while the app runs). Keep it outside the repo and never commit it.
 - macOS: run the bench from a terminal in the GUI session (Terminal on the Mac, or

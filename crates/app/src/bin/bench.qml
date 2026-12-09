@@ -1,6 +1,7 @@
 // Driver for hyperbox-bench: runs the Inbox screen on the real display, plays one scenario after
 // the other, and records the time between frames. Prints "BENCH <json>" and quits.
 // Arguments: [rows] [scenario,scenario…] (all scenarios by default; idle always runs, for the refresh)
+// [soak options as JSON] (tools/soak.py: the soak's length, its cycle and the Accounts it adds)
 import QtQuick
 import Hyperbox
 import Hyperbox.Ui
@@ -12,6 +13,7 @@ Window {
     readonly property int rows: args.length > 1 ? Number(args[1]) : 10000
     readonly property var only: args.length > 2 ? ["idle"].concat(args[2].split(",")) : null
     readonly property var view: shell.listPane.listView
+    readonly property var soakOptions: args.length > 3 ? JSON.parse(args[3]) : null
 
     // Milliseconds between frames while a scenario records: GUI ticks (FrameAnimation) and
     // presented frames (frameSwapped, sent from the render thread).
@@ -38,9 +40,10 @@ Window {
         }
     }
 
-    // Keeps a frame coming every refresh, so idle time between scenario steps is measured too.
+    // Keeps a frame coming every refresh, so idle time between scenario steps is measured too. Not
+    // in the soak: its rests are real rests, with no frame unless the app draws one.
     FrameAnimation {
-        running: true
+        running: !soak.running
         onTriggered: {
             const now = Clock.micros()
             if (root.recording && root.lastTick >= 0)
@@ -341,7 +344,101 @@ Window {
         { name: "calendar-wheel", ms: 4000, every: 250, tick: () => root.notch() },
         { name: "calendar-month", ms: 1500, start: () => calendar.item.changeView("month") },
         { name: "calendar-month-swipe", ms: 6000, every: 700, tick: () => root.calendarSwipe(false), stop: () => root.hideCalendar() },
+        // Hours of mixed use on Accounts that sync from a local IMAP server (tools/soak.py): read,
+        // search, change mailbox and account, then rest; again until the end. No frame times are
+        // kept (a frame list of hours); memory is what the soak measures.
+        { name: "soak", ms: (soakOptions?.minutes ?? 120) * 60000, every: 1000, quiet: true,
+          start: () => soak.begin(), tick: () => soak.tick(), stop: () => soak.end() },
     ]
+
+    // The soak's cycle, a phase after the other: `read` opens the next thread every `readEvery`
+    // s, `search` types a word of `words` and opens its results, `switch` goes through the
+    // mailboxes of every account and the Unified Inbox, `rest` does nothing. Prints
+    // "SOAK-PHASE <name> <cycle> <rows in the list> <sync status>" at the start of each phase.
+    QtObject {
+        id: soak
+        property bool running: false
+        readonly property var cycle: soakOptions?.cycle ?? { read: 120, search: 30, switch: 30, rest: 180 }
+        readonly property var phases: ["read", "search", "switch", "rest"].filter(p => cycle[p] > 0)
+        readonly property int readEvery: soakOptions?.readEvery ?? 3
+        readonly property var words: soakOptions?.words ?? ["invoice", "meeting", "report"]
+        readonly property var boxes: ["inbox", "archive", "sent", "trash", "spam"]
+        property int count: 0     // cycles started
+        property int second: 0    // in the cycle
+        property string phase: ""
+        property int step: 0      // in the phase
+        function begin() {
+            running = true
+            count = 0
+            second = 0
+            phase = ""
+        }
+        function end() {
+            running = false
+            shell.listPane.search.text = ""
+        }
+        function phaseAt(s) {
+            let t = 0
+            for (const p of phases) {
+                t += cycle[p]
+                if (s < t) return p
+            }
+            return null
+        }
+        function tick() {
+            let p = phaseAt(second)
+            if (p === null) {
+                second = 0
+                p = phaseAt(0)
+            }
+            if (p !== phase || second === 0) {
+                if (second === 0) count++
+                phase = p
+                step = 0
+                console.log("SOAK-PHASE " + p + " " + count + " " + shell.threads.threadCount + " " + MailService.status)
+                enter(p)
+            }
+            act(p)
+            step++
+            second++
+        }
+        function enter(p) {
+            if (p === "read") shell.go(-1, "inbox", "")
+            if (p === "rest") shell.listPane.search.text = ""
+        }
+        function act(p) {
+            const n = view.count
+            if (p === "read" && step % readEvery === 0 && n > 0)
+                root.select((Math.max(0, shell.listPane.currentIndex) + 1) % n)
+            else if (p === "search" && step % 10 === 0) {
+                shell.listPane.search.text = words[(count + step / 10) % words.length]
+                shell.applySearch()
+            } else if (p === "search" && step % 10 === 4 && n > 0)
+                root.select(0)
+            else if (p === "search" && step % 10 === 7 && n > 1)
+                root.select(1)
+            else if (p === "switch" && step % 3 === 0) {
+                // The Unified Inbox, then each account's mailboxes in turn.
+                const accounts = shell.nav.accounts
+                const k = step / 3
+                const account = k % (accounts.length + 1)
+                shell.go(account === accounts.length ? -1 : accounts[account].id, boxes[k % boxes.length], "")
+            } else if (p === "switch" && step % 3 === 2 && n > 0)
+                root.select(0)
+        }
+    }
+
+    // The Accounts of the soak, added as the setup screen adds them; their first sync runs
+    // while the soak starts.
+    Connections {
+        target: soakOptions?.accounts ? AccountSetup : null
+        function onSaved(json) { console.log("SOAK-ACCOUNT " + json) }
+    }
+    function addSoakAccounts() {
+        for (const a of soakOptions?.accounts ?? [])
+            AccountSetup.save(JSON.stringify({ address: a.address, name: a.name, settings: a.settings, profile: "generic",
+                                               certificate: { fingerprint: a.fingerprint } }), a.password, "")
+    }
 
     // A two-finger touchpad swipe over the reader through Qt's platform input (WheelInput), one
     // event per 8 ms tick: ScrollBegin, `count` updates of `dx` finger px, ScrollEnd `pause` ms
@@ -432,7 +529,7 @@ Window {
         latencies = []
         pending = null
         lastTick = lastSwap = -1
-        recording = true
+        recording = !s.quiet
         console.log("BENCH-START " + s.name) // marks the Qt frame timing log lines of this scenario
         if (s.start) s.start()
         if (s.tick) {
@@ -456,6 +553,7 @@ Window {
     Component.onCompleted: {
         Theme.current = "dark"
         shell.density = "compact" // over a value an earlier run stored
+        addSoakAccounts()
     }
     // The demo syncs `rows` threads through the engine (hyperbox-bench sets HYPERBOX_DEMO_COPIES):
     // start when the first sync is done and the list has its first pages; at least 1.5 s, so the

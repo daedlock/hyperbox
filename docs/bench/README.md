@@ -76,6 +76,88 @@ frame moves its p99 by a refresh interval and its missed count by a few frames. 
 passes; a run that keeps 2 MB on each of the 80 reads (160 MB) fails at peak and rest. A scenario that is
 not in the run, or a run on another GPU, display or store, prints a `note:` line.
 
+## Soak, Linux (2026-12-09)
+
+The bench measures minutes on a store copy, offline. The soak measures hours of use with sync over the
+network: `tools/soak.py` (one command, below). Raw data of the run here:
+[2026-12-09-linux-soak-30min.json](2026-12-09-linux-soak-30min.json).
+
+What it runs:
+
+- A Dovecot in Docker on 127.0.0.1 with TLS (a certificate made for the run, in a tmpfs). It has 2
+  accounts with 1,500 made-up messages each (example.com addresses; a third of them HTML with 1 to 3
+  inline images; some replies; Inbox, Archive and Sent), over the last 60 days.
+- The release `hyperbox-bench` in a headless Weston on the GPU, on a private D-Bus with a GNOME keyring
+  of its own, with an empty data folder. It adds the accounts as the setup screen does
+  (`AccountSetup.save`; the run's certificate is trusted by fingerprint, as for a server on this computer)
+  and syncs them. The owner's profile, keyring and session bus are not used. The only app change: the
+  bench syncs when `HYPERBOX_BENCH_SYNC=1` (it stays offline otherwise).
+- The bench's `soak` scenario, a 6-minute cycle until the end: read (the next thread every 3 s, 2 min),
+  search (a word, open two results, 30 s), switch (the Unified Inbox and each account's Inbox, Archive,
+  Sent, Trash and Spam, 30 s), rest (no input and no forced frames, 3 min).
+- During the run, 3 new messages per minute arrive in the Inboxes over IMAP, and every third delivery
+  marks an older message read on the server.
+- Memory: the PSS of the process tree every minute and at each phase's start; the main process's
+  anonymous memory by class (glibc main heap, thread arenas, other) every 5 minutes.
+
+The 30-minute run (build: this branch on `main` at 2bcfa2ca, release; the machine was not idle):
+
+| Point | Total MB | Main anonymous MB |
+| --- | ---: | ---: |
+| Start (the first rows show, 443) | 355 | 222 |
+| 1 min | 372 | 239 |
+| 2 min | 378 | 245 |
+| End of the first rest (6 min) | 393 | 267 |
+| Peak (21 min) | 402 | 274 |
+| Rest level, end of the run | 390 | 272 |
+
+The glibc main heap went from 150 MB to 170 MB in the first cycle, then to 173 MB at 17 min, and stayed
+there; the thread arenas from 24 to 39 MB. After the first cycle the total stayed between 390 and 402 MB.
+The flat line passed: rest level 397 MB at 12 min, 390 MB at 30 min (-5.8% per hour). 93 new messages
+arrived during the run.
+
+So this soak does not show the owner's 1 GB after hours. The growth that the owner sees is not in sync
+of small new mail, reading the same kind of made-up mail, search or mailbox changes. What the soak does
+not have yet: real mail (large HTML, many different senders and pictures), the start sync of a large
+real account (thousands of messages with bodies), and the parts of `Main.qml` that the bench does not
+load (sidebar rail, notifications, tray, compose). The next memory steps look there, with this soak and
+the bench as the measure.
+
+Break-check: the same soak with a deliberate leak of 512 KB per opened thread (12 minutes) failed with
+`FAIL flat line: +58.4% per hour > 5.0%`; the leak was then removed.
+
+### The limits of the soak
+
+`tools/soak.py` exits with code 1 and prints one `FAIL` line per limit (the `LIMITS` table in the script):
+
+| Limit | Linux | macOS |
+| --- | ---: | --- |
+| Start, MB of the process tree | 400 | not measured yet |
+| Peak, MB | 450 | not measured yet |
+| Rest level at the end, MB | 440 | not measured yet |
+| Flat line, growth of the rest level | 5% per hour | 5% per hour |
+
+The MB limits are the 30-minute run plus about 10%. The flat line compares two rest levels: the median of
+the samples in the last rest phase that ends in the first half of the run, and the same for the last rest
+phase of the run. For the 2-hour run that is "less than 5% growth from hour 1 to hour 2". A shorter run
+scales the growth to an hour (linear): a 30-minute run compares levels about 18 minutes apart, so it is
+about three times as sensitive to noise. Use a short run to try a change, the 2-hour run to judge.
+
+macOS is not supported yet: the bench would keep the test password in the login Keychain, beside the
+installed app's items. It needs a keychain of its own for the run first.
+
+### How to run it
+
+- The 2-hour soak (about 2 h 5 min: a release build if needed, about 30 s to seed the server, 2 h of
+  soak), solo, with Docker, Weston and GNOME Keyring installed:
+  `python3 tools/soak.py --label <name>`
+- A short try: `python3 tools/soak.py --minutes 30 --label <name>`.
+- It writes `target/bench/<name>.soak.json` and `.soak.md` (every sample with a bar, the phases with
+  the list rows and the sync status, the anonymous split). Check a saved run again with
+  `python3 tools/soak.py --report target/bench/<name>.soak.json`.
+- Options: `--accounts`, `--messages` (per account), `--deliver` (messages per minute), `--every`
+  (sample s), `--anon-every` (split s), `--desktop` (show the window on the desktop).
+
 ## Frame times, Linux (2026-12-01)
 
 `tools/bench.py --data <store copy>` on the real display. Build: release, Qt WebEngine mail pages (before
@@ -164,6 +246,7 @@ Qt WebEngine build of that day; they were not merged unless the note says so.
 | 2026-12-06 | installed 0.1.25, macOS, 22 min of daily use | Mac mini | | 352 | 317 |
 | 2026-12-09 | installed release, Linux, 1 and 2 min after start | Hyprland | 531 | 654 at 2 min | |
 | 2026-12-09 | **baseline**, release bench, all scenarios (see above) | headless Weston | 391 (266) | 669 (526) | 617 (474) |
+| 2026-12-09 | release soak, 30 min, 2 accounts syncing from a local IMAP server (see above) | headless Weston | 355 (222) | 402 (274) | 390 (272) |
 
 Where the litehtml build's memory was at start (406 MB, heaptrack and smaps, 2026-12-06): C heap 193 MB
 (117 MB live: QML and Qt Quick about 65, SQLite 13, NVIDIA EGL 10, litehtml 4), the NVIDIA driver about
@@ -190,4 +273,5 @@ heap of 268 MB at 2 min.
   compare with a headless baseline.
 - macOS: run the same command in a terminal of the GUI session, with no `--headless`; memory is the
   footprint, and the refresh comes from the idle frames. There is no macOS baseline yet.
+- Hours of use with sync: the soak (see "Soak, Linux").
 - Memory of any running client, and where it is: `tools/mem/README.md`.

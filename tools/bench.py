@@ -199,8 +199,12 @@ def memory_report(rec, names):
     return summary, per
 
 
-def run_bench(args):
+def build():
     subprocess.run(['cargo', 'build', '-q', '--release', '-p', 'hyperbox', '--bin', 'hyperbox-bench'], cwd=ROOT, check=True)
+
+
+def run_bench(args):
+    build()
     # A fresh temp folder per run: the bench keeps its settings and home (page heights) there, and a
     # warm home from an earlier run would change both speed and memory.
     work = pathlib.Path(tempfile.mkdtemp(prefix='hyperbox-bench-'))

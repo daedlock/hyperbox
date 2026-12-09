@@ -13,6 +13,8 @@ jiff = { version = "0.2", default-features = false, features = ["std", "tz-syste
 base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
 url = "2"
+# The editor command in Settings › Advanced, split as a shell splits it (already in the tree).
+shlex = "2"
 # Accent folding for the recipient suggestions (already in the tree through `url`).
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 hyperbox-avatars = { path = "../avatars" }

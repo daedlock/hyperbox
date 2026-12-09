@@ -153,6 +153,11 @@ Window {
         category: "advanced"
         // Collapsed messages whose page loads before a click (MessageStack.preparedPages).
         property int preparedPages: 2
+        // The message text in the person's own editor (TextEditorFlow): the switch, the command
+        // (empty: $VISUAL, then $EDITOR), and whether every new message opens there first.
+        property bool textEditor: false
+        property string editorCommand: ""
+        property bool editorEveryMessage: false
     }
 
     // Settings › Compose, for the mail: R and the reply buttons follow `defaultReply`.
@@ -822,6 +827,8 @@ Window {
                 dimReadThreads: appearanceSettings.dimReadThreads
                 matchHtmlMail: appearanceSettings.matchHtmlMail
                 defaultReplyAll: composeSettings.defaultReply === "replyAll"
+                editorSettings: advancedSettings
+                onEditorSettingsRequested: window.openSettingsSection(qsTr("Advanced"))
                 markExternal: composeSettings.markExternal
                 internalDomainsText: composeSettings.internalDomains
                 preparedPages: advancedSettings.preparedPages

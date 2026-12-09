@@ -23,6 +23,10 @@ T.Control {
     property alias readOnly: input.readOnly
     property string hint
     property string error
+    // The error state with its words elsewhere (a status line beside the field): the danger
+    // border and focus ring, no message under the box.
+    property bool invalid: false
+    readonly property bool showError: error !== "" || invalid
     // An icon name before the input.
     property string icon
     // Fixed text before the input, in the box ("book.<domain>/" before a link name).
@@ -37,7 +41,7 @@ T.Control {
     // Form control states (system README): an error keeps the danger border on hover and with focus;
     // disabled is a surface box with a line border, never opacity.
     readonly property color borderColor: !enabled ? Theme.line
-        : error !== "" ? Theme.danger
+        : showError ? Theme.danger
         : showFocus ? Theme.accentSolid
         : showHover ? Theme.controlHover
         : Theme.lineStrong
@@ -88,7 +92,7 @@ T.Control {
                 // the shadow-focus rings, so focus shows next to the danger border.
                 Rings {
                     visible: root.showFocus
-                    rings: root.error !== "" ? Theme.shadow.focus.rings : [{ width: 3, color: Theme.accentSoft }]
+                    rings: root.showError ? Theme.shadow.focus.rings : [{ width: 3, color: Theme.accentSoft }]
                     radius: Theme.radiusMd
                 }
             }

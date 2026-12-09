@@ -22,6 +22,8 @@ RowLayout {
     id: root
 
     property bool canSend: true
+    // Why Send waits ("Quit Neovim first"): the disabled Send shows it as its tooltip.
+    property string reason
     property bool sending: false
     // The chevron and its menu; false: Send alone.
     property bool canSendLater: true
@@ -166,7 +168,9 @@ RowLayout {
         join: more.visible ? "start" : ""
         icon.name: "send"
         text: qsTr("Send")
-        kbd: "Ctrl Enter"
+        // A reason is the whole tooltip: no key for a Send that waits.
+        kbd: root.reason === "" ? "Ctrl Enter" : ""
+        tooltip: root.reason
         enabled: root.canSend
         loading: root.sending
         loadingLabel: qsTr("Sending…")

@@ -58,6 +58,11 @@ impl Platform for MacOS {
         "New Message"
     }
 
+    /// Terminal.app, which every Mac has; a terminal program on PATH is rare there.
+    fn editor_terminal(&self) -> crate::text_editor::TerminalKind {
+        crate::text_editor::TerminalKind::TerminalApp
+    }
+
     /// AppKit must know the process as an application, or the notification center answers
     /// "Notifications are not allowed" and never asks the person (`dock`).
     fn prepare_process(&self) {

@@ -1,5 +1,6 @@
 import QtCore
 import QtQuick
+import QtQuick.Layouts
 import QtQuick.Dialogs as Desktop
 import Hyperbox
 import Hyperbox.Ui
@@ -1147,7 +1148,8 @@ Item {
     // `options.at`: Send later's time (a Date); `options.archive`: Send and archive;
     // `options.checked`: the checks before a send already asked.
     function send(state, options = {}) {
-        if (fileStatus(state) || sendingKey >= 0 || !accounts.some(a => a.id === state.account))
+        // The person's own editor still writes the text: Send waits until it quits.
+        if (fileStatus(state) || sendingKey >= 0 || !accounts.some(a => a.id === state.account) || textEditor.locked(state))
             return
         if (!options.checked && askBeforeSend(state, options))
             return
@@ -1249,6 +1251,7 @@ Item {
         readonly property alias fileViewer: fileViewer
         readonly property alias filePicker: filePicker
         readonly property alias shareTimes: shareTimesLoader
+        readonly property alias plainAsk: plainAskLoader
         // "Send anyway" or "Go back". Enter is Go back: the person pressed Ctrl Enter to send, and a
         // second habitual Enter must not send what Hyperbox asked about. Ctrl Enter, as for any send,
         // is Send anyway.
@@ -1290,6 +1293,10 @@ Item {
                 plainText: flow.bookingEditor?.plainText ?? false
                 onSpellingChosen: choice => settings.spelling = choice
                 onPlainTextToggled: if (flow.bookingEditor) flow.setPlainText(flow.bookingEditor, !flow.bookingEditor.plainText)
+                canUseEditor: textEditor.on
+                editorName: textEditor.name
+                editorOpen: textEditor.locked(flow.stateOf(flow.bookingEditor))
+                onEditorRequested: if (flow.bookingEditor) textEditor.requestIn(flow.bookingEditor)
                 onShareTimesRequested: flow.openShareTimes(flow.bookingEditor)
                 onSendLaterRequested: Qt.callLater(() => flow.bookingEditor?.openSendMenu())
                 onMessage: text => flow.notify(text)
@@ -1308,8 +1315,71 @@ Item {
             bookingMenuLoader.active = true
             return bookingMenuLoader.item
         }
+        // "Write in <editor> as plain text?" (artboard ExternalEditorStates, rich), at the
+        // composer's More button.
+        Loader {
+            id: plainAskLoader
+            active: false
+            sourceComponent: Popover {
+                objectName: "editorPlainAsk"
+                property Item opener: set
+                anchor: opener
+                cardWidth: 340
+                // Enter writes in the editor, as the artboard's primary button says.
+                initialFocus: confirmButton
+                title: qsTr("Write in %1 as plain text?").arg(textEditor.name)
+                // .ee-pop: the body 4px 16px 0, the foot 14px 16px 16px with no line.
+                bodyPadding: [4, 16, 0, 16]
+                footPadding: [14, 16, 16]
+                footLine: false
+                onAccepted: textEditor.answer(true)
+                onRejected: textEditor.answer(false)
+                footer: [
+                    Button {
+                        objectName: "editorPlainCancel"
+                        size: "sm"
+                        variant: "secondary"
+                        text: qsTr("Cancel")
+                        onClicked: plainAskLoader.item.reject()
+                    },
+                    Button {
+                        id: confirmButton
+                        objectName: "editorPlainConfirm"
+                        size: "sm"
+                        variant: "primary"
+                        kbd: "Enter"
+                        text: qsTr("Write in %1").arg(textEditor.name)
+                        onClicked: plainAskLoader.item.accept()
+                    }
+                ]
+                Label {
+                    Layout.fillWidth: true
+                    style: Theme.text.row
+                    color: Theme.fgMuted
+                    wrapMode: Text.WordWrap
+                    text: qsTr("%1 edits plain text. This message loses its %2. Hyperbox keeps the files you attached.")
+                        .arg(textEditor.subject).arg(textEditor.asking?.words ?? "")
+                }
+            }
+        }
+        function askPlain(opener) {
+            plainAskLoader.active = true
+            plainAskLoader.item.opener = opener
+            plainAskLoader.item.open()
+        }
     }
     ComposerPopups { id: popups }
+    // Settings › Advanced (Main's `advancedSettings`): the person's own text editor.
+    property QtObject editorSettings: null
+    // "Open settings" on an editor that did not start: Settings › Advanced.
+    signal editorSettingsRequested()
+    readonly property alias textEditor: textEditor
+    TextEditorFlow {
+        id: textEditor
+        compose: flow
+        settings: flow.editorSettings
+        onSettingsRequested: flow.editorSettingsRequested()
+    }
     readonly property alias attachmentPreview: popups.fileViewer
     AttachmentFiles { id: fileTypes }
 
@@ -1634,7 +1704,10 @@ Item {
             if (!state || state.message !== message || !flow.canUnfold(state) || (!selection && flow.quoteKind(state) !== kind)) return
             flow.quoteWaiting = null
             // A selection of nothing but white space: the usual folded quote stays.
-            if (selection) { if (html || text) flow.insertQuote(host, { html, text }, "selection") }
+            if (selection) {
+                if (html || text) flow.insertQuote(host, { html, text }, "selection")
+                Qt.callLater(() => textEditor.openNew(waiting.draftId))
+            }
             else if (flow.quotes[key]) flow.insertQuote(host, flow.quotes[key])
             else flow.notify(qsTr("Hyperbox could not show the quoted text. Try again"), flow.slotOf(host))
         }
@@ -1751,6 +1824,9 @@ Item {
             if (selection && flow.isReply(s.kind)) {
                 flow.quoteWaiting = { draftId, kind: "selection" }
                 Composer.loadSelectionQuote(s.message, selection)
+            } else {
+                // "Write every message in <editor>": once the composer shows (after the quote).
+                Qt.callLater(() => textEditor.openNew(draftId))
             }
         }
         function onSent(key, outbox, offline) {
@@ -1936,6 +2012,19 @@ Item {
     }
 
     Binding { target: flow.replyEditor; property: "canMore"; value: true }
+    // The text in the person's own editor (TextEditorFlow).
+    Binding { target: flow.replyEditor; property: "canUseEditor"; value: textEditor.on }
+    Binding { target: flow.replyEditor; property: "bodyLocked"; value: textEditor.locked(flow.replyState) }
+    Binding { target: flow.replyEditor; property: "sendReason"; value: textEditor.sendReason(flow.replyState) }
+    Binding { target: flow.replyEditor; property: "notice"; value: textEditor.notice(flow.replyState) }
+    Binding { target: flow.replyEditor; property: "noticeTone"; value: textEditor.noticeTone(flow.replyState) }
+    Binding { target: flow.replyEditor; property: "noticeIcon"; value: textEditor.noticeIcon(flow.replyState) }
+    Binding { target: flow.replyEditor; property: "noticeAction"; value: textEditor.noticeAction(flow.replyState) }
+    Connections {
+        target: flow.replyEditor
+        function onEditorRequested() { textEditor.requestIn(true) }
+        function onNoticeActionClicked() { textEditor.act(true) }
+    }
     Binding { target: flow.replyEditor; property: "snippets"; value: flow.snippetRows }
     // The draft the More menu and Share times work on: the reply, the sheet or a window's form.
     // The sheet is a popup, not an Item.
@@ -2023,6 +2112,15 @@ Item {
         onAttachClicked: flow.chooseFiles(flow.sheetState)
         canMore: true
         onMoreClicked: anchor => flow.openBookingMenu(anchor, sheet)
+        canUseEditor: textEditor.on
+        onEditorRequested: textEditor.requestIn(false)
+        bodyLocked: textEditor.locked(flow.sheetState)
+        sendReason: textEditor.sendReason(flow.sheetState)
+        notice: textEditor.notice(flow.sheetState)
+        noticeTone: textEditor.noticeTone(flow.sheetState)
+        noticeIcon: textEditor.noticeIcon(flow.sheetState)
+        noticeAction: textEditor.noticeAction(flow.sheetState)
+        onNoticeActionClicked: textEditor.act(false)
         onFilesDropped: urls => { if (flow.sheetState) flow.addFiles(flow.sheetState.draftId, urls, "drag") }
         onImagesDropped: (urls, position) => flow.addImages(false, urls, position)
         quoteFolded: flow.canUnfold(flow.sheetState)
@@ -2234,6 +2332,15 @@ Item {
             form.onAttachClicked: flow.chooseFiles(w.state)
             form.canMore: true
             form.onMoreClicked: anchor => flow.openBookingMenu(anchor, w.form)
+            form.canUseEditor: textEditor.on
+            form.onEditorRequested: textEditor.requestIn(w)
+            form.bodyLocked: textEditor.locked(w.state)
+            form.sendReason: textEditor.sendReason(w.state)
+            form.notice: textEditor.notice(w.state)
+            form.noticeTone: textEditor.noticeTone(w.state)
+            form.noticeIcon: textEditor.noticeIcon(w.state)
+            form.noticeAction: textEditor.noticeAction(w.state)
+            form.onNoticeActionClicked: textEditor.act(w)
             form.onFilesDropped: urls => { if (w.state) flow.addFiles(w.state.draftId, urls, "drag") }
             form.onImagesDropped: (urls, position) => flow.addImages(w, urls, position)
             form.quoteFolded: flow.canUnfold(w.state)

@@ -6,8 +6,9 @@ import Hyperbox.Ui
 // A draft's More menu (booking.md H-3, H-4; artboards BookAppComposeMenu, BookAppComposeMenuOff):
 // "Insert booking link ›" (each event type, or a single-use link) and "Share times…", then
 // "Send later…". While booking is off: "Set up booking…", which opens Settings › Booking.
-// `insert` puts text at the draft's caret. Last, "Spelling ›" (SpellingMenu) and "Plain text": the
-// draft without formats.
+// `insert` puts text at the draft's caret. Then "Spelling ›" (SpellingMenu) and "Plain text": the
+// draft without formats. Last, while Settings › Advanced turns it on, "Write in <editor>" (Ctrl
+// Shift E): the text in the person's own editor (TextEditorFlow).
 Item {
     id: root
     objectName: "bookingComposeMenu"
@@ -18,6 +19,11 @@ Item {
     // The draft is in plain text mode: "Plain text" has its check.
     property bool plainText: false
     signal plainTextToggled()
+    // "Write in <editor>": shown while `canUseEditor`; disabled while the draft's editor is open.
+    property bool canUseEditor: false
+    property string editorName
+    property bool editorOpen: false
+    signal editorRequested()
     signal spellingChosen(string choice)
     signal shareTimesRequested()
     signal setupRequested()
@@ -72,12 +78,24 @@ Item {
         onFailed: text => root.message(text)
     }
 
+    component EditorItem: MenuItem {
+        objectName: "writeInEditorItem"
+        visible: root.canUseEditor
+        height: visible ? implicitHeight : 0
+        enabled: !root.editorOpen
+        text: qsTr("Write in %1").arg(root.editorName)
+        icon.name: "square-code"
+        kbd: "Ctrl Shift E"
+        onTriggered: Qt.callLater(root.editorRequested)
+    }
+
     Menu {
         id: onMenu
         onAboutToHide: root.hiding()
         onClosed: root.closed(onMenu)
         objectName: "bookingMoreMenu"
-        implicitWidth: 232
+        // Room for "Write in <editor>" and its keys.
+        implicitWidth: root.canUseEditor ? 264 : 232
         // "Insert booking link ›": the event types, or a link that books once (a submenu: the
         // pointer, Right and Enter open it; Left and Esc close it).
         Menu {
@@ -129,15 +147,18 @@ Item {
             text: qsTr("Plain text")
             checkable: true
             checked: root.plainText
+            enabled: !root.editorOpen
             onTriggered: root.plainTextToggled()
         }
+        MenuSeparator { visible: root.canUseEditor; height: visible ? implicitHeight : 0 }
+        EditorItem {}
     }
     Menu {
         id: offMenu
         onAboutToHide: root.hiding()
         onClosed: root.closed(offMenu)
         objectName: "bookingMoreMenuOff"
-        implicitWidth: 260
+        implicitWidth: root.canUseEditor ? 264 : 260
         MenuItem {
             objectName: "bookingSetUpItem"
             text: qsTr("Set up booking…")
@@ -161,7 +182,10 @@ Item {
             text: qsTr("Plain text")
             checkable: true
             checked: root.plainText
+            enabled: !root.editorOpen
             onTriggered: root.plainTextToggled()
         }
+        MenuSeparator { visible: root.canUseEditor; height: visible ? implicitHeight : 0 }
+        EditorItem {}
     }
 }

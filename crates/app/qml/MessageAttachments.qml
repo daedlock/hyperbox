@@ -363,10 +363,10 @@ QtObject {
                 if (root.inFlight(root.fileState(message, part))) root.patchFile(message, part, { received: received, total: total })
             }
             onCached: (message, part, file, thumbnail) => root.patchFile(message, part, { source: file, thumbnail: thumbnail })
-            onFetched: (message, part, file, info, thumbnail) => {
+            onFetched: (message, part, file, info) => {
                 const state = root.fileState(message, part)
                 const copy = state.op === "copy" && root.inFlight(state)
-                root.patchFile(message, part, { source: file, info: JSON.parse(info), thumbnail: thumbnail,
+                root.patchFile(message, part, { source: file, info: JSON.parse(info),
                     phase: (state.op === "fetch" || copy) && root.inFlight(state) ? "rest" : state.phase,
                     op: copy ? "fetch" : state.op })
                 const f = (root.byId[message]?.attachments ?? []).find(a => a.part === part)

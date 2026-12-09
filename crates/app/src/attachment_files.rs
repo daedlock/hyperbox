@@ -112,7 +112,6 @@ pub mod qobject {
         #[cxx_name = "safeName"]
         fn safe_name(self: &AttachmentFiles, name: &QString) -> QString;
 
-        /// The file is on this computer; `thumbnail` is empty when it has none.
         #[qsignal]
         fn fetched(
             self: Pin<&mut AttachmentFiles>,
@@ -120,7 +119,6 @@ pub mod qobject {
             part: QString,
             file: QUrl,
             info: QString,
-            thumbnail: QUrl,
         );
         /// Bytes received so far of `total` (0 when unknown), for "1.2 MB of 4.0 MB".
         #[qsignal]
@@ -583,20 +581,19 @@ impl qobject::AttachmentFiles {
                     });
                 }
             };
-            let (result, thumb) = match fetch(id, &part, progress).await {
+            let result = match fetch(id, &part, progress).await {
                 Ok(path) => {
                     let (name, file) = (name.clone(), path.clone());
                     let done = tokio::task::spawn_blocking(move || finish(&file, &name, then))
                         .await
                         .unwrap_or_else(|_| Err(Error::Storage("the copy stopped".into())));
-                    // Its thumbnail: the tile shows it now, and after a restart.
-                    let thumb = match done {
-                        Ok(_) => thumbnail(id, &part, &path).await,
-                        Err(_) => None,
-                    };
-                    (done, thumb)
+                    // Its thumbnail, for the tile after a restart.
+                    if done.is_ok() {
+                        thumbnail(id, &part, &path).await;
+                    }
+                    done
                 }
-                Err(e) => (Err(e), None),
+                Err(e) => Err(e),
             };
             let _ = qt.queue(move |mut files| {
                 let part = QString::from(part.as_str());
@@ -608,7 +605,6 @@ impl qobject::AttachmentFiles {
                         part,
                         url(&path),
                         QString::from(info.as_str()),
-                        thumb.as_deref().map(url).unwrap_or_default(),
                     ),
                     Ok(Done::Opened(path)) => files.as_mut().opened(message, part, url(&path)),
                     Ok(Done::Saved(path)) => files.as_mut().saved(message, part, url(&path)),

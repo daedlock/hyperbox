@@ -22,8 +22,11 @@ namespace {
 // A list that scrolls, a page that lays out or a sync that fills the list uses far more. The
 // count of wakes cannot tell: the sync spinner (a render thread animator) wakes the GUI thread on
 // each frame too, 60 times a second at 60 Hz, for 0.3% of a core (2026-12-09). A trim takes up to
-// 6 ms, inside one frame's time at 60 Hz beside such work.
-constexpr int IDLE_MS = 1000;
+// 6 ms, more than a frame at 240 Hz (4.17 ms), and the heap it gave back comes back page by page
+// in the next scroll: a quiet second between two scrolls of the same mail is no idle moment, so
+// the quiet time is 5 s, a pause in the reading (owner, 2026-12-09: the first release with a 1 s
+// gate felt less snappy in the list).
+constexpr int IDLE_MS = 5000;
 constexpr int IDLE_CPU_PERCENT = 5;
 
 // The GUI thread's CPU time, in ns.

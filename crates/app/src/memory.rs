@@ -19,12 +19,14 @@ const MMAP_THRESHOLD: libc::c_int = 512 * 1024;
 /// glibc gives each thread that allocates its own arena, up to 8 per core: the store's blocking
 /// threads, Chromium's (then) and Qt's made about 50, and the holes of their short blocks stayed
 /// in each (190 MB after four minutes of reading, against 110 MB at the start). Two arenas held
-/// 100 MB less after the same reading (2026-12-05). With the trims at idle, one arena held 2 to 7
-/// MB less than two at each rest of the real-mail soak, with a flat rest level and the same frame
-/// times and open latency in the bench (2026-12-09): most small blocks come from each thread's own
-/// cache (tcache), without the heap's lock.
+/// 100 MB less after the same reading (2026-12-05). Not one: while the list scrolls, the GUI
+/// thread makes rows and the render thread makes their nodes at the same time, and each block
+/// that a thread's own cache (tcache, 7 blocks per size) cannot serve takes the arena's lock; with
+/// one arena both threads wait on the same lock. One arena held only 2 to 7 MB less than two at
+/// each rest of the real-mail soak (2026-12-09), and the first release with it felt less snappy
+/// in the list (owner, 2026-12-09).
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-const ARENAS: libc::c_int = 1;
+const ARENAS: libc::c_int = 2;
 
 /// Sets the heap's thresholds (glibc only; other systems' allocators give memory back
 /// themselves).
@@ -53,9 +55,11 @@ const TRIM_EVERY: Duration = Duration::from_secs(10);
 /// idle moment instead of on the schedule, but never twice in this time.
 const BURST_GAP: Duration = Duration::from_secs(1);
 /// How long every window is hidden before the pages and caches that do not show go
-/// ([`release_caches`]). Shorter, a look at another workspace would cost a new layout of the
-/// prepared pages when you come back.
-const HIDDEN_FOR: Duration = Duration::from_secs(30);
+/// ([`release_caches`]). On Wayland a window on another workspace is not exposed, so this time
+/// also runs while the person works elsewhere; the release then costs a new layout of the shelved
+/// pages and a new decode of every icon and picture when they come back. At 30 s it ran 16 times
+/// in 100 minutes of the owner's day (2026-12-09): the app came back cold every few minutes.
+const HIDDEN_FOR: Duration = Duration::from_secs(5 * 60);
 
 /// When the app gives memory back: a trim of the heap at idle moments, at most once per
 /// [`TRIM_EVERY`] and soon after a burst, and the caches of pages that do not show when every
@@ -265,16 +269,17 @@ mod tests {
 
     #[test]
     fn hidden_windows_release_the_caches_once() {
+        let hidden = u64::try_from(HIDDEN_FOR.as_millis()).unwrap();
         let start = Instant::now();
         let mut relief = Relief::new();
         relief.idle(start, true);
         assert_eq!(
-            relief.idle(at(start, 20_000), true),
+            relief.idle(at(start, hidden - 10_000), true),
             TRIM,
             "hidden, not long enough"
         );
-        assert!(relief.due(at(start, 30_000)));
-        let released = relief.idle(at(start, 30_000), true);
+        assert!(relief.due(at(start, hidden)));
+        let released = relief.idle(at(start, hidden), true);
         assert_eq!(
             released,
             Step {
@@ -283,14 +288,14 @@ mod tests {
             }
         );
         assert_eq!(
-            relief.idle(at(start, 40_000), true),
+            relief.idle(at(start, hidden + 10_000), true),
             TRIM,
             "once per hidden time"
         );
         // Shown again, then hidden again: a new hidden time.
-        relief.idle(at(start, 41_000), false);
-        relief.idle(at(start, 50_000), true);
-        assert!(!relief.idle(at(start, 70_000), true).release);
-        assert!(relief.idle(at(start, 80_000), true).release);
+        relief.idle(at(start, hidden + 11_000), false);
+        relief.idle(at(start, hidden + 20_000), true);
+        assert!(!relief.idle(at(start, 2 * hidden + 10_000), true).release);
+        assert!(relief.idle(at(start, 2 * hidden + 20_000), true).release);
     }
 }

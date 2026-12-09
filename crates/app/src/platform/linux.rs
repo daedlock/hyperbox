@@ -84,6 +84,16 @@ impl Platform for Linux {
         }
     }
 
+    /// glibc keeps freed memory inside its heaps; `malloc_trim` gives the free pages back.
+    fn trim_heap(&self) -> bool {
+        #[cfg(target_env = "gnu")]
+        // SAFETY: a plain call; glibc locks each heap while it trims it.
+        unsafe {
+            libc::malloc_trim(0);
+        }
+        cfg!(target_env = "gnu")
+    }
+
     /// Nice 19 and the idle I/O class, for the calling thread only.
     fn lower_priority(&self) {
         // SAFETY: plain syscalls on this thread's own id.

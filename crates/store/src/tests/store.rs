@@ -35,6 +35,70 @@ fn a_file_database_keeps_its_data() {
     assert_eq!(mode, "wal");
 }
 
+/// The bytes this connection's page cache holds now.
+fn cache_used(store: &SqliteStore) -> i64 {
+    let (mut now, mut high) = (0, 0);
+    // SAFETY: the handle is the store's open connection, used on this thread only.
+    let rc = unsafe {
+        rusqlite::ffi::sqlite3_db_status(
+            store.conn.handle(),
+            rusqlite::ffi::SQLITE_DBSTATUS_CACHE_USED,
+            &mut now,
+            &mut high,
+            0,
+        )
+    };
+    assert_eq!(rc, rusqlite::ffi::SQLITE_OK);
+    i64::from(now)
+}
+
+#[test]
+fn a_connection_with_its_own_cache_keeps_to_it() {
+    // SQLite (with memory management, as rusqlite bundles it) sizes one page cache for all the
+    // connections of a process by the sum of their budgets: the check runs alone, in a process
+    // of its own (this test binary again, with only this test).
+    const ALONE: &str = "HYPERBOX_STORE_CACHE_ALONE";
+    if std::env::var_os(ALONE).is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::store::a_connection_with_its_own_cache_keeps_to_it",
+            ])
+            .env(ALONE, "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "the check alone failed");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mail.db");
+    {
+        let writer = SqliteStore::open(&path).unwrap();
+        assert_eq!(writer.cache_kib().unwrap(), crate::CACHE_KIB);
+        writer
+            .conn
+            .execute_batch(
+                "CREATE TABLE big (b BLOB); WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL \
+                 SELECT i + 1 FROM n WHERE i < 32000) INSERT INTO big SELECT randomblob(200) FROM n;",
+            )
+            .unwrap();
+    }
+    // 6.4 MB of table pages through a connection with a 512 KiB cache: it drops the least
+    // recently used pages as it reads.
+    let reader = SqliteStore::open_with_cache(&path, 512).unwrap();
+    assert_eq!(reader.cache_kib().unwrap(), 512);
+    let read: i64 = reader
+        .conn
+        .query_row("SELECT sum(length(b)) FROM big", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(read, 32000 * 200);
+    let used = cache_used(&reader);
+    assert!(
+        used <= 640 * 1024,
+        "the cache holds {used} bytes, over 512 KiB"
+    );
+}
+
 #[test]
 fn connections_that_open_together_migrate_once() {
     let dir = tempfile::tempdir().unwrap();

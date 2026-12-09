@@ -341,6 +341,7 @@ impl cxx_qt::Initialize for qobject::MailService {
         accounts.mark_changed();
         s.spawn(async move {
             let mut since = Since::default();
+            let mut syncing = false;
             loop {
                 let event = tokio::select! {
                     changed = accounts.changed() => {
@@ -379,6 +380,18 @@ impl cxx_qt::Initialize for qobject::MailService {
                             .filter_map(|(id, _)| s.account(*id).map(|a| a.address))
                             .collect();
                         let offline = serde_json::to_string(&offline).unwrap_or_default();
+                        // A sync that ended (the first one of an Account fetches thousands of
+                        // messages) left holes in the heap.
+                        let was_syncing = std::mem::replace(
+                            &mut syncing,
+                            s.engine
+                                .states()
+                                .values()
+                                .any(|state| matches!(state, AccountState::Syncing)),
+                        );
+                        if was_syncing && !syncing {
+                            crate::memory::after_burst();
+                        }
                         let (text, states) = state_texts(s, &mut since, now_ms());
                         let accounts = membership_changed.then(|| accounts_text(s));
                         qt.queue(move |mut service| {

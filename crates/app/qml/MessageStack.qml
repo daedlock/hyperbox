@@ -253,7 +253,18 @@ ColumnLayout {
     // Every page of the stack is made here: a page keeps the context it was made in, and this one
     // outlives the cards.
     readonly property Component pageComponent: Component {
-        MailPage { textZoom: root.textZoom }
+        MailPage {
+            id: made
+            textZoom: root.textZoom
+            onReleased: root.dropShelved(made)
+        }
+    }
+    // The app gives memory back (every window hidden for a while, the system short of memory): a
+    // page on the shelf goes with its drawing and textures; the next open makes it again.
+    function dropShelved(page) {
+        if (!shelfPages.some(e => e.page === page)) return
+        shelfPages = shelfPages.filter(e => e.page !== page)
+        page.destroy()
     }
     // The reader's text zoom (Hyperbox UI "Reader zoom"): one of `zoomSteps`, for every page.
     property real textZoom: 1

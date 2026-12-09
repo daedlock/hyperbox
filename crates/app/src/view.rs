@@ -5,6 +5,7 @@
 use hyperbox_core::contract::model::{
     Account, Address, Folder, FolderRole, MessageBody, MessageMeta, Timestamp,
 };
+use hyperbox_core::contract::source::DraftMirror;
 use serde::Serialize;
 
 use crate::plain::Block;
@@ -73,6 +74,12 @@ pub struct MessageView {
     /// The body is still on its way (contract v8): the card shows the loading box (artboard
     /// ReadLoading).
     pub loading: bool,
+    /// An unsent draft (the draft flag, or a message in Drafts): the reader marks it as a draft
+    /// (artboard ThreadDraft).
+    pub draft: bool,
+    /// The local draft that this message is the server copy of (`DraftMirror::key_in`): the
+    /// reader shows that draft once, as its line or its open box, not as this card too.
+    pub draft_key: Option<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -127,6 +134,10 @@ pub fn reader(
             .map(|(meta, body)| {
                 let html = crate::html::shows_html(body);
                 let plain = !html && crate::html::renders(body);
+                let draft = meta.flags.draft
+                    || folders.iter().any(|f| {
+                        f.role == Some(FolderRole::Drafts) && meta.folders.contains(&f.id)
+                    });
                 MessageView {
                     id: meta.id.0,
                     from: if is_own(&meta.from, account) {
@@ -186,6 +197,13 @@ pub fn reader(
                     unread: !meta.flags.seen,
                     starred: meta.flags.starred,
                     loading: body.missing,
+                    draft,
+                    draft_key: meta
+                        .message_id
+                        .as_deref()
+                        .filter(|_| draft)
+                        .and_then(DraftMirror::key_in)
+                        .map(str::to_owned),
                 }
             })
             .collect(),
@@ -351,6 +369,48 @@ mod tests {
             reader(&thread, &account(), &folders, &[&account().address]).folders,
             ["Inbox", "Travel"]
         );
+    }
+
+    #[test]
+    fn drafts_are_marked_and_name_the_local_draft_they_copy() {
+        let me = person(None, "me@example.com");
+        let lina = person(Some("Lina"), "lina@example.com");
+        let folders = [
+            folder(1, "Inbox", Some(FolderRole::Inbox)),
+            folder(2, "Drafts", Some(FolderRole::Drafts)),
+        ];
+        let received = MessageMeta {
+            message_id: Some(DraftMirror::message_id_of("not-a-draft")),
+            ..message(lina.clone(), vec![me.clone()], vec![FolderId(1)])
+        };
+        let flagged = MessageMeta {
+            id: MessageId(8),
+            message_id: Some(DraftMirror::message_id_of("k1")),
+            flags: Flags {
+                draft: true,
+                ..Flags::default()
+            },
+            ..message(me.clone(), vec![lina.clone()], vec![])
+        };
+        let foreign = MessageMeta {
+            id: MessageId(9),
+            message_id: Some("<abc@mail.example.com>".into()),
+            ..message(me, vec![lina], vec![FolderId(2)])
+        };
+        let thread = [
+            (received, MessageBody::default()),
+            (flagged, MessageBody::default()),
+            (foreign, MessageBody::default()),
+        ];
+        let view = reader(&thread, &account(), &folders, &[&account().address]);
+        let marks: Vec<_> = view
+            .messages
+            .iter()
+            .map(|m| (m.draft, m.draft_key.as_deref()))
+            .collect();
+        // A received message with a draft-like Message-ID is no draft; a draft written in
+        // another app (in Drafts, its own Message-ID) is a draft of no local draft.
+        assert_eq!(marks, [(false, None), (true, Some("k1")), (true, None)]);
     }
 
     #[test]

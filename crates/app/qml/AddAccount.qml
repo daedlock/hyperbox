@@ -744,6 +744,7 @@ Rectangle {
 
     // SetupProton: Bridge on this computer, then its password, then its certificate.
     function setUpBridge() {
+        bridgeMissingTold = false
         problem = null
         password = ""
         step = "proton"
@@ -1390,6 +1391,7 @@ Rectangle {
     }
     Component.onCompleted: {
         if (firstRun) Analytics.step("started", "")
+        Analytics.setupPage(step, usageProvider, firstRun)
         onboarding = firstRun
         resizing.start()
         show()
@@ -1434,6 +1436,31 @@ Rectangle {
         interval: root.bridgeRetryAfter
         repeat: true
         onTriggered: root.findBridge()
+    }
+
+    // Usage data (docs/adr/0026): each setup page that shows and each problem it shows, by kind
+    // only, so the drop-off between "provider chosen" and "signed in" has a reason.
+    readonly property string usageProvider: {
+        const p = profile !== "" ? profile : found?.profile ?? ""
+        return p === "google" ? "gmail" : p === "" || p === "generic" ? "imap" : p
+    }
+    function setupFailed(kind, side) {
+        Analytics.setupFailed(step, kind, side ?? "", usageProvider, firstRun)
+    }
+    onStepChanged: Analytics.setupPage(step, usageProvider, firstRun)
+    onProblemChanged: if (problem?.kind) setupFailed(problem.kind, problem.side)
+    onCalendarProblemChanged: if (calendarProblem) setupFailed(calendarProblem.kind)
+    onClientFileChanged: if (clientFile && !clientFile.ok) setupFailed(clientFile.kind)
+    onCalendarSignInChanged: if (calendarSignIn === "failed") setupFailed("failed")
+    // A refusal page shown again from the app password or own app path is not a new refusal.
+    onGoogleErrorChanged: if (googleError && googleError !== lastRefusal) setupFailed(googleError.state)
+    onGoogleBlockedChanged: if (googleBlocked) setupFailed("googleBlocked")
+    // Bridge is looked for again every few seconds: one event per visit of the page.
+    property bool bridgeMissingTold: false
+    onBridgeChanged: {
+        if (bridge !== "notRunning" || bridgeMissingTold) return
+        bridgeMissingTold = true
+        setupFailed("bridgeNotRunning")
     }
 
     // ---- Parts ----

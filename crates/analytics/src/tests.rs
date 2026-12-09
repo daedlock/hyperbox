@@ -715,6 +715,24 @@ fn every_event() -> Vec<Event> {
             provider: Some(Provider::Gmail),
         });
     }
+    for &page in SetupPage::ALL {
+        all.push(Event::SetupPageShown {
+            page,
+            provider: Some(Provider::Gmail),
+            place: Where::Onboarding,
+        });
+    }
+    for &reason in SetupReason::ALL {
+        for &side in SetupSide::ALL {
+            all.push(Event::SetupFailed {
+                page: SetupPage::Address,
+                reason,
+                side: Some(side),
+                provider: Some(Provider::Imap),
+                place: Where::Settings,
+            });
+        }
+    }
     for &v in View::ALL {
         all.push(Event::FeatureUsed {
             feature: Feature::CalendarView,
@@ -960,4 +978,26 @@ fn every_event_and_property_is_in_the_workers_schema() {
                 .collect::<Vec<_>>()
         )
     );
+}
+
+#[test]
+fn setup_names_come_from_the_qml_names() {
+    assert_eq!(
+        SetupPage::of_step("gmailPassword"),
+        Some(SetupPage::GmailPassword)
+    );
+    assert_eq!(
+        SetupPage::of_step("microsoftConfirm"),
+        Some(SetupPage::MicrosoftConfirm)
+    );
+    assert_eq!(SetupPage::of_step("address"), Some(SetupPage::Address));
+    assert_eq!(SetupPage::of_step("somewhere"), None);
+    assert_eq!(
+        SetupReason::of_kind("refusedAdmin"),
+        SetupReason::RefusedAdmin
+    );
+    assert_eq!(SetupReason::of_kind("not_found"), SetupReason::NotFound);
+    assert_eq!(SetupReason::of_kind("timedOut"), SetupReason::TimedOut);
+    // A kind added to the UI later still counts.
+    assert_eq!(SetupReason::of_kind("microsoft"), SetupReason::Other);
 }

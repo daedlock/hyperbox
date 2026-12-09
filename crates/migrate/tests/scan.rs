@@ -628,19 +628,45 @@ fn a_profile_folder_in_a_link_loop_gives_no_account() {
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the scan did not end, or it panicked");
     assert!(apps.iter().all(|a| a.accounts.is_empty()), "{apps:#?}");
+    // The folder once: not each file in it (`user.js` is not there at all), and not once more
+    // for the profile, though Thunderbird and Betterbird both read the folder.
     let problems: Vec<&ScanProblem> = apps.iter().flat_map(|a| &a.problems).collect();
-    let unreadable = |name: &str| ScanProblem::Unreadable {
-        path: profile.join(name),
-    };
     assert_eq!(
         problems,
-        [
-            &unreadable("compatibility.ini"),
-            &unreadable("prefs.js"),
-            &unreadable("user.js")
-        ],
-        "each file once, though Thunderbird and Betterbird both read the folder"
+        [&ScanProblem::Unreadable { path: profile }],
+        "{apps:#?}"
     );
+    assert_eq!(apps.len(), 1, "{apps:#?}");
+}
+
+/// A profile folder without permission, as another user's: one problem, the folder.
+#[test]
+fn a_profile_folder_that_does_not_open_is_one_problem() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let base = home.path().join(".thunderbird");
+    let profile = base.join("x.default");
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::write(
+        base.join("profiles.ini"),
+        "[Profile0]\nName=default\nIsRelative=1\nPath=x.default\nDefault=1\n",
+    )
+    .unwrap();
+    std::fs::write(profile.join("prefs.js"), "").unwrap();
+    std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(profile.join("prefs.js")).is_ok() {
+        // Running as root: permissions do not stop it, so there is nothing to see.
+        return;
+    }
+    let apps = scan(&Roots::under(home.path(), Platform::Linux));
+    std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let problems: Vec<&ScanProblem> = apps.iter().flat_map(|a| &a.problems).collect();
+    assert_eq!(
+        problems,
+        [&ScanProblem::Unreadable { path: profile }],
+        "{apps:#?}"
+    );
+    assert_eq!(apps.len(), 1, "{apps:#?}");
 }
 
 #[test]

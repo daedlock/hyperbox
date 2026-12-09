@@ -40,7 +40,8 @@ pub struct FoundApp {
 /// Something the scan could not read.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ScanProblem {
-    /// A config file that exists but did not read (no permission, too large).
+    /// A config file that exists but did not read (no permission, too large), or the folder
+    /// of config files that does not open (no permission, a link that loops).
     Unreadable { path: PathBuf },
 }
 

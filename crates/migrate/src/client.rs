@@ -90,6 +90,19 @@ pub struct Profile {
     pub name: String,
 }
 
+/// What did not read: the file, or the folder on its way that does not open (no permission, a
+/// link that loops). In such a folder every file fails, the ones that are not there too, so
+/// its files are one problem: the folder.
+fn unreadable_part(path: &Path) -> &Path {
+    let mut part = path;
+    while std::fs::symlink_metadata(part).is_err()
+        && let Some(parent) = part.parent()
+    {
+        part = parent;
+    }
+    part
+}
+
 /// The most entries a scan reads from one folder. A person has a few; a folder with more is not
 /// an app's config.
 const MAX_ENTRIES: usize = 512;
@@ -132,9 +145,14 @@ impl<'a> Files<'a> {
             Ok(bytes) => Some(bytes),
             Err(ReadError::Missing) => None,
             Err(ReadError::Unreadable) => {
-                self.problems.push(ScanProblem::Unreadable {
-                    path: path.to_path_buf(),
-                });
+                let path = unreadable_part(path).to_path_buf();
+                if !self
+                    .problems
+                    .iter()
+                    .any(|p| matches!(p, ScanProblem::Unreadable { path: told } if *told == path))
+                {
+                    self.problems.push(ScanProblem::Unreadable { path });
+                }
                 None
             }
         }

@@ -1,5 +1,6 @@
 [
     Seen {
+        app: "thunderbird",
         profile: "w1v1kb45.default-default",
         profile_name: "default-default",
         accounts: [
@@ -122,6 +123,7 @@
         problems: [],
     },
     Seen {
+        app: "thunderbird",
         profile: "wl0xaiip.second",
         profile_name: "second",
         accounts: [

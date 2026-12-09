@@ -78,7 +78,7 @@ The bridge and the UI name no client: they show `App.id` and `App.name`.
 <!-- support-matrix:start -->
 | App | Linux | Linux Flatpak | Linux Snap | macOS |
 | --- | --- | --- | --- | --- |
-| Thunderbird | `~/.thunderbird`<br>`~/.config/thunderbird` | `~/.var/app/org.mozilla.thunderbird/.thunderbird`<br>`~/.var/app/org.mozilla.thunderbird_esr/.thunderbird`<br>`~/.var/app/org.mozilla.Thunderbird/.thunderbird` | `~/snap/thunderbird/common/.thunderbird` | `~/Library/Thunderbird` |
+| Thunderbird | `~/.thunderbird`<br>`~/.config/thunderbird` | `~/.var/app/org.mozilla.thunderbird/.thunderbird`<br>`~/.var/app/org.mozilla.thunderbird_esr/.thunderbird`<br>`~/.var/app/org.mozilla.Thunderbird/.thunderbird` | `~/snap/thunderbird/common/.thunderbird`<br>`~/snap/thunderbird/current/.config/thunderbird` | `~/Library/Thunderbird` |
 | Betterbird | `~/.thunderbird`<br>`~/.config/thunderbird` | `~/.var/app/eu.betterbird.Betterbird/.thunderbird` | — | `~/Library/Thunderbird` |
 | SeaMonkey | `~/.mozilla/seamonkey` | — | — | `~/Library/Application Support/SeaMonkey` |
 | Geary | `~/.config/geary` | `~/.var/app/org.gnome.Geary/config/geary` | — | — |

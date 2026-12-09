@@ -1,0 +1,9 @@
+[Defaults]
+Profile=Default
+
+[PROFILE_Default]
+EmailAddress=alice@example.net
+FullName=Alice Example
+Organization=
+ReplyAddr=
+ServerType=

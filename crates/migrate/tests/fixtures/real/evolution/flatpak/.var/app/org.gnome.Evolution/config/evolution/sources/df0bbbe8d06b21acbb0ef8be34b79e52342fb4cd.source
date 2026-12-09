@@ -1,0 +1,30 @@
+[Data Source]
+DisplayName=bob@example.org
+Enabled=true
+Parent=4f55a1efcbf839d38371db53e2ca839984ecf184
+
+[Mail Submission]
+SentFolder=folder://4f55a1efcbf839d38371db53e2ca839984ecf184/Sent
+TransportUid=bc541a89b2e5d33344644939159a81706b2b1c70
+RepliesToOriginFolder=false
+UseSentFolder=true
+
+[Mail Composition]
+Bcc=
+Cc=
+DraftsFolder=folder://4f55a1efcbf839d38371db53e2ca839984ecf184/Drafts
+ReplyStyle=default
+SignImip=true
+TemplatesFolder=folder://local/Templates
+StartBottom=inconsistent
+TopSignature=inconsistent
+Language=
+ComposerMode=
+
+[Mail Identity]
+Address=bob@example.org
+Aliases=
+Name=bob@example.org
+Organization=
+ReplyTo=
+SignatureUid=none

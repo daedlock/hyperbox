@@ -1,0 +1,16 @@
+[cache]
+AccountIdentity=1531049158
+IntervalCheckTime=60
+TrashCollectionMigrated=true
+UseDefaultIdentity=false
+
+[idle]
+IdleRidPath=/INBOX,imap://bob@example.org@mail.example.net/
+
+[network]
+Authentication=0
+ImapPort=143
+ImapServer=mail.example.net
+Safety=STARTTLS
+UserName=bob@example.org
+name=IMAP Account

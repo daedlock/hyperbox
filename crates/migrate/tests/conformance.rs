@@ -4,12 +4,16 @@
 //! `expected.txt`, the accounts the scan must find there. Then, for every client:
 //! - the scan of the fixture finds exactly the expected accounts, from this client only;
 //! - the same files at each of the client's locations, on its platform, give the same accounts
-//!   with that location's install (the first location wins when two are one folder);
+//!   with that location's install (the first location wins when two are one folder), and on
+//!   another platform none, unless the client looks in the same folder there;
 //! - each config file cut short, cut at random, with random bytes, empty, a folder, a FIFO, a link
 //!   that loops, too large or with no permission never panics or hangs the scan, and gives no
 //!   account that is not expected;
 //! - a profile whose files are all empty, all unreadable, all too large or all looping links, a
 //!   folder that is a looping link, and no folder at all give no account.
+//!
+//! Every other home that a real app wrote (`tests/fixtures/real/<id>/<install>/`: `flatpak…`,
+//! `snap…`, `tarball…`, `macos…`) finds its own `expected.txt`, in a location of that install.
 //!
 //! `HYPERBOX_BLESS=1` writes each `expected.txt` from the scan: compare it with what the app
 //! shows before you commit it. The support matrix in docs/adr/0027 is made from `CLIENTS`: a
@@ -69,26 +73,48 @@ fn fixture_location(client: &dyn MailClient) -> (Location, PathBuf) {
 #[derive(Debug, PartialEq)]
 #[allow(dead_code)] // Read through Debug, the text of `expected.txt`.
 struct Seen {
+    app: &'static str,
     profile: PathBuf,
     profile_name: String,
     accounts: Vec<FoundAccount>,
     problems: Vec<ScanProblem>,
 }
 
-fn seen(apps: &[FoundApp], location_dir: &Path) -> String {
+fn seen(apps: &[FoundApp], roots: &Roots) -> String {
     let list: Vec<Seen> = apps
         .iter()
         .map(|a| Seen {
+            app: a.app.id,
             profile: a
                 .profile
-                .strip_prefix(location_dir)
-                .map_or_else(|_| a.profile.clone(), Path::to_path_buf),
+                .strip_prefix(location_of(a, roots).1)
+                .unwrap()
+                .to_path_buf(),
             profile_name: a.profile_name.clone(),
             accounts: a.accounts.clone(),
             problems: a.problems.clone(),
         })
         .collect();
     format!("{list:#?}\n")
+}
+
+/// The client of a found app.
+fn client_of(app: &FoundApp) -> &'static dyn MailClient {
+    *CLIENTS.iter().find(|c| c.app() == app.app).unwrap()
+}
+
+/// The location of the found app's client whose folder holds the profile, and that folder: of
+/// the locations with that folder, the one of the found install.
+fn location_of(app: &FoundApp, roots: &Roots) -> (Location, PathBuf) {
+    let client = client_of(app);
+    client
+        .locations()
+        .iter()
+        .filter(|l| l.platform == roots.platform)
+        .map(|l| (*l, l.dir(roots)))
+        .filter(|(_, dir)| app.profile.starts_with(dir))
+        .max_by_key(|(l, dir)| (dir.as_os_str().len(), l.install == app.install))
+        .unwrap_or_else(|| panic!("{} is in no location: {app:#?}", app.profile.display()))
 }
 
 /// Every file of a fixture home, relative to it, but its `expected.txt`.
@@ -168,9 +194,8 @@ fn expected(client: &dyn MailClient) -> Option<String> {
     let (home, _) = fixture(client);
     let path = home.join("expected.txt");
     if std::env::var_os("HYPERBOX_BLESS").is_some() {
-        let (_, dir) = fixture_location(client);
-        let apps = scan(&Roots::under(&home, fixture(client).1));
-        std::fs::write(&path, seen(&apps, &dir)).unwrap();
+        let roots = Roots::under(&home, fixture(client).1);
+        std::fs::write(&path, seen(&scan(&roots), &roots)).unwrap();
         return None;
     }
     Some(std::fs::read_to_string(&path).unwrap_or_else(|_| {
@@ -213,8 +238,9 @@ fn every_client_finds_its_expected_accounts() {
             continue;
         };
         let (home, platform) = fixture(*client);
-        let (location, dir) = fixture_location(*client);
-        let apps = scan(&Roots::under(&home, platform));
+        let (location, _) = fixture_location(*client);
+        let roots = Roots::under(&home, platform);
+        let apps = scan(&roots);
         assert!(
             apps.iter().any(|a| !a.accounts.is_empty()),
             "{id}: the fixture has no account"
@@ -228,7 +254,7 @@ fn every_client_finds_its_expected_accounts() {
             apps.iter().all(|a| a.problems.is_empty()),
             "{id}: {apps:#?}"
         );
-        assert_eq!(seen(&apps, &dir), expected, "{id}");
+        assert_eq!(seen(&apps, &roots), expected, "{id}");
     }
 }
 
@@ -248,9 +274,104 @@ fn every_location_finds_the_accounts() {
                     .all(|a| a.app == client.app() && a.install == install),
                 "{what}: expected {install:?} of this app only: {apps:#?}"
             );
-            assert_eq!(seen(&apps, &dir), expected, "{what}");
+            assert_eq!(seen(&apps, &roots), expected, "{what}");
+            // On the other platforms the folder is found only when the client looks there too
+            // (Claws Mail's `~/.claws-mail`).
+            for platform in [Platform::Linux, Platform::MacOs] {
+                let other = Roots::under(&roots.home, platform);
+                if platform == location.platform
+                    || client
+                        .locations()
+                        .iter()
+                        .any(|l| l.platform == platform && l.dir(&other) == dir)
+                {
+                    continue;
+                }
+                let apps = scan_within(&other, &what);
+                assert!(
+                    apps.iter().all(|a| a.accounts.is_empty()),
+                    "{what}: found on {platform:?}: {apps:#?}"
+                );
+            }
         }
     }
+}
+
+/// The kind of install that a home of the real app was made with, by its folder's name:
+/// `flatpak…`, `snap…`, else native (`native`, `tarball…`, `macos…`).
+fn install_kind(install: Install) -> &'static str {
+    match install {
+        Install::Native => "native",
+        Install::Flatpak(_) => "flatpak",
+        Install::Snap(_) => "snap",
+    }
+}
+
+#[test]
+fn every_real_home_finds_its_expected_accounts() {
+    // Each home that a real app wrote, in each install it ran in: the scan finds its
+    // `expected.txt` (checked against what the app shows), in a location of that install.
+    let real = manifest().join("tests/fixtures/real");
+    let bless = std::env::var_os("HYPERBOX_BLESS").is_some();
+    let mut homes = 0;
+    for client in CLIENTS {
+        let Ok(variants) = std::fs::read_dir(real.join(client.app().id)) else {
+            continue;
+        };
+        for variant in variants.map(|v| v.unwrap().path()) {
+            let expected = variant.join("expected.txt");
+            if !expected.is_file() && !bless {
+                continue;
+            }
+            let name = variant.file_name().unwrap().to_string_lossy().into_owned();
+            let platform = if name.starts_with("macos") {
+                Platform::MacOs
+            } else {
+                Platform::Linux
+            };
+            let kind = ["flatpak", "snap"]
+                .into_iter()
+                .find(|k| name.starts_with(k))
+                .unwrap_or("native");
+            let roots = Roots::under(&variant, platform);
+            let apps = scan(&roots);
+            if bless {
+                std::fs::write(&expected, seen(&apps, &roots)).unwrap();
+                continue;
+            }
+            homes += 1;
+            let what = format!("{}/{name}", client.app().id);
+            assert!(
+                apps.iter().any(|a| a.app == client.app()),
+                "{what}: nothing found: {apps:#?}"
+            );
+            // A home can hold another app too (Betterbird beside Thunderbird).
+            for app in &apps {
+                // The location of the install the app ran in holds the profile. The scan names
+                // the first location with that folder (a Flatpak in the home folder is native).
+                let client = client_of(app);
+                let dir = location_of(app, &roots).1;
+                let location = client
+                    .locations()
+                    .iter()
+                    .find(|l| {
+                        l.platform == platform
+                            && l.dir(&roots) == dir
+                            && install_kind(l.install) == kind
+                    })
+                    .unwrap_or_else(|| {
+                        panic!("{what}: no {kind} location holds {}", dir.display())
+                    });
+                assert_eq!(app.install, install_at(client, location, &roots), "{what}");
+            }
+            assert_eq!(
+                seen(&apps, &roots),
+                std::fs::read_to_string(&expected).unwrap(),
+                "{what}"
+            );
+        }
+    }
+    assert!(bless || homes >= CLIENTS.len(), "{homes} real homes");
 }
 
 /// The addresses of the expected accounts.

@@ -1,0 +1,59 @@
+[General]
+Default Identity=401551994
+
+[Identity #0]
+Attach Vcard=false
+Autocrypt=false
+Autocrypt Prefer=false
+Default Domain=agent-env
+Dictionary=American English (United States)
+Disable Fcc=false
+Disable Spam=false
+Drafts=7
+Email Address=alice@example.net
+Email Aliases=alice.home@example.net
+FaceEnabled=false
+Fcc=5
+Identity=Alice Example (example.net)
+Image Location=
+Inline Signature=
+Inlined Html=false
+Name=Alice Example
+Override Encryption Defaults=false
+Pgp Auto Encrypt=false
+Pgp Auto Sign=false
+Preferred Crypto Message Format=auto
+Signature Enabled=false
+Signature Type=inline
+Templates=9
+Transport=725522467
+VCardFile=/home/hbkontact/.var/app/org.kde.kontact/data/kmail2/Alice Example (example.net).vcf
+Warn not Encrypt=false
+X-FaceEnabled=false
+uoid=401551994
+
+[Identity #1]
+Default Domain=agent-env
+Disable Fcc=false
+Disable Spam=false
+Email Address=bob@example.org
+Identity=Bob Example (example.org)
+Image Location=
+Inline Signature=
+Name=Bob Example
+Override Encryption Defaults=false
+Signature Enabled=false
+Transport=523660344
+uoid=1531049158
+
+[Identity #2]
+Default Domain=agent-env
+Disable Fcc=false
+Disable Spam=false
+Identity=Unknown
+Image Location=
+Inline Signature=
+Name=Unknown
+Override Encryption Defaults=false
+Signature Enabled=false
+uoid=788176646

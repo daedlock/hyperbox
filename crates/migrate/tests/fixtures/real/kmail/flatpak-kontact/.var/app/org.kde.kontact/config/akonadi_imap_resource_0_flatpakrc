@@ -1,0 +1,14 @@
+[cache]
+AccountIdentity=401551994
+IntervalCheckTime=60
+TrashCollection=8
+TrashCollectionMigrated=true
+
+[idle]
+IdleRidPath=/INBOX,imap://alice@example.net@mail.example.net/
+
+[network]
+Authentication=0
+ImapServer=mail.example.net
+UserName=alice@example.net
+name=Work

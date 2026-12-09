@@ -26,6 +26,7 @@ impl MailClient for Betterbird {
                 base: Base::Home,
                 path: ".thunderbird",
             },
+            // Betterbird 153 took Thunderbird 154's XDG folder (Mozilla bug 2007074).
             Location {
                 platform: Linux,
                 install: Install::Native,

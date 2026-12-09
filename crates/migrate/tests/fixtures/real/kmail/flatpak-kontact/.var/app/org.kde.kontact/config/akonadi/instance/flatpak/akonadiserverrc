@@ -1,0 +1,8 @@
+[Debug]
+Tracer=null
+
+[%General]
+Driver=QSQLITE
+
+[QSQLITE]
+Name=/home/hbkontact/.var/app/org.kde.kontact/data/akonadi/instance/flatpak/akonadi.db

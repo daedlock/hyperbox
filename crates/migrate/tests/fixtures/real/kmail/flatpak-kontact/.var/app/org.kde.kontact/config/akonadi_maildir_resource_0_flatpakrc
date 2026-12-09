@@ -1,0 +1,3 @@
+[General]
+Path[$e]=$HOME/.var/app/org.kde.kontact/data/local-mail
+TopLevelIsContainer=true

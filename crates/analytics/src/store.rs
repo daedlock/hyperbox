@@ -26,6 +26,10 @@ pub struct Queued {
     /// Milliseconds since 1970.
     pub at: u64,
     pub props: Map<String, Value>,
+    /// The ID of the run that made it; empty for the events of an earlier run (a crash it left)
+    /// and for events kept by an older version.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub run: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -110,8 +114,8 @@ impl State {
     }
 
     /// The counts of an earlier minute as events, stamped at that minute's end, and the counts
-    /// cleared for `minute`.
-    pub fn roll(&mut self, minute: u64) {
+    /// cleared for `minute`. `run` is the run they were counted in.
+    pub fn roll(&mut self, minute: u64, run: &str) {
         if self.minute == minute {
             return;
         }
@@ -122,6 +126,7 @@ impl State {
                     event: event.name().to_owned(),
                     at,
                     props: event.props(),
+                    run: run.to_owned(),
                 });
             }
         }

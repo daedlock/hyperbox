@@ -44,6 +44,8 @@ export function current(event: string, props: unknown): string | undefined {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** A run's ID: a UUID v7 (its start time first), as PostHog wants a session ID. */
+const RUN = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 /** An event older than the app keeps it, or from the future, is dropped. */
 const MAX_AGE_MS = 8 * 24 * 3600 * 1000;
 const MAX_AHEAD_MS = 3600 * 1000;
@@ -73,7 +75,7 @@ function pick(rules: Record<string, Rule>, given: unknown): Props {
 export interface Checked {
   id: string;
   common: Props;
-  events: { event: string; at: number; props: Props }[];
+  events: { event: string; at: number; props: Props; run?: string }[];
 }
 
 /**
@@ -97,11 +99,17 @@ export function check(body: unknown, now: number): Checked | null {
   const events: Checked["events"] = [];
   for (const e of b.events.slice(0, MAX_EVENTS)) {
     if (!e || typeof e !== "object") continue;
-    const { event: given, at, props } = e as { event?: unknown; at?: unknown; props?: unknown };
+    const { event: given, at, props, run } = e as { event?: unknown; at?: unknown; props?: unknown; run?: unknown };
     const event = typeof given === "string" && !given.startsWith("$") ? current(given, props) : undefined;
     if (event === undefined || !Object.hasOwn(RULES, event)) continue;
     if (typeof at !== "number" || at < now - MAX_AGE_MS || at > now + MAX_AHEAD_MS) continue;
-    events.push({ event, at, props: event === given ? pick(RULES[event], props) : fromLegacy(event, props) });
+    events.push({
+      event,
+      at,
+      props: event === given ? pick(RULES[event], props) : fromLegacy(event, props),
+      // The run that made it (a UUID v7, one per start): PostHog's session.
+      ...(typeof run === "string" && RUN.test(run) ? { run } : {}),
+    });
   }
   return { id: b.id, common: pick(schema.common as Record<string, Rule>, b.common), events };
 }

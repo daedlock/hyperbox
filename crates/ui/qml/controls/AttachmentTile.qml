@@ -1,16 +1,16 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Effects
-import QtQuick.Pdf
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
 // A file on a message as a tile with a thumbnail (components/AttachmentPreview README
 // "Tiles", attachments.md C1–C16):
 //     AttachmentTile { name: "balcony.jpg"; size: "29 KB"; kind: "image"; source: localCopy }
-// `source` is the file on this computer: an image or a PDF then shows its thumbnail, made off the
-// GUI thread, crossfading in over the type icon at the same size. The preview icon, Space or Enter
-// opens the previewer (`previewClicked`); a click elsewhere focuses the tile. Left and Right ask
+// `source` is the file on this computer: an image then shows its thumbnail, decoded off the GUI
+// thread, crossfading in over the type icon at the same size. A PDF shows only its cached
+// thumbnail (`thumbnailSource`), which the app renders off the GUI thread with its own document.
+// The preview icon, Space or Enter opens the previewer (`previewClicked`); a click elsewhere focuses the tile. Left and Right ask
 // the row for the next tile (`stepRequested`). The composer keeps the 32 px Attachment chip.
 T.Control {
     id: root
@@ -22,7 +22,7 @@ T.Control {
     // The file on this computer (a file URL), else empty.
     property url source
     // Its cached thumbnail (a PNG made on this computer), else empty: shown even when
-    // the file itself is not here.
+    // the file itself is not here. The only thumbnail of a PDF.
     property url thumbnailSource
     // rest | downloading | saved | failed | gone (named `phase`, as `state` is Item's own)
     property string phase: "rest"
@@ -217,9 +217,8 @@ T.Control {
                 Loader {
                     id: thumbnail
                     anchors.fill: parent
-                    active: (String(root.source) !== "" || String(root.thumbnailSource) !== "")
-                        && !root.runsCode && root.phase !== "failed"
-                        && (root.kind === "image" || root.kind === "pdf")
+                    active: !root.runsCode && root.phase !== "failed" && (String(root.thumbnailSource) !== ""
+                        ? root.kind === "image" || root.kind === "pdf" : root.kind === "image" && String(root.source) !== "")
                     sourceComponent: root.kind === "pdf" ? pdfThumb : imageThumb
                 }
             }
@@ -393,11 +392,13 @@ T.Control {
     }
 
     // A PDF: the top of its first page, inset 12px 28px 0 with a 1px line around it
-    // (.hb-tile__pdf, .hb-tile__page). Rendered off the GUI thread.
+    // (.hb-tile__pdf, .hb-tile__page), from the cached thumbnail. Never Qt PDF's PdfPageImage here:
+    // it hands its document's file and QPdfDocument to the image reader thread, which goes on
+    // reading both after a tile that goes (a list that changes rows) has freed them.
     Component {
         id: pdfThumb
         Item {
-            readonly property bool ready: pageLoader.item?.ready ?? false
+            readonly property bool ready: page.ready
             opacity: ready ? 1 : 0
             Behavior on opacity {
                 NumberAnimation {
@@ -409,16 +410,15 @@ T.Control {
             Item {
                 anchors { fill: parent; topMargin: 12; leftMargin: 28; rightMargin: 28 }
                 clip: true
-                // The page's own paper (content, not a theme color): Qt PDF renders it clear.
-                Rectangle {
-                    anchors.fill: pageLoader
-                    color: "white"
-                }
-                // The cached page 1; Qt PDF renders it only when there is none.
-                Loader {
-                    id: pageLoader
+                // The thumbnail is the page on its white paper.
+                Image {
+                    id: page
+                    readonly property bool ready: status === Image.Ready
                     anchors { left: parent.left; right: parent.right; top: parent.top }
-                    sourceComponent: String(root.thumbnailSource) !== "" ? cachedPage : renderedPage
+                    asynchronous: true
+                    fillMode: Image.PreserveAspectFit
+                    sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
+                    source: root.thumbnailSource
                 }
                 Rectangle {
                     anchors.fill: parent
@@ -426,31 +426,6 @@ T.Control {
                     border.width: 1
                     border.color: Theme.line
                 }
-            }
-        }
-    }
-    Component {
-        id: cachedPage
-        Image {
-            readonly property bool ready: status === Image.Ready
-            asynchronous: true
-            fillMode: Image.PreserveAspectFit
-            sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
-            source: root.thumbnailSource
-        }
-    }
-    Component {
-        id: renderedPage
-        PdfPageImage {
-            readonly property bool ready: status === Image.Ready
-            document: pdf.status === PdfDocument.Ready ? pdf : null
-            currentFrame: 0
-            asynchronous: true
-            fillMode: Image.PreserveAspectFit
-            sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
-            PdfDocument {
-                id: pdf
-                source: root.source
             }
         }
     }

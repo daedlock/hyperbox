@@ -52,6 +52,25 @@ pub mod qobject {
         #[qinvokable]
         fn step(self: &Analytics, step: &QString, provider: &QString);
 
+        /// A page of account setup showed (AddAccount's `step`); `first_run` says it is the first
+        /// run's setup, not one from Settings.
+        #[qinvokable]
+        #[cxx_name = "setupPage"]
+        fn setup_page(self: &Analytics, step: &QString, provider: &QString, first_run: bool);
+
+        /// A page of account setup showed a problem: its `kind` (or a sign-in's `state`), and
+        /// the server (`imap`, `smtp`) when a test failed.
+        #[qinvokable]
+        #[cxx_name = "setupFailed"]
+        fn setup_failed(
+            self: &Analytics,
+            step: &QString,
+            kind: &QString,
+            side: &QString,
+            provider: &QString,
+            first_run: bool,
+        );
+
         /// The first frame is on show, at this device pixel ratio.
         #[qinvokable]
         fn started(self: &Analytics, scale: f64);
@@ -62,9 +81,14 @@ pub mod qobject {
         fn render_fallback(self: &Analytics);
 
         /// What is on show now ("mail", "calendar", "settings", "compose", "booking"), for a
-        /// hang or a crash.
+        /// hang or a crash; a change goes out as `app.screen.viewed`.
         #[qinvokable]
         fn screen(self: &Analytics, screen: &QString);
+
+        /// The main window was shown again or hidden (closed to the tray or the menu bar).
+        #[qinvokable]
+        #[cxx_name = "windowShown"]
+        fn window_shown(self: &Analytics, shown: bool);
     }
 }
 
@@ -81,8 +105,8 @@ use cxx_qt_lib::QString;
 use hyperbox_analytics::{
     Active, Analytics as Service, Arch, Common, Config, Count, Desktop, Detail, ErrorKind, Event,
     Feature, Gpu, HttpTransport, Install, Mailbox, Os, Page, Provider, Screen, Session, Settings,
-    Setup, SourcePlace, StackReport, Started, Step, SyncKind, Transport, UpdateStep, Version, Via,
-    View, Where,
+    Setup, SetupPage, SetupReason, SetupSide, SourcePlace, StackReport, Started, Step, SyncKind,
+    Transport, UpdateStep, Version, Via, View, Where,
 };
 use hyperbox_core::profile;
 use hyperbox_crash::Stack;
@@ -170,11 +194,14 @@ fn blocked() -> bool {
         .any(|name| std::env::var_os(name).is_some_and(|v| v == "1"))
 }
 
-/// The clean end of a run: what waits is saved for the next start (nothing is sent, so the quit
-/// never waits for the network), then the mark goes; the analytics thread writes no mark after
-/// its quit.
+/// The clean end of a run: `app.quit`, then what waits goes out (for at most 2 s; the rest waits
+/// for the next start), then the mark goes; the analytics thread writes no mark after its quit.
 pub fn quit() {
     if let Some(analytics) = hyperbox_analytics::global() {
+        analytics.record(Event::AppQuit {
+            ran_s: START.get().map_or(0, |s| s.elapsed().as_secs()),
+            screen: current_screen(),
+        });
         analytics.quit();
     }
     let _ = fs::remove_file(profile::home().join(RUNNING));
@@ -485,6 +512,14 @@ impl Default for AnalyticsRust {
     }
 }
 
+fn setup_place(first_run: bool) -> Where {
+    if first_run {
+        Where::Onboarding
+    } else {
+        Where::Settings
+    }
+}
+
 impl qobject::Analytics {
     fn switch(mut self: Pin<&mut Self>, on: bool, place: &QString) {
         if self.blocked {
@@ -559,6 +594,35 @@ impl qobject::Analytics {
         }
     }
 
+    fn setup_page(&self, step: &QString, provider: &QString, first_run: bool) {
+        if let Some(page) = SetupPage::of_step(&step.to_string()) {
+            hyperbox_analytics::record(Event::SetupPageShown {
+                page,
+                provider: Provider::parse(&provider.to_string()),
+                place: setup_place(first_run),
+            });
+        }
+    }
+
+    fn setup_failed(
+        &self,
+        step: &QString,
+        kind: &QString,
+        side: &QString,
+        provider: &QString,
+        first_run: bool,
+    ) {
+        if let Some(page) = SetupPage::of_step(&step.to_string()) {
+            hyperbox_analytics::record(Event::SetupFailed {
+                page,
+                reason: SetupReason::of_kind(&kind.to_string()),
+                side: SetupSide::parse(&side.to_string()),
+                provider: Provider::parse(&provider.to_string()),
+                place: setup_place(first_run),
+            });
+        }
+    }
+
     fn started(&self, scale: f64) {
         static ONCE: AtomicBool = AtomicBool::new(false);
         if ONCE.swap(true, Ordering::Relaxed) {
@@ -587,7 +651,15 @@ impl qobject::Analytics {
         let index = screen
             .and_then(|s| Screen::ALL.iter().position(|x| *x == s))
             .map_or(u8::MAX, |i| i as u8);
-        SCREEN.store(index, Ordering::Relaxed);
+        if SCREEN.swap(index, Ordering::Relaxed) != index
+            && let Some(screen) = screen
+        {
+            hyperbox_analytics::record(Event::ScreenViewed(screen));
+        }
+    }
+
+    fn window_shown(&self, shown: bool) {
+        hyperbox_analytics::record(Event::WindowShown(shown));
     }
 }
 

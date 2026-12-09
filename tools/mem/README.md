@@ -74,6 +74,7 @@ heaptrack, by heaptrack's own tables.
 
 ```sh
 python3 tools/mem/export_maildir.py <copy>/mail.sqlite <dir>      # Maildir++, a folder per Account
+chmod -R a+rwX <dir>                                               # Dovecot's user writes its index there
 python3 tools/soak.py --maildir <dir> --minutes 25 --trim
 ```
 

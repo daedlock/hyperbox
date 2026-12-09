@@ -48,6 +48,12 @@ use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 
 use codec::{Column, Json};
 
+/// The page cache of a connection, in KiB, unless it opens with its own
+/// ([`SqliteStore::open_with_cache`]). The app opens five connections, and a 64 MiB cache in each
+/// grew to about 350 MB of heap in a long session; opening a thread and the thread list were as
+/// fast with 8 MiB, as the system's file cache holds the pages.
+pub const CACHE_KIB: u32 = 8192;
+
 /// A [`Store`] in one SQLite database.
 pub struct SqliteStore {
     conn: Connection,
@@ -60,6 +66,33 @@ impl SqliteStore {
         let conn = Connection::open(path).db()?;
         use_wal(&conn)?;
         Self::new(conn)
+    }
+
+    /// [`SqliteStore::open`] with a page cache of at most `kib` KiB in place of the default
+    /// [`CACHE_KIB`]: for a connection that reads less (SQLite drops its least recently used
+    /// pages above it).
+    pub fn open_with_cache(path: impl AsRef<Path>, kib: u32) -> Result<Self> {
+        let store = Self::open(path)?;
+        store
+            .conn
+            .pragma_update(None, "cache_size", -i64::from(kib))
+            .db()?;
+        Ok(store)
+    }
+
+    /// The most this connection's page cache holds, in KiB.
+    pub fn cache_kib(&self) -> Result<u32> {
+        let size: i64 = self
+            .conn
+            .query_row("PRAGMA cache_size", [], |r| r.get(0))
+            .db()?;
+        // A positive size counts pages, a negative one KiB.
+        let page: i64 = self
+            .conn
+            .query_row("PRAGMA page_size", [], |r| r.get(0))
+            .db()?;
+        let kib = if size < 0 { -size } else { size * page / 1024 };
+        Ok(u32::try_from(kib).unwrap_or(u32::MAX))
     }
 
     /// A database in memory, for tests.
@@ -78,15 +111,12 @@ impl SqliteStore {
     }
 
     fn new(mut conn: Connection) -> Result<Self> {
-        // An 8 MiB page cache. The app opens five connections, and a 64 MiB cache in each grew
-        // to about 350 MB of heap in a long session; opening a thread and the thread list were
-        // as fast with 8 MiB, as the system's file cache holds the pages. No `mmap_size`: each
-        // connection maps the file again, and a monitor then counts its pages once per
-        // connection (1.3 GB for five).
-        conn.execute_batch(
-            "PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -8192;",
-        )
-        .db()?;
+        // No `mmap_size`: each connection maps the file again, and a monitor then counts its
+        // pages once per connection (1.3 GB for five).
+        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL;")
+            .db()?;
+        conn.pragma_update(None, "cache_size", -i64::from(CACHE_KIB))
+            .db()?;
         let version = schema::version(&conn).db()?;
         if version > schema::VERSION {
             return Err(Error::Storage(format!(

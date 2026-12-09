@@ -314,6 +314,60 @@ Also (not memory): stop the sync spinner from driving full-rate frames (show a s
 motion while a sync runs, or turn it with a timer at a low rate), and end the offline "Preparing to sync"
 state.
 
+## Cache limits, Linux (2026-12-09)
+
+The second memory step: limits for the caches that the heap owners above showed. The same reproducing
+soak as above (`tools/soak.py --minutes 13 --trim --maildir <export>`: real mail, first sync from a new
+Dovecot), the same machine and build type (release, headless Weston, 60 Hz).
+
+What changed, and what each gave (live C heap at rest, heaptrack, 12.5 min; before: the table above):
+
+| Cache | Limit | Before | After |
+| --- | --- | ---: | ---: |
+| Image textures of pages that went (`MailDocument`) | Deleted with the page. `releaseResources` never ran for a page deleted in its window, so every card's and shelf page's textures stayed in the GPU driver | 84 (NVIDIA's own thread) | < 1 |
+| Parsed litehtml documents | Only a page that shows keeps its document; a page on the shelf or in a closed card keeps its drawing and textures, and the layout thread parses its document again when it shows (no new layout, no visible change) | 20 | 0.3 |
+| Decoded images of all pages | `DECODED_IMAGES_BUDGET`, 32 MiB; above it the least recently shown page drops its decoded images, once their textures exist | 14 | 13 |
+| SQLite page cache | `SMALL_READ_CACHE_KIB`, 2 MiB, for the two shared read connections and the calendar writer; the engine and the list keep `CACHE_KIB` (8 MiB). SQLite sizes one cache for all connections by the sum: 22 MiB in place of 40 | 24 | 6 |
+| **Total live at rest** | | **353** | **236** |
+
+The soak, PSS of the process tree in MB (before: run 4 above, the same settings):
+
+| Point | Before (run 4) | After |
+| --- | ---: | ---: |
+| 1 min | 492 | 485 |
+| 2 min | 561 | 549 |
+| First rest, before / after the trim (6 min) | 598 / 521 | 558 / 468 |
+| Second rest, before / after the trim (12 min) | 616 / 599 | 584 / 476 |
+| Peak | 616 | 585 |
+| malloc in use at the first / second rest | 278 / 362 | **234 / 232** |
+| malloc free at the first / second rest | 113 / 50 | 131 / 154 |
+
+The live data no longer grows from rest to rest (234, then 232 MB; before 278, then 362). What still
+grows between rests is free memory inside the heap (131, then 154 MB): a trim gives back 90 to 110 MB of it
+now, in 5 to 6 ms. That is for the next step (give back: `malloc_trim` at idle, the arena count).
+
+The peak while reading during the first sync is almost the same (heaptrack: 89 MB of litehtml documents
+and 78 MB of decoded images at the peak, before 107 and 79). Those are the pages that show, and one large
+image in the layout thread: the decoder holds the image at its full size and at its drawn size at the
+same moment (32 + 32 MB for one picture). Not changed here.
+
+`tools/bench.py --headless --compare docs/bench/2026-12-09-linux-baseline.json --only <its scenarios>`
+passed: start 368 MB (baseline 391), peak 628 (669), rest 577 (617); no frame-time or latency limit failed
+(reader-scroll latency 83 ms, baseline 101). The full scenario list now ends with `soak`, which runs until
+its own end: pass `--only` with the baseline's scenarios.
+
+Not changed, with the reason:
+
+- Fonts (FreeType and HarfBuzz, 21 MB) and Qt's glyph caches (14 MB): Qt's own caches, with no limit to
+  set from the app; the pages share Qt's font engines.
+- zlib streams (7 MB): one per open IMAP connection, and the connections stay open to sync.
+- QML objects (about 140 MB): no cheap item; Settings makes its pages at once, which is a larger change.
+- The pixmap cache (avatars): the avatars load at their shown size (`sourceSize`), and Qt's own cache of
+  unused pixmaps is small.
+
+The Maildir export must be writable by the container's user (`chmod -R a+rwX <export>`): without it,
+Dovecot cannot write its index, the app stays at "Waiting for the server", and the run measures nothing.
+
 ## Frame times, Linux (2026-12-01)
 
 `tools/bench.py --data <store copy>` on the real display. Build: release, Qt WebEngine mail pages (before

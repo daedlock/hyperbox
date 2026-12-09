@@ -40,6 +40,9 @@ struct LayoutJob {
     // Keep the page's scale (the width is moving) instead of fitting it again.
     bool keepScale = false;
     qreal fitScale = 1;
+    // Only the parsed document for the page's current drawing (the page dropped it while it did
+    // not show): no image decode, no shaping, no drawing in the result.
+    bool restore = false;
     QFont defaultFont;
     bool remoteImages = false;
     // The attribute whose elements the page reports (`marks`), empty for none.
@@ -231,6 +234,10 @@ public:
     Q_INVOKABLE int textRuns() const;
     // For tests: how many decoded images the page holds (none on the shelf).
     Q_INVOKABLE int decodedImages() const;
+    // For tests: whether the page holds its parsed document (a page that does not show has none).
+    Q_INVOKABLE bool hasDocument() const { return m_document != nullptr; }
+    // For tests: the image textures of every page together, made and not yet deleted.
+    Q_INVOKABLE int liveTextures() const;
     // For tests and the fidelity harness: the render tree, one line per box, indented by depth:
     // `tag#id.class x,y wxh` in page px, a text node as `text: "…"`.
     Q_INVOKABLE QString tree() const;
@@ -284,6 +291,7 @@ private slots:
     void invalidateSceneGraph();
 
 private:
+    friend class TextureCleanup;
     struct Hit {
         int run = -1;
         int character = 0;
@@ -301,6 +309,25 @@ private:
     void setHoveredLink(const QUrl& link);
     // On the shelf: the decoded images and the fonts' word widths go (they come back in a layout).
     void shelve();
+    // The page memory of all pages (see the .cpp): a page that does not show keeps no parsed
+    // document and no decoded image, and the decoded images of all pages stay in a byte budget,
+    // the least recently shown page's first.
+    static void trimMemory();
+    // The page showed (it moves to the end of the order `trimMemory` drops from).
+    void touch();
+    // On the shelf, or hidden (a closed card that keeps its page).
+    bool idle() const { return !m_listened || !isVisible(); }
+    // The nodes of the current drawing are built, so are its textures.
+    bool built() const { return m_drawing && !m_nodesDirty && m_buildAt >= m_drawing->ops.size(); }
+    qint64 decodedBytes() const;
+    void dropImages();
+    void dropDocument();
+    // A page that shows again with its drawing but no document parses it again in the worker.
+    void restoreDocument();
+    void restore();
+    void adoptDocument(const LayoutResultPtr& result);
+    // Deletes image textures (render thread) and counts them (`liveTextures`).
+    static void deleteTextures(const QList<QSGTexture*>& textures);
     // The screen the window is on and its device pixel ratio (the layout's inputs).
     void windowMetrics(QSizeF& screen, qreal& devicePixelRatio) const;
 
@@ -323,6 +350,8 @@ private:
     qreal m_layoutWidth = 0;
     QUrl m_hoveredLink;
     bool m_layoutDue = false;
+    // The page shows again with no document: a restore runs at the next polish.
+    bool m_restoreDue = false;
     QByteArray m_why;
     bool m_nodesDirty = false;
     // The layout runs in the worker; a result counts only when nothing changed since it was
@@ -357,10 +386,11 @@ private:
     void requestImages();
     // The image textures of the current layout (render thread), by image and corner radius: a
     // node rebuild (a selection) reuses them. A texture the scene graph lost (the page left the
-    // window) is made again from the layout's images, which stay decoded at their drawn size.
+    // window) is made again from the layout's decoded images, or, when the page dropped them
+    // (`trimMemory`), from a new layout.
     QHash<QString, QSGTexture*> m_textures;
     bool m_texturesStale = false;
-    // The shelf dropped the decoded images of the current layout (`listenForImages`).
+    // The page dropped the decoded images of the current layout (the shelf, `trimMemory`).
     bool m_imagesDropped = false;
     // The node build in progress (render thread): the next op to build and the clip nodes open.
     size_t m_buildAt = 0;

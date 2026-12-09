@@ -6,8 +6,7 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. A PDF downloaded on the demo thread "Contract draft v3" shows
-// its page on its tile at once, from the thumbnail that came with the download: the tile never
-// renders a PDF itself (Qt PDF's PdfPageImage crashed the app when a tile went at once).
+// its page on its tile at once, rendered from the file.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -70,8 +69,7 @@ Item {
             { what: "the PDF arrives", until: () => stack.previewer.phase === "ready",
               then: () => input.keyClick(Qt.Key_Escape) },
             { what: "the PDF tile shows its page", until: () => !stack.previewer.visible && test.tile(2).thumbnailShown,
-              then: () => check(test.tile(2).thumbnailSource.toString().startsWith("file:"),
-                                "the page is the cached thumbnail") },
+              then: () => check(test.tile(2).source.toString().startsWith("file:"), "the file is here") },
         ]
     }
 }

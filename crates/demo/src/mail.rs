@@ -622,10 +622,10 @@ fn list_unsubscribe(email: &str) -> String {
 
 /// A placeholder file of exactly `file.size` bytes that starts and ends like its type.
 fn fake_file(file: File) -> Vec<u8> {
-    let (head, tail): (&[u8], &[u8]) = match file.mime_type {
-        PDF => (b"%PDF-1.4\n", b"\n%%EOF\n"),
-        _ => (b"PK\x03\x04", b"PK\x05\x06"),
-    };
+    if file.mime_type == PDF {
+        return fake_pdf(file.name, file.size);
+    }
+    let (head, tail): (&[u8], &[u8]) = (b"PK\x03\x04", b"PK\x05\x06");
     let filler = b"% Hyperbox demo file. ";
     let mut out = head.to_vec();
     let fill = file.size.saturating_sub(head.len() + tail.len());
@@ -633,4 +633,77 @@ fn fake_file(file: File) -> Vec<u8> {
     out.extend_from_slice(tail);
     out.truncate(file.size);
     out
+}
+
+/// A valid one-page PDF of exactly `size` bytes (comment lines fill it), with `name` on the page:
+/// its tile renders it like a real file. A PDF that does not parse is a damaged file.
+fn fake_pdf(name: &str, size: usize) -> Vec<u8> {
+    let text = format!("BT /F1 24 Tf 72 740 Td ({name}) Tj ET");
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R \
+         /Resources << /Font << /F1 5 0 R >> >> >>"
+            .to_string(),
+        format!("<< /Length {} >>\nstream\n{text}\nendstream", text.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+    ];
+    let build = |fill: usize| {
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let line = b"% Hyperbox demo file.\n";
+        out.extend(line.iter().cycle().take(fill / line.len() * line.len()));
+        out.extend(std::iter::repeat_n(b' ', fill % line.len()));
+        let mut offsets = Vec::new();
+        for (i, object) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend(format!("\n{} 0 obj\n{object}\nendobj", i + 1).bytes());
+            // The offset points at the object's number, after its newline.
+            *offsets.last_mut().expect("pushed") += 1;
+        }
+        let xref = out.len() + 1;
+        out.extend(format!("\nxref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
+        for offset in offsets {
+            out.extend(format!("{offset:010} 00000 n \n").bytes());
+        }
+        let trailer = format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        );
+        out.extend(trailer.bytes());
+        out
+    };
+    let mut fill = size.saturating_sub(build(0).len());
+    // `startxref` can take a digit more as the fill grows.
+    loop {
+        let out = build(fill);
+        if out.len() <= size || fill == 0 {
+            return out;
+        }
+        fill -= out.len() - size;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fake_pdf;
+
+    #[test]
+    fn a_placeholder_pdf_has_its_size_and_a_true_cross_reference_table() {
+        for size in [900, 84 * 1024, 84 * 1024 + 7] {
+            let pdf = fake_pdf("itinerary-updated.pdf", size);
+            assert_eq!(pdf.len(), size);
+            let text = String::from_utf8(pdf).unwrap();
+            let start = text.rfind("startxref\n").unwrap() + "startxref\n".len();
+            let xref: usize = text[start..].lines().next().unwrap().parse().unwrap();
+            assert!(text[xref..].starts_with("xref\n"));
+            for (i, line) in text[xref..].lines().skip(3).take(5).enumerate() {
+                let offset: usize = line[..10].parse().unwrap();
+                assert!(
+                    text[offset..].starts_with(&format!("{} 0 obj\n", i + 1)),
+                    "object {}",
+                    i + 1
+                );
+            }
+        }
+    }
 }

@@ -54,7 +54,9 @@ QImage pdf_thumbnail(const QString &path)
     const QSizeF page = document.pagePointSize(0);
     if (page.width() <= 0 || page.height() <= 0)
         return {};
-    const QSize size(320, qRound(320 * page.height() / page.width()));
+    // The tile shows it only when the file is not here; 640 px keeps a tile at the card's width
+    // (a narrow window) sharp at 1× and close at 2×.
+    const QSize size(640, qRound(640 * page.height() / page.width()));
     QImage rendered = document.render(0, size);
     // Qt PDF renders the page clear; the thumbnail is the page on its paper.
     QImage paper(rendered.size(), QImage::Format_RGB32);

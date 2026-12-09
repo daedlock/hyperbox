@@ -29,6 +29,7 @@
 //!
 //! Debug builds only: `HYPERBOX_IMPORT_HOME` is a fake home folder that the scan reads in place
 //! of the person's (the fixtures of `hyperbox-migrate`), for tests and captures, in the demo too.
+//! `HYPERBOX_IMPORT_PLATFORM` (`linux` or `macos`) reads it with that system's folders.
 //! A relative path is in the source tree.
 
 #[cxx_qt::bridge]
@@ -218,8 +219,24 @@ fn roots() -> Option<(Roots, bool)> {
     match fake {
         // A relative home is in the source tree, as the tests name it: the QML tests run from
         // the workspace (`hb.py qmltest`) or from this crate (`cargo test`).
-        Some(home) => Some((Roots::under(&source_tree().join(home), platform), true)),
+        Some(home) => Some((
+            Roots::under(
+                &source_tree().join(home),
+                fake_platform().unwrap_or(platform),
+            ),
+            true,
+        )),
         None => Roots::from_env(platform).map(|roots| (roots, false)),
+    }
+}
+
+/// The system whose folders a fake home has (`HYPERBOX_IMPORT_PLATFORM`: `linux` or `macos`), so
+/// a test reads its fixture home the same way on every system.
+fn fake_platform() -> Option<hyperbox_migrate::Platform> {
+    match std::env::var("HYPERBOX_IMPORT_PLATFORM").ok()?.as_str() {
+        "linux" => Some(hyperbox_migrate::Platform::Linux),
+        "macos" => Some(hyperbox_migrate::Platform::MacOs),
+        _ => None,
     }
 }
 

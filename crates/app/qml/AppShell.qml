@@ -126,8 +126,17 @@ AppFrame {
     // never a thread that is no longer current (triage.md T1).
     readonly property real threadShown: reader.shown
     readonly property var thread: reader.json.length > 0 && reader.shown === currentThread ? JSON.parse(reader.json) : null
-    readonly property var messages: thread ? thread.messages : []
-    readonly property bool newestCanReplyAll: messages[messages.length - 1]?.can_reply_all === true
+    // The thread's messages, and those the reader shows: a server copy of a draft that shows as
+    // its own line or box is left out (artboard ThreadDraft).
+    readonly property var allMessages: thread ? thread.messages : []
+    readonly property var messages: allMessages.filter(m => !compose.coversDraft(m))
+    // The newest message that is not a draft: what Reply and the reply bar answer.
+    readonly property var newestSent: {
+        for (let i = messages.length - 1; i >= 0; --i)
+            if (!messages[i].draft) return messages[i]
+        return null
+    }
+    readonly property bool newestCanReplyAll: newestSent?.can_reply_all === true
 
     // Multi-select (Hyperbox UI ActionBar README): the checked threads (see
     // ThreadListModel selectionJson). While some are checked, J and K move only the keyboard
@@ -523,8 +532,8 @@ AppFrame {
         parent: root
         threadId: root.currentThread
         showDraftThread: (account, thread) => root.showDraftThread(account, thread)
-        message: root.messages.length ? root.messages[root.messages.length - 1].id : -1
-        threadMessages: root.messages.map(m => m.id)
+        message: root.newestSent?.id ?? -1
+        threadMessages: root.allMessages.map(m => m.id)
         keyTarget: () => stack.keyTarget()
         selectionOf: (id, done) => stack.selectionIn(id, done)
         senderName: id => (stack.byId[id]?.from ?? "").split(" ")[0]
@@ -2060,6 +2069,8 @@ AppFrame {
             replyLine: compose.replyLine
             onReplyLineOpened: compose.openLine()
             onReplyLineDiscarded: compose.discardLine()
+            onDraftEditRequested: message => compose.editDraftMessage(message)
+            onDraftDiscardRequested: message => compose.discardDraftMessage(message)
             onReplyCloseRequested: compose.closeReply()
             onReplyRevealed: pane.stay()
             // A fold's step: the fold stays where it is (rule 5).
@@ -2098,9 +2109,10 @@ AppFrame {
             id: desktopFiles
             onLaunchFailed: (file, folder) => Qt.openUrlExternally(folder ? String(file).replace(/\/[^/]*$/, "") : file)
         }
-        // One reply box per thread: the bar hides while the thread has a box or a reply draft.
+        // One reply box per thread: the bar hides while the thread has a box, a reply draft or a draft card.
         ReplyBar {
             readonly property bool wanted: root.thread !== null && !compose.replying && compose.replyLine === null
+                && !stack.messages.some(m => m.draft)
             // It fades out while the reply box opens in the card above, and in when the box
             // closes. A fade both ways: `wanted` can be true for a moment while the box moves to
             // a draft line, and an instant fade-in would flash the bar.
@@ -2115,10 +2127,10 @@ AppFrame {
             }
             Layout.fillWidth: true
             Layout.topMargin: 6
-            name: root.messages.length ? root.messages[root.messages.length - 1].from.split(" ")[0] : ""
+            name: root.newestSent?.from.split(" ")[0] ?? ""
             canReplyAll: root.newestCanReplyAll
             replyAllFirst: root.defaultReplyAll
-            forwardOffline: root.messages.length > 0 && stack.forwardBlocked(root.messages[root.messages.length - 1].id) !== ""
+            forwardOffline: root.newestSent !== null && stack.forwardBlocked(root.newestSent.id) !== ""
             onReplyClicked: compose.reply(false)
             onReplyAllClicked: compose.reply(true)
             onForwardClicked: compose.forward()

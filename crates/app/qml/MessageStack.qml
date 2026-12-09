@@ -80,6 +80,9 @@ ColumnLayout {
         to: root.replyLine?.to ?? []
         mode: root.replyLine?.mode ?? "reply"
         text: root.replyLine?.text ?? ""
+        // Never "Saved in 2 min": a clock ahead of this one says "just now".
+        saved: root.replyLine?.saved > 0
+            ? qsTr("Saved %1").arg(Format.displayTime(Math.min(root.replyLine.saved, Math.floor((Format.now ?? Format.clockMs) / 1000)))) : ""
         onClicked: root.replyLineOpened()
         onDiscardClicked: root.replyLineDiscarded()
     }
@@ -89,6 +92,10 @@ ColumnLayout {
     property bool replyAllFirst: false
     signal replyLineOpened()
     signal replyLineDiscarded()
+    // A draft card's Edit draft and Discard (artboard ThreadDraft, step card): `message` is its
+    // view::MessageView.
+    signal draftEditRequested(var message)
+    signal draftDiscardRequested(var message)
     // Esc in the box with its card open: the card closes the box first.
     signal replyCloseRequested()
     readonly property bool replyFocus: replyEditor.showFocus
@@ -727,7 +734,8 @@ ColumnLayout {
                 companyLogos: root.companyLogos
             }
             email: message ? message.to_line : ""
-            time: message ? Format.displayTime(message.date) : ""
+            draft: message?.draft === true
+            time: !message ? "" : draft ? qsTr("Saved %1").arg(Format.displayTime(message.date)) : Format.displayTime(message.date)
             exactTime: message ? Format.exactTime(message.date) : ""
             starred: message?.starred ?? false
             snippet: message ? message.snippet : ""
@@ -756,6 +764,8 @@ ColumnLayout {
             replyAllFirst: root.replyAllFirst
             onReplyClicked: root.composeRequested("reply", messageId)
             onReplyAllClicked: root.composeRequested("replyAll", messageId)
+            onEditDraftClicked: root.draftEditRequested(message)
+            onDiscardDraftClicked: root.draftDiscardRequested(message)
             replying: messageId === root.replyMessage
             replyFocus: replying && root.replyFocus
             reply: collapsed ? null : replying ? root.replyEditor

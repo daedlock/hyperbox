@@ -138,7 +138,13 @@ Item {
                   check(!replyBar().enabled, "the ReplyBar does not come back while a draft exists")
                   check(hostOf(reply) === null, "the box left the card for its line")
                   const line = find(card(test.firstId), i => i.discardClicked !== undefined && i.who !== undefined)
-                  check(line?.visible && line.who === "Draft to " + test.messages[0].from, "the line names the recipient, got " + line?.who)
+                  check(line?.visible && line.who === "to " + test.messages[0].from, "the line names the recipient, got " + line?.who)
+                  check(find(line, i => i.text === "Draft" && i.tone === "accent")?.visible, "the line shows the Draft badge")
+                  // Its server copy in the thread shows once, as this line (artboard ThreadDraft).
+                  const key = String(compose.closedReply?.draftId ?? "")
+                  check(key !== "" && compose.coversDraft({ draft: true, draft_key: key }), "the line covers its server copy")
+                  check(!compose.coversDraft({ draft: true, draft_key: "another-draft" }), "a draft of no line stays a card")
+                  check(!compose.coversDraft({ draft: false, draft_key: key }), "a message that is no draft always shows")
                   check(test.Window.activeFocusItem === replyButton(test.firstId), "focus goes to the Reply button")
                   click(line)
               } },

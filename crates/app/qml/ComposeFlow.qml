@@ -113,15 +113,48 @@ Item {
     // A reply draft of this thread after Esc: a 40 px line in its Message ({ message, to, text,
     // mode }). The local one has the whole state; a saved one opens from the draft store.
     property var closedReply: null
+    // The saved drafts' summaries: { id, account, updated, kind, message, thread, snippet, to }.
+    readonly property var drafts: JSON.parse(Composer.draftsJson)
+    function savedDraft(id) { return id ? drafts.find(d => String(d.id) === String(id)) ?? null : null }
     readonly property var storedReply: replying || !threadMessages.length ? null
-        : JSON.parse(Composer.draftsJson).find(d => d.kind !== "new" && flow.inThread(d.message)
+        : drafts.find(d => d.kind !== "new" && flow.inThread(d.message)
             && !flow.windows.some(w => w.state.draftId === d.id)) ?? null
+    // `saved`: when it was saved (Unix seconds), 0 before its first save.
     readonly property var replyLine: replying ? null
         : closedReply && inThread(closedReply.message)
             ? { message: closedReply.message, mode: closedReply.kind, text: closedReply.text,
-                to: closedReply.recipients.filter(r => r.field !== "bcc").map(r => r.name) }
-        : storedReply ? { message: storedReply.message, mode: storedReply.kind, text: storedReply.snippet, to: storedReply.to }
+                to: closedReply.recipients.filter(r => r.field !== "bcc").map(r => r.name),
+                saved: savedDraft(closedReply.draftId)?.updated ?? 0 }
+        : storedReply ? { message: storedReply.message, mode: storedReply.kind, text: storedReply.snippet, to: storedReply.to,
+                          saved: storedReply.updated }
         : null
+    // The local drafts that this thread shows as their own line or box (or a window holds): a
+    // server copy of one of them is not shown again as a card (artboard ThreadDraft).
+    readonly property var shownDraftKeys: {
+        const keys = drafts.filter(d => d.kind !== "new" && inThread(d.message)).map(d => String(d.id))
+        for (const state of [replyState, sheetState, closedReply].concat(windows.map(w => w.state)))
+            if (state?.draftId) keys.push(String(state.draftId))
+        return keys
+    }
+    // A message of the thread (view::MessageView) that is the server copy of such a draft.
+    function coversDraft(m) { return m.draft === true && !!m.draft_key && shownDraftKeys.includes(m.draft_key) }
+    // A draft card's Edit draft: its local draft, else the server draft (imported as a local one).
+    function editDraftMessage(m) {
+        if (savedDraft(m.draft_key)) resumeDraft(m.draft_key)
+        else Composer.openServerDraft(m.id)
+    }
+    // A draft card's Discard: it opens the draft out of sight and discards it, with the toast's
+    // Undo, as Discard on a draft line does.
+    function discardDraftMessage(m) {
+        const saved = savedDraft(m.draft_key)
+        if (saved) {
+            awaiting = { draftId: saved.id, kind: saved.kind, discard: true }
+            resumeDraft(saved.id)
+        } else {
+            awaiting = { serverMessage: m.id, discard: true }
+            Composer.openServerDraft(m.id)
+        }
+    }
     function openLine() {
         if (closedReply && inThread(closedReply.message)) show(closedReply)
         else if (storedReply) open(storedReply.kind, storedReply.message)
@@ -1667,6 +1700,12 @@ Item {
 
         function onDraftOpened(json) {
             let state = JSON.parse(json)
+            // Discard on a draft card of a server draft: the draft that it opened.
+            if (flow.awaiting?.serverMessage !== undefined) {
+                flow.awaiting = null
+                flow.discard(state)
+                return
+            }
             if (flow.awaiting?.draftId === state.draftId) {
                 const discard = flow.awaiting.discard
                 state = flow.withReplyMode(state, flow.awaiting.kind)
@@ -1679,7 +1718,10 @@ Item {
             }
             flow.openSaved(state)
         }
-        function onDraftOpenFailed(text) { flow.notify(text) }
+        function onDraftOpenFailed(text) {
+            if (flow.awaiting?.serverMessage !== undefined || flow.awaiting?.discard) flow.awaiting = null
+            flow.notify(text)
+        }
         // A stored image of a composition, as a file the editor shows (showInline).
         function onDraftFilePrepared(draftId, fileId, path, error) {
             const key = JSON.stringify([draftId, fileId])

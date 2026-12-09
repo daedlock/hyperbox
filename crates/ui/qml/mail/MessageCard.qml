@@ -62,6 +62,10 @@ T.Control {
     // Your own unsent mail (the Outbox): no Reply, Reply all, More or details; its files are shown
     // only (not on this computer to open or save).
     property bool readOnly: false
+    // An unsent draft (artboard ThreadDraft, step card): flat with a 1px line, the accent "Draft"
+    // badge after the sender, and Edit draft and Discard in place of Reply, Reply all and More.
+    // The host gives `time` as when it was saved ("Saved 09:40").
+    property bool draft: false
     property bool canReplyAll: false
     // Settings › Compose › Default reply is Reply all: the key hints swap (R replies to all).
     property bool replyAllFirst: false
@@ -91,6 +95,8 @@ T.Control {
     signal collapseClicked()
     signal replyClicked()
     signal replyAllClicked()
+    signal editDraftClicked()
+    signal discardDraftClicked()
     signal moreClicked(Item anchor)
     signal senderClicked(Item anchor)
     signal detailsClicked()
@@ -484,7 +490,7 @@ T.Control {
         }
         Surface {
             anchors.fill: parent
-            level: Theme.shadow.card
+            level: root.draft ? null : Theme.shadow.card
             radius: Theme.radiusLg
             color: root.showActive ? Theme.surfaceCardPressed : root.showHover ? Theme.surfaceCardHover : Theme.surfaceCard
             Behavior on color {
@@ -495,6 +501,15 @@ T.Control {
                     easing.bezierCurve: Theme.easing.standard
                 }
             }
+        }
+        // A draft is not in the conversation yet: no shadow, a 1px line-strong ring inside.
+        Rectangle {
+            visible: root.draft
+            anchors.fill: parent
+            radius: Theme.radiusLg
+            color: "transparent"
+            border.width: 1
+            border.color: Theme.lineStrong
         }
     }
 
@@ -536,20 +551,33 @@ T.Control {
                 Layout.fillHeight: false
                 Layout.minimumWidth: 0
                 spacing: 1
-                InlineAction {
+                RowLayout {
                     Layout.fillWidth: true
-                    Layout.leftMargin: -4
-                    Layout.maximumWidth: Math.ceil(implicitWidth)
                     Layout.minimumWidth: 0
-                    enabled: !root.collapsed
-                    Accessible.ignored: root.collapsed
-                    style: Theme.text.row
-                    weight: 600
-                    restColor: Theme.fg
-                    hoverColor: Theme.fg
-                    text: root.from
-                    Accessible.description: qsTr("Show sender")
-                    onClicked: root.senderClicked(this)
+                    spacing: 8
+                    InlineAction {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: -4
+                        Layout.maximumWidth: Math.ceil(implicitWidth)
+                        Layout.minimumWidth: 0
+                        enabled: !root.collapsed
+                        Accessible.ignored: root.collapsed
+                        style: Theme.text.row
+                        weight: 600
+                        restColor: Theme.fg
+                        hoverColor: Theme.fg
+                        text: root.from
+                        Accessible.description: qsTr("Show sender")
+                        onClicked: root.senderClicked(this)
+                    }
+                    Badge {
+                        objectName: "messageDraftBadge"
+                        visible: root.draft
+                        tone: "accent"
+                        icon: "pencil"
+                        text: qsTr("Draft")
+                    }
+                    Item { Layout.fillWidth: true }
                 }
                 Item {
                     Layout.fillWidth: true
@@ -617,10 +645,29 @@ T.Control {
                         sourceComponent: RowLayout {
                         readonly property alias replyButton: replyButton
                         spacing: header.spacing
+                        Button {
+                            objectName: "messageEditDraftButton"
+                            visible: root.draft
+                            variant: "ghost"
+                            size: "sm"
+                            onCard: true
+                            icon.name: "pencil"
+                            text: qsTr("Edit draft")
+                            onClicked: root.editDraftClicked()
+                        }
+                        IconButton {
+                            objectName: "messageDiscardDraftButton"
+                            visible: root.draft
+                            size: "sm"
+                            onCard: true
+                            icon.name: "trash"
+                            text: qsTr("Discard draft")
+                            onClicked: root.discardDraftClicked()
+                        }
                         IconButton {
                             id: replyButton
                             objectName: "messageReplyButton"
-                            visible: !root.readOnly
+                            visible: !root.readOnly && !root.draft
                             active: root.replying
                             size: "sm"
                             onCard: true
@@ -630,7 +677,7 @@ T.Control {
                             onClicked: root.replyClicked()
                         }
                         IconButton {
-                            visible: !root.readOnly && root.canReplyAll
+                            visible: !root.readOnly && !root.draft && root.canReplyAll
                             size: "sm"
                             onCard: true
                             icon.name: "reply-all"
@@ -639,7 +686,7 @@ T.Control {
                             onClicked: root.replyAllClicked()
                         }
                         IconButton {
-                            visible: !root.readOnly
+                            visible: !root.readOnly && !root.draft
                             size: "sm"
                             onCard: true
                             icon.name: "more"

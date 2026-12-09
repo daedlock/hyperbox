@@ -1,0 +1,27 @@
+[Data Source]
+DisplayName=carol@example.com
+Enabled=true
+Parent=7fe1669dbfbb4e652d958c8b19ccfec4802626ec
+
+[Authentication]
+Host=smtp.gmail.com
+Method=PLAIN
+Port=465
+ProxyUid=system-proxy
+RememberPassword=true
+User=carol@example.com
+CredentialName=
+IsExternal=false
+
+[Security]
+Method=ssl-on-alternate-port
+
+[Mail Transport]
+BackendName=smtp
+
+[Smtp Backend]
+ReencodeData=false
+DsnRetFull=false
+DsnNotifySuccess=true
+DsnNotifyFailure=true
+DsnNotifyDelay=true

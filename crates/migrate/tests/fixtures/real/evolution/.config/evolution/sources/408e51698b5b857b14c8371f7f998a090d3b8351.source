@@ -1,0 +1,29 @@
+[Data Source]
+DisplayName=carol@example.com
+Enabled=true
+Parent=7fe1669dbfbb4e652d958c8b19ccfec4802626ec
+
+[Mail Submission]
+SentFolder=folder://local/Sent
+TransportUid=1c871aa98fb732368f21502c1a6f59b4aec7c1a4
+RepliesToOriginFolder=false
+UseSentFolder=true
+
+[Mail Composition]
+Bcc=
+Cc=
+DraftsFolder=folder://local/Drafts
+ReplyStyle=default
+SignImip=true
+TemplatesFolder=folder://local/Templates
+StartBottom=inconsistent
+TopSignature=inconsistent
+Language=
+
+[Mail Identity]
+Address=carol@example.com
+Aliases=
+Name=Carol Example
+Organization=
+ReplyTo=
+SignatureUid=none

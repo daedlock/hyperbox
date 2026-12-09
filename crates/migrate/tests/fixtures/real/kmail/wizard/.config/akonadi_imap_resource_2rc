@@ -1,0 +1,12 @@
+[cache]
+AccountIdentity=981319088
+IntervalCheckTime=60
+TrashCollection=9
+TrashCollectionMigrated=true
+UseDefaultIdentity=false
+
+[network]
+Authentication=0
+ImapServer=imap.gmail.com
+SubscriptionEnabled=true
+UserName=carol@example.com

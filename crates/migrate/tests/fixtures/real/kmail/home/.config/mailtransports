@@ -1,0 +1,45 @@
+[General]
+default-transport=804047034
+
+[Transport 1061830163]
+encryption=None
+host=plain.example.org
+id=1061830163
+name=SMTP (frank@example.com)
+port=25
+storepass=true
+user=frank@example.com
+
+[Transport 1726439167]
+encryption=TLS
+host=mail.example.net
+id=1726439167
+name=SMTP (bob@example.org)
+storepass=true
+user=bob@example.org
+
+[Transport 1994666277]
+encryption=TLS
+host=mail.example.net
+id=1994666277
+name=SMTP (erin@example.org)
+storepass=true
+user=erin@example.org
+
+[Transport 353601017]
+auth=true
+authtype=1
+host=smtp.gmail.com
+id=353601017
+name=SMTP (carol@example.com)
+port=465
+storepass=true
+user=carol@example.com
+
+[Transport 804047034]
+host=mail.example.net
+id=804047034
+name=SMTP (alice@example.net)
+port=465
+storepass=true
+user=alice@example.net

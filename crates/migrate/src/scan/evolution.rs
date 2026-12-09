@@ -65,7 +65,11 @@ fn read_accounts(sources: &BTreeMap<String, Ini>, found: &mut FoundApp) {
         let Some(backend) = source.text("Mail Account", "BackendName") else {
             continue;
         };
-        if uid == "local" || uid == "vfolder" || !matches!(backend, "imapx" | "pop") {
+        if uid == "local"
+            || uid == "vfolder"
+            || !matches!(backend, "imapx" | "pop")
+            || !enabled(source, sources)
+        {
             continue;
         }
         let Some(identity) = source
@@ -81,16 +85,19 @@ fn read_accounts(sources: &BTreeMap<String, Ini>, found: &mut FoundApp) {
             .text("Data Source", "DisplayName")
             .unwrap_or(&address)
             .to_owned();
-        let parent = source
+        let parent_source = source
             .text("Data Source", "Parent")
-            .and_then(|p| sources.get(p))
+            .and_then(|p| sources.get(p));
+        let parent = parent_source
             .and_then(|p| p.text("Collection", "BackendName"))
             .map(str::to_ascii_lowercase);
         let method = source.text("Authentication", "Method").unwrap_or("PLAIN");
-        let oauth = matches!(
-            method.to_ascii_lowercase().as_str(),
-            "xoauth2" | "oauth2" | "google" | "outlook" | "microsoft365"
-        );
+        // An account in a collection (Evolution's own Google account) signs in as the
+        // collection does. Its own `Method=none` only means "no SASL step of its own".
+        let collection_method = parent_source.and_then(|p| p.text("Authentication", "Method"));
+        let oauth = std::iter::once(method)
+            .chain(collection_method)
+            .any(is_oauth);
         let kind = match (backend, parent.as_deref(), method) {
             ("pop", _, _) => AccountKind::Pop,
             (_, Some("google"), _) | (_, _, "Google") => AccountKind::Google,
@@ -124,6 +131,44 @@ fn read_accounts(sources: &BTreeMap<String, Ini>, found: &mut FoundApp) {
             other_addresses: aliases,
         });
     }
+    // Evolution's mail view lists the accounts by name, in the language's order ("dave" before
+    // "Gmail"). An order that the person set by hand is in `mail/sortorder.ini`, which the scan
+    // does not read.
+    found
+        .accounts
+        .sort_by_cached_key(|a| (a.label.to_lowercase(), a.label.clone()));
+}
+
+fn is_oauth(method: &str) -> bool {
+    matches!(
+        method.to_ascii_lowercase().as_str(),
+        "xoauth2" | "oauth2" | "google" | "outlook" | "microsoft365"
+    )
+}
+
+/// The most sources above an account that [`enabled`] reads. Evolution puts at most one there
+/// (a collection); more is a loop of `Parent` keys.
+const MAX_PARENTS: usize = 8;
+
+/// Evolution uses an account only when it and each source above it are on, and the collection
+/// above it (an online account) has its mail on.
+fn enabled(source: &Ini, sources: &BTreeMap<String, Ini>) -> bool {
+    let mut current = source;
+    for _ in 0..MAX_PARENTS {
+        if current.bool("Data Source", "Enabled") == Some(false)
+            || current.bool("Collection", "MailEnabled") == Some(false)
+        {
+            return false;
+        }
+        match current
+            .text("Data Source", "Parent")
+            .and_then(|p| sources.get(p))
+        {
+            Some(parent) => current = parent,
+            None => return true,
+        }
+    }
+    true
 }
 
 fn server(source: &Ini, tls: u16, plain: u16) -> Server {

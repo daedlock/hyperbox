@@ -7,21 +7,30 @@ use crate::found::{AccountKind, App, FoundAccount, FoundApp, Install, Server};
 use crate::roots::Roots;
 use hyperbox_core::contract::model::Security;
 
-/// `protocol` values of Claws Mail (`RecvProtocol` in prefs_account.h).
+/// `protocol` values of Claws Mail 3.14 and later (`RecvProtocol` in prefs_account.h). APOP is
+/// not a protocol of its own: it is `use_apop_auth` on a POP3 account. News, local and SMTP-only
+/// accounts are not mail accounts that Hyperbox can add.
 const PROTOCOL_POP3: i64 = 0;
-const PROTOCOL_APOP: i64 = 1;
-const PROTOCOL_RPOP: i64 = 2;
-const PROTOCOL_IMAP: i64 = 3;
-/// `ssl_*` values.
+const PROTOCOL_IMAP: i64 = 1;
+/// Before 3.14, Claws numbered the protocols as Sylpheed does (0 POP3, 1 APOP, 2 RPOP, 3 IMAP)
+/// and wrote no `config_version` (or 0). Claws moves such an account to the new numbers only at
+/// its next start, so a file of a Claws that was not started since then still has them. A -1 is
+/// written by 3.14 and later only, for an account made in that session: it has the new numbers.
+const OLD_APOP: i64 = 1;
+const OLD_RPOP: i64 = 2;
+const OLD_IMAP: i64 = 3;
+/// `ssl_*` values (`SSLType`). Claws writes 0 for no TLS; for SMTP, 0 still uses STARTTLS when
+/// the server offers it, but nothing makes it do so.
 const SSL_TUNNEL: i64 = 1;
 const SSL_STARTTLS: i64 = 2;
 /// OAuth2 in `imap_auth_method` and `smtp_auth_method`.
 const IMAP_OAUTH2: i64 = 256;
 const SMTP_OAUTH2: i64 = 32;
-/// `oauth2_auth_provider` values that Hyperbox signs in to itself.
-const OAUTH_GOOGLE: i64 = 0;
-const OAUTH_OUTLOOK: i64 = 1;
-const OAUTH_EXCHANGE: i64 = 2;
+/// `oauth2_auth_provider` values (`Oauth2Service` in oauth2.h) that Hyperbox signs in to itself.
+/// 0 is "Select" (no provider); the Microsoft government cloud and Yahoo are not here.
+const OAUTH_GOOGLE: i64 = 1;
+const OAUTH_OUTLOOK: i64 = 2;
+const OAUTH_EXCHANGE: i64 = 3;
 
 pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
     // The Flatpak copy reads the same folder (it has the home folder).
@@ -56,15 +65,22 @@ fn read_accounts(ini: &Ini, found: &mut FoundApp) {
         let imap_auth = ini.int(group, "imap_auth_method").unwrap_or(0);
         let smtp_auth = ini.int(group, "smtp_auth_method").unwrap_or(0);
         let oauth = imap_auth == IMAP_OAUTH2 || smtp_auth == SMTP_OAUTH2;
-        let kind = match protocol {
-            Some(PROTOCOL_POP3 | PROTOCOL_APOP | PROTOCOL_RPOP) => AccountKind::Pop,
-            Some(PROTOCOL_IMAP) => {
+        let old_numbers = matches!(ini.int(group, "config_version"), None | Some(0));
+        let is_imap = match (protocol, old_numbers) {
+            // Claws reads a missing protocol as POP3.
+            (Some(PROTOCOL_POP3) | None, _) | (Some(OLD_APOP | OLD_RPOP), true) => false,
+            (Some(PROTOCOL_IMAP), false) | (Some(OLD_IMAP), true) => true,
+            _ => continue,
+        };
+        let kind = match is_imap {
+            false => AccountKind::Pop,
+            true => {
                 let provider = ini.int(group, "oauth2_auth_provider");
                 match (oauth, provider) {
                     (true, Some(OAUTH_GOOGLE)) => AccountKind::Google,
                     (true, Some(OAUTH_OUTLOOK | OAUTH_EXCHANGE)) => AccountKind::Microsoft,
                     _ => {
-                        let imap_security = security(ini.int(group, "ssl_imap"));
+                        let imap_security = security(ini, group, "ssl_imap");
                         let imap = Server {
                             host: ini.text(group, "receive_server").unwrap_or("").to_owned(),
                             port: port(ini, group, "imap", imap_security, 993, 143),
@@ -72,7 +88,7 @@ fn read_accounts(ini: &Ini, found: &mut FoundApp) {
                             user: user.clone(),
                         };
                         let smtp = ini.text(group, "smtp_server").map(|host| {
-                            let smtp_security = security(ini.int(group, "ssl_smtp"));
+                            let smtp_security = security(ini, group, "ssl_smtp");
                             Server {
                                 host: host.to_owned(),
                                 port: port(ini, group, "smtp", smtp_security, 465, 25),
@@ -84,7 +100,6 @@ fn read_accounts(ini: &Ini, found: &mut FoundApp) {
                     }
                 }
             }
-            _ => continue,
         };
         found.accounts.push(FoundAccount {
             address,
@@ -97,10 +112,11 @@ fn read_accounts(ini: &Ini, found: &mut FoundApp) {
     }
 }
 
-fn security(value: Option<i64>) -> Option<Security> {
-    match value {
-        Some(SSL_TUNNEL) => Some(Security::Tls),
-        Some(SSL_STARTTLS) => Some(Security::StartTls),
+/// A missing key is TLS, as in Claws (its default for each `ssl_*` key is 1).
+fn security(ini: &Ini, group: &str, key: &str) -> Option<Security> {
+    match ini.int(group, key).unwrap_or(SSL_TUNNEL) {
+        SSL_TUNNEL => Some(Security::Tls),
+        SSL_STARTTLS => Some(Security::StartTls),
         _ => None,
     }
 }

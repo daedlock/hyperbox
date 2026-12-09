@@ -1,0 +1,109 @@
+[General]
+Default Identity=143388289
+
+[Identity #0]
+Attach Vcard=false
+Autocrypt=false
+Autocrypt Prefer=false
+Default Domain=78aca35bd4f0
+Disable Fcc=false
+Drafts=8
+Email Address=alice@example.net
+Email Aliases=alice.home@example.net
+FaceEnabled=false
+Fcc=5
+Identity=Alice Example (example.net)
+Image Location=
+Inline Signature=
+Inlined Html=false
+Name=Alice Example
+Override Encryption Defaults=false
+Pgp Auto Encrypt=false
+Pgp Auto Sign=false
+Preferred Crypto Message Format=auto
+Signature Enabled=false
+Signature Type=inline
+Templates=11
+Transport=804047034
+VCardFile=
+Warn not Encrypt=false
+X-FaceEnabled=false
+uoid=143388289
+
+[Identity #1]
+Default Domain=78aca35bd4f0
+Disable Fcc=false
+Email Address=bob@example.org
+Identity=Bob Example (example.org)
+Image Location=
+Inline Signature=
+Name=Bob Example
+Override Encryption Defaults=false
+Signature Enabled=false
+Transport=1726439167
+uoid=910422625
+
+[Identity #2]
+Attach Vcard=false
+Autocrypt=false
+Autocrypt Prefer=false
+Default Domain=78aca35bd4f0
+Disable Fcc=false
+Drafts=8
+Email Address=carol@example.com
+Email Aliases=
+FaceEnabled=false
+Fcc=5
+Identity=Carol Example (example.com)
+Image Location=
+Inline Signature=
+Inlined Html=false
+Name=Carol Example
+Override Encryption Defaults=false
+Pgp Auto Encrypt=false
+Pgp Auto Sign=false
+Preferred Crypto Message Format=auto
+Signature Enabled=false
+Signature Type=inline
+Templates=11
+Transport=353601017
+VCardFile=
+Warn not Encrypt=false
+X-FaceEnabled=false
+uoid=981319088
+
+[Identity #3]
+Default Domain=78aca35bd4f0
+Disable Fcc=false
+Email Address=erin@example.org
+Identity=Erin Example (example.org)
+Image Location=
+Inline Signature=
+Name=Erin Example
+Override Encryption Defaults=false
+Signature Enabled=false
+Transport=1994666277
+uoid=728283329
+
+[Identity #4]
+Default Domain=78aca35bd4f0
+Disable Fcc=false
+Email Address=frank@example.com
+Identity=Frank Example (example.com)
+Image Location=
+Inline Signature=
+Name=Frank Example
+Override Encryption Defaults=false
+Signature Enabled=false
+Transport=1061830163
+uoid=748128136
+
+[Identity #5]
+Default Domain=78aca35bd4f0
+Disable Fcc=false
+Identity=Unnamed
+Image Location=
+Inline Signature=
+Override Encryption Defaults=false
+Signature Enabled=false
+uoid=1532666608

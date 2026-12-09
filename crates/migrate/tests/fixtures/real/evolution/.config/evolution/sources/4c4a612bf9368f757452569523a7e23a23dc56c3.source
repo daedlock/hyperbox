@@ -1,0 +1,27 @@
+[Data Source]
+DisplayName=Personal
+Enabled=true
+Parent=f3f986f91813bf0257e21bbd1c1be87533c24da4
+
+[Authentication]
+Host=mail.example.net
+Method=PLAIN
+Port=587
+ProxyUid=system-proxy
+RememberPassword=true
+User=bob@example.org
+CredentialName=
+IsExternal=false
+
+[Security]
+Method=starttls-on-standard-port
+
+[Mail Transport]
+BackendName=smtp
+
+[Smtp Backend]
+ReencodeData=false
+DsnRetFull=false
+DsnNotifySuccess=true
+DsnNotifyFailure=true
+DsnNotifyDelay=true

@@ -1,0 +1,6 @@
+[General]
+host=mail.example.net
+login=erin@example.org
+name=POP3 Account
+port=995
+useTLS=true

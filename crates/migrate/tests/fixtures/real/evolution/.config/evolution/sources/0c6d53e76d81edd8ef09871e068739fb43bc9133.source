@@ -1,0 +1,27 @@
+[Data Source]
+DisplayName=dave@example.net
+Enabled=true
+Parent=f3d9b2848da7a8a7ea3427797eff25141589801f
+
+[Authentication]
+Host=smtp.office365.com
+Method=PLAIN
+Port=587
+ProxyUid=system-proxy
+RememberPassword=true
+User=dave@example.net
+CredentialName=
+IsExternal=false
+
+[Security]
+Method=starttls-on-standard-port
+
+[Mail Transport]
+BackendName=smtp
+
+[Smtp Backend]
+ReencodeData=false
+DsnRetFull=false
+DsnNotifySuccess=true
+DsnNotifyFailure=true
+DsnNotifyDelay=true

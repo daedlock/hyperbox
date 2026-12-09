@@ -30,13 +30,15 @@ pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
             accounts: Vec::new(),
             problems: Vec::new(),
         };
-        for account_dir in names {
-            let Some(bytes) = read_noting(&account_dir.join("geary.ini"), &mut found.problems)
-            else {
-                continue;
-            };
-            let ini = Ini::parse(&bytes);
-            read_account(&ini, goa.as_ref(), &mut found);
+        let mut accounts: Vec<Ini> = names
+            .iter()
+            .filter_map(|dir| read_noting(&dir.join("geary.ini"), &mut found.problems))
+            .map(|bytes| Ini::parse(&bytes))
+            .collect();
+        // Geary lists its accounts by `ordinal`; a GOA account's folder name says nothing of it.
+        accounts.sort_by_key(|ini| ini.int("Account", "ordinal").unwrap_or(i64::MAX));
+        for ini in &accounts {
+            read_account(ini, goa.as_ref(), &mut found);
         }
         if !found.accounts.is_empty() || !found.problems.is_empty() {
             out.push(found);

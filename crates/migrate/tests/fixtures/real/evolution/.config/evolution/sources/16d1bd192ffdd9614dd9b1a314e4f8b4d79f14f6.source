@@ -1,0 +1,29 @@
+[Data Source]
+DisplayName=frank@example.com
+Enabled=true
+Parent=fbc1b5af56d71b46069dd06abc9447fb4ef73761
+
+[Mail Submission]
+SentFolder=folder://fbc1b5af56d71b46069dd06abc9447fb4ef73761/Sent
+TransportUid=e3f2fa6eac145a00bf0b02fcb7e8e7f2d8d9b220
+RepliesToOriginFolder=false
+UseSentFolder=true
+
+[Mail Composition]
+Bcc=
+Cc=
+DraftsFolder=folder://fbc1b5af56d71b46069dd06abc9447fb4ef73761/Drafts
+ReplyStyle=default
+SignImip=true
+TemplatesFolder=folder://local/Templates
+StartBottom=inconsistent
+TopSignature=inconsistent
+Language=
+
+[Mail Identity]
+Address=frank@example.com
+Aliases=
+Name=Frank Example
+Organization=
+ReplyTo=
+SignatureUid=none

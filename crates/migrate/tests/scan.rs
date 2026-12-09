@@ -226,14 +226,15 @@ fn geary_accounts() {
     let addresses: Vec<&str> = geary.accounts.iter().map(|a| a.address.as_str()).collect();
     assert_eq!(
         addresses,
+        // Geary's order: by `ordinal`, then the folders with none.
         [
+            "jane@office.example.net",
             "jane@example.com",
             "jane.d@example.org",
-            "jane@goa.example.net",
-            "jane@office.example.net"
+            "jane@goa.example.net"
         ]
     );
-    let work = &geary.accounts[0];
+    let work = account(geary, "jane@example.com");
     assert_eq!(work.label, "Work");
     assert_eq!(work.display_name.as_deref(), Some("Jane Doe"));
     assert_eq!(work.other_addresses, ["jd@example.com"]);
@@ -255,9 +256,12 @@ fn geary_accounts() {
         },
         "use-incoming takes the IMAP login"
     );
-    assert_eq!(geary.accounts[1].kind, AccountKind::Google);
     assert_eq!(
-        geary.accounts[2].kind,
+        account(geary, "jane.d@example.org").kind,
+        AccountKind::Google
+    );
+    assert_eq!(
+        account(geary, "jane@goa.example.net").kind,
         AccountKind::Imap {
             imap: server("imap.goa.example.net", 1993, Some(Security::Tls), "jane"),
             smtp: Some(server(
@@ -270,7 +274,10 @@ fn geary_accounts() {
     );
 
     assert_eq!(
-        (geary.accounts[3].kind.clone(), geary.accounts[3].sign_in),
+        (
+            account(geary, "jane@office.example.net").kind.clone(),
+            account(geary, "jane@office.example.net").sign_in
+        ),
         (AccountKind::Microsoft, SignIn::OAuth),
         "GOA's Microsoft 365 provider is ms_graph"
     );
@@ -381,9 +388,18 @@ fn claws_accounts() {
     assert_eq!(
         account(claws, "ada.apop@example.org").kind,
         AccountKind::Pop,
-        "APOP (protocol 1) is POP, not IMAP"
+        "APOP (use_apop_auth on protocol 0) is POP"
     );
-    assert_eq!(claws.accounts.len(), 4);
+    // A file of Claws before 3.14 (no config_version) numbers the protocols as Sylpheed does.
+    assert!(matches!(
+        account(claws, "old.imap@example.com").kind,
+        AccountKind::Imap { .. }
+    ));
+    assert_eq!(
+        account(claws, "old.apop@example.org").kind,
+        AccountKind::Pop
+    );
+    assert_eq!(claws.accounts.len(), 6);
     assert_eq!(
         account(claws, "ada.g@example.net").kind,
         AccountKind::Google
@@ -462,19 +478,20 @@ fn the_other_mozilla_installs() {
 #[test]
 fn the_other_kmail_installs() {
     // The KMail Flatpak on its own, and the Kontact Snap. The auth numbers are
-    // MailTransport's: 4 is DIGEST-MD5 (a password), 6 is GSSAPI (Kerberos).
+    // MailTransport's (`mailtransport.kcfg`): 3 is DIGEST-MD5 (a password), 4 is GSSAPI
+    // (Kerberos).
     let config = fixture("kmail").join(".config");
     for (base, install, auth, sign_in) in [
         (
             ".var/app/org.kde.kmail2/config",
             Install::Flatpak,
-            4,
+            3,
             SignIn::Password,
         ),
         (
             "snap/kontact/current/.config",
             Install::Snap,
-            6,
+            4,
             SignIn::Other,
         ),
     ] {

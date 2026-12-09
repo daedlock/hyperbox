@@ -1,0 +1,3 @@
+[Agent]
+DesiredOnlineState=true
+Name=IMAP (carol@example.com)

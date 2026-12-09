@@ -1,5 +1,6 @@
 //! Thunderbird, Betterbird and SeaMonkey: `profiles.ini` and each profile's `prefs.js` (and
-//! `user.js`). The passwords (`logins.json`, `key4.db`) are never read.
+//! `user.js`, and `compatibility.ini` to tell Betterbird from Thunderbird). The passwords
+//! (`logins.json`, `key4.db`) are never read.
 
 use super::{flatpak, kind_for, port_or, read_noting, same_place, sign_in};
 use crate::config::ini::Ini;
@@ -25,13 +26,17 @@ pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
         if !base.join("profiles.ini").is_file() || same_place(&mut seen, &base) {
             continue;
         }
-        let profiles = profiles(&base);
-        // A name shows only when it tells profiles apart.
-        let named = profiles.len() > 1;
-        for (name, dir) in profiles {
-            let name = if named { name } else { String::new() };
+        let first = out.len();
+        for (name, dir) in profiles(&base) {
             if let Some(found) = profile(app, install, &dir, name) {
                 out.push(found);
+            }
+        }
+        // A name shows only when it tells the found profiles apart. Thunderbird makes an empty
+        // profile at its first start, so most homes list two profiles but show one.
+        if out.len() - first < 2 {
+            for found in &mut out[first..] {
+                found.profile_name.clear();
             }
         }
     }
@@ -131,7 +136,7 @@ fn profiles(base: &Path) -> Vec<(String, PathBuf)> {
 
 fn profile(app: App, install: Install, dir: &Path, name: String) -> Option<FoundApp> {
     let mut found = FoundApp {
-        app,
+        app: app_of(app, dir),
         install,
         profile: dir.to_path_buf(),
         profile_name: name,
@@ -161,6 +166,23 @@ fn profile(app: App, install: Install, dir: &Path, name: String) -> Option<Found
         }
     }
     (!found.accounts.is_empty() || !found.problems.is_empty()).then_some(found)
+}
+
+/// Betterbird keeps its profiles in Thunderbird's folders (`~/.thunderbird`, and
+/// `~/.config/thunderbird` since Betterbird 153), so only the profile can tell the two apart.
+/// Its `compatibility.ini` names the install folder of the app that opened it last.
+fn app_of(app: App, dir: &Path) -> App {
+    if app != App::Thunderbird {
+        return app;
+    }
+    let Some(bytes) = read_small(&dir.join("compatibility.ini")) else {
+        return app;
+    };
+    let ini = Ini::parse(&bytes);
+    match ini.text("Compatibility", "LastAppDir") {
+        Some(last) if last.to_ascii_lowercase().contains("betterbird") => App::Betterbird,
+        _ => app,
+    }
 }
 
 fn account_of(

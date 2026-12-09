@@ -1,0 +1,42 @@
+[Data Source]
+DisplayName=erin@example.org
+Enabled=true
+Parent=
+
+[Mail Account]
+BackendName=pop
+IdentityUid=55bff0254ed0ff9334120df0dcfefa9d1b02bcc1
+ArchiveFolder=
+NeedsInitialSetup=false
+MarkSeen=inconsistent
+MarkSeenTimeout=1500
+Builtin=false
+
+[Authentication]
+Host=mail.example.net
+Method=none
+Port=995
+ProxyUid=system-proxy
+RememberPassword=true
+User=erin@example.org
+CredentialName=
+IsExternal=false
+
+[Refresh]
+Enabled=true
+EnabledOnMeteredNetwork=true
+IntervalMinutes=60
+
+[Security]
+Method=ssl-on-alternate-port
+
+[Pop Backend]
+FilterInbox=true
+StoreChangesInterval=3
+DeleteAfterDays=0
+DeleteExpunged=false
+DisableExtensions=false
+KeepOnServer=true
+AutoFetch=true
+EnableUtf8=true
+LastCacheExpunge=0

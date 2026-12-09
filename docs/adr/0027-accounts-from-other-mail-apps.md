@@ -3,7 +3,7 @@
 Date: 2026-12-09. Status: accepted. Relates to 0016 (provider profiles and discovery), 0006 (contracts: no change).
 
 ## Context
-After the launch (r/linux, 2026-12-08) a user asked: "How about import and export functions. I have SeaMonkey (=Thunderbird). If I check it out, I want to be able to get back." A first plan imported the accounts, the mail that is only on the computer and the signatures, and exported the mail, the calendars and the people. It needed a new kind of account with no server ("On this computer", a contract change), a store of original message files, restart-safe import runs and disk space checks.
+After the launch (2026-12-08) a person asked for import and export: they use SeaMonkey, and they want to try Hyperbox and be able to go back. A first plan imported the accounts, the mail that is only on the computer and the signatures, and exported the mail, the calendars and the people. It needed a new kind of account with no server ("On this computer", a contract change), a store of original message files, restart-safe import runs and disk space checks.
 
 On 2026-12-09 the owner decided: "migrate should only be for accounts, not emails".
 
@@ -12,32 +12,40 @@ The reason: the mail of an IMAP, Gmail or Microsoft account is on the server. Wh
 ## Decision
 
 ### What Hyperbox reads
-Hyperbox finds the accounts of other mail apps on this computer and shows them on the first-run page and in the add account flow (Hyperbox Screens, page "Add accounts from another app"). For each account it reads only:
+Hyperbox finds the accounts of other mail apps on this computer and offers them on the chooser of the add account flow, at the first run and when the person adds another account (Hyperbox Screens, artboard MoveIn). For each account it reads only:
 - the address, the person's name and the other app's label for the account ("Work");
 - the IMAP and SMTP host, port, security and user name;
 - the sign-in kind (password, OAuth, other).
 
 It reads these files, read-only:
-- Thunderbird, Betterbird and SeaMonkey (native, Flatpak, Snap, and the macOS folders): `profiles.ini`, and `prefs.js` and `user.js` of each profile.
+- Thunderbird, Betterbird and SeaMonkey (native, Flatpak, Snap, and the macOS folders): `profiles.ini`, and `prefs.js`, `user.js` and `compatibility.ini` of each profile. Betterbird 153 writes the same folder as Thunderbird (`~/.config/thunderbird`); the install folder that `compatibility.ini` names tells the two apps apart.
 - Geary: `geary.ini` of each account, and GNOME Online Accounts' `accounts.conf` for the accounts that it holds.
 - KMail: `akonadi_imap_resource_*rc`, `akonadi_pop3_resource_*rc`, the resource names in `akonadi/`, `emailidentities`, `mailtransports`.
 - Evolution: `sources/*.source`.
-- Claws Mail: `accountrc`.
+- Claws Mail: `accountrc`, in the numbers of 3.14 and later and in the older ones (Claws changes them only at its next start).
 
 ### What Hyperbox never reads
 - Passwords and tokens of other apps: `logins.json`, `key4.db`, the `password` keys of old Claws Mail files, the Secret Service, KWallet, the Keychain. The person signs in again in Hyperbox: a password, or Google or Microsoft in the browser.
 - Mail, signatures, filters, contacts and calendars. The mail comes from the server.
+
+### The journey
+- **found**: when the scan finds at least one account that Hyperbox can add, a card above the provider buttons says so ("Found 2 mail apps", "3 accounts you can add", "Add them"). With no such account the chooser is unchanged. The card unfolds when the answer comes, so a slow scan never holds the chooser back.
+- **choose**: one group per app profile, one row per account, with a check box. Each address is on once (the same address in two apps is one account). POP accounts and accounts that are already in Hyperbox are shown, off.
+- **sign in**: the chosen accounts come in one by one ("Account 1 of 3 from Thunderbird"). Skip goes to the next one with no account saved. A browser sign-in that the person cancels, or that the provider refuses, comes back to the same account.
+- **summary**: each account that came in, and each one skipped with its reason; "Open the inbox". When every account was skipped, the chooser shows again.
 
 ### How an account comes in
 - An IMAP account opens the existing sign-in step with the other app's servers. When a server has no encryption (Hyperbox has no plain-text option) or a value is missing, the server settings form opens first.
 - A Gmail or Microsoft account (by the other app's server host or provider) uses the existing browser sign-in with the address given.
 - The setup step gets the same answer that it gets for a typed address (the profile, the help pages, the calendar) from the same code. The servers came from an app that the person uses, so they count as verified.
 - A POP account is shown, but Hyperbox cannot add it: Hyperbox does not read POP.
-- An account whose address is already an account of Hyperbox (or another address of one, in any case) is shown, but cannot be added again.
+- An account whose address is already an account of Hyperbox (or another address of one, in any case) is shown, but cannot be added again. During the queue, an address that came in earlier (a browser sign-in can pick another account than the one asked for) and an account that the provider says is in Hyperbox already are skipped with the reason "It is already in Hyperbox."
 
 ### Code
 - **Crate `hyperbox-migrate`** (no Qt, no store, no network): `scan(&Roots)` gives the apps and their accounts. All paths come from a `Roots` value, so tests use fake homes with each app's real file layout (example.com addresses only). Every config parser takes untrusted bytes and never panics (a fuzz test). A config file that is there but does not read is a `ScanProblem` of its app. It depends only on `hyperbox-core`.
-- **Bridge `Migrate`** (the app crate): `scan()` runs on a thread of its own and answers with the JSON of the apps and their accounts. Each account carries the `found` answer of `AccountSetup`, so the add account flow takes it unchanged. The system to look on comes from `platform::current()`. In the demo the answer is empty.
+- **Limits.** The scan never blocks the GUI thread: it runs on a thread of its own, and a scan that takes longer than 3 s (a home on a network disk that does not answer) gives no answer, so the chooser shows no card. It reads only regular files, of at most 8 MiB (prefs.js, accountrc, geary.ini, KMail's files) or 1 MiB (profiles.ini, a .source file, GNOME Online Accounts' file), never a FIFO or a device, and at most 512 entries of a folder, 32 profiles of an app and 64 accounts of a profile. A broken, empty, half-written or unreadable file gives no account and no error on the page.
+- **Bridge `Migrate`** (the app crate): `scan()` answers with the JSON of the apps and their accounts in `scanned`; an older scan's answer is dropped. Each account carries the `found` answer of `AccountSetup`, so the add account flow takes it unchanged. The system to look on comes from `platform::current()`. In the demo the answer is empty. A debug build reads `HYPERBOX_IMPORT_HOME` as the home to scan, in the demo too (tests and captures).
+- **The flow** is a queue in `AddAccount.qml` over its existing steps: the password check, the server settings form, the Google and Microsoft browser sign-in, the calendar step and the save. `ImportList.qml` is the choose step's list.
 - **No contract change.** The accounts that come in are ordinary IMAP, Google and Microsoft accounts.
 
 ## Consequences

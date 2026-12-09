@@ -1,5 +1,8 @@
 //! KMail (Akonadi): the IMAP and POP resources' rc files, `emailidentities` and
 //! `mailtransports`. The passwords are in KWallet and are never read.
+//!
+//! KConfig does not write a value that is equal to its default, so a missing key means the
+//! default of KMail's own settings, not "unknown".
 
 use super::{flatpak, kind_for, read_noting, sign_in};
 use crate::config::ini::Ini;
@@ -9,10 +12,16 @@ use crate::roots::Roots;
 use hyperbox_core::contract::model::Security;
 use std::path::Path;
 
-/// MailTransport's authentication values.
-const AUTH_GSSAPI: i64 = 6;
+/// MailTransport's authentication values (the order of `authtype` in `mailtransport.kcfg`).
+/// The IMAP resource's `Authentication` uses the same numbers.
+const AUTH_GSSAPI: i64 = 4;
 const AUTH_NTLM: i64 = 5;
 const AUTH_XOAUTH2: i64 = 9;
+
+/// The IMAP resource's defaults: SSL/TLS on port 993.
+const IMAP_PORT: u16 = 993;
+/// MailTransport's defaults: SSL/TLS, and port 587 for every encryption.
+const SMTP_PORT: u16 = 587;
 
 pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
     for (install, config) in [
@@ -57,7 +66,16 @@ fn read(install: Install, config: &Path) -> Option<FoundApp> {
     let resources: Vec<String> = super::entries(config)
         .into_iter()
         .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| n.starts_with("akonadi_") && n.ends_with("rc"))
+        .filter(|n| {
+            [
+                "akonadi_imap_resource_",
+                "akonadi_gmail_resource_",
+                "akonadi_pop3_resource_",
+            ]
+            .iter()
+            .any(|p| n.starts_with(p))
+                && n.ends_with("rc")
+        })
         .collect();
     for file in resources {
         let instance = file.trim_end_matches("rc");
@@ -72,18 +90,8 @@ fn read(install: Install, config: &Path) -> Option<FoundApp> {
             if let Some(account) = imap_account(&rc, &identities, &transports, name) {
                 found.accounts.push(account);
             }
-        } else if instance.starts_with("akonadi_pop3_resource_")
-            && let Some(identity) = default_identity(&identities)
-            && let Some(address) = identities.text(&identity, "Email Address")
-        {
-            found.accounts.push(FoundAccount {
-                label: name.unwrap_or_else(|| address.to_owned()),
-                display_name: identities.text(&identity, "Name").map(String::from),
-                address: address.to_owned(),
-                kind: AccountKind::Pop,
-                sign_in: SignIn::Password,
-                other_addresses: Vec::new(),
-            });
+        } else if let Some(account) = pop_account(&rc, &identities, name) {
+            found.accounts.push(account);
         }
     }
     (!found.accounts.is_empty() || !found.problems.is_empty()).then_some(found)
@@ -123,6 +131,49 @@ fn identity_by_uoid(identities: &Ini, uoid: &str) -> Option<String> {
         .map(String::from)
 }
 
+/// The group of the identity with this address.
+fn identity_by_address(identities: &Ini, address: &str) -> Option<String> {
+    identities
+        .groups()
+        .filter(|g| g.starts_with("Identity"))
+        .find(|g| {
+            identities
+                .text(g, "Email Address")
+                .is_some_and(|a| a.eq_ignore_ascii_case(address))
+        })
+        .map(String::from)
+}
+
+/// A POP3 resource has no identity key: KMail picks the identity for each message. The
+/// identity with the login's address is the account's; with none, the login is the address,
+/// and a login that is not an address gives the default identity, as in KMail.
+fn pop_account(rc: &Ini, identities: &Ini, name: Option<String>) -> Option<FoundAccount> {
+    let login = rc.text("General", "login").unwrap_or("");
+    let identity = identity_by_address(identities, login).or_else(|| {
+        (!login.contains('@'))
+            .then(|| default_identity(identities))
+            .flatten()
+    });
+    let address = identity
+        .as_deref()
+        .and_then(|g| identities.text(g, "Email Address"))
+        .unwrap_or(login);
+    if !address.contains('@') {
+        return None;
+    }
+    Some(FoundAccount {
+        label: name.unwrap_or_else(|| address.to_owned()),
+        display_name: identity
+            .as_deref()
+            .and_then(|g| identities.text(g, "Name"))
+            .map(String::from),
+        address: address.to_owned(),
+        kind: AccountKind::Pop,
+        sign_in: SignIn::Password,
+        other_addresses: Vec::new(),
+    })
+}
+
 fn imap_account(
     rc: &Ini,
     identities: &Ini,
@@ -141,16 +192,15 @@ fn imap_account(
         .and_then(|g| identities.text(g, "Email Address"))
         .map(String::from)
         .or_else(|| user.contains('@').then(|| user.clone()))?;
-    let port = rc.int("network", "ImapPort");
-    let security = match rc.text("network", "Safety") {
-        Some("SSL") => Some(Security::Tls),
-        Some("STARTTLS") => Some(Security::StartTls),
-        None if port.is_none() || port == Some(993) => Some(Security::Tls),
+    // The resource connects without encryption for any other `Safety` value.
+    let security = match rc.text("network", "Safety").unwrap_or("SSL") {
+        "SSL" => Some(Security::Tls),
+        "STARTTLS" => Some(Security::StartTls),
         _ => None,
     };
     let imap = Server {
         host: rc.text("network", "ImapServer").unwrap_or("").to_owned(),
-        port: super::port_or(port, security, 993, 143),
+        port: port(rc.int("network", "ImapPort"), IMAP_PORT),
         security,
         user,
     };
@@ -163,10 +213,13 @@ fn imap_account(
         .as_deref()
         .and_then(|group| smtp(transports, group));
     let auth = rc.int("network", "Authentication").unwrap_or(1);
-    let smtp_oauth = transport
-        .as_deref()
-        .and_then(|g| transports.text(g, "authtype"))
-        .is_some_and(|t| t.eq_ignore_ascii_case("XOAUTH2"));
+    // KConfig writes an enum as its name or as its number.
+    let smtp_oauth = transport.as_deref().is_some_and(|g| {
+        transports.bool(g, "auth") == Some(true)
+            && transports
+                .text(g, "authtype")
+                .is_some_and(|t| t.eq_ignore_ascii_case("XOAUTH2") || t.parse() == Ok(AUTH_XOAUTH2))
+    });
     let aliases = identity
         .as_deref()
         .and_then(|g| identities.text(g, "Email Aliases"))
@@ -196,23 +249,40 @@ fn imap_account(
 
 fn smtp(transports: &Ini, group: &str) -> Option<Server> {
     let host = transports.text(group, "host")?.to_owned();
-    let security = match transports.text(group, "encryption") {
-        Some("SSL") => Some(Security::Tls),
-        Some("TLS") => Some(Security::StartTls),
-        _ => None,
-    };
     Some(Server {
         host,
-        port: super::port_or(transports.int(group, "port"), security, 465, 587),
-        security,
+        port: port(transports.int(group, "port"), SMTP_PORT),
+        security: smtp_security(transports.text(group, "encryption")),
         user: transports.text(group, "user").unwrap_or("").to_owned(),
     })
+}
+
+/// MailTransport's `encryption`, read as KConfig reads an enum: the name in any case, or its
+/// number; no value or a value that is not a number is the default, SSL. "TLS" is STARTTLS.
+fn smtp_security(value: Option<&str>) -> Option<Security> {
+    let value = value.map(str::to_ascii_lowercase);
+    match value.as_deref() {
+        Some("none" | "0") => None,
+        Some("tls" | "2") => Some(Security::StartTls),
+        // A number that is no choice: KMail sends without encryption.
+        Some(v) if v != "1" && v.parse::<i64>().is_ok() => None,
+        _ => Some(Security::Tls),
+    }
+}
+
+/// A port, or the app's default when the key is missing or not a port.
+fn port(value: Option<i64>, default: u16) -> u16 {
+    value
+        .and_then(|p| u16::try_from(p).ok())
+        .filter(|p| *p != 0)
+        .unwrap_or(default)
 }
 
 #[cfg(test)]
 pub(crate) fn parse_for_fuzz(bytes: &[u8]) {
     let ini = Ini::parse(bytes);
     let _ = imap_account(&ini, &ini, &ini, None);
+    let _ = pop_account(&ini, &ini, None);
     for group in ini.groups() {
         let _ = smtp(&ini, group);
     }

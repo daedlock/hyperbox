@@ -1,0 +1,13 @@
+[cache]
+AccountIdentity=748128136
+IntervalCheckTime=60
+TrashCollectionMigrated=true
+UseDefaultIdentity=false
+
+[network]
+Authentication=0
+ImapPort=143
+ImapServer=plain.example.org
+Safety=None
+SubscriptionEnabled=true
+UserName=frank@example.com

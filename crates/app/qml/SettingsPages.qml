@@ -1396,11 +1396,11 @@ Item {
         }
     }
 
-    // Settings › Advanced: how Hyperbox trades memory for speed.
+    // Settings › Advanced: how Hyperbox trades memory for speed, and the person's own text editor.
     Section {
         id: advancedPage
         title: qsTr("Advanced")
-        lede: qsTr("How Hyperbox uses the memory of this computer. Changes apply right away.")
+        lede: qsTr("How Hyperbox uses this computer: its memory, and your own text editor. Changes apply right away.")
 
         SettingGroup {
             title: qsTr("Messages")
@@ -1421,6 +1421,9 @@ Item {
                     }
                 }
             }
+        }
+        TextEditorSettings {
+            advanced: root.advanced
         }
     }
 

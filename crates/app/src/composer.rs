@@ -232,6 +232,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "plainText"]
         fn plain_text(self: &Composer, html: &QString) -> QString;
+        /// What the editor's HTML loses as plain text: JSON `{ marks: ["bold", …], links: n }`
+        /// (the marks: bold, italic, underline, strike, code).
+        #[qinvokable]
+        #[cxx_name = "plainLoss"]
+        fn plain_loss(self: &Composer, html: &QString) -> QString;
         /// Typed or pasted addresses (`Lina <lina@example.com>, b@example.com`) as recipient
         /// chips, JSON `[{ name, email, field, invalid }]`.
         #[qinvokable]
@@ -799,6 +804,15 @@ impl qobject::Composer {
 
     fn plain_text(&self, html: &QString) -> QString {
         QString::from(Rich::parse(&html.to_string()).text().as_str())
+    }
+
+    fn plain_loss(&self, html: &QString) -> QString {
+        let (marks, links) = Rich::parse(&html.to_string()).formats();
+        QString::from(
+            serde_json::json!({ "marks": marks, "links": links })
+                .to_string()
+                .as_str(),
+        )
     }
 
     fn recipients(&self, text: &QString) -> QString {

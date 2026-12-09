@@ -107,7 +107,7 @@ T.Control {
     signal suggestionAccepted(int index, string field)
     // Send, Send later (`at`: the time) and Send and archive check the recipients first.
     function send(at, archive) {
-        if (!canSend) return
+        if (!canSend || sendReason !== "") return
         fields.commitPending()
         if (fields.selectInvalid()) return
         if (at) sendLaterChosen(at)
@@ -126,6 +126,22 @@ T.Control {
     // The "…" button and its menu (Insert booking link, Share times): shown when the app has them.
     property bool canMore: false
     signal moreClicked(Item anchor)
+    readonly property alias moreButton: replyMore
+    // The text written in the person's own editor: Ctrl Shift E asks for it.
+    property bool canUseEditor: false
+    signal editorRequested()
+    // A banner at the top of the body (the text in another editor, or why it could not open):
+    // its text, tone and icon, and its one action.
+    property string notice
+    property string noticeTone
+    property string noticeIcon: "square-code"
+    property string noticeAction
+    signal noticeActionClicked()
+    readonly property alias noticeBanner: noticeBanner
+    // The text is written elsewhere: it shows, muted, and takes no typing.
+    property bool bodyLocked: false
+    // Why Send waits, as its tooltip; Send is disabled while it is set.
+    property string sendReason
     // Puts plain `text` at the body's caret; links stay links.
     function insertText(text) { body.insertText(text) }
     // Replaces the text from `start` to `end` with plain `text`: a block that changes as it is
@@ -175,6 +191,11 @@ T.Control {
         }
         if (event.key === Qt.Key_Escape && dropTarget.active) {
             dropTarget.cancel()
+            event.accepted = true
+            return
+        }
+        if (event.key === Qt.Key_E && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && root.canUseEditor) {
+            root.editorRequested()
             event.accepted = true
             return
         }
@@ -231,6 +252,21 @@ T.Control {
             onRecipientRemoved: index => root.recipientRemoved(index)
             onSuggestionAccepted: (index, field) => root.suggestionAccepted(index, field)
         }
+        // The editor notice: 8 px from the card's edges, above the text.
+        Banner {
+            id: noticeBanner
+            objectName: "editorNotice"
+            visible: root.notice !== ""
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            Layout.topMargin: 8
+            tone: root.noticeTone
+            icon: root.noticeIcon
+            text: root.notice
+            action: root.noticeAction
+            onActionClicked: root.noticeActionClicked()
+        }
         // .hb-reply__body: padding 12px 18px, at most 52ch + 36px wide, at least 72px high, 14px/22px.
         Item {
             Layout.fillWidth: true
@@ -267,11 +303,12 @@ T.Control {
                 font.family: Theme.text.body.font.family
                 font.pixelSize: Theme.text.body.font.pixelSize
                 font.weight: Theme.text.body.font.weight
-                color: Theme.fg
+                readOnly: root.bodyLocked
+                color: root.bodyLocked ? Theme.fgMuted : Theme.fg
                 selectionColor: Theme.accentSoft
                 selectedTextColor: Theme.accentOnSoft
                 renderType: Text.NativeRendering
-                cursorVisible: activeFocus || root.forceState === "focus"
+                cursorVisible: (activeFocus || root.forceState === "focus") && !root.bodyLocked
                 Accessible.name: qsTr("Message")
                 Component.onCompleted: cursorPosition = length
 
@@ -493,7 +530,8 @@ T.Control {
             SendButton {
                 id: sendButton
                 Layout.leftMargin: 8
-                canSend: root.canSend
+                canSend: root.canSend && root.sendReason === ""
+                reason: root.sendReason
                 sending: root.sending
                 canSendLater: root.canSendLater
                 canArchive: root.canSendAndArchive

@@ -48,6 +48,7 @@ mod signature_view;
 mod spelling;
 pub mod startup;
 pub mod system_setup;
+pub mod text_editor;
 pub mod themes;
 pub mod thread_list_model;
 pub mod thread_reader;

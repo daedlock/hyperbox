@@ -436,6 +436,35 @@ jobs:
           gh release upload "v$VERSION" files/SHA256SUMS files/install.sh --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest
 
+  # The release in the Discord releases channel: version, changelog, install and download links.
+  # It runs after publish, so the post links a public release; a failed post fails only this job.
+  discord:
+    needs: [prepare, publish]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    # The webhook: a secret of the "release" environment.
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          sparse-checkout: packaging/discord-release.py
+          sparse-checkout-cone-mode: false
+      - name: Post to Discord
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
+        run: |
+          if [ -z "$DISCORD_RELEASES_WEBHOOK" ]; then
+            echo "::warning::secret DISCORD_RELEASES_WEBHOOK is not set: no post in the Discord releases channel"
+            exit 0
+          fi
+          python3 packaging/discord-release.py "v$VERSION"
+
   aur:
     needs: [prepare, build, publish]
     # In a dry run, publish is skipped and this job stops before its push.

@@ -1,4 +1,5 @@
 // env: HYPERBOX_IMPORT_HOME=crates/app/tests/fixtures/import-home
+// env: HYPERBOX_IMPORT_PLATFORM=linux
 import QtQuick
 import QtTest
 import Hyperbox

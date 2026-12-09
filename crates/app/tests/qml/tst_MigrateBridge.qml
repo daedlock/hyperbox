@@ -1,5 +1,6 @@
 // env: HYPERBOX_DATA_DIR=migrate-data
 // env: HYPERBOX_IMPORT_HOME=crates/migrate/tests/fixtures/thunderbird
+// env: HYPERBOX_IMPORT_PLATFORM=linux
 import QtQuick
 import Hyperbox
 import "../../../ui/tests/support"

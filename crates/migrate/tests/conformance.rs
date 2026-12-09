@@ -242,9 +242,20 @@ fn install_at(client: &dyn MailClient, location: &Location, roots: &Roots) -> In
     client
         .locations()
         .iter()
-        .find(|l| l.platform == location.platform && l.dir(roots) == dir)
+        .find(|l| l.platform == location.platform && same_folder(&l.dir(roots), &dir))
         .unwrap()
         .install
+}
+
+/// One folder: the same path, or two names of it on a disk that ignores case (a Mac's), where
+/// the Flatpak IDs `org.mozilla.Thunderbird` and `org.mozilla.thunderbird` are one folder.
+fn same_folder(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    a == b
+        || matches!(
+            (std::fs::metadata(a), std::fs::metadata(b)),
+            (Ok(a), Ok(b)) if (a.dev(), a.ino()) == (b.dev(), b.ino())
+        )
 }
 
 #[test]

@@ -238,9 +238,16 @@ Item {
               then: () => {
                   // Thunderbird's label for it is its address: not a name, so the account keeps its own.
                   check(test.addedName === "ana.lima@example.net" && flow.handedOff, "the account that came in, got " + test.addedName)
-                  // A label is a name, cleaned; the account to rename is not there, so nothing changes.
-                  check(Migrate.keepNames("nobody@example.net", " Per\u0007sonal\n mail ", "") === "Per sonal mail", "the label as a name")
-                  check(Migrate.keepNames("nobody@example.net", "NOBODY@example.net", "") === "", "an address is not a name")
+                  // The account to rename is not there: nothing changes.
+                  check(Migrate.keepNames("nobody@example.net", "Personal", "") === "", "no account, no name")
+                  // The demo's accounts: Gmail (sam@example.com), Fastmail (sam@example.net) and
+                  // Work (sam@example.org). A label is a name, cleaned; an address is not.
+                  check(Migrate.keepNames("sam@example.net", " Per\u0007sonal\n mail ", "") === "Per sonal mail", "the label as a name")
+                  check(Migrate.keepNames("sam@example.com", "SAM@example.com", "") === "", "an address is not a name")
+                  // No two accounts share a name, also one that was just given and is not saved
+                  // yet: the account then takes its address.
+                  check(Migrate.keepNames("sam@example.com", "work", "") === "sam@example.com", "Work is taken")
+                  check(Migrate.keepNames("sam@example.org", "Per sonal mail", "") === "sam@example.org", "a name just given is taken")
                   flow.handedOff = false
                   flow.importResults = []
                   test.scans = 0

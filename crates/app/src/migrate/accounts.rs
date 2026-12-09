@@ -87,18 +87,33 @@ pub(crate) fn added(address: &str, accounts: &[Account]) -> bool {
 }
 
 /// What a saved Account takes from the other app: its label as the Account's name, and the
-/// person's name as the name people see with the address. A label that is only the address is
-/// not a name, and a sender name that is already set (by the person, or from Gmail) stays.
-/// The values come from another app's files: control characters go, spaces collapse, and a
-/// name longer than [`MAX_NAME`] characters is not taken.
+/// person's name as the name people see with the address; `None` keeps the Account's own. A
+/// label that is only the address is not a name, and a sender name that is already set (by
+/// the person, or from Gmail) stays. The values come from another app's files: control
+/// characters go, spaces collapse, and a name longer than [`MAX_NAME`] characters is not taken.
+///
+/// No two accounts share a name: when one of `taken` (the other accounts' names) is the label,
+/// or the name Hyperbox gave the Account (its domain, so two accounts on one domain got the
+/// same one), the Account takes its address.
 pub(crate) fn kept_names(
     account: &Account,
+    taken: &[String],
     label: &str,
     name: &str,
 ) -> (Option<String>, Option<String>) {
-    let label = kept_label(&account.address, label).filter(|l| *l != account.name);
+    let wanted = kept_label(&account.address, label).unwrap_or_else(|| account.name.clone());
+    let unique = if taken.iter().any(|t| same_name(t, &wanted)) {
+        account.address.trim().to_owned()
+    } else {
+        wanted
+    };
+    let label = Some(unique).filter(|l| *l != account.name);
     let sender = clean(name).filter(|_| sender::sender_name(account).is_none());
     (label, sender)
+}
+
+fn same_name(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
 /// The other app's label as an account name: cleaned, and not when it is only the address.

@@ -56,13 +56,14 @@ pub mod qobject {
         fn scanned(self: Pin<&mut Migrate>, json: QString);
 
         /// The account `address` came in from another app: it takes the other app's `label`
-        /// as its name and `name` as the sender name, where Hyperbox has none of its own.
-        /// Returns the name the account takes, or empty when it keeps its own: the store
-        /// changes on a thread, and the page names the account at once.
+        /// as its name and `name` as the sender name, where Hyperbox has none of its own, and
+        /// its address when another account has that name (`accounts::kept_names`). Returns
+        /// the name the account takes, or empty when it keeps its own or is not saved: the
+        /// store changes on a thread, and the page names the account at once.
         #[qinvokable]
         #[cxx_name = "keepNames"]
         fn keep_names(
-            self: &Migrate,
+            self: Pin<&mut Migrate>,
             address: &QString,
             label: &QString,
             name: &QString,
@@ -76,6 +77,7 @@ mod accounts;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -84,14 +86,18 @@ use std::time::{Duration, Instant};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
+use hyperbox_core::contract::model::AccountId;
 use hyperbox_migrate::Roots;
 
-use crate::service::service;
+use crate::service::{service, started};
 
 #[derive(Default)]
 pub struct MigrateRust {
     /// Counts the scans: the answer of an older one is dropped.
     scans: u64,
+    /// The names `keep_names` gave, which the store may not have yet: the next account of
+    /// the queue must not take one of them.
+    named: HashMap<AccountId, String>,
 }
 
 impl qobject::Migrate {
@@ -120,32 +126,51 @@ impl qobject::Migrate {
 }
 
 impl qobject::Migrate {
-    fn keep_names(&self, address: &QString, label: &QString, name: &QString) -> QString {
-        let (address, label, name) = (address.to_string(), label.to_string(), name.to_string());
-        let kept = accounts::kept_label(&address, &label).unwrap_or_default();
-        // The first use of the service waits for the store: never on the GUI thread.
-        std::thread::spawn(move || {
-            let s = service();
-            let Some(account) = s
-                .accounts()
-                .into_iter()
-                .find(|a| a.address.trim().eq_ignore_ascii_case(address.trim()))
-            else {
-                return;
-            };
-            let (label, sender) = accounts::kept_names(&account, &label, &name);
-            s.spawn(async move {
-                if let Some(label) = label
-                    && let Err(e) = s.update_account(account.id, &label, account.tone).await
-                {
-                    log::warn!("the account name from the other app was not saved: {e}");
-                }
-                if let Some(sender) = sender
-                    && let Err(e) = s.set_sender_name(account.id, &sender).await
-                {
-                    log::warn!("the sender name from the other app was not saved: {e}");
-                }
-            });
+    fn keep_names(
+        mut self: Pin<&mut Self>,
+        address: &QString,
+        label: &QString,
+        name: &QString,
+    ) -> QString {
+        // The account was just saved, so the service runs: its accounts are in memory.
+        let Some(s) = started() else {
+            return QString::default();
+        };
+        let address = address.to_string();
+        let accounts = s.accounts();
+        let Some(account) = accounts
+            .iter()
+            .find(|a| a.address.trim().eq_ignore_ascii_case(address.trim()))
+        else {
+            return QString::default();
+        };
+        // The other accounts' saved names, and the names just given that the store may not
+        // have yet.
+        let named = &self.rust().named;
+        let taken: Vec<String> = accounts
+            .iter()
+            .filter(|a| a.id != account.id)
+            .flat_map(|a| std::iter::once(&a.name).chain(named.get(&a.id)))
+            .cloned()
+            .collect();
+        let (label, sender) =
+            accounts::kept_names(account, &taken, &label.to_string(), &name.to_string());
+        let (id, tone) = (account.id, account.tone);
+        let kept = label.clone().unwrap_or_default();
+        if let Some(label) = &label {
+            self.as_mut().rust_mut().named.insert(id, label.clone());
+        }
+        s.spawn(async move {
+            if let Some(label) = label
+                && let Err(e) = s.update_account(id, &label, tone).await
+            {
+                log::warn!("the account name from the other app was not saved: {e}");
+            }
+            if let Some(sender) = sender
+                && let Err(e) = s.set_sender_name(id, &sender).await
+            {
+                log::warn!("the sender name from the other app was not saved: {e}");
+            }
         });
         QString::from(kept.as_str())
     }

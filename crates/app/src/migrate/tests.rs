@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use hyperbox_core::contract::model::{Address, Identity, Security};
+use hyperbox_core::contract::model::{Account, Address, Identity, Security};
 use hyperbox_migrate::{AccountKind, FoundAccount, Platform, Roots, Server, SignIn};
 use hyperbox_providers::discovery;
 use serde_json::{Value, json};
@@ -401,26 +401,49 @@ fn a_saved_account_keeps_the_other_apps_label_and_name() {
     let mut account = hyperbox_conformance::engine::imap_account();
     account.address = "ana@example.com".into();
     account.name = "example.com".into();
+    let kept = |account: &Account, label: &str, name: &str| kept_names(account, &[], label, name);
     assert_eq!(
-        kept_names(&account, " Work ", "Ana  Example"),
+        kept(&account, " Work ", "Ana  Example"),
         (Some("Work".into()), Some("Ana Example".into()))
     );
     // A label that is the address, or the name the account has, changes nothing.
-    assert_eq!(kept_names(&account, "ANA@example.com", "").0, None);
-    assert_eq!(kept_names(&account, "example.com", "").0, None);
+    assert_eq!(kept(&account, "ANA@example.com", "").0, None);
+    assert_eq!(kept(&account, "example.com", "").0, None);
     // Bytes from another app's file: no control characters, nothing empty or too long.
     assert_eq!(
-        kept_names(&account, "Wo\u{7}rk\nHome", "").0,
+        kept(&account, "Wo\u{7}rk\nHome", "").0,
         Some("Wo rk Home".into())
     );
-    assert_eq!(kept_names(&account, "\u{0}\t ", " ").0, None);
+    assert_eq!(kept(&account, "\u{0}\t ", " ").0, None);
     assert_eq!(
-        kept_names(&account, &"x".repeat(81), &"y".repeat(81)),
+        kept(&account, &"x".repeat(81), &"y".repeat(81)),
         (None, None)
     );
     // A sender name that is set stays.
     crate::compose::sender::set_sender_name(&mut account, "Ana");
-    assert_eq!(kept_names(&account, "", "Ana Example").1, None);
+    assert_eq!(kept(&account, "", "Ana Example").1, None);
+}
+
+/// Two accounts never share a name. Two accounts on one domain both got the domain as their
+/// name when the other app's label was the address, and could not be told apart; one whose
+/// label another account has would look the same. The account then takes its address.
+#[test]
+fn an_imported_account_takes_no_name_that_another_has() {
+    let mut bob = hyperbox_conformance::engine::imap_account();
+    bob.address = "bob@example.org".into();
+    bob.name = "example.org".into();
+    let taken = ["Example.org ".to_owned(), "Work".to_owned()];
+    assert_eq!(
+        kept_names(&bob, &taken, "bob@example.org", "").0,
+        Some("bob@example.org".into())
+    );
+    assert_eq!(
+        kept_names(&bob, &taken, "work", "").0,
+        Some("bob@example.org".into())
+    );
+    assert_eq!(kept_names(&bob, &taken, "Home", "").0, Some("Home".into()));
+    // Its own name, when no other account has it, stays.
+    assert_eq!(kept_names(&bob, &["Work".to_owned()], "", "").0, None);
 }
 
 #[test]

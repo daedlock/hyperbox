@@ -63,6 +63,15 @@ T.Popup {
     readonly property alias suggesting: form.suggesting
     property alias canMore: form.canMore
     readonly property alias sendButton: form.sendButton
+    readonly property alias moreButton: form.moreButton
+    property alias canUseEditor: form.canUseEditor
+    property alias notice: form.notice
+    property alias noticeTone: form.noticeTone
+    property alias noticeIcon: form.noticeIcon
+    property alias noticeAction: form.noticeAction
+    readonly property alias noticeBanner: form.noticeBanner
+    property alias bodyLocked: form.bodyLocked
+    property alias sendReason: form.sendReason
 
     signal modeChosen(string mode)
     signal snippetChosen(int index, int from, int to)
@@ -85,8 +94,10 @@ T.Popup {
     signal recipientEntered(string text, string field)
     signal suggestionAccepted(int index, string field)
     signal attachmentRemoved(int index)
+    signal editorRequested()
+    signal noticeActionClicked()
     Component.onCompleted: {
-        for (const name of ["modeChosen", "snippetChosen", "filesDropped", "imagesDropped", "quoteOpened", "attachmentOpened", "attachmentOpenExternal", "sendClicked", "sendLaterChosen", "sendAndArchiveClicked", "discardClicked", "moreClicked", "attachClicked", "popOutClicked", "fromChanged", "ccClicked", "bccClicked", "recipientRemoved", "recipientEntered", "suggestionAccepted", "attachmentRemoved"])
+        for (const name of ["modeChosen", "snippetChosen", "filesDropped", "imagesDropped", "quoteOpened", "attachmentOpened", "attachmentOpenExternal", "sendClicked", "sendLaterChosen", "sendAndArchiveClicked", "discardClicked", "moreClicked", "attachClicked", "popOutClicked", "fromChanged", "ccClicked", "bccClicked", "recipientRemoved", "recipientEntered", "suggestionAccepted", "attachmentRemoved", "editorRequested", "noticeActionClicked"])
             form[name].connect(control[name])
     }
 

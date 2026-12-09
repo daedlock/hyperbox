@@ -76,6 +76,11 @@ pub trait Platform: Sync {
         "Compose"
     }
 
+    /// Where an editor that needs a terminal (Vim, Nano) opens: a terminal program here.
+    fn editor_terminal(&self) -> crate::text_editor::TerminalKind {
+        crate::text_editor::TerminalKind::Emulator
+    }
+
     /// Gives the calling thread the lowest priority for CPU and I/O: the mail and the window
     /// come first.
     fn lower_priority(&self) {}

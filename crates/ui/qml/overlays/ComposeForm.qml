@@ -104,6 +104,22 @@ T.Control {
     // The "…" button and its menu (Insert booking link, Share times): shown when the app has them.
     property bool canMore: false
     signal moreClicked(Item anchor)
+    readonly property alias moreButton: sheetMore
+    // The text written in the person's own editor: Ctrl Shift E asks for it.
+    property bool canUseEditor: false
+    signal editorRequested()
+    // A banner at the top of the body (the text in another editor, or why it could not open):
+    // its text, tone and icon, and its one action.
+    property string notice
+    property string noticeTone
+    property string noticeIcon: "square-code"
+    property string noticeAction
+    signal noticeActionClicked()
+    readonly property alias noticeBanner: noticeBanner
+    // The text is written elsewhere: it shows, muted, and takes no typing.
+    property bool bodyLocked: false
+    // Why Send waits, as its tooltip; Send is disabled while it is set.
+    property string sendReason
     // Puts plain `text` at the body's caret; links stay links.
     function insertText(text) { bodyEdit.insertText(text) }
     // Replaces the text from `start` to `end` with plain `text`: a block that changes as it is
@@ -123,7 +139,7 @@ T.Control {
 
     // Send, Send later (`at`: the time) and Send and archive check the recipients first.
     function send(at, archive) {
-        if (!canSend) return
+        if (!canSend || sendReason !== "") return
         fields.commitPending()
         if (fields.selectInvalid()) return
         if (at) sendLaterChosen(at)
@@ -168,6 +184,11 @@ T.Control {
         }
         if (event.key === Qt.Key_Escape && control.windowed && event.modifiers === Qt.NoModifier) {
             control.closeClicked()
+            event.accepted = true
+            return
+        }
+        if (event.key === Qt.Key_E && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && control.canUseEditor) {
+            control.editorRequested()
             event.accepted = true
             return
         }
@@ -313,6 +334,21 @@ T.Control {
             }
         }
 
+        // The editor notice: 8 px from the sheet's edges, above the text.
+        Banner {
+            id: noticeBanner
+            objectName: "editorNotice"
+            visible: control.notice !== ""
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            Layout.topMargin: 8
+            tone: control.noticeTone
+            icon: control.noticeIcon
+            text: control.notice
+            action: control.noticeAction
+            onActionClicked: control.noticeActionClicked()
+        }
         Flickable {
             id: draftScroll
             Layout.fillWidth: true
@@ -357,7 +393,9 @@ T.Control {
                     font.family: Theme.text.body.font.family
                     font.pixelSize: Theme.text.body.font.pixelSize
                     font.weight: Theme.text.body.font.weight
-                    color: Theme.fg
+                    readOnly: control.bodyLocked
+                    cursorVisible: activeFocus && !control.bodyLocked
+                    color: control.bodyLocked ? Theme.fgMuted : Theme.fg
                     selectionColor: Theme.accentSoft
                     selectedTextColor: Theme.accentOnSoft
                     renderType: Text.NativeRendering
@@ -488,7 +526,8 @@ T.Control {
                 id: sendButton
                 Layout.leftMargin: 8
                 onCard: true
-                canSend: control.canSend
+                canSend: control.canSend && control.sendReason === ""
+                reason: control.sendReason
                 sending: control.sending
                 canSendLater: control.canSendLater
                 canArchive: control.canSendAndArchive

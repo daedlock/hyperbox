@@ -32,7 +32,9 @@ T.Popup {
     // .hb-popover__body: padding 12px 16px 16px, gap 12px. A chooser may set its own.
     property int bodySpacing: 12
     property var bodyPadding: [12, 16, 16, 16] // top, right, bottom, left
-    property var footPadding: [12, 16]         // vertical, horizontal
+    property var footPadding: [12, 16]         // vertical, horizontal[, bottom]
+    // The line above the footer; a short question sets false (its buttons follow the text).
+    property bool footLine: true
     // Aligned to the anchor's right edge in place of its left (View options at a pane's right).
     property bool alignRight: false
 
@@ -159,7 +161,7 @@ T.Popup {
             }
             // .hb-popover__foot: a line on top, padding 12px 16px, right-aligned, gap 8px.
             Rectangle {
-                visible: foot.children.length > 0
+                visible: foot.children.length > 0 && control.footLine
                 Layout.fillWidth: true
                 implicitHeight: 1
                 color: Theme.line
@@ -169,7 +171,7 @@ T.Popup {
                 visible: children.length > 0
                 Layout.alignment: Qt.AlignRight
                 Layout.topMargin: control.footPadding[0]
-                Layout.bottomMargin: control.footPadding[0]
+                Layout.bottomMargin: control.footPadding[2] ?? control.footPadding[0]
                 Layout.leftMargin: control.footPadding[1]
                 Layout.rightMargin: control.footPadding[1]
                 spacing: 8

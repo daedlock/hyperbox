@@ -1,5 +1,6 @@
 [
     Seen {
+        app: "geary",
         profile: "",
         profile_name: "",
         accounts: [

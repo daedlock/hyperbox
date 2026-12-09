@@ -1,5 +1,6 @@
 [
     Seen {
+        app: "kmail",
         profile: "",
         profile_name: "",
         accounts: [

@@ -21,7 +21,12 @@ const AUTH_XOAUTH2: i64 = 9;
 
 /// The IMAP resource's defaults: SSL/TLS on port 993.
 const IMAP_PORT: u16 = 993;
-/// MailTransport's defaults: SSL/TLS, and port 587 for every encryption.
+/// MailTransport's default encryption is SSL/TLS. Its default port was 587 for every
+/// encryption, and is 465 since KDE Gear 25.12 (kmailtransport 79d3da0); the file does not say
+/// which KMail wrote it, and KMail reads an old file with its own default. A missing port is the
+/// usual one for the encryption: 465 for SSL/TLS, as KMail 25.12 and later write it, and 587 for
+/// STARTTLS, as KMail before 25.12 wrote it (a later one writes 587 for STARTTLS).
+const SMTP_TLS_PORT: u16 = 465;
 const SMTP_PORT: u16 = 587;
 
 pub(super) struct KMail;
@@ -65,16 +70,9 @@ impl MailClient for KMail {
             .map(|b| Ini::parse(&b))
             .unwrap_or_default();
         let resource = |e: &std::fs::DirEntry| {
-            e.file_name().to_str().is_some_and(|n| {
-                [
-                    "akonadi_imap_resource_",
-                    "akonadi_gmail_resource_",
-                    "akonadi_pop3_resource_",
-                ]
-                .iter()
-                .any(|p| n.starts_with(p))
-                    && n.ends_with("rc")
-            })
+            e.file_name()
+                .to_str()
+                .is_some_and(|n| RESOURCES.iter().any(|p| n.starts_with(p)) && n.ends_with("rc"))
         };
         let resources: Vec<String> = files
             .entries(config, resource)
@@ -83,13 +81,13 @@ impl MailClient for KMail {
             .collect();
         let mut accounts = Vec::new();
         for file in resources {
-            let instance = file.trim_end_matches("rc");
             let Some(bytes) = files.read(&config.join(&file)) else {
                 continue;
             };
             let rc = Ini::parse(&bytes);
-            let name = agent_name(config, instance, files);
-            let account = if instance.starts_with("akonadi_pop3_resource_") {
+            let (agent, instance) = agent_of(file.trim_end_matches("rc"));
+            let name = agent_name(config, agent, instance, files);
+            let account = if agent.starts_with("akonadi_pop3_resource_") {
                 pop_account(&rc, &identities, name)
             } else {
                 imap_account(&rc, &identities, &transports, name)
@@ -100,13 +98,42 @@ impl MailClient for KMail {
     }
 }
 
-/// The name the person gave a resource: `akonadi/agent_config_<instance>`, `[Agent] Name`.
-fn agent_name(config: &Path, instance: &str, files: &mut Files) -> Option<String> {
-    let bytes = files.read_small(
-        &config
-            .join("akonadi")
-            .join(format!("agent_config_{instance}")),
-    )?;
+/// The kinds of Akonadi resources that hold a mail account, by the start of their agent ID.
+const RESOURCES: [&str; 3] = [
+    "akonadi_imap_resource_",
+    "akonadi_gmail_resource_",
+    "akonadi_pop3_resource_",
+];
+
+/// The agent ID and the Akonadi instance of a resource's rc file name (without `rc`). An
+/// Akonadi that runs as a named instance (the Kontact Flatpak's `flatpak`) adds `_<instance>` to
+/// the agent ID: `akonadi_imap_resource_0_flatpak`.
+fn agent_of(name: &str) -> (&str, Option<&str>) {
+    let number = RESOURCES
+        .iter()
+        .find_map(|p| name.strip_prefix(p))
+        .unwrap_or("");
+    let digits = number.bytes().take_while(u8::is_ascii_digit).count();
+    let end = name.len() - number.len() + digits;
+    match name[end..].strip_prefix('_') {
+        Some(instance) if !instance.is_empty() => (&name[..end], Some(instance)),
+        _ => (name, None),
+    }
+}
+
+/// The name the person gave a resource: `[Agent] Name` of `akonadi/agent_config_<agent>`, or of
+/// `akonadi/instance/<instance>/agent_config_<agent>` for a named instance.
+fn agent_name(
+    config: &Path,
+    agent: &str,
+    instance: Option<&str>,
+    files: &mut Files,
+) -> Option<String> {
+    let mut folder = config.join("akonadi");
+    if let Some(instance) = instance {
+        folder = folder.join("instance").join(instance);
+    }
+    let bytes = files.read_small(&folder.join(format!("agent_config_{agent}")))?;
     Ini::parse(&bytes).text("Agent", "Name").map(String::from)
 }
 
@@ -265,10 +292,16 @@ fn imap_account(
 
 fn smtp(transports: &Ini, group: &str) -> Option<Server> {
     let host = transports.text(group, "host")?.to_owned();
+    let security = smtp_security(transports.text(group, "encryption"));
+    let default = if security == Some(Security::Tls) {
+        SMTP_TLS_PORT
+    } else {
+        SMTP_PORT
+    };
     Some(Server {
         host,
-        port: port(transports.int(group, "port"), SMTP_PORT),
-        security: smtp_security(transports.text(group, "encryption")),
+        port: port(transports.int(group, "port"), default),
+        security,
         user: transports.text(group, "user").unwrap_or("").to_owned(),
     })
 }

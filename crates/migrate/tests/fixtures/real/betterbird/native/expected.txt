@@ -1,5 +1,6 @@
 [
     Seen {
+        app: "betterbird",
         profile: "yhl9u7m1.default-default",
         profile_name: "",
         accounts: [

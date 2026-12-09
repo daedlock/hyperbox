@@ -1,5 +1,6 @@
 [
     Seen {
+        app: "evolution",
         profile: "",
         profile_name: "",
         accounts: [

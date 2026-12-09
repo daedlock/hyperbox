@@ -1,5 +1,6 @@
 [
     Seen {
+        app: "claws",
         profile: "",
         profile_name: "",
         accounts: [

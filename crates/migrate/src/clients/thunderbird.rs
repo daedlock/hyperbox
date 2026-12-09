@@ -24,8 +24,8 @@ impl MailClient for Thunderbird {
                 base: Base::Home,
                 path: ".thunderbird",
             },
-            // The XDG folder: a new profile of Thunderbird 153 and later, when there is no
-            // `~/.thunderbird`.
+            // The XDG folder: Thunderbird 154 and later when there is no `~/.thunderbird`
+            // (Mozilla bug 2007074).
             Location {
                 platform: Linux,
                 install: Install::Native,
@@ -51,11 +51,21 @@ impl MailClient for Thunderbird {
                 base: Base::App,
                 path: ".thunderbird",
             },
+            // The Snap's `$HOME` is `common`: the ESR track, and a profile that the Snap's
+            // launcher linked from `~/.thunderbird`.
             Location {
                 platform: Linux,
                 install: Install::Snap("thunderbird"),
                 base: Base::App,
                 path: "common/.thunderbird",
+            },
+            // Its `$XDG_CONFIG_HOME` is in the revision's folder: a new profile of Thunderbird 154
+            // and later.
+            Location {
+                platform: Linux,
+                install: Install::Snap("thunderbird"),
+                base: Base::XdgConfig,
+                path: "thunderbird",
             },
             Location {
                 platform: MacOs,

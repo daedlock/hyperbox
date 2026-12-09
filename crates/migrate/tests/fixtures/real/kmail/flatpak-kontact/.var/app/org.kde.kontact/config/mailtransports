@@ -1,0 +1,22 @@
+[General]
+default-transport=725522467
+
+[Transport 523660344]
+auth=true
+authtype=1
+encryption=TLS
+host=mail.example.net
+id=523660344
+name=SMTP (bob@example.org)
+port=587
+storepass=true
+user=bob@example.org
+
+[Transport 725522467]
+auth=true
+authtype=1
+host=mail.example.net
+id=725522467
+name=SMTP (alice@example.net)
+storepass=true
+user=alice@example.net

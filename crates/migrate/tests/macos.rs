@@ -30,7 +30,11 @@ fn thunderbird_and_betterbird_share_library_thunderbird() {
             (
                 a.app.id,
                 a.install,
-                a.profile.file_name().unwrap().to_string_lossy().into_owned(),
+                a.profile
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned(),
                 a.accounts.iter().map(|x| x.address.as_str()).collect(),
             )
         })
@@ -47,8 +51,18 @@ fn thunderbird_and_betterbird_share_library_thunderbird() {
     assert_eq!(
         found,
         [
-            ("thunderbird", Install::Native, "lr1v1k91.default-release".into(), thunderbird.to_vec()),
-            ("betterbird", Install::Native, "we7a2tqv.default-default".into(), betterbird.to_vec()),
+            (
+                "thunderbird",
+                Install::Native,
+                "lr1v1k91.default-release".into(),
+                thunderbird.to_vec()
+            ),
+            (
+                "betterbird",
+                Install::Native,
+                "we7a2tqv.default-default".into(),
+                betterbird.to_vec()
+            ),
         ]
     );
     assert!(apps.iter().all(|a| a.problems.is_empty()), "{apps:#?}");
@@ -56,7 +70,11 @@ fn thunderbird_and_betterbird_share_library_thunderbird() {
     let tb = &apps[0].accounts;
     let alice = &tb[0];
     assert_eq!(
-        (alice.display_name.as_deref(), alice.label.as_str(), alice.sign_in),
+        (
+            alice.display_name.as_deref(),
+            alice.label.as_str(),
+            alice.sign_in
+        ),
         (Some("Alice Tester"), "Alice test server", SignIn::Password)
     );
     assert_eq!(alice.other_addresses, ["alice.work@mail.test.example"]);
@@ -74,13 +92,24 @@ fn thunderbird_and_betterbird_share_library_thunderbird() {
     assert_eq!(
         servers(bob),
         [
-            ("localhost".into(), 143, Some(Security::StartTls), user.clone()),
+            (
+                "localhost".into(),
+                143,
+                Some(Security::StartTls),
+                user.clone()
+            ),
             ("localhost".into(), 587, Some(Security::StartTls), user),
         ]
     );
     // Gmail and Outlook from Thunderbird's own provider list, with OAuth2.
-    assert_eq!((&tb[2].kind, tb[2].sign_in), (&AccountKind::Google, SignIn::OAuth));
-    assert_eq!((&tb[3].kind, tb[3].sign_in), (&AccountKind::Microsoft, SignIn::OAuth));
+    assert_eq!(
+        (&tb[2].kind, tb[2].sign_in),
+        (&AccountKind::Google, SignIn::OAuth)
+    );
+    assert_eq!(
+        (&tb[3].kind, tb[3].sign_in),
+        (&AccountKind::Microsoft, SignIn::OAuth)
+    );
     assert_eq!(tb[4].kind, AccountKind::Pop);
     // No encryption, and an SMTP server with no login.
     assert_eq!(tb[5].check(), Some(Check::Security));

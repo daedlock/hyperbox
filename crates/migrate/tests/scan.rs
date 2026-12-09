@@ -116,9 +116,19 @@ fn thunderbird_profiles() {
     );
 
     let flatpak = &apps[2];
+    // The old Flatpak ID. On a disk that ignores case (a Mac's) its folder is the new ID's too,
+    // and the scan names the first location with that folder.
+    let folded = fixture("thunderbird")
+        .join(".var/app/org.mozilla.thunderbird")
+        .is_dir();
+    let id = if folded {
+        "org.mozilla.thunderbird"
+    } else {
+        "org.mozilla.Thunderbird"
+    };
     assert_eq!(
         (flatpak.app.id, flatpak.install),
-        ("thunderbird", Install::Flatpak("org.mozilla.Thunderbird"))
+        ("thunderbird", Install::Flatpak(id))
     );
     let club = account(flatpak, "femi@example.org");
     assert_eq!(club.label, "Club");

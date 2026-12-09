@@ -199,7 +199,8 @@ names!(
         Limits = "limits", Calendar = "calendar", Gmail = "gmail", GmailPassword = "gmail_password",
         GmailHelp = "gmail_help", GmailCalendar = "gmail_calendar", OwnApp = "own_app",
         OwnAppTesting = "own_app_testing", Google = "google", Microsoft = "microsoft",
-        MicrosoftConfirm = "microsoft_confirm",
+        MicrosoftConfirm = "microsoft_confirm", ImportChoose = "import_choose",
+        ImportSignIn = "import_sign_in", ImportSummary = "import_summary",
     }
 );
 names!(

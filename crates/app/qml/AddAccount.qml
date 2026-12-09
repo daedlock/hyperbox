@@ -1643,7 +1643,6 @@ Rectangle {
         target: Migrate
         function onScanned(json) { root.mailApps = JSON.parse(json) }
     }
-    onStepChanged: if (step === "welcome") Migrate.scan()
     Component.onCompleted: {
         Migrate.scan()
         if (firstRun) Analytics.step("started", "")
@@ -1703,7 +1702,10 @@ Rectangle {
     function setupFailed(kind, side) {
         Analytics.setupFailed(step, kind, side ?? "", usageProvider, firstRun)
     }
-    onStepChanged: Analytics.setupPage(step, usageProvider, firstRun)
+    onStepChanged: {
+        if (step === "welcome") Migrate.scan()
+        Analytics.setupPage(step, usageProvider, firstRun)
+    }
     onProblemChanged: if (problem?.kind) setupFailed(problem.kind, problem.side)
     onCalendarProblemChanged: if (calendarProblem) setupFailed(calendarProblem.kind)
     onClientFileChanged: if (clientFile && !clientFile.ok) setupFailed(clientFile.kind)

@@ -22,6 +22,8 @@ Window {
     property real lastTick: -1
     property real lastSwap: -1
     property bool recording: false
+    // The `background` scenario hides the window: no frame is forced then.
+    property bool backgrounded: false
     property var results: []
 
     width: 1600
@@ -41,9 +43,10 @@ Window {
     }
 
     // Keeps a frame coming every refresh, so idle time between scenario steps is measured too. Not
-    // in the soak: its rests are real rests, with no frame unless the app draws one.
+    // in the soak or the background: a rest there is a real rest, with no frame unless the app
+    // draws one.
     FrameAnimation {
-        running: !soak.running
+        running: !soak.running && !root.backgrounded
         onTriggered: {
             const now = Clock.micros()
             if (root.recording && root.lastTick >= 0)
@@ -235,8 +238,10 @@ Window {
         NumberAnimation { target: shell.listPane; property: "paneWidth"; to: Theme.listWidthMin; duration: 750 }
     }
 
-    // name, recorded ms, and what it does: once at the start, and every `every` ms.
-    readonly property var scenarios: allScenarios.filter(s => !only || only.includes(s.name))
+    // name, recorded ms, and what it does: once at the start, and every `every` ms. An
+    // `explicit` scenario runs only when its name is asked for (it is long, or measures memory
+    // only).
+    readonly property var scenarios: allScenarios.filter(s => only ? only.includes(s.name) : !s.explicit)
     readonly property var allScenarios: [
         { name: "idle", ms: 2000 },
         { name: "scroll", ms: 5000, start: () => scrollDown.start(), stop: () => scrollDown.stop() },
@@ -347,8 +352,13 @@ Window {
         // Hours of mixed use on Accounts that sync from a local IMAP server (tools/soak.py): read,
         // search, change mailbox and account, then rest; again until the end. No frame times are
         // kept (a frame list of hours); memory is what the soak measures.
-        { name: "soak", ms: (soakOptions?.minutes ?? 120) * 60000, every: 1000, quiet: true,
+        { name: "soak", ms: (soakOptions?.minutes ?? 120) * 60000, every: 1000, quiet: true, explicit: true,
           start: () => soak.begin(), tick: () => soak.tick(), stop: () => soak.end() },
+        // The window hidden for 45 s, as in the tray or on another workspace: the app gives back
+        // the caches of what does not show after 30 s (crates/app/src/memory.rs). No frames.
+        { name: "background", ms: 45000, quiet: true, explicit: true,
+          start: () => { root.backgrounded = true; root.visible = false },
+          stop: () => { root.visible = true; root.backgrounded = false } },
     ]
 
     // The soak's cycle, a phase after the other: `read` opens the next thread every `readEvery`

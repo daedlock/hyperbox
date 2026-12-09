@@ -79,7 +79,8 @@ python3 tools/soak.py --maildir <dir> --minutes 25 --trim
 ```
 
 It writes a store copy's messages (text and HTML parts, folders, seen flags) so the soak's local
-Dovecot serves them and the app's first sync fetches them. The output is real mail: keep it outside
+Dovecot serves them and the app's first sync fetches them. Make a new export for each run you compare:
+Dovecot keeps its index in the export, and a second run then measures a warm server (lower all the way). The output is real mail: keep it outside
 the repo, never commit or print it, and delete it after the run (Dovecot writes its index files into
 it as another user: `docker run --rm -v <dir>:/d alpine rm -rf /d/acct1 …` if a plain `rm` fails).
 

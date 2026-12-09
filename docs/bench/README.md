@@ -130,14 +130,17 @@ Break-check: the same soak with a deliberate leak of 512 KB per opened thread (1
 
 `tools/soak.py` exits with code 1 and prints one `FAIL` line per limit (the `LIMITS` table in the script):
 
-| Limit | Linux | macOS |
-| --- | ---: | --- |
-| Start, MB of the process tree | 400 | not measured yet |
-| Peak, MB | 450 | not measured yet |
-| Rest level at the end, MB | 440 | not measured yet |
-| Flat line, growth of the rest level | 5% per hour | 5% per hour |
+| Limit | Linux | Linux, `--maildir` (real mail) | macOS |
+| --- | ---: | ---: | --- |
+| Start, MB of the process tree | 400 | 500 | not measured yet |
+| Peak, MB | 450 | 540 | not measured yet |
+| Rest level at the end, MB | 440 | 520 | not measured yet |
+| Flat line, growth of the rest level | 5% per hour | 5% per hour | 5% per hour |
 
-The MB limits are the 30-minute run plus about 10%. The flat line compares two rest levels: the median of
+The MB limits are the 30-minute run plus about 10%. The `--maildir` limits are for the real mail of the
+dev machine's store copy (2026-12-09, 6 accounts, first sync from a new Dovecot): the 25-minute run with
+the app's trims at idle plus about 8% (see "Give memory back" below). Without the trims its rest is above
+540 MB, and the rest limit fails. The flat line compares two rest levels: the median of
 the samples in the last rest phase that ends in the first half of the run, and the same for the last rest
 phase of the run. For the 2-hour run that is "less than 5% growth from hour 1 to hour 2". A shorter run
 scales the growth to an hour (linear): a 30-minute run compares levels about 18 minutes apart, so it is
@@ -353,8 +356,8 @@ same moment (32 + 32 MB for one picture). Not changed here.
 
 `tools/bench.py --headless --compare docs/bench/2026-12-09-linux-baseline.json --only <its scenarios>`
 passed: start 368 MB (baseline 391), peak 628 (669), rest 577 (617); no frame-time or latency limit failed
-(reader-scroll latency 83 ms, baseline 101). The full scenario list now ends with `soak`, which runs until
-its own end: pass `--only` with the baseline's scenarios.
+(reader-scroll latency 83 ms, baseline 101). At that time the full scenario list ended with `soak`, which
+runs until its own end; since the next step the default list leaves out `soak` and `background`.
 
 Not changed, with the reason:
 
@@ -367,6 +370,75 @@ Not changed, with the reason:
 
 The Maildir export must be writable by the container's user (`chmod -R a+rwX <export>`): without it,
 Dovecot cannot write its index, the app stays at "Waiting for the server", and the run measures nothing.
+
+## Give memory back, Linux and macOS (2026-12-09)
+
+The third memory step. After the cache limits, the live heap at rest was flat, but the free memory inside
+glibc's heap grew from rest to rest, and a trim gave back 90 to 110 MB. What the app does now
+(`crates/app/src/memory.rs`, `crates/app/cpp/memory.cpp`):
+
+- **A trim at idle** (Linux, glibc): `malloc_trim(0)` at most once per 10 s, and soon after a burst (a
+  sync that ends, the reader that closes, the app that goes to the background), never twice in a
+  second. It runs only at a real idle moment: each time the GUI thread goes to sleep with a trim due,
+  a 1 s timer starts, and the trim runs when the GUI thread used at most 5% of a core in that second.
+  A count of wakes cannot tell idle: the sync spinner (a render thread animator) wakes the GUI thread
+  on each frame, and with a gate of 10 wakes per second no trim ran in the soak's rests.
+- **One arena** in place of two (`M_ARENA_MAX`).
+- **In the background**: when every window was hidden (hidden, minimized or not exposed) for 30 s, every
+  mail page whose textures exist drops its decoded images, the pages on the reader's shelf go (the next
+  open makes them again), Qt's pixmap cache goes, and each window releases its cached graphics
+  resources; then a trim. The page on show keeps its document and drawing, so nothing changes when the
+  window comes back.
+- **macOS**: the same release on the system's memory pressure (a `DISPATCH_SOURCE_TYPE_MEMORYPRESSURE`
+  source on the main queue, warning and critical), then `malloc_zone_pressure_relief(NULL, 0)`. macOS
+  malloc gives memory back by itself, so there is no trim at idle; the background release after 30 s
+  works the same way as on Linux.
+
+The real-mail soak (`tools/soak.py --minutes 25 --trim --maildir <export>`, a new export for each run,
+so the first sync always comes from a Dovecot with no index; PSS of the process tree, MB). A rest is the
+median of the rest phase's samples; "trim" is the soak's own `malloc_trim(0)` near the end of the rest,
+which now finds almost nothing to give back:
+
+| Point | Before (cache limits, 13 min) | Two arenas, trims at idle | **One arena, trims at idle** |
+| --- | ---: | ---: | ---: |
+| 1 min / 2 min | 485 / 549 | 449 / 464 | 443 / 458 |
+| First rest (3 to 6 min), soak's trim before / after | 558 / 468 | 470; 473 / 468 | 468; 472 / 467 |
+| Second rest (9 to 12 min) | 584 / 476 | 475; 473 / 473 | 475; 475 / 475 |
+| Third rest (15 to 18 min) | | 480; 484 / 479 | 477; 480 / 476 |
+| Fourth rest (21 to 24 min) | | 481; 482 / 482 | 475; 478 / 474 |
+| Peak | 585 | 500 | 495 |
+| End (25 min) | | 478 | 475 |
+| malloc in use at each rest | 234, 232 | 234, 232, 232, 237 | 234, 233, 233, 232 |
+| malloc free at each rest (most of it already given back) | 131, 154 | 122, 147, 147, 142 | 100, 119, 119, 120 |
+| Flat line (25 min run, three times as sensitive as 2 h) | | +7.9% per hour | -0.8% per hour |
+| The app's trims: count, median ms, max ms | | 219, 1.1, 4.8 | 219, 0.9, 5.4 |
+
+The rest level is now 25 to 34 MB above the 1-minute value, where before it was 73 and 99 MB above it,
+and it no longer climbs from rest to rest. One arena held 2 to 7 MB less than two at each
+rest and was flatter, with the same bench frame times, so it stays. The same soak with the trim
+disabled (break-check, 13 min) had rests of 527 and 562 MB and failed the rest limit (562 > 520), the
+peak limit and the flat line.
+
+A second run of the same export (Dovecot's index then warm, as for a server the app knows) is lower all
+the way: start 360, 2 min 389, rest 427, peak 435. Make a new export before each run you compare.
+
+Allocators (jemalloc, mimalloc for the whole process): not tried. The live data is flat (malloc in use
+232 to 237 MB at every rest), and after the trims the soak's own trim gives back 0 to 5 MB, so another
+allocator could win only on the fragmentation of live data. mimalloc held more than glibc at the peak on
+2026-12-05, and Telegram Desktop went back from jemalloc to glibc with this trim model in 2025.
+
+The bench (`tools/bench.py --headless --data <store copy> --compare docs/bench/2026-12-09-linux-baseline.json
+--only <its scenarios>`, one arena, trims at idle): **within the limits**. Memory start 349 MB (baseline
+391), peak 570 (669), rest 486 (617). The bench draws every frame (a FrameAnimation), and its `rest`
+scenario still uses less than 5% of the GUI thread, so trims ran there during 60 Hz frames: `rest` had 0
+missed frames, p99 18.53 ms (baseline 17.95) and a longest interval of 23.7 ms; memory went from 552 to
+486 MB in it. `read` had 4 missed frames (baseline 15), open latency 17.15 / 33.92 ms (17.32 / 34.03).
+
+The window hidden (the bench's `background` scenario after `read`, `--only read,background`): the trims
+of the first 10 s in the background gave back 32 MB (485 to 453 MB); the release at 30 s gave 1 MB more
+here (after `read` the bench's shelf holds little), and the next sample, with the window back, 6 MB more.
+
+The default bench list now leaves out `soak` and `background`; ask for them with `--only`.
 
 ## Frame times, Linux (2026-12-01)
 

@@ -49,6 +49,7 @@ fn main() {
     }
     hyperbox::init();
     let mut app = QGuiApplication::new();
+    hyperbox::memory::start();
     hyperbox_ui::register_fonts();
     if let Some(app) = app.as_mut() {
         hyperbox::set_identity(app);

@@ -31,13 +31,16 @@ password in the login Keychain, beside the installed app's items.
 
 `--maildir DIR` serves a Maildir++ tree in place of the made-up mail: one folder per user (DIR/<user>),
 as mem/export_maildir.py writes it from a store copy. Each user is an Account, and its first sync
-fetches all of it. The folder is mounted read-write (Dovecot writes its index files into it); keep it
-outside the repo and delete it after the run. New mail during the run is still made up.
+fetches all of it. The folder is mounted read-write (Dovecot writes its index files into it, so a second
+run of the same folder measures a warm server: export again for each run you compare); keep it
+outside the repo and delete it after the run. The summary counts the app's own trims at idle (their
+debug log lines). New mail during the run is still made up.
 
 `--wrap CMD` starts the bench under CMD, for example `--wrap "heaptrack --record-only -o <file>"`
 (tools/mem/heapclass.py groups the result).
 
-Limits (LIMITS; docs/bench/README.md): start, peak and rest in MB, and the flat line: the rest level at
+Limits (LIMITS; docs/bench/README.md): start, peak and rest in MB (a --maildir run has its own, for
+the real mail it was measured with), and the flat line: the rest level at
 the end of the second half of the run is at most 5% per hour above the rest level at the end of the
 first half. For a 2-hour run that is "less than 5% growth from hour 1 to hour 2". A shorter run
 scales the growth to an hour (linear): a 30-minute run compares levels about 18 minutes apart, so
@@ -83,9 +86,13 @@ WORDS = ['invoice', 'meeting', 'report', 'travel', 'release', 'budget']
 
 # Fail limits, MB of the process tree (Linux: PSS; macOS: footprint), and the flat line in % per hour.
 # Linux: the 30-minute soak of 2026-12-09 (start 355, peak 402, rest 390; docs/bench/README.md) plus
-# about 10%. A lower memory goal lowers them. macOS: not measured yet (None: not checked).
+# about 10%. Linux with --maildir (real mail, the first sync from a new Dovecot): the 25-minute run
+# of the dev machine's store copy with the app's own trims (start 465, peak 500, rest 481) plus
+# about 8%; without the trims its rest is above 540. A lower memory goal lowers them. macOS: not
+# measured yet (None: not checked).
 LIMITS = {
     'linux': {'start': 400, 'peak': 450, 'rest': 440, 'growth_per_hour': 5.0},
+    'linux-maildir': {'start': 500, 'peak': 540, 'rest': 520, 'growth_per_hour': 5.0},
     'darwin': {'start': None, 'peak': None, 'rest': None, 'growth_per_hour': 5.0},
 }
 
@@ -424,6 +431,8 @@ def run_soak(args):
         # The bench keeps its settings and home under TMPDIR; the keyring under XDG_DATA_HOME.
         env = dict(os.environ, TMPDIR=str(work), XDG_DATA_HOME=str(work / 'xdg-data'),
                    HYPERBOX_DATA_DIR=str(work / 'data'), HYPERBOX_BENCH_SYNC='1')
+        # The app's own trims (crates/app/src/memory.rs) log their time at debug.
+        env.setdefault('RUST_LOG', 'info,velopack=warn,hyperbox::memory=debug')
         env.update(kv.split('=', 1) for kv in args.env)
         if not args.desktop:
             headless = bench.Headless().__enter__()
@@ -456,10 +465,18 @@ def run_soak(args):
     if not rec.accounts or not all(a.get('ok') for a in rec.accounts):
         sys.exit(f'soak: the accounts were not added: {rec.accounts}\n{log[-3000:]}')
     syncs = [line for line in log.splitlines() if 'sync failed' in line.lower() or 'error' in line.lower()]
-    return report(args, rec, delivery, syncs)
+    return report(args, rec, delivery, syncs, log)
 
 
-def report(args, rec, delivery, problems):
+def app_trims(log):
+    """The app's own trims at idle (memory.rs logs each): count, median and max ms."""
+    ms = sorted(float(m) for m in re.findall(r'heap trimmed in ([0-9.]+) ms', log))
+    if not ms:
+        return {'count': 0}
+    return {'count': len(ms), 'median_ms': round(statistics.median(ms), 1), 'max_ms': round(ms[-1], 1)}
+
+
+def report(args, rec, delivery, problems, log=''):
     """The run as JSON: every sample, phase and anonymous split; start, peak, rest and the flat line."""
     synced = next((e[0] for e in rec.events if e[1] == 'SYNCED'), rec.samples[0][0])
     rows = next((int(e[3]) for e in rec.events if e[1] == 'SYNCED'), None)
@@ -485,6 +502,7 @@ def report(args, rec, delivery, problems):
                                       'rows': anon},
                        'phases': phases,
                        'trims': [{'t': rel(t), 'cycle': cycle, **r} for t, cycle, r in rec.trims],
+                       'app_trims': app_trims(log),
                        **summary(samples, phases, rel(end))}}
 
 
@@ -526,7 +544,8 @@ def summary(samples, phases, end):
 
 def check(run):
     """One FAIL line per limit the run is over."""
-    limits = LIMITS.get(run['platform'], LIMITS['linux'])
+    kind = run['platform'] + ('-maildir' if run['messages_per_account'] == 'maildir' else '')
+    limits = LIMITS.get(kind) or LIMITS.get(run['platform'], LIMITS['linux'])
     mem, fails = run['memory'], []
     for point in ('start', 'peak', 'rest'):
         got, limit = mem[point]['total'], limits[point]
@@ -567,6 +586,8 @@ def markdown(run):
              f"{flat['second']['total']:.0f} MB at {flat['second']['t'] / 60:.0f} min: "
              f"{flat['growth_pct']:+.1f}%, {flat['growth_pct_per_hour']:+.1f}% per hour."
              if flat['growth_pct'] is not None else 'Flat line: not measured (run too short).', '',
+             *([f"The app's trims at idle: {t['count']}, median {t['median_ms']} ms, max {t['max_ms']} ms.", '']
+               if (t := mem.get('app_trims', {})).get('count') else []),
              '## Every sample', '', '| Min | Total | Anonymous | Phase | |', '| ---: | ---: | ---: | --- | --- |']
     for t, total, anon in mem['samples']:
         lines.append(f"| {t / 60:.1f} | {total:.0f} | {anon:.0f} | {phase_at(t)} | `{bar(total)}` |")

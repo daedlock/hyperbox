@@ -238,6 +238,14 @@ public:
     Q_INVOKABLE bool hasDocument() const { return m_document != nullptr; }
     // For tests: the image textures of every page together, made and not yet deleted.
     Q_INVOKABLE int liveTextures() const;
+    // Every page gives back what it can without a change on screen: each page whose textures
+    // exist drops its decoded images, a page that does not show drops its parsed document too,
+    // and each page on the shelf (`listenForImages(false)`) says `released`, so its owner can let
+    // it go with its drawing and textures. The app calls it when every window was hidden for a
+    // while and on the system's memory pressure (`hyperbox_render::release_memory`); GUI thread.
+    static void releaseAll();
+    // For tests: `releaseAll`.
+    Q_INVOKABLE void releaseMemory() { releaseAll(); }
     // For tests and the fidelity harness: the render tree, one line per box, indented by depth:
     // `tag#id.class x,y wxh` in page px, a text node as `text: "…"`.
     Q_INVOKABLE QString tree() const;
@@ -270,6 +278,9 @@ signals:
     void menuRequested(qreal x, qreal y, const QString& text, const QString& link);
     // A remote image the page needs; the host answers with `supplyImage` or not at all.
     void imageRequested(const QUrl& url);
+    // The page is on the shelf and the app gives memory back (`releaseAll`): its owner may destroy
+    // it, with its drawing and textures; a later open makes the page again.
+    void released();
 
 protected:
     QSGNode* updatePaintNode(QSGNode* old, UpdatePaintNodeData*) override;

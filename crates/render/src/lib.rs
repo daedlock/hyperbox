@@ -8,3 +8,15 @@ pub fn init() {
     cxx_qt::init_crate!(hyperbox_render);
     cxx_qt::init_qml_module!("Hyperbox.Render");
 }
+
+unsafe extern "C" {
+    fn hyperbox_render_release_memory();
+}
+
+/// Every mail page gives back what it can without a change on screen (`MailDocument::releaseAll`):
+/// decoded images whose textures exist, the parsed documents of pages that do not show, and the
+/// pages on the shelf. Call on the GUI thread.
+pub fn release_memory() {
+    // SAFETY: the caller is on the GUI thread, where the pages live.
+    unsafe { hyperbox_render_release_memory() };
+}

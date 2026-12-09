@@ -8,6 +8,7 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QLoggingCategory>
+#include <QtCore/QPointer>
 #include <QtCore/QRunnable>
 #include <QtCore/QThread>
 #include <QtCore/QVariantList>
@@ -999,6 +1000,25 @@ void MailDocument::trimMemory()
         decoded -= page->decodedBytes();
         page->dropImages();
     }
+}
+
+void MailDocument::releaseAll()
+{
+    QList<QPointer<MailDocument>> pages;
+    for (MailDocument* page : pageOrder()) {
+        page->dropImages();
+        pages.append(page);
+    }
+    trimMemory();
+    // A handler may destroy its page (later, as QML's `destroy` does) or touch others.
+    for (const QPointer<MailDocument>& page : std::as_const(pages)) {
+        if (page && !page->m_listened) emit page->released();
+    }
+}
+
+extern "C" void hyperbox_render_release_memory()
+{
+    MailDocument::releaseAll();
 }
 
 int MailDocument::decodedImages() const

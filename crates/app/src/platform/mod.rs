@@ -80,6 +80,22 @@ pub trait Platform: Sync {
     /// come first.
     fn lower_priority(&self) {}
 
+    /// Gives the heap's free memory back to the system (`crate::memory`: at idle moments and
+    /// after a burst, on the GUI thread), and says whether it did. glibc keeps it; other
+    /// allocators give it back themselves.
+    fn trim_heap(&self) -> bool {
+        false
+    }
+
+    /// Gives back all the heap can when the system is short of memory.
+    fn relieve_heap(&self) {
+        self.trim_heap();
+    }
+
+    /// Calls `relieve` on the GUI thread when the system is short of memory, where it says so
+    /// (macOS). Call once, after the QGuiApplication exists.
+    fn watch_memory_pressure(&self, _relieve: extern "C" fn()) {}
+
     /// Makes the process one the system shows notifications for, in a run that has no Qt
     /// application (`--test-notification`). Call on the main thread.
     fn prepare_process(&self) {}

@@ -371,7 +371,7 @@ def main():
     ap.add_argument('--label', default='default')
     ap.add_argument('--rows', type=int, default=10000)
     ap.add_argument('--env', action='append', default=[])
-    ap.add_argument('--only', help='comma-separated scenarios; idle always runs')
+    ap.add_argument('--only', help='comma-separated scenarios; idle always runs. Without it, every scenario but soak and background')
     ap.add_argument('--data', help='a folder with mail.sqlite and queue.sqlite (a copy of real mail); the bench runs '
                     'offline on a fresh copy of it, so its actions never change the folder')
     ap.add_argument('--headless', action='store_true', help='run in a headless Weston on the GPU (Linux)')

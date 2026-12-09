@@ -353,6 +353,75 @@ async fn an_answer_goes_through_respond_in_both_etag_models() {
     }
 }
 
+/// An organizer split a weekly series ("this and following"): Google names the new series
+/// `<first>_R<date>`, and each of its occurrences keeps the first series' id. The answer on a
+/// moved occurrence of the new series goes to that id, not to `<series>_<RECURRENCE-ID>`, which
+/// Google does not know.
+#[tokio::test]
+async fn an_answer_on_an_occurrence_of_a_split_series_goes_to_its_own_id() {
+    let f = FakeGoogle::start().await;
+    f.state().takes_edits = true;
+    let starts: Vec<i64> = (0..3).map(|i| tomorrow() + i * 7 * DAY_MS).collect();
+    let series = format!("inv_R{}", basic(starts[0]).trim_end_matches('Z'));
+    let occurrence = format!("inv_{}", basic(starts[1]));
+    let guests = json!([
+        { "email": "boss@example.com", "organizer": true, "responseStatus": "accepted" },
+        { "email": "me@example.com", "self": true, "responseStatus": "needsAction" },
+        { "email": "z@example.com", "responseStatus": "declined" },
+    ]);
+    f.put_json(
+        HOME,
+        (starts[0], starts[2] + HOUR_MS),
+        json!({
+            "id": series, "status": "confirmed", "summary": "Roadmap",
+            "start": { "dateTime": rfc3339(starts[0]), "timeZone": "UTC" },
+            "end": { "dateTime": rfc3339(starts[0] + HOUR_MS), "timeZone": "UTC" },
+            "recurrence": ["RRULE:FREQ=WEEKLY;COUNT=3"],
+            "organizer": { "email": "boss@example.com" },
+            "attendees": guests,
+        }),
+    );
+    // Moved by half an hour, so Google keeps it as an exception.
+    let moved = starts[1] + HOUR_MS / 2;
+    f.put_json(
+        HOME,
+        (moved, moved + HOUR_MS),
+        json!({
+            "id": occurrence, "status": "confirmed", "summary": "Roadmap",
+            "recurringEventId": series,
+            "originalStartTime": { "dateTime": rfc3339(starts[1]), "timeZone": "UTC" },
+            "start": { "dateTime": rfc3339(moved), "timeZone": "UTC" },
+            "end": { "dateTime": rfc3339(moved + HOUR_MS), "timeZone": "UTC" },
+            "organizer": { "email": "boss@example.com" },
+            "attendees": guests,
+        }),
+    );
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    run.stop().await;
+    answer(&f, &run, &occurrence, Scope::This, Rsvp::Yes, E1);
+    run.open().await;
+    assert_eq!(outcomes(&mut run, 1).await, [sent(E1)]);
+    {
+        let state = f.state();
+        let write = state.writes.last().expect("the answer is written");
+        assert_eq!(
+            (write.method.as_str(), write.id.as_str()),
+            ("PATCH", occurrence.as_str())
+        );
+        let stored = &state.events[&(HOME.to_owned(), occurrence.clone())].json;
+        let me = (stored["attendees"].as_array().unwrap().iter())
+            .find(|a| a["email"] == "me@example.com")
+            .unwrap();
+        assert_eq!(me["responseStatus"], "accepted");
+    }
+    let row = (run.rows().into_iter())
+        .find(|e| e.uid == occurrence)
+        .unwrap();
+    assert_eq!(row.details.response, Some(Rsvp::Yes));
+    run.stop().await;
+}
+
 /// Google refuses "Keep mine" (here: another person organizes the event now). The conflict stays
 /// open with both copies, the person's copy stays shown, and nothing rolls back (owner answer 4).
 #[tokio::test]

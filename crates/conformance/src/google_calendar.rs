@@ -36,6 +36,8 @@
 //!   rule; a PATCH with `status: confirmed` brings a cancelled event back. Each write is in [`GoogleState::writes`]. `GET .../events?iCalUID=` gives the event
 //!   with that `iCalUID` and its exceptions on one page; each event's `iCalUID` is
 //!   `<id>@google.com`, and an occurrence has its master's.
+//! - `GET .../events/{series}/instances?originalStart=`: the occurrence of the series with that
+//!   original start, an exception (whatever its own id) or a virtual one.
 //!
 //! Every address is example.com and the token is a test value.
 
@@ -428,9 +430,53 @@ impl Respond for Responder {
                     None => error(404, "notFound", "Not Found"),
                 }
             }
+            [
+                "calendar",
+                "v3",
+                "calendars",
+                calendar,
+                "events",
+                series,
+                "instances",
+            ] => instances(&state, request, calendar, series),
             _ => error(404, "notFound", "Not Found"),
         }
     }
+}
+
+/// The occurrences of the series `series` whose original start is the `originalStart`
+/// parameter: an exception the fake holds (whatever its own id), or a virtual occurrence.
+fn instances(
+    state: &GoogleState,
+    request: &Request,
+    calendar: &str,
+    series: &str,
+) -> ResponseTemplate {
+    let original = request
+        .url
+        .query_pairs()
+        .find(|(name, _)| name == "originalStart")
+        .and_then(|(_, value)| value.parse::<Timestamp>().ok());
+    let Some(original) = original else {
+        return error(400, "badRequest", "Bad Request");
+    };
+    let at = |event: &Value| {
+        event["originalStartTime"]["dateTime"]
+            .as_str()
+            .and_then(|t| t.parse::<Timestamp>().ok())
+            == Some(original)
+    };
+    let stored = (state.events.values())
+        .filter(|e| e.calendar == calendar && !e.cancelled)
+        .map(|e| &e.json)
+        .find(|e| e["recurringEventId"] == series && at(e))
+        .cloned();
+    let id = format!("{series}_{}", basic(original.as_millisecond()));
+    let items: Vec<Value> = stored
+        .or_else(|| virtual_instance(state, calendar, &id))
+        .into_iter()
+        .collect();
+    ResponseTemplate::new(200).set_body_json(json!({ "kind": "calendar#events", "items": items }))
 }
 
 /// One edit of the event `id`, against the version in `If-Match`.

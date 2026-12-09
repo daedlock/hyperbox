@@ -396,6 +396,15 @@ pub struct Active {
 pub enum Event {
     AppStarted(Started),
     AppActive(Active),
+    /// The app ended cleanly: how long it ran and what was on show.
+    AppQuit {
+        ran_s: u64,
+        screen: Option<Screen>,
+    },
+    /// What is on show changed.
+    ScreenViewed(Screen),
+    /// The main window was hidden (closed to the tray or the menu bar) or shown again.
+    WindowShown(bool),
     FeatureUsed {
         feature: Feature,
         via: Via,
@@ -486,6 +495,10 @@ impl Event {
         match self {
             Event::AppStarted(_) => "app.started",
             Event::AppActive(_) => "app.active",
+            Event::AppQuit { .. } => "app.quit",
+            Event::ScreenViewed(_) => "app.screen.viewed",
+            Event::WindowShown(true) => "app.window.shown",
+            Event::WindowShown(false) => "app.window.hidden",
             Event::FeatureUsed { feature, .. } => feature.event(),
             Event::OnboardingStep { step, .. } => match step {
                 Step::Started => "app.onboarding.started",
@@ -548,6 +561,14 @@ impl Event {
                     put("memory_mb", json!(m / 50 * 50));
                 }
             }
+            Event::AppQuit { ran_s, screen } => {
+                put("ran_s", json!(ran_s));
+                if let Some(screen) = screen {
+                    put("screen", json!(screen.as_str()));
+                }
+            }
+            Event::ScreenViewed(screen) => put("screen", json!(screen.as_str())),
+            Event::WindowShown(_) => {}
             Event::FeatureUsed { via, detail, .. } => {
                 put("via", json!(via.as_str()));
                 if let Some(detail) = detail {

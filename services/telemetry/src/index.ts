@@ -61,6 +61,7 @@ async function batch(req: Request, env: Env): Promise<Response> {
         ...checked.common,
         ...props,
         source: "app",
+        ...(e.run ? { $session_id: e.run } : {}),
         ...(country && /^[A-Z]{2}$/.test(country) ? { $geoip_country_code: country } : {}),
         $geoip_disable: true,
         $process_person_profile: false,

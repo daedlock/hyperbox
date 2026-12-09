@@ -52,6 +52,8 @@ Window {
     // Usage analytics (docs/adr/0026): the first frame, and what is on show for a hang report.
     readonly property string analyticsScreen: settingsOpen ? "settings" : displayingCalendar ? "calendar" : "mail"
     onAnalyticsScreenChanged: Analytics.screen(analyticsScreen)
+    // The window closed to the tray or the menu bar, or back; the first show is `app.started`.
+    onVisibleChanged: if (!firstFrame.enabled) Analytics.windowShown(visible)
     Connections {
         id: firstFrame
         target: window

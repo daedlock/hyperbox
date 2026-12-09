@@ -52,6 +52,25 @@ impl Position {
             .map(Self::Timed)
             .map_err(|_| invalid_response())
     }
+
+    /// The original start that a RECURRENCE-ID of the store names: `20261209` for an all-day
+    /// occurrence, `20261209T143000Z` for a timed one.
+    fn of_recurrence(rid: &str) -> Option<Self> {
+        if let Ok(date) = jiff::civil::Date::strptime("%Y%m%d", rid) {
+            return Some(Self::Date(date));
+        }
+        let utc = rid.strip_suffix('Z')?;
+        let local = DateTime::strptime("%Y%m%dT%H%M%S", utc).ok()?;
+        TimeZone::UTC.to_timestamp(local).ok().map(Self::Timed)
+    }
+
+    /// The `originalStart` parameter of an instances read.
+    fn parameter(self) -> String {
+        match self {
+            Self::Date(date) => date.to_string(),
+            Self::Timed(at) => at.to_string(),
+        }
+    }
 }
 
 /// The start of an event and its length: days for an all-day event, else milliseconds.
@@ -150,8 +169,47 @@ impl GoogleCalendar {
         Ok(Some(event))
     }
 
+    /// The occurrence `rid` of the series `series`, also a deleted one. Its Google id is
+    /// usually `<series>_<rid>`, but not in a series that an organizer split ("this and
+    /// following"): the new series is `<first>_R<date>`, and each of its occurrences keeps the
+    /// first series' id (`<first>_<rid>`). The series' instances name it then.
+    async fn any_occurrence(
+        &self,
+        calendar: &str,
+        series: &str,
+        rid: &str,
+    ) -> Result<Option<Value>> {
+        if let Some(event) = self.any_event(calendar, &format!("{series}_{rid}")).await? {
+            return Ok(Some(event));
+        }
+        let Some(original) = Position::of_recurrence(rid) else {
+            return Ok(None);
+        };
+        let url = self.url(
+            &["calendars", calendar, "events", series, "instances"],
+            &[
+                ("originalStart", original.parameter().as_str()),
+                ("showDeleted", "true"),
+            ],
+        )?;
+        let reply = self
+            .request(|| self.http.request(Method::GET, url.clone()), absent)
+            .await?;
+        if absent(reply.status) {
+            return Ok(None);
+        }
+        let page: Value = super::json(&reply)?;
+        Ok((page["items"].as_array().into_iter().flatten())
+            .find(|event| {
+                event["recurringEventId"] == series
+                    && event_id(event).is_ok()
+                    && Position::parse(&event["originalStartTime"]).ok() == Some(original)
+            })
+            .cloned())
+    }
+
     /// `CalendarSource::respond`: the account's own answer on the event or occurrence `key`
-    /// (its Google id is the uid, or `<uid>_<RECURRENCE-ID>`), on the copy Google has now. The
+    /// (its Google id is the uid, or the occurrence's id: `any_occurrence`), on the copy Google has now. The
     /// PATCH sends the account's entry only (`attendeesOmitted`); a newer copy between the read
     /// and the PATCH is read again once.
     pub(super) async fn respond_to(
@@ -168,21 +226,22 @@ impl GoogleCalendar {
             Rsvp::No => "declined",
             Rsvp::Unanswered => return Err(Error::Invalid("Choose yes, maybe or no.".into())),
         };
-        let id = match &key.recurrence_id {
-            None => key.uid.clone(),
-            Some(rid) => format!("{}_{rid}", key.uid),
-        };
         if !good_id(&key.uid) {
             return Err(Error::Invalid(
                 "Refresh this event before you answer.".into(),
             ));
         }
         for _ in 0..2 {
-            let Some(current) = self.action_event(&calendar.id, &id).await? else {
+            let read = match &key.recurrence_id {
+                None => self.any_event(&calendar.id, &key.uid).await?,
+                Some(rid) => self.any_occurrence(&calendar.id, &key.uid, rid).await?,
+            };
+            let Some(current) = read.filter(|e| e["status"] != "cancelled") else {
                 return Err(Error::NotFound(
                     "This event was deleted on another device.".into(),
                 ));
             };
+            let id = event_id(&current)?.to_owned();
             let text = |path| current.pointer(path).and_then(Value::as_str).unwrap_or("");
             if manages_event(
                 account,
@@ -254,8 +313,32 @@ impl GoogleCalendar {
 
 #[cfg(test)]
 mod tests {
-    use super::unchanged;
+    use super::{Position, unchanged};
     use serde_json::{Value, json};
+
+    #[test]
+    fn a_recurrence_id_reads_as_the_original_start_of_its_instances() {
+        let timed = Position::of_recurrence("20261209T143000Z").unwrap();
+        assert_eq!(timed.parameter(), "2026-12-09T14:30:00Z");
+        let boundary = json!({"dateTime": "2026-12-09T09:30:00-05:00"});
+        assert_eq!(Position::parse(&boundary).ok(), Some(timed));
+        let day = Position::of_recurrence("20261209").unwrap();
+        assert_eq!(day.parameter(), "2026-12-09");
+        assert_eq!(
+            Position::parse(&json!({"date": "2026-12-09"})).ok(),
+            Some(day)
+        );
+        for bad in [
+            "",
+            "R20261118T143000",
+            "20261209T143000",
+            "2026-12-09",
+            "20261340",
+            "x\u{0}",
+        ] {
+            assert_eq!(Position::of_recurrence(bad), None, "{bad:?}");
+        }
+    }
 
     fn with_guests(id: &str, guests: Value) -> Value {
         let mut event = json!({"id":id,"summary":"Standup",

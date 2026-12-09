@@ -234,6 +234,8 @@ Rectangle {
     readonly property string importApp: importing ? importQueue[importIndex].app : ""
     readonly property string importKind: importAccount ? importAccount.kind : ""
     readonly property string importCheck: importAccount ? importAccount.check : ""
+    // The pages of one account in the queue: each has Skip this account.
+    readonly property var importSkipViews: ["importSignIn", "manual", "proton", "trust", "gmail", "gmailPassword", "gmailHelp", "ownApp", "browserError"]
     // Every account found, as rows of the choose step.
     readonly property var importRows: {
         const rows = []
@@ -273,7 +275,7 @@ Rectangle {
     function securityName(security) { return security === "tls" ? "TLS" : "STARTTLS" }
     function canImport(account) { return !account.added && account.kind !== "pop" && !!account.found }
     function sameAddress(a, b) { return a.trim().toLowerCase() === b.trim().toLowerCase() }
-    readonly property string alreadyIn: qsTr("It is already in Hyperbox.")
+    readonly property string signedInAlreadyIn: qsTr("The account you signed in to is already in Hyperbox.")
 
     // "Add them": the choose step, with each address on once (its first app's row).
     function chooseImports() {
@@ -312,9 +314,26 @@ Rectangle {
     }
     // Ends the account on show with its result, then starts the next one, or the summary.
     function importNext(result) {
-        if (result !== null && importing)
-            importResults = importResults.concat([Object.assign({ address: importAccount.address, kind: importKind,
-                name: "", calendars: [], done: false, reason: "" }, result)])
+        if (result !== null && importing) {
+            const account = importAccount
+            const row = Object.assign({ address: account.address, kind: importKind,
+                name: "", calendars: [], done: false, reason: "" }, result)
+            const saved = result.saved ?? ""
+            if (result.done && saved !== "" && !sameAddress(saved, account.address)) {
+                // A browser sign-in picked another account: that one came in and keeps its
+                // own names; the asked account is not in Hyperbox.
+                importResults = importResults.concat([Object.assign({}, row, { address: saved }),
+                    Object.assign({}, row, { done: false, calendars: [], reason: qsTr("You signed in to %1 instead.").arg(saved) })])
+            } else {
+                // The account came in: it takes the other app's label and sender name, and the
+                // inbox and its toast name it so.
+                if (result.done) {
+                    const kept = Migrate.keepNames(account.address, account.label ?? "", account.name ?? "")
+                    if (kept !== "") row.name = kept
+                }
+                importResults = importResults.concat([row])
+            }
+        }
         connectedHold.stop()
         connected = false
         busy = ""
@@ -326,26 +345,36 @@ Rectangle {
         microsoftSignedIn = null
         password = ""
         passwordTried = false
+        googleBlocked = false
+        refusedBy = "none"
+        lastRefusal = null
+        bridgeCertificate = null
         importIndex += 1
         if (!importing) return endImport()
         const account = importAccount
         // An address that came in earlier in this queue (a browser sign-in can pick another
-        // account than the one asked for) is not added again.
-        if (importResults.some(r => r.done && (sameAddress(r.address, account.address) || sameAddress(r.name, account.address))))
-            return skipImport(alreadyIn)
+        // account than the one asked for) is not added again; the summary shows it once.
+        if (importResults.some(r => r.done && sameAddress(r.address, account.address)))
+            return importNext(null)
         address = account.address
-        found = null
-        if (account.kind === "imap") fill(account.found)
-        else found = account.found
+        // Every kind takes its servers: a Gmail account that goes on with an app password
+        // checks Gmail's servers, never the previous account's.
+        fill(account.found)
         profile = account.kind === "google" ? "google" : account.kind === "microsoft" ? "microsoft" : ""
+        // Proton Mail through Bridge: Bridge's own steps (its certificate), as for a typed address.
+        if (account.found.profile === "proton") {
+            Qt.callLater(focusStep)
+            return setUpBridge()
+        }
         // Servers that need a check open the server form first, with its reason.
         step = account.needs_check ? "manual" : "importSignIn"
         Qt.callLater(focusStep)
     }
     // "Skip this account": no account is saved; the summary says why.
     function skipImport(reason) {
-        if (!importing || busy === "saving" || connected) return
-        if (working) AccountSetup.cancel()
+        // After an app password save, the own app page adds only the calendar: the account is in.
+        if (!importing || busy === "saving" || connected || ownForCalendar) return
+        if (working || step === "proton") AccountSetup.cancel()
         lookingHold.stop()
         importNext({ done: false, reason: reason ?? "" })
     }
@@ -644,7 +673,8 @@ Rectangle {
         if (step === "gmailHelp") return qsTr("Open 2\u2011Step Verification")
         if (step === "ownApp") return clientFile === null ? qsTr("Choose the JSON file…")
             : clientFile.ok ? qsTr("Continue with Google") : qsTr("Choose another JSON file…")
-        if (step === "gmailCalendar") return refusedBy === "none" && calendarSignIn !== "connected" ? qsTr("Sign in for the calendar") : qsTr("Go to your mail")
+        if (step === "gmailCalendar") return refusedBy === "none" && calendarSignIn !== "connected" ? qsTr("Sign in for the calendar")
+            : importing ? qsTr("Continue") : qsTr("Go to your mail")
         if (step === "ownAppTesting") return qsTr("Sign in again")
         if (googleState === "refused" || googleState === "refusedAdmin") return qsTr("Use an app password")
         if (googleState === "denied" || googleState === "partial") return qsTr("Sign in again")
@@ -741,20 +771,29 @@ Rectangle {
                 step = "welcome"
             }
             break
-        case "manual": step = importing ? "importSignIn" : "address"; break
+        case "manual":
+            // An account that needs a check has no sign-in step to go back to: its form is
+            // the place to fix it, or Skip.
+            if (importing && importCheck !== "") break
+            step = importing ? "importSignIn" : "address"
+            break
         // The queue goes on only by Continue or Skip; the summary only by Open the inbox.
         case "importSignIn":
         case "importSummary":
             break
         case "importChoose": step = "welcome"; break
         case "proton":
+            // In the queue, Bridge's steps go on only by Continue or Skip.
+            if (importing) break
             AccountSetup.cancel()
             bridgeCertificate = null
             step = "address"
             break
         case "limits": step = checkStep; break
         case "gmail":
-            if (gmailFrom === "address") {
+            if (importing) {
+                step = "importSignIn"
+            } else if (gmailFrom === "address") {
                 // The address step, with the address kept; Continue looks it up again.
                 found = null
                 step = "address"
@@ -1103,11 +1142,13 @@ Rectangle {
         if (ownForCalendar) {
             ownForCalendar = false
             step = "gmailCalendar"
-        } else if (refusedBy !== "none" && lastRefusal) {
+        } else if (refusedBy !== "none" && lastRefusal && step !== googleFrom) {
+            // The refusal page, unless this page started that sign-in: then its Back would
+            // come here again.
             googleError = lastRefusal
             step = "google"
         } else {
-            step = "gmail"
+            step = importing ? "importSignIn" : "gmail"
         }
     }
 
@@ -1192,7 +1233,7 @@ Rectangle {
     }
     // An account is saved: the next account of the import, the first sync, or the app.
     function accountIn(name, calendars, address) {
-        if (importing) return importNext({ done: true, name: name, calendars: calendars })
+        if (importing) return importNext({ done: true, name: name, calendars: calendars, saved: address })
         if (onboarding) holdFirstSync(name, address)
         else added(name, calendars)
     }
@@ -1369,8 +1410,9 @@ Rectangle {
             }
             root.googleUrl = ""
             root.step = root.browserIssuer
-            if (root.browserIssuer === "microsoft") MailService.addMicrosoftAccount()
-            else MailService.addGmailAccount(AccountSetup.isAddress(root.address) ? root.address.trim() : "")
+            const hint = AccountSetup.isAddress(root.address) ? root.address.trim() : ""
+            if (root.browserIssuer === "microsoft") MailService.addMicrosoftAccount(hint)
+            else MailService.addGmailAccount(hint)
         }
     }
 
@@ -1464,7 +1506,7 @@ Rectangle {
             } else if (state === "cancelled" || state === "replaced") {
                 root.step = root.googleFrom
             } else if (state === "duplicate" && root.importing) {
-                root.skipImport(root.alreadyIn)
+                root.skipImport(root.signedInAlreadyIn)
             } else {
                 // An error of the save comes back on the waiting card, with Try again.
                 root.step = "microsoft"
@@ -1499,7 +1541,7 @@ Rectangle {
             accountIn(name, [], name)
             return
         }
-        if (state === "duplicate" && importing) return skipImport(alreadyIn)
+        if (state === "duplicate" && importing) return skipImport(signedInAlreadyIn)
         // refused, refusedAdmin, denied, partial, wrongAccount, duplicate, timedOut, noClient,
         // badClient, offline, keyring, failed: the page shows it with its next step.
         if (state === "refused") refusedBy = "limit"
@@ -1579,7 +1621,7 @@ Rectangle {
             if (bridge === "password") {
                 bridgePasswordField.input.forceActiveFocus()
                 if (problemKind === "password") bridgePasswordField.input.selectAll()
-            } else if (bridge === "looking") backButton.forceActiveFocus()
+            } else if (bridge === "looking") (backButton.visible ? backButton : importSkipButton).forceActiveFocus()
             else primaryButton.forceActiveFocus()
             break
         case "found":
@@ -1890,7 +1932,7 @@ Rectangle {
     readonly property bool formView: !["welcome", "waiting", "syncing", "done"].includes(shownView)
     readonly property bool bannerView: ["address", "found", "password", "manual", "limits", "proton", "trust", "gmailPassword", "importSignIn"].includes(shownView)
     // The provider's app-password page, as a link under the password field.
-    readonly property string settingsText: shownView !== "password" || helpPage("app_password") === "" ? ""
+    readonly property string settingsText: !["password", "importSignIn"].includes(shownView) || helpPage("app_password") === "" ? ""
         : appPasswordHint !== "" ? qsTr("Open %1 settings").arg(providerName) : ""
 
     // A field that gets focus, or a banner that appears, scrolls into view in a short window.
@@ -2524,7 +2566,8 @@ Rectangle {
                     echoMode: TextInput.Password
                     placeholderText: root.shownView === "gmailPassword" ? qsTr("App password, 16\u00a0letters") : ""
                     readOnly: root.working || root.connected
-                    hint: root.shownView !== "password" ? ""
+                    hint: root.shownView === "importSignIn" ? root.appPasswordHint
+                        : root.shownView !== "password" ? ""
                         : root.appPasswordHint !== "" ? root.appPasswordHint : root.help[""]
                     error: root.passwordError
                     text: root.password
@@ -2708,17 +2751,19 @@ Rectangle {
                     // The import: the next account, with no account saved for this one.
                     Button {
                         id: importSkipButton
-                        visible: root.importing && (root.shownView === "importSignIn" || root.shownView === "manual")
+                        visible: root.importing && root.importSkipViews.includes(root.shownView) && !root.ownForCalendar
                         Layout.fillWidth: true
                         variant: "ghost"
                         size: "lg"
                         text: qsTr("Skip this account")
+                        readonly property bool ownEnter: true
                         enabled: !root.working && !root.connected
                         onClicked: root.skipImport("")
                     }
                     Button {
                         id: backButton
                         visible: !root.connected && !["confirm", "gmailCalendar", "ownAppTesting", "importSignIn", "importSummary"].includes(root.shownView)
+                            && !(root.importing && (["proton", "trust"].includes(root.shownView) || (root.shownView === "manual" && root.importCheck !== "")))
                         Layout.fillWidth: true
                         variant: "ghost"
                         size: "lg"

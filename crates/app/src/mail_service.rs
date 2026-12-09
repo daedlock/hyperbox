@@ -124,10 +124,11 @@ pub mod qobject {
         #[cxx_name = "addGmailAccount"]
         fn add_gmail_account(self: &MailService, hint: &QString);
         /// Signs in with Microsoft through the browser; progress comes as `microsoftSignIn`,
-        /// up to `signedIn`. Nothing is saved until `confirmMicrosoftAccount`.
+        /// up to `signedIn`. Nothing is saved until `confirmMicrosoftAccount`. `hint`: the
+        /// address Microsoft's page offers first, or empty.
         #[qinvokable]
         #[cxx_name = "addMicrosoftAccount"]
-        fn add_microsoft_account(self: &MailService);
+        fn add_microsoft_account(self: &MailService, hint: &QString);
         /// "Add account" after `signedIn`: saves the Account (`microsoftSignIn` `done`).
         #[qinvokable]
         #[cxx_name = "confirmMicrosoftAccount"]

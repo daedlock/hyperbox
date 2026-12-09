@@ -37,13 +37,20 @@ pub fn scan(roots: &Roots) -> Vec<FoundApp> {
     found
 }
 
-/// The entries of a folder, at most [`MAX_ENTRIES`], sorted by name. Empty when the folder
-/// does not read.
-fn entries(dir: &Path) -> Vec<std::fs::DirEntry> {
+/// The entries of a folder that `keep` takes, at most [`MAX_ENTRIES`] of them, sorted by name.
+/// The limit counts only the kept entries: a shared folder (`~/.config`) holds the files of
+/// every app, and they must not push an account out. The limit applies before the sort, so a
+/// folder of millions of such files holds no more than the limit in memory. Empty when the
+/// folder does not read.
+fn entries(dir: &Path, keep: impl Fn(&std::fs::DirEntry) -> bool) -> Vec<std::fs::DirEntry> {
     let Ok(list) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
-    let mut entries: Vec<_> = list.filter_map(Result::ok).take(MAX_ENTRIES).collect();
+    let mut entries: Vec<_> = list
+        .filter_map(Result::ok)
+        .filter(|e| keep(e))
+        .take(MAX_ENTRIES)
+        .collect();
     entries.sort_by_key(std::fs::DirEntry::file_name);
     entries
 }

@@ -17,9 +17,8 @@ pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
             flatpak(roots, "org.gnome.Geary").join("config/geary"),
         ),
     ] {
-        let names: Vec<_> = super::entries(&dir)
+        let names: Vec<_> = super::entries(&dir, |e| e.file_type().is_ok_and(|t| t.is_dir()))
             .into_iter()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
             .map(|e| e.path())
             .collect();
         let mut found = FoundApp {

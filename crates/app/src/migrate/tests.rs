@@ -8,7 +8,7 @@ use hyperbox_migrate::{AccountKind, FoundAccount, Os, Roots, Server, SignIn};
 use hyperbox_providers::discovery;
 use serde_json::{Value, json};
 
-use super::accounts::{account_json, added, apps_json, setup_found};
+use super::accounts::{account_json, added, apps_json, kept_names, setup_found};
 use crate::account_setup::found_json;
 
 fn server(host: &str, port: u16, security: Option<Security>, user: &str) -> Server {
@@ -139,6 +139,54 @@ fn a_missing_smtp_server_is_a_suggestion() {
 }
 
 #[test]
+fn no_smtp_server_with_a_known_provider_is_not_missing() {
+    let no_smtp = |address: &str, host: &str, security| {
+        let kind = AccountKind::Imap {
+            imap: server(host, 993, security, ""),
+            smtp: None,
+        };
+        account_json(&found(address, kind), &[])
+    };
+    let check = |json: &Value| (json["needs_check"].clone(), json["check"].clone());
+    let json = no_smtp("ana@fastmail.com", "imap.fastmail.com", Some(Security::Tls));
+    assert_eq!(check(&json), (json!(false), json!("")));
+    assert_eq!(json["found"]["verified"], true);
+    // No encryption still needs the check, for that reason.
+    let json = no_smtp("ana@fastmail.com", "imap.fastmail.com", None);
+    assert_eq!(check(&json), (json!(true), json!("security")));
+    // An unknown provider: the SMTP server is a guess.
+    let json = no_smtp("ana@example.org", "imap.example.org", Some(Security::Tls));
+    assert_eq!(check(&json), (json!(true), json!("missing")));
+}
+
+#[test]
+fn a_proton_account_goes_through_bridge() {
+    let bridge = |security| {
+        let kind = AccountKind::Imap {
+            imap: server("127.0.0.1", 1143, security, ""),
+            smtp: Some(server("127.0.0.1", 1025, security, "")),
+        };
+        account_json(&found("pia@proton.me", kind), &[])
+    };
+    let json = bridge(Some(Security::StartTls));
+    assert_eq!(
+        (&json["needs_check"], &json["found"]["profile"]),
+        (&json!(false), &json!("proton"))
+    );
+    // Bridge with no encryption in the other app: Bridge's own servers, with no check, so its
+    // steps check them with its certificate.
+    let json = bridge(None);
+    assert_eq!(
+        (&json["needs_check"], &json["check"]),
+        (&json!(false), &json!(""))
+    );
+    assert_eq!(
+        json["found"]["settings"]["imap"],
+        json!({"host": "127.0.0.1", "port": 1143, "security": "starttls"})
+    );
+}
+
+#[test]
 fn a_pop_account_cannot_be_added() {
     let json = account_json(&found("bruno@example.org", AccountKind::Pop), &[]);
     assert_eq!(
@@ -262,6 +310,9 @@ fn the_scan_of_a_fixture_home() {
             &json!("imap"),
             &json!("pop"),
             &json!("google"),
+            &json!("pop"),
+            // The two accounts of a Claws Mail before 3.14 (no config_version).
+            &json!("imap"),
             &json!("pop")
         ]
     );
@@ -295,4 +346,67 @@ fn a_slow_scan_ends_at_its_time_limit() {
         Some(2),
         "a scan in time answers"
     );
+}
+
+#[test]
+fn one_scan_runs_at_a_time() {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+    let roots = || {
+        Roots::under(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../migrate/tests/fixtures/claws"),
+            Os::Linux,
+        )
+    };
+    // A scan that never ends: the next one waits for it up to its limit, and adds no thread.
+    super::SCANNING.store(true, Ordering::SeqCst);
+    let start = Instant::now();
+    assert!(super::scan_within(roots(), Duration::from_millis(100)).is_empty());
+    assert!(start.elapsed() >= Duration::from_millis(100));
+    // When it ends, the next scan runs.
+    super::SCANNING.store(false, Ordering::SeqCst);
+    assert_eq!(super::scan_within(roots(), Duration::from_secs(5)).len(), 1);
+    assert!(
+        !super::SCANNING.load(Ordering::SeqCst),
+        "a scan that ends lets the next one run"
+    );
+    // A scan that panics ends too: the page does not lose the card for the rest of the session.
+    super::SCANNING.store(true, Ordering::SeqCst);
+    let ends = super::ScanEnds;
+    let panicked = super::within(Duration::from_secs(5), move || {
+        let _ends = ends;
+        panic!("a parser bug");
+    });
+    assert_eq!(panicked, None::<()>);
+    assert!(
+        !super::SCANNING.load(Ordering::SeqCst),
+        "a scan that panics lets the next one run"
+    );
+}
+
+#[test]
+fn a_saved_account_keeps_the_other_apps_label_and_name() {
+    let mut account = hyperbox_conformance::engine::imap_account();
+    account.address = "ana@example.com".into();
+    account.name = "example.com".into();
+    assert_eq!(
+        kept_names(&account, " Work ", "Ana  Example"),
+        (Some("Work".into()), Some("Ana Example".into()))
+    );
+    // A label that is the address, or the name the account has, changes nothing.
+    assert_eq!(kept_names(&account, "ANA@example.com", "").0, None);
+    assert_eq!(kept_names(&account, "example.com", "").0, None);
+    // Bytes from another app's file: no control characters, nothing empty or too long.
+    assert_eq!(
+        kept_names(&account, "Wo\u{7}rk\nHome", "").0,
+        Some("Wo rk Home".into())
+    );
+    assert_eq!(kept_names(&account, "\u{0}\t ", " ").0, None);
+    assert_eq!(
+        kept_names(&account, &"x".repeat(81), &"y".repeat(81)),
+        (None, None)
+    );
+    // A sender name that is set stays.
+    crate::compose::sender::set_sender_name(&mut account, "Ana");
+    assert_eq!(kept_names(&account, "", "Ana Example").1, None);
 }

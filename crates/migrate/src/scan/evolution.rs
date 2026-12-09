@@ -48,11 +48,10 @@ pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
 /// Every `.source` file by its uid (the file name).
 fn sources(dir: &Path, problems: &mut Vec<ScanProblem>) -> BTreeMap<String, Ini> {
     let mut out = BTreeMap::new();
-    for entry in super::entries(dir) {
+    let source = |e: &std::fs::DirEntry| e.file_name().as_encoded_bytes().ends_with(b".source");
+    for entry in super::entries(dir, source) {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let Some(uid) = name.strip_suffix(".source") else {
-            continue;
-        };
+        let uid = name.strip_suffix(".source").unwrap_or(&name);
         if let Some(bytes) = read_small_noting(&entry.path(), problems) {
             out.insert(uid.to_owned(), Ini::parse(&bytes));
         }

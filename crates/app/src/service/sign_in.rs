@@ -414,7 +414,7 @@ impl Service {
                 }
                 Issuer::Microsoft => {
                     ticket
-                        .guard(self.microsoft_sign_in(expected, browser))
+                        .guard(self.microsoft_sign_in(expected, None, browser))
                         .await?
                 }
                 // `browser_issuer` gives no Fastmail yet: its sign-in waits for its artboard.

@@ -10,6 +10,7 @@ use crate::config::read_small;
 use crate::found::{AccountKind, App, FoundAccount, FoundApp, Install, Server, SignIn};
 use crate::roots::Roots;
 use hyperbox_core::contract::model::Security;
+use std::collections::HashMap;
 use std::path::Path;
 
 /// MailTransport's authentication values (the order of `authtype` in `mailtransport.kcfg`).
@@ -57,16 +58,16 @@ fn read(install: Install, config: &Path) -> Option<FoundApp> {
         accounts: Vec::new(),
         problems: Vec::new(),
     };
-    let identities = read_noting(&config.join("emailidentities"), &mut found.problems)
-        .map(|b| Ini::parse(&b))
-        .unwrap_or_default();
+    let identities = Identities::new(
+        read_noting(&config.join("emailidentities"), &mut found.problems)
+            .map(|b| Ini::parse(&b))
+            .unwrap_or_default(),
+    );
     let transports = read_noting(&config.join("mailtransports"), &mut found.problems)
         .map(|b| Ini::parse(&b))
         .unwrap_or_default();
-    let resources: Vec<String> = super::entries(config)
-        .into_iter()
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| {
+    let resource = |e: &std::fs::DirEntry| {
+        e.file_name().to_str().is_some_and(|n| {
             [
                 "akonadi_imap_resource_",
                 "akonadi_gmail_resource_",
@@ -76,6 +77,10 @@ fn read(install: Install, config: &Path) -> Option<FoundApp> {
             .any(|p| n.starts_with(p))
                 && n.ends_with("rc")
         })
+    };
+    let resources: Vec<String> = super::entries(config, resource)
+        .into_iter()
+        .filter_map(|e| e.file_name().into_string().ok())
         .collect();
     for file in resources {
         let instance = file.trim_end_matches("rc");
@@ -107,66 +112,85 @@ fn agent_name(config: &Path, instance: &str) -> Option<String> {
     Ini::parse(&bytes).text("Agent", "Name").map(String::from)
 }
 
-/// The group of the default identity.
-fn default_identity(identities: &Ini) -> Option<String> {
-    let uoid = identities.text("General", "Default Identity");
-    let groups: Vec<&str> = identities
-        .groups()
-        .filter(|g| g.starts_with("Identity"))
-        .collect();
-    uoid.and_then(|uoid| {
-        groups
-            .iter()
-            .find(|g| identities.text(g, "uoid") == Some(uoid))
-            .map(|g| g.to_string())
-    })
-    .or_else(|| groups.first().map(|g| g.to_string()))
+/// The identities of `emailidentities`, found by uoid and by address. They are found once for
+/// all the resources: a search of every group for each resource is slow when a file holds many
+/// groups.
+struct Identities {
+    ini: Ini,
+    /// The group of the default identity: the one that `[General] Default Identity` names, else
+    /// the first.
+    default: Option<String>,
+    /// The first group of each uoid.
+    by_uoid: HashMap<String, String>,
+    /// The first group of each address, in ASCII lower case.
+    by_address: HashMap<String, String>,
 }
 
-fn identity_by_uoid(identities: &Ini, uoid: &str) -> Option<String> {
-    identities
-        .groups()
-        .filter(|g| g.starts_with("Identity"))
-        .find(|g| identities.text(g, "uoid") == Some(uoid))
-        .map(String::from)
-}
+impl Identities {
+    fn new(ini: Ini) -> Identities {
+        let mut by_uoid = HashMap::new();
+        let mut by_address = HashMap::new();
+        let mut first = None;
+        for group in ini.groups().filter(|g| g.starts_with("Identity")) {
+            first.get_or_insert(group);
+            if let Some(uoid) = ini.text(group, "uoid") {
+                by_uoid
+                    .entry(uoid.to_owned())
+                    .or_insert_with(|| group.to_owned());
+            }
+            if let Some(address) = ini.text(group, "Email Address") {
+                by_address
+                    .entry(address.to_ascii_lowercase())
+                    .or_insert_with(|| group.to_owned());
+            }
+        }
+        let default = ini
+            .text("General", "Default Identity")
+            .and_then(|uoid| by_uoid.get(uoid).cloned())
+            .or_else(|| first.map(String::from));
+        Identities {
+            ini,
+            default,
+            by_uoid,
+            by_address,
+        }
+    }
 
-/// The group of the identity with this address.
-fn identity_by_address(identities: &Ini, address: &str) -> Option<String> {
-    identities
-        .groups()
-        .filter(|g| g.starts_with("Identity"))
-        .find(|g| {
-            identities
-                .text(g, "Email Address")
-                .is_some_and(|a| a.eq_ignore_ascii_case(address))
-        })
-        .map(String::from)
+    fn default(&self) -> Option<&str> {
+        self.default.as_deref()
+    }
+
+    fn by_uoid(&self, uoid: &str) -> Option<&str> {
+        self.by_uoid.get(uoid).map(String::as_str)
+    }
+
+    fn by_address(&self, address: &str) -> Option<&str> {
+        self.by_address
+            .get(&address.to_ascii_lowercase())
+            .map(String::as_str)
+    }
+
+    /// A value of an identity.
+    fn text(&self, identity: Option<&str>, key: &str) -> Option<&str> {
+        self.ini.text(identity?, key)
+    }
 }
 
 /// A POP3 resource has no identity key: KMail picks the identity for each message. The
 /// identity with the login's address is the account's; with none, the login is the address,
 /// and a login that is not an address gives the default identity, as in KMail.
-fn pop_account(rc: &Ini, identities: &Ini, name: Option<String>) -> Option<FoundAccount> {
+fn pop_account(rc: &Ini, identities: &Identities, name: Option<String>) -> Option<FoundAccount> {
     let login = rc.text("General", "login").unwrap_or("");
-    let identity = identity_by_address(identities, login).or_else(|| {
-        (!login.contains('@'))
-            .then(|| default_identity(identities))
-            .flatten()
-    });
-    let address = identity
-        .as_deref()
-        .and_then(|g| identities.text(g, "Email Address"))
-        .unwrap_or(login);
+    let identity = identities
+        .by_address(login)
+        .or_else(|| identities.default().filter(|_| !login.contains('@')));
+    let address = identities.text(identity, "Email Address").unwrap_or(login);
     if !address.contains('@') {
         return None;
     }
     Some(FoundAccount {
         label: name.unwrap_or_else(|| address.to_owned()),
-        display_name: identity
-            .as_deref()
-            .and_then(|g| identities.text(g, "Name"))
-            .map(String::from),
+        display_name: identities.text(identity, "Name").map(String::from),
         address: address.to_owned(),
         kind: AccountKind::Pop,
         sign_in: SignIn::Password,
@@ -176,20 +200,19 @@ fn pop_account(rc: &Ini, identities: &Ini, name: Option<String>) -> Option<Found
 
 fn imap_account(
     rc: &Ini,
-    identities: &Ini,
+    identities: &Identities,
     transports: &Ini,
     name: Option<String>,
 ) -> Option<FoundAccount> {
     let use_default = rc.bool("cache", "UseDefaultIdentity").unwrap_or(true);
     let identity = match rc.text("cache", "AccountIdentity") {
-        Some(uoid) if !use_default => identity_by_uoid(identities, uoid),
+        Some(uoid) if !use_default => identities.by_uoid(uoid),
         _ => None,
     }
-    .or_else(|| default_identity(identities));
+    .or_else(|| identities.default());
     let user = rc.text("network", "UserName").unwrap_or("").to_owned();
-    let address = identity
-        .as_deref()
-        .and_then(|g| identities.text(g, "Email Address"))
+    let address = identities
+        .text(identity, "Email Address")
         .map(String::from)
         .or_else(|| user.contains('@').then(|| user.clone()))?;
     // The resource connects without encryption for any other `Safety` value.
@@ -204,9 +227,8 @@ fn imap_account(
         security,
         user,
     };
-    let transport = identity
-        .as_deref()
-        .and_then(|g| identities.text(g, "Transport"))
+    let transport = identities
+        .text(identity, "Transport")
         .or_else(|| transports.text("General", "default-transport"))
         .map(|id| format!("Transport {id}"));
     let smtp = transport
@@ -220,9 +242,8 @@ fn imap_account(
                 .text(g, "authtype")
                 .is_some_and(|t| t.eq_ignore_ascii_case("XOAUTH2") || t.parse() == Ok(AUTH_XOAUTH2))
     });
-    let aliases = identity
-        .as_deref()
-        .and_then(|g| identities.text(g, "Email Aliases"))
+    let aliases = identities
+        .text(identity, "Email Aliases")
         .map(|a| {
             a.split(',')
                 .map(str::trim)
@@ -233,10 +254,7 @@ fn imap_account(
         .unwrap_or_default();
     Some(FoundAccount {
         label: name.unwrap_or_else(|| address.clone()),
-        display_name: identity
-            .as_deref()
-            .and_then(|g| identities.text(g, "Name"))
-            .map(String::from),
+        display_name: identities.text(identity, "Name").map(String::from),
         address,
         kind: kind_for(imap, smtp),
         sign_in: sign_in(
@@ -281,8 +299,9 @@ fn port(value: Option<i64>, default: u16) -> u16 {
 #[cfg(test)]
 pub(crate) fn parse_for_fuzz(bytes: &[u8]) {
     let ini = Ini::parse(bytes);
-    let _ = imap_account(&ini, &ini, &ini, None);
-    let _ = pop_account(&ini, &ini, None);
+    let identities = Identities::new(Ini::parse(bytes));
+    let _ = imap_account(&ini, &identities, &ini, None);
+    let _ = pop_account(&ini, &identities, None);
     for group in ini.groups() {
         let _ = smtp(&ini, group);
     }

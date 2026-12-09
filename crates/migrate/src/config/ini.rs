@@ -8,6 +8,10 @@ use std::collections::HashMap;
 pub(crate) struct Ini {
     /// Groups in file order, each with its keys. A group that comes twice is merged.
     groups: Vec<(String, HashMap<String, String>)>,
+    /// The place of each group in `groups`. A file can hold many thousands of groups: a search
+    /// of the list for each group line and each value took 15 s for a 1 MiB file, and minutes
+    /// for an 8 MiB one.
+    index: HashMap<String, usize>,
 }
 
 impl Ini {
@@ -40,13 +44,13 @@ impl Ini {
     }
 
     fn group_index(&mut self, name: &str) -> usize {
-        match self.groups.iter().position(|(n, _)| n == name) {
-            Some(index) => index,
-            None => {
-                self.groups.push((name.to_owned(), HashMap::new()));
-                self.groups.len() - 1
-            }
+        if let Some(index) = self.index.get(name) {
+            return *index;
         }
+        let index = self.groups.len();
+        self.groups.push((name.to_owned(), HashMap::new()));
+        self.index.insert(name.to_owned(), index);
+        index
     }
 
     /// The groups' names in file order.
@@ -57,7 +61,7 @@ impl Ini {
     /// A value. A KConfig key written with `[$e]` (expand variables) is found by its plain
     /// name too.
     pub(crate) fn get(&self, group: &str, key: &str) -> Option<&str> {
-        let (_, keys) = self.groups.iter().find(|(name, _)| name == group)?;
+        let (_, keys) = &self.groups[*self.index.get(group)?];
         keys.get(key)
             .or_else(|| keys.get(&format!("{key}[$e]")))
             .map(String::as_str)
@@ -174,5 +178,32 @@ mod tests {
         assert_eq!(ini.get("Transport 1", "Path"), Some("$HOME/Mail"));
         assert_eq!(ini.get("Transport 1", "hex"), Some("A"));
         assert_eq!(ini.groups().collect::<Vec<_>>(), ["Account", "Transport 1"]);
+    }
+
+    #[test]
+    fn many_groups_parse_fast() {
+        let mut text = String::new();
+        let mut groups = 0;
+        while text.len() < 1024 * 1024 {
+            text.push_str(&format!("[g{groups}]\nk={groups}\n"));
+            groups += 1;
+        }
+        let start = std::time::Instant::now();
+        let ini = Ini::parse(text.as_bytes());
+        let last = format!("g{}", groups - 1);
+        assert_eq!(ini.int(&last, "k"), Some(groups - 1));
+        assert_eq!(ini.groups().count() as i64, groups);
+        assert_eq!(
+            ini.groups().next(),
+            Some("g0"),
+            "the groups keep the file order"
+        );
+        // A search of the group list took 15 s here (a debug build); the index takes
+        // milliseconds. The limit is high so that a loaded machine does not fail it.
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            start.elapsed()
+        );
     }
 }

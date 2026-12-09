@@ -239,7 +239,7 @@ fn account_of(
                 .and_then(|id| prefs.str(&format!("mail.identity.{id}.smtpServer")))
                 .map(String::from)
                 .or_else(|| prefs.str("mail.smtp.defaultserver").map(String::from))
-                .or_else(|| prefs.list("mail.smtpservers").into_iter().next());
+                .or_else(|| prefs.first("mail.smtpservers").map(String::from));
             kind_for(imap, smtp_id.and_then(|id| smtp(prefs, &id)))
         }
     };

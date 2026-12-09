@@ -2,7 +2,7 @@
 //! string, an integer or a boolean. A small scanner, not a JavaScript parser: anything it
 //! does not know is skipped to the next `;`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Pref {
@@ -44,17 +44,27 @@ impl Prefs {
         }
     }
 
-    /// A comma list ("account1,account2").
+    /// A comma list ("account1,account2"), each item once. The scan reads values of each item,
+    /// so an item written many times would multiply that work.
     pub(crate) fn list(&self, key: &str) -> Vec<String> {
+        let mut seen = HashSet::new();
+        self.items(key)
+            .filter(|item| seen.insert(*item))
+            .map(String::from)
+            .collect()
+    }
+
+    /// The first item of a comma list. The rest of the list is not read.
+    pub(crate) fn first(&self, key: &str) -> Option<&str> {
+        self.items(key).next()
+    }
+
+    fn items(&self, key: &str) -> impl Iterator<Item = &str> {
         self.str(key)
-            .map(|s| {
-                s.split(',')
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(String::from)
-                    .collect()
-            })
-            .unwrap_or_default()
+            .into_iter()
+            .flat_map(|s| s.split(','))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
     }
 }
 
@@ -251,7 +261,7 @@ mod tests {
         prefs.add(
             r#"// Mozilla User Preferences
 /* a "block" comment */
-user_pref("mail.accountmanager.accounts", "account1,account2");
+user_pref("mail.accountmanager.accounts", "account1,account2,account1");
 user_pref("mail.server.server1.port", 993);
 user_pref("mail.identity.id1.htmlSigFormat", true);
 user_pref("mail.identity.id1.htmlSigText", "<b>Ana</b>\n\u00e9 \"q\" \ud83d\ude00");
@@ -263,7 +273,12 @@ user_pref("negative", -1);
         );
         assert_eq!(
             prefs.list("mail.accountmanager.accounts"),
-            ["account1", "account2"]
+            ["account1", "account2"],
+            "each item once"
+        );
+        assert_eq!(
+            prefs.first("mail.accountmanager.accounts"),
+            Some("account1")
         );
         assert_eq!(prefs.int("mail.server.server1.port"), Some(993));
         assert_eq!(

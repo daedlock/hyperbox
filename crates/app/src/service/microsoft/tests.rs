@@ -194,7 +194,10 @@ fn a_new_account_is_named_by_the_tenant_of_its_sign_in() {
         let s = &test.service;
         let (open, opened) = opener();
         let (signed_in, _) = test.block_on(async {
-            tokio::join!(s.sign_in_with_microsoft(open), browser(opened, "code=fake"))
+            tokio::join!(
+                s.sign_in_with_microsoft(None, open),
+                browser(opened, "code=fake")
+            )
         });
         signed_in.unwrap();
         let account = test.block_on(s.add_microsoft_account()).unwrap();
@@ -213,10 +216,25 @@ fn microsoft_sign_in_waits_for_add_then_saves_a_graph_account() {
     let s = &test.service;
 
     let (open, opened) = opener();
+    // The page offers the address Hyperbox knows first (an account from another mail app).
+    let (page, url) = std::sync::mpsc::channel();
+    let open = move |consent: &str| {
+        let _ = page.send(consent.to_owned());
+        open(consent)
+    };
     let (signed_in, status) = test.block_on(async {
-        tokio::join!(s.sign_in_with_microsoft(open), browser(opened, "code=fake"))
+        tokio::join!(
+            s.sign_in_with_microsoft(Some(ADDRESS.into()), open),
+            browser(opened, "code=fake")
+        )
     });
     assert_eq!(status, 200);
+    let url = url::Url::parse(&url.recv().unwrap()).unwrap();
+    assert!(
+        url.query_pairs()
+            .any(|(key, value)| key == "login_hint" && value == ADDRESS),
+        "{url}"
+    );
     assert_eq!(
         signed_in.unwrap(),
         SignedInSummary {
@@ -297,7 +315,10 @@ fn use_another_account_saves_nothing() {
     let s = &test.service;
     let (open, opened) = opener();
     let (signed_in, _) = test.block_on(async {
-        tokio::join!(s.sign_in_with_microsoft(open), browser(opened, "code=fake"))
+        tokio::join!(
+            s.sign_in_with_microsoft(None, open),
+            browser(opened, "code=fake")
+        )
     });
     signed_in.unwrap();
     assert!(s.discard_microsoft_sign_in());
@@ -319,7 +340,10 @@ fn an_added_microsoft_address_is_refused() {
     let s = &test.service;
     let (open, opened) = opener();
     let (signed_in, _) = test.block_on(async {
-        tokio::join!(s.sign_in_with_microsoft(open), browser(opened, "code=fake"))
+        tokio::join!(
+            s.sign_in_with_microsoft(None, open),
+            browser(opened, "code=fake")
+        )
     });
     assert!(matches!(signed_in, Err(SignInError::AlreadyAdded(_))));
     assert_eq!(s.accounts().len(), 1);
@@ -436,7 +460,7 @@ fn untrusted_token_answers_add_nothing_and_leak_nothing() {
         let (open, opened) = opener();
         let (signed_in, _) = test.block_on(async {
             tokio::join!(
-                s.sign_in_with_microsoft(open),
+                s.sign_in_with_microsoft(None, open),
                 browser(opened, "code=secret-code")
             )
         });
@@ -502,7 +526,10 @@ fn microsofts_trace_and_client_ids_stay_out_of_text_details_and_log() {
         let s = &test.service;
         let (open, opened) = opener();
         let (signed_in, _) = test.block_on(async {
-            tokio::join!(s.sign_in_with_microsoft(open), browser(opened, "code=fake"))
+            tokio::join!(
+                s.sign_in_with_microsoft(None, open),
+                browser(opened, "code=fake")
+            )
         });
         let error = signed_in.expect_err(what);
         assert_eq!(error.state(), state, "{what}: {error:?}");
@@ -535,7 +562,7 @@ fn a_sign_in_that_needs_admin_approval_gives_the_admin_page() {
     let (open, opened) = opener();
     let (signed_in, _) = test.block_on(async {
         tokio::join!(
-            s.sign_in_with_microsoft(open),
+            s.sign_in_with_microsoft(None, open),
             browser(
                 opened,
                 "error=access_denied&error_description=AADSTS90094%3A+admin+permission"

@@ -1028,9 +1028,11 @@ Window {
         if (shell.item.compose.mayQuit()) shell.item.compose.quit()
         else window.bringToFront()
     }
+    // The setup page covers the mail while it adds accounts (the queue of accounts from
+    // other apps too): the mail's own Ctrl Q cannot see the key there.
     Shortcut {
         sequence: "Ctrl+Q"
-        enabled: !shell.item || window.settingsOpen || window.calendarOpen
+        enabled: !shell.item || window.setupShown || window.settingsOpen || window.calendarOpen
         onActivated: window.requestQuit()
     }
     // The entry points of the native menu bar on macOS (MacMenuBar): what the rail, the keys and

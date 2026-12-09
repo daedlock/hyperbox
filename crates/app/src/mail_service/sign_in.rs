@@ -24,8 +24,9 @@ impl qobject::MailService {
         self.run_google_sign_in(None, (!hint.is_empty()).then_some(hint));
     }
 
-    pub(super) fn add_microsoft_account(&self) {
-        self.run_microsoft_sign_in(None);
+    pub(super) fn add_microsoft_account(&self, hint: &QString) {
+        let hint = hint.to_string().trim().to_owned();
+        self.run_microsoft_sign_in(None, (!hint.is_empty()).then_some(hint));
     }
 
     pub(super) fn confirm_microsoft_account(&self) {
@@ -118,7 +119,7 @@ impl qobject::MailService {
     /// for one up to `done`) and reports each step with `microsoftSignIn`. A sign-in that a
     /// newer one replaced says nothing. It starts here on the GUI thread, so a `cancelSignIn`
     /// right after counts.
-    pub(super) fn run_microsoft_sign_in(&self, again: Option<AccountId>) {
+    pub(super) fn run_microsoft_sign_in(&self, again: Option<AccountId>, hint: Option<String>) {
         let qt = self.qt_thread();
         let s = service();
         let id = again.map_or(-1.0, |a| a.0 as f64);
@@ -149,7 +150,7 @@ impl qobject::MailService {
         type Step = Pin<Box<dyn Future<Output = Option<(&'static str, String)>> + Send>>;
         let step: Step = match again {
             None => {
-                let sign_in = s.sign_in_with_microsoft(browser);
+                let sign_in = s.sign_in_with_microsoft(hint, browser);
                 Box::pin(async move {
                     match sign_in.await {
                         Ok(signed_in) => Some((

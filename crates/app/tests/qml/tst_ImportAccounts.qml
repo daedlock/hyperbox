@@ -9,8 +9,9 @@ import "../../../ui/tests/support"
 // Migrate and AccountSetup, in the demo service: no network and no keyring. Migrate scans the
 // fixture home: Thunderbird with an IMAP account, a Gmail account, an account the demo has
 // already (sam@example.com) and a POP account; Geary with an Outlook account. Real clicks on the
-// found card, the rows, their boxes, Add, Back, Skip, Change server settings and Continue. The
-// test results and the browser sign-in's ends are sent as the bridges' signals.
+// found card, the rows, their boxes, Add, Back, Skip, Change server settings, Continue and the
+// app password link; Enter and Escape as keys. The test results and the browser sign-in's ends
+// are sent as the bridges' signals.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -34,6 +35,15 @@ Item {
         for (const c of text) events.keyClickChar(c, Qt.NoModifier, -1)
     }
     function row(group, index) { return flow.importList.row(group, index) }
+    // An account of the scan's answer (`migrate/accounts.rs`), with the servers its `found` has.
+    function account(address, kind, profile, imap, extra) {
+        const server = (host, port, security) => ({ host: host, port: port, security: security })
+        return Object.assign({ address: address, name: "", label: "", kind: kind, sign_in: "password",
+            needs_check: false, check: "", added: false,
+            found: { address: address, profile: profile, from: "profile", verified: true,
+                     settings: { imap: server(imap[0], imap[1], imap[2]), smtp: server(imap[0].replace("imap.", "smtp."), imap[3], imap[2]),
+                                 user: address, sent_copy: profile !== "google" } } }, extra ?? {})
+    }
 
     TestEvent { id: events }
 
@@ -139,6 +149,8 @@ Item {
                   check(flow.importEditLink.visible && flow.importEditLink.text === "Change server settings"
                         && flow.importEditLink.icon.name === "pencil", "Change server settings")
                   check(flow.importSkipButton.visible && !flow.backButton.visible, "Skip this account, no Back")
+                  check(flow.passwordField.label === "Password" && flow.passwordField.hint === "" && !flow.settingsLink.visible,
+                        "a plain password, no app password hint")
                   check(flow.primaryButton.text === "Continue" && !flow.primaryButton.enabled, "Continue waits for the password")
                   type("secret")
                   click(flow.primaryButton)
@@ -161,7 +173,12 @@ Item {
                   click(flow.backButton)
               } },
             { what: "Back: the sign-in again", until: () => flow.settled && flow.step === "importSignIn",
-              then: () => click(flow.importSkipButton) },
+              then: () => {
+                  // Enter on Skip skips: it runs no check with the typed password.
+                  flow.importSkipButton.forceActiveFocus()
+                  events.keyClick(Qt.Key_Return, Qt.NoModifier, -1)
+                  check(flow.busy === "", "no check runs, got busy " + flow.busy)
+              } },
             { what: "Skip: account 2, a Google sign-in",
               until: () => flow.settled && flow.step === "importSignIn" && flow.importIndex === 1,
               then: () => {
@@ -176,8 +193,9 @@ Item {
               until: () => flow.step === "google",
               then: () => {
                   check(flow.address === "ana.lima@example.net" && flow.googleFrom === "importSignIn", "the address, from the queue")
-                  MailService.googleSignIn(-1, "browser", "", "https://accounts.google.com/o/oauth2/auth?login_hint=ana.lima%40example.net", "")
-                  check(test.opened.length === 1 && test.opened[0].includes("login_hint=ana.lima"), "the browser opens, got " + JSON.stringify(test.opened))
+                  const url = "https://accounts.example.com/o/oauth2/auth"
+                  MailService.googleSignIn(-1, "browser", "", url, "")
+                  check(test.opened.length === 1 && test.opened[0] === url, "the browser opens, got " + JSON.stringify(test.opened))
               } },
             { what: "the demo refuses: Back returns to the queue",
               until: () => flow.settled && flow.step === "google" && flow.googleError !== null,
@@ -210,13 +228,18 @@ Item {
                         && steps[0].detail === "Add it later in Settings › Accounts.", "skipped, got " + JSON.stringify(steps[0]))
                   check(steps[1].state === "done" && steps[1].label === "ana.lima@example.net" && steps[1].meta === "Gmail",
                         "done, got " + JSON.stringify(steps[1]))
-                  check(steps[2].state === "info" && steps[2].detail === "It is already in Hyperbox.", "the duplicate, got " + JSON.stringify(steps[2]))
+                  check(steps[2].state === "info" && steps[2].label === "ana.lima@example.org"
+                        && steps[2].detail === "The account you signed in to is already in Hyperbox.", "the duplicate, got " + JSON.stringify(steps[2]))
                   check(!flow.backButton.visible && flow.keepOpen, "no Back; the page stays")
                   click(flow.primaryButton)
               } },
             { what: "Open the inbox", until: () => test.addedName !== "",
               then: () => {
+                  // Thunderbird's label for it is its address: not a name, so the account keeps its own.
                   check(test.addedName === "ana.lima@example.net" && flow.handedOff, "the account that came in, got " + test.addedName)
+                  // A label is a name, cleaned; the account to rename is not there, so nothing changes.
+                  check(Migrate.keepNames("nobody@example.net", " Per\u0007sonal\n mail ", "") === "Per sonal mail", "the label as a name")
+                  check(Migrate.keepNames("nobody@example.net", "NOBODY@example.net", "") === "", "an address is not a name")
                   flow.handedOff = false
                   flow.importResults = []
                   test.scans = 0
@@ -225,8 +248,7 @@ Item {
             // Google accounts, one address in two apps (the test sets the scan's answer).
             { what: "the chooser again", until: () => flow.settled && test.scans > 0,
               then: () => {
-                  const google = address => ({ address: address, name: "", label: "", kind: "google", sign_in: "oauth",
-                                               needs_check: false, check: "", added: false, found: { profile: "google" } })
+                  const google = address => test.account(address, "google", "google", ["imap.gmail.com", 993, "tls", 465], { sign_in: "oauth" })
                   flow.mailApps = [
                       { app: "thunderbird", name: "Thunderbird", profile_name: "", accounts: [google("w@example.net"), google("x@example.net"), google("y@example.net")] },
                       { app: "geary", name: "Geary", profile_name: "", accounts: [google("x@example.net")] }
@@ -251,26 +273,89 @@ Item {
                         "the queue in the list's order, got " + JSON.stringify(flow.importQueue))
                   click(flow.primaryButton)
               } },
-            { what: "Google says it is in Hyperbox already", until: () => flow.step === "google",
+            // The person does not allow Hyperbox in Google's page, and takes an app password.
+            { what: "Google: not allowed", until: () => flow.step === "google",
+              then: () => MailService.googleSignIn(-1, "denied", "You did not allow Hyperbox to read your mail.", "", "") },
+            { what: "the refusal page offers an app password, and Skip",
+              until: () => flow.settled && flow.googleError !== null && flow.appPasswordButton && flow.appPasswordButton.visible,
+              then: () => {
+                  check(flow.importSkipButton.visible, "Skip this account")
+                  click(flow.appPasswordButton)
+              } },
+            { what: "the app password page checks Gmail's servers for this account",
+              until: () => flow.settled && flow.step === "gmailPassword",
+              then: () => {
+                  const s = flow.settings()
+                  check(s.imap.host === "imap.gmail.com" && s.smtp.host === "smtp.gmail.com" && s.user === "w@example.net",
+                        "Gmail's servers, got " + JSON.stringify(s))
+                  check(flow.importSkipButton.visible && flow.backButton.visible, "Skip and Back")
+                  click(flow.backButton)
+              } },
+            { what: "Back: the account in the queue, not the chooser",
+              until: () => flow.settled && flow.step === "importSignIn",
+              then: () => {
+                  check(flow.importIndex === 0 && flow.importing && flow.sceneBody.text === "Account 1 of 3 from Thunderbird",
+                        "account 1 of 3, got " + flow.sceneBody.text)
+                  click(flow.primaryButton)
+              } },
+            { what: "Google says the account is in Hyperbox already", until: () => flow.step === "google",
               then: () => MailService.googleSignIn(-1, "duplicate", "This account is already in Hyperbox.", "", "") },
             { what: "skipped with its reason: account 2", until: () => flow.settled && flow.step === "importSignIn" && flow.importIndex === 1,
               then: () => {
                   check(flow.importResults.length === 1 && !flow.importResults[0].done
-                        && flow.importResults[0].reason === "It is already in Hyperbox.", "the reason, got " + JSON.stringify(flow.importResults))
+                        && flow.importResults[0].reason === "The account you signed in to is already in Hyperbox.",
+                        "the reason, got " + JSON.stringify(flow.importResults))
                   click(flow.primaryButton)
               } },
             // In the browser, the person signs in to another account: the queue's x.
             { what: "Google adds another account than asked", until: () => flow.step === "google",
               then: () => MailService.googleSignIn(-1, "done", "x@example.net added", "", "") },
-            { what: "the account that came in is not added twice: the summary",
+            { what: "the summary names the account that came in, once",
               until: () => flow.settled && flow.step === "importSummary",
               then: () => {
-                  const r = flow.importResults
-                  check(r.length === 3 && r[1].done && r[1].name === "x@example.net" && !r[2].done
-                        && r[2].address === "x@example.net" && r[2].reason === "It is already in Hyperbox.",
-                        "the results, got " + JSON.stringify(r))
+                  const steps = flow.importSummarySteps.steps
+                  check(steps.length === 3, "three rows, got " + JSON.stringify(steps))
+                  check(steps[1].state === "done" && steps[1].label === "x@example.net", "x came in, got " + JSON.stringify(steps[1]))
+                  check(steps[2].state === "info" && steps[2].label === "y@example.net"
+                        && steps[2].detail === "You signed in to x@example.net instead.", "y did not, got " + JSON.stringify(steps[2]))
                   flow.importResults = []
                   test.scans = 0
+                  flow.step = "welcome"
+              } },
+            // Proton Mail through Bridge, and servers with no encryption.
+            { what: "the chooser once more", until: () => flow.settled && test.scans > 0,
+              then: () => {
+                  flow.mailApps = [{ app: "thunderbird", name: "Thunderbird", profile_name: "", accounts: [
+                      test.account("pia@proton.me", "imap", "proton", ["127.0.0.1", 1143, "starttls", 1025]),
+                      test.account("lu@example.org", "imap", "generic", ["mail.example.org", 993, "tls", 465],
+                                   { needs_check: true, check: "security" })
+                  ] }]
+              } },
+            { what: "two accounts", until: () => flow.settled && flow.importCard.visible,
+              then: () => click(flow.importCard.headButton) },
+            { what: "the list", until: () => flow.settled && flow.step === "importChoose",
+              then: () => click(flow.primaryButton) },
+            { what: "a Proton account: Bridge's steps, with Skip",
+              until: () => flow.settled && flow.step === "proton",
+              then: () => {
+                  check(flow.importIndex === 0 && flow.settings().imap.host === "127.0.0.1", "Bridge's servers, got " + JSON.stringify(flow.settings()))
+                  check(flow.importSkipButton.visible && !flow.backButton.visible, "Skip, no Back")
+                  click(flow.importSkipButton)
+              } },
+            { what: "servers with no encryption: the server form first, with its reason",
+              until: () => flow.settled && flow.step === "manual" && flow.importIndex === 1,
+              then: () => {
+                  check(flow.importCheckBanner.visible, "the reason")
+                  check(flow.importSkipButton.visible && !flow.backButton.visible, "Skip, no Back to a sign-in that skips the check")
+                  events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1)
+                  check(flow.step === "manual", "Escape keeps the form")
+                  click(flow.importSkipButton)
+              } },
+            { what: "both skipped: the chooser", until: () => flow.settled && flow.step === "welcome",
+              then: () => {
+                  check(!flow.importing && flow.importResults.length === 0, "the queue ended")
+                  test.scans = 0
+                  flow.step = "address"
                   flow.step = "welcome"
               } },
             { what: "no card when nothing can be added", until: () => flow.settled && test.scans > 0,

@@ -51,6 +51,19 @@ pub mod qobject {
 
         #[qsignal]
         fn scanned(self: Pin<&mut Migrate>, json: QString);
+
+        /// The account `address` came in from another app: it takes the other app's `label`
+        /// as its name and `name` as the sender name, where Hyperbox has none of its own.
+        /// Returns the name the account takes, or empty when it keeps its own: the store
+        /// changes on a thread, and the page names the account at once.
+        #[qinvokable]
+        #[cxx_name = "keepNames"]
+        fn keep_names(
+            self: &Migrate,
+            address: &QString,
+            label: &QString,
+            name: &QString,
+        ) -> QString;
     }
 
     impl cxx_qt::Threading for Migrate {}
@@ -62,8 +75,9 @@ mod tests;
 
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
@@ -99,13 +113,73 @@ impl qobject::Migrate {
     }
 }
 
+impl qobject::Migrate {
+    fn keep_names(&self, address: &QString, label: &QString, name: &QString) -> QString {
+        let (address, label, name) = (address.to_string(), label.to_string(), name.to_string());
+        let kept = accounts::kept_label(&address, &label).unwrap_or_default();
+        // The first use of the service waits for the store: never on the GUI thread.
+        std::thread::spawn(move || {
+            let s = service();
+            let Some(account) = s
+                .accounts()
+                .into_iter()
+                .find(|a| a.address.trim().eq_ignore_ascii_case(address.trim()))
+            else {
+                return;
+            };
+            let (label, sender) = accounts::kept_names(&account, &label, &name);
+            s.spawn(async move {
+                if let Some(label) = label
+                    && let Err(e) = s.update_account(account.id, &label, account.tone).await
+                {
+                    log::warn!("the account name from the other app was not saved: {e}");
+                }
+                if let Some(sender) = sender
+                    && let Err(e) = s.set_sender_name(account.id, &sender).await
+                {
+                    log::warn!("the sender name from the other app was not saved: {e}");
+                }
+            });
+        });
+        QString::from(kept.as_str())
+    }
+}
+
 /// The longest a scan may take. A scan reads a few small files and ends in milliseconds; a
 /// home on a network disk that does not answer must not hold the card back for good.
 const SCAN_LIMIT: Duration = Duration::from_secs(3);
 
-/// The scan, or nothing when it takes longer than `limit`.
+/// A scan thread runs. A scan that did not end (a home on a disk that does not answer) can
+/// stay blocked for good: each visit to the first-run page must not add another blocked thread.
+static SCANNING: AtomicBool = AtomicBool::new(false);
+
+/// Ends the running scan when it goes: after the scan, in the unwind of a panic, or with a
+/// thread that did not start. A scan that never ends keeps it.
+struct ScanEnds;
+
+impl Drop for ScanEnds {
+    fn drop(&mut self) {
+        SCANNING.store(false, Ordering::Release);
+    }
+}
+
+/// The scan, or nothing when it takes longer than `limit`. A scan that runs (two pages ask at
+/// once) is waited for, in the same limit.
 fn scan_within(roots: Roots, limit: Duration) -> Vec<hyperbox_migrate::FoundApp> {
-    let Some(found) = within(limit, move || hyperbox_migrate::scan(&roots)) else {
+    let deadline = Instant::now() + limit;
+    while SCANNING.swap(true, Ordering::AcqRel) {
+        if Instant::now() >= deadline {
+            log::warn!("the last scan for other mail apps has not ended");
+            return Vec::new();
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let ends = ScanEnds;
+    let scan = move || {
+        let _ends = ends;
+        hyperbox_migrate::scan(&roots)
+    };
+    let Some(found) = within(deadline.saturating_duration_since(Instant::now()), scan) else {
         log::warn!("the scan for other mail apps took longer than {limit:?}");
         return Vec::new();
     };
@@ -117,8 +191,8 @@ fn scan_within(roots: Roots, limit: Duration) -> Vec<hyperbox_migrate::FoundApp>
     found
 }
 
-/// `work` on a thread of its own, or `None` when it takes longer than `limit`. Late work ends
-/// on its own; its answer is dropped.
+/// `work` on a thread of its own, or `None` when it takes longer than `limit`. Late work goes
+/// on until it ends (it may never end); its answer is dropped.
 fn within<T: Send + 'static>(
     limit: Duration,
     work: impl FnOnce() -> T + Send + 'static,

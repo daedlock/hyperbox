@@ -101,13 +101,19 @@ fn mangle(rng: &mut Rng, bytes: &[u8]) -> Vec<u8> {
 }
 
 /// Every input: each fixture, its cuts, and mangled copies with some of their cuts. `every`:
-/// each cut of each file; else 64 cuts per file.
+/// the cuts of [`cuts`]; else 64 cuts per file.
 fn inputs(seed: u64, copies: usize, every: bool) -> Vec<Vec<u8>> {
     let mut rng = Rng(seed);
     let mut out = Vec::new();
     for bytes in fixture_files() {
-        let step = if every { 1 } else { (bytes.len() / 64).max(1) };
-        for end in (0..=bytes.len()).step_by(step) {
+        let ends = if every {
+            cuts(&bytes)
+        } else {
+            (0..=bytes.len())
+                .step_by((bytes.len() / 64).max(1))
+                .collect()
+        };
+        for end in ends {
             out.push(bytes[..end].to_vec());
         }
         for _ in 0..copies {
@@ -128,6 +134,28 @@ fn inputs(seed: u64, copies: usize, every: bool) -> Vec<Vec<u8>> {
         );
     }
     out
+}
+
+/// Where a file is cut, as a write that stopped part-way cuts it. A small file is cut at every
+/// byte. A large one (a real app's prefs.js) is cut at each line end, one byte on each side, and
+/// at 256 places between: every byte would parse the whole file once per byte, minutes for the
+/// real-app fixtures.
+fn cuts(bytes: &[u8]) -> Vec<usize> {
+    const SMALL: usize = 4096;
+    if bytes.len() <= SMALL {
+        return (0..=bytes.len()).collect();
+    }
+    let mut ends: Vec<usize> = bytes
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| **b == b'\n')
+        .flat_map(|(at, _)| [at.saturating_sub(1), at, at + 1])
+        .chain((0..=256).map(|i| bytes.len() * i / 256))
+        .filter(|end| *end <= bytes.len())
+        .collect();
+    ends.sort_unstable();
+    ends.dedup();
+    ends
 }
 
 fn parse_configs(bytes: &[u8]) {

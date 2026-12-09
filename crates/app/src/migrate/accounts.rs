@@ -6,10 +6,11 @@
 use hyperbox_core::contract::model::{Account, CredentialRef, Endpoint, ProfileId, Security};
 use hyperbox_migrate::{AccountKind, App, Check, FoundAccount, FoundApp, Server, SignIn};
 use hyperbox_providers::discovery::{self, Candidate, Found, Step};
-use hyperbox_providers::{GENERIC, GOOGLE, MICROSOFT_365, Profile};
+use hyperbox_providers::{GENERIC, GOOGLE, MICROSOFT_365, PROTON, Profile};
 use serde_json::{Value, json};
 
 use crate::account_setup::found_json;
+use crate::compose::sender;
 
 /// The answer of a scan: every app profile with an account, with `added` from `accounts`.
 pub(crate) fn apps_json(apps: &[FoundApp], accounts: &[Account]) -> Value {
@@ -49,8 +50,8 @@ pub(crate) fn account_json(found: &FoundAccount, accounts: &[Account]) -> Value 
             SignIn::OAuth => "oauth",
             SignIn::Other => "other",
         },
-        "needs_check": found.needs_check(),
-        "check": match found.check() {
+        "needs_check": check(found).is_some(),
+        "check": match check(found) {
             Some(Check::Missing) => "missing",
             Some(Check::Security) => "security",
             None => "",
@@ -69,6 +70,38 @@ pub(crate) fn added(address: &str, accounts: &[Account]) -> bool {
     })
 }
 
+/// What a saved Account takes from the other app: its label as the Account's name, and the
+/// person's name as the name people see with the address. A label that is only the address is
+/// not a name, and a sender name that is already set (by the person, or from Gmail) stays.
+/// The values come from another app's files: control characters go, spaces collapse, and a
+/// name longer than [`MAX_NAME`] characters is not taken.
+pub(crate) fn kept_names(
+    account: &Account,
+    label: &str,
+    name: &str,
+) -> (Option<String>, Option<String>) {
+    let label = kept_label(&account.address, label).filter(|l| *l != account.name);
+    let sender = clean(name).filter(|_| sender::sender_name(account).is_none());
+    (label, sender)
+}
+
+/// The other app's label as an account name: cleaned, and not when it is only the address.
+pub(crate) fn kept_label(address: &str, label: &str) -> Option<String> {
+    clean(label).filter(|l| !l.eq_ignore_ascii_case(address.trim()))
+}
+
+/// The longest name the import takes, in characters.
+const MAX_NAME: usize = 80;
+
+fn clean(text: &str) -> Option<String> {
+    let text = text
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!text.is_empty() && text.chars().count() <= MAX_NAME).then_some(text)
+}
+
 /// What `AccountSetup.found` gives for the account's address, with the other app's servers.
 /// `Value::Null` for a POP account, which Hyperbox does not add.
 pub(crate) fn setup_found(account: &FoundAccount) -> Value {
@@ -83,12 +116,14 @@ pub(crate) fn setup_found(account: &FoundAccount) -> Value {
             provider(by_domain, &MICROSOFT_365, ProfileId::Microsoft, address)
         }
         AccountKind::Imap { imap, smtp } => {
-            let profile = if known {
-                Some(by_domain)
+            let profile = imap_profile(address, imap);
+            if is_proton(profile) && account.check().is_some() {
+                // Bridge with no encryption or a missing value: Bridge's own servers, which
+                // its steps then check with its certificate.
+                discovery::with_profile(&PROTON, address).ok()
             } else {
-                discovery::by_server(imap.host.trim())
-            };
-            Some(servers(profile, address, imap, smtp.as_ref()))
+                Some(servers(profile, address, imap, smtp.as_ref()))
+            }
         }
     };
     let mut json = found_json(address, found);
@@ -97,6 +132,44 @@ pub(crate) fn setup_found(account: &FoundAccount) -> Value {
         json["from"] = json!("app");
     }
     json
+}
+
+/// The provider Hyperbox knows for an IMAP account: by its address's domain, else by its IMAP
+/// server.
+fn imap_profile(address: &str, imap: &Server) -> Option<&'static Profile> {
+    let by_domain = hyperbox_providers::by_address(address);
+    if by_domain.key != GENERIC.key {
+        Some(by_domain)
+    } else {
+        discovery::by_server(imap.host.trim())
+    }
+}
+
+fn is_proton(profile: Option<&Profile>) -> bool {
+    profile.is_some_and(|p| p.id == ProfileId::Proton)
+}
+
+/// [`FoundAccount::check`], except that no SMTP server is not a missing value when Hyperbox
+/// knows the provider's SMTP server: [`servers`] takes it, and the form has nothing to fill in.
+/// A Proton Mail account needs no check: Bridge's own steps check it (`setup_found`).
+fn check(found: &FoundAccount) -> Option<Check> {
+    if let AccountKind::Imap { imap, .. } = &found.kind
+        && is_proton(imap_profile(found.address.trim(), imap))
+    {
+        return None;
+    }
+    match (&found.kind, found.check()) {
+        (AccountKind::Imap { imap, smtp: None }, Some(Check::Missing))
+            if !imap.host.trim().is_empty()
+                && imap.port != 0
+                && imap_profile(found.address.trim(), imap)
+                    .and_then(|p| p.submit)
+                    .is_some() =>
+        {
+            imap.security.is_none().then_some(Check::Security)
+        }
+        (_, check) => check,
+    }
 }
 
 /// The settings of a Google or Microsoft account: the profile of the address's domain when it

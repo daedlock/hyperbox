@@ -534,3 +534,179 @@ fn the_scan_is_fast() {
     // builds at once) does not fail it; only a scan that reads mail is that slow.
     assert!(start.elapsed() < std::time::Duration::from_secs(10));
 }
+
+/// The read limits of the scan (docs/adr/0027): a config file, and a small one.
+const MAX_CONFIG: u64 = 8 * 1024 * 1024;
+const MAX_SMALL: u64 = 1024 * 1024;
+
+/// Makes a file this long. The new bytes are zeros and take no disk space.
+fn grow(path: &Path, len: u64) {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_len(len)
+        .unwrap();
+}
+
+#[test]
+fn a_config_file_over_its_limit_is_a_problem() {
+    let home = copy_home("claws");
+    let roots = Roots::under(home.path(), Os::Linux);
+    let accountrc = home.path().join(".claws-mail/accountrc");
+    grow(&accountrc, MAX_CONFIG);
+    assert_eq!(
+        scan(&roots)[0].accounts.len(),
+        6,
+        "a file at its limit reads"
+    );
+    grow(&accountrc, MAX_CONFIG + 1);
+    let apps = scan(&roots);
+    assert_eq!(apps.len(), 1, "{apps:#?}");
+    assert!(apps[0].accounts.is_empty());
+    assert_eq!(
+        apps[0].problems,
+        [ScanProblem::Unreadable { path: accountrc }]
+    );
+}
+
+#[test]
+fn a_small_config_file_over_its_limit_is_a_problem() {
+    let home = copy_home("evolution");
+    let roots = Roots::under(home.path(), Os::Linux);
+    let source = home.path().join(".config/evolution/sources/acct-1.source");
+    grow(&source, MAX_SMALL);
+    let apps = scan(&roots);
+    assert!(apps[0].problems.is_empty(), "a file at its limit reads");
+    account(&apps[0], "alex@example.com");
+    grow(&source, MAX_SMALL + 1);
+    let apps = scan(&roots);
+    assert_eq!(apps.len(), 1, "{apps:#?}");
+    assert!(
+        !apps[0]
+            .accounts
+            .iter()
+            .any(|a| a.address == "alex@example.com"),
+        "{apps:#?}"
+    );
+    assert_eq!(apps[0].problems, [ScanProblem::Unreadable { path: source }]);
+}
+
+#[test]
+fn a_config_file_in_a_link_loop_is_a_problem() {
+    let home = copy_home("claws");
+    let accountrc = home.path().join(".claws-mail/accountrc");
+    let other = home.path().join(".claws-mail/other");
+    std::fs::remove_file(&accountrc).unwrap();
+    std::os::unix::fs::symlink(&other, &accountrc).unwrap();
+    std::os::unix::fs::symlink(&accountrc, &other).unwrap();
+    let apps = scan(&Roots::under(home.path(), Os::Linux));
+    assert_eq!(apps.len(), 1, "{apps:#?}");
+    assert!(apps[0].accounts.is_empty());
+    assert_eq!(
+        apps[0].problems,
+        [ScanProblem::Unreadable { path: accountrc }]
+    );
+}
+
+#[test]
+fn a_profile_folder_in_a_link_loop_gives_no_account() {
+    let home = tempfile::tempdir().unwrap();
+    let base = home.path().join(".thunderbird");
+    std::fs::create_dir_all(&base).unwrap();
+    std::fs::write(
+        base.join("profiles.ini"),
+        "[Profile0]\nName=loop\nIsRelative=1\nPath=loop\nDefault=1\n",
+    )
+    .unwrap();
+    let profile = base.join("loop");
+    std::os::unix::fs::symlink(&profile, &profile).unwrap();
+    let roots = Roots::under(home.path(), Os::Linux);
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || send.send(scan(&roots)).unwrap());
+    let apps = receive
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the scan did not end, or it panicked");
+    assert_eq!(apps.len(), 1, "{apps:#?}");
+    assert_eq!(apps[0].profile, profile);
+    assert!(apps[0].accounts.is_empty());
+    assert_eq!(
+        apps[0].problems,
+        [
+            ScanProblem::Unreadable {
+                path: profile.join("prefs.js")
+            },
+            ScanProblem::Unreadable {
+                path: profile.join("user.js")
+            },
+        ]
+    );
+}
+
+#[test]
+fn kmail_accounts_in_a_full_config_folder() {
+    // `~/.config` holds the files of every app. The folder's order is the disk's, so other
+    // files are made before and after KMail's.
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path().join(".config");
+    let others = |from: usize| {
+        for i in from..from + 2048 {
+            std::fs::write(config.join(format!("app{i}rc")), "[General]\n").unwrap();
+        }
+    };
+    std::fs::create_dir_all(&config).unwrap();
+    others(0);
+    copy(&fixture("kmail").join(".config"), &config);
+    others(2048);
+    let apps = scan(&Roots::under(home.path(), Os::Linux));
+    assert_eq!(apps.len(), 1, "{apps:#?}");
+    account(&apps[0], "alice@example.com");
+    assert_eq!(apps[0].accounts.len(), 2, "{apps:#?}");
+}
+
+#[test]
+fn a_prefs_file_with_long_lists_scans_fast() {
+    // An account written many times in the account list, with a long identity list, and many
+    // accounts with a long SMTP server list: each list must be read once, not per account.
+    let home = tempfile::tempdir().unwrap();
+    let base = home.path().join(".thunderbird");
+    std::fs::create_dir_all(base.join("p")).unwrap();
+    std::fs::write(base.join("profiles.ini"), "[Profile0]\nPath=p\n").unwrap();
+    let many =
+        |item: &dyn Fn(usize) -> String, n: usize| (0..n).map(item).collect::<Vec<_>>().join(",");
+    let mut prefs = String::new();
+    let mut pref = |key: &str, value: &str| {
+        prefs.push_str(&format!("user_pref(\"{key}\", \"{value}\");\n"));
+    };
+    let accounts = format!(
+        "{},{}",
+        many(&|_| "a".into(), 200_000),
+        many(&|k| format!("b{k}"), 20_000)
+    );
+    pref("mail.accountmanager.accounts", &accounts);
+    pref("mail.account.a.server", "s");
+    pref("mail.account.a.identities", &many(&|_| "i".into(), 200_000));
+    for k in 0..20_000 {
+        pref(&format!("mail.account.b{k}.server"), "s");
+        pref(&format!("mail.account.b{k}.identities"), "i");
+    }
+    pref("mail.server.s.type", "imap");
+    pref("mail.server.s.hostname", "imap.example.com");
+    pref("mail.identity.i.useremail", "x@example.com");
+    pref("mail.smtpservers", &many(&|k| format!("t{k}"), 200_000));
+    std::fs::write(base.join("p/prefs.js"), prefs).unwrap();
+    let roots = Roots::under(home.path(), Os::Linux);
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || send.send(scan(&roots)).unwrap());
+    // It takes well under a second. The limit is high so that a loaded machine does not fail it.
+    let apps = receive
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the scan was too slow");
+    assert_eq!(apps.len(), 1, "{apps:#?}");
+    assert_eq!(
+        apps[0].accounts.len(),
+        64,
+        "at most 64 accounts of a profile"
+    );
+    assert_eq!(apps[0].accounts[0].address, "x@example.com");
+}

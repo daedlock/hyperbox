@@ -9,7 +9,7 @@ import "../../../ui/tests/support"
 // shortcut must take it (it was off once the mail had loaded). One owner has the key at a time:
 // two enabled Ctrl Q shortcuts make it ambiguous, and Qt runs neither. On macOS the native menu
 // bar's Quit owns it (Cocoa takes the key before Qt), so no Qt shortcut may have it there; the
-// test then runs that menu item.
+// test then sends that menu item's `triggered` (a labs MenuItem has no trigger()).
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -68,7 +68,7 @@ Item {
               then: () => {
                   test.checkOneOwner("the setup page")
                   main.requestActivate()
-                  if (Platform.nativeMenuBar) test.quitMenuItem().trigger()
+                  if (Platform.nativeMenuBar) test.quitMenuItem().triggered()
                   else events.keyClick(Qt.Key_Q, Qt.ControlModifier, -1)
               } },
             { what: "the quit flow ran", until: () => test.quitAsked,

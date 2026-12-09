@@ -95,8 +95,8 @@ use crate::service::{service, started};
 pub struct MigrateRust {
     /// Counts the scans: the answer of an older one is dropped.
     scans: u64,
-    /// The names `keep_names` gave, which the store may not have yet: the next account of
-    /// the queue must not take one of them.
+    /// The names `keep_names` gave in this import, which the store may not have yet: the
+    /// next account of the queue must not take one of them.
     named: HashMap<AccountId, String>,
 }
 
@@ -104,6 +104,9 @@ impl qobject::Migrate {
     fn scan(mut self: Pin<&mut Self>) {
         let scan = self.scans + 1;
         self.as_mut().rust_mut().scans = scan;
+        // A scan starts a new import: the names given before are in the store, or were
+        // changed since in Settings.
+        self.as_mut().rust_mut().named.clear();
         let qt = self.qt_thread();
         // The first use of the service waits for the store: never on the GUI thread.
         std::thread::spawn(move || {
@@ -144,14 +147,13 @@ impl qobject::Migrate {
         else {
             return QString::default();
         };
-        // The other accounts' saved names, and the names just given that the store may not
-        // have yet.
+        // The other accounts' names: the one just given, which the store may not have yet,
+        // else the saved one.
         let named = &self.rust().named;
         let taken: Vec<String> = accounts
             .iter()
             .filter(|a| a.id != account.id)
-            .flat_map(|a| std::iter::once(&a.name).chain(named.get(&a.id)))
-            .cloned()
+            .map(|a| named.get(&a.id).unwrap_or(&a.name).clone())
             .collect();
         let (label, sender) =
             accounts::kept_names(account, &taken, &label.to_string(), &name.to_string());

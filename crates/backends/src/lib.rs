@@ -204,8 +204,10 @@ impl Backends {
                     SignIn::Microsoft => self.graph_fallback(account, smtp, account_tokens())?,
                     SignIn::Password | SignIn::Google | SignIn::Fastmail => smtp,
                 };
-                let mut source = ImapSource::new(settings, credentials)
-                    .with_profile_limits(&account.semantics, account.profile);
+                let mut source = ImapSource::new(settings, credentials).with_limits(
+                    &account.semantics,
+                    hyperbox_providers::of_account(account).imap_limits,
+                );
                 if let Some(pins) = &pins {
                     source = source.with_pin(Arc::clone(pins.get(Pinned::Mail)));
                 }

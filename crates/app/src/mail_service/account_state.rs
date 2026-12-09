@@ -50,7 +50,7 @@ fn account_info(a: &Account) -> Value {
     };
     let help = match a.profile {
         ProfileId::Microsoft => hyperbox_backends::microsoft_profile(&a.address).help,
-        _ => crate::service::caldav::profile_of(a).help,
+        _ => hyperbox_providers::of_account(a).help,
     };
     json!({
         "id": a.id.0,

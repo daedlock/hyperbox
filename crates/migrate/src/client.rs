@@ -92,7 +92,8 @@ pub struct Profile {
 
 /// What did not read: the file, or the folder on its way that does not open (no permission, a
 /// link that loops). In such a folder every file fails, the ones that are not there too, so
-/// its files are one problem: the folder.
+/// its files are one problem: the folder. A path that fails for its own sake (a name too
+/// long) is the problem itself.
 fn unreadable_part(path: &Path) -> &Path {
     let mut part = path;
     while std::fs::symlink_metadata(part).is_err()
@@ -100,7 +101,11 @@ fn unreadable_part(path: &Path) -> &Path {
     {
         part = parent;
     }
-    part
+    if part != path && std::fs::read_dir(part).is_err() {
+        part
+    } else {
+        path
+    }
 }
 
 /// The most entries a scan reads from one folder. A person has a few; a folder with more is not
@@ -178,5 +183,28 @@ impl<'a> Files<'a> {
             .collect();
         entries.sort_by_key(std::fs::DirEntry::file_name);
         entries
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unreadable_part;
+
+    /// A folder that does not open is the problem, not each file in it; a file that fails for
+    /// its own sake (a name too long) is the problem itself, not the folder it is in.
+    #[test]
+    fn the_part_that_does_not_read() {
+        let home = tempfile::tempdir().unwrap();
+        let looping = home.path().join("loop");
+        std::os::unix::fs::symlink(&looping, &looping).unwrap();
+        let in_loop = looping.join("prefs.js");
+        assert_eq!(unreadable_part(&in_loop), looping);
+
+        let long = home.path().join("x".repeat(300)).join("prefs.js");
+        assert_eq!(unreadable_part(&long), long);
+
+        let file = home.path().join("prefs.js");
+        std::fs::write(&file, "").unwrap();
+        assert_eq!(unreadable_part(&file), file);
     }
 }

@@ -24,7 +24,7 @@ mod zoho;
 use std::time::Duration;
 
 use hyperbox_core::contract::model::{
-    ArchiveMode, CredentialRef, MailSemantics, ProfileId, Security,
+    Account, ArchiveMode, CredentialRef, MailBackend, MailSemantics, ProfileId, Security,
 };
 
 pub use address::{domain_of, is_address, is_host, local_part};
@@ -187,6 +187,19 @@ pub fn by_id(id: ProfileId) -> &'static Profile {
         .copied()
         .find(|p| p.id == id)
         .unwrap_or(&GENERIC)
+}
+
+/// The provider profile of a saved Account: its own id, else the profile whose IMAP server it
+/// uses (several providers share `ProfileId::Generic`), else its address's domain.
+pub fn of_account(account: &Account) -> &'static Profile {
+    if account.profile != ProfileId::Generic {
+        return by_id(account.profile);
+    }
+    match &account.mail.backend {
+        MailBackend::Imap(endpoint) => discovery::by_server(&endpoint.host),
+        _ => None,
+    }
+    .unwrap_or_else(|| by_address(&account.address))
 }
 
 /// The message size that most providers take, for a provider that documents none.

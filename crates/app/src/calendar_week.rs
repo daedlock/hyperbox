@@ -1007,7 +1007,7 @@ impl qobject::CalendarWeekModel {
             let result = service().connect_caldav_calendar(id, own).await;
             let provider = service()
                 .account(id)
-                .map(|a| crate::service::caldav::profile_of(&a).name)
+                .map(|a| hyperbox_providers::of_account(&a).name)
                 .filter(|name| !name.is_empty())
                 .unwrap_or("The server");
             let (state, text) = caldav_status(result, typed, provider);

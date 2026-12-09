@@ -8,30 +8,8 @@ use hyperbox_auth::SecretKind;
 use hyperbox_caldav::{CalDav, Credentials, Found};
 use hyperbox_core::contract::{
     Error, Result,
-    model::{
-        Account, AccountId, CalendarBackend, CredentialRef, MailBackend, ProfileId, ServiceConfig,
-    },
+    model::{Account, AccountId, CalendarBackend, CredentialRef, MailBackend, ServiceConfig},
 };
-use hyperbox_providers::{PROFILES, Profile};
-
-/// The provider profile of a saved Account: its own id, else the profile whose IMAP server it
-/// uses (several providers share the `Generic` id), else its address's domain.
-pub(crate) fn profile_of(account: &Account) -> &'static Profile {
-    if account.profile != ProfileId::Generic {
-        return hyperbox_providers::by_id(account.profile);
-    }
-    let MailBackend::Imap(endpoint) = &account.mail.backend else {
-        return hyperbox_providers::by_address(&account.address);
-    };
-    PROFILES
-        .iter()
-        .copied()
-        .find(|p| {
-            p.mail
-                .is_some_and(|server| server.host.eq_ignore_ascii_case(&endpoint.host))
-        })
-        .unwrap_or_else(|| hyperbox_providers::by_address(&account.address))
-}
 
 /// An IMAP Account with a password and no calendar can turn its CalDAV calendar on: its
 /// provider's CalDAV host, or the address's own discovery for a provider Hyperbox does not
@@ -43,7 +21,7 @@ pub(crate) fn can_connect(account: &Account) -> bool {
     {
         return false;
     }
-    let profile = profile_of(account);
+    let profile = hyperbox_providers::of_account(account);
     caldav_host(profile).is_some() || profile.key == hyperbox_providers::GENERIC.key
 }
 
@@ -94,7 +72,7 @@ impl Service {
         let service = match find_home(
             &discovery,
             &account.address,
-            caldav_host(profile_of(&account)),
+            caldav_host(hyperbox_providers::of_account(&account)),
         )
         .await?
         {

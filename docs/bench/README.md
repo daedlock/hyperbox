@@ -4,6 +4,78 @@ The latest measured numbers for speed and memory, on Linux and macOS. Compare a 
 before you merge a change to lists, the reader, the render path, caches or threads. A new run that is
 the new baseline replaces the table here, in the same PR, with its date and build.
 
+## Baseline and limits, Linux (2026-12-09)
+
+The baseline that `tools/bench.py --compare` checks against: [2026-12-09-linux-baseline.json](2026-12-09-linux-baseline.json).
+Build: release, `main` at 2bcfa2ca (litehtml pages, two malloc arenas). Every scenario, on a copy of a real
+store (3,233 threads loaded), in a headless Weston on the GPU (`--headless`: NVIDIA GeForce RTX 5080,
+OpenGL, threaded render loop, 60 Hz, budget 16.67 ms), window 1600 × 1000. The machine was not idle (a
+game ran on the desktop for some of the runs). The file is the worst value of each compared measure over
+three runs (`--merge`); a fourth run and an earlier one pass `--compare` against it.
+
+Memory, PSS of the process tree (one process), MB, with the main process's anonymous PSS:
+
+| Point | Total | Anonymous |
+| --- | ---: | ---: |
+| Start (the list has loaded) | 391 | 266 |
+| Peak | 669 | 526 |
+| Rest (after `read`, 80 threads, and 2 min of `rest`) | 617 | 474 |
+
+The five runs of the day: start 390 to 391, peak 640 to 669, rest 599 to 617. Rest is 50 MB above the
+start of `read` (566), and nothing comes back during the 2 minutes of rest: the growth is kept, not cache
+that goes. On 2026-12-06 the same bench had 515 MB after 80 reads; it now has about 605 MB.
+
+Per scenario: frames, p99 ms, missed frames, latency median / p95 ms, memory start / peak / end MB.
+
+| Scenario | Frames | p99 | Missed | Latency | Memory |
+| --- | ---: | ---: | ---: | --- | --- |
+| idle | 121 | 17.97 | 0 |  | 391 / 391 / 391 |
+| scroll | 301 | 18.97 | 0 |  | 391 / 404 / 404 |
+| scroll-comfortable | 302 | 18.24 | 1 |  | 406 / 407 / 407 |
+| density | 184 | 35.44 | 2 |  | 407 / 411 / 411 |
+| flick | 271 | 18.4 | 0 |  | 411 / 412 / 412 |
+| jump | 180 | 32.79 | 2 |  | 413 / 416 / 416 |
+| open-thread | 245 | 33.94 | 7 |  | 416 / 479 / 479 |
+| expand-message | 241 | 18.29 | 0 |  | 492 / 522 / 522 |
+| open-html | 242 | 18.15 | 1 |  | 522 / 527 / 527 |
+| scroll-html | 241 | 17.92 | 0 |  | 484 / 484 / 484 |
+| resize | 172 | 71.36 | 44 |  | 484 / 484 / 484 |
+| resize-pane | 181 | 18.57 | 0 |  | 490 / 492 / 492 |
+| resize-list | 181 | 18.16 | 0 |  | 492 / 493 / 493 |
+| tooltip | 181 | 19.17 | 0 |  | 493 / 493 / 493 |
+| skeleton | 260 | 56.49 | 4 |  | 493 / 495 / 493 |
+| theme | 192 | 42.9 | 9 |  | 493 / 509 / 509 |
+| open-all | 372 | 33.8 | 15 | 33.73 / 50.86 | 509 / 566 / 566 |
+| read | 7215 | 18.79 | 15 | 17.32 / 34.03 | 566 / 650 / 618 |
+| rest | 7201 | 17.95 | 0 |  | 618 / 618 / 616 |
+| reader-scroll | 246 | 20.6 | 2 | 100.64 / 100.64 | 616 / 617 / 617 |
+| compact-open | 92 | 23.05 | 0 |  | 617 / 617 / 617 |
+| swipe-back | 360 | 18.43 | 2 |  | 617 / 617 / 617 |
+| page-back | 361 | 18.07 | 0 |  | 617 / 617 / 617 |
+| compact-close | 91 | 18.29 | 0 |  | 617 / 617 / 617 |
+| history-swipe | 361 | 18.75 | 0 |  | 617 / 669 / 669 |
+| archive | 244 | 33.6 | 3 | 34.99 / 51.46 | 669 / 669 / 630 |
+| calendar-open | 92 | 22.61 | 0 |  | 631 / 631 / 631 |
+| calendar-swipe | 361 | 19.79 | 1 |  | 631 / 631 / 631 |
+| calendar-wheel | 241 | 18.07 | 0 |  | 631 / 631 / 630 |
+| calendar-month | 96 | 54.88 | 4 |  | 630 / 631 / 631 |
+| calendar-month-swipe | 375 | 34.5 | 19 |  | 631 / 640 / 637 |
+
+### The limits of --compare
+
+`tools/bench.py --compare <baseline.json>` exits with code 1 and prints one `FAIL` line per measure when:
+
+- the p99 frame interval of a scenario is more than 10% above the baseline and more than one refresh
+  interval (16.67 ms at 60 Hz) above it;
+- the missed frames of a scenario are more than 10% and more than 5 frames above the baseline;
+- the latency (median or p95) of a scenario is more than 10% and more than 2 ms above the baseline;
+- memory at start, peak or rest is above the baseline by more than 5% or 25 MB, whichever is larger.
+
+The floors are the noise of runs of the same build: a short scenario has 90 to 370 frames, so one late
+frame moves its p99 by a refresh interval and its missed count by a few frames. A run of the same `main`
+passes; a run that keeps 2 MB on each of the 80 reads (160 MB) fails at peak and rest. A scenario that is
+not in the run, or a run on another GPU, display or store, prints a `note:` line.
+
 ## Frame times, Linux (2026-12-01)
 
 `tools/bench.py --data <store copy>` on the real display. Build: release, Qt WebEngine mail pages (before
@@ -49,43 +121,73 @@ Weston on the GPU, solo. Build: litehtml pages (docs/adr/0022, PR #155).
 | Open latency, click to first frame | p50 17 ms, p90 34 ms, max 52 ms |
 | Layout per mail, in the layout thread | average 23 ms, max 407 ms (a 128k-character newsletter) |
 
-## Memory, Linux (2026-12-05 and 2026-12-06)
+## Memory history (for the record)
 
-PSS of the whole process tree (`/proc/<pid>/smaps_rollup`), never RSS. The same mail for every client
-(the store copy served by a local Dovecot), 80 messages read at 1.5 s each, then rest.
+Every earlier memory number in one table, in MB. Linux: PSS of the whole process tree; the main process's
+anonymous PSS in brackets where it was measured. macOS: footprint. Bench runs are `read,rest` on a copy of
+the store (80 threads opened at 1.5 s each, then rest): start is about 15 s after launch, peak the highest
+sample, rest the last sample (245 s). The client comparison served the same store copy to Geary and
+Thunderbird from a local Dovecot, on a nested KWin. Experiments of 2026-12-05 changed one thing against the
+Qt WebEngine build of that day; they were not merged unless the note says so.
 
-| Client | At start | After 80 reads | At rest | Processes |
-| --- | ---: | ---: | ---: | --- |
-| Geary | 320 MB | 387 MB | 382 MB | main + WebKit web and network processes |
-| Thunderbird | 474 MB | 643 MB (peak) | 585 MB | main + WebExtensions + RDD |
-| Hyperbox, Qt WebEngine pages (after PR #152) | 624 MB | 888 MB | 840 MB | main + one renderer per page |
-| Hyperbox, litehtml pages (PR #155) | 402 MB | 515 MB | | one |
+| Date | What | Where | Start | Peak | Rest |
+| --- | --- | --- | ---: | ---: | ---: |
+| 2026-12-05 | Geary | nested KWin | 320 | 387 | 382 |
+| 2026-12-05 | Thunderbird | nested KWin | 474 | 643 | 585 |
+| 2026-12-05 | Hyperbox debug, Qt WebEngine pages | nested KWin | 789 | 1021 | |
+| 2026-12-05 | Hyperbox release, Qt WebEngine pages | nested KWin | 784 | 1000 | 958 |
+| 2026-12-05 | release, before the arena limit | headless Weston | 773 (368) | 988 | 984 (549) |
+| 2026-12-05 | release, before the arena limit, again | headless Weston | 759 (360) | 972 | 972 (539) |
+| 2026-12-05 | release, two malloc arenas (merged, PR #152) | headless Weston | 712 (327) | 888 | 840 (464) |
+| 2026-12-05 | release, two arenas, not solo | headless Weston | 624 (331) | 826 | 814 (507) |
+| 2026-12-05 | release, another run | headless Weston | 832 (363) | 996 | 996 (497) |
+| 2026-12-05 | release, renderer process limit 2 | headless Weston | 672 (356) | 1112 | 1019 (533) |
+| 2026-12-05 | release, another run | headless Weston | 766 (366) | 1008 | 970 (534) |
+| 2026-12-05 | debug, no mail pages at all | headless Weston | 557 (310) | 625 | 625 (372) |
+| 2026-12-05 | debug, mail pages | headless Weston | 790 (365) | 994 | 988 (535) |
+| 2026-12-05 | debug, base URL per page | headless Weston | 847 (387) | 1085 | 1070 (574) |
+| 2026-12-05 | debug, `history.clear()` | headless Weston | 754 (368) | 922 | 922 (532) |
+| 2026-12-05 | debug, mimalloc v2 | headless Weston | 835 (421) | 1042 | 933 (473) |
+| 2026-12-05 | debug, page pool: no change | headless Weston | 797 (368) | 1009 | 1009 (540) |
+| 2026-12-05 | debug, page pool: no prepared pages | headless Weston | 637 (403) | 836 | 818 (550) |
+| 2026-12-05 | debug, page pool: no kept pages | headless Weston | 713 (408) | 976 | 892 (567) |
+| 2026-12-05 | debug, page pool: 2 far pages | headless Weston | 666 (365) | 991 | 991 (530) |
+| 2026-12-05 | debug, page pool: all three cuts | headless Weston | 710 (350) | 907 | 872 (494) |
+| 2026-12-05 | debug, reused web views (4 variants) | headless Weston | 1006 to 1131 | 1879 to 1931 | 1668 to 1820 (185 s) |
+| 2026-12-05 | one web view, 80 mails, one shared base URL | headless Weston | 512 | 1462 | 1462 (125 s) |
+| 2026-12-05 | one web view, 80 mails, a base URL per mail | headless Weston | 326 | 354 | 354 (125 s) |
+| 2026-12-05 | macOS release, Qt WebEngine pages, page pool cuts | Mac mini | 524 | 1626 | 1625 |
+| 2026-12-05 | macOS release, base URL per page | Mac mini | 822 | 2473 | 2425 |
+| 2026-12-05 | macOS release, reused web views | Mac mini | 1160 | 3617 | 2779 |
+| 2026-12-06 | Hyperbox release, litehtml pages (PR #155) | headless Weston | 402 (289) | 515 (372) at 185 s | |
+| 2026-12-06 | installed 0.1.25, Linux, 39 min of daily use | Hyprland | | 1030 RSS | 757 |
+| 2026-12-06 | installed 0.1.25, macOS, 22 min of daily use | Mac mini | | 352 | 317 |
+| 2026-12-09 | installed release, Linux, 1 and 2 min after start | Hyprland | 531 | 654 at 2 min | |
+| 2026-12-09 | **baseline**, release bench, all scenarios (see above) | headless Weston | 391 (266) | 669 (526) | 617 (474) |
 
-Where the litehtml build's memory is at start (406 MB, heaptrack and smaps): C heap 193 MB (117 MB live:
-QML and Qt Quick about 65, SQLite 13, NVIDIA EGL 10, litehtml 4), the NVIDIA driver about 35 MB, the binary
-39 MB, the QML JavaScript heap 13 MB.
+Where the litehtml build's memory was at start (406 MB, heaptrack and smaps, 2026-12-06): C heap 193 MB
+(117 MB live: QML and Qt Quick about 65, SQLite 13, NVIDIA EGL 10, litehtml 4), the NVIDIA driver about
+35 MB, the binary 39 MB, the QML JavaScript heap 13 MB.
 
-## Memory of the installed release, Linux and macOS (2026-12-06)
-
-Version 0.1.25 (litehtml pages), normal daily use on real accounts, not the bench scenario. The two runs had
-different use, so they do not compare directly; they show what the bench does not.
-
-| | Linux (AppImage, Hyprland, NVIDIA) | macOS (Mac mini M1) |
-| --- | --- | --- |
-| Time running | 39 min | 22 min |
-| Now | 757 MB PSS | 317 MB footprint |
-| Peak | 1.03 GB RSS | 352 MB footprint |
-| Allocator | glibc: main heap ~250 MB, one thread arena ~320 MB | malloc zone: 214 MB live in 1.11 M blocks, 14% fragmentation |
-| Other | mapped files 104 MB, other anonymous 35 MB | IOSurface 20 MB, IOAccelerator 10 MB, QML JavaScript 19 MB |
-
-The Linux app grows about 240 MB beyond the bench's 515 MB. The bench has no scenario of that length yet.
+The installed 0.1.25 of 2026-12-06 in detail (normal use on real accounts, so the two platforms do not
+compare directly): Linux glibc main heap about 250 MB and one thread arena about 320 MB, mapped files
+104 MB, other anonymous 35 MB; macOS 214 MB live in 1.11 M malloc blocks (14% fragmentation), IOSurface
+20 MB, IOAccelerator 10 MB, QML JavaScript 19 MB. The installed release of 2026-12-09 had a glibc main
+heap of 268 MB at 2 min.
 
 ## How to measure again
 
-- Frame times: `python3 tools/bench.py --label <name> --data <store copy>` on the real display. It writes
-  `target/bench/<name>.md` and `.json`.
-- Memory, Linux: sum `Pss` from `/proc/<pid>/smaps_rollup` for each process of the client's tree, at fixed times
-  of the same scenario.
-- Memory, macOS: `footprint <pid>` (what Activity Monitor shows) and `vmmap --summary <pid>` for the parts
-  (IOSurface, malloc zones).
-- Run solo: a build or a capture on the same machine changes both frame times and memory.
+- Make a store copy outside the repo, consistent while the app runs:
+  `sqlite3 ~/.hyperbox/mail.sqlite ".backup <copy>/mail.sqlite"`. Never commit it.
+- Check a change against the baseline (about 7 minutes; solo, with nothing else on the GPU or CPU):
+  `python3 tools/bench.py --headless --data <copy> --label <name> --compare docs/bench/2026-12-09-linux-baseline.json`.
+  It writes `target/bench/<name>.md` and `.json`, prints the table and then the `FAIL` and `note:` lines.
+- Compare a saved run again with no new run: `python3 tools/bench.py --compare <baseline.json> --report target/bench/<name>.json`.
+- Make a new baseline: three runs of the same build, then
+  `python3 tools/bench.py --merge target/bench/a.json target/bench/b.json target/bench/c.json --out docs/bench/<date>-linux-baseline.json`.
+  A change that is meant to use more memory or to cost frames replaces the baseline in the same PR, with the reason.
+- On the real display, leave out `--headless` (the refresh then comes from hyprctl); the numbers do not
+  compare with a headless baseline.
+- macOS: run the same command in a terminal of the GUI session, with no `--headless`; memory is the
+  footprint, and the refresh comes from the idle frames. There is no macOS baseline yet.
+- Memory of any running client, and where it is: `tools/mem/README.md`.

@@ -156,7 +156,163 @@ installed app's items. It needs a keychain of its own for the run first.
   the list rows and the sync status, the anonymous split). Check a saved run again with
   `python3 tools/soak.py --report target/bench/<name>.soak.json`.
 - Options: `--accounts`, `--messages` (per account), `--deliver` (messages per minute), `--every`
-  (sample s), `--anon-every` (split s), `--desktop` (show the window on the desktop).
+  (sample s), `--anon-every` (split s), `--desktop` (show the window on the desktop), `--trim`
+  (malloc_trim(0) near the end of each rest, with the memory before and after), `--maildir <dir>`
+  (serve real mail from a store copy, `tools/mem/export_maildir.py`), `--wrap <cmd>` (run the bench
+  under heaptrack).
+
+## Where the heap goes, Linux (2026-12-09)
+
+The owner's release reaches 1 GB and more after hours, and was at 531 MB 1 minute and 654 MB 2 minutes
+after a start with real accounts. The made-up soak above stays near 400 MB. This section finds which
+setup grows like the owner's app, what of the growth is holes in the heap and what is live data, and
+who holds the live data. Build: release, this branch on 2bcfa2ca; headless Weston on the GPU (NVIDIA
+RTX 5080, 60 Hz); PSS of the process tree in MB. The tools: `tools/soak.py --trim --maildir --wrap`,
+`tools/mem/trimhook.c`, `trimsplit.py`, `heapclass.py`, `export_maildir.py` (see `tools/mem/README.md`).
+Real mail was used on this computer only (a store copy of 9,427 messages, 198 MB of HTML, 6 accounts,
+served by a local Dovecot); no mail, sender or subject is in this repo.
+
+### Which setup grows
+
+| Setup | 1 min | 2 min | 5 min | 12 min | Peak | malloc in use at 6 / 12 min |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Made-up soak (2 × 1,500 messages), 13 min | 356 | 355 | 375 | 379 | 383 | 180 / 178 |
+| Bench `read,rest` on the store copy, offline (no sync) | 519 | 530 | rest 529 | | 530 | 286 at rest |
+| Full app (`Main.qml`) on the store copy, offline, idle, 8 min | 422 | 423 | 423 | | 430 | 258 |
+| **Real-mail soak, first sync from a new Dovecot (run 1, 25 min)** | 446 | **534** | **608** | 644 | 715 (707 at rest, 24 min) | 283 / 375 |
+| **Real-mail soak, first sync from a new Dovecot (run 4, 13 min)** | 492 | **561** | **598** | 616 | 616 | 278 / 362 |
+| Real-mail soak, Dovecot with its index from an earlier run (run 2, 19 min) | 393 | 401 | 495 | 505 | 515 | 232 / 241 |
+| The same, with 12 busy CPU cores beside it (run 3, 13 min) | 362 | 398 | 422 | 426 | 461 | 227 / 238 |
+
+The setup that grows like the owner's app is **real mail with its first sync from a server that answers
+slowly**: Dovecot building its index for the first time, as a remote server does. Both runs with a new
+Dovecot reached 530 to 560 MB at 2 minutes and 600 MB at 5 minutes, and their live data grew by 85 to
+90 MB between the first and the second rest (283 to 375, 278 to 362 MB). With a warm server the same mail
+stays near 400 to 500 MB and its live data grows by 10 MB in the same time. Made-up mail, the offline
+bench and the full app with no sync never reach it. Machine load did not cause it (run 3). The full app
+offline adds about 30 MB to the bench (the rail, the sidebar, the tray, notifications) and nothing that
+grows. The Gmail API path (the owner's largest account) was not run: the soak serves IMAP only.
+
+### Holes or live data: malloc_trim(0)
+
+`--trim` calls malloc_trim(0) in the process 20 s before the end of each rest (a thread of its own,
+`trimhook.c`) and reads glibc's counters before and after:
+
+| Setup, when | Trim ms | PSS before / after | Main heap | Thread arena | malloc in use | malloc free |
+| --- | ---: | --- | --- | --- | ---: | ---: |
+| Made-up soak, 6 min | 0 | 383 / 379 | 192 / 189 | 14 / 13 | 180 | 29 |
+| Made-up soak, 12 min | 1 | 379 / 374 | 195 / 192 | 14 / 13 | 178 | 33 |
+| Bench on the store copy, after 2 min of reading and 2 min of rest | 5 | 529 / 453 | 247 / 244 | 127 / 54 | 286 | 89 |
+| Full app, idle, 3 min | 0 | 423 / 422 | 180 / 180 | 77 / 77 | 258 | 2 |
+| Real-mail soak, new Dovecot (run 1), 6 min | 4 | 607 / 532 | 261 / 250 | 140 / 76 | 283 | 119 |
+| The same, 12 min | 2 | 644 / 622 | 280 / 257 | 153 / 153 | 375 | 60 |
+| The same, 18 min | 3 | 681 / 648 | 284 / 251 | 187 / 187 | 400 | 72 |
+| The same, 24 min | 2 | 715 / 687 | 277 / 249 | 202 / 202 | 417 | 64 |
+| Real-mail soak, new Dovecot (run 4), 6 min | 5 | 598 / 521 | 241 / 234 | 149 / 80 | 278 | 113 |
+| The same, 12 min | 2 | 616 / 599 | 249 / 234 | 161 / 159 | 362 | 50 |
+
+- What a trim gives back: 20 to 75 MB (5 to 13% of the PSS) after reading real mail, almost nothing at
+  start or with made-up mail. Most of it comes from the thread arena (the sync, layout and image
+  threads), and the first trim after the first sync gives the most. glibc counts 50 to 120 MB free, but a
+  trim can only give back whole free pages.
+- What stays is live data, and it grows: 283, 375, 400, 417 MB in use at the four rests of run 1.
+  The growth is not holes, so trimming alone cannot keep the app flat.
+- A trim takes 0 to 5 ms with a 400 to 600 MB heap (the thread waits for the arena locks, so the GUI
+  thread can wait as long if it allocates at that moment).
+
+Telegram Desktop (a Qt app) removed jemalloc in June 2025 and uses glibc with `mallopt(M_ARENA_MAX, 1)` at
+start and `malloc_trim(0)` on `QAbstractEventDispatcher::aboutToBlock` at most once per 10 s ("To prevent
+excessive memory usage looking like memory leak"). Here that would give back the 20 to 75 MB of holes
+after each burst of work, for at most 5 ms each 10 s on the GUI thread. It is worth doing (Hyperbox
+already keeps 2 arenas, `memory.rs`), but it is not enough: the live data has to stop growing first.
+
+### Who holds the live data (heaptrack)
+
+heaptrack recorded the bench in the reproducing soak (new Dovecot) and in a warm run; the process was
+stopped with SIGKILL just after the second rest's trim (12.5 min), so its leaked memory is the live data
+at rest. Also the full app, offline and idle (2.5 min). MB of live C heap
+(`tools/mem/heapclass.py`; heaptrack counts the bytes asked for, glibc's "in use" adds headers,
+rounding and heaptrack's own tables):
+
+| Owner | Real-mail soak, new Dovecot, at rest | The same, at the peak | Real-mail soak, warm Dovecot, at rest | Full app, offline, idle |
+| --- | ---: | ---: | ---: | ---: |
+| NVIDIA driver, its own thread, no symbols (`libnvidia-eglcore`) | **84** | 2 | 2 | 2 |
+| NVIDIA driver under Qt's GL and RHI calls | 19 | 20 | 15 | 15 |
+| NVIDIA driver, shader pipelines (`ensurePipelineState`) | 1 | 1 | 1 | 52 |
+| litehtml documents of the mail pages | 20 | **107** | 20 | 25 |
+| Decoded images (`QImageReader` in `HtmlContainer`, pixmaps) | 14 | **79** | 14 | 5 |
+| QML types, bindings and contexts | 57 | 64 | 57 | 65 |
+| QML compiled code and engine | 30 | 29 | 30 | 24 |
+| Qt Quick items | 26 | 30 | 26 | 30 |
+| Qt Quick scene graph | 15 | 17 | 12 | 11 |
+| Qt text and glyphs | 13 | 15 | 7 | 8 |
+| QML JavaScript heap (its malloc part; the rest is mmap) | 9 | 9 | 8 | 8 |
+| SQLite page cache | 24 | 23 | 22 | 15 |
+| FreeType and HarfBuzz (fonts) | 19 | 20 | 9 | 6 |
+| zlib streams (IMAP COMPRESS, one per connection) | 7 | 7 | 7 | 0 |
+| Hyperbox Rust crates (sync, store, IMAP, MIME), all together | < 1 | < 1 | < 1 | < 1 |
+| Everything else (Wayland, ICU, fontconfig, small unnamed) | 14 | 23 | 14 | 10 |
+| **Total live** | **353** | **444** | **244** | **273** |
+
+What this says:
+
+- The QML user interface is the largest steady owner: types, bindings, compiled code, items, scene
+  graph, text and the JavaScript heap together are 140 to 160 MB in every setup, also at idle.
+- Reading real mail during the first sync makes a peak of 107 MB of litehtml documents and 79 MB of
+  decoded images (444 MB live at the peak). The documents and images go after it, but then the NVIDIA
+  driver's own thread holds 84 MB that it did not hold at the peak (2,697 blocks of about 32 KB,
+  allocated on the driver's thread, so no Qt frame shows who asked for them; most likely what the driver
+  keeps of the textures of the page images, or of their deletion). In the warm run it holds 2 MB.
+- The full app and the bench on a store copy also keep 52 MB of driver memory from the first shader
+  pipelines in a 1.5 to 2.5 minute recording; the 12-minute soak recordings do not have it. The next PR
+  checks if it stays.
+- The Rust side (sync batches, the store's caches, IMAP buffers) holds almost nothing at rest: its
+  allocations are short, and they leave holes in the thread arena (see the trims), not live data.
+- macOS (installed release on the Mac mini, real accounts, 1 h 28 min after start): footprint 282 MB
+  (peak 307 MB), 201 MB live in 1.06 M malloc blocks, 11% fragmentation (24 MB), IOSurface 14 MB, IOAccelerator
+  7 MB, the QML JavaScript heap 20 MB, 0.1% CPU. The Mac's allocator gives memory back by itself; the Linux
+  problem is glibc's holes plus the growth above.
+
+### The CPU at idle
+
+The release used 5 to 6% of one core at idle in the headless Weston at 60 Hz: 5% on `QSGRenderThread`,
+0.3% on the GUI thread. The window drew every frame (57.5 frames per second). The cause is the sync
+spinner in the list footer (`SyncActivity`, a kit `Spinner` with a `RotationAnimator`): while any
+account reports `syncing` or a folder page is pending, it turns, and an animator makes the threaded
+render loop draw the whole window at the display's refresh rate. With the spinner hidden, the same window
+drew 1.5 frames per second. On the owner's 240 Hz display that is four times the frames, which fits the
+11 to 15% seen right after a start, while the start sync runs. Offline (`HYPERBOX_OFFLINE=1`) the accounts
+stay at "Preparing to sync" for good, so there the spinner never stops.
+
+### Fixes for the next two PRs, ranked by MB
+
+Cache limits (part 2):
+
+1. Mail pages: bound the litehtml documents and decoded images that pages keep or prepare, by bytes
+   (107 + 79 MB at the peak while reading during a sync). Drop a page's decoded image data once its
+   texture is made, and make image textures at the size they show.
+2. Find what the NVIDIA driver's thread keeps (84 MB after the peak): check that textures of pages that
+   went are deleted, and test the driver's threaded optimization (`__GL_THREADED_OPTIMIZATIONS=0`).
+3. QML objects (140 to 160 MB): make pages and parts only when they first show (Settings makes all its
+   pages at once), and check the delegate counts of the lists and the message stack.
+4. SQLite page cache (15 to 24 MB): a `cache_size` limit per read connection.
+5. Fonts (9 to 19 MB of FreeType and HarfBuzz caches after real mail): a limit on the glyph and shaping
+   caches, if Qt allows it.
+6. zlib streams (7 MB): one per IMAP connection; close idle connections' streams.
+7. The 52 MB of shader pipeline memory at start: check if it stays after the first minutes.
+
+Give back (part 3):
+
+1. Telegram's model: `malloc_trim(0)` when the GUI thread goes idle (`aboutToBlock`), at most once per
+   10 s, and after a burst (the first sync ends, the reader closes). 20 to 75 MB back each time, 0 to 5 ms.
+2. `M_ARENA_MAX` 1 in place of 2: the thread arena holds most of the holes; test it against the frame
+   times and the open latency, as the arena limit was tested.
+3. Not an allocator change first: mimalloc held more than glibc in the 2026-12-05 test, and the Mac's
+   allocator, which gives back by itself, still holds 200 MB live. The live growth is the problem.
+
+Also (not memory): stop the sync spinner from driving full-rate frames (show a still icon or a slower
+motion while a sync runs, or turn it with a timer at a low rate), and end the offline "Preparing to sync"
+state.
 
 ## Frame times, Linux (2026-12-01)
 
@@ -247,6 +403,10 @@ Qt WebEngine build of that day; they were not merged unless the note says so.
 | 2026-12-09 | installed release, Linux, 1 and 2 min after start | Hyprland | 531 | 654 at 2 min | |
 | 2026-12-09 | **baseline**, release bench, all scenarios (see above) | headless Weston | 391 (266) | 669 (526) | 617 (474) |
 | 2026-12-09 | release soak, 30 min, 2 accounts syncing from a local IMAP server (see above) | headless Weston | 355 (222) | 402 (274) | 390 (272) |
+| 2026-12-09 | release soak, real mail, first sync from a new Dovecot, 25 min (see "Where the heap goes") | headless Weston | 446 at 1 min | 715 | 707 |
+| 2026-12-09 | the same, warm Dovecot, 19 min | headless Weston | 393 at 1 min | 515 | 508 |
+| 2026-12-09 | full app, store copy, offline, idle, 8 min | headless Weston | 421 | 430 | 430 |
+| 2026-12-09 | installed release, macOS, 1 h 28 min after start | Mac mini | | 307 | 282 |
 
 Where the litehtml build's memory was at start (406 MB, heaptrack and smaps, 2026-12-06): C heap 193 MB
 (117 MB live: QML and Qt Quick about 65, SQLite 13, NVIDIA EGL 10, litehtml 4), the NVIDIA driver about

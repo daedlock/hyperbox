@@ -40,13 +40,56 @@ malloc memory; to find its owners, record the process with `heaptrack` and group
 On macOS use `vmmap --summary <pid>` (malloc zones, IOSurface, IOAccelerator) and `footprint <pid>`
 (the categories).
 
+## trimhook.c and trimsplit.py: holes or live data (Linux, glibc)
+
+```sh
+cc -O2 -shared -fPIC -o <dir>/trimhook.so tools/mem/trimhook.c -lpthread
+LD_PRELOAD=<dir>/trimhook.so TRIMHOOK_LOG=<file> <command>     # the process to measure
+python3 tools/mem/trimsplit.py <pid> --log <file>               # one split
+```
+
+The hook is a measuring tool, never shipped: on SIGUSR2 a thread of its own calls `malloc_trim(0)`
+and writes glibc's counters before and after (`mallinfo2`: in use, free, mmapped) and the trim's time.
+`trimsplit.py` samples the PSS and the anonymous classes, sends the signal and samples again. What the
+trim gives back was free memory inside the heap (holes); what stays is live data. Put the hook only on
+the measured process: a preloaded thread makes `unshare` and other tools that need one thread fail.
+`soak.py --trim` runs a split near the end of each rest phase.
+
+## heapclass.py: the owners of the C heap (heaptrack)
+
+```sh
+heaptrack --record-only -o <file> <command>        # or soak.py --wrap "heaptrack --record-only -o <file>"
+python3 tools/mem/heapclass.py <file>.zst          # live at the end and at the peak, by owner
+python3 tools/mem/heapclass.py <file>.zst --cost leaked --stacks
+```
+
+Stop the recorded process with SIGKILL at the moment to measure (at rest): its "leaked" memory is then
+the live data at that moment. A normal quit frees most of it first. Each stack goes to the owner of
+the frame nearest the allocation (litehtml, SQLite, images, fonts, QML, Qt Quick, the GPU driver, a
+Hyperbox Rust crate); see the script's rules. heaptrack counts the bytes asked for: glibc's "in use"
+(trimhook) is higher by the chunk headers and rounding, by allocations inside libc and, under
+heaptrack, by heaptrack's own tables.
+
+## export_maildir.py: real mail for the soak
+
+```sh
+python3 tools/mem/export_maildir.py <copy>/mail.sqlite <dir>      # Maildir++, a folder per Account
+python3 tools/soak.py --maildir <dir> --minutes 25 --trim
+```
+
+It writes a store copy's messages (text and HTML parts, folders, seen flags) so the soak's local
+Dovecot serves them and the app's first sync fetches them. The output is real mail: keep it outside
+the repo, never commit or print it, and delete it after the run (Dovecot writes its index files into
+it as another user: `docker run --rm -v <dir>:/d alpine rm -rf /d/acct1 …` if a plain `rm` fails).
+
 ## Where to run
 
 - `tools/bench.py --headless --data <store copy>` runs the bench in a headless Weston on the GPU
   (Linux) and samples its memory: the baseline in `docs/bench/` comes from this.
 - `tools/soak.py --minutes 120` runs hours of mixed use on accounts that sync from a local IMAP server
   (new mail arrives during the run) and records the memory every minute, with the main process's
-  anonymous memory by class every 5 minutes. See `docs/bench/README.md` ("Soak").
+  anonymous memory by class every 5 minutes. See `docs/bench/README.md` ("Soak"). `--maildir` serves
+  real mail (export_maildir.py), `--trim` adds the trim splits, `--wrap` runs the bench under heaptrack.
 - A store copy is a copy of `mail.sqlite` made with `sqlite3 <store>/mail.sqlite ".backup <copy>/mail.sqlite"`
   (consistent while the app runs). Keep it outside the repo and never commit it.
 - macOS: run the bench from a terminal in the GUI session (Terminal on the Mac, or

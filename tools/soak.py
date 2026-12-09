@@ -2,7 +2,7 @@
 """Soak: hours of mixed use on Accounts that sync over the network, with the memory of every minute.
 
 Usage: soak.py [--minutes 120] [--label NAME] [--messages 1500] [--accounts 2] [--deliver 3]
-               [--every 60] [--anon-every 300] [--desktop]
+               [--every 60] [--anon-every 300] [--desktop] [--trim] [--maildir DIR] [--wrap CMD]
        soak.py --report RUN.json          check a saved run against the limits again
 Writes target/bench/<label>.soak.json and target/bench/<label>.soak.md, prints the summary and one
 FAIL line per limit the run is over, and exits with code 1 when there is one.
@@ -23,8 +23,19 @@ What runs (Linux):
 
 Memory: the PSS of the bench's process tree every `--every` s and at each phase's start (memtree.py),
 and the main process's anonymous memory by class (glibc main heap, thread arenas, the rest) every
-`--anon-every` s (anonclass.py). macOS is not supported yet: the bench would store the test
+`--anon-every` s (anonclass.py). With `--trim`, 20 s before the end of each rest phase: the memory,
+malloc_trim(0) in the bench (mem/trimhook.c), the memory again (mem/trimsplit.py): what goes back is
+holes in the heap, what stays is live data. A trimmed run's later levels are not comparable with an
+untrimmed run. macOS is not supported yet: the bench would store the test
 password in the login Keychain, beside the installed app's items.
+
+`--maildir DIR` serves a Maildir++ tree in place of the made-up mail: one folder per user (DIR/<user>),
+as mem/export_maildir.py writes it from a store copy. Each user is an Account, and its first sync
+fetches all of it. The folder is mounted read-write (Dovecot writes its index files into it); keep it
+outside the repo and delete it after the run. New mail during the run is still made up.
+
+`--wrap CMD` starts the bench under CMD, for example `--wrap "heaptrack --record-only -o <file>"`
+(tools/mem/heapclass.py groups the result).
 
 Limits (LIMITS; docs/bench/README.md): start, peak and rest in MB, and the flat line: the rest level at
 the end of the second half of the run is at most 5% per hour above the rest level at the end of the
@@ -41,6 +52,7 @@ import os
 import pathlib
 import random
 import re
+import shlex
 import shutil
 import socket
 import ssl
@@ -59,6 +71,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / 'mem'))
 import anonclass  # noqa: E402
 import bench  # noqa: E402
 import memtree  # noqa: E402
+import trimsplit  # noqa: E402
 
 ROOT = bench.ROOT
 OUT = bench.OUT
@@ -198,14 +211,22 @@ def free_port():
 
 
 class Server:
-    """Dovecot in Docker on 127.0.0.1 with TLS; users soak1…soakN, the mail in a tmpfs."""
+    """Dovecot in Docker on 127.0.0.1 with TLS; users soak1…soakN with the mail in a tmpfs, or the
+    users of a Maildir++ tree (`maildir`: one folder per user)."""
 
-    def __init__(self, work, accounts):
+    def __init__(self, work, accounts, maildir=None):
         if not shutil.which('docker'):
             sys.exit('soak: needs docker (the local IMAP server)')
         self.work, self.port = work, free_port()
         self.name = f'hyperbox-soak-{os.getpid()}'
-        self.users = [f'soak{i + 1}' for i in range(accounts)]
+        if maildir:
+            self.users = sorted(d.name for d in pathlib.Path(maildir).iterdir() if d.is_dir())
+            if not self.users:
+                sys.exit(f'soak: no user folders in {maildir}')
+            store = ['-v', f'{pathlib.Path(maildir).resolve()}:/srv/mail']
+        else:
+            self.users = [f'soak{i + 1}' for i in range(accounts)]
+            store = ['--tmpfs', '/srv/mail:rw,mode=1777']
         certs = work / 'certs'
         certs.mkdir()
         subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '7',
@@ -217,7 +238,7 @@ class Server:
         der = ssl.PEM_cert_to_DER_cert((certs / 'tls.crt').read_text())
         self.fingerprint = hashlib.sha256(der).hexdigest()
         subprocess.run(['docker', 'run', '-d', '--rm', '--name', self.name, '-e', f'USER_PASSWORD={PASSWORD}',
-                        '-p', f'127.0.0.1:{self.port}:31993', '--tmpfs', '/srv/mail:rw,mode=1777',
+                        '-p', f'127.0.0.1:{self.port}:31993', *store,
                         '-v', f'{work / "zz-soak.conf"}:/etc/dovecot/conf.d/zz-soak.conf:ro',
                         # The image's ssl.conf reads its certificate from here.
                         '-v', f'{certs}:/etc/dovecot/ssl:ro', IMAGE], check=True, capture_output=True)
@@ -240,9 +261,8 @@ class Server:
 
     def account(self, user):
         """What the bench gives AccountSetup.save for this user."""
-        n = user.removeprefix('soak')
         server = {'host': '127.0.0.1', 'port': self.port, 'security': 'tls'}
-        return {'address': f'soak{n}@example.com', 'name': f'Soak {n}', 'password': PASSWORD,
+        return {'address': f'{user}@example.com', 'name': user.capitalize(), 'password': PASSWORD,
                 'fingerprint': self.fingerprint,
                 'settings': {'imap': server, 'smtp': server, 'user': user, 'sent_copy': True}}
 
@@ -311,12 +331,23 @@ ACCOUNT = re.compile(r'SOAK-ACCOUNT (\{.*\})')
 
 class SoakRecorder(bench.Recorder):
     """bench.Recorder with the soak's phases, a memory sample each `every` s and at each phase's
-    start, and the anonymous memory by class each `anon_every` s."""
+    start, and the anonymous memory by class each `anon_every` s. With `trim_log`, a trim split
+    (trimsplit.py) 20 s before the end of each rest phase."""
 
-    def __init__(self, cmd, env, every, anon_every, timeout):
-        self.phases, self.accounts, self.anon = [], [], []
+    def __init__(self, cmd, env, every, anon_every, timeout, trim_log=None):
+        self.phases, self.accounts, self.anon, self.trims = [], [], [], []
         self.anon_every, self.last_anon = anon_every, -1e9
+        self.trim_log = trim_log
         super().__init__(cmd, env, every, timeout)
+
+    def trim_due(self):
+        """Seconds until the trim of the current rest phase, or None (no trim, or done)."""
+        if not self.trim_log or not self.phases or self.phases[-1][1] != 'rest':
+            return None
+        start, _, cycle, *_ = self.phases[-1]
+        if self.trims and self.trims[-1][1] == cycle:
+            return None
+        return max(0.0, start + CYCLE['rest'] - 20 - self.now())
 
     def read(self, stream, keep):
         for line in stream:
@@ -339,6 +370,14 @@ class SoakRecorder(bench.Recorder):
                 self.proc.wait()
                 sys.exit(f'soak: no result after {self.timeout} s\n{"".join(self.err)[-3000:]}')
             pid = pid or self.bench_pid()
+            if pid and self.trim_due() == 0:
+                try:
+                    r = trimsplit.split(pid, self.trim_log)
+                    self.trims.append((self.now(), self.phases[-1][2], r))
+                    print(f'soak: {self.now() / 60:5.1f} min  {trimsplit.text(r)}', flush=True)
+                except (OSError, TimeoutError) as e:
+                    print(f'soak: trim failed: {e}', flush=True)
+                    self.trim_log = None
             if pid:
                 s = memtree.sample(pid)
                 if s:
@@ -352,7 +391,8 @@ class SoakRecorder(bench.Recorder):
                         self.last_anon = self.now()
                     except OSError:
                         pass
-            self.wake.wait(self.every)
+            due = self.trim_due()
+            self.wake.wait(self.every if due is None else min(self.every, due))
             self.wake.clear()
         for r in self.readers:
             r.join()
@@ -369,11 +409,14 @@ def run_soak(args):
     work = pathlib.Path(tempfile.mkdtemp(prefix='hyperbox-soak-'))
     server = delivery = headless = None
     try:
-        print(f'soak: seeding {args.accounts} × {args.messages} messages', flush=True)
-        server = Server(work, args.accounts)
+        server = Server(work, args.accounts, args.maildir)
         mail = Mail(seed=7)
         random.seed(7)
-        server.seed(mail, args.messages)
+        if args.maildir:
+            print(f'soak: serving {args.maildir} ({", ".join(server.users)})', flush=True)
+        else:
+            print(f'soak: seeding {args.accounts} × {args.messages} messages', flush=True)
+            server.seed(mail, args.messages)
         options = {'minutes': args.minutes, 'cycle': CYCLE, 'readEvery': 3, 'words': WORDS,
                    'accounts': [server.account(u) for u in server.users]}
         for d in ('data', 'xdg-data', 'keyring'):
@@ -385,15 +428,19 @@ def run_soak(args):
         if not args.desktop:
             headless = bench.Headless().__enter__()
             env.update(WAYLAND_DISPLAY=headless.socket, QT_QPA_PLATFORM='wayland')
+        # The trim hook goes into the bench only, not the bus or the keyring.
+        trim_log = work / 'trim.log' if args.trim else None
+        preload = f'LD_PRELOAD="{trimsplit.build(work)}" TRIMHOOK_LOG="{trim_log}" ' if trim_log else ''
         # A GNOME keyring of the run's own on the private bus, unlocked with a throwaway password.
         keyring = work / 'keyring'
         script = (f'printf soak | gnome-keyring-daemon --foreground --unlock --components=secrets '
-                  f'--control-directory="{keyring}" >/dev/null 2>&1 & "$@"; s=$?; '
+                  f'--control-directory="{keyring}" >/dev/null 2>&1 & {preload}"$@"; s=$?; '
                   f'pkill -f "^gnome-keyring-daemon .*--control-directory={keyring}"; exit $s')
-        cmd = [*bench.PRIVATE_BUS, 'sh', '-c', script, 'sh', str(bench.BIN), '0', 'soak', json.dumps(options)]
+        cmd = [*bench.PRIVATE_BUS, 'sh', '-c', script, 'sh', *shlex.split(args.wrap or ''), str(bench.BIN), '0', 'soak',
+               json.dumps(options)]
         delivery = Delivery(server, mail, args.deliver)
         delivery.start()
-        rec = SoakRecorder(cmd, env, args.every, args.anon_every, args.minutes * 60 + 900)
+        rec = SoakRecorder(cmd, env, args.every, args.anon_every, args.minutes * 60 + 900, trim_log)
         code, log = rec.wait()
         delivery.stop()
     finally:
@@ -429,13 +476,16 @@ def report(args, rec, delivery, problems):
     anon = [[rel(t), *classes(c)] for t, c in rec.anon if t >= synced]
     return {'label': args.label, 'date': time.strftime('%Y-%m-%d'), 'platform': sys.platform,
             'display': 'desktop' if args.desktop else 'headless weston', 'minutes': args.minutes,
-            'cycle': CYCLE, 'accounts': args.accounts, 'messages_per_account': args.messages,
+            'cycle': CYCLE, 'accounts': len(rec.accounts),
+            'messages_per_account': 'maildir' if args.maildir else args.messages,
             'rows_at_start': rows, 'delivered': delivery.count, 'delivery_errors': delivery.errors,
             'run_s': rel(end), 'log_problems': problems[-20:],
             'memory': {'kind': 'pss', 'unit': 'MB', 'every_s': args.every, 'samples': samples,
                        'anon_split': {'columns': ['t', 'main heap', 'thread arenas', 'other anonymous'],
                                       'rows': anon},
-                       'phases': phases, **summary(samples, phases, rel(end))}}
+                       'phases': phases,
+                       'trims': [{'t': rel(t), 'cycle': cycle, **r} for t, cycle, r in rec.trims],
+                       **summary(samples, phases, rel(end))}}
 
 
 def rest_level(samples, phases, until, end):
@@ -502,10 +552,12 @@ def markdown(run):
     bar = lambda v: '#' * max(1, round(40 * (v - lo) / (hi - lo))) if hi > lo else '#'
     phase_at = lambda t: next((p[1] for p in reversed(mem['phases']) if p[0] <= t), '')
     flat = mem['flat']
+    per = run['messages_per_account']
+    mail = 'from a Maildir tree' if per == 'maildir' else f'× {per} messages'
     lines = [f"# Soak: {run['label']}", '',
              f"{run['date']}, {run['platform']}, {run['display']}, {run['minutes']} min, cycle "
-             f"{', '.join(f'{k} {v} s' for k, v in run['cycle'].items())}. {run['accounts']} accounts × "
-             f"{run['messages_per_account']} messages on a local IMAP server, {run['rows_at_start']} rows at start, "
+             f"{', '.join(f'{k} {v} s' for k, v in run['cycle'].items())}. {run['accounts']} accounts {mail} "
+             f"on a local IMAP server, {run['rows_at_start']} rows at start, "
              f"{run['delivered']} new messages delivered during the run ({run['delivery_errors']} delivery errors).", '',
              f"Memory ({mem['kind']} of the process tree, MB; anonymous = the main process's anonymous PSS): "
              f"start {mem['start']['total']:.0f}, 1 min {mem['at_1min']['total']:.0f}, 2 min {mem['at_2min']['total']:.0f}, "
@@ -526,6 +578,15 @@ def markdown(run):
         lines += ['', '## The main process\'s anonymous memory', '',
                   '| Min | Main heap | Thread arenas | Other |', '| ---: | ---: | ---: | ---: |']
         lines += [f"| {t / 60:.1f} | {h:.0f} | {a:.0f} | {o:.0f} |" for t, h, a, o in split]
+    if mem.get('trims'):
+        lines += ['', '## Trims (malloc_trim(0) near the end of each rest)', '',
+                  '| Min | Trim ms | Total MB before / after | Main heap | Arenas | malloc used | malloc free | mmapped |',
+                  '| ---: | ---: | --- | --- | --- | ---: | ---: | ---: |']
+        for r in mem['trims']:
+            b, a, m = r['before'], r['after'], r['malloc']['before']
+            lines.append(f"| {r['t'] / 60:.1f} | {r['ms']:.0f} | {b['total']:.0f} / {a['total']:.0f} | "
+                         f"{b['heap']:.0f} / {a['heap']:.0f} | {b['arenas']:.0f} / {a['arenas']:.0f} | "
+                         f"{m['used']:.0f} | {m['free']:.0f} | {m['mmapped']:.0f} |")
     return '\n'.join(lines) + '\n'
 
 
@@ -540,6 +601,9 @@ def main():
     ap.add_argument('--anon-every', type=float, default=300, help='seconds between anonymous splits (default 300)')
     ap.add_argument('--env', action='append', default=[])
     ap.add_argument('--desktop', action='store_true', help='show the window on the desktop, not in a headless Weston')
+    ap.add_argument('--trim', action='store_true', help='malloc_trim(0) near the end of each rest, with the memory before and after')
+    ap.add_argument('--wrap', metavar='CMD', help='start the bench under this command (heaptrack --record-only -o FILE)')
+    ap.add_argument('--maildir', metavar='DIR', help='serve this Maildir++ tree (a folder per user) in place of made-up mail')
     ap.add_argument('--report', metavar='RUN', help='check this saved run against the limits; run nothing')
     args = ap.parse_args()
     if args.report:

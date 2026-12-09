@@ -380,11 +380,17 @@ glibc's heap grew from rest to rest, and a trim gave back 90 to 110 MB. What the
 - **A trim at idle** (Linux, glibc): `malloc_trim(0)` at most once per 10 s, and soon after a burst (a
   sync that ends, the reader that closes, the app that goes to the background), never twice in a
   second. It runs only at a real idle moment: each time the GUI thread goes to sleep with a trim due,
-  a 1 s timer starts, and the trim runs when the GUI thread used at most 5% of a core in that second.
+  a 5 s timer starts, and the trim runs when the GUI thread used at most 5% of a core in that time
+  (it was 1 s: a quiet second between two scrolls is no pause, and the trim's 0 to 6 ms and the cold
+  heap landed in the next scroll).
   A count of wakes cannot tell idle: the sync spinner (a render thread animator) wakes the GUI thread
   on each frame, and with a gate of 10 wakes per second no trim ran in the soak's rests.
-- **One arena** in place of two (`M_ARENA_MAX`).
-- **In the background**: when every window was hidden (hidden, minimized or not exposed) for 30 s, every
+- **Two arenas** (`M_ARENA_MAX`). One arena held only 2 to 7 MB less, and the GUI and render threads
+  then wait on one heap lock while the list scrolls (the first release with one arena felt less snappy,
+  owner 2026-12-09).
+- **In the background**: when every window was hidden (hidden, minimized or not exposed) for 5 min (a
+  window on another workspace is not exposed on Wayland; at 30 s the release ran every few minutes of
+  the owner's day and the app came back cold), every
   mail page whose textures exist drops its decoded images, the pages on the reader's shelf go (the next
   open makes them again), Qt's pixmap cache goes, and each window releases its cached graphics
   resources; then a trim. The page on show keeps its document and drawing, so nothing changes when the

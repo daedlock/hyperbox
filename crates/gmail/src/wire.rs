@@ -26,6 +26,18 @@ pub struct SendAsEntry {
     /// `accepted` or `pending`; Gmail leaves it out for the primary address.
     #[serde(default)]
     pub verification_status: Option<String>,
+    /// The alias's own outgoing server; absent when Gmail sends it itself.
+    #[serde(default)]
+    pub smtp_msa: Option<SmtpMsa>,
+}
+
+/// `SendAs.smtpMsa`: Gmail relays the alias's mail through this server. Gmail never gives the
+/// password back.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmtpMsa {
+    #[serde(default)]
+    pub host: String,
 }
 
 /// `users.getProfile`.

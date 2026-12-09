@@ -82,6 +82,12 @@ pub(crate) fn message_id(raw: &[u8]) -> Option<String> {
     (!id.is_empty()).then(|| id.to_owned())
 }
 
+/// The address (`local@domain`) a message is from: the first one in its From field. A router
+/// that sends some senders another way reads it.
+pub fn from_address(raw: &[u8]) -> Option<String> {
+    addresses(raw, "From").into_iter().next()
+}
+
 /// The addresses (`local@domain`) in every field called `name`, in order.
 pub(crate) fn addresses(raw: &[u8], name: &str) -> Vec<String> {
     values(raw, name)

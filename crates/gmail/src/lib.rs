@@ -79,6 +79,10 @@ pub struct SendAs {
     pub primary: bool,
     /// Gmail's HTML; empty for none.
     pub signature: String,
+    /// Gmail relays this address's mail through the alias's own SMTP server, which only
+    /// Gmail's own sending does: mail for it goes through [`MailSubmission`], never
+    /// smtp.gmail.com.
+    pub own_server: bool,
 }
 
 /// A Gmail Account as a [`MailSource`].
@@ -136,6 +140,7 @@ impl GmailSource {
                 name: e.display_name.trim().to_owned(),
                 primary: e.is_primary,
                 signature: e.signature,
+                own_server: e.smtp_msa.is_some_and(|m| !m.host.trim().is_empty()),
             })
             .collect();
         out.sort_by_key(|s| !s.primary);

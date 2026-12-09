@@ -1419,6 +1419,37 @@ async fn send_as_lists_the_primary_address_first_and_leaves_out_pending_aliases(
         ]
     );
     assert_eq!(list[1].signature, "<b>Support</b>");
+    assert!(list.iter().all(|s| !s.own_server));
+}
+
+#[tokio::test]
+async fn send_as_marks_an_alias_that_has_its_own_server() {
+    let (server, gmail) = fake_gmail().await;
+    get("settings/sendAs")
+        .respond_with(ok(json!({ "sendAs": [
+            { "sendAsEmail": "someone@example.com", "isPrimary": true },
+            { "sendAsEmail": "me@example.org", "verificationStatus": "accepted",
+              "smtpMsa": { "host": "smtp.example.net", "port": 465,
+                           "username": "relay", "securityMode": "ssl" } },
+            { "sendAsEmail": "blank@example.org", "verificationStatus": "accepted",
+              "smtpMsa": { "host": " " } },
+        ]})))
+        .mount(&server)
+        .await;
+
+    let list = gmail.send_as().await.unwrap();
+    let own: Vec<_> = list
+        .iter()
+        .map(|s| (s.address.as_str(), s.own_server))
+        .collect();
+    assert_eq!(
+        own,
+        [
+            ("someone@example.com", false),
+            ("me@example.org", true),
+            ("blank@example.org", false)
+        ]
+    );
 }
 
 #[tokio::test]

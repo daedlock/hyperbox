@@ -12,6 +12,7 @@
 //! The app keeps the UI bridge: sign-in flows, setup and the week refresh. They put new grants
 //! in place here ([`Backends::signed_in`], [`GoogleCalendars::lock_readers`]).
 
+mod alias_relay;
 mod consent;
 mod fallback;
 mod fastmail;
@@ -42,6 +43,7 @@ use hyperbox_imap::setup::gmail_settings;
 use hyperbox_imap::{Credentials, ImapSettings, ImapSource, Sasl, SmtpSubmission};
 use url::Url;
 
+use alias_relay::AliasRelaySubmission;
 use consent::{Consent, GraphSubmission};
 use fallback::FallbackSubmission;
 pub use fastmail::{Fastmail, fastmail_settings};
@@ -202,7 +204,12 @@ impl Backends {
                 let smtp = Arc::new(smtp);
                 let submission = match sign_in {
                     SignIn::Microsoft => self.graph_fallback(account, smtp, account_tokens())?,
-                    SignIn::Password | SignIn::Google | SignIn::Fastmail => smtp,
+                    SignIn::Google => {
+                        let api = self.google().map_or(DEFAULT_BASE_URL.to_owned(), |g| g.api);
+                        let gmail = Arc::new(GmailSource::new(tokens(), &api)?);
+                        Arc::new(AliasRelaySubmission::new(smtp, gmail, &account.address))
+                    }
+                    SignIn::Password | SignIn::Fastmail => smtp,
                 };
                 let mut source = ImapSource::new(settings, credentials).with_limits(
                     &account.semantics,

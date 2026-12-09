@@ -50,7 +50,7 @@ fn account_info(a: &Account) -> Value {
     };
     let help = match a.profile {
         ProfileId::Microsoft => hyperbox_backends::microsoft_profile(&a.address).help,
-        profile => hyperbox_providers::by_id(profile).help,
+        _ => crate::service::caldav::profile_of(a).help,
     };
     json!({
         "id": a.id.0,
@@ -605,6 +605,33 @@ mod tests {
             json!("https://www.fastmail.com/pricing/")
         );
         assert_eq!(info_plans(&gmail()), Value::Null);
+    }
+
+    /// Several providers share `ProfileId::Generic`: an account on its own domain gets no
+    /// provider's help pages (it got AOL's, the first of them), and an AOL account on AOL's
+    /// server gets AOL's.
+    #[test]
+    fn a_generic_account_gets_its_own_providers_help() {
+        let imap = |address: &str, host: &str| {
+            let mut account = gmail();
+            account.address = address.into();
+            account.profile = ProfileId::Generic;
+            account.mail.backend = MailBackend::Imap(hyperbox_core::contract::model::Endpoint {
+                host: host.into(),
+                port: 993,
+                security: hyperbox_core::contract::model::Security::Tls,
+                user: address.into(),
+            });
+            account_info(&account)["help"].clone()
+        };
+        assert_eq!(
+            imap("lina@north.example", "mail.north.example"),
+            json!({ "settings": null, "plans": null })
+        );
+        assert_eq!(
+            imap("lina@aol.com", "imap.aol.com")["settings"],
+            json!(hyperbox_providers::AOL.help.settings)
+        );
     }
 
     fn info_plans(account: &Account) -> Value {

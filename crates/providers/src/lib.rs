@@ -175,7 +175,13 @@ pub(crate) const NO_LIMITS: ImapLimits = ImapLimits {
 };
 
 /// The profile of an Account record. Microsoft's two profiles have the same servers' limits.
+/// Several providers share `ProfileId::Generic` (AOL, GMX, web.de, Yandex, Zoho), so the id
+/// alone gives [`GENERIC`] for it, never one of theirs: only the account's own servers or
+/// address tell which provider it is.
 pub fn by_id(id: ProfileId) -> &'static Profile {
+    if id == ProfileId::Generic {
+        return &GENERIC;
+    }
     PROFILES
         .iter()
         .copied()
@@ -386,6 +392,16 @@ mod tests {
     fn is_loopback_v4(host: &str) -> bool {
         host.parse::<std::net::Ipv4Addr>()
             .is_ok_and(|ip| ip.is_loopback())
+    }
+
+    /// Several providers share `ProfileId::Generic`: the id alone names none of them. AOL
+    /// came first, and an account on its own domain got AOL's calendar host and help pages.
+    #[test]
+    fn the_shared_generic_id_names_no_provider() {
+        assert_eq!(by_id(ProfileId::Generic), &GENERIC);
+        for p in PROFILES.iter().filter(|p| p.id != ProfileId::Generic) {
+            assert_eq!(by_id(p.id).id, p.id, "{}", p.key);
+        }
     }
 
     /// Proton is Bridge on this computer only (D9): STARTTLS on loopback, the Bridge password,

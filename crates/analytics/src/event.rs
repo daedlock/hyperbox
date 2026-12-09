@@ -193,6 +193,35 @@ names!(
 
 names!(Where { Onboarding = "onboarding", Settings = "settings" });
 names!(
+    /// A page of account setup (AddAccount's `step`, in snake case).
+    SetupPage {
+        Welcome = "welcome", Address = "address", Manual = "manual", Proton = "proton",
+        Limits = "limits", Calendar = "calendar", Gmail = "gmail", GmailPassword = "gmail_password",
+        GmailHelp = "gmail_help", GmailCalendar = "gmail_calendar", OwnApp = "own_app",
+        OwnAppTesting = "own_app_testing", Google = "google", Microsoft = "microsoft",
+        MicrosoftConfirm = "microsoft_confirm",
+    }
+);
+names!(
+    /// Why a setup page showed a problem: the lookup's, the server test's, the calendar's, the
+    /// save's or the browser sign-in's kind (`account_setup.rs`, `SignInError::state`), never its
+    /// text. A kind this list does not know goes as `other`.
+    SetupReason {
+        Invalid = "invalid", Duplicate = "duplicate", NotFound = "not_found", Offline = "offline",
+        Password = "password", Connect = "connect", Certificate = "certificate",
+        Keyring = "keyring", Failed = "failed", NotCalendar = "not_calendar",
+        OtherHost = "other_host", NoClient = "no_client", BadClient = "bad_client",
+        NotClient = "not_client", Web = "web", Unreadable = "unreadable", Denied = "denied",
+        Refused = "refused", RefusedAdmin = "refused_admin", Partial = "partial",
+        WrongAccount = "wrong_account", TimedOut = "timed_out", GoogleBlocked = "google_blocked",
+        BridgeNotRunning = "bridge_not_running", Other = "other",
+    }
+);
+names!(
+    /// The server a setup test failed on.
+    SetupSide { Imap = "imap", Smtp = "smtp" }
+);
+names!(
     /// Only a full sync (one that brought mail in) is sent.
     SyncKind { Full = "full" }
 );
@@ -204,6 +233,34 @@ names!(Mailbox { Under1k = "lt1k", To10k = "1k-10k", To100k = "10k-100k", Over10
 names!(Os { Linux = "linux", Macos = "macos" });
 names!(Arch { X86_64 = "x86_64", Aarch64 = "aarch64", Other = "other" });
 names!(Install { AppImage = "appimage", Aur = "aur", Package = "package", Dmg = "dmg", Source = "source" });
+
+/// A QML name in snake case (`gmailPassword` → `gmail_password`).
+fn snake(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 4);
+    for c in text.chars() {
+        if c.is_ascii_uppercase() {
+            out.push('_');
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+impl SetupPage {
+    /// From AddAccount's `step`.
+    pub fn of_step(step: &str) -> Option<SetupPage> {
+        SetupPage::parse(&snake(step))
+    }
+}
+
+impl SetupReason {
+    /// From a problem's `kind` or a sign-in's `state`; one this list does not know is `other`.
+    pub fn of_kind(kind: &str) -> SetupReason {
+        SetupReason::parse(&snake(kind)).unwrap_or(SetupReason::Other)
+    }
+}
 
 impl Mailbox {
     pub fn of(messages: u64) -> Mailbox {
@@ -348,6 +405,20 @@ pub enum Event {
         step: Step,
         provider: Option<Provider>,
     },
+    /// A page of account setup showed, in the first run or from Settings.
+    SetupPageShown {
+        page: SetupPage,
+        provider: Option<Provider>,
+        place: Where,
+    },
+    /// A page of account setup showed a problem.
+    SetupFailed {
+        page: SetupPage,
+        reason: SetupReason,
+        side: Option<SetupSide>,
+        provider: Option<Provider>,
+        place: Where,
+    },
     AccountAdded(Provider),
     AccountRemoved(Provider),
     SyncDone {
@@ -423,6 +494,8 @@ impl Event {
                 Step::FirstSyncDone => "app.onboarding.first_sync.completed",
                 Step::FirstMailOpened => "app.onboarding.first_mail.opened",
             },
+            Event::SetupPageShown { .. } => "app.accounts.setup.page.shown",
+            Event::SetupFailed { .. } => "app.accounts.setup.failed",
             Event::AccountAdded(_) => "app.accounts.account.added",
             Event::AccountRemoved(_) => "app.accounts.account.removed",
             Event::SyncDone { .. } => "app.sync.completed",
@@ -482,6 +555,34 @@ impl Event {
                 }
             }
             Event::OnboardingStep { provider, .. } => {
+                if let Some(provider) = provider {
+                    put("provider", json!(provider.as_str()));
+                }
+            }
+            Event::SetupPageShown {
+                page,
+                provider,
+                place,
+            } => {
+                put("page", json!(page.as_str()));
+                put("where", json!(place.as_str()));
+                if let Some(provider) = provider {
+                    put("provider", json!(provider.as_str()));
+                }
+            }
+            Event::SetupFailed {
+                page,
+                reason,
+                side,
+                provider,
+                place,
+            } => {
+                put("page", json!(page.as_str()));
+                put("reason", json!(reason.as_str()));
+                put("where", json!(place.as_str()));
+                if let Some(side) = side {
+                    put("side", json!(side.as_str()));
+                }
                 if let Some(provider) = provider {
                     put("provider", json!(provider.as_str()));
                 }

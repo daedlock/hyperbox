@@ -93,6 +93,13 @@ Item {
         const state = compose.stateOf(host)
         if (!state) return
         if (locked(state)) return
+        // A command that cannot run says so at once: the text keeps its formats.
+        if (check.ok === false) {
+            const s = { status: "notStarted", before: "", name, subject, problem: "" }
+            s.problem = problemText(s, JSON.stringify(check))
+            setSession(state.draftId, s)
+            return
+        }
         const editor = compose.editorOf(host)
         if (!editor.plainText) {
             const words = lossOf(editor, state)
@@ -149,7 +156,8 @@ Item {
 
     function focusSend(host) {
         const button = compose.formOf(host)?.sendButton?.sendButton
-        if (button) button.forceActiveFocus(Qt.OtherFocusReason)
+        // A keyboard reason: Send shows its focus ring, so the person sees where to press.
+        if (button) button.forceActiveFocus(Qt.TabFocusReason)
     }
     // Why the editor did not start, from `ended`'s detail (a check's problem, or a reason).
     function problemText(s, detail) {

@@ -1328,8 +1328,10 @@ Item {
                 // Enter writes in the editor, as the artboard's primary button says.
                 initialFocus: confirmButton
                 title: qsTr("Write in %1 as plain text?").arg(textEditor.name)
+                // .ee-pop: the body 4px 16px 0, the foot 14px 16px 16px with no line.
                 bodyPadding: [4, 16, 0, 16]
-                footPadding: [14, 16]
+                footPadding: [14, 16, 16]
+                footLine: false
                 onAccepted: textEditor.answer(true)
                 onRejected: textEditor.answer(false)
                 footer: [

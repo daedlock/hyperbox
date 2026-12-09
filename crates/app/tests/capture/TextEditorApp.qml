@@ -1,6 +1,7 @@
 import QtCore
 import QtQuick
 import QtQuick.Templates as T
+import QtTest
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
@@ -91,7 +92,7 @@ Item {
             reply.editor.load("", plain)
         }
         reply.editor.cursorPosition = reply.editor.length
-        if (state === "menu") click(named("replyMore"))
+        if (state === "menu") flow.openBookingMenu(reply.moreButton, reply)
         else if (state !== "editor") flow.textEditor.requestIn(true)
     }
     // The state is on the screen.
@@ -103,7 +104,7 @@ Item {
         const reply = flow.replyEditor
         const text = reply.editor.content().text
         if (state === "menu") return !!named("writeInEditorItem")
-        if (state === "rich") return named("editorPlainAsk")?.opened === true
+        if (state === "rich") return flow.popupsOf(true).plainAsk.item?.opened === true
         if (state === "writing") return reply.bodyLocked
         if (state === "saved") return reply.bodyLocked && text.includes("logins")
         if (state === "done") return !reply.bodyLocked && text.endsWith("Sam")
@@ -114,13 +115,6 @@ Item {
     function test() {
         if (state === "editor-tested" || state === "editor-testfail") click(named("editorTestButton"))
     }
-    // The reply box in view: the reader scrolls it up from the bottom of the thread.
-    function reveal() {
-        if (settings) return
-        const reply = shell().compose.replyEditor
-        reply.editor.forceActiveFocus()
-    }
-
     property bool shot: false
     function shoot() {
         if (shot) return
@@ -148,7 +142,7 @@ Item {
               } },
             { what: "the check", until: () => !test.settings || test.state === "editor-off" || (test.named("editorStatusText")?.text ?? "") !== "",
               then: () => test.test() },
-            { what: "the state", until: () => test.ready(), then: () => { test.reveal(); test.mark = Date.now() } },
+            { what: "the state", until: () => test.ready(), then: () => test.mark = Date.now() },
             { what: "settled", until: () => test.since(900), then: () => test.shoot() },
         ]
     }

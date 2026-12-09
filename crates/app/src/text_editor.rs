@@ -63,6 +63,9 @@ use cxx_qt_lib::QString;
 use command::Env;
 use session::{Event, Stop};
 
+/// A signal for one draft, sent from a session's worker to the GUI thread.
+type Signal = Box<dyn FnOnce(Pin<&mut qobject::TextEditor>, &str) + Send>;
+
 #[derive(Default)]
 pub struct TextEditorRust {
     next_request: i32,
@@ -123,7 +126,7 @@ impl qobject::TextEditor {
             .spawn(move || {
                 // Every signal is checked on the GUI thread, where `stop` and a new `open` run: a
                 // stopped session says nothing more, as its draft may have a new one by then.
-                let post = |f: Box<dyn FnOnce(Pin<&mut qobject::TextEditor>, &str) + Send>| {
+                let post = |f: Signal| {
                     let stop = stop.clone();
                     let draft = draft.clone();
                     let _ = qt.queue(move |editor| {

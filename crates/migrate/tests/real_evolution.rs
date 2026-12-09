@@ -1,4 +1,4 @@
-//! `scan` on the files that the real Evolution wrote (tests/fixtures/real/evolution).
+//! `scan` on the files that the real Evolution wrote (tests/fixtures/real/evolution/native).
 //!
 //! Evolution 3.56.2 and evolution-data-server 3.56.2 (Debian trixie) wrote these files. Each
 //! account was made in Evolution's own Mail Configuration Assistant against a test mail
@@ -9,16 +9,16 @@
 
 use hyperbox_core::contract::model::Security;
 use hyperbox_migrate::{
-    AccountKind, App, Check, FoundAccount, FoundApp, Install, Os, Roots, Server, SignIn, scan,
+    AccountKind, Check, FoundAccount, FoundApp, Install, Platform, Roots, Server, SignIn, scan,
 };
 use std::path::{Path, PathBuf};
 
 fn home() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/real/evolution")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/real/evolution/native")
 }
 
 fn evolution(home: &Path) -> FoundApp {
-    let mut apps = scan(&Roots::under(home, Os::Linux));
+    let mut apps = scan(&Roots::under(home, Platform::Linux));
     assert_eq!(apps.len(), 1, "{apps:#?}");
     apps.remove(0)
 }
@@ -59,8 +59,8 @@ fn evolution_3_56() {
     let home = home();
     let found = evolution(&home);
     assert_eq!(
-        (found.app, found.install),
-        (App::Evolution, Install::Native)
+        (found.app.id, found.install),
+        ("evolution", Install::Native)
     );
     assert_eq!(found.profile, home.join(".config/evolution"));
     assert_eq!(found.profile_name, "");

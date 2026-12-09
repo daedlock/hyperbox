@@ -3,39 +3,25 @@
 use hyperbox_core::contract::model::Security;
 use std::path::PathBuf;
 
-/// A mail app that Hyperbox can find accounts in.
+/// A mail app that Hyperbox can find accounts in. Each [`MailClient`](crate::MailClient) names
+/// its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum App {
-    Thunderbird,
-    Betterbird,
-    SeaMonkey,
-    Geary,
-    KMail,
-    Evolution,
-    ClawsMail,
+pub struct App {
+    /// A short key that does not change ("claws"): QML and the tests know an app by it.
+    pub id: &'static str,
+    /// The app's own name, for the UI ("Claws Mail").
+    pub name: &'static str,
 }
 
-impl App {
-    /// The app's own name, for the UI.
-    pub fn name(self) -> &'static str {
-        match self {
-            App::Thunderbird => "Thunderbird",
-            App::Betterbird => "Betterbird",
-            App::SeaMonkey => "SeaMonkey",
-            App::Geary => "Geary",
-            App::KMail => "KMail",
-            App::Evolution => "Evolution",
-            App::ClawsMail => "Claws Mail",
-        }
-    }
-}
-
-/// How the app is installed: its files are in other folders for each.
+/// How the app is installed: each install keeps its files in other folders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Install {
+    /// A package of the system, a tarball, a Homebrew formula or a macOS app.
     Native,
-    Flatpak,
-    Snap,
+    /// A Flatpak, by its app ID ("org.gnome.Geary"): its own folders are in `~/.var/app/<id>`.
+    Flatpak(&'static str),
+    /// A Snap, by its name ("thunderbird"): its own folders are in `~/snap/<name>`.
+    Snap(&'static str),
 }
 
 /// One profile of one app.
@@ -52,7 +38,7 @@ pub struct FoundApp {
 }
 
 /// Something the scan could not read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ScanProblem {
     /// A config file that exists but did not read (no permission, too large).
     Unreadable { path: PathBuf },

@@ -1,10 +1,11 @@
 //! Claws Mail: `accountrc`. The passwords (`passwordstorerc`, and the `password` key of old
 //! versions) are never read.
 
-use super::{kind_for, read_noting, sign_in};
+use super::{kind_for, sign_in};
+use crate::client::{Base, Files, Location, MailClient, Profile};
 use crate::config::ini::Ini;
-use crate::found::{AccountKind, App, FoundAccount, FoundApp, Install, Server};
-use crate::roots::Roots;
+use crate::found::{AccountKind, App, FoundAccount, Install, Server};
+use crate::roots::Platform::{Linux, MacOs};
 use hyperbox_core::contract::model::Security;
 
 /// `protocol` values of Claws Mail 3.14 and later (`RecvProtocol` in prefs_account.h). APOP is
@@ -32,26 +33,51 @@ const OAUTH_GOOGLE: i64 = 1;
 const OAUTH_OUTLOOK: i64 = 2;
 const OAUTH_EXCHANGE: i64 = 3;
 
-pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
-    // The Flatpak copy reads the same folder (it has the home folder).
-    let dir = roots.home.join(".claws-mail");
-    let mut found = FoundApp {
-        app: App::ClawsMail,
-        install: Install::Native,
-        profile: dir.clone(),
-        profile_name: String::new(),
-        accounts: Vec::new(),
-        problems: Vec::new(),
-    };
-    if let Some(accountrc) = read_noting(&dir.join("accountrc"), &mut found.problems) {
-        read_accounts(&Ini::parse(&accountrc), &mut found);
+pub(super) struct ClawsMail;
+
+impl MailClient for ClawsMail {
+    fn app(&self) -> App {
+        App {
+            id: "claws",
+            name: "Claws Mail",
+        }
     }
-    if !found.accounts.is_empty() || !found.problems.is_empty() {
-        out.push(found);
+
+    fn locations(&self) -> &'static [Location] {
+        &[
+            Location {
+                platform: Linux,
+                install: Install::Native,
+                base: Base::Home,
+                path: ".claws-mail",
+            },
+            // The Flatpak may use the home folder, and keeps its config where the native app
+            // does: the scan finds it as the native app's.
+            Location {
+                platform: Linux,
+                install: Install::Flatpak("org.claws_mail.Claws-Mail"),
+                base: Base::Home,
+                path: ".claws-mail",
+            },
+            Location {
+                platform: MacOs,
+                install: Install::Native,
+                base: Base::Home,
+                path: ".claws-mail",
+            },
+        ]
+    }
+
+    fn accounts(&self, profile: &Profile, files: &mut Files) -> Vec<FoundAccount> {
+        files
+            .read(&profile.dir.join("accountrc"))
+            .map(|bytes| read_accounts(&Ini::parse(&bytes)))
+            .unwrap_or_default()
     }
 }
 
-fn read_accounts(ini: &Ini, found: &mut FoundApp) {
+fn read_accounts(ini: &Ini) -> Vec<FoundAccount> {
+    let mut accounts = Vec::new();
     for group in ini.groups().filter(|g| g.starts_with("Account:")) {
         let Some(address) = ini.text(group, "address").map(String::from) else {
             continue;
@@ -101,7 +127,7 @@ fn read_accounts(ini: &Ini, found: &mut FoundApp) {
                 }
             }
         };
-        found.accounts.push(FoundAccount {
+        accounts.push(FoundAccount {
             address,
             display_name: ini.text(group, "name").map(String::from),
             label,
@@ -110,6 +136,7 @@ fn read_accounts(ini: &Ini, found: &mut FoundApp) {
             other_addresses: Vec::new(),
         });
     }
+    accounts
 }
 
 /// A missing key is TLS, as in Claws (its default for each `ssl_*` key is 1).
@@ -135,17 +162,4 @@ fn port(
         .then(|| ini.int(group, &format!("{name}_port")))
         .flatten();
     super::port_or(value, security, tls, plain)
-}
-
-#[cfg(test)]
-pub(crate) fn parse_for_fuzz(bytes: &[u8]) {
-    let mut found = FoundApp {
-        app: App::ClawsMail,
-        install: Install::Native,
-        profile: std::path::PathBuf::from("/"),
-        profile_name: String::new(),
-        accounts: Vec::new(),
-        problems: Vec::new(),
-    };
-    read_accounts(&Ini::parse(bytes), &mut found);
 }

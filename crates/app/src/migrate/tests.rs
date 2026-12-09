@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use hyperbox_core::contract::model::{Address, Identity, Security};
-use hyperbox_migrate::{AccountKind, FoundAccount, Os, Roots, Server, SignIn};
+use hyperbox_migrate::{AccountKind, FoundAccount, Platform, Roots, Server, SignIn};
 use hyperbox_providers::discovery;
 use serde_json::{Value, json};
 
@@ -290,7 +290,7 @@ fn added_compares_the_addresses_of_every_account_in_any_case() {
 #[test]
 fn the_scan_of_a_fixture_home() {
     let home = Path::new(env!("CARGO_MANIFEST_DIR")).join("../migrate/tests/fixtures/claws");
-    let apps = hyperbox_migrate::scan(&Roots::under(&home, Os::Linux));
+    let apps = hyperbox_migrate::scan(&Roots::under(&home, Platform::Linux));
     let json = apps_json(&apps, &[]);
     assert_eq!(json.as_array().unwrap().len(), 1);
     let claws = &json[0];
@@ -322,7 +322,7 @@ fn the_scan_of_a_fixture_home() {
 fn an_app_with_no_account_is_left_out() {
     let mut apps = hyperbox_migrate::scan(&Roots::under(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../migrate/tests/fixtures/claws"),
-        Os::Linux,
+        Platform::Linux,
     ));
     apps[0].accounts.clear();
     assert_eq!(apps_json(&apps, &[]), json!([]));
@@ -355,7 +355,7 @@ fn one_scan_runs_at_a_time() {
     let roots = || {
         Roots::under(
             &Path::new(env!("CARGO_MANIFEST_DIR")).join("../migrate/tests/fixtures/claws"),
-            Os::Linux,
+            Platform::Linux,
         )
     };
     // A scan that never ends: the next one waits for it up to its limit, and adds no thread.

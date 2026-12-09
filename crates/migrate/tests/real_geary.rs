@@ -1,4 +1,4 @@
-//! `scan` on the files that the real Geary wrote (tests/fixtures/real/geary).
+//! `scan` on the files that the real Geary wrote (tests/fixtures/real/geary/native).
 //!
 //! Geary 46.0 and GNOME Online Accounts 3.54.5 (Debian trixie) wrote these files. Each account
 //! was made through the apps' own setup screens against a test mail server: alice, bob and
@@ -8,7 +8,7 @@
 
 use hyperbox_core::contract::model::Security;
 use hyperbox_migrate::{
-    AccountKind, App, Check, FoundAccount, Install, Os, Roots, Server, SignIn, scan,
+    AccountKind, Check, FoundAccount, Install, Platform, Roots, Server, SignIn, scan,
 };
 use std::path::Path;
 
@@ -30,11 +30,11 @@ fn imap(imap: Server, smtp: Server) -> AccountKind {
 
 #[test]
 fn geary_46_with_goa() {
-    let home = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/real/geary");
-    let apps = scan(&Roots::under(&home, Os::Linux));
+    let home = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/real/geary/native");
+    let apps = scan(&Roots::under(&home, Platform::Linux));
     assert_eq!(apps.len(), 1, "{apps:#?}");
     let geary = &apps[0];
-    assert_eq!((geary.app, geary.install), (App::Geary, Install::Native));
+    assert_eq!((geary.app.id, geary.install), ("geary", Install::Native));
     assert_eq!(geary.profile, home.join(".config/geary"));
     assert_eq!(geary.profile_name, "");
     assert!(geary.problems.is_empty(), "{:?}", geary.problems);

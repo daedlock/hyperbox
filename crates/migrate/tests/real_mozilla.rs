@@ -1,4 +1,4 @@
-//! `scan` on the config files that the real apps wrote (tests/fixtures/real/<app>):
+//! `scan` on the config files that the real apps wrote (tests/fixtures/real/<app>/native):
 //! Thunderbird 153.8.0esr (Debian), Betterbird 153.9.0esr-bb15 and SeaMonkey 2.53.24 (the
 //! Linux builds). Each account came from the app's own setup screens, against a test mail
 //! server. The expected values are what each app shows in its account settings. The files are
@@ -6,7 +6,7 @@
 
 use hyperbox_core::contract::model::Security;
 use hyperbox_migrate::{
-    AccountKind, App, Check, FoundAccount, FoundApp, Install, Os, Roots, Server, SignIn, scan,
+    AccountKind, Check, FoundAccount, FoundApp, Install, Platform, Roots, Server, SignIn, scan,
 };
 use std::path::{Path, PathBuf};
 
@@ -14,10 +14,11 @@ fn home(app: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/real")
         .join(app)
+        .join("native")
 }
 
 fn scan_home(app: &str) -> Vec<FoundApp> {
-    scan(&Roots::under(&home(app), Os::Linux))
+    scan(&Roots::under(&home(app), Platform::Linux))
 }
 
 fn server(host: &str, port: u16, security: Option<Security>, user: &str) -> Server {
@@ -73,17 +74,17 @@ fn assert_accounts(found: &FoundApp, expected: &[FoundAccount]) {
 #[test]
 fn thunderbird() {
     let apps = scan_home("thunderbird");
-    let profiles: Vec<(&str, App, Install)> = apps
+    let profiles: Vec<(&str, &str, Install)> = apps
         .iter()
-        .map(|a| (a.profile_name.as_str(), a.app, a.install))
+        .map(|a| (a.profile_name.as_str(), a.app.id, a.install))
         .collect();
     // The empty `Default=1` profile from the first start has no prefs.js and is not shown;
     // the `[Install…]` profile comes first.
     assert_eq!(
         profiles,
         [
-            ("default-default", App::Thunderbird, Install::Native),
-            ("second", App::Thunderbird, Install::Native),
+            ("default-default", "thunderbird", Install::Native),
+            ("second", "thunderbird", Install::Native),
         ]
     );
     let base = home("thunderbird").join(".thunderbird");
@@ -170,7 +171,7 @@ fn betterbird() {
     let bb = &apps[0];
     // Betterbird 153 writes `~/.config/thunderbird`, Thunderbird's folder: the profile's
     // compatibility.ini tells it apart.
-    assert_eq!((bb.app, bb.install), (App::Betterbird, Install::Native));
+    assert_eq!((bb.app.id, bb.install), ("betterbird", Install::Native));
     assert_eq!(
         bb.profile,
         home("betterbird").join(".config/thunderbird/yhl9u7m1.default-default")
@@ -213,7 +214,7 @@ fn seamonkey() {
     let apps = scan_home("seamonkey");
     assert_eq!(apps.len(), 1, "{apps:#?}");
     let sm = &apps[0];
-    assert_eq!((sm.app, sm.install), (App::SeaMonkey, Install::Native));
+    assert_eq!((sm.app.id, sm.install), ("seamonkey", Install::Native));
     assert_eq!(
         sm.profile,
         home("seamonkey").join(".mozilla/seamonkey/7yblegpi.default")

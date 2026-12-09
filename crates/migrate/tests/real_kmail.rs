@@ -2,7 +2,7 @@
 //!
 //! KMail 6.3.3 (KDE Gear 24.12.3, Akonadi, Debian trixie) wrote these files. Each account was
 //! made through the app's own Account Assistant against a test mail server, and then changed
-//! in KMail's own account and identity dialogs (the name "Work", the alias of alice). `home`
+//! in KMail's own account and identity dialogs (the name "Work", the alias of alice). `native`
 //! holds the files after these changes; `wizard` is the same home with the POP3 resource file
 //! as the assistant first wrote it (`useTLS=true`, before the change to SSL/TLS). The files are
 //! the app's own bytes, except that the `VCardFile` values (a path in the test user's home)
@@ -11,7 +11,7 @@
 
 use hyperbox_core::contract::model::Security;
 use hyperbox_migrate::{
-    AccountKind, App, Check, FoundAccount, Install, Os, Roots, Server, SignIn, scan,
+    AccountKind, Check, FoundAccount, Install, Platform, Roots, Server, SignIn, scan,
 };
 use std::path::Path;
 
@@ -104,14 +104,14 @@ fn expected() -> Vec<FoundAccount> {
 
 #[test]
 fn kmail_6_3_3() {
-    for name in ["home", "wizard"] {
+    for name in ["native", "wizard"] {
         let home = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/real/kmail")
             .join(name);
-        let apps = scan(&Roots::under(&home, Os::Linux));
+        let apps = scan(&Roots::under(&home, Platform::Linux));
         assert_eq!(apps.len(), 1, "{name}: {apps:#?}");
         let kmail = &apps[0];
-        assert_eq!((kmail.app, kmail.install), (App::KMail, Install::Native));
+        assert_eq!((kmail.app.id, kmail.install), ("kmail", Install::Native));
         assert_eq!(kmail.profile, home.join(".config"));
         assert_eq!(kmail.profile_name, "");
         assert!(kmail.problems.is_empty(), "{name}: {:?}", kmail.problems);

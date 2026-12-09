@@ -107,7 +107,7 @@ pub trait Platform: Sync {
 
     /// The system whose mail apps Hyperbox looks for accounts in (`hyperbox_migrate::scan`), or
     /// `None` where Hyperbox knows of none.
-    fn mail_apps_os(&self) -> Option<hyperbox_migrate::Os> {
+    fn mail_apps_platform(&self) -> Option<hyperbox_migrate::Platform> {
         None
     }
 }

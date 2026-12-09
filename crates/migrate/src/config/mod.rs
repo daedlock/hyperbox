@@ -20,11 +20,6 @@ pub(crate) enum ReadError {
     Unreadable,
 }
 
-/// Reads a config file, read-only, at most [`MAX_CONFIG`] bytes.
-pub(crate) fn read_config(path: &Path) -> Result<Vec<u8>, ReadError> {
-    read_at_most(path, MAX_CONFIG)
-}
-
 /// Reads a config file, read-only, at most `max` bytes.
 pub(crate) fn read_at_most(path: &Path, max: u64) -> Result<Vec<u8>, ReadError> {
     let kind = |e: std::io::Error| match e.kind() {
@@ -45,12 +40,6 @@ pub(crate) fn read_at_most(path: &Path, max: u64) -> Result<Vec<u8>, ReadError> 
         return Err(ReadError::Unreadable);
     }
     Ok(out)
-}
-
-/// Reads a small file, read-only. `None` when it is missing, unreadable or larger than
-/// [`MAX_SMALL`].
-pub(crate) fn read_small(path: &Path) -> Option<Vec<u8>> {
-    read_at_most(path, MAX_SMALL).ok()
 }
 
 /// Splits `Name <address>` (or a bare address) into its name and address.

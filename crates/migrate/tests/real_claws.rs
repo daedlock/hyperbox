@@ -2,7 +2,7 @@
 //!
 //! Claws Mail 4.3.1 (Debian trixie) wrote these files. Each account was made through the
 //! app's own setup screens against a test mail server: Work in the first-run wizard, the
-//! others in Configuration > Edit accounts > New. `home` is `accountrc` after the second exit
+//! others in Configuration > Edit accounts > New. `native` is `accountrc` after the second exit
 //! (`config_version=5`); `first-run` is the same file after the first exit
 //! (`config_version=-1`), which Claws writes before it migrates. The files are the app's own
 //! bytes, except that the `signature_path` values (a path in the test user's home) are empty.
@@ -10,7 +10,7 @@
 
 use hyperbox_core::contract::model::Security;
 use hyperbox_migrate::{
-    AccountKind, App, Check, FoundAccount, Install, Os, Roots, Server, SignIn, scan,
+    AccountKind, Check, FoundAccount, Install, Platform, Roots, Server, SignIn, scan,
 };
 use std::path::Path;
 
@@ -128,17 +128,14 @@ fn expected() -> Vec<FoundAccount> {
 
 #[test]
 fn claws_mail_4_3_1() {
-    for name in ["home", "first-run"] {
+    for name in ["native", "first-run"] {
         let home = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/real/claws")
             .join(name);
-        let apps = scan(&Roots::under(&home, Os::Linux));
+        let apps = scan(&Roots::under(&home, Platform::Linux));
         assert_eq!(apps.len(), 1, "{name}: {apps:#?}");
         let claws = &apps[0];
-        assert_eq!(
-            (claws.app, claws.install),
-            (App::ClawsMail, Install::Native)
-        );
+        assert_eq!((claws.app.id, claws.install), ("claws", Install::Native));
         assert_eq!(claws.profile, home.join(".claws-mail"));
         assert_eq!(claws.profile_name, "");
         assert!(claws.problems.is_empty(), "{name}: {:?}", claws.problems);

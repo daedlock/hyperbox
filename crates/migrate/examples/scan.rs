@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use hyperbox_migrate::{AccountKind, Os, Roots, Server, scan};
+use hyperbox_migrate::{AccountKind, Platform, Roots, Server, scan};
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -13,14 +13,14 @@ fn main() {
         eprintln!("usage: scan <home> [linux|macos]");
         std::process::exit(2);
     };
-    let os = match args.next().as_deref() {
-        Some("macos") => Os::MacOs,
-        _ => Os::Linux,
+    let platform = match args.next().as_deref() {
+        Some("macos") => Platform::MacOs,
+        _ => Platform::Linux,
     };
-    for app in scan(&Roots::under(Path::new(&home), os)) {
+    for app in scan(&Roots::under(Path::new(&home), platform)) {
         println!(
             "{} {:?} profile={:?} {}",
-            app.app.name(),
+            app.app.name,
             app.install,
             app.profile_name,
             app.profile.display()

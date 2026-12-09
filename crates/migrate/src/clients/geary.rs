@@ -1,71 +1,76 @@
 //! Geary: one `geary.ini` per account. An account from GNOME Online Accounts has its servers
 //! in GOA's `accounts.conf`. The passwords are in the keyring and are never read.
 
-use super::{flatpak, kind_for, read_noting};
+use super::kind_for;
+use crate::client::{Base, Files, Location, MailClient, Profile};
 use crate::config::ini::Ini;
-use crate::config::{mailbox, read_small};
-use crate::found::{AccountKind, App, FoundAccount, FoundApp, Install, Server, SignIn};
-use crate::roots::Roots;
+use crate::config::mailbox;
+use crate::found::{AccountKind, App, FoundAccount, Install, Server, SignIn};
+use crate::roots::Platform::Linux;
 use hyperbox_core::contract::model::Security;
 
-pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
-    let goa = read_small(&roots.config_home.join("goa-1.0/accounts.conf")).map(|b| Ini::parse(&b));
-    for (install, dir) in [
-        (Install::Native, roots.config_home.join("geary")),
-        (
-            Install::Flatpak,
-            flatpak(roots, "org.gnome.Geary").join("config/geary"),
-        ),
-    ] {
-        let names: Vec<_> = super::entries(&dir, |e| e.file_type().is_ok_and(|t| t.is_dir()))
-            .into_iter()
-            .map(|e| e.path())
-            .collect();
-        let mut found = FoundApp {
-            app: App::Geary,
-            install,
-            profile: dir.clone(),
-            profile_name: String::new(),
-            accounts: Vec::new(),
-            problems: Vec::new(),
-        };
-        let mut accounts: Vec<Ini> = names
+pub(super) struct Geary;
+
+impl MailClient for Geary {
+    fn app(&self) -> App {
+        App {
+            id: "geary",
+            name: "Geary",
+        }
+    }
+
+    fn locations(&self) -> &'static [Location] {
+        &[
+            Location {
+                platform: Linux,
+                install: Install::Native,
+                base: Base::XdgConfig,
+                path: "geary",
+            },
+            Location {
+                platform: Linux,
+                install: Install::Flatpak("org.gnome.Geary"),
+                base: Base::XdgConfig,
+                path: "geary",
+            },
+        ]
+    }
+
+    /// One folder for each account, with its `geary.ini`. GNOME Online Accounts runs outside
+    /// the Flatpak: its file is in the person's own config folder for every install.
+    fn accounts(&self, profile: &Profile, files: &mut Files) -> Vec<FoundAccount> {
+        let goa_file = files.roots().config_home.join("goa-1.0/accounts.conf");
+        let goa = files.read_small(&goa_file).map(|b| Ini::parse(&b));
+        let folders = files.entries(&profile.dir, |e| e.file_type().is_ok_and(|t| t.is_dir()));
+        let mut inis: Vec<Ini> = folders
             .iter()
-            .filter_map(|dir| read_noting(&dir.join("geary.ini"), &mut found.problems))
+            .filter_map(|folder| files.read(&folder.path().join("geary.ini")))
             .map(|bytes| Ini::parse(&bytes))
             .collect();
         // Geary lists its accounts by `ordinal`; a GOA account's folder name says nothing of it.
-        accounts.sort_by_key(|ini| ini.int("Account", "ordinal").unwrap_or(i64::MAX));
-        for ini in &accounts {
-            read_account(ini, goa.as_ref(), &mut found);
-        }
-        if !found.accounts.is_empty() || !found.problems.is_empty() {
-            out.push(found);
-        }
+        inis.sort_by_key(|ini| ini.int("Account", "ordinal").unwrap_or(i64::MAX));
+        inis.iter()
+            .filter_map(|ini| read_account(ini, goa.as_ref()))
+            .collect()
     }
 }
 
-fn read_account(ini: &Ini, goa: Option<&Ini>, found: &mut FoundApp) {
+fn read_account(ini: &Ini, goa: Option<&Ini>) -> Option<FoundAccount> {
     if ini.text("Metadata", "status") == Some("removed") {
-        return;
+        return None;
     }
     let mailboxes: Vec<(Option<String>, String)> = ini
         .list("Account", "sender_mailboxes")
         .iter()
         .filter_map(|m| mailbox(m))
         .collect();
-    let Some((display_name, address)) = mailboxes.first().cloned() else {
-        return;
-    };
+    let (display_name, address) = mailboxes.first().cloned()?;
     let label = ini.text("Account", "label").unwrap_or(&address).to_owned();
     let goa_id = ini.text("Metadata", "goa_id");
     let (kind, sign_in) = match (ini.text("Account", "service_provider"), goa_id) {
         (Some("gmail"), _) => (AccountKind::Google, SignIn::Password),
         (Some("outlook"), _) => (AccountKind::Microsoft, SignIn::Password),
-        (_, Some(id)) => match goa.and_then(|goa| from_goa(goa, id)) {
-            Some(found) => found,
-            None => return,
-        },
+        (_, Some(id)) => from_goa(goa?, id)?,
         _ => {
             let imap = server(ini, "Incoming", &address, 993, 143);
             let mut smtp = server(ini, "Outgoing", &address, 465, 587);
@@ -78,14 +83,14 @@ fn read_account(ini: &Ini, goa: Option<&Ini>, found: &mut FoundApp) {
             (kind_for(imap, Some(smtp)), SignIn::Password)
         }
     };
-    found.accounts.push(FoundAccount {
+    Some(FoundAccount {
         address,
         display_name,
         label,
         kind,
         sign_in,
         other_addresses: mailboxes.into_iter().skip(1).map(|(_, a)| a).collect(),
-    });
+    })
 }
 
 /// `[Incoming]` or `[Outgoing]` of a manual account.
@@ -151,18 +156,4 @@ fn split_host(text: &str) -> (String, Option<i64>) {
         }
         _ => (text.to_owned(), None),
     }
-}
-
-#[cfg(test)]
-pub(crate) fn parse_for_fuzz(bytes: &[u8]) {
-    let ini = Ini::parse(bytes);
-    let mut found = FoundApp {
-        app: App::Geary,
-        install: Install::Native,
-        profile: std::path::PathBuf::from("/"),
-        profile_name: String::new(),
-        accounts: Vec::new(),
-        problems: Vec::new(),
-    };
-    read_account(&ini, Some(&ini), &mut found);
 }

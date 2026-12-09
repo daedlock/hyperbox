@@ -2,48 +2,41 @@
 
 use std::path::{Path, PathBuf};
 
-/// The system the other apps run on. It picks the paths to look in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Os {
+/// The system the other apps run on: each [`Location`](crate::Location) is for one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Platform {
     Linux,
     MacOs,
 }
 
-/// Where to look for other apps.
+/// Where to look for other apps: the person's own folders, outside any sandbox.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Roots {
     pub home: PathBuf,
     /// `$XDG_CONFIG_HOME`, else `~/.config`.
     pub config_home: PathBuf,
-    /// `$XDG_DATA_HOME`, else `~/.local/share`.
-    pub data_home: PathBuf,
-    pub os: Os,
+    pub platform: Platform,
 }
 
 impl Roots {
-    /// The roots of this user: `$HOME` and the XDG variables. `None` when `$HOME` is not set or
-    /// not absolute.
-    pub fn from_env(os: Os) -> Option<Roots> {
+    /// The roots of this user: `$HOME` and `$XDG_CONFIG_HOME`. `None` when `$HOME` is not set
+    /// or not absolute.
+    pub fn from_env(platform: Platform) -> Option<Roots> {
         let home = absolute(std::env::var_os("HOME").map(PathBuf::from))?;
-        let xdg = |name: &str, fallback: &str| {
-            absolute(std::env::var_os(name).map(PathBuf::from))
-                .unwrap_or_else(|| home.join(fallback))
-        };
         Some(Roots {
-            config_home: xdg("XDG_CONFIG_HOME", ".config"),
-            data_home: xdg("XDG_DATA_HOME", ".local/share"),
+            config_home: absolute(std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))
+                .unwrap_or_else(|| home.join(".config")),
             home,
-            os,
+            platform,
         })
     }
 
-    /// Roots under one home with the XDG defaults, as a test or a Flatpak sandbox sees them.
-    pub fn under(home: &Path, os: Os) -> Roots {
+    /// Roots under one home with the XDG default, as a test sees them.
+    pub fn under(home: &Path, platform: Platform) -> Roots {
         Roots {
             home: home.to_path_buf(),
             config_home: home.join(".config"),
-            data_home: home.join(".local/share"),
-            os,
+            platform,
         }
     }
 }

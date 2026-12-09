@@ -185,7 +185,7 @@ fn scan_within(roots: Roots, limit: Duration) -> Vec<hyperbox_migrate::FoundApp>
     };
     for app in &found {
         for problem in &app.problems {
-            log::info!("{}: {problem:?}", app.app.name());
+            log::info!("{}: {problem:?}", app.app.name);
         }
     }
     found
@@ -210,7 +210,7 @@ fn within<T: Send + 'static>(
 /// The roots a scan reads, and whether they are a fake home: this user's, or
 /// `HYPERBOX_IMPORT_HOME` in a debug build.
 fn roots() -> Option<(Roots, bool)> {
-    let os = crate::platform::current().mail_apps_os()?;
+    let platform = crate::platform::current().mail_apps_platform()?;
     let fake = cfg!(debug_assertions)
         .then(|| std::env::var_os("HYPERBOX_IMPORT_HOME"))
         .flatten()
@@ -218,8 +218,8 @@ fn roots() -> Option<(Roots, bool)> {
     match fake {
         // A relative home is in the source tree, as the tests name it: the QML tests run from
         // the workspace (`hb.py qmltest`) or from this crate (`cargo test`).
-        Some(home) => Some((Roots::under(&source_tree().join(home), os), true)),
-        None => Roots::from_env(os).map(|roots| (roots, false)),
+        Some(home) => Some((Roots::under(&source_tree().join(home), platform), true)),
+        None => Roots::from_env(platform).map(|roots| (roots, false)),
     }
 }
 

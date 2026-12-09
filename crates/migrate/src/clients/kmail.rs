@@ -4,11 +4,11 @@
 //! KConfig does not write a value that is equal to its default, so a missing key means the
 //! default of KMail's own settings, not "unknown".
 
-use super::{flatpak, kind_for, read_noting, sign_in};
+use super::{kind_for, sign_in};
+use crate::client::{Base, Files, Location, MailClient, Profile};
 use crate::config::ini::Ini;
-use crate::config::read_small;
-use crate::found::{AccountKind, App, FoundAccount, FoundApp, Install, Server, SignIn};
-use crate::roots::Roots;
+use crate::found::{AccountKind, App, FoundAccount, Install, Server, SignIn};
+use crate::roots::Platform::Linux;
 use hyperbox_core::contract::model::Security;
 use std::collections::HashMap;
 use std::path::Path;
@@ -24,87 +24,85 @@ const IMAP_PORT: u16 = 993;
 /// MailTransport's defaults: SSL/TLS, and port 587 for every encryption.
 const SMTP_PORT: u16 = 587;
 
-pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
-    for (install, config) in [
-        (Install::Native, roots.config_home.clone()),
-        (
-            Install::Flatpak,
-            flatpak(roots, "org.kde.kontact").join("config"),
-        ),
-        (
-            Install::Flatpak,
-            flatpak(roots, "org.kde.kmail2").join("config"),
-        ),
-        (
-            Install::Snap,
-            roots.home.join("snap/kontact/current/.config"),
-        ),
-    ] {
-        if !config.join("emailidentities").is_file() && !config.join("akonadi/agentsrc").is_file() {
-            continue;
-        }
-        if let Some(found) = read(install, &config) {
-            out.push(found);
-        }
-    }
-}
+pub(super) struct KMail;
 
-fn read(install: Install, config: &Path) -> Option<FoundApp> {
-    let mut found = FoundApp {
-        app: App::KMail,
-        install,
-        profile: config.to_path_buf(),
-        profile_name: String::new(),
-        accounts: Vec::new(),
-        problems: Vec::new(),
-    };
-    let identities = Identities::new(
-        read_noting(&config.join("emailidentities"), &mut found.problems)
-            .map(|b| Ini::parse(&b))
-            .unwrap_or_default(),
-    );
-    let transports = read_noting(&config.join("mailtransports"), &mut found.problems)
-        .map(|b| Ini::parse(&b))
-        .unwrap_or_default();
-    let resource = |e: &std::fs::DirEntry| {
-        e.file_name().to_str().is_some_and(|n| {
-            [
-                "akonadi_imap_resource_",
-                "akonadi_gmail_resource_",
-                "akonadi_pop3_resource_",
-            ]
-            .iter()
-            .any(|p| n.starts_with(p))
-                && n.ends_with("rc")
-        })
-    };
-    let resources: Vec<String> = super::entries(config, resource)
-        .into_iter()
-        .filter_map(|e| e.file_name().into_string().ok())
-        .collect();
-    for file in resources {
-        let instance = file.trim_end_matches("rc");
-        let Some(bytes) = read_noting(&config.join(&file), &mut found.problems) else {
-            continue;
-        };
-        let rc = Ini::parse(&bytes);
-        let name = agent_name(config, instance);
-        if instance.starts_with("akonadi_imap_resource_")
-            || instance.starts_with("akonadi_gmail_resource_")
-        {
-            if let Some(account) = imap_account(&rc, &identities, &transports, name) {
-                found.accounts.push(account);
-            }
-        } else if let Some(account) = pop_account(&rc, &identities, name) {
-            found.accounts.push(account);
+impl MailClient for KMail {
+    fn app(&self) -> App {
+        App {
+            id: "kmail",
+            name: "KMail",
         }
     }
-    (!found.accounts.is_empty() || !found.problems.is_empty()).then_some(found)
+
+    /// KMail's files are in the config folder itself.
+    fn locations(&self) -> &'static [Location] {
+        &[
+            Location {
+                platform: Linux,
+                install: Install::Native,
+                base: Base::XdgConfig,
+                path: "",
+            },
+            Location {
+                platform: Linux,
+                install: Install::Flatpak("org.kde.kontact"),
+                base: Base::XdgConfig,
+                path: "",
+            },
+        ]
+    }
+
+    fn accounts(&self, profile: &Profile, files: &mut Files) -> Vec<FoundAccount> {
+        let config = &profile.dir;
+        let identities = Identities::new(
+            files
+                .read(&config.join("emailidentities"))
+                .map(|b| Ini::parse(&b))
+                .unwrap_or_default(),
+        );
+        let transports = files
+            .read(&config.join("mailtransports"))
+            .map(|b| Ini::parse(&b))
+            .unwrap_or_default();
+        let resource = |e: &std::fs::DirEntry| {
+            e.file_name().to_str().is_some_and(|n| {
+                [
+                    "akonadi_imap_resource_",
+                    "akonadi_gmail_resource_",
+                    "akonadi_pop3_resource_",
+                ]
+                .iter()
+                .any(|p| n.starts_with(p))
+                    && n.ends_with("rc")
+            })
+        };
+        let resources: Vec<String> = files
+            .entries(config, resource)
+            .into_iter()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        let mut accounts = Vec::new();
+        for file in resources {
+            let instance = file.trim_end_matches("rc");
+            let Some(bytes) = files.read(&config.join(&file)) else {
+                continue;
+            };
+            let rc = Ini::parse(&bytes);
+            let name = agent_name(config, instance, files);
+            let account = if instance.starts_with("akonadi_pop3_resource_") {
+                pop_account(&rc, &identities, name)
+            } else {
+                imap_account(&rc, &identities, &transports, name)
+            };
+            accounts.extend(account);
+        }
+        accounts
+    }
 }
 
 /// The name the person gave a resource: `akonadi/agent_config_<instance>`, `[Agent] Name`.
-fn agent_name(config: &Path, instance: &str) -> Option<String> {
-    let bytes = read_small(
+fn agent_name(config: &Path, instance: &str, files: &mut Files) -> Option<String> {
+    let bytes = files.read_small(
         &config
             .join("akonadi")
             .join(format!("agent_config_{instance}")),
@@ -294,15 +292,4 @@ fn port(value: Option<i64>, default: u16) -> u16 {
         .and_then(|p| u16::try_from(p).ok())
         .filter(|p| *p != 0)
         .unwrap_or(default)
-}
-
-#[cfg(test)]
-pub(crate) fn parse_for_fuzz(bytes: &[u8]) {
-    let ini = Ini::parse(bytes);
-    let identities = Identities::new(Ini::parse(bytes));
-    let _ = imap_account(&ini, &identities, &ini, None);
-    let _ = pop_account(&ini, &identities, None);
-    for group in ini.groups() {
-        let _ = smtp(&ini, group);
-    }
 }

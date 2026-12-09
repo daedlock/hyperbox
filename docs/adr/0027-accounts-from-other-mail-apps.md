@@ -18,11 +18,13 @@ Hyperbox finds the accounts of other mail apps on this computer and offers them 
 - the sign-in kind (password, OAuth, other).
 
 It reads these files, read-only:
-- Thunderbird, Betterbird and SeaMonkey (native, Flatpak, Snap, and the macOS folders): `profiles.ini`, and `prefs.js`, `user.js` and `compatibility.ini` of each profile. Betterbird 153 writes the same folder as Thunderbird (`~/.config/thunderbird`); the install folder that `compatibility.ini` names tells the two apps apart.
-- Geary: `geary.ini` of each account, and GNOME Online Accounts' `accounts.conf` for the accounts that it holds.
+- Thunderbird, Betterbird and SeaMonkey: `profiles.ini`, and `prefs.js`, `user.js` and `compatibility.ini` of each profile. Betterbird keeps its profiles in Thunderbird's folders on every system (betterbird.eu/support): a profile is Betterbird's when `compatibility.ini` says that Betterbird opened it last (`LastAppDir`), else Thunderbird's.
+- Geary: `geary.ini` of each account, and GNOME Online Accounts' `accounts.conf` for the accounts that it holds. GNOME Online Accounts runs outside the Flatpak, so its file is in the person's own config folder for every install.
 - KMail: `akonadi_imap_resource_*rc`, `akonadi_gmail_resource_*rc`, `akonadi_pop3_resource_*rc`, the resource names in `akonadi/agent_config_<instance>`, `emailidentities`, `mailtransports`.
-- Evolution: `sources/*.source`.
+- Evolution: `sources/*.source`, when Evolution's own `mail` folder is there (GNOME Calendar and Contacts make `sources/` without Evolution).
 - Claws Mail: `accountrc`, in the numbers of 3.14 and later and in the older ones (Claws changes them only at its next start).
+
+Where each app keeps these files, for each system and install, is the support matrix below.
 
 ### What Hyperbox never reads
 - Passwords and tokens of other apps: `logins.json`, `key4.db`, the `password` keys of old Claws Mail files, the Secret Service, KWallet, the Keychain. The person signs in again in Hyperbox: a password, or Google or Microsoft in the browser.
@@ -43,8 +45,52 @@ It reads these files, read-only:
 - A POP account is shown, but Hyperbox cannot add it: Hyperbox does not read POP.
 - An account whose address is already an account of Hyperbox (or another address of one, in any case) is shown, but cannot be added again. A browser sign-in can pick another account than the one asked for: the summary then names the account that came in, and the one asked for is skipped with "You signed in to <address> instead." When that other account was in the queue too, it is not asked for again. An account that the provider says is in Hyperbox already is skipped with "The account you signed in to is already in Hyperbox."
 
+### The clients
+Each mail app is one struct that implements `MailClient` (`crates/migrate/src/clients/<app>.rs`):
+
+```rust
+pub trait MailClient: Sync {
+    fn app(&self) -> App;                                   // { id: "claws", name: "Claws Mail" }
+    fn locations(&self) -> &'static [Location];             // the support matrix is this data
+    fn profiles(&self, dir: &Path, files: &mut Files) -> Vec<Profile>; // default: the folder
+    fn accounts(&self, profile: &Profile, files: &mut Files) -> Vec<FoundAccount>;
+}
+pub struct Location { pub platform: Platform, pub install: Install, pub base: Base, pub path: &'static str }
+pub enum Install { Native, Flatpak(&'static str /* app ID */), Snap(&'static str /* name */) }
+pub enum Base { Home, XdgConfig, App }  // App: ~/.var/app/<id> (Flatpak), ~/snap/<name> (Snap)
+pub static CLIENTS: &[&dyn MailClient] = &[&Thunderbird, &Betterbird, &SeaMonkey, &Geary, &KMail, &Evolution, &ClawsMail];
+```
+
+`scan()` is the only code that walks the clients: for each client of `CLIENTS` and each of its locations on this platform, it lists the profiles and reads their accounts. The rules are the same for every client and are in `scan.rs` and `Files`, never in a client:
+- `Files` reads only regular files, of at most 8 MiB (1 MiB for the small files), read-only; a file that is there but does not read (no permission, too large, a FIFO, a link that loops) is a `ScanProblem`, told once even when two clients read it. A folder gives at most 512 entries of the kind a client looks for.
+- A profile folder is read once, by the first client that lists it: a link, two locations that are one folder (the Claws Mail Flatpak uses `~/.claws-mail`, so the scan finds it as the native app), and the folders that Thunderbird and Betterbird share.
+- At most 32 profiles of a location and 64 accounts of a profile. A profile name shows only when it tells two found profiles apart.
+- A person's name that is empty, or that is the address (any case, spaces around it), is no name: Evolution and other apps often hold the address there, and Hyperbox never sends with the address as the sender name.
+
+The bridge and the UI name no client: they show `App.id` and `App.name`.
+
+**To add a client**: one new file with one struct, one line in `CLIENTS` (and its `mod` line), and the files that the real app wrote, at their place in a home folder, in `crates/migrate/tests/fixtures/real/<id>/native/` with `expected.txt` (`HYPERBOX_BLESS=1 cargo test -p hyperbox-migrate --test conformance` writes it; compare it with what the app shows). Then paste the table that the conformance test prints into the matrix below. The crate doc (`lib.rs`) has the same recipe.
+
+**The conformance test** (`crates/migrate/tests/conformance.rs`) runs for every client with no test code of its own: the fixture finds exactly `expected.txt`, from this client only; the same files at each location of the client, on its platform, find the same accounts with that location's install; each file cut short, cut at random, with random bytes, empty, a folder, a FIFO, a looping link, too large or with no permission never panics or hangs, and adds no account; a profile whose files are all empty, unreadable, too large or looping links, a location folder that is a looping link and no folder give no account. The tests in `real_<app>.rs` compare the scan with what each real app shows, for each install that the real app ran in.
+
+**The support matrix** is made from `CLIENTS`; the conformance test fails when this table is not the same (`~/.config` is `$XDG_CONFIG_HOME`):
+
+<!-- support-matrix:start -->
+| App | Linux | Linux Flatpak | Linux Snap | macOS |
+| --- | --- | --- | --- | --- |
+| Thunderbird | `~/.thunderbird`<br>`~/.config/thunderbird` | `~/.var/app/org.mozilla.thunderbird/.thunderbird`<br>`~/.var/app/org.mozilla.thunderbird_esr/.thunderbird`<br>`~/.var/app/org.mozilla.Thunderbird/.thunderbird` | `~/snap/thunderbird/common/.thunderbird` | `~/Library/Thunderbird` |
+| Betterbird | `~/.thunderbird`<br>`~/.config/thunderbird` | `~/.var/app/eu.betterbird.Betterbird/.thunderbird` | — | `~/Library/Thunderbird` |
+| SeaMonkey | `~/.mozilla/seamonkey` | — | — | `~/Library/Application Support/SeaMonkey` |
+| Geary | `~/.config/geary` | `~/.var/app/org.gnome.Geary/config/geary` | — | — |
+| KMail | `~/.config` | `~/.var/app/org.kde.kontact/config` | — | — |
+| Evolution | `~/.config/evolution` | `~/.var/app/org.gnome.Evolution/config/evolution` | — | — |
+| Claws Mail | `~/.claws-mail` | `~/.claws-mail` | — | `~/.claws-mail` |
+<!-- support-matrix:end -->
+
+Not in the matrix, because the install does not exist (checked 2026-12-09): a Snap of Betterbird, SeaMonkey, Geary, Evolution, KMail or Kontact, or Claws Mail (only `claws-mail-moon127`, an old 3.19.1 build of one person); a Flatpak of SeaMonkey, or of KMail on its own (`org.kde.kmail2` is not on Flathub; KMail is in `org.kde.kontact`); Geary, Evolution and KMail on macOS.
+
 ### Code
-- **Crate `hyperbox-migrate`** (no Qt, no store, no network): `scan(&Roots)` gives the apps and their accounts. All paths come from a `Roots` value, so tests use fake homes with each app's real file layout (example.com addresses only). Every config parser takes untrusted bytes and never panics (a fuzz test). A config file that is there but does not read is a `ScanProblem` of its app. It depends only on `hyperbox-core`.
+- **Crate `hyperbox-migrate`** (no Qt, no store, no network): `scan(&Roots)` gives the apps and their accounts (see The clients). All paths come from a `Roots` value, so tests use fake homes with each app's real file layout. Every config parser takes untrusted bytes and never panics (a fuzz test of the parsers, and the conformance test of each client). It depends only on `hyperbox-core`.
 - **Limits.** The scan never blocks the GUI thread: it runs on a thread of its own, and a scan that takes longer than 3 s (a home on a network disk that does not answer) gives no answer, so the chooser shows no card. It reads only regular files, of at most 8 MiB (prefs.js, user.js, accountrc, geary.ini, KMail's resource files, `emailidentities` and `mailtransports`) or 1 MiB (profiles.ini, compatibility.ini, a .source file, GNOME Online Accounts' file, KMail's `akonadi/agent_config_<instance>`), never a FIFO or a device. A link that loops is a file that does not read. It reads at most 512 entries of a folder, 32 profiles of an app and 64 accounts of a profile. The 512 entries count only the entries that the scan looks for (KMail's resource files, Evolution's .source files, Geary's account folders): `~/.config` holds the files of all apps, and they do not push an account out. The INI parser finds a group through an index, a list gives each item once, and KMail finds the identity of each resource through an index: the time of a scan grows with the size of its files, not with the square of the size. A broken, empty, half-written or unreadable file gives no account and no error on the page.
 - **Bridge `Migrate`** (the app crate): `scan()` answers with the JSON of the apps and their accounts in `scanned`; an older scan's answer is dropped. One scan thread runs at a time: a scan that did not end (a disk that does not answer) can stay blocked, and a new scan waits for it, in its own time limit, so the page adds no thread on each visit. `keepNames(address, label, name)` gives a saved account the other app's names. Each account carries the `found` answer of `AccountSetup`, so the add account flow takes it unchanged. The system to look on comes from `platform::current()`. In the demo the answer is empty. A debug build reads `HYPERBOX_IMPORT_HOME` as the home to scan, in the demo too (tests and captures).
 - **The flow** is a queue in `AddAccount.qml` over its existing steps: the password check, the server settings form, the Google and Microsoft browser sign-in, the calendar step and the save. `ImportList.qml` is the choose step's list.

@@ -1,6 +1,6 @@
-//! Fuzz-style checks: every cut of every fixture file, and seeded random changes of them, go
-//! through each config parser and account reader. Nothing may panic or hang. Seeded, so a
-//! failure repeats.
+//! Fuzz-style checks of the shared config parsers: every cut of every fixture file, and seeded
+//! random changes of them. Nothing may panic or hang. Seeded, so a failure repeats. Each
+//! client's reader gets the same through the scan, in `tests/conformance.rs`.
 
 use crate::config::{ini::Ini, mailbox, prefs::Prefs};
 use std::path::Path;
@@ -175,7 +175,6 @@ fn parse_configs(bytes: &[u8]) {
         prefs.str("x"),
     );
     let _ = mailbox(&String::from_utf8_lossy(bytes));
-    crate::scan::parse_for_fuzz(bytes);
 }
 
 #[test]

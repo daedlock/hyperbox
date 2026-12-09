@@ -48,8 +48,8 @@ impl Platform for MacOS {
         "macOS app"
     }
 
-    fn mail_apps_os(&self) -> Option<hyperbox_migrate::Os> {
-        Some(hyperbox_migrate::Os::MacOs)
+    fn mail_apps_platform(&self) -> Option<hyperbox_migrate::Platform> {
+        Some(hyperbox_migrate::Platform::MacOs)
     }
 
     /// Cocoa draws the menu bar at the top of the screen (MacMenuBar).

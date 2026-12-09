@@ -1,13 +1,12 @@
-//! Thunderbird, Betterbird and SeaMonkey: `profiles.ini` and each profile's `prefs.js` (and
-//! `user.js`, and `compatibility.ini` to tell Betterbird from Thunderbird). The passwords
-//! (`logins.json`, `key4.db`) are never read.
+//! What Thunderbird, Betterbird and SeaMonkey share: `profiles.ini`, each profile's `prefs.js`
+//! and `user.js`, and `compatibility.ini`, which names the app that opened a profile last. The
+//! passwords (`logins.json`, `key4.db`) are never read.
 
-use super::{flatpak, kind_for, port_or, read_noting, same_place, sign_in};
+use super::{kind_for, port_or, sign_in};
+use crate::client::{Files, Profile};
 use crate::config::ini::Ini;
 use crate::config::prefs::Prefs;
-use crate::config::read_small;
-use crate::found::{AccountKind, App, FoundAccount, FoundApp, Install, Server};
-use crate::roots::{Os, Roots};
+use crate::found::{AccountKind, FoundAccount, Server};
 use hyperbox_core::contract::model::Security;
 use std::path::{Path, PathBuf};
 
@@ -20,83 +19,9 @@ const AUTH_OAUTH2: i64 = 10;
 const SOCKET_STARTTLS: i64 = 2;
 const SOCKET_TLS: i64 = 3;
 
-pub(super) fn scan(roots: &Roots, out: &mut Vec<FoundApp>) {
-    let mut seen = Vec::new();
-    for (app, install, base) in bases(roots) {
-        if !base.join("profiles.ini").is_file() || same_place(&mut seen, &base) {
-            continue;
-        }
-        let first = out.len();
-        for (name, dir) in profiles(&base) {
-            if let Some(found) = profile(app, install, &dir, name) {
-                out.push(found);
-            }
-        }
-        // A name shows only when it tells the found profiles apart. Thunderbird makes an empty
-        // profile at its first start, so most homes list two profiles but show one.
-        if out.len() - first < 2 {
-            for found in &mut out[first..] {
-                found.profile_name.clear();
-            }
-        }
-    }
-}
-
-/// The folders that hold a `profiles.ini`, for each app and install.
-fn bases(roots: &Roots) -> Vec<(App, Install, PathBuf)> {
-    let home = &roots.home;
-    match roots.os {
-        Os::Linux => vec![
-            (App::Thunderbird, Install::Native, home.join(".thunderbird")),
-            (
-                App::Thunderbird,
-                Install::Native,
-                roots.config_home.join("thunderbird"),
-            ),
-            (
-                App::Thunderbird,
-                Install::Flatpak,
-                flatpak(roots, "org.mozilla.Thunderbird").join(".thunderbird"),
-            ),
-            (
-                App::Thunderbird,
-                Install::Snap,
-                home.join("snap/thunderbird/common/.thunderbird"),
-            ),
-            (
-                App::Betterbird,
-                Install::Flatpak,
-                flatpak(roots, "eu.betterbird.Betterbird").join(".thunderbird"),
-            ),
-            (
-                App::SeaMonkey,
-                Install::Native,
-                home.join(".mozilla/seamonkey"),
-            ),
-        ],
-        Os::MacOs => vec![
-            (
-                App::Thunderbird,
-                Install::Native,
-                home.join("Library/Thunderbird"),
-            ),
-            (
-                App::Betterbird,
-                Install::Native,
-                home.join("Library/Betterbird"),
-            ),
-            (
-                App::SeaMonkey,
-                Install::Native,
-                home.join("Library/Application Support/SeaMonkey"),
-            ),
-        ],
-    }
-}
-
 /// The profiles of a `profiles.ini`: the one that opens first, then the others.
-fn profiles(base: &Path) -> Vec<(String, PathBuf)> {
-    let Some(bytes) = read_small(&base.join("profiles.ini")) else {
+pub(super) fn profiles(base: &Path, files: &mut Files) -> Vec<Profile> {
+    let Some(bytes) = files.read_small(&base.join("profiles.ini")) else {
         return Vec::new();
     };
     let ini = Ini::parse(&bytes);
@@ -129,27 +54,28 @@ fn profiles(base: &Path) -> Vec<(String, PathBuf)> {
     }
     list.sort_by_key(|(first, _, _)| !*first);
     list.into_iter()
-        .take(super::MAX_PROFILES)
-        .map(|(_, name, dir)| (name, dir))
+        .map(|(_, name, dir)| Profile { dir, name })
         .collect()
 }
 
-fn profile(app: App, install: Install, dir: &Path, name: String) -> Option<FoundApp> {
-    let mut found = FoundApp {
-        app: app_of(app, dir),
-        install,
-        profile: dir.to_path_buf(),
-        profile_name: name,
-        accounts: Vec::new(),
-        problems: Vec::new(),
-    };
+/// The install folder of the app that opened the profile last (`LastAppDir`), in ASCII lower
+/// case: `/usr/lib/thunderbird`, `/opt/betterbird`. `None` for a profile that no app opened.
+pub(super) fn last_app_dir(profile: &Profile, files: &mut Files) -> Option<String> {
+    let bytes = files.read_small(&profile.dir.join("compatibility.ini"))?;
+    Ini::parse(&bytes)
+        .text("Compatibility", "LastAppDir")
+        .map(str::to_ascii_lowercase)
+}
+
+/// The mail accounts of a profile: `prefs.js`, with `user.js` over it.
+pub(super) fn accounts(profile: &Profile, files: &mut Files) -> Vec<FoundAccount> {
     let mut prefs = Prefs::default();
-    if let Some(bytes) = read_noting(&dir.join("prefs.js"), &mut found.problems) {
-        prefs.add(&bytes);
+    for name in ["prefs.js", "user.js"] {
+        if let Some(bytes) = files.read(&profile.dir.join(name)) {
+            prefs.add(&bytes);
+        }
     }
-    if let Some(user) = read_noting(&dir.join("user.js"), &mut found.problems) {
-        prefs.add(&user);
-    }
+    let mut accounts = Vec::new();
     for account in prefs.list("mail.accountmanager.accounts") {
         let Some(server) = prefs.str(&format!("mail.account.{account}.server")) else {
             continue;
@@ -162,27 +88,10 @@ fn profile(app: App, install: Install, dir: &Path, name: String) -> Option<Found
         if matches!(kind, "imap" | "pop3" | "ews" | "owl")
             && let Some(account) = account_of(&prefs, server, kind, &identities)
         {
-            found.accounts.push(account);
+            accounts.push(account);
         }
     }
-    (!found.accounts.is_empty() || !found.problems.is_empty()).then_some(found)
-}
-
-/// Betterbird keeps its profiles in Thunderbird's folders (`~/.thunderbird`, and
-/// `~/.config/thunderbird` since Betterbird 153), so only the profile can tell the two apart.
-/// Its `compatibility.ini` names the install folder of the app that opened it last.
-fn app_of(app: App, dir: &Path) -> App {
-    if app != App::Thunderbird {
-        return app;
-    }
-    let Some(bytes) = read_small(&dir.join("compatibility.ini")) else {
-        return app;
-    };
-    let ini = Ini::parse(&bytes);
-    match ini.text("Compatibility", "LastAppDir") {
-        Some(last) if last.to_ascii_lowercase().contains("betterbird") => App::Betterbird,
-        _ => app,
-    }
+    accounts
 }
 
 fn account_of(
@@ -271,20 +180,4 @@ fn smtp(prefs: &Prefs, id: &str) -> Option<Server> {
         security,
         user: prefs.str(&key("username")).unwrap_or("").to_owned(),
     })
-}
-
-#[cfg(test)]
-pub(crate) fn parse_for_fuzz(bytes: &[u8]) {
-    let mut prefs = Prefs::default();
-    prefs.add(bytes);
-    for account in prefs.list("mail.accountmanager.accounts") {
-        let server = prefs
-            .str(&format!("mail.account.{account}.server"))
-            .unwrap_or("");
-        let identities = prefs.list(&format!("mail.account.{account}.identities"));
-        for kind in ["imap", "pop3", "ews"] {
-            let _ = account_of(&prefs, server, kind, &identities);
-        }
-    }
-    let _ = profiles(Path::new("/nonexistent"));
 }

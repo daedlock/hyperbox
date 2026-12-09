@@ -4,7 +4,7 @@
 //! (`account_setup::found_json`), with the other app's servers in it.
 
 use hyperbox_core::contract::model::{Account, CredentialRef, Endpoint, ProfileId, Security};
-use hyperbox_migrate::{AccountKind, App, Check, FoundAccount, FoundApp, Server, SignIn};
+use hyperbox_migrate::{AccountKind, Check, FoundAccount, FoundApp, Server, SignIn};
 use hyperbox_providers::discovery::{self, Candidate, Found, Step};
 use hyperbox_providers::{GENERIC, GOOGLE, MICROSOFT_365, PROTON, Profile};
 use serde_json::{Value, json};
@@ -19,8 +19,8 @@ pub(crate) fn apps_json(apps: &[FoundApp], accounts: &[Account]) -> Value {
             .filter(|app| !app.accounts.is_empty())
             .map(|app| {
                 json!({
-                    "app": app_key(app.app),
-                    "name": app.app.name(),
+                    "app": app.app.id,
+                    "name": app.app.name,
                     "profile_name": app.profile_name,
                     "accounts": app
                         .accounts
@@ -258,17 +258,5 @@ fn smtp_host(address: &str) -> String {
         String::new()
     } else {
         format!("smtp.{domain}")
-    }
-}
-
-fn app_key(app: App) -> &'static str {
-    match app {
-        App::Thunderbird => "thunderbird",
-        App::Betterbird => "betterbird",
-        App::SeaMonkey => "seamonkey",
-        App::Geary => "geary",
-        App::KMail => "kmail",
-        App::Evolution => "evolution",
-        App::ClawsMail => "claws",
     }
 }

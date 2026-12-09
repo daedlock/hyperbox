@@ -2,7 +2,7 @@
 
 use hyperbox_core::contract::model::Security;
 use hyperbox_migrate::{
-    AccountKind, App, Check, FoundAccount, FoundApp, Install, Os, Roots, ScanProblem, Server,
+    AccountKind, Check, FoundAccount, FoundApp, Install, Platform, Roots, ScanProblem, Server,
     SignIn, scan,
 };
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 fn linux(name: &str) -> Roots {
-    Roots::under(&fixture(name), Os::Linux)
+    Roots::under(&fixture(name), Platform::Linux)
 }
 
 fn server(host: &str, port: u16, security: Option<Security>, user: &str) -> Server {
@@ -38,7 +38,7 @@ fn thunderbird_profiles() {
     let apps = scan(&linux("thunderbird"));
     assert_eq!(apps.len(), 4, "{apps:#?}");
     let tb = &apps[0];
-    assert_eq!((tb.app, tb.install), (App::Thunderbird, Install::Native));
+    assert_eq!((tb.app.id, tb.install), ("thunderbird", Install::Native));
     assert_eq!(
         tb.profile_name, "default-release",
         "[Install] wins over Default=1"
@@ -117,8 +117,8 @@ fn thunderbird_profiles() {
 
     let flatpak = &apps[2];
     assert_eq!(
-        (flatpak.app, flatpak.install),
-        (App::Thunderbird, Install::Flatpak)
+        (flatpak.app.id, flatpak.install),
+        ("thunderbird", Install::Flatpak("org.mozilla.Thunderbird"))
     );
     let club = account(flatpak, "femi@example.org");
     assert_eq!(club.label, "Club");
@@ -140,7 +140,10 @@ fn thunderbird_profiles() {
     assert_eq!(flatpak.profile_name, "", "a lone profile has no name");
 
     let bb = &apps[3];
-    assert_eq!((bb.app, bb.install), (App::Betterbird, Install::Flatpak));
+    assert_eq!(
+        (bb.app.id, bb.install),
+        ("betterbird", Install::Flatpak("eu.betterbird.Betterbird"))
+    );
     assert_eq!(bb.accounts[0].kind, AccountKind::Microsoft);
     assert_eq!(bb.accounts[0].sign_in, SignIn::OAuth);
 }
@@ -176,7 +179,7 @@ fn a_config_file_that_does_not_read_is_a_problem() {
         // Running as root: permissions do not stop it, so there is nothing to see.
         return;
     }
-    let apps = scan(&Roots::under(home.path(), Os::Linux));
+    let apps = scan(&Roots::under(home.path(), Platform::Linux));
     assert_eq!(apps.len(), 1, "{apps:#?}");
     assert!(apps[0].accounts.is_empty());
     assert_eq!(
@@ -195,7 +198,7 @@ fn a_config_file_that_is_a_fifo_does_not_block_the_scan() {
         .status()
         .unwrap();
     assert!(made.success());
-    let roots = Roots::under(home.path(), Os::Linux);
+    let roots = Roots::under(home.path(), Platform::Linux);
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || send.send(scan(&roots)).unwrap());
     let apps = receive
@@ -222,7 +225,7 @@ fn geary_accounts() {
     let apps = scan(&linux("geary"));
     assert_eq!(apps.len(), 2, "{apps:#?}");
     let geary = &apps[0];
-    assert_eq!((geary.app, geary.install), (App::Geary, Install::Native));
+    assert_eq!((geary.app.id, geary.install), ("geary", Install::Native));
     let addresses: Vec<&str> = geary.accounts.iter().map(|a| a.address.as_str()).collect();
     assert_eq!(
         addresses,
@@ -283,7 +286,7 @@ fn geary_accounts() {
     );
 
     let flatpak = &apps[1];
-    assert_eq!(flatpak.install, Install::Flatpak);
+    assert_eq!(flatpak.install, Install::Flatpak("org.gnome.Geary"));
     assert_eq!(flatpak.accounts[0].kind, AccountKind::Microsoft);
 }
 
@@ -292,7 +295,7 @@ fn kmail_accounts() {
     let apps = scan(&linux("kmail"));
     assert_eq!(apps.len(), 1, "{apps:#?}");
     let kmail = &apps[0];
-    assert_eq!(kmail.app, App::KMail);
+    assert_eq!(kmail.app.id, "kmail");
     let work = (kmail.accounts.iter())
         .find(|a| a.kind != AccountKind::Pop)
         .unwrap();
@@ -410,7 +413,7 @@ fn claws_accounts() {
 #[test]
 fn the_linux_apps_are_not_looked_for_on_a_mac() {
     for name in ["geary", "kmail", "evolution"] {
-        assert!(scan(&Roots::under(&fixture(name), Os::MacOs)).is_empty());
+        assert!(scan(&Roots::under(&fixture(name), Platform::MacOs)).is_empty());
     }
 }
 
@@ -426,9 +429,9 @@ fn thunderbird_on_a_mac() {
         base.join("abcd1234.default-release/prefs.js"),
     )
     .unwrap();
-    let apps = scan(&Roots::under(home.path(), Os::MacOs));
+    let apps = scan(&Roots::under(home.path(), Platform::MacOs));
     assert_eq!(apps.len(), 1, "{apps:#?}");
-    assert_eq!(apps[0].app, App::Thunderbird);
+    assert_eq!(apps[0].app.id, "thunderbird");
     assert_eq!(apps[0].accounts.len(), 4);
 }
 
@@ -438,27 +441,21 @@ fn the_other_mozilla_installs() {
     let profile = fixture("thunderbird").join(".var/app/org.mozilla.Thunderbird/.thunderbird");
     for (os, base, app, install) in [
         (
-            Os::Linux,
+            Platform::Linux,
             ".mozilla/seamonkey",
-            App::SeaMonkey,
+            "seamonkey",
             Install::Native,
         ),
         (
-            Os::Linux,
+            Platform::Linux,
             "snap/thunderbird/common/.thunderbird",
-            App::Thunderbird,
-            Install::Snap,
+            "thunderbird",
+            Install::Snap("thunderbird"),
         ),
         (
-            Os::MacOs,
+            Platform::MacOs,
             "Library/Application Support/SeaMonkey",
-            App::SeaMonkey,
-            Install::Native,
-        ),
-        (
-            Os::MacOs,
-            "Library/Betterbird",
-            App::Betterbird,
+            "seamonkey",
             Install::Native,
         ),
     ] {
@@ -466,7 +463,7 @@ fn the_other_mozilla_installs() {
         copy(&profile, &home.path().join(base));
         let apps = scan(&Roots::under(home.path(), os));
         assert_eq!(apps.len(), 1, "{base}: {apps:#?}");
-        assert_eq!((apps[0].app, apps[0].install), (app, install), "{base}");
+        assert_eq!((apps[0].app.id, apps[0].install), (app, install), "{base}");
         assert_eq!(
             apps[0].profile_name, "",
             "{base}: a lone profile has no name"
@@ -476,27 +473,17 @@ fn the_other_mozilla_installs() {
 }
 
 #[test]
-fn the_other_kmail_installs() {
-    // The KMail Flatpak on its own, and the Kontact Snap. The auth numbers are
-    // MailTransport's (`mailtransport.kcfg`): 3 is DIGEST-MD5 (a password), 4 is GSSAPI
-    // (Kerberos).
+fn kmail_sign_in_numbers() {
+    // The numbers are MailTransport's (`mailtransport.kcfg`): 3 is DIGEST-MD5 (a password), 4
+    // is GSSAPI (Kerberos), 9 is XOAUTH2.
     let config = fixture("kmail").join(".config");
-    for (base, install, auth, sign_in) in [
-        (
-            ".var/app/org.kde.kmail2/config",
-            Install::Flatpak,
-            3,
-            SignIn::Password,
-        ),
-        (
-            "snap/kontact/current/.config",
-            Install::Snap,
-            4,
-            SignIn::Other,
-        ),
+    for (auth, sign_in) in [
+        (3, SignIn::Password),
+        (4, SignIn::Other),
+        (9, SignIn::OAuth),
     ] {
         let home = tempfile::tempdir().unwrap();
-        let to = home.path().join(base);
+        let to = home.path().join(".var/app/org.kde.kontact/config");
         copy(&config, &to);
         let rc = to.join("akonadi_imap_resource_0rc");
         let text = std::fs::read_to_string(&rc).unwrap();
@@ -505,13 +492,16 @@ fn the_other_kmail_installs() {
             text.replace("Authentication=1", &format!("Authentication={auth}")),
         )
         .unwrap();
-        let apps = scan(&Roots::under(home.path(), Os::Linux));
-        assert_eq!(apps.len(), 1, "{base}: {apps:#?}");
-        assert_eq!((apps[0].app, apps[0].install), (App::KMail, install));
+        let apps = scan(&Roots::under(home.path(), Platform::Linux));
+        assert_eq!(apps.len(), 1, "{auth}: {apps:#?}");
+        assert_eq!(
+            (apps[0].app.id, apps[0].install),
+            ("kmail", Install::Flatpak("org.kde.kontact"))
+        );
         assert_eq!(
             account(&apps[0], "alice@example.com").sign_in,
             sign_in,
-            "{base}"
+            "{auth}"
         );
     }
 }
@@ -519,8 +509,8 @@ fn the_other_kmail_installs() {
 #[test]
 fn an_empty_home_has_nothing() {
     let home = tempfile::tempdir().unwrap();
-    for os in [Os::Linux, Os::MacOs] {
-        assert!(scan(&Roots::under(home.path(), os)).is_empty());
+    for platform in [Platform::Linux, Platform::MacOs] {
+        assert!(scan(&Roots::under(home.path(), platform)).is_empty());
     }
 }
 
@@ -552,7 +542,7 @@ fn grow(path: &Path, len: u64) {
 #[test]
 fn a_config_file_over_its_limit_is_a_problem() {
     let home = copy_home("claws");
-    let roots = Roots::under(home.path(), Os::Linux);
+    let roots = Roots::under(home.path(), Platform::Linux);
     let accountrc = home.path().join(".claws-mail/accountrc");
     grow(&accountrc, MAX_CONFIG);
     assert_eq!(
@@ -573,7 +563,7 @@ fn a_config_file_over_its_limit_is_a_problem() {
 #[test]
 fn a_small_config_file_over_its_limit_is_a_problem() {
     let home = copy_home("evolution");
-    let roots = Roots::under(home.path(), Os::Linux);
+    let roots = Roots::under(home.path(), Platform::Linux);
     let source = home.path().join(".config/evolution/sources/acct-1.source");
     grow(&source, MAX_SMALL);
     let apps = scan(&roots);
@@ -600,7 +590,7 @@ fn a_config_file_in_a_link_loop_is_a_problem() {
     std::fs::remove_file(&accountrc).unwrap();
     std::os::unix::fs::symlink(&other, &accountrc).unwrap();
     std::os::unix::fs::symlink(&accountrc, &other).unwrap();
-    let apps = scan(&Roots::under(home.path(), Os::Linux));
+    let apps = scan(&Roots::under(home.path(), Platform::Linux));
     assert_eq!(apps.len(), 1, "{apps:#?}");
     assert!(apps[0].accounts.is_empty());
     assert_eq!(
@@ -621,25 +611,25 @@ fn a_profile_folder_in_a_link_loop_gives_no_account() {
     .unwrap();
     let profile = base.join("loop");
     std::os::unix::fs::symlink(&profile, &profile).unwrap();
-    let roots = Roots::under(home.path(), Os::Linux);
+    let roots = Roots::under(home.path(), Platform::Linux);
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || send.send(scan(&roots)).unwrap());
     let apps = receive
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the scan did not end, or it panicked");
-    assert_eq!(apps.len(), 1, "{apps:#?}");
-    assert_eq!(apps[0].profile, profile);
-    assert!(apps[0].accounts.is_empty());
+    assert!(apps.iter().all(|a| a.accounts.is_empty()), "{apps:#?}");
+    let problems: Vec<&ScanProblem> = apps.iter().flat_map(|a| &a.problems).collect();
+    let unreadable = |name: &str| ScanProblem::Unreadable {
+        path: profile.join(name),
+    };
     assert_eq!(
-        apps[0].problems,
+        problems,
         [
-            ScanProblem::Unreadable {
-                path: profile.join("prefs.js")
-            },
-            ScanProblem::Unreadable {
-                path: profile.join("user.js")
-            },
-        ]
+            &unreadable("compatibility.ini"),
+            &unreadable("prefs.js"),
+            &unreadable("user.js")
+        ],
+        "each file once, though Thunderbird and Betterbird both read the folder"
     );
 }
 
@@ -658,7 +648,7 @@ fn kmail_accounts_in_a_full_config_folder() {
     others(0);
     copy(&fixture("kmail").join(".config"), &config);
     others(2048);
-    let apps = scan(&Roots::under(home.path(), Os::Linux));
+    let apps = scan(&Roots::under(home.path(), Platform::Linux));
     assert_eq!(apps.len(), 1, "{apps:#?}");
     account(&apps[0], "alice@example.com");
     assert_eq!(apps[0].accounts.len(), 2, "{apps:#?}");
@@ -695,7 +685,7 @@ fn a_prefs_file_with_long_lists_scans_fast() {
     pref("mail.identity.i.useremail", "x@example.com");
     pref("mail.smtpservers", &many(&|k| format!("t{k}"), 200_000));
     std::fs::write(base.join("p/prefs.js"), prefs).unwrap();
-    let roots = Roots::under(home.path(), Os::Linux);
+    let roots = Roots::under(home.path(), Platform::Linux);
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || send.send(scan(&roots)).unwrap());
     // It takes well under a second. The limit is high so that a loaded machine does not fail it.
@@ -709,4 +699,57 @@ fn a_prefs_file_with_long_lists_scans_fast() {
         "at most 64 accounts of a profile"
     );
     assert_eq!(apps[0].accounts[0].address, "x@example.com");
+}
+
+#[test]
+fn a_name_that_is_the_address_is_no_name() {
+    // Evolution and other apps often hold the address as the person's name. Hyperbox must never
+    // send with the address as the sender name, for any app: the scan drops it.
+    for name in ["alex@example.com", "  ALEX@Example.COM ", "", "   "] {
+        let home = copy_home("evolution");
+        let source = home.path().join(".config/evolution/sources/id-1.source");
+        let text = std::fs::read_to_string(&source).unwrap();
+        std::fs::write(
+            &source,
+            text.replace("Name=Alex Example", &format!("Name={name}")),
+        )
+        .unwrap();
+        let apps = scan(&Roots::under(home.path(), Platform::Linux));
+        assert_eq!(
+            account(&apps[0], "alex@example.com").display_name,
+            None,
+            "{name:?}"
+        );
+    }
+    let home = copy_home("thunderbird");
+    let prefs = home
+        .path()
+        .join(".thunderbird/abcd1234.default-release/prefs.js");
+    let text = std::fs::read_to_string(&prefs).unwrap();
+    std::fs::write(
+        &prefs,
+        text.replace(
+            "\"mail.identity.id1.fullName\", \"Ana Lima\"",
+            "\"mail.identity.id1.fullName\", \" Ana@Example.com\"",
+        ),
+    )
+    .unwrap();
+    let apps = scan(&Roots::under(home.path(), Platform::Linux));
+    assert_eq!(account(&apps[0], "ana@example.com").display_name, None);
+    // A real name keeps its case and its inner spaces, and loses the spaces around it.
+    let home = copy_home("evolution");
+    let source = home.path().join(".config/evolution/sources/id-1.source");
+    let text = std::fs::read_to_string(&source).unwrap();
+    std::fs::write(
+        &source,
+        text.replace("Name=Alex Example", "Name=  Alex  E. "),
+    )
+    .unwrap();
+    let apps = scan(&Roots::under(home.path(), Platform::Linux));
+    assert_eq!(
+        account(&apps[0], "alex@example.com")
+            .display_name
+            .as_deref(),
+        Some("Alex  E.")
+    );
 }

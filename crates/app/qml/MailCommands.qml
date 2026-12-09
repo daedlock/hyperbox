@@ -19,7 +19,9 @@ Item {
     }
 
     Shortcut { sequence: "?"; enabled: commands.paletteKeys; onActivated: commands.openShortcuts() }
-    Shortcut { sequence: "Ctrl+Q"; enabled: commands.shell.visible && commands.shell.mailContentActive; onActivated: if (commands.shell.compose.mayQuit()) commands.shell.compose.quit() }
+    // On macOS the menu bar's Quit owns Ctrl Q (MacMenuBar); a second one here makes the key
+    // ambiguous.
+    Shortcut { sequence: "Ctrl+Q"; enabled: !Platform.nativeMenuBar && commands.shell.visible && commands.shell.mailContentActive; onActivated: if (commands.shell.compose.mayQuit()) commands.shell.compose.quit() }
 
     // The open thread's actions, or the selection's (artboard MultiSelectPalette): only the ones
     // that can run now.

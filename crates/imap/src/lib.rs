@@ -71,6 +71,7 @@ use hyperbox_net::Lane;
 use tokio::sync::{Mutex, Semaphore};
 
 pub use clock::{Clock, SystemClock};
+pub use headers::from_address;
 pub use hyperbox_providers::{ImapLimits, Rate};
 pub use pin::{CertPin, Fingerprint, is_loopback};
 pub use rustls;

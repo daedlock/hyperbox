@@ -70,6 +70,27 @@ test("a batch goes to PostHog with the common properties, the country and no add
   assert.ok(!JSON.stringify(calls[0].body).includes("203.0.113.9"));
 });
 
+test("an event's run becomes its PostHog session; a run that is not a UUID v7 is dropped", async () => {
+  const calls = capture();
+  const run = "019b0a6e-2f4c-7a1b-9c3d-4e5f60718293";
+  const body = {
+    ...good,
+    events: [
+      { event: "app.quit", at: NOW, props: { ran_s: 300, screen: "mail" }, run },
+      { event: "app.window.hidden", at: NOW, props: {}, run: ID },
+      { event: "app.screen.viewed", at: NOW, props: { screen: "calendar" } },
+    ],
+  };
+  const res = await worker.fetch(post(body), env());
+  assert.equal(res.status, 204);
+  const batch = calls[0].body.batch;
+  assert.equal(batch[0].properties.$session_id, run);
+  assert.equal(batch[0].properties.ran_s, 300);
+  assert.ok(!("$session_id" in batch[1].properties), "a v4 ID is no session");
+  assert.ok(!("$session_id" in batch[2].properties));
+  assert.equal(batch[2].properties.screen, "calendar");
+});
+
 test("an unknown event, an unknown property and a wrong value are dropped", () => {
   const out = check({
     id: ID,

@@ -329,11 +329,12 @@ async fn settings_go_once_a_day_and_each_change_goes_as_it_happens() {
         set_clock(START + DAY);
         tx.send(settings(json!({ "undo_send": 5 }))).unwrap();
         quit(&tx).await;
-        let state = State::load(&d);
-        let last: Vec<_> = state.queue.iter().map(|e| e.event.as_str()).collect();
-        assert_eq!(last, ["app.settings.changed", "app.settings.snapshot"]);
+        let batches = fake.batches();
+        let last = batches.last().unwrap()["events"].as_array().unwrap();
+        let names: Vec<&str> = last.iter().map(|e| e["event"].as_str().unwrap()).collect();
+        assert_eq!(names, ["app.settings.changed", "app.settings.snapshot"]);
         assert_eq!(
-            Value::Object(state.queue[1].props.clone()),
+            last[1]["props"],
             json!({ "density": "comfortable", "undo_send": 5, "ai": false })
         );
         set_clock(START);
@@ -463,6 +464,8 @@ async fn off_sends_one_last_event_then_nothing_and_on_starts_a_new_id() {
 #[tokio::test(start_paused = true)]
 async fn the_queue_lasts_across_runs_and_old_events_expire() {
     let (dir, fake) = (dir(), Fake::default());
+    // No network at the quit: the event stays in the file.
+    fake.answer(Sent::Later(None));
     with_service(&dir, &fake, |tx, _fake, _dir| async move {
         tx.send(Command::Record(Event::AccountAdded(Provider::Fastmail)))
             .unwrap();
@@ -488,6 +491,7 @@ async fn the_queue_lasts_across_runs_and_old_events_expire() {
         event: "app.accounts.account.added".into(),
         at: START + DAY,
         props: Map::new(),
+        run: String::new(),
     });
     state.save(&dir).unwrap();
     set_clock(START + 9 * DAY);
@@ -502,8 +506,27 @@ async fn the_queue_lasts_across_runs_and_old_events_expire() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn quit_only_saves_and_the_queue_goes_at_the_next_start() {
+async fn a_quit_sends_what_waits_with_the_minutes_counts() {
     let (dir, fake) = (dir(), Fake::default());
+    with_service(&dir, &fake, |tx, fake, dir| async move {
+        tx.send(Command::Record(Event::AppQuit {
+            ran_s: 40,
+            screen: Some(Screen::Mail),
+        }))
+        .unwrap();
+        tx.send(Command::Count(Count::RenderFallback)).unwrap();
+        quit(&tx).await;
+        assert_eq!(fake.events(), ["app.quit", "app.mail.render.failed"]);
+        let state = State::load(&dir);
+        assert!(state.queue.is_empty() && state.counts.is_empty());
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quit_with_no_network_keeps_the_queue_for_the_next_start() {
+    let (dir, fake) = (dir(), Fake::default());
+    fake.answer(Sent::Later(None));
     with_service(&dir, &fake, |tx, _fake, _dir| async move {
         tx.send(Command::Record(Event::Hang {
             seconds: 7,
@@ -515,14 +538,51 @@ async fn quit_only_saves_and_the_queue_goes_at_the_next_start() {
         quit(&tx).await;
     })
     .await;
-    assert!(fake.batches().is_empty(), "a quit sends nothing");
-    let state = State::load(&dir);
-    assert_eq!(state.queue.len(), 1, "the event waits in the file");
-    assert_eq!(state.counts.len(), 1, "the count waits in the file");
+    assert!(fake.batches().is_empty(), "nothing went");
+    assert_eq!(
+        State::load(&dir).queue.len(),
+        2,
+        "the event and the minute's count wait in the file"
+    );
     with_service(&dir, &fake, |tx, fake, _dir| async move {
         advance(FIRST_TICK).await;
-        assert_eq!(fake.events(), ["app.hung", "app.active"]);
+        assert_eq!(
+            fake.events(),
+            ["app.hung", "app.mail.render.failed", "app.active"]
+        );
         quit(&tx).await;
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_event_carries_its_runs_id_and_the_next_start_has_a_new_one() {
+    let (dir, fake) = (dir(), Fake::default());
+    fake.answer(Sent::Later(None));
+    with_service(&dir, &fake, |tx, _fake, _dir| async move {
+        tx.send(Command::Record(Event::ScreenViewed(Screen::Calendar)))
+            .unwrap();
+        tx.send(Command::Record(Event::WindowShown(false))).unwrap();
+        quit(&tx).await;
+    })
+    .await;
+    with_service(&dir, &fake, |tx, fake, _dir| async move {
+        tx.send(Command::Record(Event::WindowShown(true))).unwrap();
+        settle().await;
+        quit(&tx).await;
+        let events = fake.batches()[0]["events"].as_array().unwrap().clone();
+        let runs: Vec<&str> = events.iter().map(|e| e["run"].as_str().unwrap()).collect();
+        assert_eq!(runs.len(), 3);
+        for run in &runs {
+            let b = run.as_bytes();
+            assert_eq!((run.len(), b[14]), (36, b'7'), "a UUID v7: {run}");
+            assert!(b"89ab".contains(&b[19]), "{run}");
+        }
+        assert_eq!(runs[0], runs[1], "one run, one ID");
+        assert_ne!(runs[1], runs[2], "a new start, a new ID");
+        // The ID starts with the run's start time.
+        let ms = u64::from_str_radix(&runs[0].replace('-', "")[..12], 16).unwrap();
+        assert_eq!(ms, START);
     })
     .await;
 }
@@ -544,6 +604,7 @@ fn the_queue_never_holds_more_than_its_limit() {
             event: "x".into(),
             at: i,
             props: Map::new(),
+            run: String::new(),
         });
     }
     assert_eq!(state.queue.len(), store::MAX_QUEUE);
@@ -645,6 +706,12 @@ fn every_event() -> Vec<Event> {
             mailbox: Some(Mailbox::of(12_000)),
             memory_mb: Some(412),
         }),
+        Event::AppQuit {
+            ran_s: 300,
+            screen: Some(Screen::Settings),
+        },
+        Event::WindowShown(true),
+        Event::WindowShown(false),
         Event::OnboardingStep {
             step: Step::SignedIn,
             provider: Some(Provider::Gmail),
@@ -714,6 +781,9 @@ fn every_event() -> Vec<Event> {
             step,
             provider: Some(Provider::Gmail),
         });
+    }
+    for &screen in Screen::ALL {
+        all.push(Event::ScreenViewed(screen));
     }
     for &page in SetupPage::ALL {
         all.push(Event::SetupPageShown {

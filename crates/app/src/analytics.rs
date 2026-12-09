@@ -81,9 +81,14 @@ pub mod qobject {
         fn render_fallback(self: &Analytics);
 
         /// What is on show now ("mail", "calendar", "settings", "compose", "booking"), for a
-        /// hang or a crash.
+        /// hang or a crash; a change goes out as `app.screen.viewed`.
         #[qinvokable]
         fn screen(self: &Analytics, screen: &QString);
+
+        /// The main window was shown again or hidden (closed to the tray or the menu bar).
+        #[qinvokable]
+        #[cxx_name = "windowShown"]
+        fn window_shown(self: &Analytics, shown: bool);
     }
 }
 
@@ -189,11 +194,14 @@ fn blocked() -> bool {
         .any(|name| std::env::var_os(name).is_some_and(|v| v == "1"))
 }
 
-/// The clean end of a run: what waits is saved for the next start (nothing is sent, so the quit
-/// never waits for the network), then the mark goes; the analytics thread writes no mark after
-/// its quit.
+/// The clean end of a run: `app.quit`, then what waits goes out (for at most 2 s; the rest waits
+/// for the next start), then the mark goes; the analytics thread writes no mark after its quit.
 pub fn quit() {
     if let Some(analytics) = hyperbox_analytics::global() {
+        analytics.record(Event::AppQuit {
+            ran_s: START.get().map_or(0, |s| s.elapsed().as_secs()),
+            screen: current_screen(),
+        });
         analytics.quit();
     }
     let _ = fs::remove_file(profile::home().join(RUNNING));
@@ -643,7 +651,15 @@ impl qobject::Analytics {
         let index = screen
             .and_then(|s| Screen::ALL.iter().position(|x| *x == s))
             .map_or(u8::MAX, |i| i as u8);
-        SCREEN.store(index, Ordering::Relaxed);
+        if SCREEN.swap(index, Ordering::Relaxed) != index
+            && let Some(screen) = screen
+        {
+            hyperbox_analytics::record(Event::ScreenViewed(screen));
+        }
+    }
+
+    fn window_shown(&self, shown: bool) {
+        hyperbox_analytics::record(Event::WindowShown(shown));
     }
 }
 

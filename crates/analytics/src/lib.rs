@@ -4,9 +4,10 @@
 //!
 //! The app records typed [`Event`]s and [`Count`]s from any thread; a thread of its own keeps them
 //! in a file in the profile's folder, adds each minute's counts up, and sends a gzipped batch to
-//! `t.hyperbox.email` every minute or at 50 events. A quit only saves: what waits goes at the
-//! next start. After a failure it waits longer each time, up to 6 hours. Nothing here blocks the
-//! caller.
+//! `t.hyperbox.email` every minute or at 50 events. A quit sends what waits for at most
+//! `QUIT_SEND`; what does not go in time goes at the next start. Each event carries the ID of the
+//! run that made it, so a journey reads as one run. After a failure it waits longer each time, up
+//! to 6 hours. Nothing here blocks the caller.
 
 mod client;
 mod count;
@@ -46,6 +47,8 @@ const FIRST_WAIT: u64 = 60;
 const LONGEST_WAIT: u64 = 6 * 3600;
 /// How long a switch-off waits for the last batch (on the analytics thread).
 const LAST_SEND: Duration = Duration::from_secs(3);
+/// The longest a quit waits for the last batch; a slow network keeps it for the next start.
+const QUIT_SEND: Duration = Duration::from_secs(2);
 /// The longest a quit waits for the state file.
 const QUIT_SAVE: Duration = Duration::from_millis(500);
 
@@ -151,12 +154,12 @@ impl Analytics {
         let _ = self.tx.send(Command::Switch(on, place));
     }
 
-    /// Saves what waits, and sends nothing: the queue goes at the next start, so a quit never
-    /// waits for the network. Call once, as the app ends.
+    /// Sends what waits (at most `QUIT_SEND`), then saves the rest for the next start. Call
+    /// once, as the app ends.
     pub fn quit(&self) {
         let (reply, done) = mpsc::channel();
         if self.tx.send(Command::Quit(reply)).is_ok() {
-            let _ = done.recv_timeout(QUIT_SAVE);
+            let _ = done.recv_timeout(QUIT_SEND + QUIT_SAVE);
         }
     }
 }
@@ -199,6 +202,19 @@ fn new_id() -> String {
     let mut b: [u8; 16] = std::array::from_fn(|_| fastrand::u8(..));
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
+    uuid_text(&b)
+}
+
+/// A UUID v7 for one run: its start time and random bits, the form PostHog reads as a session.
+fn new_run(now_ms: u64) -> String {
+    let mut b: [u8; 16] = std::array::from_fn(|_| fastrand::u8(..));
+    b[..6].copy_from_slice(&now_ms.to_be_bytes()[2..]);
+    b[6] = (b[6] & 0x0f) | 0x70;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    uuid_text(&b)
+}
+
+fn uuid_text(b: &[u8; 16]) -> String {
     let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
     format!(
         "{}-{}-{}-{}-{}",
@@ -213,6 +229,8 @@ fn new_id() -> String {
 struct Service {
     dir: PathBuf,
     common: Common,
+    /// This run's ID; empty while the last run's events (a crash it left) go in.
+    run: String,
     transport: Option<Box<dyn Transport>>,
     active: Box<dyn Fn() -> BoxFuture<'static, Active> + Send>,
     on_tick: Box<dyn Fn() + Send>,
@@ -235,6 +253,7 @@ async fn run(
         state: State::load(&config.dir),
         dir: config.dir,
         common: setup.common,
+        run: String::new(),
         transport: setup.transport,
         active: config.active,
         on_tick: config.tick,
@@ -249,13 +268,14 @@ async fn run(
     }
     let now = clock();
     s.state.expire(now);
-    s.state.roll(now / MINUTE_MS);
+    s.state.roll(now / MINUTE_MS, "");
     enabled.store(s.state.enabled, Ordering::Relaxed);
     if s.state.enabled {
         for event in &setup.events {
             s.push(event);
         }
     }
+    s.run = new_run(now);
     s.save();
     let mut tick_at = Instant::now() + FIRST_TICK;
     loop {
@@ -271,7 +291,7 @@ async fn run(
             command = rx.recv() => match command {
                 None => break,
                 Some(Command::Quit(reply)) => {
-                    s.save();
+                    s.quit().await;
                     let _ = reply.send(());
                     return;
                 }
@@ -314,8 +334,21 @@ impl Service {
             event: event.name().to_owned(),
             at,
             props: event.props(),
+            run: self.run.clone(),
         });
         self.dirty = true;
+    }
+
+    /// The last batch: this minute's counts and the queue, for at most `QUIT_SEND`; the rest
+    /// stays in the file for the next start.
+    async fn quit(&mut self) {
+        if self.state.enabled {
+            self.state.roll(self.now() / MINUTE_MS + 1, &self.run);
+            if self.retry_at.is_none_or(|at| Instant::now() >= at) {
+                let _ = timeout(QUIT_SEND, self.flush()).await;
+            }
+        }
+        self.save();
     }
 
     /// Handles one command; true when the queue should go out now.
@@ -330,7 +363,7 @@ impl Service {
                 self.state.queue.len() >= BATCH_AT
             }
             Command::Count(count) if self.state.enabled => {
-                self.state.roll(self.now() / MINUTE_MS);
+                self.state.roll(self.now() / MINUTE_MS, &self.run);
                 self.state.add(&count, 1);
                 self.dirty = true;
                 self.state.queue.len() >= BATCH_AT
@@ -353,7 +386,7 @@ impl Service {
             Command::Switch(false, place) if self.state.enabled => {
                 let days = self.now().saturating_sub(self.state.id_made) / DAY_MS;
                 // This minute's counts go with the last batch.
-                self.state.roll(self.now() / MINUTE_MS + 1);
+                self.state.roll(self.now() / MINUTE_MS + 1, &self.run);
                 self.push(&Event::AnalyticsDisabled { place, days });
                 self.retry_at = None;
                 let _ = timeout(LAST_SEND, self.flush()).await;
@@ -382,7 +415,7 @@ impl Service {
         (self.on_tick)();
         let today = self.now() / DAY_MS;
         let before = (self.state.counts.len(), self.state.queue.len());
-        self.state.roll(self.now() / MINUTE_MS);
+        self.state.roll(self.now() / MINUTE_MS, &self.run);
         self.state.expire(self.now());
         if self.state.active_day != today {
             let active = (self.active)().await;
@@ -404,7 +437,13 @@ impl Service {
             let n = self.state.queue.len().min(PER_REQUEST);
             let events: Vec<_> = self.state.queue[..n]
                 .iter()
-                .map(|e| json!({ "event": e.event, "at": e.at, "props": e.props }))
+                .map(|e| {
+                    let mut event = json!({ "event": e.event, "at": e.at, "props": e.props });
+                    if !e.run.is_empty() {
+                        event["run"] = json!(e.run);
+                    }
+                    event
+                })
                 .collect();
             let body = json!({ "id": id, "common": self.common.props(), "events": events });
             let Ok(bytes) = serde_json::to_vec(&body) else {

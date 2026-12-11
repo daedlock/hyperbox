@@ -1,6 +1,9 @@
 //! Hang reports: a window that stops answering leaves no panic and no crash report, and the
-//! person can only kill it. A timer on the GUI thread counts a beat each second; a watch thread
-//! sees the count stop. After [`LIMIT`] it logs an error and writes `hang-<time>.txt` next to the
+//! person can only kill it. A watch thread asks the GUI thread a question each second (a call
+//! posted to its event loop) and sees the answer not come. A timer beat on the GUI thread is not
+//! a measure: macOS App Nap holds a hidden app's timers back for many seconds, and the watch's
+//! own sleep wakes with them, so an idle window looked hung (the stack then showed the first
+//! late timer). After [`LIMIT`] without an answer it logs an error and writes `hang-<time>.txt` next to the
 //! log: the version and system, the GUI thread's stack (asked with a signal, `hyperbox_crash`)
 //! and the state of each thread (`hyperbox_desktop::info::threads`; a GUI thread in a futex wait
 //! beside a render thread in one is a deadlock). The stack is also saved as `hang-<time>.stack`.
@@ -28,14 +31,15 @@ const SAMPLE_WAIT: Duration = Duration::from_millis(500);
 const MODULES_EVERY: u32 = 60;
 
 unsafe extern "C" {
-    fn hyperbox_app_start_heartbeat();
-    fn hyperbox_app_heartbeats() -> u64;
+    fn hyperbox_app_start_answers();
+    fn hyperbox_app_ask(question: u64);
+    fn hyperbox_app_answered() -> u64;
 }
 
-/// Starts the beat and the watch. Call after the QGuiApplication exists, from the GUI thread.
+/// Starts the answers and the watch. Call after the QGuiApplication exists, from the GUI thread.
 pub fn start(dir: PathBuf, system: String) {
     // SAFETY: the app object exists and this is the GUI thread.
-    unsafe { hyperbox_app_start_heartbeat() };
+    unsafe { hyperbox_app_start_answers() };
     prune(&dir);
     let watch = std::thread::Builder::new()
         .name("hang-watch".into())
@@ -45,14 +49,18 @@ pub fn start(dir: PathBuf, system: String) {
     }
 }
 
-fn beats() -> u64 {
+fn ask(question: u64) {
+    // SAFETY: posts a call to the GUI thread's object, or does nothing once it is gone.
+    unsafe { hyperbox_app_ask(question) }
+}
+
+fn answered() -> u64 {
     // SAFETY: reads an atomic counter.
-    unsafe { hyperbox_app_heartbeats() }
+    unsafe { hyperbox_app_answered() }
 }
 
 fn watch(dir: &Path, system: &str) {
-    // The first beat comes when the event loop runs: the QML load before it is not a hang.
-    let mut seen = 0;
+    let mut asked = 0;
     let mut since = Instant::now();
     let mut report: Option<PathBuf> = None;
     let mut looks = 0u32;
@@ -62,8 +70,7 @@ fn watch(dir: &Path, system: &str) {
         if looks.is_multiple_of(MODULES_EVERY) {
             super::stacks::save_modules(dir);
         }
-        let now = beats();
-        if now != seen {
+        if answered() == asked {
             if let Some(path) = report.take() {
                 let after = since.elapsed().as_secs();
                 log::warn!("the window answers again after {after} s");
@@ -80,11 +87,13 @@ fn watch(dir: &Path, system: &str) {
                     &format!("\nthe window answered again after {after} s\n"),
                 );
             }
-            seen = now;
+            asked += 1;
             since = Instant::now();
+            ask(asked);
             continue;
         }
-        if seen == 0 || report.is_some() || since.elapsed() < LIMIT {
+        // The first answer comes when the event loop runs: the QML load before it is not a hang.
+        if asked == 1 || report.is_some() || since.elapsed() < LIMIT {
             continue;
         }
         let secs = since.elapsed().as_secs();

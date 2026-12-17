@@ -44,6 +44,8 @@ T.Control {
     signal rowRested(int index)
     // A plain click or Enter on a thread row: a compact window pushes the reader page.
     signal threadOpened(int index, int previousIndex)
+    property bool closeCurrentOnClick: false
+    signal currentThreadCloseRequested()
     // Two-finger swipes on the thread rows show their actions (RowSwipe): the owner runs the
     // action ("archive", "delete" or "read") on the thread.
     property bool swipeActions: false
@@ -947,6 +949,11 @@ T.Control {
                         return
                     }
                     const previousIndex = ListView.view.currentIndex
+                    if (root.closeCurrentOnClick && !root.selecting && index === previousIndex) {
+                        ListView.view.forceActiveFocus()
+                        root.currentThreadCloseRequested()
+                        return
+                    }
                     ListView.view.currentIndex = index
                     if (root.selecting) root.openRequested(index)
                     ListView.view.forceActiveFocus()

@@ -123,7 +123,15 @@ AppFrame {
     // The thread of the current row. From the row itself, not from currentIndex: when the
     // current row leaves the list (archive, trash, a change from another device), the list makes
     // the next row current at the same index, and only the current item tells.
-    readonly property real currentThread: draftsView ? draftReaderThread : !restoringMailbox && list.listView.currentItem ? (list.listView.currentItem.model.threadId ?? -1) : -1
+    property bool readerClosed: false
+    property bool readerMaximized: false
+    function closeReader() {
+        readerMaximized = false
+        readerClosed = true
+        if (compact) showPage(1)
+        list.listView.forceActiveFocus(Qt.TabFocusReason)
+    }
+    readonly property real currentThread: readerClosed ? -1 : draftsView ? draftReaderThread : !restoringMailbox && list.listView.currentItem ? (list.listView.currentItem.model.threadId ?? -1) : -1
     // The thread the reader shows. While the current thread loads, the reader shows nothing,
     // never a thread that is no longer current (triage.md T1).
     readonly property real threadShown: reader.shown
@@ -495,7 +503,7 @@ AppFrame {
     readonly property Item readerArea: compact && page === 1 ? list : compact && page === 0 ? navColumn
         : addedPane.visible ? addedPane : summaryPane.visible ? summaryPane : pane
     // The reader's place shows: always beside the list, or as the compact reader page.
-    readonly property bool readerSlot: !compact || page === 2
+    readonly property bool readerSlot: !readerClosed && (!compact || page === 2)
     readonly property bool addedWanted: showAdded || showPick || showWaiting
     ActionBar {
         id: actionBar
@@ -1048,6 +1056,7 @@ AppFrame {
     function openPage(index, previousIndex) {
         const thread = inbox.threadId(index)
         if (thread < 0) return
+        readerClosed = false
         const previous = pendingThread >= 0 ? pendingThread : inbox.threadId(previousIndex)
         pendingThread = -1
         if (compact || previous !== thread) navigation.leaving(previous)
@@ -1064,7 +1073,12 @@ AppFrame {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: navigation.available && root.compact && root.page > 0 && (!root.selecting || root.page === 2)
+        enabled: root.mailKeys && root.readerMaximized
+        onActivated: root.readerMaximized = false
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: !root.readerMaximized && navigation.available && root.compact && root.page > 0 && (!root.selecting || root.page === 2)
         onActivated: navigation.back()
     }
 
@@ -1317,7 +1331,7 @@ AppFrame {
         id: navColumn
         readonly property real navWidth: dockMotion.visualWidth
         // Compact: the Mailboxes page, full width (artboard NarrowRoot).
-        visible: !root.compact || root.page === 0
+        visible: !root.readerMaximized && (!root.compact || root.page === 0)
         Layout.fillHeight: true
         Layout.fillWidth: root.compact
         Layout.preferredWidth: root.compact ? -1 : navWidth
@@ -1660,6 +1674,12 @@ AppFrame {
     }
     ListPane {
         id: list
+        closeCurrentOnClick: !root.readerClosed && root.currentThread >= 0 && root.readerOnScreen
+        onCurrentThreadCloseRequested: root.closeReader()
+        Connections {
+            target: list.listView
+            function onCurrentIndexChanged() { root.readerClosed = false }
+        }
         enabled: root.mailContentActive
         markAccounts: !listOptions.oneAccount && listOptions.group !== "account"
         accountMarks: {
@@ -1673,9 +1693,9 @@ AppFrame {
         Layout.rightMargin: root.islandGap
         // Compact: the list page, full width, with the way back to Mailboxes (artboard Narrow).
         // Medium under 1024 px: it may go to list-width-tight.
-        visible: !root.compact || root.page === 1
+        visible: !root.readerMaximized && (!root.compact || root.page === 1)
         Layout.minimumWidth: root.compact ? 0 : root.tight ? Theme.listWidthTight : Theme.listWidthMin
-        Layout.maximumWidth: root.compact ? Number.POSITIVE_INFINITY : list.chosenWidth
+        Layout.maximumWidth: root.compact || root.readerClosed ? Number.POSITIVE_INFINITY : list.chosenWidth
         back: root.compact ? qsTr("Mailboxes") : ""
         onBackClicked: navigation.back()
         onThreadOpened: (index, previousIndex) => {
@@ -2173,9 +2193,13 @@ AppFrame {
         toolbar.place: actions.current && !actions.current.inInbox ? (actions.current.inTrash || actions.current.inSpam ? "trash" : "folder") : "inbox"
         toolbar.deleteAvailable: !(actions.current?.inTrash || actions.current?.inSpam)
         toolbar.starred: root.messages.some(m => m.starred)
+        toolbar.readerControls: true
+        toolbar.maximized: root.readerMaximized
 
         Connections {
             target: pane.toolbar
+            function onMaximizeClicked() { root.readerMaximized = !root.readerMaximized }
+            function onCloseClicked() { root.closeReader() }
             function onBackClicked() { navigation.back() }
             function onArchiveClicked() { root.archive("toolbar") }
             function onDeleteClicked() { root.trash("toolbar") }

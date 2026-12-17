@@ -12,6 +12,8 @@ T.ToolBar {
     id: root
 
     property bool back: false
+    property bool readerControls: false
+    property bool maximized: false
     readonly property alias moreButton: moreButton
     property bool deleteAvailable: true
     // Other buttons in place of the thread's (the Outbox: Edit draft, Delete draft), with no More.
@@ -36,6 +38,8 @@ T.ToolBar {
     signal starClicked()
     signal deleteClicked()
     signal moreClicked()
+    signal maximizeClicked()
+    signal closeClicked()
 
     implicitWidth: Math.round(Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding))
     implicitHeight: 48 // .hb-readerbar: height 48px
@@ -125,6 +129,22 @@ T.ToolBar {
                 text: root.subject
                 Accessible.ignored: !root.subjectShown
             }
+        }
+        IconButton {
+            objectName: "maximizeReaderButton"
+            visible: root.readerControls
+            size: "sm"
+            icon.name: root.maximized ? "chevron-left" : "external"
+            text: root.maximized ? qsTr("Restore split view") : qsTr("Expand reader")
+            onClicked: root.maximizeClicked()
+        }
+        IconButton {
+            objectName: "closeReaderButton"
+            visible: root.readerControls
+            size: "sm"
+            icon.name: "x"
+            text: qsTr("Close reader")
+            onClicked: root.closeClicked()
         }
         IconButton {
             size: "sm"

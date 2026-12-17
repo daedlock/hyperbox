@@ -271,6 +271,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "checkAll"]
         fn check_all(self: Pin<&mut ThreadListModel>);
+        /// Checks only the unread rows in the current list.
+        #[qinvokable]
+        #[cxx_name = "checkUnread"]
+        fn check_unread(self: Pin<&mut ThreadListModel>);
         #[qinvokable]
         #[cxx_name = "clearChecked"]
         fn clear_checked(self: Pin<&mut ThreadListModel>);
@@ -1319,6 +1323,17 @@ impl qobject::ThreadListModel {
 
     fn check_all(mut self: Pin<&mut Self>) {
         let order: Vec<ThreadId> = self.rows.iter().map(|r| r.thread.id).collect();
+        self.as_mut().rust_mut().selection.all(&order);
+        self.selection_changed();
+    }
+
+    fn check_unread(mut self: Pin<&mut Self>) {
+        let order: Vec<ThreadId> = self
+            .rows
+            .iter()
+            .filter(|r| r.thread.unread)
+            .map(|r| r.thread.id)
+            .collect();
         self.as_mut().rust_mut().selection.all(&order);
         self.selection_changed();
     }

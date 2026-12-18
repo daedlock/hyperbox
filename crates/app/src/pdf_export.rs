@@ -1,12 +1,18 @@
-//! Print-ready HTML assembly and filename sanitization for saving messages as PDF.
+//! Print-ready HTML assembly, image inlining, and filename sanitization for saving messages as PDF.
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::time::Duration;
 
+use base64::Engine;
 use hyperbox_core::contract::model::{Address, MessageBody, MessageMeta};
 use jiff::tz::TimeZone;
+use reqwest::{Client, StatusCode, redirect};
 
 const FILENAME_FALLBACK: &str = "message";
 const FILENAME_MAX_LEN: usize = 80;
+const MAX_INLINED_IMAGES: usize = 24;
+const MAX_IMAGE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Turns a message subject into a safe `.pdf` filename.
 pub fn pdf_filename(subject: &str) -> String {
@@ -99,8 +105,7 @@ fn format_date(timestamp: i64) -> String {
         .unwrap_or_default()
 }
 
-/// Builds a self-contained print-ready HTML document for a single message.
-pub fn build_print_html(meta: &MessageMeta, body: &MessageBody) -> String {
+fn header_block(meta: &MessageMeta) -> String {
     let subject = if meta.subject.trim().is_empty() {
         "(No subject)"
     } else {
@@ -112,38 +117,75 @@ pub fn build_print_html(meta: &MessageMeta, body: &MessageBody) -> String {
     let date = format_date(meta.date);
 
     let mut header = format!(
-        "<div style=\"font-family: sans-serif; color: #111; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid #d4d4d8;\">\
-         <h1 style=\"font-size: 16pt; margin: 0 0 8px 0;\">{}</h1>\
-         <div style=\"font-size: 9.5pt; color: #3f3f46; line-height: 1.5;\">\
-         <div><strong>From:</strong> {}</div>",
+        "<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #18181b; background: #ffffff; margin: 0 0 16px 0; padding: 0 0 12px 0; border-bottom: 1px solid #e4e4e7; text-align: left;\">\
+         <div style=\"font-size: 18px; font-weight: 600; margin: 0 0 6px 0; color: #09090b;\">{}</div>\
+         <div style=\"font-size: 12px; color: #52525b; line-height: 1.5;\">\
+         <div><strong style=\"color: #27272a;\">From:</strong> {}</div>",
         escape_html(subject),
         escape_html(&from),
     );
     if !to.is_empty() {
         header.push_str(&format!(
-            "<div><strong>To:</strong> {}</div>",
+            "<div><strong style=\"color: #27272a;\">To:</strong> {}</div>",
             escape_html(&to)
         ));
     }
     if !cc.is_empty() {
         header.push_str(&format!(
-            "<div><strong>Cc:</strong> {}</div>",
+            "<div><strong style=\"color: #27272a;\">Cc:</strong> {}</div>",
             escape_html(&cc)
         ));
     }
     if !date.is_empty() {
         header.push_str(&format!(
-            "<div><strong>Date:</strong> {}</div>",
+            "<div><strong style=\"color: #27272a;\">Date:</strong> {}</div>",
             escape_html(&date)
         ));
     }
     header.push_str("</div></div>");
+    header
+}
 
-    let content = if let Some(html) = body.html.as_deref().filter(|s| !s.trim().is_empty()) {
-        html.to_string()
-    } else if let Some(text) = body.text.as_deref().filter(|s| !s.trim().is_empty()) {
+/// Finds the byte index right after the opening `<body...>` tag (case-insensitive), if present.
+fn body_open_end(html: &str) -> Option<usize> {
+    let lower = html.to_ascii_lowercase();
+    let mut search = 0;
+    while let Some(pos) = lower[search..].find("<body") {
+        let start = search + pos;
+        let next = lower.as_bytes().get(start + 5).copied();
+        if matches!(next, Some(b'>' | b' ' | b'\t' | b'\n' | b'\r' | b'/')) {
+            if let Some(gt) = lower[start..].find('>') {
+                return Some(start + gt + 1);
+            }
+        }
+        search = start + 5;
+    }
+    None
+}
+
+/// Builds a self-contained print-ready HTML document for a single message, preserving the
+/// message's own `<head>` and `<style>` rules when present.
+pub fn build_print_html(meta: &MessageMeta, body: &MessageBody) -> String {
+    let header = header_block(meta);
+
+    if let Some(html) = body.html.as_deref().filter(|s| !s.trim().is_empty()) {
+        if let Some(insert_at) = body_open_end(html) {
+            let mut out = String::with_capacity(html.len() + header.len());
+            out.push_str(&html[..insert_at]);
+            out.push_str(&header);
+            out.push_str(&html[insert_at..]);
+            return out;
+        }
+        return format!(
+            "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head>\
+             <body style=\"background: #ffffff; color: #111111; font-family: sans-serif; font-size: 14px; margin: 0;\">\
+             {header}{html}</body></html>"
+        );
+    }
+
+    let content = if let Some(text) = body.text.as_deref().filter(|s| !s.trim().is_empty()) {
         format!(
-            "<pre style=\"font-family: sans-serif; white-space: pre-wrap; font-size: 10pt; line-height: 1.5; color: #111;\">{}</pre>",
+            "<pre style=\"font-family: sans-serif; white-space: pre-wrap; font-size: 13px; line-height: 1.5; color: #111111;\">{}</pre>",
             escape_html(text)
         )
     } else {
@@ -152,11 +194,144 @@ pub fn build_print_html(meta: &MessageMeta, body: &MessageBody) -> String {
 
     format!(
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head>\
-         <body style=\"background: #ffffff; color: #111111; font-family: sans-serif; font-size: 10pt;\">\
-         {header}\
-         <div class=\"message-body\">{content}</div>\
-         </body></html>"
+         <body style=\"background: #ffffff; color: #111111; font-family: sans-serif; font-size: 14px; margin: 0;\">\
+         {header}{content}</body></html>"
     )
+}
+
+/// Extracts unique `http:`, `https:`, and `cid:` image `src` values from HTML.
+fn extract_image_srcs(html: &str) -> Vec<String> {
+    let lower = html.to_ascii_lowercase();
+    let bytes = html.as_bytes();
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    let mut pos = 0;
+
+    while let Some(idx) = lower[pos..].find("src=") {
+        let mut i = pos + idx + 4;
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let (val, next_pos) = if bytes[i] == b'"' || bytes[i] == b'\'' {
+            let quote = bytes[i];
+            let start = i + 1;
+            let Some(end_rel) = bytes[start..].iter().position(|&b| b == quote) else {
+                break;
+            };
+            (&html[start..start + end_rel], start + end_rel + 1)
+        } else {
+            let start = i;
+            let end_rel = bytes[start..]
+                .iter()
+                .position(|&b| b.is_ascii_whitespace() || b == b'>')
+                .unwrap_or(bytes.len() - start);
+            (&html[start..start + end_rel], start + end_rel)
+        };
+        pos = next_pos;
+
+        let trimmed = val.trim();
+        let lower_src = trimmed.to_ascii_lowercase();
+        if (lower_src.starts_with("https://")
+            || lower_src.starts_with("http://")
+            || lower_src.starts_with("cid:"))
+            && seen.insert(trimmed.to_string())
+        {
+            out.push(trimmed.to_string());
+            if out.len() >= MAX_INLINED_IMAGES {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return Some("image/png");
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some("image/jpeg");
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some("image/gif");
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    let head = std::str::from_utf8(&bytes[..bytes.len().min(256)]).unwrap_or("");
+    let trimmed = head.trim_start();
+    if trimmed.starts_with("<svg") || (trimmed.starts_with("<?xml") && trimmed.contains("<svg")) {
+        return Some("image/svg+xml");
+    }
+    None
+}
+
+async fn download_image(client: &Client, raw_url: &str) -> Option<Vec<u8>> {
+    let url = raw_url.replace("&amp;", "&");
+    let mut response = client.get(&url).send().await.ok()?;
+    if response.status() != StatusCode::OK {
+        return None;
+    }
+    if response
+        .content_length()
+        .is_some_and(|n| n > MAX_IMAGE_BYTES as u64)
+    {
+        return None;
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if chunk.len() > MAX_IMAGE_BYTES - body.len() {
+            return None;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Some(body)
+}
+
+/// Downloads `http:`/`https:` images and resolves `cid:` parts referenced in `html`, replacing
+/// them with inline `data:` URIs so PDF rendering reproduces the message's images offline.
+pub async fn inline_images<F, Fut>(html: &str, mut resolve_cid: F) -> String
+where
+    F: FnMut(String) -> Fut,
+    Fut: std::future::Future<Output = Option<Vec<u8>>>,
+{
+    let srcs = extract_image_srcs(html);
+    if srcs.is_empty() {
+        return html.to_string();
+    }
+    let client = Client::builder()
+        .timeout(Duration::from_secs(5))
+        .redirect(redirect::Policy::limited(5))
+        .build()
+        .ok();
+
+    let mut replacements: HashMap<String, String> = HashMap::new();
+    for src in srcs {
+        let bytes = if src.to_ascii_lowercase().starts_with("cid:") {
+            resolve_cid(src.clone()).await
+        } else if let Some(ref client) = client {
+            download_image(client, &src).await
+        } else {
+            None
+        };
+        let Some(bytes) = bytes else {
+            continue;
+        };
+        let Some(mime) = sniff_image_mime(&bytes) else {
+            continue;
+        };
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        replacements.insert(src, format!("data:{mime};base64,{b64}"));
+    }
+
+    let mut out = html.to_string();
+    for (src, data_uri) in replacements {
+        out = out.replace(&src, &data_uri);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -232,14 +407,28 @@ mod tests {
     }
 
     #[test]
-    fn build_print_html_uses_html_body_when_present() {
+    fn build_print_html_injects_header_inside_existing_body() {
         let meta = sample_meta("Receipt");
         let body = MessageBody {
-            text: Some("plain".into()),
-            html: Some("<p>Total: <strong>42 EUR</strong></p>".into()),
+            text: None,
+            html: Some(
+                "<!DOCTYPE html><html><head><style>.t{color:red}</style></head><body class=\"mail\"><p>Total</p></body></html>"
+                    .into(),
+            ),
             missing: false,
         };
         let doc = build_print_html(&meta, &body);
-        assert!(doc.contains("<p>Total: <strong>42 EUR</strong></p>"));
+        assert!(doc.contains("<style>.t{color:red}</style>"));
+        let body_idx = doc.find("<body class=\"mail\">").unwrap();
+        let header_idx = doc.find("Receipt").unwrap();
+        let content_idx = doc.find("<p>Total</p>").unwrap();
+        assert!(body_idx < header_idx && header_idx < content_idx);
+    }
+
+    #[test]
+    fn extract_image_srcs_finds_http_https_and_cid() {
+        let html = r#"<img src="https://example.com/a.png"><img src='cid:logo1'><img src="data:image/png;base64,AAA">"#;
+        let srcs = extract_image_srcs(html);
+        assert_eq!(srcs, vec!["https://example.com/a.png", "cid:logo1"]);
     }
 }

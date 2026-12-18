@@ -15,8 +15,6 @@ pub mod qobject {
         type QUrl = cxx_qt_lib::QUrl;
         include!("cxx-qt-lib/qbytearray.h");
         type QByteArray = cxx_qt_lib::QByteArray;
-        include!("pdf_export.h");
-        fn hyperbox_app_render_html_to_pdf(html: &QString, output_path: &QString) -> String;
     }
 
     extern "RustQt" {
@@ -158,6 +156,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "pdfSuggestedName"]
         fn pdf_suggested_name(self: &ThreadReader, subject: &QString) -> QString;
+
+        /// Suggested local `file:` URL in `folder` for saving a message with `subject` as PDF.
+        #[qinvokable]
+        #[cxx_name = "pdfSuggestedFileUrl"]
+        fn pdf_suggested_file_url(self: &ThreadReader, folder: &QUrl, subject: &QString) -> QUrl;
 
         /// Exports `message` as a PDF at `file` (a local file URL), then emits `pdfSaved`.
         #[qinvokable]
@@ -498,6 +501,13 @@ impl qobject::ThreadReader {
         QString::from(crate::pdf_export::pdf_filename(&subject.to_string()).as_str())
     }
 
+    fn pdf_suggested_file_url(&self, folder: &QUrl, subject: &QString) -> QUrl {
+        let dir = crate::file_url::local_path(&folder.to_string());
+        let name = crate::pdf_export::pdf_filename(&subject.to_string());
+        let full = dir.join(name);
+        QUrl::from_local_file(&QString::from(full.to_string_lossy().as_ref()))
+    }
+
     fn save_message_pdf(&self, message: f64, file: &QUrl) {
         if message <= 0.0 {
             return;
@@ -517,10 +527,13 @@ impl qobject::ThreadReader {
                             Some("Message body is not downloaded yet.".to_string()),
                         )
                     } else {
-                        (
-                            Some(crate::pdf_export::build_print_html(&meta, &body)),
-                            None,
-                        )
+                        let raw_html = crate::pdf_export::build_print_html(&meta, &body);
+                        let inlined = crate::pdf_export::inline_images(&raw_html, |cid_url| {
+                            let s = s;
+                            async move { parts::image(s, id, &cid_url).await }
+                        })
+                        .await;
+                        (Some(inlined), None)
                     }
                 }
                 Err(_) => (None, Some("Could not load this message.".to_string())),
@@ -532,17 +545,16 @@ impl qobject::ThreadReader {
                 }
                 let html_str = html.unwrap_or_default();
                 let path_str = output_path.to_string_lossy().into_owned();
-                let render_err = qobject::hyperbox_app_render_html_to_pdf(
-                    &QString::from(html_str.as_str()),
-                    &QString::from(path_str.as_str()),
-                );
-                if render_err.is_empty() {
-                    let saved_url = url::Url::from_file_path(&output_path)
-                        .map(|u| u.to_string())
-                        .unwrap_or(path_str);
-                    reader.pdf_saved(message, true, QString::from(saved_url.as_str()));
-                } else {
-                    reader.pdf_saved(message, false, QString::from(render_err.as_str()));
+                match hyperbox_render::render_html_to_pdf(&html_str, &path_str) {
+                    Ok(()) => {
+                        let saved_url = url::Url::from_file_path(&output_path)
+                            .map(|u| u.to_string())
+                            .unwrap_or(path_str);
+                        reader.pdf_saved(message, true, QString::from(saved_url.as_str()));
+                    }
+                    Err(render_err) => {
+                        reader.pdf_saved(message, false, QString::from(render_err.as_str()));
+                    }
                 }
             });
         });

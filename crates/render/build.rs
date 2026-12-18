@@ -17,6 +17,7 @@ fn main() {
             .qt_module("Quick")
             .cpp_files(["cpp/htmlcontainer.h", "cpp/htmlcontainer.cpp"])
             .cpp_files(["cpp/maildocument.h", "cpp/maildocument.cpp"])
+            .cpp_files(["cpp/pdfrender.cpp"])
             .cc_builder(|cc| {
                 cc.flag_if_supported("-pipe");
                 cc.include("cpp");

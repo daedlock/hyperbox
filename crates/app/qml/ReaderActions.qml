@@ -225,12 +225,20 @@ Item {
         case "details": stack.toggleDetails(m.id); return
         case "savePdf": {
             const msgId = m ? m.id : c.newest
-            const subj = (m ? stack.subject : c.subject) || ""
+            let subj = ""
+            if (m) {
+                subj = m.subject || ""
+                if (!subj && stack.reader && stack.reader.json) {
+                    try { subj = JSON.parse(stack.reader.json)?.subject || "" } catch (e) {}
+                }
+            } else if (c) {
+                subj = c.subject || ""
+            }
             if (msgId > 0 && stack.reader) {
                 pdfDialog.messageId = msgId
                 const folder = StandardPaths.writableLocation(StandardPaths.DownloadLocation)
                 pdfDialog.currentFolder = folder
-                pdfDialog.currentFile = folder + "/" + stack.reader.pdfSuggestedName(subj)
+                pdfDialog.currentFile = stack.reader.pdfSuggestedFileUrl(folder, subj)
                 pdfDialog.open()
             }
             return

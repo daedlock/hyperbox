@@ -15,6 +15,8 @@ pub mod qobject {
         type QUrl = cxx_qt_lib::QUrl;
         include!("cxx-qt-lib/qbytearray.h");
         type QByteArray = cxx_qt_lib::QByteArray;
+        include!("pdf_export.h");
+        fn hyperbox_app_render_html_to_pdf(html: &QString, output_path: &QString) -> String;
     }
 
     extern "RustQt" {
@@ -151,6 +153,22 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "imageReady"]
         fn image_ready(self: Pin<&mut ThreadReader>, url: QUrl, bytes: QByteArray);
+
+        /// Suggested `.pdf` filename for a message subject.
+        #[qinvokable]
+        #[cxx_name = "pdfSuggestedName"]
+        fn pdf_suggested_name(self: &ThreadReader, subject: &QString) -> QString;
+
+        /// Exports `message` as a PDF at `file` (a local file URL), then emits `pdfSaved`.
+        #[qinvokable]
+        #[cxx_name = "saveMessagePdf"]
+        fn save_message_pdf(self: &ThreadReader, message: f64, file: &QUrl);
+
+        /// Result of `saveMessagePdf`: when `ok` is true, `detail` is the saved file's URL;
+        /// otherwise `detail` is the error message.
+        #[qsignal]
+        #[cxx_name = "pdfSaved"]
+        fn pdf_saved(self: Pin<&mut ThreadReader>, message: f64, ok: bool, detail: QString);
 
         /// A cold page returns through this signal. A cache hit returns directly from html().
         #[qsignal]
@@ -476,6 +494,60 @@ impl cxx_qt::Initialize for qobject::ThreadReader {
 }
 
 impl qobject::ThreadReader {
+    fn pdf_suggested_name(&self, subject: &QString) -> QString {
+        QString::from(crate::pdf_export::pdf_filename(&subject.to_string()).as_str())
+    }
+
+    fn save_message_pdf(&self, message: f64, file: &QUrl) {
+        if message <= 0.0 {
+            return;
+        }
+        let qt = self.qt_thread();
+        let s = service();
+        let id = MessageId(message as i64);
+        let raw_path = crate::file_url::local_path(&file.to_string());
+        let output_path = crate::pdf_export::ensure_pdf_extension(raw_path);
+        s.spawn(async move {
+            let loaded = s.read(move |store| store.message(id)).await;
+            let (html, err) = match loaded {
+                Ok((_, meta, body)) => {
+                    if body.missing {
+                        (
+                            None,
+                            Some("Message body is not downloaded yet.".to_string()),
+                        )
+                    } else {
+                        (
+                            Some(crate::pdf_export::build_print_html(&meta, &body)),
+                            None,
+                        )
+                    }
+                }
+                Err(_) => (None, Some("Could not load this message.".to_string())),
+            };
+            let _ = qt.queue(move |reader| {
+                if let Some(error) = err {
+                    reader.pdf_saved(message, false, QString::from(error.as_str()));
+                    return;
+                }
+                let html_str = html.unwrap_or_default();
+                let path_str = output_path.to_string_lossy().into_owned();
+                let render_err = qobject::hyperbox_app_render_html_to_pdf(
+                    &QString::from(html_str.as_str()),
+                    &QString::from(path_str.as_str()),
+                );
+                if render_err.is_empty() {
+                    let saved_url = url::Url::from_file_path(&output_path)
+                        .map(|u| u.to_string())
+                        .unwrap_or(path_str);
+                    reader.pdf_saved(message, true, QString::from(saved_url.as_str()));
+                } else {
+                    reader.pdf_saved(message, false, QString::from(render_err.as_str()));
+                }
+            });
+        });
+    }
+
     /// `fetchImage`: see the bridge.
     pub fn fetch_image(self: Pin<&mut Self>, url: &QUrl, message: f64) {
         let url = url.clone();

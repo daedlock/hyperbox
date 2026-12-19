@@ -2,6 +2,7 @@
 //! It imports `Hyperbox.Ui` (Theme and the components) from the hyperbox-ui crate.
 //! Binaries call [`init`] before they create a QML engine.
 
+pub mod account_avatar;
 pub mod account_icons;
 pub mod account_setup;
 mod agent_settings;

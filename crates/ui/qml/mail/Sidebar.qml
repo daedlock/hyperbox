@@ -210,6 +210,7 @@ T.Pane {
                     glyph: (root.account?.letter ?? "") !== ""
                     iconPath: root.account?.iconPath ?? ""
                     letter: root.account?.letter ?? ""
+                    avatar: root.account?.avatar ?? ""
                 }
                 Label {
                     id: panelTitle
@@ -353,6 +354,7 @@ T.Pane {
                         tone: modelData.tone
                         iconPath: modelData.iconPath ?? ""
                         letter: modelData.letter ?? ""
+                        avatar: modelData.avatar ?? ""
                         open: modelData.open ?? false
                         // The Inbox is not under the head, so no mail counts twice.
                         // A folder that is not counted has -1.

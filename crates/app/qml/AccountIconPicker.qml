@@ -1,18 +1,16 @@
 import QtQuick
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
 // The account's icon (AccountIconPicker README, Settings › Accounts › account › Icon): a trigger in
-// the Select field's look with the account's glyph and the icon's name ("First letter" with none),
-// and a popover with a search over the icon library and a grid of 32 px cells: the first letter,
-// then the suggested icons, or the results of a search. `search(query)` answers with
-// [{ name, label, path }] (MailService.searchIcons); `chosen(name)` fires on a pick ("" for the
-// first letter). The popover keeps one height in every state, so it does not jump while you type.
-// Keys: focus starts in the field; Up, Down, Left, Right, Home and End move the active cell while
-// the field keeps the focus (the first arrow makes the chosen cell active); Enter picks it; Esc
-// clears the query first, then closes. Tab goes into the grid: arrows move the focus, Space or
-// Enter picks. A pick closes the popover and gives the focus back to the trigger.
+// the Select field's look with the account's glyph (first letter, library icon, or photo), and a
+// popover with a search over the icon library and a grid of 32 px cells: the first letter, photo
+// actions (saved photo, choose image, fetch from Gravatar, remove photo), then the suggested
+// icons, or the results of a search. `search(query)` answers with [{ name, label, path }]
+// (MailService.searchIcons); `chosen(name)` fires on a pick ("" for the first letter). The popover
+// keeps one height in every state, so it does not jump while you type.
 Item {
     id: root
 
@@ -23,6 +21,11 @@ Item {
     property string iconLabel
     property string letter
     property string accountName
+    // Active photo URL (non-empty when the photo is the currently chosen mark).
+    property url avatar
+    // Stored photo URL (stays non-empty while a photo is saved, even when a letter or icon is active).
+    property url savedAvatar
+    property bool avatarFetching: false
     property var search: query => []
     readonly property alias popover: popover
     readonly property alias trigger: trigger
@@ -31,22 +34,61 @@ Item {
     // The cell the keyboard is on while the field has the focus; -1 for none.
     property int active: -1
 
-    signal chosen(string name)
+    readonly property bool photoActive: avatar.toString().length > 0
+    readonly property bool hasSavedPhoto: savedAvatar.toString().length > 0
+    readonly property string triggerLabel: photoActive ? qsTr("Photo") : icon === "" ? qsTr("First letter") : iconLabel
 
-    // The first letter, then the suggestions (no query), or the results.
-    readonly property var entries: (field.text.trim() === "" ? [{ name: "", label: qsTr("First letter (%1)").arg(letter), path: "" }] : [])
-        .concat(popover.opened ? search(field.text) : [])
+    signal chosen(string name)
+    signal photoChosen()
+    signal photoFileChosen(string file)
+    signal photoFetchRequested()
+    signal photoRemoved()
+
+    // The first letter and photo actions, then the suggestions (no query), or the results.
+    readonly property var entries: {
+        const leading = []
+        if (field.text.trim() === "") {
+            leading.push({ name: "", label: qsTr("First letter (%1)").arg(letter), path: "" })
+            if (root.hasSavedPhoto)
+                leading.push({ name: ":photo", label: qsTr("Photo"), path: "" })
+            leading.push({ name: ":choose", label: qsTr("Choose image…"), path: "", actionIcon: "image" })
+            leading.push({ name: ":fetch", label: root.avatarFetching ? qsTr("Fetching photo…") : qsTr("Fetch photo from Gravatar"), path: "", actionIcon: "download" })
+            if (root.hasSavedPhoto)
+                leading.push({ name: ":remove", label: qsTr("Remove photo"), path: "", actionIcon: "trash" })
+        }
+        return leading.concat(popover.opened ? search(field.text) : [])
+    }
     readonly property int columns: 8
 
     implicitWidth: trigger.implicitWidth
     implicitHeight: trigger.implicitHeight
 
     function chosenIndex() {
-        return Math.max(0, entries.findIndex(e => e.name === root.icon))
+        const target = root.photoActive ? ":photo" : root.icon
+        return Math.max(0, entries.findIndex(e => e.name === target))
     }
     function pick(index) {
         const entry = entries[index]
         if (!entry) return
+        if (entry.name === ":photo") {
+            popover.accept(":photo")
+            root.photoChosen()
+            return
+        }
+        if (entry.name === ":choose") {
+            popover.close()
+            photoFileDialog.open()
+            return
+        }
+        if (entry.name === ":fetch") {
+            if (!root.avatarFetching) root.photoFetchRequested()
+            return
+        }
+        if (entry.name === ":remove") {
+            popover.close()
+            root.photoRemoved()
+            return
+        }
         popover.accept(entry.name)
         root.chosen(entry.name)
     }
@@ -54,6 +96,14 @@ Item {
         const last = entries.length - 1
         if (last < 0) return
         active = active < 0 ? chosenIndex() : Math.max(0, Math.min(last, active + step))
+    }
+
+    FileDialog {
+        id: photoFileDialog
+        title: qsTr("Choose an account photo")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.webp)")]
+        onAccepted: root.photoFileChosen(String(selectedFile))
     }
 
     T.AbstractButton {
@@ -67,7 +117,7 @@ Item {
         hoverEnabled: true
         focusPolicy: Qt.StrongFocus
         Accessible.role: Accessible.ComboBox
-        Accessible.name: qsTr("Icon: %1").arg(root.icon === "" ? qsTr("First letter") : root.iconLabel)
+        Accessible.name: qsTr("Icon: %1").arg(root.triggerLabel)
         onClicked: popover.open()
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Down || event.key === Qt.Key_Up || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
@@ -83,13 +133,15 @@ Item {
                 glyph: true
                 iconPath: root.iconPath
                 letter: root.letter
+                avatar: root.photoActive ? root.avatar : ""
+                size: root.photoActive ? 16 : 14
             }
             Label {
                 Layout.fillWidth: true
                 style: Theme.text.control
                 color: Theme.fg
                 elide: Text.ElideRight
-                text: root.icon === "" ? qsTr("First letter") : root.iconLabel
+                text: root.triggerLabel
             }
             Icon {
                 name: "chevron-down"
@@ -219,13 +271,14 @@ Item {
                                 id: cell
                                 required property var modelData
                                 required property int index
-                                readonly property bool isChosen: modelData.name === root.icon
+                                readonly property bool isAction: modelData.name === ":choose" || modelData.name === ":fetch" || modelData.name === ":remove"
+                                readonly property bool isChosen: !isAction && (root.photoActive ? modelData.name === ":photo" : modelData.name === root.icon)
                                 readonly property bool lit: hovered && root.active < 0 || root.active === index
                                 width: 32
                                 height: 32
                                 hoverEnabled: true
                                 focusPolicy: Qt.NoFocus
-                                Accessible.role: Accessible.RadioButton
+                                Accessible.role: isAction ? Accessible.Button : Accessible.RadioButton
                                 Accessible.name: modelData.label
                                 Accessible.checked: isChosen
                                 onHoveredChanged: if (hovered) root.active = -1
@@ -239,8 +292,28 @@ Item {
                                         letter: root.letter
                                         size: 18
                                     }
+                                    Avatar {
+                                        visible: cell.modelData.name === ":photo"
+                                        anchors.centerIn: parent
+                                        size: 20
+                                        name: root.accountName
+                                        photoSource: root.savedAvatar
+                                    }
+                                    Spinner {
+                                        visible: cell.modelData.name === ":fetch" && root.avatarFetching
+                                        anchors.centerIn: parent
+                                        size: 14
+                                        decorative: true
+                                    }
                                     Icon {
-                                        visible: cell.modelData.name !== ""
+                                        visible: cell.isAction && !(cell.modelData.name === ":fetch" && root.avatarFetching)
+                                        anchors.centerIn: parent
+                                        name: cell.modelData.actionIcon ?? ""
+                                        size: 16
+                                        color: cell.modelData.name === ":remove" ? Theme.danger : cell.lit ? Theme.fg : Theme.fgMuted
+                                    }
+                                    Icon {
+                                        visible: !cell.isAction && cell.modelData.name !== "" && cell.modelData.name !== ":photo"
                                         anchors.centerIn: parent
                                         path: cell.modelData.path
                                         size: 16

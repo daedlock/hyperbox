@@ -30,6 +30,7 @@ ColumnLayout {
     // The account's icon (path data) and first letter (AccountMark).
     property string iconPath
     property string letter
+    property url avatar
     property bool open: false
     property bool animate: true
     // Mail: the unread mail in the folders under the head, shown while closed.
@@ -222,6 +223,7 @@ ColumnLayout {
                     glyph: root.iconPath !== "" || root.letter !== ""
                     iconPath: root.iconPath
                     letter: root.letter
+                    avatar: root.avatar
                 }
             }
             // The name takes its own width (cut when the row is short); the chevron follows it.

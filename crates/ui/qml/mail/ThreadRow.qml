@@ -36,6 +36,7 @@ ThreadRowLayout {
     property string accountStyle: "dot"
     property string accountIconPath
     property string accountLetter
+    property url accountAvatar
     // The time column's least width: the list's widest short time, so icons stand in one column.
     property int timeColumnWidth: timeWidth
     // Messages in the thread; shown when above 1.
@@ -309,6 +310,17 @@ ThreadRowLayout {
             letter: row.accountLetter
             opacity: row.oneAccount ? 0 : 1
         },
+        AccountMark {
+            objectName: "rowAccountAvatar"
+            visible: row.accountStyle === "avatar"
+            tone: row.account
+            glyph: true
+            iconPath: row.accountIconPath
+            letter: row.accountLetter
+            avatar: row.accountAvatar
+            size: 16
+            opacity: row.oneAccount ? 0 : 1
+        },
         // .hb-thread__time--waiting: an alert icon 4 px before "Sign in", in warning.
         Icon {
             visible: row.status === "waiting"
@@ -319,8 +331,8 @@ ThreadRowLayout {
         },
         MailTimestamp {
             exactTime: row.status === "failed" || row.status === "waiting" ? "" : row.exactTime
-            // .hb-thread__time: min-width 38px, right-aligned; the list's widest in the Icon style.
-            Layout.minimumWidth: row.accountStyle === "icon" ? Math.max(row.timeWidth, row.timeColumnWidth) : row.timeWidth
+            // .hb-thread__time: min-width 38px, right-aligned; the list's widest in the Icon/Avatar styles.
+            Layout.minimumWidth: row.accountStyle === "icon" || row.accountStyle === "avatar" ? Math.max(row.timeWidth, row.timeColumnWidth) : row.timeWidth
             horizontalAlignment: Text.AlignRight
             opacity: row.textOpacity
             style: Theme.text.caption

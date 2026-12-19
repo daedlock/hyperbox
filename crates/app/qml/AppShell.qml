@@ -1673,7 +1673,7 @@ AppFrame {
         markAccounts: !listOptions.oneAccount && listOptions.group !== "account"
         accountMarks: {
             const marks = {}
-            for (const a of root.accounts) marks[a.id] = { iconPath: a.iconPath ?? "", letter: a.letter ?? "" }
+            for (const a of root.accounts) marks[a.id] = { iconPath: a.iconPath ?? "", letter: a.letter ?? "", avatar: a.avatar ?? "" }
             return marks
         }
         island: root.islands
@@ -2208,6 +2208,7 @@ AppFrame {
             readonly property var mark: root.accounts.find(a => a.id === (root.thread ? root.thread.account.id : row?.id ?? -1)) ?? null
             accountIconPath: mark?.iconPath ?? ""
             accountLetter: mark?.letter ?? ""
+            accountAvatar: mark?.avatar ?? ""
             account: root.thread ? root.thread.account.name : row?.account ?? ""
             address: root.thread ? root.thread.account.address : row?.address ?? ""
             folders: root.thread ? root.thread.folders : []

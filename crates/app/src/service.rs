@@ -674,15 +674,116 @@ impl Service {
     }
 
     /// Saves the Account's icon: `name` from the icon library, with its path data; empty for none
-    /// (the first letter shows).
+    /// (the first letter shows). Keeps any saved account photo inactive so the person can switch
+    /// back to it.
     pub async fn set_account_icon(&self, id: AccountId, name: &str) -> Result<()> {
         let _changing = self.account_changes.lock().await;
         let mut account = self
             .account(id)
             .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
-        account.settings = crate::account_icons::with_icon(&account.settings, name)
+        let updated = crate::account_icons::with_icon(&account.settings, name)
             .ok_or_else(|| Error::Invalid(format!("There is no icon named {name}.")))?;
+        account.settings = crate::account_avatar::with_avatar_active(&updated, false);
         self.save_accounts(vec![account]).await
+    }
+
+    /// Makes the Account's saved photo its active mark again.
+    pub async fn use_account_avatar(&self, id: AccountId) -> Result<()> {
+        let _changing = self.account_changes.lock().await;
+        let mut account = self
+            .account(id)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        account.settings = crate::account_avatar::with_avatar_active(&account.settings, true);
+        self.save_accounts(vec![account]).await
+    }
+
+    /// Saves a custom photo for the Account from a local image file into the profile cache.
+    pub async fn set_account_avatar_file(&self, id: AccountId, path: &Path) -> Result<()> {
+        let profile_dir = self
+            .avatar_profile()
+            .map(|(dir, _)| dir.to_path_buf())
+            .unwrap_or_else(hyperbox_core::profile::home);
+        let path = path.to_path_buf();
+        let save_dir = profile_dir.clone();
+        let filename = tokio::task::spawn_blocking(move || {
+            crate::account_avatar::save_from_file(&save_dir, id, &path)
+        })
+        .await
+        .map_err(|_| Error::Invalid("Hyperbox could not process the selected image.".into()))??;
+        let _changing = self.account_changes.lock().await;
+        let mut account = self
+            .account(id)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        let previous = crate::account_avatar::saved_file(&account.settings).map(str::to_owned);
+        account.settings = crate::account_avatar::with_avatar_file(&account.settings, &filename);
+        self.save_accounts(vec![account]).await?;
+        if let Some(old) = previous.filter(|old| old != &filename) {
+            crate::account_avatar::remove_cached_file(&profile_dir, &old);
+        }
+        Ok(())
+    }
+
+    /// Removes the Account's stored photo and deletes its cached PNG so its icon or letter shows.
+    pub async fn clear_account_avatar(&self, id: AccountId) -> Result<()> {
+        let profile_dir = self
+            .avatar_profile()
+            .map(|(dir, _)| dir.to_path_buf())
+            .unwrap_or_else(hyperbox_core::profile::home);
+        let _changing = self.account_changes.lock().await;
+        let mut account = self
+            .account(id)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        let previous = crate::account_avatar::saved_file(&account.settings).map(str::to_owned);
+        account.settings = crate::account_avatar::without_avatar(&account.settings);
+        self.save_accounts(vec![account]).await?;
+        if let Some(old) = previous {
+            crate::account_avatar::remove_cached_file(&profile_dir, &old);
+        }
+        Ok(())
+    }
+
+    /// Fetches the Account's photo from Gravatar when the privacy switch is on and the app is
+    /// online. Returns `Ok(true)` when a photo was saved, `Ok(false)` when Gravatar has none.
+    pub async fn fetch_account_avatar(
+        &self,
+        id: AccountId,
+        gravatar_enabled: bool,
+    ) -> Result<bool> {
+        let Some((profile_dir, offline)) = self.avatar_profile() else {
+            return Err(Error::Offline(
+                "Hyperbox is offline. Choose an image from your computer.".into(),
+            ));
+        };
+        if offline {
+            return Err(Error::Offline(
+                "Hyperbox is offline. Choose an image from your computer.".into(),
+            ));
+        }
+        if !gravatar_enabled {
+            return Err(Error::Invalid(
+                "Turn on Gravatar photos in Privacy settings to fetch a photo, or choose an image from your computer."
+                    .into(),
+            ));
+        }
+        let account = self
+            .account(id)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        let fetched =
+            crate::account_avatar::fetch_gravatar(profile_dir, id, &account.address).await?;
+        let Some(filename) = fetched else {
+            return Ok(false);
+        };
+        let _changing = self.account_changes.lock().await;
+        let mut account = self
+            .account(id)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        let previous = crate::account_avatar::saved_file(&account.settings).map(str::to_owned);
+        account.settings = crate::account_avatar::with_avatar_file(&account.settings, &filename);
+        self.save_accounts(vec![account]).await?;
+        if let Some(old) = previous.filter(|old| old != &filename) {
+            crate::account_avatar::remove_cached_file(profile_dir, &old);
+        }
+        Ok(true)
     }
 
     /// Saves whether the Account's mail is in the unified mailboxes (`mailbox::in_unified`).

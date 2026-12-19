@@ -838,6 +838,7 @@ T.Control {
                 oneAccount: !root.markAccounts
                 accountIconPath: root.accountMarks[model.accountId]?.iconPath ?? ""
                 accountLetter: root.accountMarks[model.accountId]?.letter ?? ""
+                accountAvatar: root.accountMarks[model.accountId]?.avatar ?? ""
                 timeColumnWidth: Math.ceil(widestTime.advanceWidth)
                 count: model.count ?? 1
                 unread: model.unread ?? false

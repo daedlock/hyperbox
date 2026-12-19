@@ -173,6 +173,7 @@ T.Pane {
         property int tone: 1
         property string iconPath
         property string letter
+        property url avatar
         property bool fresh: false
         property string health: ""
         property string kbd
@@ -195,7 +196,7 @@ T.Pane {
                 width: 28
                 height: 28
                 radius: 14
-                color: mark.all ? Theme.navSelected : mark.tint
+                color: mark.all ? Theme.navSelected : mark.avatar.toString().length > 0 ? "transparent" : mark.tint
                 border.width: mark.all && !Theme.islands ? 1 : 0
                 border.color: Theme.lineStrong
                 Icon {
@@ -205,9 +206,16 @@ T.Pane {
                     size: 15
                     color: Theme.fg
                 }
+                Avatar {
+                    visible: !mark.all && mark.avatar.toString().length > 0
+                    anchors.fill: parent
+                    size: 28
+                    name: mark.text
+                    photoSource: mark.avatar
+                }
                 Icon {
                     objectName: "accountIcon"
-                    visible: !mark.all && mark.iconPath !== ""
+                    visible: !mark.all && mark.avatar.toString().length === 0 && mark.iconPath !== ""
                     anchors.centerIn: parent
                     path: mark.iconPath
                     size: 15
@@ -215,7 +223,7 @@ T.Pane {
                     color: Theme.island
                 }
                 Label {
-                    visible: !mark.all && mark.iconPath === ""
+                    visible: !mark.all && mark.avatar.toString().length === 0 && mark.iconPath === ""
                     anchors.centerIn: parent
                     style: Theme.text.labelSm
                     font.weight: 600
@@ -393,6 +401,7 @@ T.Pane {
                             enabled: root.contextEnabled
                             tone: modelData.tone
                             iconPath: modelData.iconPath ?? ""
+                            avatar: modelData.avatar ?? ""
                             letter: modelData.letter ?? ""
                             fresh: (modelData.new ?? 0) > 0
                             health: modelData.health ?? ""

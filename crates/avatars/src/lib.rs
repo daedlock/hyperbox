@@ -34,6 +34,7 @@ use tokio::sync::{Mutex, Semaphore};
 
 const THUMB_SIZE: u32 = 96;
 const MAX_BYTES: usize = 1024 * 1024;
+const MAX_ACCOUNT_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 
 /// A local address book. Return bytes only for a contact with this exact address.
 /// The resolver calls this on its blocking pool, including in offline mode.
@@ -217,8 +218,14 @@ impl Resolver {
     }
 }
 
-fn thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
-    if bytes.len() > MAX_BYTES {
+fn decode_thumbnail(
+    bytes: &[u8],
+    max_bytes: usize,
+    max_dim: u32,
+    max_alloc: u64,
+    square_crop: bool,
+) -> Option<Vec<u8>> {
+    if bytes.is_empty() || bytes.len() > max_bytes {
         return None;
     }
     let mut reader = ImageReader::new(Cursor::new(bytes))
@@ -231,15 +238,41 @@ fn thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let mut limits = Limits::default();
-    limits.max_image_width = Some(2048);
-    limits.max_image_height = Some(2048);
-    limits.max_alloc = Some(32 * 1024 * 1024);
+    limits.max_image_width = Some(max_dim);
+    limits.max_image_height = Some(max_dim);
+    limits.max_alloc = Some(max_alloc);
     reader.limits(limits);
     let image = reader.decode().ok()?;
-    let thumb = image.thumbnail(THUMB_SIZE, THUMB_SIZE).to_rgba8();
+    if image.width() == 0 || image.height() == 0 {
+        return None;
+    }
+    let thumb = if square_crop {
+        let side = image.width().min(image.height());
+        let x = (image.width() - side) / 2;
+        let y = (image.height() - side) / 2;
+        image
+            .crop_imm(x, y, side, side)
+            .resize_exact(
+                THUMB_SIZE,
+                THUMB_SIZE,
+                image::imageops::FilterType::Lanczos3,
+            )
+            .to_rgba8()
+    } else {
+        image.thumbnail(THUMB_SIZE, THUMB_SIZE).to_rgba8()
+    };
     let mut output = Cursor::new(Vec::new());
     thumb.write_to(&mut output, ImageFormat::Png).ok()?;
     Some(output.into_inner())
+}
+
+fn thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
+    decode_thumbnail(bytes, MAX_BYTES, 2048, 32 * 1024 * 1024, false)
+}
+
+/// Center-crops and scales a user-chosen or fetched account photo to a 96 px square PNG.
+pub fn account_thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
+    decode_thumbnail(bytes, MAX_ACCOUNT_IMAGE_BYTES, 8192, 64 * 1024 * 1024, true)
 }
 
 fn company_domain(domain: &str) -> bool {

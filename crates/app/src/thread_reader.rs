@@ -152,6 +152,27 @@ pub mod qobject {
         #[cxx_name = "imageReady"]
         fn image_ready(self: Pin<&mut ThreadReader>, url: QUrl, bytes: QByteArray);
 
+        /// Suggested `.pdf` filename for a message subject.
+        #[qinvokable]
+        #[cxx_name = "pdfSuggestedName"]
+        fn pdf_suggested_name(self: &ThreadReader, subject: &QString) -> QString;
+
+        /// Suggested local `file:` URL in `folder` for saving a message with `subject` as PDF.
+        #[qinvokable]
+        #[cxx_name = "pdfSuggestedFileUrl"]
+        fn pdf_suggested_file_url(self: &ThreadReader, folder: &QUrl, subject: &QString) -> QUrl;
+
+        /// Exports `message` as a PDF at `file` (a local file URL), then emits `pdfSaved`.
+        #[qinvokable]
+        #[cxx_name = "saveMessagePdf"]
+        fn save_message_pdf(self: &ThreadReader, message: f64, file: &QUrl);
+
+        /// Result of `saveMessagePdf`: when `ok` is true, `detail` is the saved file's URL;
+        /// otherwise `detail` is the error message.
+        #[qsignal]
+        #[cxx_name = "pdfSaved"]
+        fn pdf_saved(self: Pin<&mut ThreadReader>, message: f64, ok: bool, detail: QString);
+
         /// A cold page returns through this signal. A cache hit returns directly from html().
         #[qsignal]
         #[cxx_name = "htmlReady"]
@@ -476,6 +497,69 @@ impl cxx_qt::Initialize for qobject::ThreadReader {
 }
 
 impl qobject::ThreadReader {
+    fn pdf_suggested_name(&self, subject: &QString) -> QString {
+        QString::from(crate::pdf_export::pdf_filename(&subject.to_string()).as_str())
+    }
+
+    fn pdf_suggested_file_url(&self, folder: &QUrl, subject: &QString) -> QUrl {
+        let dir = crate::file_url::local_path(&folder.to_string());
+        let name = crate::pdf_export::pdf_filename(&subject.to_string());
+        let full = dir.join(name);
+        QUrl::from_local_file(&QString::from(full.to_string_lossy().as_ref()))
+    }
+
+    fn save_message_pdf(&self, message: f64, file: &QUrl) {
+        if message <= 0.0 {
+            return;
+        }
+        let qt = self.qt_thread();
+        let s = service();
+        let id = MessageId(message as i64);
+        let raw_path = crate::file_url::local_path(&file.to_string());
+        let output_path = crate::pdf_export::ensure_pdf_extension(raw_path);
+        s.spawn(async move {
+            let loaded = s.read(move |store| store.message(id)).await;
+            let (html, err) = match loaded {
+                Ok((_, meta, body)) => {
+                    if body.missing {
+                        (
+                            None,
+                            Some("Message body is not downloaded yet.".to_string()),
+                        )
+                    } else {
+                        let raw_html = crate::pdf_export::build_print_html(&meta, &body);
+                        let inlined = crate::pdf_export::inline_images(&raw_html, |cid_url| {
+                            let s = s;
+                            async move { parts::image(s, id, &cid_url).await }
+                        })
+                        .await;
+                        (Some(inlined), None)
+                    }
+                }
+                Err(_) => (None, Some("Could not load this message.".to_string())),
+            };
+            let _ = qt.queue(move |reader| {
+                if let Some(error) = err {
+                    reader.pdf_saved(message, false, QString::from(error.as_str()));
+                    return;
+                }
+                let html_str = html.unwrap_or_default();
+                let path_str = output_path.to_string_lossy().into_owned();
+                match hyperbox_render::render_html_to_pdf(&html_str, &path_str) {
+                    Ok(()) => {
+                        let saved_url = url::Url::from_file_path(&output_path)
+                            .map(|u| u.to_string())
+                            .unwrap_or(path_str);
+                        reader.pdf_saved(message, true, QString::from(saved_url.as_str()));
+                    }
+                    Err(render_err) => {
+                        reader.pdf_saved(message, false, QString::from(render_err.as_str()));
+                    }
+                }
+            });
+        });
+    }
+
     /// `fetchImage`: see the bridge.
     pub fn fetch_image(self: Pin<&mut Self>, url: &QUrl, message: f64) {
         let url = url.clone();

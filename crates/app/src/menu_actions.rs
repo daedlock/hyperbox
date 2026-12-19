@@ -91,7 +91,8 @@ pub fn context(store: &dyn Store, id: ThreadId, accounts: &[Account]) -> Result<
         });
     Ok(json!({
         "accountId": account.id, "accountName": account.name, "accountTone": account.tone,
-        "newest": latest.id, "fromName": sender.map(view::display_name).unwrap_or_default(),
+        "newest": latest.id, "subject": latest.subject,
+        "fromName": sender.map(view::display_name).unwrap_or_default(),
         "fromAddress": sender.map_or("", |a| a.email.as_str()), "canReplyAll": compose::can_reply_all(latest, &own),
         "canReplyList": compose::list_address(latest, &own).is_some(),
         "starred": messages.iter().any(|(m, _)| m.flags.starred), "unread": messages.iter().any(|(m, _)| !m.flags.seen),

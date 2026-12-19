@@ -11,14 +11,6 @@ pub fn init() {
 
 unsafe extern "C" {
     fn hyperbox_render_release_memory();
-    fn hyperbox_render_html_to_pdf(
-        html_utf8: *const std::ffi::c_char,
-        html_len: usize,
-        out_utf8: *const std::ffi::c_char,
-        out_len: usize,
-        err_buf: *mut std::ffi::c_char,
-        err_cap: usize,
-    ) -> bool;
 }
 
 /// Every mail page gives back what it can without a change on screen (`MailDocument::releaseAll`):
@@ -29,32 +21,5 @@ pub fn release_memory() {
     unsafe { hyperbox_render_release_memory() };
 }
 
-/// Lays out `html` with litehtml and paints it directly onto a paginated A4 PDF at `output_path`.
-/// Call on the GUI thread.
-pub fn render_html_to_pdf(html: &str, output_path: &str) -> Result<(), String> {
-    let mut err_buf = [0u8; 256];
-    let ok = unsafe {
-        hyperbox_render_html_to_pdf(
-            html.as_ptr().cast(),
-            html.len(),
-            output_path.as_ptr().cast(),
-            output_path.len(),
-            err_buf.as_mut_ptr().cast(),
-            err_buf.len(),
-        )
-    };
-    if ok {
-        Ok(())
-    } else {
-        let len = err_buf
-            .iter()
-            .position(|&b| b == 0)
-            .unwrap_or(err_buf.len());
-        let msg = String::from_utf8_lossy(&err_buf[..len]).into_owned();
-        Err(if msg.is_empty() {
-            "Could not render PDF.".into()
-        } else {
-            msg
-        })
-    }
-}
+mod pdf;
+pub use pdf::{Keep, PdfError, PdfPart, pdf_images, write_pdf};

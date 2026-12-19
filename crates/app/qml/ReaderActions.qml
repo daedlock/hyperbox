@@ -12,6 +12,7 @@ Item {
     required property var stack
     readonly property alias menu: menu
     readonly property alias picker: picker
+    readonly property alias pdfDialog: pdfDialog
     readonly property bool menusOpen: menu.visible || picker.visible
     readonly property real outlinedThread: menu.visible && !messageTarget && !fromBar ? menuThread : -1
     // The checked threads, in check order (ThreadListModel selection).
@@ -104,6 +105,17 @@ Item {
         entries.push(action("savePdf", qsTr("Save as PDF"), "download"))
         if (m.message_id) entries.push(action("copyId", qsTr("Copy message ID"), "copy"))
         return entries
+    }
+    // Save as PDF: the thread, or one of its messages, with the reader's look and image rule.
+    function savePdf(thread, message, subject) {
+        if (thread < 0 || !stack.reader) return
+        const folder = StandardPaths.writableLocation(StandardPaths.DownloadLocation)
+        pdfDialog.request = { thread, message, look: stack.look, font: Theme.text.body.font.family,
+                              size: Theme.text.body.font.pixelSize, blockRemote: stack.blockRemoteImages,
+                              allowed: stack.imagesFrom, once: Object.keys(stack.loadOnce).filter(id => stack.loadOnce[id]).map(Number) }
+        pdfDialog.currentFolder = folder
+        pdfDialog.selectedFile = stack.reader.pdfSuggestedFileUrl(folder, subject)
+        pdfDialog.open()
     }
     function toggleSelection(id) {
         if (id >= 0) shell.threads.toggleChecked(shell.threads.rowOf(id))
@@ -223,26 +235,7 @@ Item {
         case "forwardAttached": shell.compose.forwardAsAttachment(m ? m.id : c.newest); return
         case "mailColors": stack.toggleMailColors(m.id); return
         case "details": stack.toggleDetails(m.id); return
-        case "savePdf": {
-            const msgId = m ? m.id : c.newest
-            let subj = ""
-            if (m) {
-                subj = m.subject || ""
-                if (!subj && stack.reader && stack.reader.json) {
-                    try { subj = JSON.parse(stack.reader.json)?.subject || "" } catch (e) {}
-                }
-            } else if (c) {
-                subj = c.subject || ""
-            }
-            if (msgId > 0 && stack.reader) {
-                pdfDialog.messageId = msgId
-                const folder = StandardPaths.writableLocation(StandardPaths.DownloadLocation)
-                pdfDialog.currentFolder = folder
-                pdfDialog.currentFile = stack.reader.pdfSuggestedFileUrl(folder, subj)
-                pdfDialog.open()
-            }
-            return
-        }
+        case "savePdf": savePdf(m ? messageThread : c.id, m ? m.id : -1, m ? shell.thread?.subject ?? "" : c.subject); return
         case "copyId": stack.copyMessageId(m.id); return
         case "copy": stack.copyText(pageTarget.text); return
         case "copyLink": stack.copyText(pageTarget.link); return
@@ -278,23 +271,26 @@ Item {
     }
     FileDialog {
         id: pdfDialog
-        property real messageId: -1
+        objectName: "pdfDialog"
+        property var request: null
         title: qsTr("Save as PDF")
         fileMode: FileDialog.SaveFile
+        defaultSuffix: "pdf"
         nameFilters: [qsTr("PDF documents (*.pdf)")]
-        currentFolder: StandardPaths.writableLocation(StandardPaths.DownloadLocation)
         onAccepted: {
-            if (messageId > 0 && stack.reader) stack.reader.saveMessagePdf(messageId, selectedFile)
+            if (request && stack.reader) stack.reader.savePdf(JSON.stringify(Object.assign({ file: selectedFile.toString() }, request)))
         }
     }
     Connections {
         target: actions.stack?.reader ?? null
-        function onPdfSaved(message, ok, detail) {
+        function onPdfSaved(ok, detail) {
             if (ok) {
                 actions.stack.toast({ message: qsTr("Saved as PDF"), action: qsTr("Show in folder") },
                                     () => actions.stack.folderRequested(detail))
+            } else if (detail === "notDownloaded") {
+                actions.stack.toast({ message: qsTr("Hyperbox has not downloaded every message yet"), tone: "error" }, null)
             } else {
-                actions.stack.toast({ message: detail, tone: "danger" })
+                actions.stack.toast({ message: qsTr("Hyperbox could not save the PDF"), tone: "error" }, null)
             }
         }
     }

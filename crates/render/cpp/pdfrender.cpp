@@ -15,23 +15,134 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
+#include <memory>
 #include <string>
+#include <vector>
+
+// The PDF of one or more mail pages (src/pdf.rs): each document laid out with litehtml as the
+// reader lays it out, then painted onto A4 pages one after another. Runs on any thread.
+
+extern "C" {
+struct HbPdfImage {
+    const char* key;
+    size_t keyLen;
+    const char* data;
+    size_t dataLen;
+};
+struct HbPdfPart {
+    const char* html;
+    size_t htmlLen;
+    bool remote;
+    const HbPdfImage* images;
+    size_t imageCount;
+    bool keepWithNext;
+};
+}
 
 namespace {
 
-void writeError(char* buf, size_t cap, const char* msg)
+constexpr int kDpi = 96;
+// A document starts on a new page when less than this share of the page is left and it does not
+// fit whole.
+constexpr qreal kMinRoom = 1.0 / 6.0;
+// The space between two documents, in page px.
+constexpr qreal kGap = 16.0;
+
+enum Result { Ok = 0, OpenFailed = 1, WriteFailed = 2 };
+
+QPageLayout pageLayout()
 {
-    if (!buf || cap == 0) return;
-    const size_t n = std::min(cap - 1, std::strlen(msg));
-    std::memcpy(buf, msg, n);
-    buf[n] = '\0';
+    return QPageLayout(QPageSize(QPageSize::A4), QPageLayout::Portrait, QMarginsF(12, 12, 12, 12),
+                       QPageLayout::Millimeter);
 }
 
-void paintOps(QPainter& painter, const HtmlContainer& c)
+struct Laid {
+    // Declared first, destroyed last: the document draws through it.
+    std::unique_ptr<HtmlContainer> container = std::make_unique<HtmlContainer>();
+    litehtml::document::ptr doc;
+    qreal width = 0;
+    qreal height = 0;
+    qreal scale = 1;
+    bool keepWithNext = false;
+};
+
+litehtml::document::ptr parse(const char* html, size_t len, HtmlContainer& c)
+{
+    const std::string text(html, len);
+    return litehtml::document::createFromString(
+        litehtml::estring(text, litehtml::encoding::utf_8, litehtml::confidence::certain), &c);
+}
+
+void setup(HtmlContainer& c, const QFont& font, const QSizeF& page)
+{
+    c.defaultFont = font;
+    c.defaultFontSize = font.pixelSize() > 0 ? font.pixelSize() : qRound(font.pointSizeF() * kDpi / 72);
+    c.viewport = QRectF(QPointF(), page);
+    c.screen = page;
+}
+
+// Lays the part out at the page's width, or at its own when it is wider: then it scales down
+// to fit, never cut.
+std::unique_ptr<Laid> lay(const HbPdfPart& part, const QFont& font, const QSizeF& page)
+{
+    auto laid = std::make_unique<Laid>();
+    HtmlContainer& c = *laid->container;
+    setup(c, font, page);
+    c.remoteImages = part.remote;
+    laid->keepWithNext = part.keepWithNext;
+    for (size_t i = 0; i < part.imageCount; ++i) {
+        const HbPdfImage& image = part.images[i];
+        c.sources.insert(QString::fromUtf8(image.key, qsizetype(image.keyLen)),
+                         QByteArray(image.data, qsizetype(image.dataLen)));
+    }
+    laid->doc = parse(part.html, part.htmlLen, c);
+    if (!laid->doc) return nullptr;
+    laid->doc->render(float(page.width()));
+    laid->width = page.width();
+    const qreal natural = laid->doc->width();
+    if (natural > page.width() + 2.0) {
+        laid->width = natural;
+        c.viewport.setWidth(natural);
+        laid->doc->render(float(natural));
+    }
+    laid->height = std::max<qreal>(1.0, laid->doc->height());
+    laid->scale = page.width() / laid->width;
+    litehtml::position clip(0, 0, float(std::ceil(laid->width)), float(std::ceil(laid->height)));
+    laid->doc->draw(0, 0, 0, &clip);
+    c.decodeDrawn(2.0 * laid->scale);
+    c.shapeText();
+    return laid;
+}
+
+// Where the slice that starts at `top` (document px) ends: `top + room`, moved up to the top of
+// the first line or image it would cut. One taller than a page is cut.
+qreal sliceEnd(const HtmlContainer& c, qreal top, qreal room)
+{
+    qreal end = top + room;
+    for (bool moved = true; moved;) {
+        moved = false;
+        for (const auto& op : c.ops) {
+            if (op.op != HtmlContainer::Op::Text && op.op != HtmlContainer::Op::Image) continue;
+            const qreal y = op.rect.top();
+            if (y > top && y < end && op.rect.bottom() > end) {
+                end = y;
+                moved = true;
+            }
+        }
+    }
+    return end;
+}
+
+// Draws the ops in the slice from `top` to `end` (document px): a page carries only its own text,
+// for search and copy, and the clip's rounding shows nothing of the next page.
+void paintOps(QPainter& painter, const HtmlContainer& c, qreal top, qreal end)
 {
     int clipDepth = 0;
     for (const auto& op : c.ops) {
+        const bool clip = op.op == HtmlContainer::Op::ClipPush || op.op == HtmlContainer::Op::ClipPop;
+        if (!clip && (op.rect.bottom() <= top || op.rect.top() >= end)) {
+            continue;
+        }
         switch (op.op) {
         case HtmlContainer::Op::ClipPush:
             painter.save();
@@ -54,9 +165,7 @@ void paintOps(QPainter& painter, const HtmlContainer& c)
                 path.addRect(op.rect);
             }
             if (!op.stops.isEmpty()) {
-                QLinearGradient grad(
-                    op.rect.topLeft(),
-                    op.vertical ? op.rect.bottomLeft() : op.rect.topRight());
+                QLinearGradient grad(op.rect.topLeft(), op.vertical ? op.rect.bottomLeft() : op.rect.topRight());
                 grad.setStops(op.stops);
                 painter.fillPath(path, grad);
             } else if (op.color.alpha() > 0) {
@@ -76,116 +185,96 @@ void paintOps(QPainter& painter, const HtmlContainer& c)
             }
             break;
         }
-        case HtmlContainer::Op::Text: {
+        case HtmlContainer::Op::Text:
             if (op.layout && op.color.alpha() > 0) {
                 painter.setPen(op.color);
                 op.layout->draw(&painter, op.rect.topLeft());
             }
             break;
         }
-        }
     }
-    while (clipDepth > 0) {
+    while (clipDepth-- > 0) {
         painter.restore();
-        --clipDepth;
     }
 }
 
 } // namespace
 
-extern "C" bool hyperbox_render_html_to_pdf(
-    const char* html_utf8,
-    size_t html_len,
-    const char* out_utf8,
-    size_t out_len,
-    char* err_buf,
-    size_t err_cap)
+// The images the page asks for, by the key `HbPdfImage` takes: its `cid:` parts, and its remote
+// images when `remote`.
+extern "C" void hyperbox_render_pdf_images(const char* html, size_t len, bool remote, void* ctx,
+                                           void (*found)(void*, const char*, size_t))
 {
-    const QString outputPath = QString::fromUtf8(out_utf8, static_cast<qsizetype>(out_len));
-    if (outputPath.trimmed().isEmpty()) {
-        writeError(err_buf, err_cap, "No output file path provided.");
-        return false;
+    const QSizeF page = pageLayout().paintRectPixels(kDpi).size();
+    HtmlContainer c;
+    setup(c, QFont(), page);
+    c.remoteImages = remote;
+    QStringList wanted;
+    c.fetchImage = [&wanted](const QUrl& url) { wanted.append(url.toString()); };
+    const auto doc = parse(html, len, c);
+    if (!doc) return;
+    doc->render(float(page.width()));
+    for (const QString& key : std::as_const(wanted)) {
+        const QByteArray utf8 = key.toUtf8();
+        found(ctx, utf8.constData(), size_t(utf8.size()));
     }
+}
 
-    constexpr int kDpi = 96;
-    QPdfWriter writer(outputPath);
-    writer.setPageSize(QPageSize(QPageSize::A4));
-    writer.setPageOrientation(QPageLayout::Portrait);
-    writer.setPageMargins(QMarginsF(12, 12, 12, 12), QPageLayout::Millimeter);
-    writer.setResolution(kDpi);
+// Writes the parts to `out`, one after another. Returns a `Result`.
+extern "C" int hyperbox_render_pdf(const HbPdfPart* parts, size_t count, const char* family, size_t familyLen,
+                                   int pixelSize, const char* out, size_t outLen)
+{
+    QFont font(QString::fromUtf8(family, qsizetype(familyLen)));
+    font.setPixelSize(std::max(1, pixelSize));
+    const QSizeF page = pageLayout().paintRectPixels(kDpi).size();
 
-    const QRectF paintRect = writer.pageLayout().paintRectPixels(kDpi);
-    const qreal pageW = std::max<qreal>(300.0, paintRect.width());
-    const qreal pageH = std::max<qreal>(400.0, paintRect.height());
-
-    HtmlContainer container;
-    container.defaultFont = QFont(QStringLiteral("Sans Serif"));
-    container.defaultFont.setPixelSize(14);
-    container.defaultFontSize = 14;
-    container.remoteImages = true;
-    container.viewport = QRectF(0, 0, pageW, pageH);
-    container.screen = QSizeF(pageW, pageH);
-
-    const std::string htmlStr(html_utf8, html_len);
-    auto doc = litehtml::document::createFromString(
-        litehtml::estring(htmlStr, litehtml::encoding::utf_8, litehtml::confidence::certain),
-        &container);
-    if (!doc) {
-        writeError(err_buf, err_cap, "Could not parse the message HTML.");
-        return false;
-    }
-
-    doc->render(static_cast<float>(pageW));
-    qreal layoutW = pageW;
-    const qreal naturalW = static_cast<qreal>(doc->width());
-    if (naturalW > pageW + 2.0) {
-        layoutW = std::min<qreal>(naturalW, 1200.0);
-        container.viewport = QRectF(0, 0, layoutW, pageH);
-        doc->render(static_cast<float>(layoutW));
-    }
-
-    const qreal docH = std::max<qreal>(1.0, static_cast<qreal>(doc->height()));
-    litehtml::position clip(
-        0,
-        0,
-        static_cast<float>(std::ceil(layoutW)),
-        static_cast<float>(std::ceil(docH)));
-    doc->draw(0, 0, 0, &clip);
-    container.decodeDrawn(2.0);
-    container.shapeText();
-
-    const qreal scale = std::min<qreal>(1.0, pageW / layoutW);
-    const qreal scaledH = docH * scale;
-    const int pages = std::max(1, static_cast<int>(std::ceil(scaledH / pageH)));
-
-    QPainter painter;
-    if (!painter.begin(&writer)) {
-        writeError(err_buf, err_cap, "Could not open the PDF file for writing.");
-        return false;
-    }
-    painter.setRenderHints(
-        QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform,
-        true);
-
-    for (int page = 0; page < pages; ++page) {
-        if (page > 0 && !writer.newPage()) {
-            painter.end();
-            writeError(err_buf, err_cap, "Could not add a page to the PDF.");
-            return false;
+    std::vector<std::unique_ptr<Laid>> laid;
+    for (size_t i = 0; i < count; ++i) {
+        if (auto one = lay(parts[i], font, page)) {
+            laid.push_back(std::move(one));
         }
-        painter.save();
-        painter.setClipRect(QRectF(0, 0, pageW, pageH));
-        painter.translate(0.0, -page * pageH);
-        painter.scale(scale, scale);
-        paintOps(painter, container);
-        painter.restore();
     }
-    painter.end();
 
-    QFileInfo info(outputPath);
-    if (!info.exists() || info.size() == 0) {
-        writeError(err_buf, err_cap, "Could not write the PDF file.");
-        return false;
+    const QString path = QString::fromUtf8(out, qsizetype(outLen));
+    QPdfWriter writer(path);
+    writer.setPageLayout(pageLayout());
+    writer.setResolution(kDpi);
+    QPainter painter;
+    if (!painter.begin(&writer)) return OpenFailed;
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+
+    qreal cursor = 0;
+    for (size_t i = 0; i < laid.size(); ++i) {
+        const auto& part = laid[i];
+        // A part kept with the next one (a message's header) needs room for the next one's start.
+        const auto start = [&](const Laid& one) { return std::min(one.height * one.scale, page.height() * kMinRoom); };
+        qreal room = start(*part);
+        if (part->keepWithNext && i + 1 < laid.size()) {
+            room = std::min(part->height * part->scale + start(*laid[i + 1]), page.height());
+        }
+        if (cursor > 0 && page.height() - cursor < room) {
+            if (!writer.newPage()) return WriteFailed;
+            cursor = 0;
+        }
+        qreal top = 0;
+        while (top < part->height) {
+            const qreal room = (page.height() - cursor) / part->scale;
+            const qreal end = top + room >= part->height ? part->height : sliceEnd(*part->container, top, room);
+            painter.save();
+            painter.setClipRect(QRectF(0, cursor, page.width(), (end - top) * part->scale));
+            painter.translate(0, cursor - top * part->scale);
+            painter.scale(part->scale, part->scale);
+            paintOps(painter, *part->container, top, end);
+            painter.restore();
+            cursor += (end - top) * part->scale;
+            top = end;
+            if (top < part->height) {
+                if (!writer.newPage()) return WriteFailed;
+                cursor = 0;
+            }
+        }
+        cursor += kGap;
     }
-    return true;
+    if (!painter.end()) return WriteFailed;
+    return QFileInfo(path).size() > 0 ? Ok : WriteFailed;
 }

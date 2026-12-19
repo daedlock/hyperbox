@@ -147,11 +147,11 @@ impl ksni::Tray for Item {
         ksni::Category::Communications
     }
     fn icon_name(&self) -> String {
-        if self.named {
-            icon_name(self.icon)
-        } else {
-            String::new()
-        }
+        // Leave icon_name empty so StatusNotifierHost bars (e.g. dms/Quickshell) always render
+        // the bundled white-on-dark / black-on-light cube pixmaps from icon_pixmap() instead of
+        // failing a symbolic icon-theme lookup and showing a missing-icon checkerboard.
+        let _ = self.named;
+        String::new()
     }
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
         pixmaps(self.icon)

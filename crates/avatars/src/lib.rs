@@ -61,7 +61,11 @@ pub struct Resolver {
     client: reqwest::Client,
     logo: Provider,
     logo_token: Option<String>,
+    bimi: Provider,
     gravatar: Provider,
+    apple_touch_icon: Provider,
+    favicon: Provider,
+    dicebear: Provider,
     // Fixed-size lock stripes coalesce requests without retaining sender identities.
     locks: [Mutex<()>; 32],
     workers: Arc<Semaphore>,
@@ -72,7 +76,11 @@ pub struct Resolver {
 enum Source<'a> {
     Contact { account: &'a str, email: &'a str },
     Logo(&'a str),
+    Bimi(&'a str),
     Gravatar(&'a str),
+    AppleTouchIcon(&'a str),
+    Favicon(&'a str),
+    Dicebear(&'a str),
 }
 
 impl Source<'_> {
@@ -89,8 +97,24 @@ impl Source<'_> {
                 hash.update(b"logo");
                 hash.update(domain);
             }
+            Self::Bimi(apex) => {
+                hash.update(b"bimi");
+                hash.update(apex);
+            }
             Self::Gravatar(digest) => {
                 hash.update(b"gravatar");
+                hash.update(digest);
+            }
+            Self::AppleTouchIcon(apex) => {
+                hash.update(b"apple-touch-icon");
+                hash.update(apex);
+            }
+            Self::Favicon(apex) => {
+                hash.update(b"favicon");
+                hash.update(apex);
+            }
+            Self::Dicebear(digest) => {
+                hash.update(b"dicebear");
                 hash.update(digest);
             }
         }
@@ -111,7 +135,11 @@ impl Resolver {
             client: providers::client()?,
             logo: Provider::new("https://img.logo.dev"),
             logo_token: logo_dev_token.filter(|s| !s.trim().is_empty()),
+            bimi: Provider::new("https://dns.google/resolve"),
             gravatar: Provider::new("https://gravatar.com/avatar"),
+            apple_touch_icon: Provider::new("https://"),
+            favicon: Provider::new("https://t1.gstatic.com/faviconV2"),
+            dicebear: Provider::new("https://api.dicebear.com/9.x/notionists-neutral/png"),
             locks: std::array::from_fn(|_| Mutex::new(())),
             workers: Arc::new(Semaphore::new(4)),
             contacts_retry_at: Arc::new(AtomicI64::new(0)),
@@ -141,15 +169,56 @@ impl Resolver {
             return Ok(Some(photo));
         }
         let domain = domain.to_ascii_lowercase();
-        if policy.logos && company_domain(&domain) {
+        let is_company = policy.logos && company_domain(&domain);
+        let apex = apex_domain(&domain);
+        if is_company {
             let cache_only = policy.offline || self.logo_token.is_none();
             if let Some(photo) = self.lookup(Source::Logo(&domain), cache_only).await? {
                 return Ok(Some(photo));
             }
+            if self.bimi.enabled() {
+                if let Some(photo) = self.lookup(Source::Bimi(apex), policy.offline).await? {
+                    return Ok(Some(photo));
+                }
+            }
         }
-        if policy.gravatar {
-            let digest = hex::encode(Sha256::digest(email.to_lowercase()));
-            return self.lookup(Source::Gravatar(&digest), policy.offline).await;
+        let digest = if policy.gravatar {
+            Some(hex::encode(Sha256::digest(email.to_lowercase())))
+        } else {
+            None
+        };
+        if let Some(digest) = &digest {
+            if let Some(photo) = self
+                .lookup(Source::Gravatar(digest), policy.offline)
+                .await?
+            {
+                return Ok(Some(photo));
+            }
+        }
+        if is_company {
+            if self.apple_touch_icon.enabled() {
+                if let Some(photo) = self
+                    .lookup(Source::AppleTouchIcon(apex), policy.offline)
+                    .await?
+                {
+                    return Ok(Some(photo));
+                }
+            }
+            if self.favicon.enabled() {
+                if let Some(photo) = self.lookup(Source::Favicon(apex), policy.offline).await? {
+                    return Ok(Some(photo));
+                }
+            }
+        }
+        if let Some(digest) = &digest {
+            if self.dicebear.enabled() {
+                if let Some(photo) = self
+                    .lookup(Source::Dicebear(digest), policy.offline)
+                    .await?
+                {
+                    return Ok(Some(photo));
+                }
+            }
         }
         Ok(None)
     }
@@ -196,11 +265,19 @@ impl Resolver {
                     .photo(&self.client, domain, self.logo_token.as_deref(), permit)
                     .await
             }
+            Source::Bimi(apex) => self.bimi.bimi_photo(&self.client, apex, permit).await,
             Source::Gravatar(digest) => {
                 self.gravatar
                     .photo(&self.client, digest, None, permit)
                     .await
             }
+            Source::AppleTouchIcon(apex) => {
+                self.apple_touch_icon
+                    .apple_touch_icon(&self.client, apex, permit)
+                    .await
+            }
+            Source::Favicon(apex) => self.favicon.favicon(&self.client, apex, permit).await,
+            Source::Dicebear(digest) => self.dicebear.dicebear(&self.client, digest, permit).await,
         };
         let Ok(image) = image else {
             return Ok(cached.and_then(|e| e.image));
@@ -209,8 +286,11 @@ impl Resolver {
             (Source::Contact { .. }, None) => 300,
             (Source::Contact { .. }, Some(_)) => 3600,
             (_, None) => 12 * 3600,
-            (Source::Logo(_), Some(_)) => 24 * 3600,
-            (Source::Gravatar(_), Some(_)) => 7 * 24 * 3600,
+            (
+                Source::Logo(_) | Source::Bimi(_) | Source::AppleTouchIcon(_) | Source::Favicon(_),
+                Some(_),
+            ) => 24 * 3600,
+            (Source::Gravatar(_) | Source::Dicebear(_), Some(_)) => 7 * 24 * 3600,
         };
         self.cache.put(key, image.clone(), ttl).await?;
         Ok(image)
@@ -240,6 +320,59 @@ fn thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut output = Cursor::new(Vec::new());
     thumb.write_to(&mut output, ImageFormat::Png).ok()?;
     Some(output.into_inner())
+}
+
+pub(crate) fn bimi_thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.len() > MAX_BYTES {
+        return None;
+    }
+    if looks_like_svg(bytes) {
+        return svg_thumbnail(bytes);
+    }
+    thumbnail(bytes)
+}
+
+fn looks_like_svg(bytes: &[u8]) -> bool {
+    let head = std::str::from_utf8(&bytes[..bytes.len().min(512)]).unwrap_or("");
+    let trimmed = head.trim_start();
+    trimmed.starts_with("<svg") || (trimmed.starts_with("<?xml") && trimmed.contains("<svg"))
+}
+
+fn svg_thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
+    let options = resvg::usvg::Options::default();
+    let tree = resvg::usvg::Tree::from_data(bytes, &options).ok()?;
+    let size = tree.size();
+    if size.width() <= 0.0 || size.height() <= 0.0 {
+        return None;
+    }
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(THUMB_SIZE, THUMB_SIZE)?;
+    let scale = (THUMB_SIZE as f32 / size.width()).min(THUMB_SIZE as f32 / size.height());
+    let dx = (THUMB_SIZE as f32 - size.width() * scale) * 0.5;
+    let dy = (THUMB_SIZE as f32 - size.height() * scale) * 0.5;
+    let transform = resvg::tiny_skia::Transform::from_scale(scale, scale).post_translate(dx, dy);
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    pixmap.encode_png().ok()
+}
+
+fn apex_domain(domain: &str) -> &str {
+    const TWO_PART_TLDS: &[&str] = &[
+        "co.uk", "com.au", "co.jp", "co.nz", "com.br", "com.mx", "com.cn", "com.in", "net.au",
+        "org.uk", "me.uk", "ac.uk", "co.kr", "com.sg", "com.hk", "com.tw", "com.ar", "com.co",
+        "com.pe", "com.za", "com.ua", "co.il", "com.tr", "com.pl", "com.eg", "com.sa", "com.ae",
+        "com.ph", "com.my", "com.vn", "com.th",
+    ];
+    let parts: Vec<&str> = domain.split('.').collect();
+    if parts.len() <= 2 {
+        return domain;
+    }
+    let last_two_len = parts[parts.len() - 2].len() + 1 + parts[parts.len() - 1].len();
+    let last_two = &domain[domain.len() - last_two_len..];
+    if TWO_PART_TLDS.contains(&last_two) && parts.len() >= 3 {
+        let last_three_len = parts[parts.len() - 3].len() + 1 + last_two_len;
+        &domain[domain.len() - last_three_len..]
+    } else {
+        last_two
+    }
 }
 
 fn company_domain(domain: &str) -> bool {

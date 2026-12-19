@@ -17,7 +17,22 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 fn fake_remote(dir: &Path, server: &MockServer, contacts: Arc<dyn ContactPhotos>) -> Resolver {
     let mut resolver = Resolver::new(dir, contacts, Some("fixture".to_owned())).unwrap();
     resolver.logo = Provider::new(&server.uri());
+    resolver.bimi = Provider::new("");
     resolver.gravatar = Provider::new(&format!("{}/avatar", server.uri()));
+    resolver.apple_touch_icon = Provider::new("");
+    resolver.favicon = Provider::new("");
+    resolver.dicebear = Provider::new("");
+    resolver
+}
+
+fn fake_chain_remote(dir: &Path, server: &MockServer) -> Resolver {
+    let mut resolver = Resolver::new(dir, Arc::new(()), None).unwrap();
+    resolver.logo = Provider::new("");
+    resolver.bimi = Provider::new(&format!("{}/bimi", server.uri()));
+    resolver.gravatar = Provider::new(&format!("{}/avatar", server.uri()));
+    resolver.apple_touch_icon = Provider::new(&format!("{}/apple", server.uri()));
+    resolver.favicon = Provider::new(&format!("{}/favicon", server.uri()));
+    resolver.dicebear = Provider::new(&format!("{}/dicebear", server.uri()));
     resolver
 }
 
@@ -346,4 +361,133 @@ async fn sender_fixture_cancelled_contact_keeps_worker_until_native_call_returns
             .is_none()
     );
     assert_eq!(book.calls.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn apex_domain_handles_subdomains_and_two_part_tlds() {
+    assert_eq!(apex_domain("example.com"), "example.com");
+    assert_eq!(apex_domain("mail.news.example.com"), "example.com");
+    assert_eq!(apex_domain("alerts.shop.co.uk"), "shop.co.uk");
+    assert_eq!(apex_domain("shop.co.uk"), "shop.co.uk");
+}
+
+#[tokio::test]
+async fn bimi_svg_logo_resolves_and_rasterizes_to_png() {
+    let dir = tempdir().unwrap();
+    let server = MockServer::start().await;
+    let resolver = fake_chain_remote(dir.path(), &server);
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="blue"/></svg>"#;
+    let logo_url = format!("{}/logo.svg", server.uri());
+    let doh = serde_json::json!({
+        "Answer": [{ "data": format!("\"v=BIMI1; l={logo_url}; a=\"") }]
+    });
+    Mock::given(method("GET"))
+        .and(path("/bimi"))
+        .and(query_param("name", "default._bimi.acme.com"))
+        .and(query_param("type", "TXT"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(doh))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/logo.svg"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(svg.as_slice()))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let policy = Policy {
+        logos: true,
+        gravatar: false,
+        offline: false,
+    };
+    let resolved = resolver
+        .resolve("work", "hello@mail.acme.com", policy)
+        .await
+        .unwrap()
+        .expect("BIMI SVG should rasterize");
+    let thumb = image::load_from_memory_with_format(&resolved, ImageFormat::Png).unwrap();
+    assert_eq!((thumb.width(), thumb.height()), (96, 96));
+}
+
+#[tokio::test]
+async fn multi_source_chain_falls_back_through_apple_favicon_and_dicebear() {
+    let dir = tempdir().unwrap();
+    let server = MockServer::start().await;
+    let resolver = fake_chain_remote(dir.path(), &server);
+
+    // 1. Apple touch icon hit when BIMI and Gravatar miss.
+    Mock::given(path("/bimi"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .mount(&server)
+        .await;
+    Mock::given(path("/apple/alpha.com/apple-touch-icon.png"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(png(40, 40)))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let logos_only = Policy {
+        logos: true,
+        gravatar: false,
+        offline: false,
+    };
+    assert!(
+        resolver
+            .resolve("work", "hi@alpha.com", logos_only)
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    // 2. Favicon hit when Apple touch icon misses.
+    Mock::given(path("/apple/beta.com/apple-touch-icon.png"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(path("/favicon"))
+        .and(query_param("url", "https://beta.com"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(png(32, 32)))
+        .expect(1)
+        .mount(&server)
+        .await;
+    assert!(
+        resolver
+            .resolve("work", "hi@beta.com", logos_only)
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    // 3. DiceBear hit when Gravatar misses on a shared mail domain, sending only the hash.
+    let email = "person@gmail.com";
+    let digest = hex::encode(Sha256::digest(email));
+    Mock::given(path(format!("/avatar/{digest}")))
+        .respond_with(ResponseTemplate::new(404))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/dicebear"))
+        .and(query_param("seed", digest.as_str()))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(png(64, 64)))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let both = Policy {
+        logos: true,
+        gravatar: true,
+        offline: false,
+    };
+    assert!(
+        resolver
+            .resolve("work", email, both)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let requests = server.received_requests().await.unwrap();
+    assert!(
+        requests
+            .iter()
+            .all(|r| !r.url.as_str().to_lowercase().contains("person@gmail"))
+    );
 }

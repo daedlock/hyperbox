@@ -1307,7 +1307,7 @@ Item {
             SettingCard {
                 SettingRow {
                     title: qsTr("Gravatar photos")
-                    description: qsTr("Hyperbox sends a hash of each sender address to Gravatar.")
+                    description: qsTr("Hyperbox sends a hash of each sender address to Gravatar and DiceBear.")
                     Switch {
                         objectName: "gravatarSwitch"
                         text: qsTr("Gravatar photos")
@@ -1317,16 +1317,10 @@ Item {
                     }
                 }
                 SettingRow {
-                    // A build without a Logo.dev key: saved logos can still be turned off.
-                    readonly property bool available: AppInfo.companyLogosAvailable
                     title: qsTr("Company logos")
-                    paused: !available && !root.privacy.companyLogos
-                    description: available ? qsTr("Hyperbox sends sender domains to Logo.dev to find logos.")
-                        : root.privacy.companyLogos ? qsTr("Hyperbox shows saved logos. It cannot find new ones in this version.")
-                        : qsTr("Hyperbox cannot show company logos in this version.")
+                    description: qsTr("Hyperbox resolves sender domains through BIMI, Apple touch icons, and favicons.")
                     Switch {
                         objectName: "companyLogosSwitch"
-                        visible: AppInfo.companyLogosAvailable || checked
                         text: qsTr("Company logos")
                         hideLabel: true
                         checked: root.privacy.companyLogos

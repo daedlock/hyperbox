@@ -2221,7 +2221,7 @@ AppFrame {
         toolbar.enabled: root.thread !== null
         toolbar.opacity: root.thread ? 1 : 0
         toolbar.place: actions.current && !actions.current.inInbox ? (actions.current.inTrash || actions.current.inSpam ? "trash" : "folder") : "inbox"
-        toolbar.deleteAvailable: !(actions.current?.inTrash || actions.current?.inSpam)
+        toolbar.deleteAvailable: actions.current?.canDelete ?? true
         toolbar.starred: root.messages.some(m => m.starred)
 
         Connections {

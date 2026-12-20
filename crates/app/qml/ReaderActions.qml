@@ -63,7 +63,7 @@ Item {
         if (bulk) {
             // The selection menu (artboard MenuSelection): Clear selection, then Delete.
             entries.push(action("clear", qsTr("Clear selection"), "x", "Esc"))
-            if (rows.every(c => !c.inTrash && !c.inSpam))
+            if (rows.every(c => c.canDelete))
                 entries.push({separator:true}, action("delete", qsTr("Delete"), "trash", Keymap.hint("mail.delete"), "", true))
             return entries
         } else {
@@ -77,7 +77,7 @@ Item {
             // Plain text: spam can be undone ("Not spam"), so only Delete is red (artboard MenuThread).
             : action("spam", qsTr("Mark as spam"), "spam", "", rows.some(c => c.spamId < 0) ? qsTr("This account has no Spam folder.") : ""))
         // Permanent deletion needs the provider operation and a confirmation first.
-        if (rows.every(c => !c.inTrash && !c.inSpam)) entries.push(action("delete", qsTr("Delete"), "trash", Keymap.hint("mail.delete"), "", true))
+        if (rows.every(c => c.canDelete)) entries.push(action("delete", qsTr("Delete"), "trash", Keymap.hint("mail.delete"), "", true))
         return entries
     }
     // The page's part of a right-click in a mail: Copy for a selection, Copy link address on a

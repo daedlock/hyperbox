@@ -6,7 +6,7 @@ import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. Swipe actions on the thread rows (RowSwipe), through Qt's
 // platform input path (WheelInput): a short swipe to the left opens Delete and Archive and a click
-// on Archive archives; a full swipe archives; a flick only opens; a full swipe to the right
+// on Archive archives, on Delete deletes; a full swipe archives; a flick only opens; a full swipe to the right
 // toggles read; a vertical scroll closes open actions and the list still scrolls.
 Item {
     id: test
@@ -122,6 +122,18 @@ Item {
             { what: "a full swipe to the right toggles read", until: () => test.rowItem(4).unread !== test.wasUnread,
               then: () => {
                   check(shell.threads.rowOf(test.thread) === 4, "the thread stays in its place")
+                  check(test.swipe.row === null, "no row stays aside")
+                  // Delete is the cell beside Archive, on the first row too.
+                  test.thread = test.threadAt(0)
+                  test.before = test.count
+                  test.swipeRow(0, -10, 4, 16)
+                  const r = test.rowItem(0)
+                  const p = r.mapToItem(null, test.swipe.backgroundX + r.background.width - 1.5 * Theme.rowActionWidth, r.height / 2)
+                  WheelInput.click(p.x, p.y, Qt.LeftButton)
+              } },
+            { what: "a click on Delete deletes the thread", until: () => shell.threads.rowOf(test.thread) < 0,
+              then: () => {
+                  check(test.count === test.before - 1, "one thread left the list")
                   check(test.swipe.row === null, "no row stays aside")
                   Theme.motionScale = 1
               } },

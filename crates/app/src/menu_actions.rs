@@ -64,6 +64,12 @@ pub fn context(store: &dyn Store, id: ThreadId, accounts: &[Account]) -> Result<
             .map_or(-1, |f| f.id.0)
     };
     let in_role = |role| current.contains(&FolderId(role_id(role)));
+    // A new reply to a deleted thread joins the messages in the Trash: the thread can be deleted
+    // again while one of its messages is outside Trash and Spam.
+    let gone = [role_id(FolderRole::Trash), role_id(FolderRole::Spam)].map(FolderId);
+    let can_delete = messages
+        .iter()
+        .any(|(m, _)| !m.folders.iter().any(|f| gone.contains(f)));
     let mut destinations: Vec<_> = folders
         .iter()
         .filter_map(|f| destination(f, account).map(|(order, key)| (order, key, f)))
@@ -96,7 +102,7 @@ pub fn context(store: &dyn Store, id: ThreadId, accounts: &[Account]) -> Result<
         "canReplyList": compose::list_address(latest, &own).is_some(),
         "starred": messages.iter().any(|(m, _)| m.flags.starred), "unread": messages.iter().any(|(m, _)| !m.flags.seen),
         "inInbox": in_role(FolderRole::Inbox), "inTrash": in_role(FolderRole::Trash), "inSpam": in_role(FolderRole::Spam),
-        "canArchive": archive, "inboxId": role_id(FolderRole::Inbox), "trashId": role_id(FolderRole::Trash),
+        "canArchive": archive, "canDelete": can_delete, "inboxId": role_id(FolderRole::Inbox), "trashId": role_id(FolderRole::Trash),
         "spamId": role_id(FolderRole::Spam), "folders": choices
     }))
 }
@@ -165,6 +171,64 @@ mod tests {
             ..account
         };
         assert!(destination(&folder, &account).is_some());
+    }
+
+    #[test]
+    fn a_thread_can_be_deleted_until_all_its_messages_are_in_trash_or_spam() {
+        let mut store = SqliteStore::in_memory().unwrap();
+        let mut account = crate::service::gmail_api_account("me@example.com", "Work", 2);
+        account.id = store.add_account(&account).unwrap();
+        let remote = |id: &str, role| RemoteFolder {
+            remote_id: id.into(),
+            name: id.into(),
+            role: Some(role),
+        };
+        let folders = store
+            .set_folders(
+                account.id,
+                &[
+                    remote("INBOX", FolderRole::Inbox),
+                    remote("TRASH", FolderRole::Trash),
+                    remote("SPAM", FolderRole::Spam),
+                ],
+            )
+            .unwrap();
+        let id = |role| folders.iter().find(|f| f.role == Some(role)).unwrap().id;
+        let (inbox, trash, spam) = (
+            id(FolderRole::Inbox),
+            id(FolderRole::Trash),
+            id(FolderRole::Spam),
+        );
+        let (mut meta, body) = hyperbox_mime::parse(
+            b"From: a@example.com\r\nTo: me@example.com\r\nSubject: Plans\r\n\r\nMail",
+            account.id,
+            "a",
+            Some(1),
+        )
+        .unwrap();
+        for (n, (folders, expected)) in [
+            (vec![vec![inbox]], true),
+            (vec![vec![trash], vec![inbox]], true),
+            (vec![vec![spam], vec![inbox]], true),
+            (vec![vec![trash], vec![]], true),
+            (vec![vec![trash], vec![trash]], false),
+            (vec![vec![trash], vec![spam]], false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            meta.provider_thread = Some(format!("thread{n}"));
+            let mut last = None;
+            for (i, message) in folders.iter().enumerate() {
+                meta.remote_id = format!("{n}-{i}");
+                meta.folders = message.clone();
+                last = Some(store.upsert_message(&meta, &body).unwrap());
+            }
+            let (thread, _, _) = store.message(last.unwrap()).unwrap();
+            assert_eq!(store.thread(thread).unwrap().len(), folders.len());
+            let menu = context(&store, thread, std::slice::from_ref(&account)).unwrap();
+            assert_eq!(menu["canDelete"], expected, "{folders:?}");
+        }
     }
 
     #[test]

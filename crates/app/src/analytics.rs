@@ -213,9 +213,17 @@ pub fn used(feature: Feature, via: Via) {
     });
 }
 
-/// The person's environment says no: `HYPERBOX_NO_ANALYTICS=1`, or the common
-/// `DO_NOT_TRACK=1`. The app then sends nothing at all, not even `app.settings.usage_data.disabled`.
+/// This fork sends no usage data, no crash and no hang report: the analytics never start, and
+/// the switch in Settings › General stays off. Upstream has `true` here.
+const BUILD_SENDS: bool = false;
+
+/// The build says no ([`BUILD_SENDS`]), or the person's environment does:
+/// `HYPERBOX_NO_ANALYTICS=1`, or the common `DO_NOT_TRACK=1`. The app then sends nothing at
+/// all, not even `app.settings.usage_data.disabled`.
 fn blocked() -> bool {
+    if !BUILD_SENDS {
+        return true;
+    }
     ["HYPERBOX_NO_ANALYTICS", "DO_NOT_TRACK"]
         .iter()
         .any(|name| std::env::var_os(name).is_some_and(|v| v == "1"))

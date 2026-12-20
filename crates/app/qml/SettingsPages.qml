@@ -590,7 +590,7 @@ Item {
                     property bool listOpen: false
                     title: qsTr("Send anonymous usage data")
                     description: Analytics.blocked
-                        ? qsTr("HYPERBOX_NO_ANALYTICS or DO_NOT_TRACK is set, so Hyperbox sends no usage data.")
+                        ? qsTr("This build of Hyperbox sends no usage data.")
                         : Analytics.enabled
                             ? qsTr("Hyperbox sends which features and settings you use, crashes and system details to find what to fix.")
                             : qsTr("Hyperbox sends no usage data.")

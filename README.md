@@ -270,6 +270,8 @@ Press <kbd>?</kbd> in the app to see every shortcut.
 <summary><b>Usage data: what Hyperbox sends</b></summary>
 <br>
 
+> **This fork sends no usage data.** The analytics are off in the build (`BUILD_SENDS` in `crates/app/src/analytics.rs`), with no crash or hang reports either. The text below describes upstream.
+
 Anonymous usage data shows which features people use and what breaks. Never your mail.
 
 **Turn it off:** Settings › General › Send anonymous usage data. With `DO_NOT_TRACK=1` or `HYPERBOX_NO_ANALYTICS=1`, Hyperbox sends nothing at all. Debug builds and `--demo` send nothing.

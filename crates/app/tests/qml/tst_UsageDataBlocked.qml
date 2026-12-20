@@ -56,7 +56,7 @@ Item {
                   check(test.row && test.usageSwitch, "the usage data row and its switch")
                   check(Analytics.blocked && !Analytics.enabled, "the environment blocks analytics")
                   check(!test.usageSwitch.checked && !test.usageSwitch.enabled, "the switch is off and disabled")
-                  check(test.row.description === "HYPERBOX_NO_ANALYTICS or DO_NOT_TRACK is set, so Hyperbox sends no usage data.",
+                  check(test.row.description === "This build of Hyperbox sends no usage data.",
                         "the blocked text, got " + test.row.description)
                   Scroll.reveal(test.usageSwitch)
                   events.mouseClick(test.usageSwitch, test.usageSwitch.width / 2, test.usageSwitch.height / 2, Qt.LeftButton, Qt.NoModifier, -1)

@@ -28,6 +28,7 @@ use std::time::Duration;
 
 use hyperbox_auth::{Endpoints, MemorySecrets, SecretKind, Secrets};
 use hyperbox_backends::Backends;
+use hyperbox_core::archive;
 use hyperbox_core::contract::model::{
     Account, AccountId, CalendarBackend, CredentialRef, MailBackend, MailSemantics, ProfileId,
     ServiceConfig, SubmitBackend, Timestamp,
@@ -791,6 +792,58 @@ impl Service {
         self.save_accounts(vec![account]).await
     }
 
+    /// Saves the Folder Archive moves to (Settings › the account › "Archive folder"): the one
+    /// with remote id `folder`, or Automatic for `None`. The Folder must be one the account can
+    /// archive to (`archive::can_choose`).
+    pub async fn set_archive_folder(&self, id: AccountId, folder: Option<String>) -> Result<()> {
+        let _changing = self.account_changes.lock().await;
+        let mut account = self
+            .account(id)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        let choice = match folder {
+            None => None,
+            Some(remote) => {
+                let folders = self.read(move |store| store.folders(id)).await?;
+                let folder = folders
+                    .iter()
+                    .find(|f| f.remote_id == remote && archive::can_choose(f))
+                    .ok_or_else(|| {
+                        Error::Invalid("This folder is not on the server any more.".into())
+                    })?;
+                Some(archive::Choice {
+                    id: folder.remote_id.clone(),
+                    name: folder.name.clone(),
+                })
+            }
+        };
+        account.settings = archive::with_choice(&account.settings, choice.as_ref());
+        self.save_accounts(vec![account]).await
+    }
+
+    /// The facts of the "Archive folder" choice, as JSON: `automatic` (the name of the Folder
+    /// Hyperbox finds, or empty), `chosen` (`{ id, name }`, or null for Automatic), `gone` (the
+    /// chosen one is not on the server) and `folders` (`[{ id, name }]`, the ones a person may
+    /// choose, A to Z).
+    pub async fn archive_folders(&self, id: AccountId) -> Result<serde_json::Value> {
+        let account = self
+            .account(id)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        let folders = self.read(move |store| store.folders(id)).await?;
+        let chosen = archive::choice(&account.settings);
+        let gone = archive::target(&account.settings, &folders) == archive::Target::ChosenGone;
+        let mut choices: Vec<_> = folders.iter().filter(|f| archive::can_choose(f)).collect();
+        choices.sort_by_cached_key(|f| (f.name.to_lowercase(), f.remote_id.clone()));
+        Ok(serde_json::json!({
+            "automatic": archive::automatic(&folders).map_or("", |f| f.name.as_str()),
+            "chosen": chosen.map(|c| serde_json::json!({ "id": c.id, "name": c.name })),
+            "gone": gone,
+            "folders": choices
+                .iter()
+                .map(|f| serde_json::json!({ "id": f.remote_id, "name": f.name }))
+                .collect::<Vec<_>>(),
+        }))
+    }
+
     /// Saves the sync window of every Account. A running loop keeps its window until Hyperbox
     /// starts again. Stops at the first error.
     pub async fn set_sync_window(&self, window: SyncWindow) -> Result<()> {
@@ -1294,6 +1347,83 @@ mod tests {
         // Past twelve, the least used color.
         let all: Vec<u8> = (1..=12).chain([1]).collect();
         assert_eq!(free_tone(&all), 2);
+    }
+
+    /// The "Archive folder" choice: the list leaves out the Folders with another job, a choice
+    /// saves next to the other settings, Automatic removes it, and a Folder that is not on the
+    /// server or has another job (the Inbox) is refused with nothing saved.
+    #[test]
+    fn the_archive_folder_choice_saves_and_refuses_what_it_cannot_use() {
+        let service = Service::start(&Mode::Demo).unwrap();
+        let id = service.accounts()[0].id;
+        let facts = || {
+            service
+                .runtime
+                .block_on(service.archive_folders(id))
+                .unwrap()
+        };
+        let listed = facts();
+        let names: Vec<&str> = listed["folders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|f| f["name"].as_str())
+            .collect();
+        assert!(names.contains(&"Travel"), "{names:?}");
+        for other in [
+            "Inbox",
+            "Sent",
+            "Drafts",
+            "Trash",
+            "Spam",
+            "Starred",
+            "Important",
+        ] {
+            assert!(!names.contains(&other), "{other} is in {names:?}");
+        }
+        assert_eq!(listed["chosen"], serde_json::Value::Null);
+
+        let travel = listed["folders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["name"] == "Travel")
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let set = |folder: Option<&str>| {
+            service
+                .runtime
+                .block_on(service.set_archive_folder(id, folder.map(str::to_owned)))
+        };
+        set(Some(&travel)).unwrap();
+        assert_eq!(facts()["chosen"]["name"], "Travel");
+        assert_eq!(facts()["gone"], false);
+        assert_eq!(
+            service.account(id).unwrap().settings["demo"],
+            true,
+            "other settings stay"
+        );
+
+        for refused in ["INBOX", "Nowhere"] {
+            assert!(
+                matches!(set(Some(refused)), Err(Error::Invalid(_))),
+                "{refused}"
+            );
+        }
+        assert_eq!(
+            facts()["chosen"]["name"],
+            "Travel",
+            "a refused choice saves nothing"
+        );
+
+        set(None).unwrap();
+        assert_eq!(facts()["chosen"], serde_json::Value::Null);
+        assert_eq!(
+            archive::choice(&service.account(id).unwrap().settings),
+            None
+        );
     }
 
     /// A rename and a new mark save to the store; a mark in use swaps; the sync window goes to

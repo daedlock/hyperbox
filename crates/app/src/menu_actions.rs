@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use hyperbox_core::archive;
 use hyperbox_core::contract::model::{
     Account, ArchiveMode, Folder, FolderId, FolderRole, MailBackend, MessageBody, MessageId,
     MessageMeta, ThreadId,
@@ -84,11 +85,12 @@ pub fn context(store: &dyn Store, id: ThreadId, accounts: &[Account]) -> Result<
         .rev()
         .map(|(m, _)| &m.from)
         .find(|a| !own.iter().any(|e| e.eq_ignore_ascii_case(&a.email)));
-    let archive = account.semantics.archive == ArchiveMode::RemoveInbox
-        || folders.iter().any(|f| {
-            matches!(f.role, Some(FolderRole::Archive | FolderRole::All))
-                || f.name.eq_ignore_ascii_case("archive")
-        });
+    // Archive is off without a Folder to move to; `archiveGone`: the one the person chose left
+    // the server, so the tooltip says to choose another.
+    let target = archive::target(&account.settings, &folders);
+    let labels = account.semantics.archive == ArchiveMode::RemoveInbox;
+    let archive = labels || target.folder().is_some();
+    let archive_gone = !labels && target == archive::Target::ChosenGone;
     Ok(json!({
         "accountId": account.id, "accountName": account.name, "accountTone": account.tone,
         "newest": latest.id, "fromName": sender.map(view::display_name).unwrap_or_default(),
@@ -96,7 +98,7 @@ pub fn context(store: &dyn Store, id: ThreadId, accounts: &[Account]) -> Result<
         "canReplyList": compose::list_address(latest, &own).is_some(),
         "starred": messages.iter().any(|(m, _)| m.flags.starred), "unread": messages.iter().any(|(m, _)| !m.flags.seen),
         "inInbox": in_role(FolderRole::Inbox), "inTrash": in_role(FolderRole::Trash), "inSpam": in_role(FolderRole::Spam),
-        "canArchive": archive, "inboxId": role_id(FolderRole::Inbox), "trashId": role_id(FolderRole::Trash),
+        "canArchive": archive, "archiveGone": archive_gone, "inboxId": role_id(FolderRole::Inbox), "trashId": role_id(FolderRole::Trash),
         "spamId": role_id(FolderRole::Spam), "folders": choices
     }))
 }

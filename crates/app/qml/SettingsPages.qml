@@ -261,6 +261,13 @@ Item {
     onAgentChanged: syncStack()
     Component.onCompleted: syncStack()
 
+    // The account's "Archive folder" choice: read when its page opens and after each change.
+    function requestArchive(fresh) {
+        if (fresh) accountPage.archiveFacts = null
+        if (account?.archivePicker) MailService.archiveFolders(account.id)
+    }
+    onAccountIdChanged: requestArchive(true)
+
     // FixBridgeCert: the certificates, whenever the card shows.
     function requestBridge() {
         accountPage.bridgeFacts = null
@@ -349,7 +356,11 @@ Item {
             // The last account: first-run setup (Welcome) takes over in Main.qml.
             if (error === "") AccountSetup.refresh()
         }
+        function onArchiveFoldersFound(account, json) {
+            if (account === root.accountId) accountPage.archiveFacts = JSON.parse(json)
+        }
         function onAccountUpdated(account, error) {
+            if (account === root.accountId) root.requestArchive(false)
             if (account === root.importingFor) {
                 root.importingFor = -1
                 if (error === "") {
@@ -1115,6 +1126,7 @@ Item {
             }
         }
         onUnifiedToggled: on => MailService.setAccountUnified(root.account.id, on)
+        onArchiveFolderChosen: id => MailService.setArchiveFolder(root.account.id, id)
         iconSearch: query => JSON.parse(MailService.searchIcons(query))
         onSenderNameSaved: name => MailService.setSenderName(root.account.id, name)
         onIdentitySaved: (address, name) => MailService.saveIdentity(root.account.id, address, name)

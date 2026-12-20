@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 
 use hyperbox_backends::GRAPH_HOST;
-use hyperbox_core::contract::model::{Account, AccountId, CredentialRef, MailBackend, ProfileId};
+use hyperbox_core::contract::model::{
+    Account, AccountId, ArchiveMode, CredentialRef, MailBackend, ProfileId,
+};
 use hyperbox_core::contract::{Blocked, Error};
 use hyperbox_imap::ImapSettings;
 use hyperbox_sync::{AccountState, Service as EngineService, SyncPhase};
@@ -34,7 +36,8 @@ pub(super) fn accounts_text(s: &Service) -> String {
 /// `sendPort` their ports (0 for none);
 /// `calendar`: it has a calendar. `help`: the profile's
 /// pages (`settings`, `plans`), each a URL or null. `addresses`: the addresses it sends from,
-/// its own first, with their names and signatures (`compose::sender::view`).
+/// its own first, with their names and signatures (`compose::sender::view`). `archivePicker`:
+/// Settings offers the "Archive folder" choice.
 #[cfg(test)]
 fn account_info(a: &Account) -> Value {
     account_info_in(a, None)
@@ -103,8 +106,20 @@ fn account_info_in(a: &Account, avatar_dir: Option<&std::path::Path>) -> Value {
         "help": { "settings": help.settings, "plans": help.plans },
         "syncWindow": SyncWindow::of(a).text(),
         "unified": crate::mailbox::in_unified(a),
+        "archivePicker": archive_picker(a),
         "addresses": sender::view(a),
     })
+}
+
+/// Whether Settings offers the "Archive folder" choice: an Account on IMAP or JMAP whose
+/// Archive moves mail to a Folder, where the server may mark none. Gmail's Archive removes a
+/// label, and Graph always has its Archive folder.
+fn archive_picker(a: &Account) -> bool {
+    matches!(
+        a.mail.backend,
+        MailBackend::Imap(_) | MailBackend::Jmap { .. }
+    ) && a.semantics.archive == ArchiveMode::MoveToArchive
+        && a.profile != ProfileId::Google
 }
 
 /// The engine's state of the Account now, and whether one of its services is blocked.
@@ -417,6 +432,38 @@ mod tests {
             imap.port = 0;
         }
         assert_eq!(account_info(&empty)["server"], "");
+    }
+
+    /// The "Archive folder" choice shows where the server may mark no archive: an IMAP or JMAP
+    /// Account that moves to a Folder. Not Gmail (labels, or All Mail over IMAP) nor Graph.
+    #[test]
+    fn the_archive_choice_shows_for_folder_accounts_only() {
+        let google_imap =
+            crate::service::google_account("someone@example.com".into(), "Work".into(), 2);
+        assert_eq!(account_info(&gmail())["archivePicker"], false);
+        assert_eq!(account_info(&google_imap)["archivePicker"], false);
+        let mut generic = google_imap.clone();
+        generic.profile = ProfileId::Generic;
+        generic.semantics.archive = ArchiveMode::MoveToArchive;
+        assert_eq!(account_info(&generic)["archivePicker"], true);
+        let jmap = Account {
+            mail: hyperbox_core::contract::model::ServiceConfig::new(
+                MailBackend::Jmap {
+                    session: "https://jmap.example.com/session".into(),
+                },
+                CredentialRef::Password,
+            ),
+            ..generic.clone()
+        };
+        assert_eq!(account_info(&jmap)["archivePicker"], true);
+        let graph = Account {
+            mail: hyperbox_core::contract::model::ServiceConfig::new(
+                MailBackend::Graph,
+                CredentialRef::Password,
+            ),
+            ..generic
+        };
+        assert_eq!(account_info(&graph)["archivePicker"], false);
     }
 
     #[test]

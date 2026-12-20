@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use hyperbox_core::contract::model::FolderRole;
 use hyperbox_core::contract::source::RemoteFolder;
 use hyperbox_core::contract::{Error, Result};
+use hyperbox_core::folder_names;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -38,6 +39,8 @@ struct Mailbox {
     name: Option<String>,
     #[serde(default)]
     role: Option<String>,
+    #[serde(default, rename = "parentId")]
+    parent_id: Option<String>,
 }
 
 pub(crate) async fn folders(api: &Api) -> Result<Vec<RemoteFolder>> {
@@ -84,11 +87,12 @@ pub(crate) async fn folders(api: &Api) -> Result<Vec<RemoteFolder>> {
             args: json!({
                 "accountId": account,
                 "ids": chunk,
-                "properties": ["id", "name", "role"],
+                "properties": ["id", "name", "role", "parentId"],
             }),
         })
         .collect();
     let mut roles = HashSet::new();
+    let mut top = HashSet::new();
     let mut folders = Vec::with_capacity(ids.len());
     for answer in api.call(&calls).await? {
         let got: Got = serde_json::from_value(answer).map_err(|_| error::unreadable())?;
@@ -102,6 +106,9 @@ pub(crate) async fn folders(api: &Api) -> Result<Vec<RemoteFolder>> {
                 .as_deref()
                 .and_then(role)
                 .filter(|role| roles.insert(*role));
+            if mailbox.parent_id.is_none() {
+                top.insert(mailbox.id.clone());
+            }
             folders.push(RemoteFolder {
                 name: mailbox.name.unwrap_or_default(),
                 remote_id: mailbox.id,
@@ -109,6 +116,9 @@ pub(crate) async fn folders(api: &Api) -> Result<Vec<RemoteFolder>> {
             });
         }
     }
+    // A server that gives a mailbox no role (a self-hosted one, a folder made by hand): names
+    // give the roles that no mailbox has; a localized one only at the top level.
+    folder_names::assign_roles(&mut folders, |f| top.contains(&f.remote_id));
     Ok(folders)
 }
 

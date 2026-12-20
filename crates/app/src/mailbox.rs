@@ -2,6 +2,7 @@
 //! query on the store, and the sidebar's list of an Account's Folders. Pure functions; the
 //! bridge objects (`ThreadListModel`, `Mailboxes`) run them.
 
+use hyperbox_core::archive;
 use hyperbox_core::contract::model::{Account, AccountId, Folder, FolderRole};
 use hyperbox_core::contract::query::{Clause, FolderRef, Query, Term};
 use serde::Serialize;
@@ -60,9 +61,18 @@ fn role(negated: bool, role: FolderRole) -> Clause {
     clause(negated, Term::In(FolderRef::Role(role)))
 }
 
-/// What `mailbox` lists. With `account`, only that Account's mail; `folders` are its Folders
-/// (to find its Archive). Starred leaves out Trash and Spam, as a search does.
-pub fn query(mailbox: &Mailbox, account: Option<AccountId>, folders: &[Folder]) -> Query {
+/// The Folder an Account's Archive mailbox lists ([`archive_folder`]), else `None`: then it
+/// lists the mail outside the other mailboxes.
+pub fn archive_folder<'a>(account: &Account, folders: &'a [Folder]) -> Option<&'a Folder> {
+    if archive::choice(&account.settings).is_some() {
+        return archive::target(&account.settings, folders).folder();
+    }
+    folders.iter().find(|f| f.role == Some(FolderRole::Archive))
+}
+
+/// What `mailbox` lists. With `account`, only that Account's mail; `archive` is its Archive
+/// Folder ([`archive_folder`]). Starred leaves out Trash and Spam, as a search does.
+pub fn query(mailbox: &Mailbox, account: Option<AccountId>, archive: Option<&Folder>) -> Query {
     let mut clauses = match mailbox {
         Mailbox::Inbox => vec![role(false, FolderRole::Inbox)],
         Mailbox::Starred => vec![
@@ -77,12 +87,13 @@ pub fn query(mailbox: &Mailbox, account: Option<AccountId>, folders: &[Folder]) 
         Mailbox::Drafts => vec![role(false, FolderRole::Drafts)],
         Mailbox::Spam => vec![role(false, FolderRole::Spam)],
         Mailbox::Trash => vec![role(false, FolderRole::Trash)],
-        Mailbox::Archive
-            if account.is_some() && folders.iter().any(|f| f.role == Some(FolderRole::Archive)) =>
-        {
-            vec![role(false, FolderRole::Archive)]
-        }
-        Mailbox::Archive => NOT_ARCHIVED.iter().map(|r| role(true, *r)).collect(),
+        Mailbox::Archive => match archive.filter(|_| account.is_some()) {
+            Some(f) if f.role == Some(FolderRole::Archive) => {
+                vec![role(false, FolderRole::Archive)]
+            }
+            Some(f) => vec![clause(false, Term::In(FolderRef::Name(f.name.clone())))],
+            None => NOT_ARCHIVED.iter().map(|r| role(true, *r)).collect(),
+        },
         Mailbox::Folder(name) => vec![clause(false, Term::In(FolderRef::Name(name.clone())))],
     };
     if let Some(account) = account {
@@ -94,7 +105,7 @@ pub fn query(mailbox: &Mailbox, account: Option<AccountId>, folders: &[Folder]) 
 /// What `mailbox` lists over all Accounts: [`query`] without the Accounts that are out of the
 /// unified mailboxes ([`in_unified`]).
 pub fn unified_query(mailbox: &Mailbox, accounts: &[Account]) -> Query {
-    let mut query = self::query(mailbox, None, &[]);
+    let mut query = self::query(mailbox, None, None);
     query.clauses.extend(
         accounts
             .iter()
@@ -220,7 +231,7 @@ fn folder_row(f: &Folder, depth: usize, counted: Counted) -> Row {
 /// The query that counts a row of `account`.
 pub fn row_query(row: &Row, account: &Account, folders: &[Folder]) -> Query {
     let mailbox = Mailbox::parse(row.key, &row.folder).unwrap_or(Mailbox::Inbox);
-    query(&mailbox, Some(account.id), folders)
+    query(&mailbox, Some(account.id), archive_folder(account, folders))
 }
 
 #[cfg(test)]
@@ -242,7 +253,7 @@ mod tests {
     fn archive_is_the_archive_folder_or_the_mail_outside_the_other_mailboxes() {
         let imap = [folder(1, "Archive", "Archive", Some(FolderRole::Archive))];
         assert_eq!(
-            query(&Mailbox::Archive, Some(AccountId(1)), &imap),
+            query(&Mailbox::Archive, Some(AccountId(1)), imap.first()),
             Query {
                 clauses: vec![
                     role(false, FolderRole::Archive),
@@ -250,16 +261,25 @@ mod tests {
                 ]
             }
         );
-        let gmail = query(&Mailbox::Archive, Some(AccountId(1)), &[]);
+        let gmail = query(&Mailbox::Archive, Some(AccountId(1)), None);
         assert_eq!(gmail.clauses.len(), 6);
         assert!(gmail.clauses[..5].iter().all(|c| c.negated));
         // All accounts: no Account clause, and the same rule for every Account.
-        assert_eq!(query(&Mailbox::Archive, None, &imap).clauses.len(), 5);
+        assert_eq!(
+            query(&Mailbox::Archive, None, imap.first()).clauses.len(),
+            5
+        );
+        // A chosen folder with no role: the Archive mailbox lists that folder.
+        let chosen = folder(2, "Work/Done", "Done", None);
+        assert_eq!(
+            query(&Mailbox::Archive, Some(AccountId(1)), Some(&chosen)).clauses[0],
+            clause(false, Term::In(FolderRef::Name("Done".into())))
+        );
     }
 
     #[test]
     fn a_folder_lists_by_name_in_its_account() {
-        let q = query(&Mailbox::Folder("Travel".into()), Some(AccountId(2)), &[]);
+        let q = query(&Mailbox::Folder("Travel".into()), Some(AccountId(2)), None);
         assert_eq!(
             q.clauses,
             [
@@ -281,7 +301,7 @@ mod tests {
         assert!(accounts.iter().all(in_unified), "on by default");
         assert_eq!(
             unified_query(&Mailbox::Starred, &accounts),
-            query(&Mailbox::Starred, None, &[])
+            query(&Mailbox::Starred, None, None)
         );
 
         accounts[1].settings = with_unified(&accounts[1].settings, false);

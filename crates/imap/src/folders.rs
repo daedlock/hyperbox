@@ -1,26 +1,39 @@
-//! The LIST answer as Folders: SPECIAL-USE roles (RFC 6154), common names when the server
-//! gives none, and names people can read (modified UTF-7, RFC 3501 5.1.3).
+//! The LIST answer as Folders: SPECIAL-USE roles (RFC 6154), common and localized names when
+//! the server gives none, and names people can read (modified UTF-7, RFC 3501 5.1.3).
+
+use std::collections::HashSet;
 
 use hyperbox_core::contract::model::FolderRole;
 use hyperbox_core::contract::source::RemoteFolder;
+use hyperbox_core::folder_names;
 use imap_proto::NameAttribute;
 
 use crate::session::Listed;
 
 /// The selectable mailboxes, INBOX first, then in the server's order. `\Noselect` and
-/// `\NonExistent` mailboxes hold no mail and are skipped.
+/// `\NonExistent` mailboxes hold no mail and are skipped. Names give a role only when no
+/// mailbox has that role from the server (`folder_names`).
 pub(crate) fn folders(listed: Vec<Listed>) -> Vec<RemoteFolder> {
+    let top: HashSet<String> = listed
+        .iter()
+        .filter(|l| top_level(&l.path, l.delimiter.as_deref()))
+        .map(|l| l.path.clone())
+        .collect();
     let mut folders = server_folders(listed);
-    // Common names give a role only when no mailbox has that role from the server.
-    for i in 0..folders.len() {
-        if folders[i].role.is_none()
-            && let Some(role) = role_by_name(&folders[i].name)
-            && !folders.iter().any(|f| f.role == Some(role))
-        {
-            folders[i].role = Some(role);
-        }
-    }
+    folder_names::assign_roles(&mut folders, |f| top.contains(&f.remote_id));
     folders
+}
+
+/// A mailbox at the top of the account: no parent, or right under INBOX (servers such as
+/// Courier and Cyrus keep every folder there: `INBOX.Archiv`).
+fn top_level(path: &str, delimiter: Option<&str>) -> bool {
+    let Some(d) = delimiter.filter(|d| !d.is_empty()) else {
+        return true;
+    };
+    match path.split_once(d) {
+        None => true,
+        Some((parent, rest)) => parent.eq_ignore_ascii_case("INBOX") && !rest.contains(d),
+    }
 }
 
 pub(crate) fn server_folders(listed: Vec<Listed>) -> Vec<RemoteFolder> {
@@ -66,21 +79,6 @@ fn special_use(attribute: &NameAttribute<'_>) -> Option<FolderRole> {
         NameAttribute::Extension(e) if e.eq_ignore_ascii_case("\\Important") => {
             FolderRole::Important
         }
-        _ => return None,
-    })
-}
-
-/// Names that common servers and clients use (Dovecot, Courier, Exchange, Thunderbird).
-fn role_by_name(name: &str) -> Option<FolderRole> {
-    let name = name.to_lowercase();
-    Some(match name.as_str() {
-        "sent" | "sent items" | "sent messages" | "sent mail" => FolderRole::Sent,
-        "drafts" | "draft" => FolderRole::Drafts,
-        "trash" | "deleted items" | "deleted messages" | "bin" => FolderRole::Trash,
-        "junk" | "spam" | "junk e-mail" | "junk email" | "bulk mail" => FolderRole::Spam,
-        "archive" | "archives" => FolderRole::Archive,
-        "all mail" => FolderRole::All,
-        "starred" | "flagged" => FolderRole::Starred,
         _ => return None,
     })
 }
@@ -173,6 +171,72 @@ mod tests {
                 ("Trash", "Trash", Some(FolderRole::Trash)),
                 ("Work/Travel", "Travel", None),
                 ("Junk", "Junk", Some(FolderRole::Spam)),
+            ]
+        );
+    }
+
+    /// Yandex: SPECIAL-USE on Sent and Spam, none on its archive, the names in modified
+    /// UTF-7. The archive gets its role from the decoded name.
+    #[test]
+    fn a_localized_name_gives_a_role_only_the_server_did_not() {
+        let list = vec![
+            listed("INBOX", vec![]),
+            listed(
+                "&BB4EQgQ,BEAEMAQyBDsENQQ9BD0ESwQ1-",
+                vec![NameAttribute::Sent],
+            ),
+            listed("&BCEEPwQwBDw-", vec![NameAttribute::Junk]),
+            listed("&BBAEQARFBDgEMg-", vec![]),
+        ];
+        let roles: Vec<_> = folders(list)
+            .into_iter()
+            .map(|f| (f.name, f.role))
+            .collect();
+        assert_eq!(
+            roles,
+            [
+                ("Inbox".into(), Some(FolderRole::Inbox)),
+                ("Отправленные".into(), Some(FolderRole::Sent)),
+                ("Спам".into(), Some(FolderRole::Spam)),
+                ("Архив".into(), Some(FolderRole::Archive)),
+            ]
+        );
+
+        // The same server with an Archive mark elsewhere: "Архив" stays a plain folder.
+        let list = vec![
+            listed("INBOX", vec![]),
+            listed("Archive", vec![NameAttribute::Archive]),
+            listed("&BBAEQARFBDgEMg-", vec![]),
+        ];
+        let roles: Vec<_> = folders(list).into_iter().map(|f| f.role).collect();
+        assert_eq!(
+            roles,
+            [Some(FolderRole::Inbox), Some(FolderRole::Archive), None]
+        );
+
+        // Under INBOX (Courier, Cyrus) a name counts; inside a person's own folder it does not.
+        let dotted = |path: &str| Listed {
+            path: path.into(),
+            delimiter: Some(".".into()),
+            attributes: vec![],
+        };
+        let list = vec![
+            dotted("INBOX"),
+            dotted("INBOX.Work.Archiv"),
+            dotted("INBOX.Gesendet"),
+            dotted("INBOX.Archiv"),
+        ];
+        let roles: Vec<_> = folders(list)
+            .into_iter()
+            .map(|f| (f.remote_id, f.role))
+            .collect();
+        assert_eq!(
+            roles,
+            [
+                ("INBOX".to_owned(), Some(FolderRole::Inbox)),
+                ("INBOX.Work.Archiv".to_owned(), None),
+                ("INBOX.Gesendet".to_owned(), Some(FolderRole::Sent)),
+                ("INBOX.Archiv".to_owned(), Some(FolderRole::Archive)),
             ]
         );
     }

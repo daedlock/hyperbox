@@ -1,5 +1,6 @@
 //! Per-message actions are journaled before the corresponding mail-store write.
 
+use hyperbox_core::archive;
 use hyperbox_core::contract::model::{
     Account, AccountId, ArchiveMode, FlagChanges, Folder, FolderId, FolderRole, MailBackend,
     MessageId, MessageMeta, ThreadId,
@@ -26,9 +27,11 @@ pub fn set_flags(s: &mut State, id: MessageId, changes: FlagChanges) -> Result<C
 
 /// Takes the Thread's Messages that are in the Inbox out of it; the others (a Sent copy) stay
 /// as they are. `ArchiveMode::RemoveInbox` (Gmail) removes the INBOX label.
-/// `ArchiveMode::MoveToArchive` moves to the Folder with the Archive role, else to a Folder
-/// named "Archive", else to the Folder with the `All` role (`[Gmail]/All Mail`); without one it
-/// is `Rejected` before any change, because an IMAP Message cannot be in no mailbox.
+/// `ArchiveMode::MoveToArchive` moves to the Folder the person chose, else to the Folder with
+/// the Archive role, else to a Folder named "Archive", else to the Folder with the `All` role
+/// (`[Gmail]/All Mail`). Without one, or when the chosen Folder left the server, it is
+/// `Rejected` before any change: an IMAP Message cannot be in no mailbox, and mail never moves
+/// to a Folder the person did not choose.
 ///
 /// The `All` Folder is always in the action's `add`, also for a Message that is in it already:
 /// the source counts a copy in a virtual mailbox as no copy, so the Inbox copy must move there.
@@ -39,10 +42,14 @@ pub fn archive(s: &mut State, thread: ThreadId) -> Result<Changed> {
     };
     let archive = match t.account.semantics.archive {
         ArchiveMode::RemoveInbox => None,
-        ArchiveMode::MoveToArchive => Some(
-            t.archive_folder()
-                .ok_or_else(|| Error::Rejected("This account has no Archive folder.".into()))?,
-        ),
+        ArchiveMode::MoveToArchive => {
+            let target = t.archive_target();
+            Some(
+                target
+                    .folder()
+                    .ok_or_else(|| Error::Rejected(target.problem().unwrap_or_default().into()))?,
+            )
+        }
     };
     let add: Vec<&Folder> = archive.into_iter().collect();
     let always = archive.is_some_and(|f| f.role == Some(FolderRole::All));
@@ -61,7 +68,8 @@ pub fn unarchive(s: &mut State, thread: ThreadId) -> Result<Changed> {
     let archive = match t.account.semantics.archive {
         ArchiveMode::RemoveInbox => None,
         ArchiveMode::MoveToArchive => t
-            .archive_folder()
+            .archive_target()
+            .folder()
             .filter(|f| f.role != Some(FolderRole::All)),
     };
     let sent = t.role(FolderRole::Sent).map(|f| f.id);
@@ -227,15 +235,10 @@ impl ThreadFacts {
         self.folders.iter().find(|f| f.role == Some(role))
     }
 
-    /// Where archive moves to: the Archive role, else a Folder named "Archive", else `All`.
-    fn archive_folder(&self) -> Option<&Folder> {
-        self.role(FolderRole::Archive)
-            .or_else(|| {
-                self.folders
-                    .iter()
-                    .find(|f| f.name.eq_ignore_ascii_case("archive"))
-            })
-            .or_else(|| self.role(FolderRole::All))
+    /// Where archive moves to: the Folder the person chose, else the Archive role, else a
+    /// Folder named "Archive", else `All` (`hyperbox_core::archive`).
+    fn archive_target(&self) -> archive::Target<'_> {
+        archive::target(&self.account.settings, &self.folders)
     }
 }
 

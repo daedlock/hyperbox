@@ -267,6 +267,20 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setAccountUnified"]
         fn set_account_unified(self: &MailService, account: f64, on: bool);
+        /// Saves the Folder Archive moves to: the remote id `folder`, or Automatic for an empty
+        /// one. Answers with `accountUpdated`.
+        #[qinvokable]
+        #[cxx_name = "setArchiveFolder"]
+        fn set_archive_folder(self: &MailService, account: f64, folder: &QString);
+        /// The facts of the account's "Archive folder" choice (`Service::archive_folders`).
+        /// Answers with `archiveFoldersFound`.
+        #[qinvokable]
+        #[cxx_name = "archiveFolders"]
+        fn archive_folders(self: &MailService, account: f64);
+        /// `json` is null when the account's folders could not be read.
+        #[qsignal]
+        #[cxx_name = "archiveFoldersFound"]
+        fn archive_folders_found(self: Pin<&mut MailService>, account: f64, json: QString);
         /// The icons of the library that match `query`, as JSON `[{name, label, path}]`: the
         /// suggested icons for an empty query (`account_icons::search`).
         #[qinvokable]
@@ -739,6 +753,29 @@ impl qobject::MailService {
     fn set_account_unified(&self, account: f64, on: bool) {
         self.change_sending(account, move |s| async move {
             s.set_account_unified(AccountId(account as i64), on).await
+        });
+    }
+
+    fn set_archive_folder(&self, account: f64, folder: &QString) {
+        let folder = Some(folder.to_string()).filter(|f| !f.is_empty());
+        self.change_sending(account, move |s| async move {
+            s.set_archive_folder(AccountId(account as i64), folder)
+                .await
+        });
+    }
+
+    fn archive_folders(&self, account: f64) {
+        let qt = self.qt_thread();
+        let s = service();
+        s.spawn(async move {
+            let json = s
+                .archive_folders(AccountId(account as i64))
+                .await
+                .unwrap_or(serde_json::Value::Null)
+                .to_string();
+            let _ = qt.queue(move |service| {
+                service.archive_folders_found(account, QString::from(json.as_str()));
+            });
         });
     }
 

@@ -15,7 +15,8 @@ import "../../../ui/tests/support/reveal.js" as Scroll
 // new sync window), account+N (the account at index N), privacy+blocked, booking+off,
 // booking+loading, booking+unreachable, booking+paused, booking+calError, general+usage (the
 // usage data group in view, on), general+usageoff (turned off, with its toast), general+usagelist
-// (its list open); run general+usage with HYPERBOX_NO_ANALYTICS=1 for the blocked state. Page "switch" records the change from the first section to
+// (its list open), appearance+font (the font picker open), appearance+larger and appearance+smaller
+// (the text size), appearance+missing (a saved font that is not installed), appearance+system (the desktop's font); run general+usage with HYPERBOX_NO_ANALYTICS=1 for the blocked state. Page "switch" records the change from the first section to
 // the second as frames in <dir>/<name>/fNNN-<ms>.png. The motion runs 8 times slower (the
 // offscreen clock runs ahead of the wall clock); <ms> is the time at normal speed.
 // Before it saves, the capture prints what LayoutAudit finds wrong in the layout ("layout: …" lines).
@@ -38,6 +39,8 @@ Item {
         look.setValue("theme", "hyperbox")
         look.setValue("layout", test.layout)
         look.setValue("motion", "full")
+        look.setValue("textSize", ["larger", "smaller"].includes(test.state) ? test.state : "default")
+        look.setValue("font", ({ missing: "Fira Sans Missing", system: "system" })[test.state] ?? "")
         look.sync()
         mainLoader.active = true
     }
@@ -117,6 +120,14 @@ Item {
         Qt.callLater(() => Scroll.reveal(find(main.contentItem, i => i.objectName === "privacyPolicyLink")))
         return true
     }
+    // The Text group in view, and the font picker opened.
+    function text() {
+        if (page !== "appearance" || !["font", "larger", "smaller", "missing", "system"].includes(state)) return false
+        const choice = find(main.contentItem, i => i.objectName === "fontChoice")
+        Scroll.reveal(choice)
+        if (state === "font") Qt.callLater(() => choice.openList())
+        return true
+    }
     property bool shot: false
     function shoot() {
         if (shot) return
@@ -152,15 +163,15 @@ Item {
             { what: "its size", until: () => test.main.width === test.windowWidth && test.main.height === test.windowHeight },
             { what: "the mail is there", until: () => !!test.shell().mailboxChosen, then: () => { test.open(); test.mark = Date.now() } },
             { what: "settled", until: () => test.since(1200), then: () => {
-                if (test.usage()) return test.mark = Date.now()
+                if (test.usage() || test.text()) return test.mark = Date.now()
                 if (test.page !== "switch") return test.shoot()
                 Theme.motionScale = test.slow
                 test.mark = Date.now()
                 test.pages().openSection(test.pages().sections[1])
                 recorder.start()
             } },
-            // Only the usage data states reach it: every other page saved and quit above.
-            { what: "the usage data state settled", until: () => test.state.startsWith("usage") && test.since(900), then: () => test.shoot() }
+            // Only the usage data and text states reach it: every other page saved and quit above.
+            { what: "the state settled", until: () => test.since(900), then: () => test.shoot() }
         ]
     }
 }

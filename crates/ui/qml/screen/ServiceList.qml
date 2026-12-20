@@ -101,7 +101,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     style: Theme.text.caption
-                    lineHeight: 18
+                    lineHeight: Theme.px(18)
                     color: Theme.fgMuted
                     elide: Text.ElideRight
                     text: row.modelData.detail

@@ -90,7 +90,7 @@ Item {
               } },
             { what: "a refused Fastmail password shows on the field", until: () => flow.settled && flow.passwordField.error !== "",
               then: () => {
-                  check(flow.passwordField.error === "Fastmail did not accept this password. Check it, or make a new one.", "MailOnboard wrong, got " + flow.passwordField.error)
+                  check(flow.passwordField.error === "Fastmail did not accept this app password. Your Fastmail password does not work here: make an app password in your Fastmail settings.", "MailOnboard wrong, got " + flow.passwordField.error)
                   check(flow.passwordField.input.selectedText === flow.passwordField.text, "the password is selected")
                   AccountSetup.checked(JSON.stringify({ ok: false, side: "smtp", kind: "connect" }))
               } },

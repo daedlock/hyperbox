@@ -52,7 +52,7 @@ ColumnLayout {
         horizontalAlignment: Text.AlignLeft
         maximumWidth: 320
         style: Theme.text.row
-        lineHeight: 20
+        lineHeight: Theme.px(20)
         color: Theme.fgMuted
         text: root.lede
     }
@@ -90,7 +90,7 @@ ColumnLayout {
                 Label {
                     Layout.preferredWidth: 44
                     style: Theme.text.label
-                    lineHeight: 18
+                    lineHeight: Theme.px(18)
                     color: day.ranges.length ? Theme.fg : Theme.fgMuted
                     text: BookingKit.dayShort[day.modelData]
                 }
@@ -158,7 +158,7 @@ ColumnLayout {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 2
-            Label { style: Theme.text.label; lineHeight: 18; text: qsTr("Dates with other hours") }
+            Label { style: Theme.text.label; lineHeight: Theme.px(18); text: qsTr("Dates with other hours") }
             Label {
                 visible: Object.keys(root.schedule.overrides ?? {}).length === 0
                 style: Theme.text.caption

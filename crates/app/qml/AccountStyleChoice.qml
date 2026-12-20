@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// Settings › Appearance › Mail list › Account in the list (AccountMark README): three choice cards
+// Settings › Appearance › Mail list › Account in the list (AccountMark README): four choice cards
 // (ChoiceSurface, the theme picker's rule), each with a small list in that style, so the person sees
 // what they choose, in the list's density (Comfortable: two lines and a larger avatar, as ThreadRow
 // draws them). The preview's rows are the person's first three accounts in their own colors
@@ -12,9 +12,9 @@ import Hyperbox.Ui
 T.Control {
     id: root
 
-    // bar | dot | icon
+    // bar | dot | icon | avatar
     property string value: "bar"
-    // [{ tone, iconPath, letter }], the person's accounts in sidebar order.
+    // [{ tone, iconPath, letter, avatar }], the person's accounts in sidebar order.
     property var accounts: []
     // compact | comfortable: the list's density (the Appearance setting).
     property string density: "compact"
@@ -25,7 +25,8 @@ T.Control {
     readonly property var choices: [
         { value: "bar", label: qsTr("Bar"), detail: qsTr("A colored line at the left") },
         { value: "dot", label: qsTr("Dot"), detail: qsTr("A colored dot by the time") },
-        { value: "icon", label: qsTr("Icon"), detail: qsTr("The account’s icon by the time") }
+        { value: "icon", label: qsTr("Icon"), detail: qsTr("The account’s icon by the time") },
+        { value: "avatar", label: qsTr("Avatar"), detail: qsTr("The account’s avatar by the time") }
     ]
     // Three rows: the first unread and selected, as a list shows one.
     readonly property var rows: {
@@ -37,7 +38,7 @@ T.Control {
         ]
         return people.map((p, i) => {
             const a = accounts.length >= 3 ? accounts[i] : samples[i]
-            return Object.assign({}, p, { tone: a.tone, iconPath: a.iconPath ?? "", letter: a.letter ?? "" })
+            return Object.assign({}, p, { tone: a.tone, iconPath: a.iconPath ?? "", letter: a.letter ?? "", avatar: a.avatar ?? "" })
         })
     }
     // One card per row when there is no room for three readable previews.
@@ -70,7 +71,7 @@ T.Control {
 
     contentItem: GridLayout {
         id: grid
-        columns: root.stacked ? 1 : 3
+        columns: root.stacked ? 1 : 2
         columnSpacing: 8
         rowSpacing: 8
         Layout.maximumWidth: Number.POSITIVE_INFINITY
@@ -208,6 +209,16 @@ T.Control {
                                                     iconPath: previewRow.modelData.iconPath ?? ""
                                                     letter: previewRow.modelData.letter ?? ""
                                                     size: 13
+                                                }
+                                                AccountMark {
+                                                    objectName: "previewTimeAvatar"
+                                                    visible: card.modelData.value === "avatar"
+                                                    tone: previewRow.modelData.tone
+                                                    glyph: true
+                                                    iconPath: previewRow.modelData.iconPath ?? ""
+                                                    letter: previewRow.modelData.letter ?? ""
+                                                    avatar: previewRow.modelData.avatar ?? ""
+                                                    size: 15
                                                 }
                                                 Label {
                                                     Layout.minimumWidth: 30

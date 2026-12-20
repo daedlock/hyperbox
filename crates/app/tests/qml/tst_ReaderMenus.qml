@@ -55,6 +55,12 @@ Item {
         input.mouseClick(c, c.width / 2, c.height / 2, which, Qt.NoModifier, -1)
     }
     function key(value, modifiers = Qt.NoModifier) { input.keyClick(value, modifiers, -1) }
+    // The palette's key. On macOS the menu bar's Command Palette item takes its first key and opens
+    // it as Main.openPalette does; a synthetic key never reaches the system's menu.
+    function paletteKey() {
+        if (!Platform.nativeMenuBar) key(Qt.Key_K, Qt.ControlModifier)
+        else if (commands.keysEnabled && !commands.commandPalette.visible) commands.open()
+    }
     function check(ok, detail) { if (!ok) console.error("FAIL: " + detail) }
 
     StepDriver {
@@ -139,7 +145,7 @@ Item {
                 check(!item("reply") && !item("move").enabled && !!item("move").reason, "bulk context eligibility")
                 key(Qt.Key_Escape)
             } },
-            { what: "selection palette", until: () => !actions.menu.visible, then: () => key(Qt.Key_K, Qt.ControlModifier) },
+            { what: "selection palette", until: () => !actions.menu.visible, then: () => paletteKey() },
             { what: "palette actions match the selection", until: () => actions.paletteItems.some(i => i.id === "clear"), then: () => {
                 check(actions.paletteItems.every(i => i.label && i.id !== "move" && i.id !== "reply"), "palette omits unavailable bulk actions")
                 const box = commands.commandPalette
@@ -172,7 +178,7 @@ Item {
             { what: "Move removes the thread from Inbox", until: () => !actions.picker.visible && shell.currentThread !== initialThread && !row(initialThread),
               then: () => shell.go(initialAccount, "", destination) },
             { what: "moved thread appears in the destination", until: () => !!row(initialThread),
-              then: () => key(Qt.Key_K, Qt.ControlModifier) },
+              then: () => paletteKey() },
             { what: "palette opens", until: () => find(overlay, c => c.Accessible.name === "Command palette"), then: () => key(Qt.Key_Escape) },
             // The toast would stay open past the end of the test.
             { what: "dismiss the toast", then: () => shell.toast.dismiss() },

@@ -232,7 +232,7 @@ SettingsPage {
             active: false
             sourceComponent: Menu {
                 objectName: "bookingLinkMenu"
-                implicitWidth: 272
+                cardWidth: 272
                 MenuItem {
                     objectName: "bookingSingleUse"
                     text: qsTr("Copy a single-use link")
@@ -406,7 +406,7 @@ SettingsPage {
                 Select {
                     id: targetSelect
                     objectName: "bookingHubTarget"
-                    Layout.preferredWidth: 240
+                    Layout.preferredWidth: Theme.px(240)
                     label: qsTr("Add bookings to")
                     hideLabel: true
                     placeholder: qsTr("Choose a calendar")

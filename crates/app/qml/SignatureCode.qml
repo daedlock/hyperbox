@@ -82,7 +82,7 @@ Rectangle {
                 textFormat: TextEdit.RichText
                 wrapMode: TextEdit.Wrap
                 font.family: Theme.fontMono
-                font.pixelSize: 12
+                font.pixelSize: Theme.px(12)
                 color: Theme.fg
                 selectionColor: Theme.accentSoft
                 selectedTextColor: Theme.accentOnSoft

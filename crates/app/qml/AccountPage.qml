@@ -103,6 +103,19 @@ SettingsPage {
     signal colorChosen(int tone)
     // An icon from the library; "" for the first letter.
     signal iconChosen(string name)
+    // Privacy › Gravatar photos: the picker offers a fetch only while it is on.
+    property bool gravatar: false
+    property bool avatarFetching: false
+    property string avatarNote: ""
+    readonly property real avatarAccountId: account?.id ?? -1
+    onAvatarAccountIdChanged: {
+        avatarFetching = false
+        avatarNote = ""
+    }
+    signal avatarUsed()
+    signal avatarFileChosen(string file)
+    signal avatarCleared()
+    signal avatarFetchRequested()
     // "Show in Unified Inbox" turned on or off (`account.unified`).
     signal unifiedToggled(bool on)
     // Sending (AccountSending): the name people see, an alias added, renamed or removed, a
@@ -212,9 +225,16 @@ SettingsPage {
         implicitWidth: 40
         implicitHeight: 40
         radius: 20
-        color: Theme.accountColor(root.account.tone)
+        color: (root.account.avatar ?? "") !== "" ? "transparent" : Theme.accountColor(root.account.tone)
+        Avatar {
+            visible: (root.account.avatar ?? "") !== ""
+            anchors.fill: parent
+            size: 40
+            name: root.account.name
+            photoSource: root.account.avatar ?? ""
+        }
         Icon {
-            visible: (root.account.iconPath ?? "") !== ""
+            visible: (root.account.avatar ?? "") === "" && (root.account.iconPath ?? "") !== ""
             anchors.centerIn: parent
             path: root.account.iconPath ?? ""
             size: 20
@@ -222,7 +242,7 @@ SettingsPage {
             color: Theme.pageGround
         }
         Label {
-            visible: (root.account.iconPath ?? "") === ""
+            visible: (root.account.avatar ?? "") === "" && (root.account.iconPath ?? "") === ""
             anchors.centerIn: parent
             style: Theme.text.subtitle
             color: Theme.pageGround
@@ -238,7 +258,7 @@ SettingsPage {
                 description: qsTr("Hyperbox shows it with the account’s color and icon.")
                 TextField {
                     id: nameField
-                    Layout.preferredWidth: 240
+                    Layout.preferredWidth: Theme.px(240)
                     label: qsTr("Account name")
                     hideLabel: true
                     text: root.account.name
@@ -268,7 +288,8 @@ SettingsPage {
             }
             SettingRow {
                 title: qsTr("Icon")
-                description: qsTr("Shows in the rail and the sidebar, and in the mail list when the list shows icons.")
+                description: qsTr("Shows in the rail and the sidebar, and in the mail list when the list shows icons or avatars. Fetching a photo sends a hash of your address to Gravatar.")
+                note: root.avatarNote
                 AccountIconPicker {
                     id: iconPicker
                     tone: root.account.tone
@@ -277,8 +298,31 @@ SettingsPage {
                     letter: root.account.letter ?? ""
                     accountName: root.account.name
                     iconLabel: root.iconLabel(root.account.icon ?? "")
+                    avatar: root.account.avatar ?? ""
+                    savedAvatar: root.account.savedAvatar ?? ""
+                    avatarFetching: root.avatarFetching
+                    gravatar: root.gravatar
                     search: root.iconSearch
-                    onChosen: name => root.iconChosen(name)
+                    onChosen: name => {
+                        root.avatarNote = ""
+                        root.iconChosen(name)
+                    }
+                    onPhotoChosen: {
+                        root.avatarNote = ""
+                        root.avatarUsed()
+                    }
+                    onPhotoFileChosen: file => {
+                        root.avatarNote = ""
+                        root.avatarFileChosen(file)
+                    }
+                    onPhotoFetchRequested: {
+                        root.avatarNote = ""
+                        root.avatarFetchRequested()
+                    }
+                    onPhotoRemoved: {
+                        root.avatarNote = ""
+                        root.avatarCleared()
+                    }
                 }
             }
             SettingRow {

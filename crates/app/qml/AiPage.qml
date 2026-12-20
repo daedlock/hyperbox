@@ -144,7 +144,7 @@ SettingsPage {
                 Select {
                     objectName: "aiBackendSelect"
                     visible: root.looked
-                    Layout.preferredWidth: 240
+                    Layout.preferredWidth: Theme.px(240)
                     label: qsTr("Tool")
                     hideLabel: true
                     options: root.backends.map(t => ({ value: t.id, label: t.name, hint: root.backendHint(t.state) }))
@@ -161,7 +161,7 @@ SettingsPage {
                 title: qsTr("Model")
                 Select {
                     objectName: "aiModelSelect"
-                    Layout.preferredWidth: 240
+                    Layout.preferredWidth: Theme.px(240)
                     label: qsTr("Model")
                     hideLabel: true
                     options: (root.backend?.models ?? []).map(m => ({ value: m.id, label: m.name }))

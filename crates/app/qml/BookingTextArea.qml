@@ -71,7 +71,7 @@ T.Control {
                     padding: 0
                     wrapMode: TextEdit.Wrap
                     font.family: Theme.fontSans
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.px(13)
                     font.weight: Font.Normal
                     color: root.enabled ? Theme.fg : Theme.fgDisabled
                     selectionColor: Theme.accentSoft

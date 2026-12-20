@@ -74,6 +74,19 @@ pub mod qobject {
             recurrence: QString,
         );
         #[qinvokable]
+        #[cxx_name = "createAllDayEvent"]
+        fn create_all_day_event(
+            self: Pin<&mut CalendarWeekModel>,
+            key: QString,
+            title: QString,
+            start_date: QString,
+            end_date: QString,
+            request: QString,
+            guests: QString,
+            meet: bool,
+            recurrence: QString,
+        );
+        #[qinvokable]
         #[cxx_name = "actOnEvent"]
         fn act_on_event(
             self: Pin<&mut CalendarWeekModel>,
@@ -526,6 +539,43 @@ impl qobject::CalendarWeekModel {
         meet: bool,
         recurrence: QString,
     ) {
+        let span = mutations::Span::Times {
+            start: start as i64,
+            end: end as i64,
+        };
+        self.create(key, title, span, request, guests, meet, recurrence);
+    }
+
+    /// An all-day event from `start_date` to `end_date`, the day after its last (YYYY-MM-DD).
+    fn create_all_day_event(
+        self: Pin<&mut Self>,
+        key: QString,
+        title: QString,
+        start_date: QString,
+        end_date: QString,
+        request: QString,
+        guests: QString,
+        meet: bool,
+        recurrence: QString,
+    ) {
+        let span = mutations::Span::Days {
+            start: start_date.to_string(),
+            end: end_date.to_string(),
+        };
+        self.create(key, title, span, request, guests, meet, recurrence);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn create(
+        self: Pin<&mut Self>,
+        key: QString,
+        title: QString,
+        span: mutations::Span,
+        request: QString,
+        guests: QString,
+        meet: bool,
+        recurrence: QString,
+    ) {
         crate::analytics::used(
             hyperbox_analytics::Feature::EventCreate,
             hyperbox_analytics::Via::Calendar,
@@ -536,17 +586,18 @@ impl qobject::CalendarWeekModel {
                 hyperbox_analytics::Via::Calendar,
             );
         }
-        let key = key.to_string();
         let draft = mutations::Draft {
             recurrence: recurrence.to_string(),
             title: title.to_string(),
-            start: start as i64,
-            end: end as i64,
+            span,
             guests: guests.to_string(),
             meet,
             request: request.to_string(),
         };
-        self.write_event(request.to_string(), mutations::create(key, draft));
+        self.write_event(
+            request.to_string(),
+            mutations::create(key.to_string(), draft),
+        );
     }
 
     fn act_on_event(

@@ -134,7 +134,7 @@ FocusScope {
             labelExtras: [Label {
                 visible: root.step === 3
                 style: Theme.text.labelSm
-                lineHeight: 24
+                lineHeight: Theme.px(24)
                 color: Theme.fgSubtle
                 text: BookingKit.zoneLabel(root.draft.schedule?.timezone ?? "")
             }]
@@ -198,7 +198,7 @@ FocusScope {
                 horizontalAlignment: Text.AlignLeft
                 maximumWidth: 320
                 style: Theme.text.row
-                lineHeight: 20
+                lineHeight: Theme.px(20)
                 color: Theme.fgMuted
                 text: qsTr("People open it to book a time with you. Hyperbox filled it in from your %1 account.").arg(BookingKit.accounts[0]?.name ?? "")
             }
@@ -317,7 +317,7 @@ FocusScope {
                 horizontalAlignment: Text.AlignLeft
                 maximumWidth: 300
                 style: Theme.text.row
-                lineHeight: 20
+                lineHeight: Theme.px(20)
                 color: Theme.fgMuted
                 text: !root.stopped ? qsTr("This takes a few seconds.")
                     : BookingKit.turning.step > 1 ? qsTr("The booking service stopped answering. Your link is reserved. Nothing else changed.")

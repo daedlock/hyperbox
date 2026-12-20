@@ -1172,8 +1172,10 @@ impl Host for AppHost {
         let draft = crate::calendar_week::mutations::Draft {
             recurrence: String::new(),
             title: input.title.clone(),
-            start: input.start_ms,
-            end: input.end_ms,
+            span: crate::calendar_week::mutations::Span::Times {
+                start: input.start_ms,
+                end: input.end_ms,
+            },
             request,
             guests: "[]".into(),
             meet: false,

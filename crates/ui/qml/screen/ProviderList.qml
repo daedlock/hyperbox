@@ -96,7 +96,7 @@ ColumnLayout {
                             Label {
                                 Layout.fillWidth: true
                                 style: Theme.text.label
-                                lineHeight: 18
+                                lineHeight: Theme.px(18)
                                 elide: Text.ElideRight
                                 text: control.text
                             }

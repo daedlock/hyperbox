@@ -309,7 +309,7 @@ Popover {
             rightPadding: 11
             verticalAlignment: TextInput.AlignVCenter
             font.family: Theme.fontSans
-            font.pixelSize: 13
+            font.pixelSize: Theme.px(13)
             font.features: { "tnum": 1 }
             color: Theme.fg
             selectionColor: Theme.accentSoft

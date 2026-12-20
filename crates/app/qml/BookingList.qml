@@ -221,7 +221,7 @@ FocusScope {
                                     ColumnLayout {
                                         Layout.preferredWidth: 64
                                         spacing: 0
-                                        Label { style: Theme.text.label; lineHeight: 18; font.features: { "tnum": 1 }; text: BookingKit.time(row.modelData.start) }
+                                        Label { style: Theme.text.label; lineHeight: Theme.px(18); font.features: { "tnum": 1 }; text: BookingKit.time(row.modelData.start) }
                                         Label { style: Theme.text.caption; color: Theme.fgSubtle; text: qsTr("%1 min").arg(Math.round((Date.parse(row.modelData.end) - Date.parse(row.modelData.start)) / 60000)) }
                                     }
                                     Rectangle {

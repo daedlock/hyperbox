@@ -223,37 +223,30 @@ T.Control {
         onActivated: v => root.mode = v
     }
 
+    // Esc: the drop target first, then the reply closes.
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_A && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && root.canAttach) {
-            root.attachClicked()
-            event.accepted = true
-            return
-        }
-        if (event.key === Qt.Key_Escape && dropTarget.active) {
+        if (event.key === Qt.Key_Escape && dropTarget.active)
             dropTarget.cancel()
-            event.accepted = true
-            return
-        }
-        if (event.key === Qt.Key_E && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && root.canUseEditor) {
-            root.editorRequested()
-            event.accepted = true
-            return
-        }
-        if (event.key === Qt.Key_L && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && root.canSendLater) {
-            root.openSendMenu()
-            event.accepted = true
-            return
-        }
-        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
-            if (event.modifiers & Qt.ShiftModifier) root.popOutClicked()
-            else if (event.modifiers & Qt.AltModifier) { if (root.canSendAndArchive && root.send(null, true)) sendButton.pulse() }
-            else if (root.send()) sendButton.pulse()
-            event.accepted = true
-        } else if (event.key === Qt.Key_Escape) {
+        else if (event.key === Qt.Key_Escape)
             root.closeRequested()
-            event.accepted = true
-        }
+        else
+            return
+        event.accepted = true
     }
+    // The composer's keys (the keymap's compose.*) while the focus is in the reply. Shortcuts, not
+    // a key handler: a field takes every key that types a character first, and Alt S typed an "s".
+    readonly property bool keysOn: !inert && visible && holdsFocus(Window.activeFocusItem)
+    function holdsFocus(item) {
+        for (let i = item; i; i = i.parent)
+            if (i === root) return true
+        return false
+    }
+    KeyAction { action: "compose.attach"; enabled: root.keysOn && root.canAttach; onActivated: root.attachClicked() }
+    KeyAction { action: "compose.externalEditor"; enabled: root.keysOn && root.canUseEditor; onActivated: root.editorRequested() }
+    KeyAction { action: "compose.sendLater"; enabled: root.keysOn && root.canSendLater; onActivated: root.openSendMenu() }
+    KeyAction { action: "compose.popOut"; enabled: root.keysOn; onActivated: root.popOutClicked() }
+    KeyAction { action: "compose.sendAndArchive"; enabled: root.keysOn; onActivated: if (root.canSendAndArchive && root.send(null, true)) sendButton.pulse() }
+    KeyAction { action: "compose.send"; enabled: root.keysOn; onActivated: if (root.send()) sendButton.pulse() }
 
     contentItem: ColumnLayout {
         spacing: 0
@@ -514,7 +507,7 @@ T.Control {
                 onCard: true
                 icon.name: "paperclip"
                 text: qsTr("Attach files")
-                kbd: "Ctrl Shift A"
+                kbd: Keymap.hint("compose.attach")
                 onClicked: root.attachClicked()
             }
             IconButton {
@@ -532,7 +525,7 @@ T.Control {
                 onCard: true
                 icon.name: "external"
                 text: qsTr("Pop out")
-                kbd: "Ctrl Shift Enter"
+                kbd: Keymap.hint("compose.popOut")
                 onClicked: root.popOutClicked()
             }
             IconButton {

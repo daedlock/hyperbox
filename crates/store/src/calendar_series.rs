@@ -311,7 +311,10 @@ pub(crate) fn expand(
         .db()?;
     for occurrence in expansion.occurrences {
         let (from, to, from_day, to_day) = match occurrence.when {
-            When::Timed { start, end, .. } if start < end => (Some(start), Some(end), None, None),
+            // An occurrence that ends when it starts has a nonempty interval, as its master's row.
+            When::Timed { start, end, .. } if start <= end => {
+                (Some(start), Some(end.max(start + 1)), None, None)
+            }
             When::AllDay { start, end } if start < end => (None, None, Some(start), Some(end)),
             _ => continue,
         };

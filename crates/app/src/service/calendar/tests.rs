@@ -797,8 +797,11 @@ async fn save_here(service: &Service, id: AccountId) {
                 change: Change::Create(NewEvent {
                     id: "saved-here".into(),
                     title: "Saved here".into(),
-                    start_ms: start,
-                    end_ms: end,
+                    when: hyperbox_store::calendar::When::Timed {
+                        start,
+                        end,
+                        timezone: "UTC".into(),
+                    },
                     guests: Vec::new(),
                     add_meet: false,
                     repeat: None,

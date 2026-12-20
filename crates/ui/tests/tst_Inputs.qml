@@ -63,6 +63,7 @@ Item {
             id: sf
             width: 396
             clearable: true
+            kbd: "/"
             onCleared: root.searchCleared += 1
         }
     }

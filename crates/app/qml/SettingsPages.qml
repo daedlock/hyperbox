@@ -536,6 +536,30 @@ Item {
                 }
             }
         }
+        // What closing the main window does, where the person chooses (Linux, Windows). macOS
+        // keeps its own convention: a closed window leaves Hyperbox running, and Quit ends it.
+        SettingGroup {
+            visible: Platform.closeCanQuit
+            title: qsTr("Background")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("When you close the window")
+                    description: root.notifications.closeAction === "quit"
+                        ? qsTr("Hyperbox quits and gets no new mail until you open it again.")
+                        : qsTr("Hyperbox gets new mail and shows notifications with no window open.")
+                    Select {
+                        objectName: "closeAction"
+                        Layout.preferredWidth: Theme.px(280)
+                        label: qsTr("When you close the window")
+                        hideLabel: true
+                        options: [{ value: "background", label: qsTr("Keep running in the background") },
+                                  { value: "quit", label: qsTr("Quit Hyperbox") }]
+                        value: root.notifications.closeAction
+                        onActivated: v => root.notifications.closeAction = v
+                    }
+                }
+            }
+        }
         SettingGroup {
             title: qsTr("Updates")
             SettingCard {
@@ -688,7 +712,7 @@ Item {
                     description: qsTr("System follows your desktop.")
                     Segmented {
                         id: themeControl
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Mode")
                         options: [
                             { value: "system", label: qsTr("System") },
@@ -704,7 +728,7 @@ Item {
                     description: qsTr("Islands sets the panes apart. Inverted puts them on a lighter ground.")
                     Segmented {
                         id: layoutControl
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Layout")
                         options: [
                             { value: "classic", label: qsTr("Classic") },
@@ -715,11 +739,13 @@ Item {
                         onActivated: v => root.appearance.layout = v
                     }
                 }
-                // macOS: the window buttons in the rail, or the system's title bar.
+                // macOS and Windows: the window buttons in the app, or the system's title bar.
                 SettingRow {
                     visible: Platform.contentUnderTitleBar
                     title: qsTr("Hide the title bar")
-                    description: qsTr("The window buttons sit at the top of the rail. Turn off to show the macOS title bar.")
+                    description: Platform.appWindowButtons
+                        ? qsTr("The window buttons sit at the top right. Turn off to show the Windows title bar.")
+                        : qsTr("The window buttons sit at the top of the rail. Turn off to show the macOS title bar.")
                     Switch {
                         objectName: "hideTitleBarSwitch"
                         text: qsTr("Hide the title bar")
@@ -733,7 +759,7 @@ Item {
                     description: qsTr("Reduced stops movement.")
                     Segmented {
                         id: motionControl
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Motion")
                         options: [
                             { value: "system", label: qsTr("System") },
@@ -753,6 +779,42 @@ Item {
                         hideLabel: true
                         checked: root.appearance.smoothScrolling
                         onToggled: root.appearance.smoothScrolling = checked
+                    }
+                }
+            }
+        }
+        // The interface font and text size (artboard FontPicker).
+        SettingGroup {
+            title: qsTr("Text")
+            subtitle: qsTr("For menus, lists and buttons. Mail keeps the fonts its sender chose.")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Font")
+                    description: fontControl.missing
+                        ? qsTr("%1 is not on this computer, so Hyperbox uses Geist. Pick another font or install it again.").arg(root.appearance.font)
+                        : qsTr("Any font on this computer.")
+                    FontChoice {
+                        id: fontControl
+                        objectName: "fontChoice"
+                        Layout.preferredWidth: Theme.px(240)
+                        value: root.appearance.font
+                        onActivated: v => root.appearance.font = v
+                    }
+                }
+                SettingRow {
+                    title: qsTr("Size")
+                    description: qsTr("Changes all text in Hyperbox.")
+                    Segmented {
+                        id: textSizeControl
+                        Layout.preferredWidth: Theme.px(240)
+                        label: qsTr("Size")
+                        options: [
+                            { value: "smaller", label: qsTr("Smaller") },
+                            { value: "default", label: qsTr("Default") },
+                            { value: "larger", label: qsTr("Larger") }
+                        ]
+                        value: root.appearance.textSize
+                        onActivated: v => root.appearance.textSize = v
                     }
                 }
             }
@@ -781,7 +843,7 @@ Item {
                     description: qsTr("Comfortable adds a subject line.")
                     Segmented {
                         id: densityControl
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Density")
                         options: [
                             { value: "compact", label: qsTr("Compact") },
@@ -869,7 +931,7 @@ Item {
                     description: qsTr("How long sent mail waits, so you can take it back.")
                     Select {
                         objectName: "undoSendSelect"
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Undo send")
                         hideLabel: true
                         options: [{ value: "0", label: qsTr("Off") }].concat([5, 10, 20, 30].map(n => ({ value: String(n), label: qsTr("%n seconds", "", n) })))
@@ -884,10 +946,10 @@ Item {
                 }
                 SettingRow {
                     title: qsTr("Default reply")
-                    description: qsTr("What R and the reply button do. %1 does the other.").arg(KeyLabel.text("Shift R"))
+                    description: qsTr("What %1 and the reply button do. %2 does the other.").arg(KeyLabel.text(Keymap.hint("mail.reply"))).arg(KeyLabel.text(Keymap.hint("mail.replyAll")))
                     Segmented {
                         objectName: "defaultReplyControl"
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Default reply")
                         options: [
                             { value: "reply", label: qsTr("Reply") },
@@ -915,7 +977,7 @@ Item {
                     TextField {
                         id: domainsField
                         objectName: "internalDomainsField"
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("My domains")
                         hideLabel: true
                         text: root.compose.internalDomains
@@ -961,7 +1023,11 @@ Item {
                         status: health[0] === "error" ? "danger" : ""
                         clickable: true
                         onClicked: root.openAccount(modelData.id)
-                        leading: AccountAvatar { name: accountRow.modelData.name; tone: accountRow.modelData.tone }
+                        leading: AccountAvatar {
+                            name: accountRow.modelData.name
+                            tone: accountRow.modelData.tone
+                            photoSource: accountRow.modelData.avatar ?? ""
+                        }
 
                         RowLayout {
                             visible: accountRow.health[0] !== "error"
@@ -1016,7 +1082,7 @@ Item {
                     note: root.windowChosen !== "" ? qsTr("Hyperbox uses %1 from its next start. You do not need to do anything.").arg(words[root.windowChosen]) : ""
                     Select {
                         id: windowControl
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Sync window")
                         hideLabel: true
                         options: [
@@ -1045,6 +1111,7 @@ Item {
         radius: root.island ? Theme.radiusMd : 0
         account: root.account ?? { id: -1, tone: 1, name: "", address: "", provider: "", signIn: "", server: "" }
         accounts: root.accounts
+        gravatar: root.privacy.gravatar
         notifyText: {
             if (root.account?.unified === false) return qsTr("Off · the account is not in Unified Inbox")
             const scope = root.account ? root.notifications.scopeFor(root.account) : "same"
@@ -1056,6 +1123,21 @@ Item {
         onRenamed: name => MailService.updateAccount(root.account.id, name, root.account.tone)
         onColorChosen: tone => MailService.updateAccount(root.account.id, root.account.name, tone)
         onIconChosen: name => MailService.setAccountIcon(root.account.id, name)
+        onAvatarUsed: MailService.useAccountAvatar(root.account.id)
+        onAvatarFileChosen: file => MailService.setAccountAvatarFile(root.account.id, file)
+        onAvatarCleared: MailService.clearAccountAvatar(root.account.id)
+        onAvatarFetchRequested: {
+            accountPage.avatarFetching = true
+            MailService.fetchAccountAvatar(root.account.id, root.privacy.gravatar)
+        }
+        Connections {
+            target: MailService
+            function onAccountAvatarResult(account, ok, message) {
+                if (account !== root.accountId) return
+                accountPage.avatarFetching = false
+                accountPage.avatarNote = ok ? "" : message
+            }
+        }
         onUnifiedToggled: on => MailService.setAccountUnified(root.account.id, on)
         iconSearch: query => JSON.parse(MailService.searchIcons(query))
         onSenderNameSaved: name => MailService.setSenderName(root.account.id, name)
@@ -1153,7 +1235,7 @@ Item {
                     Select {
                         objectName: "dockCount"
                         visible: systemBadgeRow.allowed && systemBadgeRow.state !== "needsYou"
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Badge counts")
                         hideLabel: true
                         options: [{ value: "new", label: qsTr("New mail") }, { value: "unread", label: qsTr("All unread mail") }]
@@ -1175,7 +1257,7 @@ Item {
                     })[root.notifications.scope]
                     Select {
                         objectName: "notifyScope"
-                        Layout.preferredWidth: 240
+                        Layout.preferredWidth: Theme.px(240)
                         label: qsTr("Notify about")
                         hideLabel: true
                         options: ["all", "people", "nothing"].map(v => ({ value: v, label: root.scopeNames[v] }))
@@ -1200,7 +1282,7 @@ Item {
                         leading: AccountAvatar { name: scopeRow.modelData.name; tone: scopeRow.modelData.tone }
                         Select {
                             objectName: "accountScope"
-                            Layout.preferredWidth: 240
+                            Layout.preferredWidth: Theme.px(240)
                             label: qsTr("Notify about, %1").arg(scopeRow.modelData.name)
                             hideLabel: true
                             options: [{ value: "same", label: qsTr("Default"), hint: root.scopeNames[root.notifications.scope] }]
@@ -1307,7 +1389,7 @@ Item {
             SettingCard {
                 SettingRow {
                     title: qsTr("Gravatar photos")
-                    description: qsTr("Hyperbox sends a hash of each sender address to Gravatar.")
+                    description: qsTr("Hyperbox sends a hash of each sender address to Gravatar, and a different hash to DiceBear for a drawn face.")
                     Switch {
                         objectName: "gravatarSwitch"
                         text: qsTr("Gravatar photos")
@@ -1317,16 +1399,11 @@ Item {
                     }
                 }
                 SettingRow {
-                    // A build without a Logo.dev key: saved logos can still be turned off.
-                    readonly property bool available: AppInfo.companyLogosAvailable
                     title: qsTr("Company logos")
-                    paused: !available && !root.privacy.companyLogos
-                    description: available ? qsTr("Hyperbox sends sender domains to Logo.dev to find logos.")
-                        : root.privacy.companyLogos ? qsTr("Hyperbox shows saved logos. It cannot find new ones in this version.")
-                        : qsTr("Hyperbox cannot show company logos in this version.")
+                    description: AppInfo.logoDevAvailable ? qsTr("Hyperbox sends sender domains to Logo.dev, and to Google (t1.gstatic.com) for site icons.")
+                        : qsTr("Hyperbox sends sender domains to Google (t1.gstatic.com) for site icons.")
                     Switch {
                         objectName: "companyLogosSwitch"
-                        visible: AppInfo.companyLogosAvailable || checked
                         text: qsTr("Company logos")
                         hideLabel: true
                         checked: root.privacy.companyLogos
@@ -1532,7 +1609,7 @@ Item {
                             Label {
                                 Layout.fillWidth: true
                                 style: Theme.text.caption
-                                lineHeight: 18
+                                lineHeight: Theme.px(18)
                                 color: Theme.fgSubtle
                                 wrapMode: Text.WordWrap
                                 text: aboutPage.notes[index]

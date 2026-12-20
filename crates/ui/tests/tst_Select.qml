@@ -28,9 +28,10 @@ Item {
     function option(i) {
         return select.list.contentItem.itemAtIndex(i)
     }
-    // The dot of an AccountMark.
+    // The dot an AccountMark draws: its first visible part (a photo, an icon or a letter takes
+    // the dot's place, hidden when the value has none).
     function dot(mark) {
-        return mark.children[0]
+        return Array.from(mark.children).find(c => c.visible)
     }
     function focused() {
         return test.Window.activeFocusItem

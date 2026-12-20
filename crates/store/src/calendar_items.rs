@@ -806,6 +806,11 @@ fn write_item(
         .recurrence
         .map(|rules| calendar_series::span(&item.uid, event.when, rules));
     let (from, to, from_day, to_day) = match span.as_ref().unwrap_or(event.when) {
+        // An event that ends when it starts needs a nonempty interval in the overlap index; its
+        // value keeps the times the provider gave. An end before the start stays an error.
+        When::Timed { start, end, .. } if start == end => {
+            (Some(*start), Some(start + 1), None, None)
+        }
         When::Timed { start, end, .. } => (Some(*start), Some(*end), None, None),
         When::AllDay { start, end } => (None, None, Some(start.clone()), Some(end.clone())),
     };

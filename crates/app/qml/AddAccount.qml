@@ -528,7 +528,14 @@ Rectangle {
     })
     readonly property string passwordError: step === "gmailPassword" ? gmailPasswordError
         : problemKind !== "password" || sendingProblem ? ""
-        : qsTr("%1 did not accept this password. Check it, or make a new one.").arg(providerName)
+        : appPasswordErrors[preset] ?? qsTr("%1 did not accept this password. Check it, or make a new one.").arg(providerName)
+    // A provider that needs an app password says so again when it refuses one: people type
+    // their sign-in password, and "check it" then reads as "it is wrong".
+    readonly property var appPasswordErrors: ({
+        fastmail: qsTr("Fastmail did not accept this app password. Your Fastmail password does not work here: make an app password in your Fastmail settings."),
+        icloud: qsTr("Apple did not accept this app-specific password. Your Apple Account password does not work here: make an app-specific password in your Apple Account."),
+        yahoo: qsTr("Yahoo did not accept this app password. Your Yahoo password does not work here: make an app password in your Yahoo account security settings.")
+    })
 
     // The providers that need an app password (MailOnboard password): the hint under the field.
     // "Open <Provider> settings" opens the profile's page.
@@ -542,10 +549,12 @@ Rectangle {
         return found && found.help ? found.help[name] ?? "" : ""
     }
 
-    // The host of the JMAP server found, which reads and sends on one host; empty when the
-    // person typed servers by hand, or none was found.
-    readonly property string jmapHost: found && found.jmap && step !== "manual" && checkStep !== "manual"
-        ? found.jmap.replace(/^https:\/\/([^/:?#]+).*$/, "$1") : ""
+    // The host of the JMAP server, which reads and sends on one host: the one found until the
+    // check answers, then the one the check passed. Empty when the person typed servers by
+    // hand, none was found, or the server refused JMAP and the check passed IMAP instead.
+    readonly property string jmapSession: checked ? checked.jmap ?? ""
+        : found && found.jmap && step !== "manual" && checkStep !== "manual" ? found.jmap : ""
+    readonly property string jmapHost: jmapSession.replace(/^https:\/\/([^/:?#]+).*$/, "$1")
     readonly property string mailHostShown: jmapHost !== "" ? jmapHost : imapHost
     readonly property string sendHostShown: jmapHost !== "" ? jmapHost : smtpHost
 

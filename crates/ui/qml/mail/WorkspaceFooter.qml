@@ -100,7 +100,7 @@ ColumnLayout {
                     ActivationOrigin { id: railPress }
                     Keys.onPressed: event => { railPress.reason = Qt.TabFocusReason; event.accepted = false }
                     objectName: "workspaceSettings"; icon.name: "settings"; text: qsTr("Settings")
-                    kbd: "Ctrl ,"; current: root.settingsCurrent
+                    kbd: Keymap.hint("app.settings"); current: root.settingsCurrent
                     onClicked: root.settingsRequested(railPress.reason)
                 }
             }
@@ -110,7 +110,7 @@ ColumnLayout {
                     ActivationOrigin { id: rowPress }
                     Keys.onPressed: event => { rowPress.reason = Qt.TabFocusReason; event.accepted = false }
                     objectName: "workspaceSettings"; icon.name: "settings"; text: qsTr("Settings")
-                    kbd: "Ctrl ,"; current: root.settingsCurrent
+                    kbd: Keymap.hint("app.settings"); current: root.settingsCurrent
                     onClicked: root.settingsRequested(rowPress.reason)
                 }
             }
@@ -125,7 +125,7 @@ ColumnLayout {
             Layout.alignment: Qt.AlignHCenter
             icon.name: "sidebar"
             text: root.compact ? qsTr("Expand sidebar") : qsTr("Collapse sidebar")
-            kbd: "L"
+            kbd: Keymap.hint("workspace.toggleSidebar")
             tooltipAbove: true
             onClicked: root.toggleRequested(togglePress.reason)
         }

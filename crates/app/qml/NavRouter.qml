@@ -22,13 +22,13 @@ Item {
             else router.surface.navigateForward()
         }
     }
-    Shortcut {
-        sequence: "Alt+Left"
+    KeyAction {
+        action: "app.back"
         enabled: router.enabled && router.surface.canNavigateBack
         onActivated: router.surface.navigateBack()
     }
-    Shortcut {
-        sequence: "Alt+Right"
+    KeyAction {
+        action: "app.forward"
         enabled: router.enabled && router.surface.canNavigateForward
         onActivated: router.surface.navigateForward()
     }

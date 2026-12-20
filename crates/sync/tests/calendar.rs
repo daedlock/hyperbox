@@ -415,6 +415,32 @@ async fn going_online_retries_an_offline_calendar_before_the_next_poll() {
     assert_eq!(source.requests.lock().unwrap().len(), 3);
 }
 
+/// A refresh that fails as a whole says so in the log. An offline one does not: it comes and goes,
+/// and the app shows it.
+#[tokio::test(start_paused = true)]
+async fn a_failed_refresh_is_logged_and_an_offline_one_is_not() {
+    let _ = log::set_logger(&Capture);
+    log::set_max_level(log::LevelFilter::Trace);
+    for error in [
+        Error::Storage("the test disk is full".into()),
+        Error::Offline("the test network is gone".into()),
+    ] {
+        let mail = Fake::new(gmail_folders());
+        let t = setup(gmail_account(), mail.clone()).await;
+        let source = Arc::new(Calendar::default());
+        *source.failure.lock().unwrap() = Some(error);
+        t.engine
+            .start(t.account, with_calendar(mail, Some(source)), DEFAULT_POLL)
+            .unwrap();
+        hyperbox_conformance::engine::run_for(1).await;
+    }
+    let logged = LOGGED.lock().unwrap().clone();
+    let count = |text: &str| logged.iter().filter(|l| l.contains(text)).count();
+    // Other tests of this binary log too: look for these errors only.
+    assert_eq!(count("the test disk is full"), 1, "{logged:?}");
+    assert_eq!(count("the test network is gone"), 0, "{logged:?}");
+}
+
 /// A fixed access token for the Google adapter on loopback.
 struct Token;
 

@@ -55,14 +55,14 @@ FocusScope {
                 label: qsTr("Your page")
                 labelExtras: [
                     Rectangle { implicitWidth: 6; implicitHeight: 6; radius: 3; color: Theme.success },
-                    Label { style: Theme.text.labelSm; lineHeight: 24; color: Theme.success; text: qsTr("On") }
+                    Label { style: Theme.text.labelSm; lineHeight: Theme.px(24); color: Theme.success; text: qsTr("On") }
                 ]
                 form: [
                     BalancedLabel {
                         horizontalAlignment: Text.AlignLeft
                         maximumWidth: 320
                         style: Theme.text.row
-                        lineHeight: 20
+                        lineHeight: Theme.px(20)
                         color: Theme.fgMuted
                         text: qsTr("“%1” is on. People can book you %2.").arg(root.first?.title ?? qsTr("30 min meeting"))
                             .arg(BookingKit.weekSum(root.schedule?.weekly ?? [])) + root.offText()
@@ -81,7 +81,7 @@ FocusScope {
                             Label {
                                 Layout.fillWidth: true
                                 style: Theme.text.body
-                                lineHeight: 20
+                                lineHeight: Theme.px(20)
                                 color: Theme.fgMuted
                                 textFormat: Text.StyledText
                                 elide: Text.ElideRight

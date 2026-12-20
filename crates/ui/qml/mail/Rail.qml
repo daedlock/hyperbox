@@ -50,10 +50,10 @@ T.Pane {
     signal moreClicked(Item button)
 
     readonly property var mailboxes: [
-        { name: "inbox", label: qsTr("Unified Inbox"), kbd: "G I" },
-        { name: "star", label: qsTr("Starred"), kbd: "G S" },
-        { name: "send", label: qsTr("Sent"), kbd: "G T" },
-        { name: "file", label: qsTr("Drafts"), kbd: "G D" }
+        { name: "inbox", label: qsTr("Unified Inbox"), kbd: Keymap.hint("mail.goInbox") },
+        { name: "star", label: qsTr("Starred"), kbd: Keymap.hint("mail.goStarred") },
+        { name: "send", label: qsTr("Sent"), kbd: Keymap.hint("mail.goSent") },
+        { name: "file", label: qsTr("Drafts"), kbd: Keymap.hint("mail.goDrafts") }
     ].concat(outbox.count > 0 ? [{ name: "outbox", icon: "clock", label: qsTr("Outbox"), kbd: "" }] : [])
 
     implicitWidth: Theme.railWidth
@@ -88,7 +88,7 @@ T.Pane {
             Layout.alignment: Qt.AlignHCenter
             icon.name: "sidebar"
             text: qsTr("Expand sidebar")
-            kbd: "L"
+            kbd: Keymap.hint("workspace.toggleSidebar")
             onClicked: root.expandClicked(visualFocus ? Qt.TabFocusReason : Qt.MouseFocusReason)
         }
         IconButton {
@@ -98,7 +98,7 @@ T.Pane {
             enabled: root.contextEnabled
             icon.name: "pencil"
             text: qsTr("Compose")
-            kbd: "C"
+            kbd: Keymap.hint("mail.compose")
             onClicked: root.compose()
         }
         // Keep the primary action and footer pinned when the account list exceeds the viewport.
@@ -158,7 +158,7 @@ T.Pane {
                         text: modelData.health ? modelData.name + " · " + modelData.healthText
                             : modelData.new > 0 ? qsTr("%1 · %2 new").arg(modelData.name).arg(modelData.new)
                             : modelData.name
-                        kbd: index < 9 ? "G " + (index + 1) : ""
+                        kbd: index < 9 ? Keymap.hint("workspace.account" + (index + 1)) : ""
                         onClicked: root.accountClicked(index)
                     }
                 }
@@ -190,7 +190,7 @@ T.Pane {
             Layout.alignment: Qt.AlignHCenter
             icon.name: "settings"
             text: qsTr("Settings")
-            kbd: "Ctrl ,"
+            kbd: Keymap.hint("app.settings")
             current: root.current === "settings"
             onClicked: root.opened("settings", visualFocus ? Qt.TabFocusReason : Qt.MouseFocusReason)
         }

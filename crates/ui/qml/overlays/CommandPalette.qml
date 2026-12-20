@@ -170,7 +170,7 @@ T.Popup {
                     verticalAlignment: TextInput.AlignVCenter
                     // .hb-palette__input input: 400 15px; there is no token for it.
                     font.family: Theme.fontSans
-                    font.pixelSize: 15
+                    font.pixelSize: Theme.px(15)
                     font.weight: Font.Normal
                     color: Theme.fg
                     selectionColor: Theme.accentSoft
@@ -399,7 +399,7 @@ T.Popup {
                 }
                 Kbd {
                     anchors.verticalCenter: parent.verticalCenter
-                    keys: "?"
+                    keys: Keymap.hint("workspace.shortcuts")
                     keyColor: Theme.surfaceRaisedHover
                 }
                 Label {

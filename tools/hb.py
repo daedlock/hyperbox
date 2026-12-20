@@ -10,8 +10,9 @@
     hb run --fresh                the real app with no account (first-run setup), in a new temp
                                   folder with its own keyring: your data and keyring stay untouched
 
-QML commands run on a private D-Bus session: a Hyperbox that already runs on the desktop owns the
-app's bus name, and a second copy waited for it until its time limit (33 min lost once).
+QML tests and captures run on a private D-Bus session: a Hyperbox that already runs on the desktop
+owns the app's bus name, and a second copy waited for it until its time limit (33 min lost once).
+`hb run` sees only xdg-desktop-portal on the desktop's bus (file dialogs, links), owns no name.
 They read QML from crates/*/qml (HYPERBOX_QML_SOURCE=1, debug builds), so a QML edit needs
 no build: run the command again. They build the binary once if it is missing. Rust edits need
 `hb build`. Every cargo run is niced and uses 4 jobs, and prints its time.
@@ -26,6 +27,7 @@ import itertools
 import json
 import os
 import shutil
+import socket as sock
 import subprocess
 import sys
 import tempfile
@@ -177,6 +179,56 @@ def run_private(cmd, env, stderr=None, timeout=None):
         return 130
 
 
+def run_app(cmd, env):
+    """Runs the app for a person to use. On Linux it gets a filtered view of the desktop's session
+    bus (xdg-dbus-proxy) that lets through only xdg-desktop-portal: file dialogs are the desktop's
+    own (on the private bus Qt draws its fallback dialog), and links open through the portal. It
+    owns no name and reaches no keyring, notifications or tray, as on the private bus. Without the
+    proxy or a desktop bus, it runs on the private bus."""
+    desktop_bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+    proxy_bin = shutil.which("xdg-dbus-proxy")
+    if MACOS or not desktop_bus or not proxy_bin:
+        return run_private(cmd, env)
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir())
+    for old in runtime.glob("hyperbox-bus-*"):
+        # A killed hb.py leaves its folder; its proxy is gone, so nothing answers on the socket.
+        if time.time() - old.stat().st_mtime < 10:
+            continue
+        with sock.socket(sock.AF_UNIX) as probe:
+            if probe.connect_ex(str(old / "bus")) != 0:
+                shutil.rmtree(old, ignore_errors=True)
+    folder = Path(tempfile.mkdtemp(prefix="hyperbox-bus-", dir=runtime))
+    socket = folder / "bus"
+    # The proxy stops when this process ends and its end of the socket pair closes, a killed hb.py too.
+    keep, alive = sock.socketpair()
+    proxy = subprocess.Popen([proxy_bin, f"--fd={alive.fileno()}", desktop_bus, str(socket), "--filter",
+                              "--talk=org.freedesktop.portal.Desktop"], pass_fds=[alive.fileno()],
+                             start_new_session=True)
+    alive.close()
+    try:
+        for _ in range(100):
+            if socket.exists() or proxy.poll() is not None:
+                break
+            time.sleep(0.02)
+        if not socket.exists():
+            print("hb: xdg-dbus-proxy did not start; using the private bus", file=sys.stderr)
+            return run_private(cmd, env)
+        app = subprocess.Popen(cmd, env={**env, "DBUS_SESSION_BUS_ADDRESS": f"unix:path={socket}"},
+                               start_new_session=True)
+        try:
+            return app.wait()
+        except KeyboardInterrupt:
+            # Its own session gets no Ctrl+C from the terminal: stop the app with it.
+            os.killpg(app.pid, 15)
+            app.wait()
+            return 130
+    finally:
+        keep.close()
+        proxy.terminate()
+        proxy.wait()
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 # A dev run never sends usage analytics (docs/adr/0026): the app shows its switch off and disabled.
 NO_ANALYTICS = {"HYPERBOX_NO_ANALYTICS": "1"}
 
@@ -275,7 +327,7 @@ def main():
     elif cmd == "run" and rest == ["--fresh"]:
         run_fresh(meta)
     elif cmd == "run":
-        sys.exit(run_private([binary("app", meta), *(rest or ["--demo"])], qml_env(NO_ANALYTICS)))
+        sys.exit(run_app([binary("app", meta), *(rest or ["--demo"])], qml_env(NO_ANALYTICS)))
     else:
         sys.exit(__doc__)
 

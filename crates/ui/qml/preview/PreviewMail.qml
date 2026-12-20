@@ -96,7 +96,7 @@ FocusScope {
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.WordWrap
                     font.family: Theme.fontSans
-                    font.pixelSize: 14
+                    font.pixelSize: Theme.px(14)
                     color: Theme.fg
                     selectionColor: Theme.highlight
                     selectedTextColor: Theme.fg

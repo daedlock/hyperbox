@@ -295,7 +295,7 @@ Rectangle {
             tooltip: side.canCreate || side.accounts.length ? qsTr("New event")
                 : side.offAccounts.length ? qsTr("Connect a calendar first")
                 : qsTr("Add an account that has a calendar first")
-            kbd: "N"
+            kbd: Keymap.hint("calendar.newEvent")
             onClicked: side.newEventRequested()
         }
         ColumnLayout {
@@ -417,7 +417,7 @@ Rectangle {
                                 selected: side.scope === account.key
                                 busy: side.connectingKey === account.key
                                 missing: side.noticeFor(account.key).state === "noCalendar"
-                                kbd: number <= 9 ? "G " + number : ""
+                                kbd: number <= 9 ? Keymap.hint("workspace.account" + number) : ""
                                 onClicked: {
                                     if (selected && !missing && !busy) side.connectRequested(account.key)
                                     else side.scopeRequested(account.key)
@@ -451,7 +451,7 @@ Rectangle {
     // The calendar menu (CalendarList). Reminders and calendar settings are not in the app yet.
     Menu {
         id: calendarMenu
-        implicitWidth: 200
+        cardWidth: 200
         onClosed: if (!colorMenu.visible) side.menuOpener?.forceActiveFocus()
         MenuItem {
             objectName: "calendarMenuShowOnly"

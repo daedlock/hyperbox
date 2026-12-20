@@ -10,6 +10,9 @@ links = "hyperbox_ui"
 [dependencies]
 cxx.workspace = true
 cxx-qt.workspace = true
+cxx-qt-lib.workspace = true
+hyperbox-keymap = { path = "../keymap" }
+serde_json = "1"
 
 [build-dependencies]
 cc = "1"

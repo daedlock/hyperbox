@@ -134,7 +134,7 @@ T.Control {
                 size: "sm"
                 icon.name: "pencil"
                 text: qsTr("New message")
-                kbd: "C"
+                kbd: Keymap.hint("mail.compose")
                 onClicked: root.newMessageClicked()
             }
             Button {

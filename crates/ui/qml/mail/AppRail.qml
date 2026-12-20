@@ -173,6 +173,7 @@ T.Pane {
         property int tone: 1
         property string iconPath
         property string letter
+        property url avatar
         property bool fresh: false
         property string health: ""
         property string kbd
@@ -195,7 +196,7 @@ T.Pane {
                 width: 28
                 height: 28
                 radius: 14
-                color: mark.all ? Theme.navSelected : mark.tint
+                color: mark.all ? Theme.navSelected : mark.avatar.toString().length > 0 ? "transparent" : mark.tint
                 border.width: mark.all && !Theme.islands ? 1 : 0
                 border.color: Theme.lineStrong
                 Icon {
@@ -205,9 +206,17 @@ T.Pane {
                     size: 15
                     color: Theme.fg
                 }
+                Avatar {
+                    objectName: "accountAvatar"
+                    visible: !mark.all && mark.avatar.toString().length > 0
+                    anchors.fill: parent
+                    size: 28
+                    name: mark.text
+                    photoSource: mark.avatar
+                }
                 Icon {
                     objectName: "accountIcon"
-                    visible: !mark.all && mark.iconPath !== ""
+                    visible: !mark.all && mark.avatar.toString().length === 0 && mark.iconPath !== ""
                     anchors.centerIn: parent
                     path: mark.iconPath
                     size: 15
@@ -215,7 +224,8 @@ T.Pane {
                     color: Theme.island
                 }
                 Label {
-                    visible: !mark.all && mark.iconPath === ""
+                    objectName: "accountLetter"
+                    visible: !mark.all && mark.avatar.toString().length === 0 && mark.iconPath === ""
                     anchors.centerIn: parent
                     style: Theme.text.labelSm
                     font.weight: 600
@@ -393,6 +403,7 @@ T.Pane {
                             enabled: root.contextEnabled
                             tone: modelData.tone
                             iconPath: modelData.iconPath ?? ""
+                            avatar: modelData.avatar ?? ""
                             letter: modelData.letter ?? ""
                             fresh: (modelData.new ?? 0) > 0
                             health: modelData.health ?? ""
@@ -401,7 +412,7 @@ T.Pane {
                             text: modelData.health ? modelData.name + " · " + modelData.healthText
                                 : modelData.new > 0 ? qsTr("%1 · %2 new").arg(modelData.name).arg(modelData.new)
                                 : modelData.name
-                            kbd: index < 9 ? "G " + (index + 1) : ""
+                            kbd: index < 9 ? Keymap.hint("workspace.account" + (index + 1)) : ""
                             onClicked: root.scopeRequested(index, root.reasonOf(this))
                         }
                     }
@@ -424,7 +435,7 @@ T.Pane {
                 objectName: "workspaceSettings"
                 icon.name: "settings"
                 text: qsTr("Settings")
-                kbd: "Ctrl ,"
+                kbd: Keymap.hint("app.settings")
                 current: root.settingsCurrent
                 onClicked: root.settingsRequested(root.reasonOf(this))
             }
@@ -435,7 +446,7 @@ T.Pane {
                 enabled: root.contextEnabled
                 icon.name: "sidebar"
                 text: root.panelShown ? qsTr("Collapse sidebar") : qsTr("Expand sidebar")
-                kbd: "L"
+                kbd: Keymap.hint("workspace.toggleSidebar")
                 onClicked: root.toggleRequested(root.reasonOf(this))
             }
             Badge {

@@ -129,7 +129,7 @@ def main():
     if rest == ["--fresh"]:
         hb.run_fresh(hb.metadata())
     app = hb.binary("app", hb.metadata())
-    sys.exit(hb.run_private([app, *(rest or ["--demo"])], hb.qml_env(hb.NO_ANALYTICS)))
+    sys.exit(hb.run_app([app, *(rest or ["--demo"])], hb.qml_env(hb.NO_ANALYTICS)))
 
 
 if __name__ == "__main__":

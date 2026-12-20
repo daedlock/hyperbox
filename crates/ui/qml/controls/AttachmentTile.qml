@@ -96,9 +96,11 @@ T.Control {
         : unavailable !== "" ? unavailable
         : runsCode ? qsTr("Hyperbox does not open files that can run programs.") : ""
 
+    // Its keymap keys are the tile's while it has the focus, before any shortcut of the window.
+    Keys.onShortcutOverride: event => event.accepted = !root.inert
+        && ["attachment.save", "attachment.copy", "attachment.openInApp"].some(a => Keymap.matches(a, event))
     Keys.onPressed: event => {
         if (root.inert) return
-        const ctrl = event.modifiers & Qt.ControlModifier
         const plain = event.modifiers === Qt.NoModifier || event.modifiers === Qt.KeypadModifier
         if ((event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && plain) {
             if (canPreview) previewClicked()
@@ -106,11 +108,11 @@ T.Control {
             stepRequested(-1)
         } else if (event.key === Qt.Key_Right && plain) {
             stepRequested(1)
-        } else if (ctrl && event.key === Qt.Key_S) {
+        } else if (Keymap.matches("attachment.save", event)) {
             if (unavailable === "") saveClicked()
-        } else if (ctrl && event.key === Qt.Key_C) {
+        } else if (Keymap.matches("attachment.copy", event)) {
             if (unavailable === "") copyRequested()
-        } else if (ctrl && event.key === Qt.Key_O) {
+        } else if (Keymap.matches("attachment.openInApp", event)) {
             if (unavailable === "" && !runsCode) openInAppRequested()
         } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
             contextRequested(0, height, true)
@@ -316,7 +318,7 @@ T.Control {
                         size: "sm"
                         icon.name: "download"
                         text: qsTr("Save")
-                        kbd: "Ctrl S"
+                        kbd: Keymap.hint("attachment.save")
                         tooltip: root.unavailable
                         onClicked: root.saveClicked()
                     }

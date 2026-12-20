@@ -6,9 +6,9 @@ import Hyperbox.Ui
 // Every shortcut on one sheet, opened with ? from anywhere and from the command palette's footer:
 //     ShortcutSheet { id: shortcuts }
 //     shortcuts.open()
-// Grouped Navigate, Act, Write, Format (the composer's text keys). `groups` is the design's table
-// (bundle.js SHORTCUTS, the README's Keyboard section) with the composer's keys added; the
-// ShortcutSheets gallery case fails if they drift apart. Esc closes it and gives the focus back.
+// Grouped Navigate, Act, Write, Format (the composer's text keys), as the Shortcuts artboard. The
+// keys are the keymap's (built in and the person's own), so the sheet shows what the keys do. Esc
+// closes it and gives the focus back.
 T.Popup {
     id: control
 
@@ -17,27 +17,44 @@ T.Popup {
     // [{ title, rows: [[action, keys]] }]
     property var groups: [
         { title: qsTr("Navigate"), rows: [
-            [qsTr("Next / previous"), "J K"], [qsTr("Open / back"), "Enter Esc"], [qsTr("Search"), "/"],
-            [qsTr("Command palette"), "Ctrl K"], [qsTr("Expand or collapse the sidebar"), "L"],
-            [qsTr("Go to account 1–9"), "G 1–9"], [qsTr("Move focus: sidebar, list, reader, toast"), "F6"], [qsTr("Go to Unified Inbox"), "G I"],
-            [qsTr("Go to Starred"), "G S"], [qsTr("Go to Sent"), "G T"], [qsTr("Go to Drafts"), "G D"],
-            [qsTr("Go to Archive"), "G A"]] },
+            [qsTr("Next / previous"), control.pair("workspace.next", "workspace.previous")], [qsTr("Open / back"), Keymap.hint("mail.open") + " Esc"],
+            [qsTr("Search"), Keymap.hint("workspace.search")], [qsTr("Command palette"), Keymap.hint("app.commandPalette")],
+            [qsTr("Expand or collapse the sidebar"), Keymap.hint("workspace.toggleSidebar")], [qsTr("Go to account 1–9"), control.accounts()],
+            [qsTr("Move focus: sidebar, list, reader, toast"), Keymap.hint("app.focusNext")], [qsTr("Go to Unified Inbox"), Keymap.hint("mail.goInbox")],
+            [qsTr("Go to Starred"), Keymap.hint("mail.goStarred")], [qsTr("Go to Sent"), Keymap.hint("mail.goSent")], [qsTr("Go to Drafts"), Keymap.hint("mail.goDrafts")],
+            [qsTr("Go to Archive"), Keymap.hint("mail.goArchive")]] },
         { title: qsTr("Act"), rows: [
-            [qsTr("Archive"), "E"], [qsTr("Move to folder"), "V"], [qsTr("Star"), "S"],
-            [qsTr("Mark as read or unread"), "U"], [qsTr("Delete"), "# Del"], [qsTr("Select"), "X"], [qsTr("Undo"), "Z"],
-            [qsTr("Show message details"), "I"], [qsTr("View original"), "Ctrl U"], [qsTr("Show all shortcuts"), "?"]] },
+            [qsTr("Archive"), Keymap.hint("mail.archive")], [qsTr("Move to folder"), Keymap.hint("mail.move")], [qsTr("Star"), Keymap.hint("mail.star")],
+            [qsTr("Mark as read or unread"), Keymap.hint("mail.toggleRead")], [qsTr("Delete"), Keymap.hints("mail.delete").join(" ")],
+            [qsTr("Select"), Keymap.hint("mail.select")], [qsTr("Undo"), Keymap.hint("app.undo")],
+            [qsTr("Show message details"), Keymap.hint("mail.details")], [qsTr("Show all shortcuts"), Keymap.hint("workspace.shortcuts")]] },
         { title: qsTr("Write"), rows: [
-            [qsTr("Compose"), "C"], [qsTr("Reply"), control.replyAllFirst ? "Shift R" : "R"],
-            [qsTr("Reply all"), control.replyAllFirst ? "R" : "Shift R"], [qsTr("Reply to list"), "Ctrl Shift L"], [qsTr("Forward"), "F"],
-            [qsTr("Send"), "Ctrl Enter"], [qsTr("Send and archive"), "Ctrl Alt Enter"], [qsTr("Send later"), "Ctrl Shift L"],
-            [qsTr("Pop out"), "Ctrl Shift Enter"], [qsTr("Attach files"), "Ctrl Shift A"], [qsTr("Settings"), "Ctrl ,"]] },
+            [qsTr("Compose"), Keymap.hint("mail.compose")], [qsTr("Reply"), Keymap.hint(control.replyAllFirst ? "mail.replyAll" : "mail.reply")],
+            [qsTr("Reply all"), Keymap.hint(control.replyAllFirst ? "mail.reply" : "mail.replyAll")], [qsTr("Reply to list"), Keymap.hint("mail.replyList")],
+            [qsTr("Forward"), Keymap.hint("mail.forward")], [qsTr("Send"), Keymap.hint("compose.send")],
+            [qsTr("Send and archive"), Keymap.hint("compose.sendAndArchive")], [qsTr("Send later"), Keymap.hint("compose.sendLater")],
+            [qsTr("Pop out"), Keymap.hint("compose.popOut")], [qsTr("Attach files"), Keymap.hint("compose.attach")], [qsTr("Settings"), Keymap.hint("app.settings")]] },
         { title: qsTr("Format"), rows: [
-            [qsTr("Bold"), "Ctrl B"], [qsTr("Italic"), "Ctrl I"], [qsTr("Underline"), "Ctrl U"],
-            [qsTr("Strikethrough"), "Ctrl Shift X"], [qsTr("Code"), "Ctrl E"], [qsTr("Link"), "Ctrl K"],
-            [qsTr("Numbered list"), "Ctrl Shift 7"], [qsTr("Bulleted list"), "Ctrl Shift 8"], [qsTr("Quote"), "Ctrl Shift 9"],
-            [qsTr("Increase indent"), "Ctrl ]"], [qsTr("Decrease indent"), "Ctrl ["], [qsTr("Remove formatting"), "Ctrl \\"],
-            [qsTr("Paste as text"), "Ctrl Shift V"]] }
+            [qsTr("Bold"), Keymap.hint("editor.bold")], [qsTr("Italic"), Keymap.hint("editor.italic")], [qsTr("Underline"), Keymap.hint("editor.underline")],
+            [qsTr("Strikethrough"), Keymap.hint("editor.strikethrough")], [qsTr("Code"), Keymap.hint("editor.code")], [qsTr("Link"), Keymap.hint("editor.link")],
+            [qsTr("Numbered list"), Keymap.hint("editor.numberedList")], [qsTr("Bulleted list"), Keymap.hint("editor.bulletedList")],
+            [qsTr("Quote"), Keymap.hint("editor.quote")], [qsTr("Increase indent"), Keymap.hint("editor.indent")],
+            [qsTr("Decrease indent"), Keymap.hint("editor.outdent")], [qsTr("Remove formatting"), Keymap.hint("editor.clearFormatting")],
+            [qsTr("Paste as text"), Keymap.hint("editor.pasteAsText")]] }
     ]
+
+    // Two actions' first keys side by side ("J K").
+    function pair(first, second) {
+        return Keymap.hint(first) + " " + Keymap.hint(second)
+    }
+    // "G 1–9" while account n's key is the same first step and n, else account 1's key.
+    function accounts() {
+        const first = Keymap.hint("workspace.account1")
+        const stem = first.slice(0, -1)
+        for (let n = 2; n <= 9; n++)
+            if (Keymap.hint("workspace.account" + n) !== stem + n) return first
+        return stem + "1–9"
+    }
 
     // Centered, 120 px from the top of the window (the Shortcuts artboard). A modal places itself
     // (docs/adr/0003). A sheet taller than that leaves (fewer columns in a low window) starts 16 px

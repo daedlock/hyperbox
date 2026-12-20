@@ -30,7 +30,7 @@ SettingGroup {
     readonly property alias list: rows
 
     title: qsTr("Snippets")
-    subtitle: qsTr("Type ; or press %1 in a message to add one. Variables such as {first_name} take the values of the message.").arg(KeyLabel.text("Ctrl ;"))
+    subtitle: qsTr("Type ; or press %1 in a message to add one. Variables such as {first_name} take the values of the message.").arg(KeyLabel.text(Keymap.hint("editor.snippets")))
 
     function save(list) {
         snippets = list

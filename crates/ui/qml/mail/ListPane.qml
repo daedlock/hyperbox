@@ -44,10 +44,18 @@ T.Control {
     signal rowRested(int index)
     // A plain click or Enter on a thread row: a compact window pushes the reader page.
     signal threadOpened(int index, int previousIndex)
+    // An arrow key moved the cursor to another row.
+    signal cursorMoved()
     // Two-finger swipes on the thread rows show their actions (RowSwipe): the owner runs the
     // action ("archive", "delete" or "read") on the thread.
     property bool swipeActions: false
     signal rowSwipeAction(real thread, string action)
+    // The list is the pane at the window's top-right corner (no reader beside it): the title
+    // keeps the app's window buttons' room (WindowFrame.buttonsRoom) free at its end.
+    property real cornerRoom: 0
+    // The middle of the title row (its refresh and view buttons), from the pane's top: the window
+    // buttons line up with it.
+    readonly property real actionsCenter: topPadding + 14 + (eyebrowBox.visible ? eyebrowBox.height : 0) + titleRow.height / 2
     // A compact window's list page: a back button before the title, named by `back`
     // ("Mailboxes"); `backIcon` changes its icon (design-system ListPane `back`, `backIcon`).
     property string back: ""
@@ -249,11 +257,13 @@ T.Control {
             // The eyebrow and the title, as one block: the eyebrow sits 4 px above the title.
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.rightMargin: root.cornerRoom
                 spacing: 0
                 // .hb-listpane__scope: gap 6px, 500 12px/16px, fg-muted, 4 px above the title. Its
                 // space grows from nothing to its full height as `scopeReveal` goes to 1, with no
                 // negative margin, so the title and the list below move with it on every frame.
                 Item {
+                    id: eyebrowBox
                     visible: root.scopeName !== ""
                     Layout.fillWidth: true
                     Layout.preferredHeight: Math.round((eyebrow.implicitHeight + 4) * root.scopeReveal)
@@ -278,6 +288,7 @@ T.Control {
 
                 // .hb-listpane__title: space-between, min-height 20px.
                 RowLayout {
+                    id: titleRow
                     Layout.fillWidth: true
                     Layout.fillHeight: false
                     Layout.minimumHeight: 20
@@ -294,8 +305,11 @@ T.Control {
                         kbd: "Esc"
                         onClicked: root.backClicked()
                     }
+                    // In a narrow row the count gives up its width first: the title keeps at least
+                    // 64 px, never one letter (a 360 px window with the window buttons has room for 72).
                     Label {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: Math.min(Math.ceil(implicitWidth), 64)
                         Layout.maximumWidth: Math.ceil(implicitWidth)
                         style: Theme.text.heading
                         elide: Text.ElideRight
@@ -306,6 +320,10 @@ T.Control {
                     Label {
                         readonly property string shown: root.meta !== "" ? root.meta : root.count
                         visible: shown !== ""
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Layout.maximumWidth: Math.ceil(implicitWidth)
+                        elide: Text.ElideRight
                         style: Theme.text.caption
                         color: Theme.fgSubtle
                         font.features: { "tnum": 1 }
@@ -372,7 +390,7 @@ T.Control {
                         icon.name: "sliders"
                         text: root.viewModified ? qsTr("View options, changed") : qsTr("View options")
                         tooltip: qsTr("View options")
-                        kbd: "Shift V"
+                        kbd: Keymap.hint("mail.viewOptions")
                         active: root.viewOpen
                         onClicked: root.viewOptionsToggled()
                         // .hb-listpane__viewdot: 6 px accent-solid at the top right, in a 2 px ring
@@ -399,6 +417,7 @@ T.Control {
 
             SearchField {
                 id: search
+                kbd: Keymap.hint("workspace.search")
                 visible: root.searchVisible
                 Layout.fillWidth: true
             }
@@ -481,6 +500,16 @@ T.Control {
                     return
                 }
                 keyboardMenu(event)
+                if (!event.accepted) moveCursor(event)
+            }
+            // As ListView's own arrow keys, which do not say that a person moved the cursor.
+            function moveCursor(event) {
+                const from = currentIndex
+                if (event.key === Qt.Key_Up) decrementCurrentIndex()
+                else if (event.key === Qt.Key_Down) incrementCurrentIndex()
+                if (currentIndex === from) return
+                event.accepted = true
+                root.cursorMoved()
             }
             Gestures.swipe: root.swipeActions && !root.plainRows ? Qt.Horizontal : 0
             Gestures.canSwipe: (dx, dy) => rowSwipe.canStart(rows.Gestures.startPosition)
@@ -838,6 +867,7 @@ T.Control {
                 oneAccount: !root.markAccounts
                 accountIconPath: root.accountMarks[model.accountId]?.iconPath ?? ""
                 accountLetter: root.accountMarks[model.accountId]?.letter ?? ""
+                accountAvatar: root.accountMarks[model.accountId]?.avatar ?? ""
                 timeColumnWidth: Math.ceil(widestTime.advanceWidth)
                 count: model.count ?? 1
                 unread: model.unread ?? false

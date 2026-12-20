@@ -234,7 +234,6 @@ T.Control {
                 visible: root.canViewOriginal
                 icon.name: "code"
                 text: qsTr("View original")
-                kbd: "Ctrl U"
                 onClicked: root.viewOriginalClicked()
             }
             Button {

@@ -37,7 +37,7 @@ ColumnLayout {
             act.run("act", { id: booking.id, action: mode === "ask" ? "ask" : "cancel", value: message.text.trim() })
         }
     }
-    Shortcut { sequence: "Ctrl+Return"; enabled: root.visible && root.mode === "cancel"; onActivated: root.confirm() }
+    KeyAction { action: "booking.confirm"; enabled: root.visible && root.mode === "cancel"; onActivated: root.confirm() }
     Component.onCompleted: {
         load()
         Qt.callLater(() => (root.mode === "move" ? root : message.input).forceActiveFocus())
@@ -73,7 +73,7 @@ ColumnLayout {
         Label {
             Layout.fillWidth: true
             style: Theme.text.heading
-            font.pixelSize: 13
+            font.pixelSize: Theme.px(13)
             text: root.mode === "move" ? qsTr("Move this booking")
                 : root.mode === "ask" ? qsTr("Ask %1 to pick a new time?").arg(root.first)
                 : qsTr("Cancel this booking?")
@@ -162,7 +162,7 @@ ColumnLayout {
             objectName: "bookingConfirmAction"
             size: "sm"
             variant: root.mode === "cancel" ? "danger" : "primary"
-            kbd: root.mode === "cancel" ? "Ctrl Enter" : ""
+            kbd: root.mode === "cancel" ? Keymap.hint("booking.confirm") : ""
             icon.name: root.mode === "ask" ? "send" : ""
             enabled: root.mode !== "move" || root.picked !== ""
             loading: act.busy

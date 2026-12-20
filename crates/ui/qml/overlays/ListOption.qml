@@ -20,6 +20,10 @@ T.ItemDelegate {
     property string detail
     property string address
     property string query
+    // The one-line label's text style (the font picker draws each family in itself), and whether it
+    // marks `query` as a person's name does.
+    property QtObject labelStyle: Theme.text.control
+    property bool markQuery: false
     // An icon name, or an account tone 1 … 8 (the account's mark) as the lead.
     property string iconName
     property int account: 0
@@ -124,13 +128,28 @@ T.ItemDelegate {
             Layout.fillWidth: true
             spacing: 8
             Label {
+                visible: !marked.active
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.maximumWidth: control.hint !== "" ? Math.ceil(implicitWidth) : Number.POSITIVE_INFINITY
-                style: Theme.text.control
+                style: control.labelStyle
                 color: control.foreground
                 elide: Text.ElideRight
                 text: control.text
+            }
+            Loader {
+                id: marked
+                active: control.markQuery && control.query !== ""
+                visible: active
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.maximumWidth: control.hint !== "" ? Math.ceil(implicitWidth) : Number.POSITIVE_INFINITY
+                sourceComponent: MarkedLabel {
+                    style: control.labelStyle
+                    color: control.foreground
+                    text: control.text
+                    query: control.query
+                }
             }
             Label {
                 visible: control.hint !== ""

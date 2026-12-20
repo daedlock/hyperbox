@@ -4,23 +4,30 @@ use crate::service::{calendar::valid_guests, service};
 use hyperbox_core::contract::{
     Error, Result,
     calendar::{
-        Change, ConferenceKind, ConferenceState, EventAction, EventEdit, GuestStatus, NewEvent,
-        Occurrence, RepeatRule, Role, RoomState, Rsvp, Scope,
+        CalendarRange, Change, ConferenceKind, ConferenceState, EventAction, EventEdit,
+        GuestStatus, NewEvent, Occurrence, RepeatRule, Role, RoomState, Rsvp, Scope,
     },
 };
 use hyperbox_store::{
     calendar::{Calendar, CalendarEvent, Details, Guest, When},
     calendar_queue::LocalChange,
 };
+use jiff::civil::Date;
 
 pub(crate) struct Draft {
     pub recurrence: String,
     pub title: String,
-    pub start: i64,
-    pub end: i64,
+    pub span: Span,
     pub request: String,
     pub guests: String,
     pub meet: bool,
+}
+
+/// When a new event happens: from one instant to another, or over whole days (the end date is
+/// the day after the last one).
+pub(crate) enum Span {
+    Times { start: i64, end: i64 },
+    Days { start: String, end: String },
 }
 
 fn id(key: &str, prefix: &str) -> Result<i64> {
@@ -115,20 +122,30 @@ fn invited(email: String) -> Guest {
 /// The occurrences a new series shows until the provider reports it: five years of its rule,
 /// at most Google's 730.
 fn occurrences(uid: &str, when: &When, rule: &str) -> Vec<When> {
-    let When::Timed { start, .. } = when else {
-        return Vec::new();
+    let range = match when {
+        When::Timed { start, .. } => CalendarRange {
+            start_ms: *start,
+            end_ms: start.saturating_add(5 * 366 * 86_400_000),
+            start_date: String::new(),
+            end_date: String::new(),
+        },
+        When::AllDay { start, .. } => {
+            let Ok(first) = start.parse::<Date>() else {
+                return Vec::new();
+            };
+            CalendarRange {
+                start_ms: 0,
+                end_ms: 0,
+                start_date: start.clone(),
+                end_date: first.saturating_add(jiff::Span::new().years(5)).to_string(),
+            }
+        }
     };
     let mut master = hyperbox_ical::Event::new(uid, when.clone());
     master.recurrence = Some(hyperbox_ical::Recurrence {
         rrule: vec![rule.to_owned()],
         ..hyperbox_ical::Recurrence::default()
     });
-    let range = hyperbox_core::contract::calendar::CalendarRange {
-        start_ms: *start,
-        end_ms: start.saturating_add(5 * 366 * 86_400_000),
-        start_date: String::new(),
-        end_date: String::new(),
-    };
     let expansion = hyperbox_ical::expand(&master, &[], &range);
     (expansion.occurrences.into_iter())
         .take(730)
@@ -139,49 +156,62 @@ fn occurrences(uid: &str, when: &When, rule: &str) -> Vec<When> {
 pub(crate) async fn create(calendar_key: String, draft: Draft) -> Result<()> {
     let calendar = destination(id(&calendar_key, "c:")?).await?;
     let title = draft.title.trim().to_owned();
-    if title.is_empty() || draft.end <= draft.start {
-        return Err(Error::Invalid(
-            "Enter a title and an end time after the start.".into(),
-        ));
+    if title.is_empty() {
+        return Err(Error::Invalid("Enter a title for the event.".into()));
+    }
+    let span_ok = match &draft.span {
+        Span::Times { start, end } => start < end,
+        Span::Days { start, end } => match (start.parse::<Date>(), end.parse::<Date>()) {
+            (Ok(start), Ok(end)) => start < end,
+            _ => false,
+        },
+    };
+    if !span_ok {
+        return Err(Error::Invalid("Choose an end after the start.".into()));
     }
     let guests: Vec<String> = serde_json::from_str(&draft.guests)
         .map_err(|_| Error::Invalid("Enter valid guest addresses.".into()))?;
     valid_guests(&guests)?;
     // Google keeps the client id without dashes; the local row uses the same id.
     let uid = draft.request.replace('-', "");
-    let repeat = if draft.recurrence.is_empty() {
+    // A timed series repeats in the system's zone; an all-day one repeats by date in any zone.
+    let zone = jiff::tz::TimeZone::system();
+    let repeat_zone = if draft.recurrence.is_empty() {
         None
     } else {
-        let zone = jiff::tz::TimeZone::system();
-        let name = zone.iana_name().ok_or_else(|| {
-            Error::Invalid("A named time zone is needed for repeating events.".into())
-        })?;
-        let when = When::Timed {
-            start: draft.start,
-            end: draft.end,
-            timezone: name.to_owned(),
-        };
-        let rule = hyperbox_ical::repeat::rule(&draft.recurrence, &when)?;
-        Some((
-            rule,
+        match (zone.iana_name(), &draft.span) {
+            (Some(name), _) => Some(name.to_owned()),
+            (None, Span::Days { .. }) => Some("UTC".to_owned()),
+            (None, Span::Times { .. }) => {
+                return Err(Error::Invalid(
+                    "A named time zone is needed for repeating events.".into(),
+                ));
+            }
+        }
+    };
+    let when = match draft.span {
+        Span::Times { start, end } => When::Timed {
+            start,
+            end,
+            timezone: repeat_zone.clone().unwrap_or_else(|| "UTC".to_owned()),
+        },
+        Span::Days { start, end } => When::AllDay { start, end },
+    };
+    let repeat = match repeat_zone {
+        Some(timezone) => Some((
+            hyperbox_ical::repeat::rule(&draft.recurrence, &when)?,
             RepeatRule {
                 draft: draft.recurrence.clone(),
-                timezone: name.to_owned(),
+                timezone,
             },
-        ))
+        )),
+        None => None,
     };
     let event = CalendarEvent {
         calendar: calendar.id,
         uid: uid.clone(),
         title: title.clone(),
-        when: When::Timed {
-            start: draft.start,
-            end: draft.end,
-            timezone: repeat
-                .as_ref()
-                .map_or("UTC", |(_, r)| r.timezone.as_str())
-                .into(),
-        },
+        when: when.clone(),
         details: Details {
             occurrence: Occurrence::Single,
             role: Role::Organizer,
@@ -196,9 +226,15 @@ pub(crate) async fn create(calendar_key: String, draft: Draft) -> Result<()> {
             .into_iter()
             .map(|when| {
                 let mut occurrence = event.clone();
+                // An all-day occurrence starts at its date's UTC midnight, as a RECURRENCE-ID
+                // of a date does.
                 let start = match &when {
                     When::Timed { start, .. } => *start,
-                    When::AllDay { .. } => draft.start,
+                    When::AllDay { start, .. } => start
+                        .parse::<Date>()
+                        .ok()
+                        .and_then(|d| d.to_zoned(jiff::tz::TimeZone::UTC).ok())
+                        .map_or(0, |d| d.timestamp().as_millisecond()),
                 };
                 occurrence.uid = format!("{uid}_{start}");
                 occurrence.details.series_id.clone_from(&uid);
@@ -220,8 +256,7 @@ pub(crate) async fn create(calendar_key: String, draft: Draft) -> Result<()> {
         change: Change::Create(NewEvent {
             id: uid,
             title,
-            start_ms: draft.start,
-            end_ms: draft.end,
+            when,
             guests,
             add_meet: draft.meet,
             repeat: repeat.map(|(_, rule)| rule),

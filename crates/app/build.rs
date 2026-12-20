@@ -36,6 +36,7 @@ fn main() {
             QmlModule::new("Hyperbox")
                 .qml_files([
                     "qml/Main.qml",
+                    "qml/WindowButtons.qml",
                     "qml/WindowChrome.qml",
                     "qml/AgentAccessTable.qml",
                     "qml/AgentBulkNote.qml",
@@ -59,6 +60,7 @@ fn main() {
                     "qml/CalendarColorMenu.qml",
                     "qml/CalendarEventBlock.qml",
                     "qml/EventDetailsCard.qml",
+                    "qml/FontChoice.qml",
                     "qml/CalendarPopover.qml",
                     "qml/CalendarQuickCard.qml",
                     "qml/CalendarFormRow.qml",
@@ -176,10 +178,11 @@ fn main() {
                 .cpp_file("cpp/menubar.mm")
                 .cpp_file("cpp/window_chrome.mm")
         } else if target_os == "windows" {
-            // The notification-area icon and the taskbar badge.
+            // The notification-area icon, the taskbar badge and the window's frame.
             builder
                 .file("src/windows_ffi.rs")
                 .cpp_file("cpp/taskbar.cpp")
+                .cpp_file("cpp/window_frame.cpp")
         } else {
             builder
         };
@@ -346,10 +349,10 @@ fn env_value(app_dir: &std::path::Path, name: &str) -> Option<String> {
 
 /// Windows: the app icon as the executable's IDI_ICON1 (Explorer, the taskbar and Qt's windows
 /// show it), the dev icon for a dev profile (the rule of crates/core/build.rs); its name and
-/// version (VERSIONINFO); and the system libraries of cpp/taskbar.cpp. The resource compiler is
+/// version (VERSIONINFO); and the system libraries of cpp/taskbar.cpp and cpp/window_frame.cpp. The resource compiler is
 /// LLVM's in a build from Linux, else the Windows SDK's.
 fn windows_resources(app_dir: &std::path::Path) {
-    for lib in ["shell32", "user32", "ole32", "advapi32"] {
+    for lib in ["shell32", "user32", "ole32", "advapi32", "comctl32"] {
         println!("cargo:rustc-link-lib={lib}");
     }
     let debug = std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some();

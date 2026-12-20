@@ -4,8 +4,8 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. Settings › Appearance › Account in the list: three cards with a
-// preview each; a click chooses; one tab stop, the arrows choose; the chosen card has the fg edge
+// Run by crates/app/tests/qml.rs. Settings › Appearance › Account in the list: four cards (Bar, Dot,
+// Icon, Avatar), two per row, with a preview each; a click chooses; one tab stop, the arrows choose; the chosen card has the fg edge
 // and its check; the previews show the person's accounts (their colors and icons) with three or
 // more, else the samples; Comfortable makes the rows taller and keeps the Dot style's dot by the
 // time; one card per row when the room is short.
@@ -48,9 +48,9 @@ Item {
     StepDriver {
         id: driver
         steps: [
-            { what: "three cards", until: () => true,
+            { what: "four cards", until: () => true,
               then: () => {
-                  check(choice.cards.count === 3 && !choice.stacked, "three cards side by side")
+                  check(choice.cards.count === 4 && !choice.stacked, "four cards, two per row")
                   const bar = choice.cards.itemAt(0)
                   check(bar.chosen && bar.background.border.width === 1.5 && Qt.colorEqual(bar.background.border.color, Theme.fg), "the chosen card's fg edge")
                   check(choice.rows[1].tone === 7 && choice.rows[1].letter === "F", "the previews show the person's accounts")
@@ -66,6 +66,8 @@ Item {
               then: () => {
                   test.key(Qt.Key_Left)
                   check(choice.value === "dot", "Left chooses Dot")
+                  test.key(Qt.Key_End)
+                  check(choice.value === "avatar", "End chooses Avatar")
                   test.key(Qt.Key_Home)
                   check(choice.value === "bar", "Home chooses Bar")
                   test.key(Qt.Key_Up)

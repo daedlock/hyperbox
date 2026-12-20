@@ -30,6 +30,16 @@ T.ToolBar {
     // place against the column's end (24 px at the 40 px pad).
     property int readerPad: 40
 
+    // Archive and Move show their words while the row has room for them, else their icons only
+    // (a narrow window, or the window buttons at the toolbar's end). The row with the words: its
+    // buttons, the subject's 8 px and the 4 px gaps.
+    readonly property bool labels: {
+        const parts = [back ? backButton.implicitWidth : -1, archiveLabelled.implicitWidth, moveLabelled.implicitWidth,
+            starButton.implicitWidth, deleteAvailable ? deleteButton.implicitWidth : -1, 0, moreButton.implicitWidth]
+            .filter(w => w >= 0)
+        return parts.reduce((sum, w) => sum + w, 8 + 4 * (parts.length - 1)) <= availableWidth
+    }
+
     signal backClicked()
     signal archiveClicked()
     signal moveClicked()
@@ -41,7 +51,9 @@ T.ToolBar {
     implicitHeight: 48 // .hb-readerbar: height 48px
     // .hb-readerbar: padding 0 24px 0 calc(var(--reader-pad) - 8px), gap 4px.
     leftPadding: readerPad - 8
-    rightPadding: Math.max(24, readerPad - 16)
+    // The reader is the pane at the window's top-right corner: the app's window buttons sit there,
+    // and More keeps 8 px from them. A wide reader's own inset is room enough.
+    rightPadding: Math.max(24, readerPad - 16, WindowFrame.buttonsRoom + 8)
     topPadding: 0
     bottomPadding: 0
     Accessible.name: qsTr("Thread actions")
@@ -49,6 +61,7 @@ T.ToolBar {
     contentItem: RowLayout {
         spacing: 4
         IconButton {
+            id: backButton
             visible: root.back
             size: "sm"
             icon.name: "chevron-left"
@@ -62,39 +75,61 @@ T.ToolBar {
             sourceComponent: root.actions
         }
         Button {
-            visible: root.threadActions
+            id: archiveLabelled
+            visible: root.threadActions && root.labels
             variant: "ghost"
+            size: "sm"
+            icon.name: archiveIcon.icon.name
+            text: archiveIcon.text
+            kbd: archiveIcon.kbd
+            onClicked: root.archiveClicked()
+        }
+        IconButton {
+            id: archiveIcon
+            visible: root.threadActions && !root.labels
             size: "sm"
             icon.name: root.outside ? "inbox" : "archive"
             text: root.outside ? qsTr("Move to Inbox") : qsTr("Archive")
-            kbd: "E"
+            kbd: Keymap.hint("mail.archive")
             onClicked: root.archiveClicked()
         }
         Button {
-            visible: root.threadActions
+            id: moveLabelled
+            visible: root.threadActions && root.labels
             variant: "ghost"
             size: "sm"
             icon.name: "move"
             text: qsTr("Move")
-            tooltip: qsTr("Move to folder")
-            kbd: "V"
+            tooltip: moveIcon.text
+            kbd: moveIcon.kbd
             onClicked: root.moveClicked()
         }
         IconButton {
+            id: moveIcon
+            visible: root.threadActions && !root.labels
+            size: "sm"
+            icon.name: "move"
+            text: qsTr("Move to folder")
+            kbd: Keymap.hint("mail.move")
+            onClicked: root.moveClicked()
+        }
+        IconButton {
+            id: starButton
             visible: root.threadActions
             size: "sm"
             icon.name: root.starred ? "star-fill" : "star"
             text: root.starred ? qsTr("Unstar") : qsTr("Star")
-            kbd: "S"
+            kbd: Keymap.hint("mail.star")
             active: root.starred
             onClicked: root.starClicked()
         }
         IconButton {
+            id: deleteButton
             size: "sm"
             visible: root.threadActions && root.deleteAvailable
             icon.name: "trash"
             text: root.place === "trash" ? qsTr("Delete forever") : qsTr("Delete")
-            kbd: "#"
+            kbd: Keymap.hint("mail.delete")
             onClicked: root.deleteClicked()
         }
         // .hb-readerbar__sep, .hb-readerbar__subject: a divider, then one line of 13/600. At rest it

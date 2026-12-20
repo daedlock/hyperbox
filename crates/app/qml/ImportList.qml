@@ -164,7 +164,7 @@ ColumnLayout {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             style: Theme.text.caption
-                            lineHeight: 18
+                            lineHeight: Theme.px(18)
                             color: row.off ? Theme.fgSubtle : Theme.fgMuted
                             elide: Text.ElideRight
                             text: root.detail(row.account)
@@ -181,7 +181,7 @@ ColumnLayout {
                         Label {
                             visible: text !== ""
                             style: Theme.text.caption
-                            lineHeight: 18
+                            lineHeight: Theme.px(18)
                             color: Theme.fgMuted
                             text: root.meta(row.account)
                         }

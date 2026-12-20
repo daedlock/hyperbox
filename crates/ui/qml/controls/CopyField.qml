@@ -88,8 +88,8 @@ T.Control {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     style: Theme.TextStyle {
-                        font: Qt.font({ family: Theme.fontMono, pixelSize: 12, weight: 400 })
-                        lineHeight: 16
+                        font: Qt.font({ family: Theme.fontMono, pixelSize: Theme.px(12), weight: 400 })
+                        lineHeight: Theme.px(16)
                     }
                     color: Theme.fg
                     elide: root.elide

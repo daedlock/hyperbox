@@ -133,7 +133,7 @@ T.Control {
                             visible: parent.parent.used !== null && (parent.parent.used.iconPath ?? "") === ""
                             anchors.centerIn: parent
                             font.family: Theme.fontSans
-                            font.pixelSize: 9
+                            font.pixelSize: Theme.px(9)
                             font.weight: 600
                             renderType: Text.NativeRendering
                             color: Theme.surfaceCard

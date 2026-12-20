@@ -93,6 +93,7 @@ Item {
                   check(c.selected, "the new card is selected")
                   check(c.result === "Saved", "the tile says Saved, got " + c.result)
                   // A right click opens the tile's menu, as its … button does.
+                  Scroll.reveal(c)
                   events.mouseClick(c, c.width / 2, 20, Qt.RightButton, Qt.NoModifier, -1)
               } },
             { what: "the card menu opens", until: () => test.section.cardMenu.opened,

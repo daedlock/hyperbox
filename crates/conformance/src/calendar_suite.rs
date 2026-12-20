@@ -635,8 +635,11 @@ impl<'f, F: CalendarFixture> Run<'f, F> {
         let change = Change::Create(NewEvent {
             id: uid.into(),
             title: title.into(),
-            start_ms,
-            end_ms: start_ms + 3_600_000,
+            when: When::Timed {
+                start: start_ms,
+                end: start_ms + 3_600_000,
+                timezone: "UTC".into(),
+            },
             guests: vec![],
             add_meet: false,
             repeat: None,

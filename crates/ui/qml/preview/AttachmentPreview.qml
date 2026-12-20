@@ -224,9 +224,12 @@ T.Popup {
         Accessible.role: Accessible.Dialog
         Accessible.name: qsTr("Preview, %1").arg(root.shownName) + (root.multi && !root.nested ? ", " + root.position : "")
 
+        // The previewer's keymap keys are its own while it shows, before any shortcut of the window.
+        Keys.onShortcutOverride: event => event.accepted = ["preview.saveAll", "attachment.save", "attachment.copy",
+            "attachment.openInApp", "view.zoomIn", "view.zoomOut", "view.zoomReset", "preview.actualSize",
+            "preview.playPause", "preview.fullScreen"].some(a => Keymap.matches(a, event))
         // Keys the focused control did not take.
         Keys.onPressed: event => {
-            const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
             const shift = (event.modifiers & Qt.ShiftModifier) !== 0
             const plain = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
             const v = root.viewer
@@ -237,25 +240,26 @@ T.Popup {
                 root.step(-1)
             } else if (plain && !shift && event.key === Qt.Key_Right && root.multi && !root.nested) {
                 root.step(1)
-            } else if (ctrl && event.key === Qt.Key_S) {
-                if (shift) { if (root.multi) root.saveAllRequested() }
-                else root.save()
-            } else if (ctrl && event.key === Qt.Key_C) {
+            } else if (Keymap.matches("preview.saveAll", event)) {
+                if (root.multi) root.saveAllRequested()
+            } else if (Keymap.matches("attachment.save", event)) {
+                root.save()
+            } else if (Keymap.matches("attachment.copy", event)) {
                 if (v && v.selectedText) v.copySelection()
                 else if (!root.nested && String(root.source) !== "") root.copyRequested()
-            } else if (ctrl && event.key === Qt.Key_O) {
+            } else if (Keymap.matches("attachment.openInApp", event)) {
                 if (!root.runsCode && !root.gone && !root.nested) root.openInAppRequested()
-            } else if (ctrl && v && v.zoomIn && (event.key === Qt.Key_Plus || event.key === Qt.Key_Equal)) {
+            } else if (v && v.zoomIn && Keymap.matches("view.zoomIn", event)) {
                 v.zoomIn()
-            } else if (ctrl && v && v.zoomOut && event.key === Qt.Key_Minus) {
+            } else if (v && v.zoomOut && Keymap.matches("view.zoomOut", event)) {
                 v.zoomOut()
-            } else if (ctrl && v && v.fit && event.key === Qt.Key_0) {
+            } else if (v && v.fit && Keymap.matches("view.zoomReset", event)) {
                 v.fit()
-            } else if (ctrl && v && v.actualSize && event.key === Qt.Key_1) {
+            } else if (v && v.actualSize && Keymap.matches("preview.actualSize", event)) {
                 v.actualSize()
-            } else if (plain && v && v.toggle && (event.key === Qt.Key_Space || event.key === Qt.Key_K)) {
+            } else if (v && v.toggle && ((plain && event.key === Qt.Key_Space) || Keymap.matches("preview.playPause", event))) {
                 v.toggle()
-            } else if (plain && v && v.toggle && event.key === Qt.Key_F && root.shownKind === "video") {
+            } else if (v && v.toggle && root.shownKind === "video" && Keymap.matches("preview.fullScreen", event)) {
                 root.fullScreen = !root.fullScreen
             } else if (plain && v && v.pageDown && (event.key === Qt.Key_PageDown || (event.key === Qt.Key_Space && !shift))) {
                 v.pageDown()
@@ -368,7 +372,7 @@ T.Popup {
                         objectName: "previewSave"
                         visible: !root.compact
                         icon.name: "download"
-                        kbd: "Ctrl S"
+                        kbd: Keymap.hint("attachment.save")
                         text: qsTr("Save")
                         enabled: root.unavailable === ""
                         forceState: root.savePending ? "active" : ""
@@ -501,7 +505,7 @@ T.Popup {
                             size: "sm"
                             icon.name: "zoom-out"
                             text: qsTr("Zoom out")
-                            kbd: "Ctrl -"
+                            kbd: Keymap.hint("view.zoomOut")
                             onClicked: root.viewer.zoomOut()
                         }
                         Label {
@@ -516,14 +520,14 @@ T.Popup {
                             size: "sm"
                             icon.name: "zoom-in"
                             text: qsTr("Zoom in")
-                            kbd: "Ctrl +"
+                            kbd: Keymap.hint("view.zoomIn")
                             onClicked: root.viewer.zoomIn()
                         }
                         IconButton {
                             size: "sm"
                             icon.name: "fit"
                             text: qsTr("Fit")
-                            kbd: "Ctrl 0"
+                            kbd: Keymap.hint("view.zoomReset")
                             active: root.viewer ? root.viewer.zoom === 0 : false
                             onClicked: root.viewer.fit()
                         }
@@ -539,7 +543,7 @@ T.Popup {
                             objectName: "previewPlay"
                             icon.name: root.viewer?.playing ? "pause" : "play"
                             text: root.viewer?.playing ? qsTr("Pause") : qsTr("Play")
-                            kbd: "K"
+                            kbd: Keymap.hint("preview.playPause")
                             onClicked: root.viewer.toggle()
                         }
                         // .hb-qv__scrub: 4px, control-off track, fg fill.
@@ -596,7 +600,7 @@ T.Popup {
                             size: "sm"
                             icon.name: "fit"
                             text: qsTr("Full screen")
-                            kbd: "F"
+                            kbd: Keymap.hint("preview.fullScreen")
                             active: root.fullScreen
                             onClicked: root.fullScreen = !root.fullScreen
                         }
@@ -660,7 +664,7 @@ T.Popup {
             height: visible ? implicitHeight : 0
             text: qsTr("Save")
             icon.name: "download"
-            kbd: "Ctrl S"
+            kbd: Keymap.hint("attachment.save")
             enabled: root.unavailable === ""
             reason: root.unavailable
             onTriggered: root.save()
@@ -670,7 +674,7 @@ T.Popup {
             height: visible ? implicitHeight : 0
             text: qsTr("Open in app")
             icon.name: "external"
-            kbd: "Ctrl O"
+            kbd: Keymap.hint("attachment.openInApp")
             enabled: root.unavailable === ""
             reason: root.unavailable
             onTriggered: root.openInAppRequested()
@@ -687,7 +691,7 @@ T.Popup {
         MenuItem {
             text: qsTr("Copy")
             icon.name: "copy"
-            kbd: "Ctrl C"
+            kbd: Keymap.hint("attachment.copy")
             enabled: root.unavailable === ""
             reason: root.unavailable
             onTriggered: root.copyRequested()
@@ -697,7 +701,7 @@ T.Popup {
             height: visible ? implicitHeight : 0
             text: qsTr("Save all")
             icon.name: "download"
-            kbd: "Ctrl Shift S"
+            kbd: Keymap.hint("preview.saveAll")
             onTriggered: root.saveAllRequested()
         }
         MenuItem {

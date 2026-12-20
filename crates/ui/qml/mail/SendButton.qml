@@ -232,7 +232,7 @@ RowLayout {
         leftPadding: padX + 1 + iconSize + spacing
         text: qsTr("Send")
         // A reason is the whole tooltip: no key for a Send that waits.
-        kbd: root.reason === "" ? "Ctrl Enter" : ""
+        kbd: root.reason === "" ? Keymap.hint("compose.send") : ""
         tooltip: root.reason
         enabled: root.canSend
         loading: root.sending
@@ -286,7 +286,7 @@ RowLayout {
         join: "end"
         icon.name: "chevron-down"
         tooltip: qsTr("Send later")
-        kbd: "Ctrl Shift L"
+        kbd: Keymap.hint("compose.sendLater")
         enabled: root.canSend
         Accessible.name: qsTr("Send later")
         onClicked: root.openMenu(false)
@@ -306,7 +306,7 @@ RowLayout {
                 height: visible ? implicitHeight : 0
                 text: qsTr("Send and archive")
                 icon.name: "archive"
-                kbd: "Ctrl Alt Enter"
+                kbd: Keymap.hint("compose.sendAndArchive")
                 onTriggered: root.sendAndArchiveClicked()
             }
             MenuSeparator { visible: root.canArchive; height: visible ? implicitHeight : 0 }

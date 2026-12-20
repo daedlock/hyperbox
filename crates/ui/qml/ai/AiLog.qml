@@ -79,7 +79,7 @@ Surface {
                 selectByMouse: true
                 wrapMode: TextEdit.Wrap
                 textFormat: TextEdit.PlainText
-                font: Qt.font({ family: Theme.fontMono, pixelSize: 11 })
+                font: Qt.font({ family: Theme.fontMono, pixelSize: Theme.px(11) })
                 color: Theme.fg
                 selectionColor: Theme.accentSoft
                 selectedTextColor: Theme.accentOnSoft

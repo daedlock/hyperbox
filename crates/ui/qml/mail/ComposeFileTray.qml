@@ -112,7 +112,7 @@ Item {
                         MenuItem {
                             text: qsTr("Open in app")
                             icon.name: "external"
-                            kbd: "Ctrl O"
+                            kbd: Keymap.hint("attachment.openInApp")
                             enabled: chip.external
                             onTriggered: tray.openExternal(chip.index)
                         }
@@ -129,12 +129,14 @@ Item {
                     acceptedButtons: Qt.RightButton
                     onTapped: point => chip.menu().popup(chip, point.position.x, point.position.y)
                 }
+                // Open in app is the chip's while it has the focus, before any shortcut.
+                Keys.onShortcutOverride: event => event.accepted = external && Keymap.matches("attachment.openInApp", event)
                 Keys.onPressed: event => {
                     const plain = event.modifiers === Qt.NoModifier || event.modifiers === Qt.KeypadModifier
                     if (plain && [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key) && previewable) tray.opened(index)
                     else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier))
                         menu().popupFromKeyboard(chip)
-                    else if (event.matches(StandardKey.Open) && external) tray.openExternal(index)
+                    else if (Keymap.matches("attachment.openInApp", event) && external) tray.openExternal(index)
                     else if (plain && event.key === Qt.Key_Delete && entry.removable !== false) tray.removed(index)
                     else return
                     event.accepted = true
@@ -160,7 +162,7 @@ Item {
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                         }
-                        Label { anchors.centerIn: parent; visible: thumb.status !== Image.Ready; style: Theme.text.caption; text: chip.extension || qsTr("File"); font.pixelSize: 9 }
+                        Label { anchors.centerIn: parent; visible: thumb.status !== Image.Ready; style: Theme.text.caption; text: chip.extension || qsTr("File"); font.pixelSize: Theme.px(9) }
                     }
                     ColumnLayout {
                         spacing: 1

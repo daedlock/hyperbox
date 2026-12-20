@@ -31,6 +31,8 @@ Item {
     property real messageThread: -1
     property real menuThread: -1
 
+    // A command that runs whichever of its two actions the threads offer (the keys and the swipes).
+    readonly property var eitherOf: ({ archiveKey: ["archive", "inbox"], starKey: ["star", "unstar"], readKey: ["read", "unread"] })
     function action(id, label, icon, kbd = "", reason = "", danger = false) {
         return {id, label, icon, kbd, reason, danger}
     }
@@ -39,10 +41,10 @@ Item {
     // list. Forward as attachment sends the message as the server has it, so it needs the network.
     function replies(all, forwardReason = "", list = false) {
         const allFirst = all && shell.compose.defaultReplyAll
-        const entries = [action("reply", qsTr("Reply"), "reply", allFirst ? "Shift R" : "R")]
-        if (all) entries.push(action("replyAll", qsTr("Reply all"), "reply-all", allFirst ? "R" : "Shift R"))
-        if (list) entries.push(action("replyList", qsTr("Reply to list"), "people", "Ctrl Shift L"))
-        entries.push(action("forward", qsTr("Forward"), "forward", "F", forwardReason))
+        const entries = [action("reply", qsTr("Reply"), "reply", Keymap.hint(allFirst ? "mail.replyAll" : "mail.reply"))]
+        if (all) entries.push(action("replyAll", qsTr("Reply all"), "reply-all", Keymap.hint(allFirst ? "mail.reply" : "mail.replyAll")))
+        if (list) entries.push(action("replyList", qsTr("Reply to list"), "people", Keymap.hint("mail.replyList")))
+        entries.push(action("forward", qsTr("Forward"), "forward", Keymap.hint("mail.forward"), forwardReason))
         entries.push(action("forwardAttached", qsTr("Forward as attachment"), "paperclip", "",
                             shell.compose.offline ? qsTr("Connect to the internet to forward this message as an attachment.") : ""))
         return entries
@@ -56,22 +58,22 @@ Item {
         const archive = rows.every(c => c.inInbox)
         const moveReason = rows.some(c => c.accountId !== first.accountId) ? qsTr("Pick threads from one account to move them.") : ""
         entries.push(archive
-            ? action("archive", qsTr("Archive"), "archive", "E", rows.some(c => !c.canArchive) ? qsTr("This account has no Archive folder.") : "")
-            : action("inbox", qsTr("Move to Inbox"), "inbox", "E", rows.some(c => c.inboxId < 0) ? qsTr("This account has no Inbox folder.") : ""))
-        entries.push(action("move", qsTr("Move to folder"), "move", "V", moveReason))
-        entries.push(rows.every(c => c.starred) ? action("unstar", qsTr("Unstar"), "star-fill", "S") : action("star", qsTr("Star"), "star", "S"))
-        entries.push(rows.some(c => c.unread) ? action("read", qsTr("Mark as read"), "mark-read", "U") : action("unread", qsTr("Mark as unread"), "mark-unread", "U"))
+            ? action("archive", qsTr("Archive"), "archive", Keymap.hint("mail.archive"), rows.some(c => !c.canArchive) ? qsTr("This account has no Archive folder.") : "")
+            : action("inbox", qsTr("Move to Inbox"), "inbox", Keymap.hint("mail.archive"), rows.some(c => c.inboxId < 0) ? qsTr("This account has no Inbox folder.") : ""))
+        entries.push(action("move", qsTr("Move to folder"), "move", Keymap.hint("mail.move"), moveReason))
+        entries.push(rows.every(c => c.starred) ? action("unstar", qsTr("Unstar"), "star-fill", Keymap.hint("mail.star")) : action("star", qsTr("Star"), "star", Keymap.hint("mail.star")))
+        entries.push(rows.some(c => c.unread) ? action("read", qsTr("Mark as read"), "mark-read", Keymap.hint("mail.toggleRead")) : action("unread", qsTr("Mark as unread"), "mark-unread", Keymap.hint("mail.toggleRead")))
         if (bulk) {
             // The selection menu (artboard MenuSelection): Clear selection, then Delete.
             entries.push(action("clear", qsTr("Clear selection"), "x", "Esc"))
             if (rows.every(c => !c.inTrash && !c.inSpam))
-                entries.push({separator:true}, action("delete", qsTr("Delete"), "trash", "#", "", true))
+                entries.push({separator:true}, action("delete", qsTr("Delete"), "trash", Keymap.hint("mail.delete"), "", true))
             return entries
         } else {
             entries.push({separator:true})
             if (first.fromAddress) entries.push(fromSender(first.fromName, first.fromAddress))
             entries.push(action("savePdf", qsTr("Save as PDF"), "download"))
-            entries.push(action("select", qsTr("Select"), "check-square", "X"))
+            entries.push(action("select", qsTr("Select"), "check-square", Keymap.hint("mail.select")))
         }
         entries.push({separator:true})
         entries.push(rows.every(c => c.inSpam)
@@ -79,7 +81,7 @@ Item {
             // Plain text: spam can be undone ("Not spam"), so only Delete is red (artboard MenuThread).
             : action("spam", qsTr("Mark as spam"), "spam", "", rows.some(c => c.spamId < 0) ? qsTr("This account has no Spam folder.") : ""))
         // Permanent deletion needs the provider operation and a confirmation first.
-        if (rows.every(c => !c.inTrash && !c.inSpam)) entries.push(action("delete", qsTr("Delete"), "trash", "#", "", true))
+        if (rows.every(c => !c.inTrash && !c.inSpam)) entries.push(action("delete", qsTr("Delete"), "trash", Keymap.hint("mail.delete"), "", true))
         return entries
     }
     // The page's part of a right-click in a mail: Copy for a selection, Copy link address on a
@@ -97,7 +99,7 @@ Item {
         entries.push({separator:true}, action("unreadFrom", qsTr("Mark as unread from here"), "mark-unread"))
         if (m.sender.email) entries.push(fromSender(m.sender.name, m.sender.email))
         entries.push({separator:true},
-                     action("details", stack.detailsVisible(m.id) ? qsTr("Hide details") : qsTr("Show details"), "info", "I"))
+                     action("details", stack.detailsVisible(m.id) ? qsTr("Hide details") : qsTr("Show details"), "info", Keymap.hint("mail.details")))
         // Only a mail with a design of its own: a plain-text page always has the card's colors
         // (docs/adr/0015), and a formatted mail that paints no ground reads in the theme too.
         if (m.html && !m.plain && stack.reader?.hasDesign(m.id))
@@ -179,8 +181,7 @@ Item {
                 actions.menuVia = req.via
                 actions.show(items, req.point, req.keyboard, req.above)
             } else {
-                const match = items.find(a => a.id === req.command || (req.command === "archiveKey" && a.kbd === "E")
-                    || (req.command === "readKey" && a.kbd === "U") || (req.command === "starKey" && a.kbd === "S"))
+                const match = items.find(a => a.id === req.command || (actions.eitherOf[req.command] ?? []).includes(a.id))
                 if (match?.reason) actions.shell.refuse(match)
                 else if (match) actions.run(match.id, req.via)
             }
@@ -229,6 +230,8 @@ Item {
     function run(id, via = "context_menu") {
         const m = messageTarget, rows = targets, c = rows[0]
         if (m && messageThread !== shell.currentThread) return
+        // An action uses the thread; a menu that closes with no choice does not.
+        if (m || rows.some(row => row.id === shell.currentThread)) shell.readerUsed()
         if (features[id]) Analytics.count(features[id], via)
         switch (id) {
         case "reply": case "replyAll": case "replyList": case "forward": shell.compose.open(id, m ? m.id : c.newest); return
@@ -240,7 +243,7 @@ Item {
         case "copy": stack.copyText(pageTarget.text); return
         case "copyLink": stack.copyText(pageTarget.link); return
         case "selectAll": pageTarget.selectAll(); return
-        case "unreadFrom": shell.stopAutoRead(); MailService.markUnreadFrom(messageThread, m.id); return
+        case "unreadFrom": shell.stopAutoRead(messageThread); MailService.markUnreadFrom(messageThread, m.id); return
         case "fromSender": shell.searchSender(m ? m.sender.email : c.fromAddress); return
         case "move": picker.rows = rows.slice(); picker.query = ""; picker.open(); picker.input.forceActiveFocus(); return
         case "select": toggleSelection(c.id); return
@@ -260,7 +263,7 @@ Item {
                 else MailService.moveThread(row.id, row.inboxId, row.inSpam ? row.spamId : row.inTrash ? row.trashId : sourceFolder(row))
                 break
             case "star": case "unstar": MailService.setStarred(row.id, id === "star"); break
-            case "read": case "unread": shell.stopAutoRead(); MailService.setUnread(row.id, id === "unread"); break
+            case "read": case "unread": shell.stopAutoRead(row.id); MailService.setUnread(row.id, id === "unread"); break
             }
         }
         if (id === "archive") shell.offerUnarchive(rows.map(row => row.id))

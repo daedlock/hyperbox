@@ -138,10 +138,10 @@ ColumnLayout {
             description: qsTr("Use another theme for the light version.")
             Select {
                 id: lightSelect
-                Layout.preferredWidth: 240
+                Layout.preferredWidth: Theme.px(240)
                 label: qsTr("Theme for light mode")
                 hideLabel: true
-                options: [{ value: "", label: qsTr("Same theme") }, "-"].concat(
+                options: [{ value: "", label: qsTr("Same theme") }].concat(
                     root.cards.filter(e => !(e.kind === "desktop" && !root.themes.desktopFound) && !(root.deleted && root.deleted.id === e.id))
                         .map(e => ({ value: e.id, label: e.name })))
                 value: root.appearance.themeLight
@@ -159,7 +159,7 @@ ColumnLayout {
 
     Menu {
         id: addMenu
-        width: 248
+        cardWidth: 248
         MenuItem { icon.name: "pencil"; text: qsTr("New theme…"); onTriggered: root.editRequested(null, true) }
         MenuSeparator {}
         MenuItem { icon.name: "file"; text: qsTr("Import from a file…"); onTriggered: root.importRequested("file") }
@@ -173,7 +173,7 @@ ColumnLayout {
         property var entry: null
         property bool below: false
         readonly property bool own: entry?.kind === "custom"
-        width: 232
+        cardWidth: 232
         MenuItem { visible: cardMenu.below; height: visible ? implicitHeight : 0; icon.name: "alert"; text: qsTr("Fix colors"); onTriggered: root.editRequested(cardMenu.entry, false) }
         MenuSeparator { visible: cardMenu.below; height: visible ? implicitHeight : 0 }
         MenuItem { visible: cardMenu.own; height: visible ? implicitHeight : 0; icon.name: "pencil"; text: qsTr("Edit"); onTriggered: root.editRequested(cardMenu.entry, false) }

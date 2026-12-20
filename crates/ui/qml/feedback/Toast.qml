@@ -155,10 +155,11 @@ T.Popup {
         exit = motion
     }
 
-    // F6 is the toast's while it shows a button; the panes' F6 waits (sidebar.md "Keys").
+    // F6 (app.focusNext) is the toast's while it shows a button; the panes' F6 waits (sidebar.md
+    // "Keys").
     readonly property bool takesF6: visible && (actionButton.visible || dismissButton.visible)
-    Shortcut {
-        sequence: "F6"
+    KeyAction {
+        action: "app.focusNext"
         enabled: control.takesF6
         onActivated: control.focusIn()
     }

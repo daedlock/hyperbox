@@ -689,7 +689,8 @@ impl Engine {
         thread: ThreadId,
         expanded: Option<&[MessageId]>,
     ) -> Result<()> {
-        tokio::time::timeout(
+        let started = tokio::time::Instant::now();
+        let result = tokio::time::timeout(
             bodies::READER_BUDGET,
             self.download_thread_bodies(thread, expanded),
         )
@@ -699,7 +700,13 @@ impl Engine {
                 message: "The message did not download in time.".into(),
                 retry_after: None,
             })
-        })
+        });
+        // The reader shows these only on the screen; the log keeps them for a report.
+        if let Err(e) = &result {
+            let waited = started.elapsed().as_secs_f32();
+            log::warn!("an opened message did not download after {waited:.1} s: {e}");
+        }
+        result
     }
 
     async fn download_thread_bodies(

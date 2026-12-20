@@ -670,10 +670,13 @@ Item {
         setState(host, next)
     }
 
+    // A reply or a forward of a message starts.
+    signal answering()
     // `link`: a mailto: link's { cc, bcc, subject, body } for a new message. `selection`: the
     // text selected in the reader, which a new reply quotes alone.
     function open(kind, msg, address = "", link = null, selection = "", via = "button") {
         if (kind === "new") Analytics.count("compose", via)
+        else answering()
         // The thread's box holds a reply on its way to the Outbox: R and F wait for it.
         if (kind !== "new" && replyState && sends.submitting(replyState.key) && inThread(msg)) return
         if (kind !== "new" && replyState && inThread(msg)) {
@@ -1173,7 +1176,7 @@ Item {
         focusReply(caret)
         const name = senderName(next.message)
         showToast({ message: name ? qsTr("Reply moved to %1’s message").arg(name) : qsTr("Reply moved"),
-                    icon: "reply", action: qsTr("Undo"), kbd: "Z", undo: true }, () => {
+                    icon: "reply", action: qsTr("Undo"), kbd: Keymap.hint("app.undo"), undo: true }, () => {
             if (replyState?.draftId !== from.draftId || !inThread(from.message)) return
             const now = replyFields(false)
             moveReply(Object.assign({}, now, {
@@ -1239,7 +1242,7 @@ Item {
 
     function discard(state) {
         submit(state, true)
-        showToast({ message: qsTr("Draft discarded"), icon: "trash", action: qsTr("Undo"), kbd: "Z", undo: true }, () => { submit(state, false); show(state) })
+        showToast({ message: qsTr("Draft discarded"), icon: "trash", action: qsTr("Undo"), kbd: Keymap.hint("app.undo"), undo: true }, () => { submit(state, false); show(state) })
     }
 
     // `options.at`: Send later's time (a Date); `options.archive`: Send and archive;
@@ -1728,7 +1731,7 @@ Item {
         const slot = r.slot
         const counts = r.undoMs > 0 && sends.target(r) === "pending"
         showToast({ message: qsTr("Sending “%1”").arg(title(r.state)), icon: "send", action: counts ? qsTr("Undo") : "",
-                    kbd: counts ? "Z" : "", countdown: counts, undo: counts, outbox: r.outbox, pill: r.key, quiet },
+                    kbd: counts ? Keymap.hint("app.undo") : "", countdown: counts, undo: counts, outbox: r.outbox, pill: r.key, quiet },
                   via => flow.undo(r.outbox, slot, via ?? "toast"), slot)
     }
     // The composer lets the composition go once it is in the Outbox. The sheet leaves with no
@@ -1798,7 +1801,7 @@ Item {
         switch (target) {
         case "queued":
             return { message: qsTr("Queued “%1” until you are back online").arg(subject), icon: "clock",
-                     action: qsTr("Undo"), kbd: "Z", tone: "", undo: true, act: undo }
+                     action: qsTr("Undo"), kbd: Keymap.hint("app.undo"), tone: "", undo: true, act: undo }
         case "failed":
             // The main window's pill opens the Outbox, where the send waits; a compose window's
             // gives its form back there.
@@ -1979,15 +1982,15 @@ Item {
     // A hidden editor must not keep the focus: it would take the keys of the shortcuts.
     onReplyingChanged: if (!replying && replyEditor.editor.activeFocus) forceActiveFocus()
 
-    Shortcut { sequence: "C"; enabled: !flow.inlineEditing && !flow.menusOpen && !sheet.visible; onActivated: flow.newMessage("shortcut") }
-    Shortcut { sequence: "R"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(false) }
-    Shortcut { sequence: "Shift+R"; enabled: (flow.defaultReplyAll || flow.replyEditor.canReplyAll) && !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(true) }
-    Shortcut { sequence: "Ctrl+Shift+L"; enabled: !flow.replyFocused && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyToList() }
-    Shortcut { sequence: "F"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.forward() }
+    KeyAction { action: "mail.compose"; enabled: !flow.inlineEditing && !flow.menusOpen && !sheet.visible; onActivated: flow.newMessage("shortcut") }
+    KeyAction { action: "mail.reply"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(false) }
+    KeyAction { action: "mail.replyAll"; enabled: (flow.defaultReplyAll || flow.replyEditor.canReplyAll) && !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(true) }
+    KeyAction { action: "mail.replyList"; enabled: !flow.replyFocused && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyToList() }
+    KeyAction { action: "mail.forward"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.forward() }
     // Z: the toast's undo, else a send that counts down or is on its way, also with no toast.
     // Never while a text takes the key (the MessageStack rule).
-    Shortcut {
-        sequence: "Z"
+    KeyAction {
+        action: "app.undo"
         enabled: !sheet.visible && !flow.menusOpen && flow.Window.activeFocusItem?.cursorPosition === undefined
                  && ((flow.undoAction !== null && flow.toast.visible) || flow.sends.undoable !== null)
         onActivated: flow.undoByKey()
@@ -2207,7 +2210,7 @@ Item {
             // Undo works until it leaves, also offline.
             if (r.mode === "later") {
                 flow.showToast({ message: qsTr("Hyperbox sends it %1 when it is open").arg(Format.sendTime(r.options.at.getTime() / 1000, false)),
-                                 icon: "clock", action: qsTr("Undo"), kbd: "Z", undo: true, outbox: outbox },
+                                 icon: "clock", action: qsTr("Undo"), kbd: Keymap.hint("app.undo"), undo: true, outbox: outbox },
                                via => flow.undo(outbox, slot, via ?? "toast"), slot)
             } else if (r.undoMs === 0) {
                 flow.showToast({ message: qsTr("Sending “%1”").arg(flow.title(r.state)), icon: "send" }, null, slot)
@@ -2712,8 +2715,8 @@ Item {
                 function onClosed() { flow.toastClosedIn(w) }
             }
             // Z undoes the send while the window shows its toast: the form has no focus then.
-            Shortcut {
-                sequence: "Z"
+            KeyAction {
+                action: "app.undo"
                 enabled: w.sentOutbox >= 0 && w.undoAction !== null && w.toast.visible
                 onActivated: w.undoAction("z")
             }

@@ -21,8 +21,8 @@ Rectangle {
     implicitWidth: size
     implicitHeight: size
     radius: size / 2
-    color: Theme.surfacePressed
-    border.width: 1
+    color: photo.item && photo.item.ready ? "transparent" : Theme.surfacePressed
+    border.width: photo.item && photo.item.ready ? 0 : 1
     border.color: Theme.line
     Accessible.ignored: true
 

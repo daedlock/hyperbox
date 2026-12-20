@@ -291,7 +291,7 @@ ColumnLayout {
                 id: presetSelect
                 implicitWidth: 240
                 implicitHeight: select.implicitHeight
-                Layout.preferredWidth: 240
+                Layout.preferredWidth: Theme.px(240)
                 property string swapFrom
                 // The value swaps: the old one out over duration-fast, the new one in, 2 px up.
                 property alias swap: swap

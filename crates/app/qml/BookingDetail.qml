@@ -51,7 +51,7 @@ ColumnLayout {
         horizontalAlignment: Text.AlignLeft
         maximumWidth: 560
         style: Theme.text.row
-        lineHeight: 20
+        lineHeight: Theme.px(20)
         color: Theme.fgMuted
         text: qsTr("%1 asks for your OK before a booking is final. %2 gets an email when you accept or decline.").arg(root.booking?.eventType?.title ?? "").arg(root.first)
     }
@@ -75,8 +75,8 @@ ColumnLayout {
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
                 spacing: 16
-                Label { Layout.preferredWidth: 120; style: Theme.text.row; lineHeight: 20; color: Theme.fgSubtle; text: parent.modelData[0] }
-                Label { Layout.fillWidth: true; style: Theme.text.row; lineHeight: 20; font.features: { "tnum": 1 }; wrapMode: Text.WordWrap; text: parent.modelData[1] }
+                Label { Layout.preferredWidth: 120; style: Theme.text.row; lineHeight: Theme.px(20); color: Theme.fgSubtle; text: parent.modelData[0] }
+                Label { Layout.fillWidth: true; style: Theme.text.row; lineHeight: Theme.px(20); font.features: { "tnum": 1 }; wrapMode: Text.WordWrap; text: parent.modelData[1] }
             }
         }
     }
@@ -97,7 +97,7 @@ ColumnLayout {
                 Label {
                     Layout.fillWidth: true
                     style: Theme.text.row
-                    lineHeight: 20
+                    lineHeight: Theme.px(20)
                     wrapMode: Text.WordWrap
                     readonly property var value: root.booking.answers[answer.modelData]
                     text: Array.isArray(value) ? value.join(", ") : value

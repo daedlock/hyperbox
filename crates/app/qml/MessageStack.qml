@@ -225,6 +225,8 @@ ColumnLayout {
     // `page`: from a right-click in a mail page, its part of the menu (HtmlBody.contextRequested).
     signal messageMenuRequested(var message, Item anchor, real x, real y, bool keyboard, var page)
     signal composeRequested(string kind, real message)
+    // A key showed or hid a message's details.
+    signal detailsKeyUsed()
     signal senderSearchRequested(string address)
     signal senderComposeRequested(string address)
     property bool menusOpen: false
@@ -255,11 +257,14 @@ ColumnLayout {
             if (openMessages[messages[i].id]) return messages[i].id
         return -1
     }
-    Shortcut {
-        sequence: "I"
+    KeyAction {
+        action: "mail.details"
         enabled: root.visible && !root.menusOpen && !senderPopup.visible && root.messages.length > 0
                  && root.Window.activeFocusItem?.cursorPosition === undefined
-        onActivated: root.toggleDetails(root.contextId())
+        onActivated: {
+            root.detailsKeyUsed()
+            root.toggleDetails(root.contextId())
+        }
     }
     // The cards closed last keep their page, so a close and a reopen keep the selection and the
     // loaded images. Only the last three stay: a page holds its layout and its images.

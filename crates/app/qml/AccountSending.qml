@@ -92,7 +92,7 @@ ColumnLayout {
                 description: qsTr("Shown to the people you write to.")
                 TextField {
                     id: nameField
-                    Layout.preferredWidth: 240
+                    Layout.preferredWidth: Theme.px(240)
                     label: qsTr("Your name")
                     hideLabel: true
                     placeholderText: qsTr("Not set")
@@ -164,7 +164,7 @@ ColumnLayout {
                 title: qsTr("Address")
                 Select {
                     id: addressSelect
-                    Layout.preferredWidth: 240
+                    Layout.preferredWidth: Theme.px(240)
                     label: qsTr("Address")
                     hideLabel: true
                     options: root.addresses.map(a => ({ value: a.address, label: a.address, account: root.account.tone }))

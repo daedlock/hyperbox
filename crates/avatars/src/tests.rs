@@ -18,7 +18,41 @@ fn fake_remote(dir: &Path, server: &MockServer, contacts: Arc<dyn ContactPhotos>
     let mut resolver = Resolver::new(dir, contacts, Some("fixture".to_owned())).unwrap();
     resolver.logo = Provider::new(&server.uri());
     resolver.gravatar = Provider::new(&format!("{}/avatar", server.uri()));
+    resolver.favicon = None;
+    resolver.dicebear = None;
     resolver
+}
+
+/// No Logo.dev token, so the chain asks Gravatar, the favicon service and DiceBear.
+fn fake_chain_remote(dir: &Path, server: &MockServer) -> Resolver {
+    let mut resolver = Resolver::new(dir, Arc::new(()), None).unwrap();
+    resolver.gravatar = Provider::new(&format!("{}/avatar", server.uri()));
+    resolver.favicon = Some(Provider::new(&format!("{}/favicon", server.uri())));
+    resolver.dicebear = Some(Provider::new(&format!("{}/dicebear", server.uri())));
+    resolver
+}
+
+const LOGOS: Policy = Policy {
+    logos: true,
+    gravatar: false,
+    offline: false,
+};
+
+const BOTH: Policy = Policy {
+    logos: true,
+    gravatar: true,
+    offline: false,
+};
+
+fn favicon_hit() -> ResponseTemplate {
+    ResponseTemplate::new(200)
+        .insert_header("content-location", "https://example.com/favicon.ico")
+        .set_body_bytes(png(32, 32))
+}
+
+async fn requested(server: &MockServer) -> Vec<String> {
+    let requests = server.received_requests().await.unwrap();
+    requests.iter().map(|r| r.url.path().to_owned()).collect()
 }
 
 struct AddressBook(AtomicUsize);
@@ -245,6 +279,24 @@ async fn sender_fixture_unauthorized_stops_requests_without_storing_misses() {
 }
 
 #[test]
+fn account_photos_crop_to_a_square_and_reject_unsafe_images() {
+    let thumb = account_thumbnail(&png(300, 100)).unwrap();
+    let size = image::load_from_memory(&thumb).unwrap();
+    assert_eq!((size.width(), size.height()), (THUMB_SIZE, THUMB_SIZE));
+    assert!(account_thumbnail(&png(8192, 1)).is_some());
+    for bytes in [
+        png(8193, 1),
+        png(1, 8193),
+        vec![0; MAX_ACCOUNT_IMAGE_BYTES + 1],
+        Vec::new(),
+        png(1, 1)[..24].to_vec(),
+        b"GIF89a\x01\x00\x01\x00\x00\x00\x00;".to_vec(),
+    ] {
+        assert!(account_thumbnail(&bytes).is_none());
+    }
+}
+
+#[test]
 fn sender_fixture_rejects_unsafe_images_and_domains() {
     for bytes in [
         b"<svg onload='fetch()'/>".to_vec(),
@@ -346,4 +398,134 @@ async fn sender_fixture_cancelled_contact_keeps_worker_until_native_call_returns
             .is_none()
     );
     assert_eq!(book.calls.load(Ordering::Relaxed), 1);
+}
+
+#[tokio::test]
+async fn favicons_come_from_the_registrable_domain() {
+    let dir = tempdir().unwrap();
+    let server = MockServer::start().await;
+    let resolver = fake_chain_remote(dir.path(), &server);
+    for site in ["example.com", "shop.co.uk", "evil.github.io"] {
+        Mock::given(path("/favicon"))
+            .and(query_param("url", format!("https://{site}")))
+            .respond_with(favicon_hit())
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+
+    for sender in [
+        "news@mail.news.example.com",
+        "alerts@alerts.shop.co.uk",
+        "x@evil.github.io",
+    ] {
+        let photo = resolver.resolve("work", sender, LOGOS).await.unwrap();
+        assert!(photo.is_some(), "{sender}");
+    }
+    // A public suffix is no one's site.
+    for sender in ["x@github.io", "x@co.uk"] {
+        assert!(
+            resolver
+                .resolve("work", sender, LOGOS)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+    assert_eq!(requested(&server).await.len(), 3);
+}
+
+#[tokio::test]
+async fn googles_default_favicon_is_a_miss() {
+    let dir = tempdir().unwrap();
+    let server = MockServer::start().await;
+    let resolver = fake_chain_remote(dir.path(), &server);
+    // Google's globe names no source, whatever its status.
+    Mock::given(path("/favicon"))
+        .and(query_param("url", "https://globe-site.org"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(png(16, 16)))
+        .mount(&server)
+        .await;
+    Mock::given(path("/favicon"))
+        .and(query_param("url", "https://missing-site.org"))
+        .respond_with(ResponseTemplate::new(404).set_body_bytes(png(16, 16)))
+        .mount(&server)
+        .await;
+    Mock::given(path("/favicon"))
+        .and(query_param("url", "https://found-site.org"))
+        .respond_with(favicon_hit())
+        .mount(&server)
+        .await;
+
+    let resolve = |sender| resolver.resolve("work", sender, LOGOS);
+    assert!(resolve("a@globe-site.org").await.unwrap().is_none());
+    assert!(resolve("a@missing-site.org").await.unwrap().is_none());
+    assert!(resolve("a@found-site.org").await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn a_network_failure_is_not_cached_as_a_miss() {
+    let dir = tempdir().unwrap();
+    let mut resolver = Resolver::new(dir.path(), Arc::new(()), None).unwrap();
+    // Nothing listens on port 9 (discard) here: the connection fails.
+    resolver.favicon = Some(Provider::new("http://127.0.0.1:9/favicon"));
+    resolver.dicebear = None;
+
+    let photo = resolver
+        .resolve("work", "a@example.com", LOGOS)
+        .await
+        .unwrap();
+    assert!(photo.is_none());
+    let key = Source::Favicon("example.com").cache_key();
+    assert!(resolver.cache.get(key).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn dicebear_gets_a_salted_hash_and_only_the_sources_hear_of_a_sender() {
+    let dir = tempdir().unwrap();
+    let server = MockServer::start().await;
+    let resolver = fake_chain_remote(dir.path(), &server);
+    let email = "person@gmail.com";
+    let gravatar = hex::encode(Sha256::digest(email));
+    Mock::given(path(format!("/avatar/{gravatar}")))
+        .respond_with(ResponseTemplate::new(404))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/dicebear"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(png(64, 64)))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    assert!(
+        resolver
+            .resolve("work", email, BOTH)
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    // A shared mail domain gets no favicon request, and no request names the address.
+    assert_eq!(
+        requested(&server).await,
+        [format!("/avatar/{gravatar}"), "/dicebear".to_owned()]
+    );
+    let requests = server.received_requests().await.unwrap();
+    let seed = requests[1]
+        .url
+        .query_pairs()
+        .find(|(k, _)| k == "seed")
+        .unwrap()
+        .1
+        .into_owned();
+    assert_ne!(seed, gravatar);
+    assert!(requests.iter().all(|r| !r.url.as_str().contains("person")));
+
+    // The salt stays with this install's cache, and another install has its own.
+    let again = Resolver::new(dir.path(), Arc::new(()), None).unwrap();
+    assert_eq!(again.salt, resolver.salt);
+    let other = tempdir().unwrap();
+    let other = Resolver::new(other.path(), Arc::new(()), None).unwrap();
+    assert_ne!(other.salt, resolver.salt);
 }

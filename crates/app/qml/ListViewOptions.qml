@@ -137,8 +137,8 @@ Item {
         onTriggered: options.pane.filterMotion = false
     }
 
-    Shortcut {
-        sequence: "Shift+V"
+    KeyAction {
+        action: "mail.viewOptions"
         enabled: options.shell.mailKeys && options.pane.viewOptions && options.pane.visible
         onActivated: options.toggle(true)
     }

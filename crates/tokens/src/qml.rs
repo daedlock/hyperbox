@@ -72,7 +72,10 @@ pub fn theme_qml(tokens: &Tokens) -> Result<String, Error> {
     q.push_str("    // 1 = full motion, 0 = reduced motion. Multiply every duration by it.\n");
     let _ = writeln!(q, "    property real motionScale: {motion_scale}");
     q.push_str(
-        "    // The Appearance setting Smooth scrolling. false: a mouse wheel notch moves at once.\n    property bool smoothScrolling: true\n\n",
+        "    // The Appearance setting Smooth scrolling. false: a mouse wheel notch moves at once.\n    property bool smoothScrolling: true\n",
+    );
+    q.push_str(
+        "    // Settings › Appearance › Text: the interface's font family (empty: the tokens' sans font) and\n    // the scale of every text size. Text outside the styles takes its size through px().\n    property string uiFont: \"\"\n    property real textScale: 1\n\n",
     );
     let _ = writeln!(
         q,
@@ -277,13 +280,19 @@ pub fn theme_qml(tokens: &Tokens) -> Result<String, Error> {
     for (key, stack) in &tokens.typography.families {
         let families = font_families(stack);
         let refs: Vec<&str> = families.iter().map(String::as_str).collect();
+        let installed = format!("_firstInstalled([{}])", quoted_list(&refs));
+        let value = if key == "sans" {
+            format!("uiFont !== \"\" ? uiFont : {installed}")
+        } else {
+            installed
+        };
         let _ = writeln!(
             q,
-            "    readonly property string font{}: _firstInstalled([{}])",
-            capital(key),
-            quoted_list(&refs)
+            "    readonly property string font{}: {value}",
+            capital(key)
         );
     }
+    q.push_str("    function px(size) { return Math.round(size * textScale) }\n");
     q.push_str(
         "    function _firstInstalled(families) {\n        const installed = Qt.fontFamilies()\n",
     );
@@ -303,7 +312,7 @@ pub fn theme_qml(tokens: &Tokens) -> Result<String, Error> {
             let name = camel(s.name.trim_start_matches("text-"));
             let _ = writeln!(
                 q,
-                "        readonly property TextStyle {name}: TextStyle {{ font: Qt.font({{ family: {family}, pixelSize: {size}, weight: {}{spacing} }}); lineHeight: {} }}",
+                "        readonly property TextStyle {name}: TextStyle {{ font: Qt.font({{ family: {family}, pixelSize: theme.px({size}), weight: {}{spacing} }}); lineHeight: theme.px({}) }}",
                 s.font_weight,
                 px(&s.line_height)?
             );

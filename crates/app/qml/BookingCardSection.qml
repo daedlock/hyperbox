@@ -93,7 +93,7 @@ ColumnLayout {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 0
-            Label { style: Theme.text.label; lineHeight: 18; text: root.booking?.name ?? "" }
+            Label { style: Theme.text.label; lineHeight: Theme.px(18); text: root.booking?.name ?? "" }
             Label {
                 Layout.fillWidth: true
                 style: Theme.text.caption
@@ -123,7 +123,7 @@ ColumnLayout {
                 horizontalAlignment: Text.AlignLeft
                 maximumWidth: 290
                 style: Theme.text.row
-                lineHeight: 20
+                lineHeight: Theme.px(20)
                 text: Array.isArray(answer.value) ? answer.value.join(", ") : answer.value
             }
         }

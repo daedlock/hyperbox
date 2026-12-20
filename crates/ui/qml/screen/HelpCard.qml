@@ -79,8 +79,8 @@ T.Control {
     }
 
     readonly property QtObject textStyle: Theme.TextStyle {
-        font: Qt.font({ family: Theme.fontSans, pixelSize: 12, weight: 400 })
-        lineHeight: 18
+        font: Qt.font({ family: Theme.fontSans, pixelSize: Theme.px(12), weight: 400 })
+        lineHeight: Theme.px(18)
     }
 
     // The parts in a 12 px column; the children and the actions under them, each 12 px lower
@@ -115,7 +115,7 @@ T.Control {
                     Label {
                         Layout.fillWidth: true
                         style: Theme.text.label
-                        lineHeight: 18
+                        lineHeight: Theme.px(18)
                         wrapMode: Text.WordWrap
                         text: root.title
                         Accessible.role: Accessible.Heading
@@ -173,7 +173,7 @@ T.Control {
                             Label {
                                 anchors.centerIn: parent
                                 style: Theme.text.micro
-                                lineHeight: 18
+                                lineHeight: Theme.px(18)
                                 color: Theme.fgMuted
                                 text: index + 1
                             }

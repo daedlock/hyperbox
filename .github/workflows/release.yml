@@ -812,7 +812,9 @@ jobs:
   # winget: a pull request to microsoft/winget-pkgs with the new version's Setup.exe files (komac
   # copies the rest of the last version's manifest). WINGET_TOKEN is a classic token with the
   # public_repo scope of the account whose fork of winget-pkgs komac uses. Microsoft's checks and
-  # review merge the pull request, so a failure here fails only this job.
+  # review merge the pull request, so a failure here fails only this job. komac can update only a
+  # package that winget-pkgs already has: while the first version's pull request waits for its
+  # moderator, the job warns and passes.
   winget:
     needs: [prepare, publish]
     if: ${{ !inputs.dry_run && !cancelled() && needs.publish.result == 'success' }}
@@ -833,6 +835,13 @@ jobs:
           curl -fsSLo komac.tar.gz "$KOMAC"
           echo "$KOMAC_SHA256  komac.tar.gz" | sha256sum -c -
           tar xzf komac.tar.gz komac
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" \
+            https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/h/Hyperbox/Hyperbox)
+          if [ "$status" = 404 ]; then
+            echo "::warning::Hyperbox.Hyperbox is not in winget-pkgs yet (its first pull request is open): v$VERSION is not submitted"
+            exit 0
+          fi
+          [ "$status" = 200 ] || { echo "::error::GitHub answered $status for the winget-pkgs manifest folder"; exit 1; }
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
           ./komac update Hyperbox.Hyperbox --version "$VERSION" \
             --urls "$base/Hyperbox-$VERSION-windows-x86_64-Setup.exe" "$base/Hyperbox-$VERSION-windows-arm64-Setup.exe" \

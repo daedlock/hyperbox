@@ -27,8 +27,8 @@ T.AbstractButton {
     property int gap: 14
     // .bk-sc__t: 500 14px/20px; there is no token for it.
     readonly property QtObject rowTitle: Theme.TextStyle {
-        font: Qt.font({ family: Theme.fontSans, pixelSize: 14, weight: 500 })
-        lineHeight: 20
+        font: Qt.font({ family: Theme.fontSans, pixelSize: Theme.px(14), weight: 500 })
+        lineHeight: Theme.px(20)
     }
     property QtObject titleStyle: rowTitle
     // 0: the style's line height.

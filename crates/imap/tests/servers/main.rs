@@ -4,6 +4,7 @@
 mod connect;
 mod hardening;
 mod imap;
+mod kept;
 mod limits;
 mod moves;
 mod notify;

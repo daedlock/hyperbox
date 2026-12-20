@@ -66,7 +66,7 @@ SettingsPage {
                 TextField {
                     id: nameField
                     objectName: "agentName"
-                    Layout.preferredWidth: 240
+                    Layout.preferredWidth: Theme.px(240)
                     label: qsTr("Agent name")
                     hideLabel: true
                 }

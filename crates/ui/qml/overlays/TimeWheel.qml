@@ -82,7 +82,7 @@ T.Popup {
         y = Math.max(Theme.space2, Math.min(parent.height - height - Theme.space2, at.y - height / 2))
     }
 
-    FontMetrics { id: rowFont; font: Qt.font({ family: Theme.text.control.font.family, pixelSize: 13, weight: Font.Medium }) }
+    FontMetrics { id: rowFont; font: Qt.font({ family: Theme.text.control.font.family, pixelSize: Theme.px(13), weight: Font.Medium }) }
     FontMetrics { id: metaFont; font: Theme.text.caption.font }
     readonly property real labelWidth: Math.max(rowFont.advanceWidth(clock(12 * 60 + 45)), rowFont.advanceWidth(clock(22 * 60 + 45)))
     readonly property real metaWidth: lengthFrom < 0 ? 0 : Math.max(metaFont.advanceWidth(lengthAt(0)), metaFont.advanceWidth(lengthAt(count - 1)))
@@ -145,7 +145,7 @@ T.Popup {
             anchors.leftMargin: control.textInset
             anchors.verticalCenter: parent.verticalCenter
             font.family: Theme.text.control.font.family
-            font.pixelSize: 13
+            font.pixelSize: Theme.px(13)
             font.weight: wheelRow.weight
             font.features: { "tnum": 1 }
             renderType: wheelRow.renderType

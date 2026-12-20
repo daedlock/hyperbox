@@ -6,7 +6,12 @@ import Hyperbox.Ui
 Window {
     id: window
 
-    flags: chrome.active ? Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint : Qt.Window
+    // Where the app draws the window buttons (Windows), the flags name them: Qt's Alt+Space system
+    // menu greys Minimize and Maximize for a window whose flags do not.
+    flags: !chrome.active ? Qt.Window
+        : Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
+            | (chrome.appButtons ? Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinimizeButtonHint
+                | Qt.WindowMaximizeButtonHint | Qt.WindowCloseButtonHint : 0)
     width: 1280
     height: 800
     // Shown when the desktop's appearance is applied, so the first frame is already in the System
@@ -149,6 +154,10 @@ Window {
         property bool hideTitleBar: true
         // false: a mouse wheel notch moves at once, with no easing (WheelScroller).
         property bool smoothScrolling: true
+        // The interface font (Appearance › Text): "" (Geist), "system" (the desktop's), or a family.
+        property string font: ""
+        // smaller | default | larger: the scale of every text size.
+        property string textSize: "default"
         onModeChanged: window.applyTheme()
         onThemeChanged: window.applyTheme()
         onThemeLightChanged: window.applyTheme()
@@ -157,6 +166,14 @@ Window {
     Binding { target: Format; property: "relativeTimestamps"; value: appearanceSettings.relativeTimestamps }
     Binding { target: Theme; property: "layout"; value: appearanceSettings.layout }
     Binding { target: Theme; property: "smoothScrolling"; value: appearanceSettings.smoothScrolling }
+    // A saved family that is no longer installed draws in the default font.
+    Binding {
+        target: Theme
+        property: "uiFont"
+        value: appearanceSettings.font === "system" ? FontCatalog.systemFamily
+            : appearanceSettings.font !== "" && FontCatalog.installed(appearanceSettings.font) ? appearanceSettings.font : ""
+    }
+    Binding { target: Theme; property: "textScale"; value: ({ smaller: 0.92, larger: 1.125 })[appearanceSettings.textSize] ?? 1 }
     Binding { target: Theme; property: "windowActive"; value: window.active }
 
     Settings {
@@ -187,6 +204,18 @@ Window {
     // Settings › AI › AI in Hyperbox (docs/adr/0024): off until the person turns it on; an empty
     // backend is the first one that is ready, an empty model the backend's own default. Agents
     // cannot change these (not in AgentSettings' stores).
+    // The person's own keys, beside the built-in ones (the keymap's saved form; KeymapEngine).
+    Settings {
+        id: keyboardSettings
+        location: AppInfo.settingsFile
+        category: "keyboard"
+        property string keymap: ""
+        Component.onCompleted: KeymapEngine.load(Platform.nativeMenuBar, value("keymap", ""))
+    }
+    Connections {
+        target: KeymapEngine
+        function onSavedChanged() { keyboardSettings.keymap = KeymapEngine.saved }
+    }
     Settings {
         id: aiSettings
         location: AppInfo.settingsFile
@@ -229,6 +258,9 @@ Window {
         // macOS: what the Dock badge counts: "new" (the sidebar's new mail) or "unread" (all
         // unread threads in the inboxes, as Mail counts).
         property string dockCount: "new"
+        // What closing the main window does where the person chooses (Platform.closeCanQuit,
+        // Settings › General): "background" keeps Hyperbox running, "quit" quits as Ctrl Q does.
+        property string closeAction: "background"
         property bool explainedBackground: false
         property bool explainedDenial: false
         // Version 1 moved the old notification switches (`people`, `muted`) to the choices above.
@@ -350,8 +382,9 @@ Window {
     }
     Connections {
         target: Tray
+        // A click hides the window to the tray, whatever closing the window does.
         function onClicked() {
-            if (window.visible && window.active) window.close()
+            if (window.visible && window.active) window.keepInBackground()
             else window.bringToFront()
         }
         function onOpenRequested() { window.bringToFront() }
@@ -562,7 +595,7 @@ Window {
         bringToFront()
         if (kind === "event") return openCalendarAt("e:" + target, "")
         settingsOpen = false
-        if (kind === "thread") onMail(() => routeNotification("thread", account, Number(target)))
+        if (kind === "thread") onMail(() => routeNotification("thread", account, Number(target), false))
         else if (kind === "draft") onMail(() => shell.item.compose.resumeDraft(target))
     }
     // A booking change while the window is active: a toast where the person looks (the Notifier
@@ -600,7 +633,8 @@ Window {
         else if (target.date) calendar.item.selectDate(calendar.item.parseDate(target.date))
         else calendar.item.goToday()
     }
-    function routeNotification(kind, account, target) {
+    // `chosen`: the person clicked a notification; an agent that shows a thread is not a choice.
+    function routeNotification(kind, account, target, chosen = true) {
         if (kind === "signin") {
             settingsAccount = account
             reconnectFromNotification = true
@@ -609,7 +643,7 @@ Window {
         } else {
             settingsOpen = false
             if (kind === "thread" || kind === "inbox")
-                shell.item.openInboxNotification(account, kind === "thread" ? target : -1)
+                shell.item.openInboxNotification(account, kind === "thread" ? target : -1, chosen)
             else if (kind === "outbox")
                 shell.item.compose.openFailedMessage(target)
         }
@@ -712,20 +746,35 @@ Window {
     // The tray or the desktop's background permission keeps Hyperbox running with no window (a
     // seam for tests).
     property var runsInBackground: () => Tray.available || desktopStarted && desktop.liveProfile && desktop.backgroundAllowed
+    // Closing the window quits, where the person chooses it (a seam for tests).
+    property var closeQuits: () => Platform.closeCanQuit && notificationPrefs.closeAction === "quit"
+    // Hides the window while Hyperbox runs on: the drafts are saved first, and the first time
+    // the desktop says that Hyperbox still runs.
+    function keepInBackground() {
+        if (!shell.item) return window.close()
+        if (!shell.item.compose.flushDrafts()) return
+        hide()
+        if (!notificationPrefs.explainedBackground) {
+            notificationPrefs.explainedBackground = true
+            desktop.stillRunning()
+        }
+    }
     onClosing: close => {
         savePlacement()
         // An explicit quit (`requestQuit`) runs the quit flow, which sets `quitting`: the window
         // goes, and `quitApp` ends the app. A close with no quit flow (the window's close button,
-        // or a Qt.quit() from a host) keeps Hyperbox running in the background.
+        // or a Qt.quit() from a host) keeps Hyperbox running in the background, unless the person
+        // chose that closing the window quits: then the close is that explicit quit. It runs after
+        // this close, which the quit flow's own close of the window must not be inside.
         if (shell.item?.compose.quitting) return
+        if (shell.item && closeQuits()) {
+            close.accepted = false
+            Qt.callLater(window.requestQuit)
+            return
+        }
         if (shell.item && runsInBackground()) {
             close.accepted = false
-            if (!shell.item.compose.flushDrafts()) return
-            hide()
-            if (!notificationPrefs.explainedBackground) {
-                notificationPrefs.explainedBackground = true
-                desktop.stillRunning()
-            }
+            keepInBackground()
             return
         }
         // A compose window keeps Hyperbox open, as in other mail apps; the last one to close
@@ -1053,6 +1102,30 @@ Window {
         active: Platform.contentUnderTitleBar && appearanceSettings.hideTitleBar
     }
 
+    // Windows: the window buttons, drawn by the app at the window's top-right corner over the
+    // header there, which keeps their room (WindowFrame).
+    WindowButtons {
+        id: windowButtons
+        z: 1000
+        window: window
+        visible: chrome.active && chrome.appButtons
+        anchors { top: parent.top; right: parent.right }
+        // The page at the corner, which sits in an island (6 px from the window's edges) in the
+        // Islands layout, except in a narrow window.
+        readonly property Item page: window.setupShown ? setup.item
+            : window.settingsOpen ? settingsView.item
+            : window.displayingCalendar ? calendar.item : shell.item
+        inset: page?.islands ? 6 : 0
+        cornerRadius: inset > 0 ? Theme.radiusMd : 0
+        // In line with the actions of the header below: the calendar toolbar (56 px), a compact
+        // list's title row, else the reader toolbar's and the pages' 48 px row.
+        center: window.settingsOpen || window.setupShown ? inset + rowHeight / 2
+            : window.displayingCalendar ? inset + 28
+            : (shell.item?.cornerActionsCenter ?? -1) >= 0 ? shell.item.cornerActionsCenter
+            : inset + rowHeight / 2
+    }
+    Binding { target: WindowFrame; property: "buttonsRoom"; value: windowButtons.visible ? windowButtons.buttonWidth * 3 : 0 }
+
     // The one entry for every explicit quit: Ctrl Q, the app menu's Quit (macOS), the tray's
     // or the menu bar item's Quit, the Dock menu's Quit and a quit from the system (Tray's
     // quitRequested), the More menu's Quit. It asks about unsent mail, saves the drafts, then
@@ -1071,12 +1144,16 @@ Window {
     // other apps too): the mail's own Ctrl Q cannot see the key there. On macOS the menu bar's
     // Quit owns the key (MacMenuBar): a second Ctrl Q here makes the key ambiguous, and Qt then
     // runs neither.
-    Shortcut {
-        sequence: "Ctrl+Q"
+    KeyAction {
+        action: "app.quit"
         enabled: !Platform.nativeMenuBar
             && (!shell.item || window.setupShown || window.settingsOpen || window.calendarOpen)
         onActivated: window.requestQuit()
     }
+    // On macOS a menu bar item takes an action's first key (MacMenuBar); these take its others.
+    KeyAction { action: "app.quit"; firstKeyInMenu: true; enabled: Platform.nativeMenuBar; onActivated: window.requestQuit() }
+    KeyAction { action: "app.newMessage"; firstKeyInMenu: true; enabled: Platform.nativeMenuBar && window.mailReady; onActivated: window.composeFromLaunch() }
+    KeyAction { action: "app.minimize"; firstKeyInMenu: true; enabled: Platform.nativeMenuBar; onActivated: window.showMinimized() }
     // The entry points of the native menu bar on macOS (MacMenuBar): what the rail, the keys and
     // the palette do, from the menu.
     function toggleSettings() {
@@ -1104,13 +1181,14 @@ Window {
 
     readonly property bool workspaceKeys: mailReady && !adding && !settingsOpen
         && (calendarPending || ((displayingCalendar ? calendar.item?.calendarKeys : shell.item?.mailKeys) ?? false))
-    Shortcut { sequence: "G,C"; enabled: window.workspaceKeys; onActivated: window.requestWorkspace(true, Qt.TabFocusReason) }
-    Shortcut { sequence: "G,M"; enabled: window.workspaceKeys; onActivated: window.requestWorkspace(false, Qt.TabFocusReason) }
+    KeyAction { action: "app.goCalendar"; enabled: window.workspaceKeys; onActivated: window.requestWorkspace(true, Qt.TabFocusReason) }
+    KeyAction { action: "app.goMail"; enabled: window.workspaceKeys; onActivated: window.requestWorkspace(false, Qt.TabFocusReason) }
     Shortcut { sequence: "Esc"; enabled: window.calendarPending && !window.settingsOpen; onActivated: window.requestWorkspace(false) }
 
     // Ctrl , opens Settings, and closes it again (design-system page SettingsNav).
-    Shortcut {
-        sequence: "Ctrl+,"
+    KeyAction {
+        action: "app.settings"
+        firstKeyInMenu: Platform.nativeMenuBar
         enabled: window.mailReady && !window.adding
         onActivated: window.toggleSettings()
     }

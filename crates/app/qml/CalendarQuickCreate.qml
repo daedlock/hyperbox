@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls as Controls
+import QtQuick.Templates as T
 import QtQuick.Layouts
 import Hyperbox
 import Hyperbox.Ui
@@ -23,10 +24,14 @@ CalendarQuickCard {
     property bool uncertain: false
     readonly property bool editing: !saving && !uncertain
     property bool addMeet: false
+    // An all-day event covers the whole day: it has no times, and the provider keeps it as a date.
+    property bool allDay: false
     readonly property var guests: guestField.guests
     signal cancelConsentRequested()
     property alias title: titleInput.text
     signal saveRequested(string calendar, string title, double start, double end, string requestId, string guestsJson, bool addMeet, string recurrenceJson)
+    // `endDate` is the day after the event's last day (YYYY-MM-DD), as iCalendar's DTEND is.
+    signal saveAllDayRequested(string calendar, string title, string startDate, string endDate, string requestId, string guestsJson, bool addMeet, string recurrenceJson)
     signal timeEdited(int first, int last)
     signal dismissed()
     // The draft's times in minutes after midnight; 1440 ends at midnight.
@@ -34,7 +39,7 @@ CalendarQuickCard {
     property int endMinute: lastMinute
     readonly property date start: atMinute(startMinute)
     readonly property date end: atMinute(endMinute)
-    readonly property bool validRange: startMinute >= 0 && endMinute > startMinute && start < end
+    readonly property bool validRange: allDay || startMinute >= 0 && endMinute > startMinute && start < end
         && start.getHours() * 60 + start.getMinutes() === startMinute
         && (endMinute === 1440 || end.getHours() * 60 + end.getMinutes() === endMinute)
     readonly property bool canSave: !saving && title.trim().length > 0 && validRange
@@ -46,7 +51,7 @@ CalendarQuickCard {
     }
     function draftFields() {
         return { title, calendarKey, requestId,
-            guestText: guestField.text, guestList: guestField.guests, addMeet, uncertain: uncertain || saving, errorText,
+            guestText: guestField.text, guestList: guestField.guests, addMeet, allDay, uncertain: uncertain || saving, errorText,
             repeat: { preset: repeatForm.preset, frequency: repeatForm.frequency, weekdays: repeatForm.weekdays,
                 ending: repeatForm.ending, monthly: repeatForm.monthly, until: Qt.formatDate(repeatForm.until,"yyyy-MM-dd"),
                 interval: repeatForm.intervalText, count: repeatForm.countText } }
@@ -56,7 +61,7 @@ CalendarQuickCard {
         // The draft's own `first` and `last` came back as firstMinute and lastMinute.
         startMinute = firstMinute; endMinute = lastMinute
         guestField.reset(fields.guestList ?? []); guestField.text = fields.guestText; guestField.adding = !!fields.guestText
-        addMeet = fields.addMeet; uncertain = fields.uncertain; errorText = fields.errorText
+        addMeet = fields.addMeet; allDay = fields.allDay ?? false; uncertain = fields.uncertain; errorText = fields.errorText
         const repeat = fields.repeat
         repeatForm.preset = repeat.preset; repeatForm.frequency = repeat.frequency; repeatForm.weekdays = repeat.weekdays
         repeatForm.ending = repeat.ending; repeatForm.monthly = repeat.monthly
@@ -70,6 +75,7 @@ CalendarQuickCard {
         title = ""
         guestField.reset([])
         addMeet = false
+        allDay = false
         repeatForm.reset()
         uncertain = false
         waitingForGoogle = false
@@ -85,8 +91,16 @@ CalendarQuickCard {
         if (!guestField.commit()) { guestField.open(); return }
         saving = true
         errorText = ""
-        saveRequested(calendarKey, title.trim(), start.getTime(), end.getTime(), requestId,
-            JSON.stringify(guestField.emails), addMeet, repeatForm.rule ? JSON.stringify(repeatForm.rule) : "")
+        const guestsJson = JSON.stringify(guestField.emails)
+        const rule = repeatForm.rule ? JSON.stringify(repeatForm.rule) : ""
+        if (allDay) {
+            const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)
+            saveAllDayRequested(calendarKey, title.trim(), Qt.formatDate(day, "yyyy-MM-dd"),
+                Qt.formatDate(next, "yyyy-MM-dd"), requestId, guestsJson, addMeet, rule)
+        } else {
+            saveRequested(calendarKey, title.trim(), start.getTime(), end.getTime(), requestId,
+                guestsJson, addMeet, rule)
+        }
     }
     function finish(id, error, uncertainOutcome) {
         if (id !== requestId) return
@@ -151,9 +165,16 @@ CalendarQuickCard {
                     verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
                     text: Format.locale.toString(card.day, "dddd, MMMM d, yyyy")
                 }
+                AllDayCheck {
+                    id: allDayCheck; objectName: "calendarDraftAllDay"
+                    enabled: card.editing
+                    checked: card.allDay
+                    onClicked: card.allDay = !card.allDay
+                }
             }
             CalendarFormRow {
                 // EventTimeStart, EventTimeEnd: each time opens the wheel over itself.
+                visible: !card.allDay
                 TimeButton {
                     id: startButton; objectName: "calendarDraftStart"; label: qsTr("Start time"); enabled: card.editing
                     minute: card.startMinute; clock: m => card.formatClock(m, false)
@@ -219,5 +240,37 @@ CalendarQuickCard {
             }
         }
         WheelScroller { flickable: scroll; enabled: scroll.contentHeight > scroll.height }
+    }
+
+    // EventCreate's "All day" (.event-all): the box and its muted 12 px label, one control at the
+    // end of the date row. A click on the label toggles the box too.
+    component AllDayCheck: T.AbstractButton {
+        id: toggle
+        // The card keeps the state; a click asks it to change.
+        checkable: false
+        text: qsTr("All day")
+        hoverEnabled: true
+        focusPolicy: Qt.StrongFocus
+        Accessible.role: Accessible.CheckBox
+        Accessible.checked: checked
+        implicitWidth: implicitContentWidth
+        implicitHeight: Theme.controlMd
+        contentItem: RowLayout {
+            spacing: 5
+            Checkbox {
+                checkable: false; focusPolicy: Qt.NoFocus
+                checked: toggle.checked; enabled: toggle.enabled
+                forceState: toggle.down ? "active" : toggle.hovered ? "hover" : ""
+                text: toggle.text
+                Accessible.ignored: true
+                onClicked: toggle.clicked()
+            }
+            Label {
+                style: Theme.text.caption
+                color: toggle.hovered && toggle.enabled ? Theme.fg : Theme.fgMuted
+                text: toggle.text
+            }
+        }
+        FocusRing { anchors.fill: parent; radius: Theme.radiusXs; visible: toggle.visualFocus }
     }
 }

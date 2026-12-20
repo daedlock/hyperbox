@@ -1,5 +1,6 @@
 # A pull request from outside the team must name an issue with the `accepted` label
-# (CONTRIBUTING.md, "Before you open a pull request"). Without one, it closes with a link to the rule.
+# (CONTRIBUTING.md, "Before you open a pull request"). Without one, it closes with a link to the rule,
+# unless a maintainer reopened or edited it.
 # pull_request_target runs this file from main and never checks out the pull request's code.
 name: Accepted issue
 
@@ -24,6 +25,18 @@ jobs:
             if (pr.state !== 'open') return
             // A maintainer can let one through by putting `accepted` on the pull request itself.
             if (pr.labels.some(l => l.name === 'accepted')) return
+            // A maintainer who reopens or edits it has let it through too. A reopen also puts `accepted` on it,
+            // so a later edit by its author does not close it again.
+            const sender = context.payload.sender.login
+            if (sender !== pr.user.login) {
+              const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ ...context.repo, username: sender })
+              if (['admin', 'maintain', 'write'].includes(data.permission)) {
+                if (context.payload.action === 'reopened') {
+                  await github.rest.issues.addLabels({ ...context.repo, issue_number: pr.number, labels: ['accepted'] })
+                }
+                return
+              }
+            }
             const refs = [...(pr.body ?? '').matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi)].map(m => Number(m[1]))
             for (const issue_number of refs) {
               try {

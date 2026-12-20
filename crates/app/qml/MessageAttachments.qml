@@ -316,7 +316,7 @@ QtObject {
                 height: visible ? implicitHeight : 0
                 text: qsTr("Open in app")
                 icon.name: "external"
-                kbd: "Ctrl O"
+                kbd: Keymap.hint("attachment.openInApp")
                 enabled: fileMenu.unavailable === ""
                 reason: fileMenu.unavailable
                 onTriggered: root.openFile(fileMenu.message, fileMenu.file)
@@ -334,7 +334,7 @@ QtObject {
             MenuItem {
                 text: qsTr("Save")
                 icon.name: "download"
-                kbd: "Ctrl S"
+                kbd: Keymap.hint("attachment.save")
                 enabled: fileMenu.unavailable === ""
                 reason: fileMenu.unavailable
                 onTriggered: root.saveFile(fileMenu.message, fileMenu.file)
@@ -342,7 +342,7 @@ QtObject {
             MenuItem {
                 text: qsTr("Copy")
                 icon.name: "copy"
-                kbd: "Ctrl C"
+                kbd: Keymap.hint("attachment.copy")
                 enabled: fileMenu.unavailable === ""
                 reason: fileMenu.unavailable
                 onTriggered: root.copyFile(fileMenu.message, fileMenu.file)

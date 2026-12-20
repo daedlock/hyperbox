@@ -228,7 +228,7 @@ Item {
 
     // .hb-fold__count: 13/18, 500 (no token has this pair).
     readonly property QtObject countStyle: Theme.TextStyle {
-        font: Qt.font({ family: Theme.fontSans, pixelSize: 13, weight: 500 })
-        lineHeight: 18
+        font: Qt.font({ family: Theme.fontSans, pixelSize: Theme.px(13), weight: 500 })
+        lineHeight: Theme.px(18)
     }
 }

@@ -19,7 +19,8 @@ T.Control {
     property string placeholderText: qsTr("Search mail")
     property var chips: []
     property bool clearable: false
-    property string kbd: "/"
+    // The hint of the key that focuses the field (`Keymap.hint("workspace.search")`).
+    property string kbd: ""
     // Draws a state without input, for the gallery and the state matrix: hover | focus.
     property string forceState: ""
     // Names for the addresses in from: and to: chips, by lowercase address.

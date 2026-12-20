@@ -57,7 +57,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use hyperbox_core::debug_fetch::{self, Tag};
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout};
 
 use hyperbox_core::contract::model::{Flags, MailSemantics};
 use hyperbox_core::contract::query::Query;
@@ -82,6 +82,10 @@ use session::Session;
 
 /// A kept connection that was quiet this long is checked with NOOP before use.
 const IDLE_CHECK: Duration = Duration::from_secs(60);
+/// How long that NOOP may take. One round trip takes well under a second; a connection that a
+/// network change or a suspend left dead never answers, and the read limit (two minutes) would
+/// hold a person's open for all of it.
+const ALIVE_CHECK: Duration = Duration::from_secs(5);
 
 /// Reader connections at most, when the cap leaves room for them.
 const READERS: usize = 2;
@@ -213,7 +217,10 @@ impl ImapSource {
     async fn connection_in(&self, slot: &mut Option<Session>, lane: Lane) -> Result<Session> {
         if let Some(mut kept) = slot.take().filter(Session::usable) {
             kept.lane = lane;
-            if kept.last_used.elapsed() < IDLE_CHECK || kept.noop().await.is_ok() {
+            if !self.went_quiet(&kept)
+                || matches!(timeout(ALIVE_CHECK, kept.noop()).await, Ok(Ok(())))
+            {
+                kept.handed_out = Some(self.stamp());
                 return Ok(kept);
             }
         }
@@ -232,7 +239,30 @@ impl ImapSource {
             });
         }
         session.use_gmail = self.gmail;
+        session.handed_out = Some(self.stamp());
         Ok(session)
+    }
+
+    fn stamp(&self) -> (u64, std::time::Instant) {
+        (self.clock.now(), std::time::Instant::now())
+    }
+
+    /// The kept connection was quiet for `IDLE_CHECK`. A suspend stops the monotonic clock, so
+    /// after hours of sleep `last_used` reads a moment ago; the wall clock runs on in a suspend,
+    /// and the gap between the two clocks since the last hand-out is the time asleep.
+    fn went_quiet(&self, kept: &Session) -> bool {
+        if kept.last_used.elapsed() >= IDLE_CHECK {
+            return true;
+        }
+        let Some((wall, at)) = kept.handed_out else {
+            return true;
+        };
+        let asleep = self
+            .clock
+            .now()
+            .abs_diff(wall)
+            .abs_diff(at.elapsed().as_secs());
+        asleep >= IDLE_CHECK.as_secs()
     }
 
     /// Keeps the connection unless the error leaves its state unknown.

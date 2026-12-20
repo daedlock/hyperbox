@@ -242,6 +242,9 @@ async fn resolve(server: &Server) -> Result<(), ProblemKind> {
 }
 
 fn kind_of(error: &Error, refusal: &Refusal) -> ProblemKind {
+    // The server's own words go in the log: a report then shows why a sign-in failed (a
+    // provider that wants an app password often says so). The errors hold no secret.
+    log::warn!("account setup: {error}");
     let refused = *refusal
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);

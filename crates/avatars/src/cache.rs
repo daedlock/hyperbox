@@ -41,6 +41,30 @@ impl Cache {
         Ok(Self(Arc::new(Mutex::new(conn))))
     }
 
+    /// This install's salt, made at first use.
+    pub fn salt(&self) -> io::Result<[u8; 32]> {
+        let db = self
+            .0
+            .lock()
+            .map_err(|_| io::Error::other("avatar cache unavailable"))?;
+        db.execute_batch("CREATE TABLE IF NOT EXISTS salt (value BLOB NOT NULL);")
+            .map_err(io::Error::other)?;
+        let stored: Option<Vec<u8>> = db
+            .query_row("SELECT value FROM salt", [], |row| row.get(0))
+            .optional()
+            .map_err(io::Error::other)?;
+        if let Some(salt) = stored.and_then(|v| <[u8; 32]>::try_from(v).ok()) {
+            return Ok(salt);
+        }
+        let mut salt = [0; 32];
+        getrandom::fill(&mut salt).map_err(|_| io::Error::other("no random source"))?;
+        db.execute_batch("DELETE FROM salt;")
+            .map_err(io::Error::other)?;
+        db.execute("INSERT INTO salt (value) VALUES (?1)", [salt])
+            .map_err(io::Error::other)?;
+        Ok(salt)
+    }
+
     async fn run<T: Send + 'static>(
         &self,
         f: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,

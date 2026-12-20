@@ -1,4 +1,5 @@
 import QtQuick
+import QtTest
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
@@ -14,6 +15,7 @@ Item {
     property real unreadThread: -1
     property real shownAt: 0
 
+    TestEvent { id: input }
     AppShell { id: shell; anchors.fill: parent }
     // The moment the content shows: a step runs only once the layout settles, and the newest card's
     // open motion keeps it busy for a while.
@@ -51,7 +53,8 @@ Item {
                 check(reader() !== null, "the shell's reader")
                 const i = row("Re: March invoice")
                 test.unreadThread = shell.threads.threadId(i)
-                shell.listPane.currentIndex = i
+                const item = shell.listPane.listView.itemAtIndex(i)
+                input.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
                 // The read has not answered yet: the reader shows nothing.
                 reader().open(-1)
             }},

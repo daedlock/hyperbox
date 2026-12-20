@@ -102,7 +102,7 @@ Surface {
             Layout.fillWidth: true
             Layout.bottomMargin: 14
             spacing: 6
-            Label { style: Theme.text.label; lineHeight: 20; text: Format.locale.toString(root.day, "dddd, MMMM d") }
+            Label { style: Theme.text.label; lineHeight: Theme.px(20); text: Format.locale.toString(root.day, "dddd, MMMM d") }
             IconButton { objectName: "bookingFreeDayBefore"; size: "sm"; icon.name: "chevron-left"; text: qsTr("Day before"); onClicked: root.shift(-1) }
             IconButton { objectName: "bookingFreeNextDay"; size: "sm"; icon.name: "chevron-right"; text: qsTr("Next day"); onClicked: root.shift(1) }
             Label {

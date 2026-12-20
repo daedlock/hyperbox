@@ -153,7 +153,7 @@ Rectangle {
             BookingGrid {
                 Layout.fillWidth: true
                 label: qsTr("Your week")
-                labelExtras: [Label { style: Theme.text.labelSm; lineHeight: 24; color: Theme.fgSubtle; text: BookingKit.zoneLabel(hours.schedule.timezone) }]
+                labelExtras: [Label { style: Theme.text.labelSm; lineHeight: Theme.px(24); color: Theme.fgSubtle; text: BookingKit.zoneLabel(hours.schedule.timezone) }]
                 form: [BookingHoursStep {
                     Layout.fillWidth: true
                     title: qsTr("Hours")

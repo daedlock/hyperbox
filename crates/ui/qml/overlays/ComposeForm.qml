@@ -194,45 +194,34 @@ T.Control {
     Accessible.role: Accessible.Dialog
     Accessible.name: control.title
 
+    // Esc: the drop target first, then the window's form closes.
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_A && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && control.canAttach) {
-            control.attachClicked()
-            event.accepted = true
-            return
-        }
-        if (event.key === Qt.Key_Escape && dropTarget.active) {
+        if (event.key === Qt.Key_Escape && dropTarget.active)
             dropTarget.cancel()
-            event.accepted = true
-            return
-        }
-        if (event.key === Qt.Key_Escape && control.windowed && event.modifiers === Qt.NoModifier) {
+        else if (event.key === Qt.Key_Escape && control.windowed && event.modifiers === Qt.NoModifier)
             control.closeClicked()
-            event.accepted = true
+        else
             return
-        }
-        if (event.key === Qt.Key_E && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && control.canUseEditor) {
-            control.editorRequested()
-            event.accepted = true
-            return
-        }
-        if (event.key === Qt.Key_L && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier) && control.canSendLater) {
-            control.openSendMenu()
-            event.accepted = true
-            return
-        }
-        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
-            event.accepted = true
-            if (event.modifiers & Qt.ShiftModifier) {
-                if (control.canPopOut)
-                    control.popOutClicked()
-            } else if (event.modifiers & Qt.AltModifier) {
-                if (control.canSendAndArchive && control.send(null, true))
-                    sendButton.pulse()
-            } else if (control.send()) {
-                sendButton.pulse()
-            }
-        }
+        event.accepted = true
     }
+    // The composer's keys (the keymap's compose.*) while the focus is in the form. Shortcuts, not
+    // a key handler: a field takes every key that types a character first, and Alt S typed an "s".
+    readonly property bool keysOn: !inert && visible && holdsFocus(Window.activeFocusItem)
+    function holdsFocus(item) {
+        for (let i = item; i; i = i.parent)
+            if (i === control) return true
+        return false
+    }
+    KeyAction { action: "compose.attach"; enabled: control.keysOn && control.canAttach; onActivated: control.attachClicked() }
+    KeyAction { action: "compose.externalEditor"; enabled: control.keysOn && control.canUseEditor; onActivated: control.editorRequested() }
+    KeyAction { action: "compose.sendLater"; enabled: control.keysOn && control.canSendLater; onActivated: control.openSendMenu() }
+    KeyAction { action: "compose.popOut"; enabled: control.keysOn; onActivated: if (control.canPopOut) control.popOutClicked() }
+    KeyAction {
+        action: "compose.sendAndArchive"
+        enabled: control.keysOn
+        onActivated: if (control.canSendAndArchive && control.send(null, true)) sendButton.pulse()
+    }
+    KeyAction { action: "compose.send"; enabled: control.keysOn; onActivated: if (control.send()) sendButton.pulse() }
 
     // While inert: typing goes nowhere (a letter is no shortcut, as in the editor), and a press
     // reaches no control.
@@ -304,7 +293,7 @@ T.Control {
                 onCard: true
                 icon.name: "external"
                 text: qsTr("Open in its own window")
-                kbd: "Ctrl Shift Enter"
+                kbd: Keymap.hint("compose.popOut")
                 onClicked: control.popOutClicked()
             }
             IconButton {
@@ -533,7 +522,7 @@ T.Control {
                 onCard: true
                 icon.name: "paperclip"
                 text: qsTr("Attach files")
-                kbd: "Ctrl Shift A"
+                kbd: Keymap.hint("compose.attach")
                 onClicked: control.attachClicked()
             }
             IconButton {

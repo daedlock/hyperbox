@@ -36,7 +36,7 @@ FocusScope {
     // Rich text only for its fixed line height: the file's text is escaped, so nothing in it is
     // ever read as markup.
     function escaped(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
-    readonly property int lineHeight: prose ? 22 : 20
+    readonly property int lineHeight: Theme.px(prose ? 22 : 20)
     readonly property string css: `white-space:${wrap || prose ? "pre-wrap" : "pre"}; line-height:${lineHeight}px`
 
     StyleMetrics {
@@ -108,9 +108,9 @@ FocusScope {
                         rightPadding: 16
                         horizontalAlignment: Text.AlignRight
                         style: Theme.text.monoQuery
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.px(13)
                         font.weight: Font.Normal
-                        lineHeight: 20
+                        lineHeight: root.lineHeight
                         color: Theme.fgSubtle
                         font.features: { "tnum": 1 }
                         text: Array.from({ length: root.lineCount }, (_, i) => i + 1).join("\n")
@@ -129,7 +129,7 @@ FocusScope {
                         textFormat: TextEdit.RichText
                         wrapMode: root.wrap || root.prose ? TextEdit.WordWrap : TextEdit.NoWrap
                         font.family: root.prose ? Theme.fontSans : Theme.fontMono
-                        font.pixelSize: root.prose ? 14 : 13
+                        font.pixelSize: Theme.px(root.prose ? 14 : 13)
                         color: Theme.fg
                         selectionColor: Theme.highlight
                         selectedTextColor: Theme.fg

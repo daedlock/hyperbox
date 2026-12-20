@@ -146,7 +146,7 @@ SettingGroup {
             TextField {
                 id: field
                 objectName: "editorCommandField"
-                Layout.preferredWidth: 240
+                Layout.preferredWidth: Theme.px(240)
                 label: qsTr("Editor")
                 hideLabel: true
                 text: root.advanced.editorCommand

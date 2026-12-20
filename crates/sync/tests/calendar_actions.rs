@@ -436,8 +436,11 @@ impl Profile {
             change: Change::Create(NewEvent {
                 id: uid.into(),
                 title: title.into(),
-                start_ms: start,
-                end_ms: start + 3_600_000,
+                when: When::Timed {
+                    start,
+                    end: start + 3_600_000,
+                    timezone: "UTC".into(),
+                },
                 guests: vec![],
                 add_meet: meet,
                 repeat: None,

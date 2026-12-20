@@ -86,7 +86,7 @@ Item {
                         TapHandler { onTapped: root.asked(root.ideas[option.index]) }
                         RowLayout {
                             anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
-                            Label { Layout.fillWidth: true; style: Theme.text.row; lineHeight: 16; text: root.ideas[option.index]; elide: Text.ElideRight }
+                            Label { Layout.fillWidth: true; style: Theme.text.row; lineHeight: Theme.px(16); text: root.ideas[option.index]; elide: Text.ElideRight }
                             Kbd { visible: option.current; keys: "Enter"; shown: true }
                         }
                     }
@@ -145,7 +145,7 @@ Item {
                     Layout.fillHeight: true
                     verticalAlignment: TextInput.AlignVCenter
                     font.family: Theme.fontSans
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.px(13)
                     color: Theme.fg
                     selectionColor: Theme.accentSoft
                     selectedTextColor: Theme.accentOnSoft
@@ -282,7 +282,7 @@ Item {
                         id: turnOnText
                         anchors.centerIn: parent
                         style: Theme.text.label
-                        lineHeight: 18
+                        lineHeight: Theme.px(18)
                         text: qsTr("Turn on AI")
                     }
                     Rectangle {

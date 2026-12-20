@@ -242,8 +242,8 @@ RowLayout {
                             id: codeLabel
                             anchors.centerIn: parent
                             style: Theme.TextStyle {
-                                font: Qt.font({ family: Theme.fontMono, pixelSize: 12, weight: 500 })
-                                lineHeight: 16
+                                font: Qt.font({ family: Theme.fontMono, pixelSize: Theme.px(12), weight: 500 })
+                                lineHeight: Theme.px(16)
                             }
                             color: Theme.fg
                             text: "git pull"

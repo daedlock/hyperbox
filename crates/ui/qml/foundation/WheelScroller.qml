@@ -56,6 +56,11 @@ Item {
     readonly property real reboundPeriod: 1.6
     readonly property real reboundAmplitude: 0.31
 
+    // The person uses the view: a press on it (a right press only asks for a menu), or a scroll with the wheel, the touchpad or a reading
+    // key, also where the view is at its end. A touchpad's momentum does not count: it goes on after
+    // the fingers lift, and can reach content that opened since.
+    signal used()
+
     // The view moves now: a wheel step, a touchpad move or a glide. A scroll bar shows on it.
     readonly property bool scrolling: step.running || glide.running || home.running || recent.running
     // Finger travel past an end, in content px: positive past the start.
@@ -131,6 +136,7 @@ Item {
         // A mouse notch (or a new scroll's begin) ends a stretch whose lift never came.
         if (!fingers) springBack()
         const dy = fingers ? wheel.pixelDelta.y * touchpadFactor : wheel.angleDelta.y / 120 * notch()
+        if (dy !== 0 && wheel.phase !== Qt.ScrollMomentum) used()
         if (fingers && overStretch(dy, wheel)) {
             wheel.accepted = true
             return
@@ -285,6 +291,7 @@ Item {
         }
         if ((dy > 0 && y <= minY()) || (dy < 0 && y >= maxY())) return
         event.accepted = true
+        used()
         scrollBy(dy)
     }
 
@@ -391,6 +398,7 @@ Item {
         acceptedButtons: Qt.AllButtons
         onActiveChanged: {
             if (!active) return
+            if (!(point.pressedButtons & Qt.RightButton)) root.used()
             root.stop()
             root.springBack()
         }

@@ -11,7 +11,7 @@ T.TextField {
     selectByMouse: true
     color: Theme.fg; selectionColor: Theme.accentSoft; selectedTextColor: Theme.accentOnSoft
     renderType: Text.NativeRendering
-    font.family: Theme.fontSans; font.pixelSize: 24; font.weight: Font.DemiBold; font.letterSpacing: -0.8
+    font.family: Theme.fontSans; font.pixelSize: Theme.px(24); font.weight: Font.DemiBold; font.letterSpacing: -0.8
     // .event-title:focus-visible: a line under the title while it has the focus.
     background: Item {
         Rectangle {

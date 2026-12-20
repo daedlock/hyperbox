@@ -43,7 +43,7 @@ GridLayout {
         RowLayout {
             Layout.fillWidth: true
             Layout.bottomMargin: 8
-            Label { Layout.fillWidth: true; style: Theme.text.labelSm; lineHeight: 24; color: Theme.fgSubtle; text: root.label }
+            Label { Layout.fillWidth: true; style: Theme.text.labelSm; lineHeight: Theme.px(24); color: Theme.fgSubtle; text: root.label }
             RowLayout { id: extras; visible: children.length > 0 }
         }
         ColumnLayout { id: drawingColumn; Layout.fillWidth: true; spacing: 0 }

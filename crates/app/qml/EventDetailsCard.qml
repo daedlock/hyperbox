@@ -136,7 +136,7 @@ CalendarPopover {
         event = null
         dismissed()
     }
-    Shortcut {sequence:"E";enabled:card.opened && !!card.event?.editable;onActivated:card.editRequested(card.event)}
+    KeyAction { action: "calendar.editEvent"; enabled: card.opened && !!card.event?.editable; onActivated: card.editRequested(card.event) }
     background: Surface {
         radius: Theme.radiusXl
         level: Theme.shadow.popover
@@ -170,7 +170,7 @@ CalendarPopover {
                 }
                 IconButton {
                     visible: (card.event?.editable ?? false) && !card.booking
-                    size: "sm"; icon.name: "pencil"; kbd: "E"
+                    size: "sm"; icon.name: "pencil"; kbd: Keymap.hint("calendar.editEvent")
                     text: card.event?.recurringInstance ? qsTr("Edit this occurrence") : qsTr("Edit event")
                     onClicked: card.editRequested(card.event)
                 }
@@ -193,8 +193,8 @@ CalendarPopover {
                 Layout.fillWidth: true
                 text: card.event?.title ?? ""
                 style: Theme.text.title
-                font.pixelSize: 24
-                lineHeight: 30
+                font.pixelSize: Theme.px(24)
+                lineHeight: Theme.px(30)
                 font.strikeout: card.cancelled
                 wrapMode: Text.WordWrap
             }
@@ -237,12 +237,12 @@ CalendarPopover {
                         Layout.fillWidth: true
                         spacing: 8
                         Icon { name: "alert"; size: 16; color: Theme.warning }
-                        Label { Layout.fillWidth: true; text: card.conflict?.head ?? ""; style: Theme.text.heading; font.pixelSize: 13; wrapMode: Text.WordWrap }
+                        Label { Layout.fillWidth: true; text: card.conflict?.head ?? ""; style: Theme.text.heading; font.pixelSize: Theme.px(13); wrapMode: Text.WordWrap }
                     }
                     Label {
                         Layout.fillWidth: true; Layout.leftMargin: 24; Layout.topMargin: 2
                         text: card.conflict?.body ?? ""
-                        style: Theme.text.caption; lineHeight: 18; color: Theme.fgMuted; wrapMode: Text.WordWrap
+                        style: Theme.text.caption; lineHeight: Theme.px(18); color: Theme.fgMuted; wrapMode: Text.WordWrap
                     }
                     GridLayout {
                         visible: (card.conflict?.rows ?? []).length > 0
@@ -294,14 +294,14 @@ CalendarPopover {
                             id: refusedLabel
                             Layout.fillWidth: true
                             text: qsTr("%1 refused your version. Use theirs, or edit the event to make a new version.").arg(card.conflict?.provider ?? "")
-                            style: Theme.text.caption; lineHeight: 18; wrapMode: Text.WordWrap
+                            style: Theme.text.caption; lineHeight: Theme.px(18); wrapMode: Text.WordWrap
                         }
                     }
                     Label {
                         visible: card.askGuests
                         Layout.fillWidth: true; Layout.leftMargin: 24; Layout.topMargin: 10
                         text: (card.conflict?.guests ?? 0) === 1 ? qsTr("Send to 1 guest?") : qsTr("Send to %1 guests?").arg(card.conflict?.guests ?? 0)
-                        style: Theme.text.caption; lineHeight: 18; wrapMode: Text.WordWrap
+                        style: Theme.text.caption; lineHeight: Theme.px(18); wrapMode: Text.WordWrap
                     }
                     RowLayout {
                         Layout.leftMargin: 24; Layout.topMargin: 10

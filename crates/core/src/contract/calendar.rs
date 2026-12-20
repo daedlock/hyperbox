@@ -520,16 +520,57 @@ pub struct RepeatRule {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", try_from = "NewEventRow")]
 pub struct NewEvent {
     /// The client id: a retry of the same create never makes a second event.
     pub id: String,
     pub title: String,
-    pub start_ms: i64,
-    pub end_ms: i64,
+    /// A timed event or an all-day one (contract v19). A timed series repeats in its zone.
+    pub when: When,
     pub guests: Vec<String>,
     pub add_meet: bool,
     pub repeat: Option<RepeatRule>,
+}
+
+/// A queued create as stored: before contract v19 a create had only `startMs` and `endMs`, a
+/// timed event in the series' zone (UTC for a single event).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NewEventRow {
+    id: String,
+    title: String,
+    when: Option<When>,
+    start_ms: Option<i64>,
+    end_ms: Option<i64>,
+    guests: Vec<String>,
+    add_meet: bool,
+    repeat: Option<RepeatRule>,
+}
+
+impl TryFrom<NewEventRow> for NewEvent {
+    type Error = &'static str;
+
+    fn try_from(row: NewEventRow) -> std::result::Result<Self, Self::Error> {
+        let when = match (row.when, row.start_ms, row.end_ms) {
+            (Some(when), None, None) => when,
+            (None, Some(start), Some(end)) => When::Timed {
+                start,
+                end,
+                timezone: (row.repeat.as_ref())
+                    .map_or("UTC", |r| r.timezone.as_str())
+                    .into(),
+            },
+            _ => return Err("a new event has `when` or `startMs` and `endMs`"),
+        };
+        Ok(Self {
+            id: row.id,
+            title: row.title,
+            when,
+            guests: row.guests,
+            add_meet: row.add_meet,
+            repeat: row.repeat,
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -849,6 +890,38 @@ fn not_writable() -> super::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_create_queued_before_all_day_events_still_loads_as_a_timed_event() {
+        let row = |extra: &str| {
+            format!(r#"{{"id":"r1","title":"T","guests":[],"addMeet":false,{extra}}}"#)
+        };
+        let old: NewEvent =
+            serde_json::from_str(&row(r#""startMs":1,"endMs":2,"repeat":null"#)).unwrap();
+        assert_eq!(
+            old.when,
+            When::Timed {
+                start: 1,
+                end: 2,
+                timezone: "UTC".into()
+            }
+        );
+        let series: NewEvent = serde_json::from_str(&row(
+            r#""startMs":1,"endMs":2,"repeat":{"draft":"{}","timezone":"Africa/Cairo"}"#,
+        ))
+        .unwrap();
+        assert!(matches!(series.when, When::Timed { timezone, .. } if timezone == "Africa/Cairo"));
+        let all_day = NewEvent {
+            when: When::AllDay {
+                start: "2026-12-20".into(),
+                end: "2026-12-21".into(),
+            },
+            ..old
+        };
+        let json = serde_json::to_string(&all_day).unwrap();
+        assert_eq!(serde_json::from_str::<NewEvent>(&json).unwrap(), all_day);
+        assert!(serde_json::from_str::<NewEvent>(&row(r#""startMs":1"#)).is_err());
+    }
 
     #[test]
     fn rows_stored_by_the_first_calendar_build_still_load_and_keep_their_json() {

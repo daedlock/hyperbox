@@ -11,6 +11,7 @@ Row {
     property int tone: 1
     property string iconPath
     property string letter
+    property url avatar
     property string name
     property string address
     property QtObject style: Theme.text.caption
@@ -25,7 +26,8 @@ Row {
         glyph: root.iconPath !== "" || root.letter !== ""
         iconPath: root.iconPath
         letter: root.letter
-        size: 12
+        avatar: root.avatar
+        size: root.avatar.toString().length > 0 ? 15 : 12
     }
     Label {
         anchors.verticalCenter: parent.verticalCenter

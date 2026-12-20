@@ -113,6 +113,13 @@ pub(crate) async fn run(worker: &Worker, source: Arc<dyn CalendarSource>, mut he
             // A calendar that failed keeps the account from showing as synced; the changes of
             // the others are saved, and the queued changes still go.
             synced = result.is_ok();
+            // The whole refresh failed, not one calendar. An offline or busy server comes and goes,
+            // and the app shows it.
+            if let Err(error) = &result
+                && !error.is_transient()
+            {
+                log::warn!("A calendar refresh failed: {error}");
+            }
             let result = result.and_then(|failure| failure.map_or(Ok(()), Err));
             if let Err(error) = &result {
                 worker.block(Service::Calendar, error);

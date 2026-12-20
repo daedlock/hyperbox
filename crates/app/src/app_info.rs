@@ -18,10 +18,10 @@ pub mod qobject {
         #[qproperty(QString, profile, READ, CONSTANT)]
         #[qproperty(
             bool,
-            company_logos_available,
+            logo_dev_available,
             READ,
             CONSTANT,
-            cxx_name = "companyLogosAvailable"
+            cxx_name = "logoDevAvailable"
         )]
         /// Started with `--background` (start at login): the window loads but does not
         /// show until the user opens Hyperbox.
@@ -43,7 +43,7 @@ use hyperbox_desktop::notifications::BACKGROUND_FLAG;
 pub struct AppInfoRust {
     version: QString,
     profile: QString,
-    company_logos_available: bool,
+    logo_dev_available: bool,
     start_hidden: bool,
     settings_file: QUrl,
     report_url: QUrl,
@@ -53,7 +53,7 @@ pub struct AppInfoRust {
 impl Default for AppInfoRust {
     fn default() -> Self {
         Self {
-            company_logos_available: crate::sender_photo::logo_dev_token().is_some(),
+            logo_dev_available: crate::sender_photo::logo_dev_token().is_some(),
             version: QString::from(hyperbox_core::version()),
             profile: QString::from(hyperbox_core::profile::NAME),
             start_hidden: std::env::args().any(|a| a == BACKGROUND_FLAG),

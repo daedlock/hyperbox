@@ -169,6 +169,9 @@ pub(crate) struct Session {
     /// (RFC 3501 §6.3.10).
     selected: Option<String>,
     pub(crate) last_used: Instant,
+    /// When the pool last handed it out, on the wall clock (seconds) and the monotonic one:
+    /// a suspend stops only the monotonic clock (`ImapSource::went_quiet`).
+    pub(crate) handed_out: Option<(u64, Instant)>,
     limits: Arc<Limits>,
     /// Who waits for this connection's commands now.
     pub(crate) lane: Lane,
@@ -239,6 +242,7 @@ impl Session {
             qresync: false,
             selected: None,
             last_used: Instant::now(),
+            handed_out: None,
             limits,
             lane: Lane::Sync,
         };
@@ -256,6 +260,7 @@ impl Session {
                 conn,
                 next_tag,
                 last_used,
+                handed_out,
                 limits,
                 lane,
                 ..
@@ -269,6 +274,7 @@ impl Session {
                 gmail_folders: None,
                 selected: None,
                 last_used,
+                handed_out,
                 limits,
                 lane,
             };

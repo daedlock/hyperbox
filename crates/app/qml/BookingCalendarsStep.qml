@@ -46,7 +46,7 @@ ColumnLayout {
         horizontalAlignment: Text.AlignLeft
         maximumWidth: 320
         style: Theme.text.row
-        lineHeight: 20
+        lineHeight: Theme.px(20)
         color: Theme.fgMuted
         text: qsTr("Hyperbox never offers a time when one of these calendars is busy.")
     }
@@ -70,7 +70,7 @@ ColumnLayout {
                     Layout.minimumHeight: 32
                     spacing: 8
                     AccountMark { tone: accountBlock.modelData.tone }
-                    Label { style: Theme.text.label; lineHeight: 18; text: accountBlock.modelData.name }
+                    Label { style: Theme.text.label; lineHeight: Theme.px(18); text: accountBlock.modelData.name }
                     Label {
                         Layout.fillWidth: true
                         style: Theme.text.caption

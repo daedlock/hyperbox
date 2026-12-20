@@ -81,7 +81,7 @@ Surface {
             Rectangle {
                 implicitWidth: 24; implicitHeight: 24; radius: 12
                 color: Theme.surfaceSelected
-                Label { anchors.centerIn: parent; style: Theme.text.initials; lineHeight: 24; text: BookingKit.initials(root.hostName) }
+                Label { anchors.centerIn: parent; style: Theme.text.initials; lineHeight: Theme.px(24); text: BookingKit.initials(root.hostName) }
             }
             Label { style: Theme.text.label; color: Theme.fgMuted; text: root.hostName }
         }
@@ -92,8 +92,8 @@ Surface {
             Label {
                 Layout.fillWidth: true
                 style: Theme.text.subtitle
-                font.pixelSize: 18
-                lineHeight: 24
+                font.pixelSize: Theme.px(18)
+                lineHeight: Theme.px(24)
                 font.letterSpacing: -0.18
                 elide: Text.ElideRight
                 text: root.eventType.title || qsTr("Untitled")
@@ -141,7 +141,7 @@ Surface {
             spacing: 6
             RowLayout {
                 Layout.fillWidth: true
-                Label { Layout.fillWidth: true; style: Theme.text.heading; font.pixelSize: 13; text: Format.locale.toString(root.month, "MMMM yyyy") }
+                Label { Layout.fillWidth: true; style: Theme.text.heading; font.pixelSize: Theme.px(13); text: Format.locale.toString(root.month, "MMMM yyyy") }
                 Icon { name: "chevron-left"; size: 16; color: Theme.fgMuted }
                 Icon { name: "chevron-right"; size: 16; color: Theme.fgMuted }
             }
@@ -158,7 +158,7 @@ Surface {
                         Layout.preferredWidth: 1
                         horizontalAlignment: Text.AlignHCenter
                         style: Theme.text.labelSm
-                        lineHeight: 20
+                        lineHeight: Theme.px(20)
                         color: Theme.fgSubtle
                         text: modelData
                     }
@@ -182,7 +182,7 @@ Surface {
                                 anchors.centerIn: parent
                                 style: Theme.text.row
                                 font.weight: parent.parent.modelData.free ? Font.DemiBold : Font.Normal
-                                lineHeight: 28
+                                lineHeight: Theme.px(28)
                                 color: parent.parent.picked ? Theme.fgOnPrimary : parent.parent.modelData.free ? Theme.fg : Theme.fgDisabled
                                 text: parent.parent.modelData.n
                             }
@@ -197,7 +197,7 @@ Surface {
             spacing: 8
             Label {
                 style: Theme.text.heading
-                font.pixelSize: 13
+                font.pixelSize: Theme.px(13)
                 text: root.picked ? Format.locale.toString(root.picked.date, "dddd, MMM d") : qsTr("No free times in %1").arg(Format.locale.toString(root.month, "MMMM"))
             }
             GridLayout {
@@ -216,7 +216,7 @@ Surface {
                         color: "transparent"
                         border.width: 1
                         border.color: Theme.lineStrong
-                        Label { anchors.centerIn: parent; style: Theme.text.label; lineHeight: 30; font.features: { "tnum": 1 }; text: BookingKit.clock(parent.modelData) }
+                        Label { anchors.centerIn: parent; style: Theme.text.label; lineHeight: Theme.px(30); font.features: { "tnum": 1 }; text: BookingKit.clock(parent.modelData) }
                     }
                 }
             }

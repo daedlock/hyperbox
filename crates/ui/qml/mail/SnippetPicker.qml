@@ -49,12 +49,12 @@ T.Popup {
     }
     // The editor's keys (RichTextArea.keyHandler): whether the list takes `event`, then the key.
     function takes(event) {
-        if (event.key === Qt.Key_Semicolon && event.modifiers === Qt.ControlModifier) return true
+        if (Keymap.matches("editor.snippets", event)) return true
         if (!opened || event.modifiers !== Qt.NoModifier) return false
         return [Qt.Key_Up, Qt.Key_Down, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Tab, Qt.Key_Escape].includes(event.key)
     }
     function press(event) {
-        if (event.key === Qt.Key_Semicolon) {
+        if (Keymap.matches("editor.snippets", event)) {
             if (opened) close()
             else openHere()
         } else if (event.key === Qt.Key_Up) {

@@ -586,7 +586,7 @@ FocusScope {
             if (shown) card.choosing = ""
             conflictToastFor(choice.kind === "deleted" ? qsTr("Removed “%1”").arg(title)
                 : qsTr("Took the %1 version of “%2”").arg(provider).arg(title),
-                { action: qsTr("Undo"), kbd: "Z", lifetime: 6000, onAct: () => root.undoConflict(request) })
+                { action: qsTr("Undo"), kbd: Keymap.hint("app.undo"), lifetime: 6000, onAct: () => root.undoConflict(request) })
             break
         case "failed":
             if (choice.keep && shown) {
@@ -902,28 +902,28 @@ FocusScope {
         lastKey = { name: name, at: now }
         return result
     }
-    // The undo of "Use <Provider>'s", while its toast shows.
-    Shortcut {
-        sequence: "Z"
-        enabled: root.activePage && conflictToast.visible && conflictToast.kbd === "Z"
+    // The undo of "Use <Provider>'s", while its toast shows (only an undo toast has a key).
+    KeyAction {
+        action: "app.undo"
+        enabled: root.activePage && conflictToast.visible && conflictToast.kbd !== ""
         onActivated: { conflictToast.actionClicked(); conflictToast.close() }
     }
-    Shortcut { sequence: "?"; enabled: root.calendarKeys; onActivated: root.openShortcuts() }
-    Shortcut { sequence: "L"; enabled: root.activePage && !root.workspaceMenuOpen && (root.calendarKeys || root.navigationOpen); onActivated: root.toggleNavigation() }
+    KeyAction { action: "workspace.shortcuts"; enabled: root.calendarKeys; onActivated: root.openShortcuts() }
+    KeyAction { action: "workspace.toggleSidebar"; enabled: root.activePage && !root.workspaceMenuOpen && (root.calendarKeys || root.navigationOpen); onActivated: root.toggleNavigation() }
     Shortcut { sequence: "Escape"; enabled: root.navigationOpen && root.activePage && !root.workspaceMenuOpen; onActivated: root.closeNavigation() }
-    Shortcut { sequences: ["N", "Ctrl+N"]; enabled: root.calendarKeys && !!root.defaultCalendar; onActivated: root.createOnDate(root.viewDate) }
-    Shortcut { sequence: "D"; enabled: root.calendarKeys; onActivated: root.changeView("day", root.repeated("D"), "shortcut") }
-    Shortcut { sequence: "W"; enabled: root.calendarKeys; onActivated: root.changeView("week", root.repeated("W"), "shortcut") }
-    Shortcut { sequence: "M"; enabled: root.calendarKeys; onActivated: root.changeView("month", root.repeated("M"), "shortcut") }
-    Shortcut { sequence: "J"; enabled: root.calendarKeys; onActivated: root.stepRange(1, root.repeated("J")) }
-    Shortcut { sequence: "K"; enabled: root.calendarKeys; onActivated: root.stepRange(-1, root.repeated("K")) }
-    Shortcut { sequence: "T"; enabled: root.calendarKeys; onActivated: root.goToday(root.repeated("T")) }
-    Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; enabled: root.calendarKeys; onActivated: zoom.keyboard(1) }
-    Shortcut { sequence: "Ctrl+-"; enabled: root.calendarKeys; onActivated: zoom.keyboard(-1) }
-    // The mouse's Back and Forward buttons and Alt+Left/Right go to the previous and next range, as
-    // K and J and a committed swipe.
-    Shortcut { sequence: "Alt+Left"; enabled: root.calendarKeys; onActivated: root.stepRange(-1, root.repeated("Alt+Left")) }
-    Shortcut { sequence: "Alt+Right"; enabled: root.calendarKeys; onActivated: root.stepRange(1, root.repeated("Alt+Right")) }
+    KeyAction { action: "calendar.newEvent"; enabled: root.calendarKeys && !!root.defaultCalendar; onActivated: root.createOnDate(root.viewDate) }
+    KeyAction { action: "calendar.dayView"; enabled: root.calendarKeys; onActivated: root.changeView("day", root.repeated(action), "shortcut") }
+    KeyAction { action: "calendar.weekView"; enabled: root.calendarKeys; onActivated: root.changeView("week", root.repeated(action), "shortcut") }
+    KeyAction { action: "calendar.monthView"; enabled: root.calendarKeys; onActivated: root.changeView("month", root.repeated(action), "shortcut") }
+    KeyAction { action: "workspace.next"; enabled: root.calendarKeys; onActivated: root.stepRange(1, root.repeated(action)) }
+    KeyAction { action: "workspace.previous"; enabled: root.calendarKeys; onActivated: root.stepRange(-1, root.repeated(action)) }
+    KeyAction { action: "calendar.today"; enabled: root.calendarKeys; onActivated: root.goToday(root.repeated(action)) }
+    KeyAction { action: "view.zoomIn"; enabled: root.calendarKeys; onActivated: zoom.keyboard(1) }
+    KeyAction { action: "view.zoomOut"; enabled: root.calendarKeys; onActivated: zoom.keyboard(-1) }
+    // The mouse's Back and Forward buttons and Back and Forward's keys go to the previous and next
+    // range, as K and J and a committed swipe.
+    KeyAction { action: "app.back"; enabled: root.calendarKeys; onActivated: root.stepRange(-1, root.repeated(action)) }
+    KeyAction { action: "app.forward"; enabled: root.calendarKeys; onActivated: root.stepRange(1, root.repeated(action)) }
     TapHandler {
         acceptedButtons: Qt.BackButton | Qt.ForwardButton
         gesturePolicy: TapHandler.ReleaseWithinBounds
@@ -933,16 +933,16 @@ FocusScope {
     // Account n (from 1) in sidebar order, on or off: its calendars, or its onboarding (G 1 … G 9).
     Instantiator {
         model: 9
-        delegate: Shortcut {
+        delegate: KeyAction {
             required property int index
-            sequence: "G," + (index + 1)
+            action: "workspace.account" + (index + 1)
             enabled: root.calendarKeys && index < root.sidebarAccounts.length
             onActivated: root.chooseScope(root.sidebarAccounts[index].key)
         }
     }
     readonly property bool searchShown: toolbar.search.visible
     function focusSearch() { toolbar.search.input.forceActiveFocus() }
-    Shortcut { sequence: "/"; enabled: root.calendarKeys && root.searchShown; onActivated: root.focusSearch() }
+    KeyAction { action: "workspace.search"; enabled: root.calendarKeys && root.searchShown; onActivated: root.focusSearch() }
 
     component Block: CalendarEventBlock {
         id: entry
@@ -1504,6 +1504,10 @@ FocusScope {
                 root.writeKinds.set(id, "create")
                 if (recurrence) weekModel.createRecurringEvent(cal, title, start, end, id, guests, meet, recurrence)
                 else weekModel.createEvent(cal, title, start, end, id, guests, meet)
+            }
+            onSaveAllDayRequested: (cal, title, startDate, endDate, id, guests, meet, recurrence) => {
+                root.writeKinds.set(id, "create")
+                weekModel.createAllDayEvent(cal, title, startDate, endDate, id, guests, meet, recurrence)
             }
             onCancelConsentRequested: weekModel.cancelConsent()
             onDismissed: {

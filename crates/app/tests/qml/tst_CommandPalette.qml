@@ -123,6 +123,12 @@ Item {
     function caps(label) { return find(row(label), c => c.visible && c.keys !== undefined)?.keys ?? "" }
     function type(text) { for (const c of text) input.keyClickChar(c, Qt.NoModifier, -1) }
     function key(code, modifiers = Qt.NoModifier) { input.keyClick(code, modifiers, -1) }
+    // The palette's key. On macOS the menu bar's Command Palette item takes its first key and opens
+    // it as Main.openPalette does; a synthetic key never reaches the system's menu.
+    function paletteKey() {
+        if (!Platform.nativeMenuBar) key(Qt.Key_K, Qt.ControlModifier)
+        else if (center.keysEnabled && !center.commandPalette.visible) center.open()
+    }
     function eventBlock() { return find(page, i => i.visible && i.clicked !== undefined && i.occurrence?.key === "e:1") }
 
     StepDriver {
@@ -185,7 +191,7 @@ Item {
             } },
             { what: "Calendar: the focused event", until: () => !!eventBlock() && page.paletteKeys, then: () => {
                 eventBlock().forceActiveFocus(Qt.TabFocusReason)
-                key(Qt.Key_K, Qt.ControlModifier)
+                paletteKey()
             } },
             { what: "the event's actions, then Calendar, then the app", until: () => box.opened, then: () => {
                 check(titles().startsWith("Event,Calendar,Workspace,Appearance"), "Calendar groups, got " + titles())

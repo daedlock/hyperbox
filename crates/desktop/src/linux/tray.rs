@@ -230,6 +230,22 @@ mod tests {
     }
 
     #[test]
+    fn the_installed_glyphs_use_no_clip_path() {
+        // Qt's SVG reader draws the shapes inside a clipPath, so a Qt bar showed a black square.
+        let glyphs = [
+            include_str!(
+                "../../data/icons/hicolor/symbolic/apps/email.hyperbox.Hyperbox-symbolic.svg"
+            ),
+            include_str!(
+                "../../data/icons/hicolor/symbolic/apps/email.hyperbox.Hyperbox-clear-symbolic.svg"
+            ),
+        ];
+        for svg in glyphs {
+            assert!(!svg.contains("clipPath"));
+        }
+    }
+
+    #[test]
     fn the_item_names_the_glyphs_only_when_both_are_installed() {
         let home = tempfile::tempdir().unwrap();
         let system = tempfile::tempdir().unwrap();

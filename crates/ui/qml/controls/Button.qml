@@ -121,8 +121,8 @@ T.Button {
 
     // bundle.css sets the large button to 14 px; there is no token for it.
     readonly property QtObject largeLabel: Theme.TextStyle {
-        font: Qt.font({ family: Theme.fontSans, pixelSize: 14, weight: 500 })
-        lineHeight: 16
+        font: Qt.font({ family: Theme.fontSans, pixelSize: Theme.px(14), weight: 500 })
+        lineHeight: Theme.px(16)
     }
 
     background: Rectangle {

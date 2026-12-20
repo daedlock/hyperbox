@@ -32,7 +32,7 @@ Item {
     function quitKeys(item) {
         let found = []
         for (const object of item.resources)
-            if (object.sequence === "Ctrl+Q" && object.enabled) found.push(object)
+            if (Array.from(object.sequences ?? []).includes("Ctrl+Q") && object.enabled) found.push(object)
         for (const child of item.children) found = found.concat(quitKeys(child))
         return found
     }

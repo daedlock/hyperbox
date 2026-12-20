@@ -1790,9 +1790,11 @@ name = "hyperbox-avatars"
 version = "0.0.0-dev"
 dependencies = [
  "cc",
+ "getrandom 0.3.4",
  "hex",
  "image",
  "pkg-config",
+ "psl",
  "reqwest",
  "rusqlite",
  "sha2 0.10.9",
@@ -2010,6 +2012,7 @@ dependencies = [
  "hyperbox-providers",
  "hyperbox-sync",
  "imap-proto",
+ "log",
  "ring",
  "rustls",
  "serde",
@@ -2031,10 +2034,19 @@ dependencies = [
  "hyperbox-mime",
  "hyperbox-net",
  "jiff 0.2.43",
+ "psl",
  "reqwest",
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "hyperbox-keymap"
+version = "0.0.0-dev"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2191,7 +2203,10 @@ dependencies = [
  "cxx",
  "cxx-qt",
  "cxx-qt-build",
+ "cxx-qt-lib",
+ "hyperbox-keymap",
  "qt-build-utils",
+ "serde_json",
 ]
 
 [[package]]

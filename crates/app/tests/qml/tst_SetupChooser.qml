@@ -169,7 +169,7 @@ Item {
               } },
             { what: "a refused app password", until: () => flow.settled && flow.passwordField.error !== "",
               then: () => {
-                  check(flow.passwordField.error === "Fastmail did not accept this password. Check it, or make a new one.", "the words, got " + flow.passwordField.error)
+                  check(flow.passwordField.error === "Fastmail did not accept this app password. Your Fastmail password does not work here: make an app password in your Fastmail settings.", "the words, got " + flow.passwordField.error)
                   check(flow.primaryButton.text === "Try again", "Try again, got " + flow.primaryButton.text)
                   check(flow.passwordField.input.selectedText === flow.passwordField.text, "the password is selected")
                   events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1)

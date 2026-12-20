@@ -245,11 +245,13 @@ AppFrame {
         onPreviewsRequested: on => root.previewsRequested(on)
     }
 
-    // Open the current Thread; an unread one is read once it has been open for a moment. Its
-    // neighbors are read ahead, so J, K and the next thread after archive open at once.
+    // Open the current Thread; an unread one that the person chose is read once it has been open
+    // for a moment. Its neighbors are read ahead, so J, K and the next thread after archive open
+    // at once.
     onCurrentThreadChanged: {
         // The reader shows no thread: the visit ends, also when the same thread opens next.
         if (currentThread < 0) reading.observed = -1
+        else if (chosenThread !== currentThread) chosenThread = -1
         actions.dismiss()
         reader.open(currentThread)
         pane.follow()
@@ -316,10 +318,25 @@ AppFrame {
     // A background delivery can populate an empty list and select its first row.
     // Give the reader its normal read delay only while the person can see it.
     onReaderOnScreenChanged: readSoon()
+    // The thread the person chose in the list or used in the reader. Hyperbox opens threads by
+    // itself too (the newest one of a mailbox, the next one after an archive): such a thread stays
+    // unread until the person uses it, or mail nobody looked at would be marked read.
+    property real chosenThread: -1
+    function choose(thread) {
+        chosenThread = thread
+        readSoon()
+    }
+    function cursorMoved() {
+        if (!draftsView) choose(currentThread)
+    }
+    // Only the first use counts: a thread marked unread again stays unread while the person goes on.
+    function readerUsed() {
+        if (currentThread >= 0 && !showSummary && chosenThread !== currentThread) choose(currentThread)
+    }
     // The read delay counts from when the thread's content shows: a thread that loads for longer
     // than the delay is read after it shows, not never.
     function readSoon() {
-        if (readerOnScreen && currentThread >= 0 && threadShown === currentThread) markRead.restart()
+        if (readerOnScreen && currentThread >= 0 && chosenThread === currentThread && threadShown === currentThread) markRead.restart()
         else markRead.stop()
     }
     Timer {
@@ -327,11 +344,15 @@ AppFrame {
         interval: 600
         onTriggered: if (root.readerOnScreen && !root.showSummary && root.messages.some(m => m.unread)) MailService.setUnread(root.currentThread, false)
     }
+    // The person set the thread's read state: using it does not change that.
+    function stopAutoRead(thread) {
+        markRead.stop()
+        if (thread === currentThread) chosenThread = thread
+    }
 
     // Thread actions, from the toolbar and the keyboard (the Hyperbox UI README "Keyboard").
     // Archive and trash take the row out at once; the next older thread opens (triage.md T1).
     // The keyboard focus stays in the list, also after a click on the toolbar.
-    function stopAutoRead() { markRead.stop() }
     function archive(via = "shortcut") { actions.runCurrent("archiveKey", via) }
     function trash(via = "shortcut") { actions.runCurrent("delete", via) }
     function toggleStar(via = "shortcut") { actions.runCurrent("starKey", via) }
@@ -394,7 +415,7 @@ AppFrame {
     function offerUnarchive(ids) {
         const n = ids.length
         const threads = n === 1 ? qsTr("1 thread") : qsTr("%1 threads").arg(n.toLocaleString(Format.locale, "f", 0))
-        compose.showToast({ message: qsTr("Archived %1").arg(threads), icon: "check", action: qsTr("Undo"), kbd: "Z", undo: true }, () => {
+        compose.showToast({ message: qsTr("Archived %1").arg(threads), icon: "check", action: qsTr("Undo"), kbd: Keymap.hint("app.undo"), undo: true }, () => {
             for (const id of ids) MailService.unarchiveThread(id)
             if (root.mailbox === "inbox" && root.folder === "" && !inbox.searching) root.unarchived = ids[0]
         })
@@ -418,33 +439,34 @@ AppFrame {
     // Reader zoom (Hyperbox UI "Reader zoom"): the nearest step to `zoom`; the item at the top of
     // the pane keeps its place while the pages lay out again. False when the zoom stays.
     function zoomReaderTo(zoom) {
+        readerUsed()
         const next = stack.nearestZoom(zoom)
         if (next === stack.textZoom) return false
         pane.stay()
         stack.textZoom = next
         return true
     }
-    Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(stack.stepZoom(1)) }
-    Shortcut { sequence: "Ctrl+-"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(stack.stepZoom(-1)) }
-    Shortcut { sequence: "Ctrl+0"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(1) }
-    Shortcut { sequence: "E"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.archive() }
-    Shortcut { sequences: ["#", "Delete"]; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.trash() }
-    Shortcut { sequence: "S"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.toggleStar() }
-    Shortcut { sequence: "U"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.markUnread() }
-    Shortcut { sequence: "V"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: actions.runCurrent("move") }
-    Shortcut { sequence: "X"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: inbox.toggleChecked(list.currentIndex) }
-    Shortcut { sequence: "Shift+J"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(1) }
-    Shortcut { sequence: "Shift+K"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(-1) }
+    KeyAction { action: "view.zoomIn"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(stack.stepZoom(1)) }
+    KeyAction { action: "view.zoomOut"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(stack.stepZoom(-1)) }
+    KeyAction { action: "view.zoomReset"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(1) }
+    KeyAction { action: "mail.archive"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.archive() }
+    KeyAction { action: "mail.delete"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.trash() }
+    KeyAction { action: "mail.star"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.toggleStar() }
+    KeyAction { action: "mail.toggleRead"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.markUnread() }
+    KeyAction { action: "mail.move"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: actions.runCurrent("move") }
+    KeyAction { action: "mail.select"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: inbox.toggleChecked(list.currentIndex) }
+    KeyAction { action: "mail.selectDown"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(1) }
+    KeyAction { action: "mail.selectUp"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(-1) }
     // Ctrl A checks every thread only while the list has the focus: in the reader it selects the
     // mail's text, and in an editor it selects the text (a page takes no shortcut override).
-    Shortcut { sequence: "Ctrl+A"; enabled: root.mailKeys && !root.draftsView && root.inside(root.Window.activeFocusItem, list); onActivated: inbox.checkAll() }
+    KeyAction { action: "mail.selectAll"; enabled: root.mailKeys && !root.draftsView && root.inside(root.Window.activeFocusItem, list); onActivated: inbox.checkAll() }
     // Enter opens the cursor's thread; the checks and the bar stay.
-    Shortcut {
-        sequences: ["Return", "Enter"]
+    KeyAction {
+        action: "mail.open"
         enabled: root.mailKeys && root.showSummary && root.currentThread >= 0
         onActivated: {
             root.openedThread = root.currentThread
-            root.readSoon()
+            root.choose(root.currentThread)
         }
     }
     // Shift J, Shift K: the cursor moves and the range runs from the anchor to it.
@@ -454,9 +476,9 @@ AppFrame {
         list.currentIndex = to
         inbox.checkRange(from, to)
     }
-    Shortcut { sequence: "/"; enabled: root.mailKeys; onActivated: list.search.input.forceActiveFocus() }
-    Shortcut { sequence: "J"; enabled: root.mailKeys; onActivated: root.next() }
-    Shortcut { sequence: "K"; enabled: root.mailKeys; onActivated: list.listView.decrementCurrentIndex() }
+    KeyAction { action: "workspace.search"; enabled: root.mailKeys; onActivated: list.search.input.forceActiveFocus() }
+    KeyAction { action: "workspace.next"; enabled: root.mailKeys; onActivated: root.next() }
+    KeyAction { action: "workspace.previous"; enabled: root.mailKeys; onActivated: root.previous() }
 
     // A refused action, from the engine: the error toast.
     Connections {
@@ -524,6 +546,7 @@ AppFrame {
     ComposeFlow {
         id: compose
         onBookingSetupRequested: reply => root.bookingSetupFromReply(reply)
+        onAnswering: root.readerUsed()
         onSignatureEditRequested: (account, tone, address, name) => root.signatureWindowRequested(account, tone, address, name)
         // Scheduled mail waits for its time, not for a quit: the quit warning leaves it out.
         outbox: JSON.parse(Composer.outboxJson).filter(m => !m.scheduled)
@@ -648,6 +671,7 @@ AppFrame {
         viewing = null
         viewSentEnd.stop()
         list.currentIndex = row
+        choose(currentThread)
         list.listView.positionViewAtIndex(row, ListView.Contain)
         if (compact) showPage(2)
     }
@@ -832,14 +856,17 @@ AppFrame {
         localRead = false
         inbox.setView(account, key, folderName)
         list.currentIndex = -1
+        chosenThread = -1
         pickFirst = true
         mailboxChosen = true
     }
     // Notifications and history can request a thread before its mailbox rows arrive.
     property real pendingThread: -1
-    function openInboxNotification(account, thread) {
+    // `chosen`: the person opened the thread (a click on its notification), not an agent.
+    function openInboxNotification(account, thread, chosen) {
         go(account, "inbox", "")
         pendingThread = thread
+        if (chosen && thread >= 0) choose(thread)
     }
     function selectPendingThread() {
         if (pendingThread < 0) return false
@@ -906,16 +933,16 @@ AppFrame {
                 { label: qsTr("Close all groups"), icon: "chevron-right", run: () => setAll(false) }]
     }
 
-    Shortcut { sequence: "G,I"; enabled: root.mailKeys; onActivated: root.go(-1, "inbox", "") }
-    Shortcut { sequence: "G,S"; enabled: root.mailKeys; onActivated: root.goHere("starred") }
-    Shortcut { sequence: "G,T"; enabled: root.mailKeys; onActivated: root.goHere("sent") }
-    Shortcut { sequence: "G,D"; enabled: root.mailKeys; onActivated: root.goHere("drafts") }
-    Shortcut { sequence: "G,A"; enabled: root.mailKeys; onActivated: root.goHere("archive") }
+    KeyAction { action: "mail.goInbox"; enabled: root.mailKeys; onActivated: root.go(-1, "inbox", "") }
+    KeyAction { action: "mail.goStarred"; enabled: root.mailKeys; onActivated: root.goHere("starred") }
+    KeyAction { action: "mail.goSent"; enabled: root.mailKeys; onActivated: root.goHere("sent") }
+    KeyAction { action: "mail.goDrafts"; enabled: root.mailKeys; onActivated: root.goHere("drafts") }
+    KeyAction { action: "mail.goArchive"; enabled: root.mailKeys; onActivated: root.goHere("archive") }
     Instantiator {
         model: 9
-        delegate: Shortcut {
+        delegate: KeyAction {
             required property int index
-            sequence: "G," + (index + 1)
+            action: "workspace.account" + (index + 1)
             enabled: root.mailKeys
             onActivated: root.goAccount(index)
         }
@@ -929,6 +956,10 @@ AppFrame {
     readonly property string widthClass: frameWidth >= Theme.widthExpanded ? "expanded"
         : frameWidth >= Theme.widthMedium ? "medium" : "compact"
     readonly property bool compact: widthClass === "compact"
+    // The middle of the action row at the window's top-right corner, from the window's top, where
+    // it is not the reader toolbar's (Main lines the app's window buttons up with it): a compact
+    // window's list page. -1 elsewhere.
+    readonly property real cornerActionsCenter: compact && page === 1 ? list.y + list.actionsCenter : -1
     readonly property bool docked: widthClass === "expanded"
     // Under rail-width + list-width-min + reader-width-min (1048 px), plus sidebar-width while the
     // sidebar docks open (1288 px), the list and the reader may go to their tight widths, and the
@@ -970,8 +1001,8 @@ AppFrame {
         else if (next === pane) pane.flickable.forceActiveFocus(Qt.TabFocusReason)
         else next.focusCurrent(Qt.TabFocusReason)
     }
-    Shortcut { sequence: "F6"; enabled: root.mailKeys && !root.compact && !toast.takesF6; onActivated: root.focusRegion(1) }
-    Shortcut { sequence: "Shift+F6"; enabled: root.mailKeys && !root.compact; onActivated: root.focusRegion(-1) }
+    KeyAction { action: "app.focusNext"; enabled: root.mailKeys && !root.compact && !toast.takesF6; onActivated: root.focusRegion(1) }
+    KeyAction { action: "app.focusPrevious"; enabled: root.mailKeys && !root.compact; onActivated: root.focusRegion(-1) }
     function focusPage(reason = Qt.TabFocusReason) {
         if (page === 0 && compact) sidebar.focusDestination(reason)
         else if (page === 2 && compact) pane.flickable.forceActiveFocus(reason)
@@ -1257,8 +1288,8 @@ AppFrame {
     // L: expand or collapse the sidebar; kept between runs. In a medium window the rail stays and
     // L opens the sidebar over the list (S10); in a compact one it goes to Mailboxes.
     property bool sidebarExpanded: true
-    Shortcut {
-        sequence: "L"
+    KeyAction {
+        action: "workspace.toggleSidebar"
         enabled: root.mailKeys
         onActivated: root.toggleSidebar()
     }
@@ -1512,8 +1543,8 @@ AppFrame {
             readonly property bool folderMenuOpen: item?.folderMenuOpen ?? false
             sourceComponent: Sidebar {
                 // Qt gives the active modal popup its own shortcut context, including during exit.
-                Shortcut {
-                    sequence: "L"
+                KeyAction {
+                    action: "workspace.toggleSidebar"
                     enabled: root.mailContentActive && overlay.visible && !root.globalMenusOpen
                     onActivated: root.toggleSidebar()
                 }
@@ -1560,8 +1591,8 @@ AppFrame {
         property Item opener
         property bool restoreOpener: true
         onClosed: if (restoreOpener && opener?.visible && opener.enabled) opener.forceActiveFocus()
-        MenuItem { text: qsTr("Command palette"); icon.name: "command"; kbd: "Ctrl K"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => root.openCommandPalette("sidebar")) } }
-        MenuItem { text: qsTr("Keyboard shortcuts"); icon.name: "keyboard"; kbd: "?"; onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => moreMenu.workspacePage ? moreMenu.workspacePage.openShortcuts("sidebar") : root.openShortcutSheet("sidebar")) } }
+        MenuItem { text: qsTr("Command palette"); icon.name: "command"; kbd: Keymap.hint("app.commandPalette"); onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => root.openCommandPalette("sidebar")) } }
+        MenuItem { text: qsTr("Keyboard shortcuts"); icon.name: "keyboard"; kbd: Keymap.hint("workspace.shortcuts"); onTriggered: { moreMenu.restoreOpener = false; Qt.callLater(() => moreMenu.workspacePage ? moreMenu.workspacePage.openShortcuts("sidebar") : root.openShortcutSheet("sidebar")) } }
         MenuSeparator {}
         // updates.md: "Update now" (U15) or "Restart to update" (U5, U11, P4) above Quit.
         MenuItem {
@@ -1578,7 +1609,7 @@ AppFrame {
                 else root.updates.restart()
             }
         }
-        MenuItem { text: qsTr("Quit"); kbd: "Ctrl Q"; onTriggered: if (compose.mayQuit()) compose.quit() }
+        MenuItem { text: qsTr("Quit"); kbd: Keymap.hint("app.quit"); onTriggered: if (compose.mayQuit()) compose.quit() }
     }
 
     // The list width people chose, kept between runs (settings.conf in the profile's home folder).
@@ -1673,7 +1704,7 @@ AppFrame {
         markAccounts: !listOptions.oneAccount && listOptions.group !== "account"
         accountMarks: {
             const marks = {}
-            for (const a of root.accounts) marks[a.id] = { iconPath: a.iconPath ?? "", letter: a.letter ?? "" }
+            for (const a of root.accounts) marks[a.id] = { iconPath: a.iconPath ?? "", letter: a.letter ?? "", avatar: a.avatar ?? "" }
             return marks
         }
         island: root.islands
@@ -1686,12 +1717,16 @@ AppFrame {
         Layout.minimumWidth: root.compact ? 0 : root.tight ? Theme.listWidthTight : Theme.listWidthMin
         Layout.maximumWidth: root.compact ? Number.POSITIVE_INFINITY : list.chosenWidth
         back: root.compact ? qsTr("Mailboxes") : ""
+        // A compact window's list page fills the window: the window buttons sit over its title.
+        cornerRoom: root.compact ? WindowFrame.buttonsRoom : 0
         onBackClicked: navigation.back()
         onThreadOpened: (index, previousIndex) => {
             // A click or Enter on a row (docs/adr/0026); the arrows move the cursor only.
             if (!root.draftsView && !root.outboxView) Analytics.count(inbox.searching ? "search_result_open" : "thread_open", "list")
             root.openPage(index, previousIndex)
+            root.choose(inbox.threadId(index))
         }
+        onCursorMoved: root.cursorMoved()
         // "Search Legal" in a folder, "Search Work" in one account's mailbox (sidebar.md S3).
         search.placeholderText: root.folder ? qsTr("Search %1").arg(root.folder)
             : root.scopeAccount && !root.singleAccount ? qsTr("Search %1").arg(root.scopeAccount.name)
@@ -1715,10 +1750,7 @@ AppFrame {
         }
         onCheckDragStarted: index => inbox.beginCheckDrag(index)
         onCheckDragMoved: index => inbox.checkDragTo(index)
-        onOpenRequested: index => {
-            root.openedThread = inbox.threadId(index)
-            root.readSoon()
-        }
+        onOpenRequested: index => root.openedThread = inbox.threadId(index)
         onThreadMenuRequested: (id, anchor, x, y, keyboard) => actions.showThread(id, anchor, x, y, keyboard)
         // Within 100 px of the end, or no scrolling at all: 50 more (local first, then the
         // server), as in GNOME Geary.
@@ -1883,10 +1915,17 @@ AppFrame {
         const v = list.listView
         if (v.currentIndex < v.count - 1 || v.count === 0) {
             v.incrementCurrentIndex()
+            cursorMoved()
         } else if (!root.draftsView && !inbox.searching) {
             root.nextWaits = true
             inbox.loadMore()
         }
+    }
+    function previous() {
+        const v = list.listView
+        if (v.currentIndex <= 0) return
+        v.decrementCurrentIndex()
+        cursorMoved()
     }
     Connections {
         target: inbox
@@ -1894,6 +1933,7 @@ AppFrame {
             if (root.nextWaits && first > list.currentIndex) {
                 root.nextWaits = false
                 list.currentIndex = first
+                root.cursorMoved()
                 list.listView.positionViewAtIndex(first, ListView.Contain)
             }
         }
@@ -1920,7 +1960,7 @@ AppFrame {
     // An empty mailbox: the onboarding scene at rest, its mail cards floating over the box
     // (artboard MailOnboard inbox and folder). The Inbox (Unified, or one account's) is clear
     // since the last sync; one account's Inbox also says what the other accounts hold.
-    readonly property var composeAction: ({ key: "compose", label: qsTr("Compose"), icon: "pencil", kbd: "C" })
+    readonly property var composeAction: ({ key: "compose", label: qsTr("Compose"), icon: "pencil", kbd: Keymap.hint("mail.compose") })
     Component {
         id: mailboxEmpty
         EmptyState {
@@ -1936,7 +1976,7 @@ AppFrame {
                              body: (since ? qsTr("Nothing new since %1.").arg(since) : qsTr("New mail will show up here."))
                                  + (othersUnread > 0 ? "\n" + qsTr("Other accounts have %1 unread.").arg(othersUnread) : ""),
                              actions: [root.composeAction].concat(othersUnread > 0
-                                 ? [{ key: "unified", label: qsTr("Go to Unified Inbox"), kbd: "G I", ghost: true }] : []) },
+                                 ? [{ key: "unified", label: qsTr("Go to Unified Inbox"), kbd: Keymap.hint("mail.goInbox"), ghost: true }] : []) },
                     starred: { title: qsTr("No starred threads"), body: qsTr("Star a thread to keep it here.") },
                     sent: { title: qsTr("Nothing sent yet"), body: qsTr("Mail you send shows up here."), actions: [root.composeAction] },
                     drafts: { title: qsTr("No drafts"), body: qsTr("Drafts you start are saved here."), actions: [root.composeAction] },
@@ -2146,8 +2186,8 @@ AppFrame {
             function onBackClicked() { navigation.back() }
         }
     }
-    Shortcut {
-        sequences: ["#", "Delete"]
+    KeyAction {
+        action: "mail.delete"
         enabled: root.mailKeys && root.outboxView && outboxReader.message !== null && !outboxReader.busy
         onActivated: root.compose.deleteOutbox(outboxReader.message.id)
     }
@@ -2158,6 +2198,7 @@ AppFrame {
         id: pane
         enabled: root.mailContentActive
         zoomable: root.thread !== null
+        onUsed: root.readerUsed()
         onZoomStepped: steps => root.zoomReaderTo(stack.stepZoom(steps))
         onZoomRequested: scale => pane.endPinch(root.zoomReaderTo(stack.textZoom * scale))
         Layout.topMargin: root.islandGap
@@ -2208,6 +2249,7 @@ AppFrame {
             readonly property var mark: root.accounts.find(a => a.id === (root.thread ? root.thread.account.id : row?.id ?? -1)) ?? null
             accountIconPath: mark?.iconPath ?? ""
             accountLetter: mark?.letter ?? ""
+            accountAvatar: mark?.avatar ?? ""
             account: root.thread ? root.thread.account.name : row?.account ?? ""
             address: root.thread ? root.thread.account.address : row?.address ?? ""
             folders: root.thread ? root.thread.folders : []
@@ -2271,8 +2313,9 @@ AppFrame {
             reader: reader
             flickable: pane.flickable
             // The person chose a message: the page stays where they are.
-            onExpandClicked: id => { pane.stay(); root.openMessage(id) }
-            onCollapseClicked: id => { pane.stay(); root.collapseMessage(id) }
+            onExpandClicked: id => { pane.stay(); root.readerUsed(); root.openMessage(id) }
+            onCollapseClicked: id => { pane.stay(); root.readerUsed(); root.collapseMessage(id) }
+            onDetailsKeyUsed: root.readerUsed()
             onCopied: text => compose.showToast({ message: text })
             onNotice: text => compose.notify(text)
             onToast: (options, action) => compose.showToast(options, action)

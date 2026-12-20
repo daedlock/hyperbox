@@ -21,17 +21,27 @@ Row {
     property string icon
     property string iconPath
     property string letter
+    property url avatar
     property int size: 14
 
     readonly property color tint: color.a > 0 ? color : Theme.accountColor(tone)
     readonly property bool hasIcon: iconPath !== "" || icon !== ""
+    readonly property bool hasAvatar: avatar.toString().length > 0
 
     spacing: 6
     Accessible.role: Accessible.StaticText
     Accessible.name: label
 
+    Avatar {
+        visible: root.hasAvatar
+        anchors.verticalCenter: parent.verticalCenter
+        size: root.size
+        name: root.label !== "" ? root.label : root.letter
+        photoSource: root.avatar
+    }
+
     Rectangle {
-        visible: !root.glyph
+        visible: !root.hasAvatar && !root.glyph
         anchors.verticalCenter: parent.verticalCenter
         width: root.dotSize
         height: root.dotSize
@@ -41,7 +51,7 @@ Row {
     }
 
     Icon {
-        visible: root.glyph && root.hasIcon
+        visible: !root.hasAvatar && root.glyph && root.hasIcon
         anchors.verticalCenter: parent.verticalCenter
         name: root.icon
         path: root.iconPath
@@ -52,7 +62,7 @@ Row {
 
     // The letter on a disc of the color, as the rail's disc (600, 64% of the disc).
     Rectangle {
-        visible: root.glyph && !root.hasIcon
+        visible: !root.hasAvatar && root.glyph && !root.hasIcon
         anchors.verticalCenter: parent.verticalCenter
         width: root.size
         height: root.size

@@ -21,9 +21,9 @@ ColumnLayout {
         visible: root.title !== ""
         Layout.fillWidth: true
         style: Theme.text.subtitle
-        font.pixelSize: 17
+        font.pixelSize: Theme.px(17)
         font.weight: 500
-        lineHeight: 24
+        lineHeight: Theme.px(24)
         color: Theme.fg
         wrapMode: Text.WordWrap
         text: root.title

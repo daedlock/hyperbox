@@ -175,3 +175,20 @@ _Avoid_: Theme (for dark or light), appearance
 **Seed**:
 The few colors a Theme is made from: an accent, a neutral and single colors. The theme engine makes every other color from them.
 _Avoid_: Base colors, palette (the palette is all the colors)
+
+### Keyboard
+
+**Action**:
+What a key does, with a stable id such as `mail.archive` (docs/adr/0029). An action can have several keys.
+_Avoid_: command (that is the command palette's word for a row), shortcut (for the action)
+
+**Keymap**:
+Every action with its keys, the built-in ones and the person's own.
+_Avoid_: keybindings, hotkeys
+
+**Built-in key**:
+A key an action has in every Hyperbox. It always stays; the person adds keys beside it.
+_Avoid_: default key (it is not replaced)
+
+**Clash**:
+Two keys that would answer the same press where both actions work: a conflict (refused), or a shadow (the narrower place takes the key there).

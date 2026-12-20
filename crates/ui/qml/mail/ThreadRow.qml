@@ -26,6 +26,8 @@ ThreadRowLayout {
 
     property url photoSource
     property string from
+    // The text styles of the row (Theme.text); the font picker's preview gives its own family.
+    property QtObject textStyles: Theme.text
     property string subject
     property string snippet
     property string time
@@ -36,6 +38,7 @@ ThreadRowLayout {
     property string accountStyle: "dot"
     property string accountIconPath
     property string accountLetter
+    property url accountAvatar
     // The time column's least width: the list's widest short time, so icons stand in one column.
     property int timeColumnWidth: timeWidth
     // Messages in the thread; shown when above 1.
@@ -192,7 +195,7 @@ ThreadRowLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             Layout.maximumWidth: Math.ceil(implicitWidth)
-            style: Theme.text.row
+            style: row.textStyles.row
             font.weight: row.nameWeight
             color: row.nameColor
             opacity: row.textOpacity
@@ -202,7 +205,7 @@ ThreadRowLayout {
         Label {
             visible: row.count > 1
             Layout.leftMargin: 6
-            style: Theme.text.caption
+            style: row.textStyles.caption
             color: row.secondaryTextColor
             opacity: row.textOpacity
             font.features: { "tnum": 1 }
@@ -237,7 +240,7 @@ ThreadRowLayout {
     subjectItems: [
         StyleMetrics {
             id: rowMetrics
-            style: Theme.text.row
+            style: row.textStyles.row
         },
         // .hb-thread__status: margin-right 6px; never shrinks.
         Loader {
@@ -254,7 +257,7 @@ ThreadRowLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             Layout.maximumWidth: Math.ceil(implicitWidth)
-            style: Theme.text.row
+            style: row.textStyles.row
             font.weight: row.nameWeight
             color: row.subjectColor
             opacity: row.textOpacity
@@ -267,7 +270,7 @@ ThreadRowLayout {
             Layout.preferredWidth: 0 // flex-basis 0: the snippet takes what the subject leaves
             Layout.minimumWidth: row.snippetMinimum
             Layout.leftMargin: 6
-            style: Theme.text.row
+            style: row.textStyles.row
             color: row.secondaryTextColor
             opacity: row.textOpacity
             elide: Text.ElideRight
@@ -309,6 +312,17 @@ ThreadRowLayout {
             letter: row.accountLetter
             opacity: row.oneAccount ? 0 : 1
         },
+        AccountMark {
+            objectName: "rowAccountAvatar"
+            visible: row.accountStyle === "avatar"
+            tone: row.account
+            glyph: true
+            iconPath: row.accountIconPath
+            letter: row.accountLetter
+            avatar: row.accountAvatar
+            size: 16
+            opacity: row.oneAccount ? 0 : 1
+        },
         // .hb-thread__time--waiting: an alert icon 4 px before "Sign in", in warning.
         Icon {
             visible: row.status === "waiting"
@@ -319,11 +333,11 @@ ThreadRowLayout {
         },
         MailTimestamp {
             exactTime: row.status === "failed" || row.status === "waiting" ? "" : row.exactTime
-            // .hb-thread__time: min-width 38px, right-aligned; the list's widest in the Icon style.
-            Layout.minimumWidth: row.accountStyle === "icon" ? Math.max(row.timeWidth, row.timeColumnWidth) : row.timeWidth
+            // .hb-thread__time: min-width 38px, right-aligned; the list's widest in the Icon/Avatar styles.
+            Layout.minimumWidth: row.accountStyle === "icon" || row.accountStyle === "avatar" ? Math.max(row.timeWidth, row.timeColumnWidth) : row.timeWidth
             horizontalAlignment: Text.AlignRight
             opacity: row.textOpacity
-            style: Theme.text.caption
+            style: row.textStyles.caption
             // Failed: "Not sent" in danger at 500 replaces the time; waiting: "Sign in" in warning.
             font.weight: row.status === "failed" || row.status === "waiting" ? 500 : 400
             color: row.status === "failed" ? Theme.danger : row.status === "waiting" ? Theme.warning
@@ -493,14 +507,14 @@ ThreadRowLayout {
                 objectName: "countdownSeconds"
                 visible: row.seconds >= 0
                 Layout.minimumWidth: Math.ceil(2.5 * secondsMetrics.ch)
-                style: Theme.text.labelSm
+                style: row.textStyles.labelSm
                 color: Theme.fgSubtle
                 font.features: { "tnum": 1 }
                 text: qsTr("%1s").arg(row.seconds)
                 Accessible.ignored: true
                 StyleMetrics {
                     id: secondsMetrics
-                    style: Theme.text.labelSm
+                    style: row.textStyles.labelSm
                 }
             }
         }
@@ -540,7 +554,7 @@ ThreadRowLayout {
                 color: Theme.warning
             }
             Label {
-                style: Theme.text.labelSm
+                style: row.textStyles.labelSm
                 color: Theme.warning
                 text: qsTr("No reply yet")
             }
@@ -551,7 +565,7 @@ ThreadRowLayout {
     Component {
         id: draft
         Label {
-            style: Theme.text.labelSm
+            style: row.textStyles.labelSm
             color: Theme.fgSubtle
             text: qsTr("Draft")
         }

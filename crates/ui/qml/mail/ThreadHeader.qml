@@ -11,9 +11,10 @@ ColumnLayout {
 
     property string subject
     property int tone: 1
-    // The account's icon (path data) and first letter: its mark before its name.
+    // The account's icon (path data), first letter, or avatar: its mark before its name.
     property string accountIconPath
     property string accountLetter
+    property url accountAvatar
     property string account
     property string address
     property var folders: []
@@ -72,6 +73,7 @@ ColumnLayout {
                 tone: root.tone
                 iconPath: root.accountIconPath
                 letter: root.accountLetter
+                avatar: root.accountAvatar
                 name: root.account
                 address: root.address
             }

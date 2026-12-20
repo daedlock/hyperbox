@@ -576,8 +576,11 @@ mod queue {
         let create = Change::Create(NewEvent {
             id: "focus".into(),
             title: "Focus".into(),
-            start_ms: 125,
-            end_ms: 145,
+            when: When::Timed {
+                start: 125,
+                end: 145,
+                timezone: "UTC".into(),
+            },
             guests: Vec::new(),
             add_meet: false,
             repeat: None,
@@ -916,8 +919,11 @@ mod queue {
         let create = Change::Create(NewEvent {
             id: "abc".into(),
             title: "Lunch".into(),
-            start_ms: 150,
-            end_ms: 160,
+            when: When::Timed {
+                start: 150,
+                end: 160,
+                timezone: "UTC".into(),
+            },
             guests: Vec::new(),
             add_meet: false,
             repeat: None,
@@ -1240,6 +1246,44 @@ fn a_caldav_event_without_an_instance_shows_in_its_week() {
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].1, "dav");
     assert_eq!(store.calendar_event(events[0].0).unwrap().uid, "dav");
+}
+
+/// iCloud keeps an event that ends when it starts (a reminder-like entry). Its row needs a
+/// nonempty interval in the overlap index, or the whole refresh of the account fails.
+#[test]
+fn an_event_of_no_length_is_saved_with_the_others_and_shows_where_it_starts() {
+    let mut store = SqliteStore::in_memory().unwrap();
+    let account = store.add_account(&imap_account(1)).unwrap();
+    let sync = store.begin_calendar_sync(account, week()).unwrap();
+    let mut update = calendar(
+        "/cal/home/",
+        "Home",
+        vec![
+            timed("instant", 150, 150),
+            timed("at the start", 100, 100),
+            timed("meeting", 110, 130),
+        ],
+    );
+    for item in &mut update.items {
+        item.instance = None;
+    }
+    assert!(store.apply_calendar_sync(&sync, &[update]).unwrap());
+
+    let home = store.calendars().unwrap()[0].id;
+    let events = saved_events(&store, home);
+    let mut names: Vec<&str> = events.iter().map(|(_, uid)| uid.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["at the start", "instant", "meeting"]);
+    // The event itself keeps the times the server gave.
+    let (id, _) = events.iter().find(|(_, uid)| uid == "instant").unwrap();
+    assert!(matches!(
+        store.calendar_event(*id).unwrap().when,
+        When::Timed {
+            start: 150,
+            end: 150,
+            ..
+        }
+    ));
 }
 
 /// The engine reads the calendars of one account (contract v16d): the local id with the

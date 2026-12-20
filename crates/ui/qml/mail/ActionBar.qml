@@ -11,12 +11,20 @@ import Hyperbox.Ui
 // `place`: outside the Inbox, Archive reads "Move to Inbox"; in Trash, Delete reads "Delete forever".
 // `moveBlocked` (or `deleteBlocked`) disables the action with that reason in its tooltip;
 // `showMoveReason()` (the V key) shows it above Move at once, for duration-toast-life.
-// `compact` (a narrow window) shows the actions as icon buttons.
+// `compact` (a narrow window) shows the actions as icon buttons; so does a full bar that does not
+// fit its parent (a narrow reader, a large text size).
 T.Popup {
     id: control
 
     property int count
     property bool compact: false
+    // The width of the bar with labels, kept while the icons show, so the choice does not flip on
+    // its own result. A new text size or font measures it again.
+    property real fullWidth: 0
+    readonly property string fullKey: Theme.textScale + " " + Theme.fontSans
+    onFullKeyChanged: fullWidth = 0
+    function measure() { if (!iconsOnly) fullWidth = bar.implicitWidth }
+    readonly property bool iconsOnly: compact || (parent !== null && fullWidth > parent.width - 2 * Theme.space4)
     // inbox | folder | trash
     property string place: "inbox"
     readonly property bool outside: place === "folder" || place === "trash"
@@ -43,12 +51,12 @@ T.Popup {
     // `label` on the bar, `tip` in the tooltip and for screen readers, `wide` the longer label
     // whose width the button keeps (a swap never moves a button under the pointer).
     readonly property var actions: [
-        { key: "archive", icon: outside ? "inbox" : "archive", label: outside ? qsTr("Move to Inbox") : qsTr("Archive"), kbd: "E" },
-        { key: "move", icon: "move", label: qsTr("Move"), tip: qsTr("Move to folder"), kbd: "V", blocked: moveBlocked },
-        { key: "star", icon: allStarred ? "star-fill" : "star", label: starLabel, wide: qsTr("Unstar"), kbd: "S" },
+        { key: "archive", icon: outside ? "inbox" : "archive", label: outside ? qsTr("Move to Inbox") : qsTr("Archive"), kbd: Keymap.hint("mail.archive") },
+        { key: "move", icon: "move", label: qsTr("Move"), tip: qsTr("Move to folder"), kbd: Keymap.hint("mail.move"), blocked: moveBlocked },
+        { key: "star", icon: allStarred ? "star-fill" : "star", label: starLabel, wide: qsTr("Unstar"), kbd: Keymap.hint("mail.star") },
         { key: "mark", icon: unreadMark ? "mark-unread" : "mark-read", label: unreadMark ? qsTr("Unread") : qsTr("Read"),
-          wide: qsTr("Unread"), tip: markLabel, kbd: "U" },
-        { key: "delete", icon: "trash", label: place === "trash" ? qsTr("Delete forever") : qsTr("Delete"), kbd: "#", blocked: deleteBlocked }
+          wide: qsTr("Unread"), tip: markLabel, kbd: Keymap.hint("mail.toggleRead") },
+        { key: "delete", icon: "trash", label: place === "trash" ? qsTr("Delete forever") : qsTr("Delete"), kbd: Keymap.hint("mail.delete"), blocked: deleteBlocked }
     ]
     function trigger(key) {
         ({ archive: archiveClicked, move: moveClicked, star: starClicked, mark: markClicked, delete: deleteClicked })[key]()
@@ -80,9 +88,11 @@ T.Popup {
         id: bar
 
         implicitWidth: Math.round(implicitContentWidth + leftPadding + rightPadding)
+        // Later, not in the width's own update: the choice changes the row, and so this width.
+        onImplicitWidthChanged: Qt.callLater(control.measure)
         implicitHeight: 44
         // .hb-actionbar: height 44px, padding 0 6px 0 14px, gap 2px; compact: padding-left 12px.
-        leftPadding: control.compact ? 12 : 14
+        leftPadding: control.iconsOnly ? 12 : 14
         rightPadding: 6
         topPadding: 0
         bottomPadding: 0
@@ -124,7 +134,7 @@ T.Popup {
             }
 
             Repeater {
-                model: control.compact ? [] : control.actions
+                model: control.iconsOnly ? [] : control.actions
                 delegate: Button {
                     id: action
                     required property var modelData
@@ -153,7 +163,7 @@ T.Popup {
                 }
             }
             Repeater {
-                model: control.compact ? control.actions : []
+                model: control.iconsOnly ? control.actions : []
                 delegate: IconButton {
                     required property var modelData
                     size: "sm"

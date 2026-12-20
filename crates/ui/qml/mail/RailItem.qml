@@ -92,7 +92,7 @@ T.Button {
                 id: number
                 anchors.centerIn: parent
                 style: Theme.text.micro
-                lineHeight: 14
+                lineHeight: Theme.px(14)
                 font.features: { "tnum": 1 }
                 color: control.countDanger ? Theme.danger : Theme.fg
                 text: control.count > 99 ? "99+" : control.count

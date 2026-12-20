@@ -49,16 +49,17 @@ Item {
             const page = commands.page
             const rows = []
             if (page.defaultCalendar)
-                rows.push({id: "newEvent", label: qsTr("New event"), icon: "plus", kbd: "N", run: () => page.createOnDate(page.viewDate)})
-            rows.push({id: "today", label: qsTr("Go to today"), icon: "calendar", kbd: "T", run: () => page.selectDate(page.today)},
-                      {id: "previousRange", label: qsTr("Previous range"), icon: "chevron-left", kbd: "K", run: () => page.stepRange(-1)},
-                      {id: "nextRange", label: qsTr("Next range"), icon: "chevron-right", kbd: "J", run: () => page.stepRange(1)})
+                rows.push({id: "newEvent", label: qsTr("New event"), icon: "plus", kbd: Keymap.hint("calendar.newEvent"), run: () => page.createOnDate(page.viewDate)})
+            rows.push({id: "today", label: qsTr("Go to today"), icon: "calendar", kbd: Keymap.hint("calendar.today"), run: () => page.selectDate(page.today)},
+                      {id: "previousRange", label: qsTr("Previous range"), icon: "chevron-left", kbd: Keymap.hint("workspace.previous"), run: () => page.stepRange(-1)},
+                      {id: "nextRange", label: qsTr("Next range"), icon: "chevron-right", kbd: Keymap.hint("workspace.next"), run: () => page.stepRange(1)})
             if (page.searchShown)
-                rows.push({id: "search", label: qsTr("Search"), icon: "search", kbd: "/", run: () => page.focusSearch()})
+                rows.push({id: "search", label: qsTr("Search"), icon: "search", kbd: Keymap.hint("workspace.search"), run: () => page.focusSearch()})
             rows.push(...[
-                ["day", qsTr("Day view"), "D"], ["week", qsTr("Week view"), "W"], ["month", qsTr("Month view"), "M"]
+                ["day", qsTr("Day view"), Keymap.hint("calendar.dayView")], ["week", qsTr("Week view"), Keymap.hint("calendar.weekView")],
+                ["month", qsTr("Month view"), Keymap.hint("calendar.monthView")]
             ].map(([mode, label, kbd]) => ({id: "view:" + mode, label, kbd, icon: "calendar", current: mode === page.viewMode, run: () => page.changeView(mode, false, "palette")})))
-            rows.push({id: "shortcuts", label: qsTr("Keyboard shortcuts"), icon: "keyboard", kbd: "?", run: () => commands.openShortcuts("palette")})
+            rows.push({id: "shortcuts", label: qsTr("Keyboard shortcuts"), icon: "keyboard", kbd: Keymap.hint("workspace.shortcuts"), run: () => commands.openShortcuts("palette")})
             return [{title: qsTr("Calendar"), items: rows}]
         }
     }
@@ -69,10 +70,13 @@ Item {
             objectName: "calendarShortcutSheet"
             width: Math.min(720, parent?.width ?? 720)
             groups: [
-                {title: qsTr("Calendar"), rows: [[qsTr("New event"), "N"], [qsTr("Today"), "T"], [qsTr("Next / previous"), "J K"], [qsTr("Search"), "/"]]},
-                {title: qsTr("View"), rows: [[qsTr("Day"), "D"], [qsTr("Week"), "W"], [qsTr("Month"), "M"], [qsTr("Toggle sidebar"), "L"]]},
-                {title: qsTr("Booking"), rows: [[qsTr("Save event type"), "Ctrl S"], [qsTr("Back to the calendar"), "Esc"]]},
-                {title: qsTr("Workspace"), rows: [[qsTr("Mail"), "G M"], [qsTr("Calendar"), "G C"], [qsTr("Command palette"), "Ctrl K"], [qsTr("Settings"), "Ctrl ,"]]}
+                {title: qsTr("Calendar"), rows: [[qsTr("New event"), Keymap.hint("calendar.newEvent")], [qsTr("Today"), Keymap.hint("calendar.today")],
+                    [qsTr("Next / previous"), Keymap.hint("workspace.next") + " " + Keymap.hint("workspace.previous")], [qsTr("Search"), Keymap.hint("workspace.search")]]},
+                {title: qsTr("View"), rows: [[qsTr("Day"), Keymap.hint("calendar.dayView")], [qsTr("Week"), Keymap.hint("calendar.weekView")],
+                    [qsTr("Month"), Keymap.hint("calendar.monthView")], [qsTr("Toggle sidebar"), Keymap.hint("workspace.toggleSidebar")]]},
+                {title: qsTr("Booking"), rows: [[qsTr("Save event type"), Keymap.hint("booking.save")], [qsTr("Back to the calendar"), "Esc"]]},
+                {title: qsTr("Workspace"), rows: [[qsTr("Mail"), Keymap.hint("app.goMail")], [qsTr("Calendar"), Keymap.hint("app.goCalendar")],
+                    [qsTr("Command palette"), Keymap.hint("app.commandPalette")], [qsTr("Settings"), Keymap.hint("app.settings")]]}
             ]
         }
     }

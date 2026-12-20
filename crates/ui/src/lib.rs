@@ -2,6 +2,7 @@
 //! `qml/Theme.qml` and `qml/shadows/` are generated: run `cargo run -p hyperbox-tokens --bin hyperbox-gen-theme`.
 
 mod fonts;
+mod keymap;
 
 /// Adds the bundled Geist fonts (`fonts/`) to Qt's font database, so `Theme` finds them. Call
 /// once, after the QGuiApplication exists and before a QML engine loads anything.

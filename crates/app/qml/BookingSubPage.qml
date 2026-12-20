@@ -16,7 +16,7 @@ FocusScope {
     signal save()
 
     Keys.onEscapePressed: if (!dirty) root.back()
-    Shortcut { sequence: "Ctrl+S"; enabled: root.visible && root.dirty && root.canSave; onActivated: root.save() }
+    KeyAction { action: "booking.save"; enabled: root.visible && root.dirty && root.canSave; onActivated: root.save() }
 
     SettingsPage {
         id: settingsPage
@@ -37,6 +37,6 @@ FocusScope {
         mark: "warn"
         note: qsTr("Unsaved changes")
         Button { objectName: "bookingSubPageDiscard"; variant: "ghost"; text: qsTr("Discard"); onClicked: root.back() }
-        Button { objectName: "bookingSubPageSave"; variant: "primary"; kbd: "Ctrl S"; text: qsTr("Save"); enabled: root.canSave; loading: root.busy; loadingLabel: qsTr("Saving…"); onClicked: root.save() }
+        Button { objectName: "bookingSubPageSave"; variant: "primary"; kbd: Keymap.hint("booking.save"); text: qsTr("Save"); enabled: root.canSave; loading: root.busy; loadingLabel: qsTr("Saving…"); onClicked: root.save() }
     }
 }

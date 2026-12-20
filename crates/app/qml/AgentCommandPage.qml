@@ -81,8 +81,8 @@ SettingsPage {
                         id: jsonText
                         anchors { left: parent.left; right: copyJson.left; top: parent.top; leftMargin: 12; topMargin: 10; rightMargin: 8 }
                         font.family: Theme.fontMono
-                        font.pixelSize: 12
-                        lineHeight: 18
+                        font.pixelSize: Theme.px(12)
+                        lineHeight: Theme.px(18)
                         lineHeightMode: Text.FixedHeight
                         color: Theme.fg
                         elide: Text.ElideRight

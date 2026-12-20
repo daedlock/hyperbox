@@ -97,7 +97,7 @@ ReaderPane {
             size: "sm"
             icon.name: "trash"
             text: qsTr("Delete draft")
-            kbd: "#"
+            kbd: Keymap.hint("mail.delete")
             onClicked: root.deleteClicked()
         }
     }

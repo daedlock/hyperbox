@@ -17,16 +17,16 @@ use hyperbox_core::contract::source::{
 use crate::imap::{PLAIN, World, new_messages, subject, sync_all};
 
 /// 2026-11-19 12:00 UTC, moved only by the test.
-struct FakeClock(AtomicU64);
+pub(crate) struct FakeClock(AtomicU64);
 
 impl FakeClock {
-    const START: u64 = 1_795_089_600;
+    pub(crate) const START: u64 = 1_795_089_600;
 
-    fn new() -> Arc<Self> {
+    pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self(AtomicU64::new(Self::START)))
     }
 
-    fn set(&self, secs: u64) {
+    pub(crate) fn set(&self, secs: u64) {
         self.0.store(secs, Ordering::Relaxed);
     }
 }

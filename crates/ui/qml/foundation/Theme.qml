@@ -11,6 +11,10 @@ QtObject {
     property real motionScale: 1
     // The Appearance setting Smooth scrolling. false: a mouse wheel notch moves at once.
     property bool smoothScrolling: true
+    // Settings › Appearance › Text: the interface's font family (empty: the tokens' sans font) and
+    // the scale of every text size. Text outside the styles takes its size through px().
+    property string uiFont: ""
+    property real textScale: 1
 
     readonly property list<string> themes: ["dark", "light", "system-dark", "system-light"]
     // The System palettes made from the desktop's colors at run time (DesktopTheme), by theme
@@ -315,26 +319,27 @@ QtObject {
         property int lineHeight
     }
     readonly property string fontMono: _firstInstalled(["Geist Mono", "JetBrains Mono", "monospace"])
-    readonly property string fontSans: _firstInstalled(["Geist", "Inter", "sans-serif"])
+    readonly property string fontSans: uiFont !== "" ? uiFont : _firstInstalled(["Geist", "Inter", "sans-serif"])
+    function px(size) { return Math.round(size * textScale) }
     function _firstInstalled(families) {
         const installed = Qt.fontFamilies()
         return families.find(f => installed.includes(f)) ?? families[families.length - 1]
     }
     readonly property QtObject text: QtObject {
-        readonly property TextStyle title: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: 20, weight: 600, letterSpacing: -0.2 }); lineHeight: 28 }
-        readonly property TextStyle subtitle: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: 15, weight: 600 }); lineHeight: 22 }
-        readonly property TextStyle heading: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: 14, weight: 600 }); lineHeight: 20 }
-        readonly property TextStyle body: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: 14, weight: 400 }); lineHeight: 22 }
-        readonly property TextStyle row: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: 13, weight: 400 }); lineHeight: 18 }
-        readonly property TextStyle label: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: 13, weight: 500 }); lineHeight: 16 }
-        readonly property TextStyle control: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: 13, weight: 400 }); lineHeight: 16 }
-        readonly property TextStyle labelSm: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: 12, weight: 500 }); lineHeight: 16 }
-        readonly property TextStyle caption: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: 12, weight: 400 }); lineHeight: 16 }
-        readonly property TextStyle micro: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: 10, weight: 600 }); lineHeight: 12 }
-        readonly property TextStyle initials: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: 12, weight: 600 }); lineHeight: 16 }
-        readonly property TextStyle axis: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: 11, weight: 400 }); lineHeight: 14 }
-        readonly property TextStyle monoKey: TextStyle { font: Qt.font({ family: theme.fontMono, pixelSize: 11, weight: 500 }); lineHeight: 14 }
-        readonly property TextStyle monoQuery: TextStyle { font: Qt.font({ family: theme.fontMono, pixelSize: 12, weight: 500 }); lineHeight: 16 }
+        readonly property TextStyle title: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: theme.px(20), weight: 600, letterSpacing: -0.2 }); lineHeight: theme.px(28) }
+        readonly property TextStyle subtitle: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: theme.px(15), weight: 600 }); lineHeight: theme.px(22) }
+        readonly property TextStyle heading: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: theme.px(14), weight: 600 }); lineHeight: theme.px(20) }
+        readonly property TextStyle body: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: theme.px(14), weight: 400 }); lineHeight: theme.px(22) }
+        readonly property TextStyle row: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: theme.px(13), weight: 400 }); lineHeight: theme.px(18) }
+        readonly property TextStyle label: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: theme.px(13), weight: 500 }); lineHeight: theme.px(16) }
+        readonly property TextStyle control: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: theme.px(13), weight: 400 }); lineHeight: theme.px(16) }
+        readonly property TextStyle labelSm: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: theme.px(12), weight: 500 }); lineHeight: theme.px(16) }
+        readonly property TextStyle caption: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: theme.px(12), weight: 400 }); lineHeight: theme.px(16) }
+        readonly property TextStyle micro: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: theme.px(10), weight: 600 }); lineHeight: theme.px(12) }
+        readonly property TextStyle initials: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: theme.px(12), weight: 600 }); lineHeight: theme.px(16) }
+        readonly property TextStyle axis: TextStyle { font: Qt.font({ family: theme.fontSans, pixelSize: theme.px(11), weight: 400 }); lineHeight: theme.px(14) }
+        readonly property TextStyle monoKey: TextStyle { font: Qt.font({ family: theme.fontMono, pixelSize: theme.px(11), weight: 500 }); lineHeight: theme.px(14) }
+        readonly property TextStyle monoQuery: TextStyle { font: Qt.font({ family: theme.fontMono, pixelSize: theme.px(12), weight: 500 }); lineHeight: theme.px(16) }
     }
 
     // One palette per theme: sRGB from the OKLCH tokens.

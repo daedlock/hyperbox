@@ -61,13 +61,13 @@ Surface {
                     Layout.alignment: Qt.AlignTop
                     implicitWidth: 44; implicitHeight: 44; radius: 22
                     color: Theme.surfaceSelected
-                    Label { anchors.centerIn: parent; style: Theme.text.heading; font.pixelSize: 15; color: Theme.fg; text: BookingKit.initials(root.name) }
+                    Label { anchors.centerIn: parent; style: Theme.text.heading; font.pixelSize: Theme.px(15); color: Theme.fg; text: BookingKit.initials(root.name) }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 0
-                    Label { Layout.fillWidth: true; style: Theme.text.subtitle; font.pixelSize: 17; lineHeight: 24; font.letterSpacing: -0.17; elide: Text.ElideRight; text: root.name.trim() || qsTr("Your name") }
-                    Label { Layout.fillWidth: true; style: Theme.text.row; lineHeight: 20; color: Theme.fgMuted; wrapMode: Text.WordWrap; text: root.welcome }
+                    Label { Layout.fillWidth: true; style: Theme.text.subtitle; font.pixelSize: Theme.px(17); lineHeight: Theme.px(24); font.letterSpacing: -0.17; elide: Text.ElideRight; text: root.name.trim() || qsTr("Your name") }
+                    Label { Layout.fillWidth: true; style: Theme.text.row; lineHeight: Theme.px(20); color: Theme.fgMuted; wrapMode: Text.WordWrap; text: root.welcome }
                 }
             }
             ColumnLayout {

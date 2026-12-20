@@ -243,6 +243,12 @@ Reply to list. One additive field: `MessageMeta::list_post: Option<String>` (ser
 - Schema 26 adds the nullable column `messages.list_post`. Rows saved before it have `NULL` until the Message is saved again (a sync that reads it again); the step changes no row.
 - The app: Reply to list addresses the list only, and Reply all keeps the list in To. A Message with a list address never gets the "you were in Bcc" check before Reply all: the list, not the person, was in To.
 
+## Contract v19 (2026-12-20, the owner asked for all-day creation)
+All-day events can be created. `NewEvent` takes `when: When` in place of `start_ms` and `end_ms`: a timed event (in the series' zone, UTC for a single event, as before) or an all-day one (`AllDay { start, end }`, local dates, the end is the day after the last).
+- A queued create is stored as JSON. A row written before v19 has `startMs` and `endMs` and still loads, as the timed event it was (`NewEventRow`). A row with neither or both shapes does not load.
+- Sources do not change: every `put` (Google, Graph, CalDAV through `hyperbox-ical`) already writes an all-day event, as edits of all-day events use it. `sync::calendar::object::created` takes the value as it is.
+- The app: the quick create popover has an "All day" box at the end of the date row (artboard EventCreate). When it is on, the times go, and the save sends the day (`CalendarWeekModel.createAllDayEvent`). An all-day series repeats by date; a series shows its occurrences until the provider expands it, as a timed one does.
+
 ## Optimistic edits and recovery (HB-118)
 
 - The mail store and the action queue are separate SQLite databases. Before a flag or folder edit becomes visible, the queue saves the intended local result and the server action. Once the mail store has saved that result, the queue merges the action with unsent jobs and clears the intent in one transaction. Repeating an interrupted local write is safe.

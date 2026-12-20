@@ -163,7 +163,7 @@ T.Control {
                                     Label {
                                         Layout.alignment: Qt.AlignHCenter
                                         style: Theme.text.title
-                                        lineHeight: 24
+                                        lineHeight: Theme.px(24)
                                         font.letterSpacing: -0.2
                                         font.features: { "tnum": 1 }
                                         text: root.card.day ?? ""
@@ -186,7 +186,7 @@ T.Control {
                                 Label {
                                     Layout.fillWidth: true
                                     style: Theme.text.row
-                                    lineHeight: 20
+                                    lineHeight: Theme.px(20)
                                     color: Theme.fgMuted
                                     wrapMode: Text.WordWrap
                                     font.features: { "tnum": 1 }

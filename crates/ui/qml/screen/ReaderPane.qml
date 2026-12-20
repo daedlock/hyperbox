@@ -18,6 +18,8 @@ ColumnLayout {
     property alias toolbar: toolbar
     // The scrolling page, for content that depends on what is on screen (HTML mail views).
     readonly property alias flickable: scroll
+    // The person used the page: a press anywhere on it (not a right press), or a scroll.
+    signal used()
     // Pinch and Ctrl+wheel over the page ask the owner for a text zoom.
     property bool zoomable: false
     signal zoomStepped(int steps)
@@ -296,6 +298,7 @@ ColumnLayout {
             id: scroller
             flickable: scroll
             overscroll: true
+            onUsed: root.used()
         }
         // Reader zoom: a pinch scales the column on the GPU around the fingers while they move;
         // the owner picks the zoom step on release (zoomRequested) and calls endPinch().
@@ -307,6 +310,7 @@ ColumnLayout {
         T.ScrollBar.vertical: ScrollBar {
             id: bar
             scrolling: scroller.scrolling
+            onPressedChanged: if (pressed) root.used()
         }
 
         // .hb-reader__scroll: padding 4px var(--reader-pad) 24px, gap 6px. The thread column stops at

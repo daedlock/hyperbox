@@ -85,7 +85,7 @@ T.Control {
                 Label {
                     Layout.alignment: Qt.AlignTop
                     style: Theme.text.caption
-                    lineHeight: 18
+                    lineHeight: Theme.px(18)
                     color: Theme.fgMuted
                     text: step.modelData.meta ?? ""
                 }

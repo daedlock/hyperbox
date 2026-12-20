@@ -269,9 +269,9 @@ Item {
         const done = labelWith(details, "Copied")
         check(done && done.parent.visible && same(done.color, Theme.success), "after a copy the row shows Copied in success")
         check(!copy.parent.visible, "Copied replaces the copy button")
-        // Footer: View original (Ctrl U) and Copy message ID.
+        // Footer: View original (no key yet: the reader has no original view) and Copy message ID.
         const original = find(details, c => c.text === "View original")
-        check(original && original.kbd === "Ctrl U" && original.variant === "ghost", "View original is a ghost button with Ctrl U")
+        check(original && original.kbd === "" && original.variant === "ghost", "View original is a ghost button with no key")
         let viewed = false
         details.viewOriginalClicked.connect(() => viewed = true)
         original.clicked()

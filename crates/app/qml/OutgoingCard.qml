@@ -381,13 +381,13 @@ Item {
         MenuItem {
             text: qsTr("Forward")
             icon.name: "forward"
-            kbd: "F"
+            kbd: Keymap.hint("mail.forward")
             onTriggered: root.stack.composeRequested("forward", root.target)
         }
         MenuItem {
             text: root.detailsShown ? qsTr("Hide details") : qsTr("Show details")
             icon.name: "info"
-            kbd: "I"
+            kbd: Keymap.hint("mail.details")
             onTriggered: root.toggleDetails()
         }
         MenuItem {

@@ -67,7 +67,7 @@ RowLayout {
             // 500 13px/20px: fg on the current step, fg-muted when done, fg-subtle later.
             Label {
                 style: Theme.text.label
-                lineHeight: 20
+                lineHeight: Theme.px(20)
                 color: step.here ? Theme.fg : step.done ? Theme.fgMuted : Theme.fgSubtle
                 text: step.modelData
             }

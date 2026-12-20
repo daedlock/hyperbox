@@ -832,7 +832,7 @@ T.Control {
                             onCard: true
                             icon.name: "reply"
                             text: qsTr("Reply")
-                            kbd: root.replyAllFirst && root.canReplyAll ? "Shift R" : "R"
+                            kbd: Keymap.hint(root.replyAllFirst && root.canReplyAll ? "mail.replyAll" : "mail.reply")
                             onClicked: root.replyClicked()
                         }
                         IconButton {
@@ -841,7 +841,7 @@ T.Control {
                             onCard: true
                             icon.name: "reply-all"
                             text: qsTr("Reply all")
-                            kbd: root.replyAllFirst ? "R" : "Shift R"
+                            kbd: Keymap.hint(root.replyAllFirst ? "mail.reply" : "mail.replyAll")
                             onClicked: root.replyAllClicked()
                         }
                         IconButton {

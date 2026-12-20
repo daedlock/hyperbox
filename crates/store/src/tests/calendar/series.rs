@@ -812,6 +812,47 @@ fn a_finite_series_spans_to_its_last_occurrence() {
     );
 }
 
+/// A series of events that end when they start shows each occurrence, also when the rule
+/// leaves only one.
+#[test]
+fn a_series_of_no_length_shows_its_occurrences() {
+    let start = ms("2026-11-23T08:00:00Z");
+    for (rule, shows) in [
+        (
+            "FREQ=WEEKLY;BYDAY=MO",
+            &["2026-11-23T08:00:00Z", "2026-11-30T08:00:00Z"][..],
+        ),
+        ("FREQ=WEEKLY;COUNT=1", &["2026-11-23T08:00:00Z"][..]),
+    ] {
+        let mut store = SqliteStore::in_memory().unwrap();
+        let account = store.add_account(&gmail_account(1)).unwrap();
+        let mut master = standup("Pills");
+        master.kind = ItemKind::Master {
+            recurrence: Recurrence::Rule {
+                rrule: vec![rule.into()],
+                rdate: vec![],
+                exdate: vec![],
+            },
+        };
+        master.event.when = When::Timed {
+            start,
+            end: start,
+            timezone: "Europe/Berlin".into(),
+        };
+        apply(
+            &mut store,
+            account,
+            november(),
+            update(Coverage::Window, vec![master], vec![]),
+        );
+        let starts: Vec<String> = shown(&store, &november())
+            .into_iter()
+            .map(|(start, _, _)| start)
+            .collect();
+        assert_eq!(starts, shows, "{rule}");
+    }
+}
+
 /// Re-review 1, LOW 4: the week reads an occurrence that starts in it and ends more than a
 /// day after it (the scan's bound holds the longest series length): a 10-day all-day event and
 /// a 72 h timed one.

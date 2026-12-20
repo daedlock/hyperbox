@@ -69,12 +69,7 @@ pub fn object(
 /// iCalendar text is for a backend that writes text (CalDAV): an event with guests names the
 /// account as its organizer there (RFC 5545 3.8.4.1).
 pub(crate) fn created(key: &ItemKey, new: &NewEvent, account: &str) -> Result<CalendarObject> {
-    let timezone = new.repeat.as_ref().map_or("UTC", |r| r.timezone.as_str());
-    let when = When::Timed {
-        start: new.start_ms,
-        end: new.end_ms,
-        timezone: timezone.to_owned(),
-    };
+    let when = new.when.clone();
     let kind = match &new.repeat {
         Some(rule) => ItemKind::Master {
             recurrence: Recurrence::Rule {
@@ -735,6 +730,37 @@ mod tests {
     use hyperbox_core::contract::calendar::EventEdit;
 
     const ME: &str = "lina@example.com";
+
+    #[test]
+    fn a_new_all_day_event_is_written_with_dates_only() {
+        let key = ItemKey {
+            uid: "day".into(),
+            recurrence_id: None,
+        };
+        let when = When::AllDay {
+            start: "2026-12-24".into(),
+            end: "2026-12-26".into(),
+        };
+        let new = NewEvent {
+            id: "day".into(),
+            title: "Holiday".into(),
+            when: when.clone(),
+            guests: Vec::new(),
+            add_meet: false,
+            repeat: Some(hyperbox_core::contract::calendar::RepeatRule {
+                draft: r#"{"frequency":"YEARLY","interval":1}"#.into(),
+                timezone: "UTC".into(),
+            }),
+        };
+        let object = created(&key, &new, ME).unwrap();
+        let master = object.master.as_ref().unwrap();
+        assert_eq!(master.event.when, when);
+        assert!(matches!(master.kind, ItemKind::Master { .. }));
+        let ics = object.raw.unwrap();
+        assert!(ics.contains("DTSTART;VALUE=DATE:20261224"), "{ics}");
+        assert!(ics.contains("DTEND;VALUE=DATE:20261226"), "{ics}");
+        assert!(ics.contains("RRULE:FREQ=YEARLY"), "{ics}");
+    }
 
     fn text(me: &str, dalia: &str) -> String {
         format!(

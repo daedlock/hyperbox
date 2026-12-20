@@ -67,7 +67,7 @@ Item {
             { what: "Esc closes the popover", until: () => !popover.opened && !popover.visible,
               then: () => {
                   check(button.activeFocus, "V2: the focus goes back to the button")
-                  view.currentIndex = 0
+                  click(view.itemAtIndex(0))
               } },
             // The open thread is read after a moment: it stays in the list, now read (V6).
             { what: "the read thread stays", until: () => shell.threads.unreadCount === 0 && !view.itemAtIndex(0)?.unread,

@@ -112,7 +112,7 @@ T.Control {
                     visible: root.prefix !== ""
                     Layout.rightMargin: -8
                     style: Theme.text.body
-                    lineHeight: 20
+                    lineHeight: Theme.px(20)
                     color: root.enabled ? Theme.fgSubtle : Theme.fgDisabled
                     text: root.prefix
                     TapHandler { onTapped: input.forceActiveFocus(Qt.MouseFocusReason) }
@@ -130,7 +130,7 @@ T.Control {
                     verticalAlignment: TextInput.AlignVCenter
                     // .hb-field__box input: 400 13px, the row size; there is no token for it.
                     font.family: Theme.fontSans
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.px(13)
                     font.weight: Font.Normal
                     color: !root.enabled ? Theme.fgDisabled : root.readOnly ? Theme.fgMuted : Theme.fg
                     selectionColor: Theme.accentSoft

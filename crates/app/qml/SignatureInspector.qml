@@ -258,7 +258,7 @@ Rectangle {
                 Layout.preferredWidth: 112
                 Layout.alignment: Qt.AlignTop
                 style: Theme.text.caption
-                lineHeight: 18
+                lineHeight: Theme.px(18)
                 color: Theme.fgMuted
                 text: row.name
                 elide: Text.ElideRight
@@ -582,7 +582,7 @@ Rectangle {
                     anchors.fill: parent
                     verticalAlignment: TextInput.AlignVCenter
                     font.family: Theme.fontSans
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.px(13)
                     color: activeFocus || box.words ? Theme.fg : "transparent"
                     selectionColor: Theme.accentSoft
                     selectedTextColor: Theme.accentOnSoft

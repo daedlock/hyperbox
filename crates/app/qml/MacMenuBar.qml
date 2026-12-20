@@ -1,6 +1,7 @@
 import QtQuick
 import Qt.labs.platform as Native
 import Hyperbox
+import Hyperbox.Ui
 
 // The native menu bar on macOS (Main.qml makes it there only): the app menu (About, Settings,
 // Quit, which Cocoa places by their roles), File, Edit, View, Window and Help. The items call the
@@ -12,6 +13,10 @@ Native.MenuBar {
     id: bar
     required property var host
 
+    // An item takes an action's first key; the KeyActions with `firstKeyInMenu` take the others.
+    function firstKey(action) {
+        return Keymap.sequences(action)[0] ?? ""
+    }
     function editFocused(method) {
         const item = host.activeFocusItem
         if (item && typeof item[method] === "function") item[method]()
@@ -20,9 +25,9 @@ Native.MenuBar {
     Native.Menu {
         title: qsTr("File")
         Native.MenuItem { text: qsTr("About Hyperbox"); role: Native.MenuItem.AboutRole; onTriggered: bar.host.openSettingsSection(qsTr("About")) }
-        Native.MenuItem { text: qsTr("Settings…"); role: Native.MenuItem.PreferencesRole; shortcut: "Ctrl+,"; onTriggered: bar.host.toggleSettings() }
-        Native.MenuItem { text: qsTr("Quit Hyperbox"); role: Native.MenuItem.QuitRole; shortcut: "Ctrl+Q"; onTriggered: bar.host.requestQuit() }
-        Native.MenuItem { text: qsTr("New Message"); shortcut: "Ctrl+N"; enabled: bar.host.mailReady; onTriggered: bar.host.composeFromLaunch() }
+        Native.MenuItem { text: qsTr("Settings…"); role: Native.MenuItem.PreferencesRole; shortcut: bar.firstKey("app.settings"); onTriggered: bar.host.toggleSettings() }
+        Native.MenuItem { text: qsTr("Quit Hyperbox"); role: Native.MenuItem.QuitRole; shortcut: bar.firstKey("app.quit"); onTriggered: bar.host.requestQuit() }
+        Native.MenuItem { text: qsTr("New Message"); shortcut: bar.firstKey("app.newMessage"); enabled: bar.host.mailReady; onTriggered: bar.host.composeFromLaunch() }
     }
     Native.Menu {
         title: qsTr("Edit")
@@ -39,12 +44,12 @@ Native.MenuBar {
         Native.MenuItem { text: qsTr("Mail"); enabled: bar.host.mailReady; onTriggered: bar.host.showWorkspaceFromMenu(false) }
         Native.MenuItem { text: qsTr("Calendar"); enabled: bar.host.mailReady; onTriggered: bar.host.showWorkspaceFromMenu(true) }
         Native.MenuSeparator {}
-        Native.MenuItem { text: qsTr("Command Palette"); shortcut: "Ctrl+K"; enabled: bar.host.mailReady; onTriggered: bar.host.openPalette() }
+        Native.MenuItem { text: qsTr("Command Palette"); shortcut: bar.firstKey("app.commandPalette"); enabled: bar.host.mailReady; onTriggered: bar.host.openPalette() }
         Native.MenuItem { text: qsTr("Toggle Sidebar"); enabled: bar.host.mailReady; onTriggered: bar.host.toggleNavigation() }
     }
     Native.Menu {
         title: qsTr("Window")
-        Native.MenuItem { text: qsTr("Minimize"); shortcut: "Ctrl+M"; onTriggered: bar.host.showMinimized() }
+        Native.MenuItem { text: qsTr("Minimize"); shortcut: bar.firstKey("app.minimize"); onTriggered: bar.host.showMinimized() }
         Native.MenuItem { text: qsTr("Zoom"); onTriggered: bar.host.visibility === Window.Maximized ? bar.host.showNormal() : bar.host.showMaximized() }
     }
     Native.Menu {

@@ -140,33 +140,27 @@ T.TextArea {
         codeFamily: Theme.fontMono
     }
 
-    // The keys of the formats, by what they do; the shortcut sheet and the toolbar's tooltips
-    // name them the same way.
+    // The keys of the formats (the keymap's editor.*). Paste and Tab are the text keys.
     function action(event) {
         const mods = event.modifiers & ~Qt.KeypadModifier
-        const ctrl = Qt.ControlModifier, shift = Qt.ShiftModifier
         const key = event.key
+        if (Keymap.matches("editor.pasteAsText", event)) return () => paste(true)
         if (event.matches(StandardKey.Paste)) return () => paste(false)
-        if (mods === (ctrl | shift) && key === Qt.Key_V) return () => paste(true)
         if (key === Qt.Key_Tab && mods === 0) return () => { if (plainText || !formatter.tabInList(false)) nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason) }
-        if (key === Qt.Key_Backtab || (key === Qt.Key_Tab && mods === shift)) return () => { if (plainText || !formatter.tabInList(true)) nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason) }
+        if (key === Qt.Key_Backtab || (key === Qt.Key_Tab && mods === Qt.ShiftModifier)) return () => { if (plainText || !formatter.tabInList(true)) nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason) }
         if (plainText) return null
-        if (event.matches(StandardKey.Bold)) return () => formatter.toggleBold()
-        if (event.matches(StandardKey.Italic)) return () => formatter.toggleItalic()
-        if (event.matches(StandardKey.Underline)) return () => formatter.toggleUnderline()
-        if (mods === (ctrl | shift)) {
-            if (key === Qt.Key_X) return () => formatter.toggleStrike()
-            if (key === Qt.Key_7 || key === Qt.Key_Ampersand) return () => formatter.toggleList("number")
-            if (key === Qt.Key_8 || key === Qt.Key_Asterisk) return () => formatter.toggleList("bullet")
-            if (key === Qt.Key_9 || key === Qt.Key_ParenLeft) return () => formatter.toggleQuote()
-        }
-        if (mods === ctrl) {
-            if (key === Qt.Key_E) return () => formatter.toggleCode()
-            if (key === Qt.Key_K) return () => editLink()
-            if (key === Qt.Key_Backslash) return () => formatter.clearFormatting()
-            if (key === Qt.Key_BracketRight) return () => formatter.indent()
-            if (key === Qt.Key_BracketLeft) return () => formatter.outdent()
-        }
+        if (Keymap.matches("editor.bold", event)) return () => formatter.toggleBold()
+        if (Keymap.matches("editor.italic", event)) return () => formatter.toggleItalic()
+        if (Keymap.matches("editor.underline", event)) return () => formatter.toggleUnderline()
+        if (Keymap.matches("editor.strikethrough", event)) return () => formatter.toggleStrike()
+        if (Keymap.matches("editor.numberedList", event)) return () => formatter.toggleList("number")
+        if (Keymap.matches("editor.bulletedList", event)) return () => formatter.toggleList("bullet")
+        if (Keymap.matches("editor.quote", event)) return () => formatter.toggleQuote()
+        if (Keymap.matches("editor.code", event)) return () => formatter.toggleCode()
+        if (Keymap.matches("editor.link", event)) return () => editLink()
+        if (Keymap.matches("editor.clearFormatting", event)) return () => formatter.clearFormatting()
+        if (Keymap.matches("editor.indent", event)) return () => formatter.indent()
+        if (Keymap.matches("editor.outdent", event)) return () => formatter.outdent()
         return null
     }
     // These keys are the editor's while it has the focus: Ctrl K opens the link editor here, not

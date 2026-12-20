@@ -185,10 +185,10 @@ T.Popup {
     }
 
     // Only while the sheet is open: the Main window keeps the same keys for itself otherwise.
-    Shortcut { sequences: ["Ctrl+J"]; enabled: win.opened && win.aiOn && !win.html; onActivated: win.activeBar.focusField() }
+    KeyAction { action: "signature.askAi"; enabled: win.opened && win.aiOn && !win.html; onActivated: win.activeBar.focusField() }
     Shortcut { sequences: ["Ctrl+Z"]; enabled: win.opened && !win.textHasFocus(); onActivated: editor.undo() }
-    Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: win.opened; onActivated: if (editor.dirty && !win.busy) win.save(false) }
-    Shortcut { sequences: ["Ctrl+Shift+H"]; enabled: win.opened; onActivated: { win.html = !win.html; win.selected = "" } }
+    KeyAction { action: "signature.save"; enabled: win.opened; onActivated: if (editor.dirty && !win.busy) win.save(false) }
+    KeyAction { action: "signature.toggleHtml"; enabled: win.opened; onActivated: { win.html = !win.html; win.selected = "" } }
     Shortcut { sequences: ["Escape"]; enabled: win.opened && !discardDialog.visible && !designAgainDialog.visible && !noLogoDialog.visible && !inspector.colourOpen; onActivated: win.stepBack() }
 
     // The sheet's ground, clipped to its corners: a grab of the content item has no background.
@@ -240,7 +240,7 @@ T.Popup {
                 variant: "primary"
                 size: win.compact ? "sm" : "md"
                 text: qsTr("Save")
-                kbd: win.busy ? "" : "Ctrl Enter"
+                kbd: win.busy ? "" : Keymap.hint("signature.save")
                 enabled: editor.dirty && !win.busy
                 tooltip: win.busy ? qsTr("Stop the current change first") : ""
                 onClicked: win.save(false)
@@ -339,7 +339,7 @@ T.Popup {
                             icon.name: "code"
                             text: qsTr("HTML")
                             tooltip: qsTr("Edit the HTML")
-                            kbd: "Ctrl Shift H"
+                            kbd: Keymap.hint("signature.toggleHtml")
                             checkable: true
                             checked: win.html
                             onClicked: {

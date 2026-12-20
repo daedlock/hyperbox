@@ -75,7 +75,7 @@ T.Control {
                 visible: root.canReplyAll
                 icon.name: root.allFirst ? "reply" : "reply-all"
                 text: root.allFirst ? qsTr("Reply") : qsTr("Reply all")
-                kbd: "Shift R"
+                kbd: Keymap.hint("mail.replyAll")
                 onClicked: root.allFirst ? root.replyClicked() : root.replyAllClicked()
             }
             Button {
@@ -84,7 +84,7 @@ T.Control {
                 onCard: true
                 icon.name: "forward"
                 text: qsTr("Forward")
-                kbd: "F"
+                kbd: Keymap.hint("mail.forward")
                 enabled: !root.forwardOffline
                 tooltip: root.forwardOffline ? qsTr("Connect to the internet to forward this message.") : ""
                 onClicked: root.forwardClicked()

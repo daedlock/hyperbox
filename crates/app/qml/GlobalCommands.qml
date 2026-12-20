@@ -67,13 +67,13 @@ Item {
         rank: 2
         groups: () => {
             const w = commands.host
-            const workspace = [{ id: "compose", label: qsTr("Compose"), icon: "pencil", kbd: commands.onMail ? "C" : "", run: () => w.composeFromLaunch() }]
+            const workspace = [{ id: "compose", label: qsTr("Compose"), icon: "pencil", kbd: commands.onMail ? Keymap.hint("mail.compose") : "", run: () => w.composeFromLaunch() }]
             if (commands.calendarPage?.defaultCalendar)
                 workspace.push({ id: "newEvent", label: qsTr("New event"), icon: "plus", run: () => w.openCalendarAt("", "", true) })
             workspace.push(
-                { id: "goMail", label: qsTr("Go to Mail"), icon: "mail", kbd: "G M", current: commands.onMail, run: () => w.showWorkspace(false) },
-                { id: "goCalendar", label: qsTr("Go to Calendar"), icon: "calendar", kbd: "G C", current: commands.onCalendar, run: () => w.showWorkspace(true) },
-                { id: "settings", label: qsTr("Settings"), icon: "settings", kbd: "Ctrl ,", current: w.settingsOpen, run: () => w.showSettings(Qt.TabFocusReason) },
+                { id: "goMail", label: qsTr("Go to Mail"), icon: "mail", kbd: Keymap.hint("app.goMail"), current: commands.onMail, run: () => w.showWorkspace(false) },
+                { id: "goCalendar", label: qsTr("Go to Calendar"), icon: "calendar", kbd: Keymap.hint("app.goCalendar"), current: commands.onCalendar, run: () => w.showWorkspace(true) },
+                { id: "settings", label: qsTr("Settings"), icon: "settings", kbd: Keymap.hint("app.settings"), current: w.settingsOpen, run: () => w.showSettings(Qt.TabFocusReason) },
                 { id: "checkMail", label: qsTr("Check for new mail"), icon: "refresh", run: () => MailService.retry() })
             const theme = [["system", qsTr("Mode: System")], ["dark", qsTr("Mode: Dark")], ["light", qsTr("Mode: Light")]]
                 .map(([value, label]) => ({ id: "mode:" + value, label, icon: "droplet", current: commands.appearance.mode === value,

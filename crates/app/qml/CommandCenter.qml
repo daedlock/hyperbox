@@ -55,7 +55,7 @@ Item {
         activeSources.find(source => source.showShortcuts)?.showShortcuts("palette")
     }
 
-    Shortcut { sequence: "Ctrl+K"; enabled: center.keysEnabled && !box.visible; onActivated: center.open() }
+    KeyAction { action: "app.commandPalette"; firstKeyInMenu: Platform.nativeMenuBar; enabled: center.keysEnabled && !box.visible; onActivated: center.open() }
 
     CommandPalette {
         id: box

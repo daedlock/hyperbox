@@ -29,11 +29,7 @@ impl Provider {
         let Some(bytes) = self.download(client, id, token).await? else {
             return Ok(None);
         };
-        Ok(tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            crate::thumbnail(&bytes)
-        })
-        .await?)
+        decode_on_pool(bytes, permit).await
     }
 
     async fn download(
@@ -59,10 +55,88 @@ impl Provider {
             ]),
             None => request.query(&[("s", size.as_str()), ("r", "g"), ("d", "404")]),
         };
-        let mut response = request.send().await.map_err(|_| {
+        let response = request.send().await.map_err(|_| {
             self.retry_at.fetch_max(now + 30, Ordering::Relaxed);
             unavailable()
         })?;
+        self.read_response(response, now).await
+    }
+
+    /// Downloads a site's favicon from Google's favicon service.
+    pub async fn favicon(
+        &self,
+        client: &Client,
+        site: &str,
+        permit: tokio::sync::OwnedSemaphorePermit,
+    ) -> io::Result<Option<Vec<u8>>> {
+        let now = crate::cache::now();
+        let unavailable = || io::Error::other("avatar source temporarily unavailable");
+        if self.retry_at.load(Ordering::Relaxed) > now {
+            return Err(unavailable());
+        }
+        let response = client
+            .get(&self.base)
+            .query(&[
+                ("client", "SOCIAL"),
+                ("type", "FAVICON"),
+                ("fallback_opts", "TYPE,SIZE,URL"),
+                ("url", &format!("https://{site}")),
+                ("size", "128"),
+            ])
+            .send()
+            .await
+            .map_err(|_| {
+                self.retry_at.fetch_max(now + 30, Ordering::Relaxed);
+                unavailable()
+            })?;
+        // Google answers a site with no icon with its default globe, which names no source.
+        if !response
+            .headers()
+            .contains_key(reqwest::header::CONTENT_LOCATION)
+            && response.status() == StatusCode::OK
+        {
+            return Ok(None);
+        }
+        let Some(bytes) = self.read_response(response, now).await? else {
+            return Ok(None);
+        };
+        decode_on_pool(bytes, permit).await
+    }
+
+    /// Downloads a DiceBear face drawn from a salted hash of the sender address.
+    pub async fn dicebear(
+        &self,
+        client: &Client,
+        seed: &str,
+        permit: tokio::sync::OwnedSemaphorePermit,
+    ) -> io::Result<Option<Vec<u8>>> {
+        let now = crate::cache::now();
+        let unavailable = || io::Error::other("avatar source temporarily unavailable");
+        if self.retry_at.load(Ordering::Relaxed) > now {
+            return Err(unavailable());
+        }
+        let size = THUMB_SIZE.to_string();
+        let response = client
+            .get(&self.base)
+            .query(&[("seed", seed), ("size", size.as_str())])
+            .send()
+            .await
+            .map_err(|_| {
+                self.retry_at.fetch_max(now + 30, Ordering::Relaxed);
+                unavailable()
+            })?;
+        let Some(bytes) = self.read_response(response, now).await? else {
+            return Ok(None);
+        };
+        decode_on_pool(bytes, permit).await
+    }
+
+    async fn read_response(
+        &self,
+        mut response: reqwest::Response,
+        now: i64,
+    ) -> io::Result<Option<Vec<u8>>> {
+        let unavailable = || io::Error::other("avatar source temporarily unavailable");
         match response.status() {
             StatusCode::OK => {}
             StatusCode::NOT_FOUND => return Ok(None),
@@ -83,21 +157,37 @@ impl Provider {
                 return Err(unavailable());
             }
         }
-        let mut body = Vec::new();
-        if response
-            .content_length()
-            .is_some_and(|n| n > MAX_BYTES as u64)
-        {
+        read_bounded(&mut response).await
+    }
+}
+
+async fn read_bounded(response: &mut reqwest::Response) -> io::Result<Option<Vec<u8>>> {
+    let unavailable = || io::Error::other("avatar source temporarily unavailable");
+    if response
+        .content_length()
+        .is_some_and(|n| n > MAX_BYTES as u64)
+    {
+        return Ok(None);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
+        if chunk.len() > MAX_BYTES - body.len() {
             return Ok(None);
         }
-        while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
-            if chunk.len() > MAX_BYTES - body.len() {
-                return Ok(None);
-            }
-            body.extend_from_slice(&chunk);
-        }
-        Ok(Some(body))
+        body.extend_from_slice(&chunk);
     }
+    Ok(Some(body))
+}
+
+async fn decode_on_pool(
+    bytes: Vec<u8>,
+    permit: tokio::sync::OwnedSemaphorePermit,
+) -> io::Result<Option<Vec<u8>>> {
+    Ok(tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        crate::thumbnail(&bytes)
+    })
+    .await?)
 }
 
 pub(super) fn client() -> io::Result<Client> {

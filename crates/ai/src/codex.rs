@@ -120,16 +120,10 @@ pub(crate) fn args(task: &Task, schema_file: &std::ffi::OsStr) -> Vec<OsString> 
     .into_iter()
     .map(OsString::from)
     .collect();
-    // No tools: read-only, no web. A workspace: Codex may write there and reach the network.
+    // Always read-only, with no network for commands. A workspace adds web search only: the
+    // run reads pages that anyone can write, so it gets no way to write files or send data.
     args.push("--sandbox".into());
-    args.push(
-        if task.workspace.is_some() {
-            "workspace-write"
-        } else {
-            "read-only"
-        }
-        .into(),
-    );
+    args.push("read-only".into());
     let mut config = |value: String| {
         args.push("-c".into());
         args.push(value.into());
@@ -137,7 +131,6 @@ pub(crate) fn args(task: &Task, schema_file: &std::ffi::OsStr) -> Vec<OsString> 
     config(r#"approval_policy="never""#.into());
     config("mcp_servers={}".into());
     if task.workspace.is_some() {
-        config("sandbox_workspace_write.network_access=true".into());
         config(r#"web_search="live""#.into());
     } else {
         config(r#"web_search="disabled""#.into());
@@ -447,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn a_workspace_lets_codex_write_and_reach_the_web() {
+    fn a_workspace_gives_codex_web_search_only() {
         let task = Task {
             system_prompt: String::new(),
             prompt: "PRIVATE".into(),
@@ -461,11 +454,9 @@ mod tests {
             .map(|a| a.into_string().unwrap())
             .collect();
         let sandbox = args.iter().position(|a| a == "--sandbox").unwrap();
-        assert_eq!(args[sandbox + 1], "workspace-write");
-        assert!(
-            args.iter()
-                .any(|a| a == "sandbox_workspace_write.network_access=true")
-        );
+        assert_eq!(args[sandbox + 1], "read-only");
+        assert!(!args.iter().any(|a| a.contains("network_access")));
+        assert!(args.iter().any(|a| a == "features.shell_tool=false"));
         assert!(args.iter().any(|a| a == r#"web_search="live""#));
     }
 

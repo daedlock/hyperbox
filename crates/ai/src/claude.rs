@@ -101,6 +101,9 @@ pub(crate) fn shorten(text: &str) -> String {
     }
 }
 
+/// The only built-in tools of a run with a workspace: web search and web fetch.
+const WEB_TOOLS: &str = "WebSearch,WebFetch";
+
 /// The command line. Every flag that keeps the run away from the person's files, commands,
 /// MCP servers, hooks, plugins and sessions is here; the prompt is not (it goes on stdin).
 pub(crate) fn args(task: &Task, schema: &str, strict_mcp: bool) -> Vec<OsString> {
@@ -114,7 +117,12 @@ pub(crate) fn args(task: &Task, schema: &str, strict_mcp: bool) -> Vec<OsString>
         "--json-schema".into(),
         schema.into(),
     ];
-    if task.workspace.is_none() {
+    if task.workspace.is_some() {
+        // A run with tools gets the web only: it reads pages that anyone can write, so it has
+        // no shell and no file tool for a page's text to steer.
+        args.extend(["--tools".into(), WEB_TOOLS.into()]);
+        args.extend(["--allowedTools".into(), WEB_TOOLS.into()]);
+    } else {
         // No built-in tool: no file reads, no commands, no web.
         args.extend(["--tools".into(), String::new()]);
     }
@@ -130,14 +138,10 @@ pub(crate) fn args(task: &Task, schema: &str, strict_mcp: bool) -> Vec<OsString>
         r#"{"disableAllHooks":true}"#.into(),
         "--disable-slash-commands".into(),
         "--no-session-persistence".into(),
-        // No tools: anything that would ask is refused. With a workspace the tools run as
-        // they normally do, with no one to ask. Never plan mode.
+        // Anything that would ask is refused: no one is there to ask. With a workspace the web
+        // tools are allowed above; nothing else runs. Never plan mode, never bypassPermissions.
         "--permission-mode".into(),
-        if task.workspace.is_some() {
-            "bypassPermissions".into()
-        } else {
-            "dontAsk".into()
-        },
+        "dontAsk".into(),
     ]);
     if !task.system_prompt.is_empty() {
         args.extend(["--system-prompt".into(), task.system_prompt.clone()]);
@@ -537,7 +541,7 @@ mod tests {
     }
 
     #[test]
-    fn a_workspace_turns_the_tools_on() {
+    fn a_workspace_turns_only_the_web_tools_on() {
         let task = Task {
             system_prompt: String::new(),
             prompt: "PRIVATE".into(),
@@ -550,9 +554,13 @@ mod tests {
             .into_iter()
             .map(|a| a.into_string().unwrap())
             .collect();
-        assert!(!args.iter().any(|a| a == "--tools"), "the tools stay on");
+        for flag in ["--tools", "--allowedTools"] {
+            let at = args.iter().position(|a| a == flag).unwrap();
+            assert_eq!(args[at + 1], "WebSearch,WebFetch", "{flag}");
+        }
         let mode = args.iter().position(|a| a == "--permission-mode").unwrap();
-        assert_eq!(args[mode + 1], "bypassPermissions");
+        assert_eq!(args[mode + 1], "dontAsk");
+        assert!(!args.iter().any(|a| a == "bypassPermissions"));
         assert!(args.iter().any(|a| a == "--strict-mcp-config"));
         assert!(!args.iter().any(|a| a.contains("PRIVATE")));
     }

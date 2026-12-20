@@ -1,12 +1,12 @@
 //! AI in Hyperbox (docs/adr/0024): runs the person's own AI backend on this computer (Claude
 //! Code or Codex, a command-line agent with its own sign-in), for one task at a time, and reads
 //! its answer as JSON. "Backend" is the agent; "tools" are what an agent uses (the shell, the
-//! web, files): a run has none unless its task gives it a workspace.
+//! web, files): a run has none unless its task gives it a workspace, and then the web only.
 //!
 //! - [`driver`] gives the [`Driver`] of an [`AiBackend`]: its [`Driver::status`] (installed,
 //!   version, signed in) and [`Driver::run`].
 //! - A [`Task`] has Hyperbox's instructions, the prompt (sent on stdin), a JSON Schema for the
-//!   answer, the model, the [`Limits`] and an optional workspace (the agent's tools on).
+//!   answer, the model, the [`Limits`] and an optional workspace (web search and fetch on).
 //! - A [`Run`] streams [`Event`]s (the steps of the agent and its tool calls) and ends with the
 //!   [`Answer`] or an [`AiError`] that says what the person can do. Stop it with
 //!   [`Run::stop`] or a [`StopHandle`]; dropping it stops it too, and no process of it is left

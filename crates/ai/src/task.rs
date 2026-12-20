@@ -23,8 +23,8 @@ pub struct Task {
     pub model: Option<String>,
     pub limits: Limits,
     /// `None`: the tool runs with no tools at all (no files, no commands, no web). A folder: the
-    /// tool runs as it normally does, with its own tools (the shell, the web, files), in this
-    /// folder, and it may leave files there for the caller. The caller makes the folder and
+    /// tool runs in this folder with web search and web fetch only: it reads pages that anyone
+    /// can write, so it never gets a shell or a file tool. The caller makes the folder and
     /// removes it after the run.
     pub workspace: Option<std::path::PathBuf>,
 }

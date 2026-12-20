@@ -12,7 +12,7 @@ getrandom = "0.3"
 jiff = { version = "0.2", default-features = false, features = ["std"] }
 log = "0.4"
 rmcp = { version = "3.12", default-features = false, features = ["server"] }
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

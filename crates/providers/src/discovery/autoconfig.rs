@@ -147,11 +147,11 @@ pub(super) fn parse(xml: &str, address: &str) -> Option<Settings> {
                     outgoing.clear();
                 }
                 b"incomingServer" | b"outgoingServer" if provider => {
-                    let kind = e
-                        .try_get_attribute("type")
-                        .ok()
-                        .flatten()
-                        .and_then(|a| a.unescape_value().ok().map(|v| v.into_owned()));
+                    let kind = e.try_get_attribute("type").ok().flatten().and_then(|a| {
+                        a.normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                            .ok()
+                            .map(|v| v.into_owned())
+                    });
                     current = match kind.as_deref() {
                         Some("imap") if e.name().as_ref() == b"incomingServer" => {
                             Some(("imap", Entry::default()))

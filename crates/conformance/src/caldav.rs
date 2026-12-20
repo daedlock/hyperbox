@@ -1138,7 +1138,9 @@ fn report(body: &[u8]) -> Report {
                         e.try_get_attribute(key)
                             .ok()
                             .flatten()
-                            .and_then(|a| a.unescape_value().ok())
+                            .and_then(|a| {
+                                a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok()
+                            })
                             .map(|v| v.into_owned())
                             .unwrap_or_default()
                     };

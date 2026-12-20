@@ -57,7 +57,7 @@ cxx.workspace = true
 cxx-qt.workspace = true
 cxx-qt-lib.workspace = true
 # A read-only look at a store file that did not open (`service/opening.rs`).
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 serde = "1"
 serde_json = "1"
 # One request to GitHub's latest release for a package install (`updates.rs`).

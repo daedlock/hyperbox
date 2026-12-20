@@ -17,7 +17,7 @@ hyperbox-store = { path = "../store" }
 hyperbox-sync = { path = "../sync" }
 base64 = "0.22"
 jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-zoneinfo"] }
-quick-xml = "0.39"
+quick-xml = "0.41"
 rcgen = "0.14"
 reqwest = { version = "0.12", default-features = false }
 serde_json = "1"
@@ -29,5 +29,5 @@ wiremock = "0.6"
 [dev-dependencies]
 hyperbox-ical = { path = "../ical" }
 hyperbox-mime = { path = "../mime" }
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 tokio = { version = "1", features = ["macros", "rt"] }

@@ -13,7 +13,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 psl = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 # Standalone users share SQLite with desktop libraries. The mail store opts into a private bundled copy.
-rusqlite = "0.40"
+rusqlite = "0.41"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt", "sync"] }
 

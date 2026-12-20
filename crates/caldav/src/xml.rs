@@ -157,7 +157,7 @@ fn element(ns: ResolveResult<'_>, start: &BytesStart<'_>) -> Result<Element> {
             .map_err(|_| error::unreadable())?
             .to_owned();
         let value = attribute
-            .unescape_value()
+            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
             .map_err(|_| error::unreadable())?
             .into_owned();
         attributes.push((key, value));

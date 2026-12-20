@@ -288,7 +288,7 @@ Item {
                 actions.stack.toast({ message: qsTr("Saved as PDF"), action: qsTr("Show in folder") },
                                     () => actions.stack.folderRequested(detail))
             } else if (detail === "notDownloaded") {
-                actions.stack.toast({ message: qsTr("Hyperbox has not downloaded every message yet"), tone: "error" }, null)
+                actions.stack.toast({ message: qsTr("Hyperbox has not downloaded every message yet, try again in a moment"), tone: "error" }, null)
             } else {
                 actions.stack.toast({ message: qsTr("Hyperbox could not save the PDF"), tone: "error" }, null)
             }

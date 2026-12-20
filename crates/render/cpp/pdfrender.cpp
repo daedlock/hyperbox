@@ -1,4 +1,5 @@
 #include "htmlcontainer.h"
+#include "pdfplan.h"
 
 #include <QtCore/QFileInfo>
 #include <QtCore/QMarginsF>
@@ -42,11 +43,6 @@ struct HbPdfPart {
 namespace {
 
 constexpr int kDpi = 96;
-// A document starts on a new page when less than this share of the page is left and it does not
-// fit whole.
-constexpr qreal kMinRoom = 1.0 / 6.0;
-// The space between two documents, in page px.
-constexpr qreal kGap = 16.0;
 
 enum Result { Ok = 0, OpenFailed = 1, WriteFailed = 2 };
 
@@ -114,23 +110,15 @@ std::unique_ptr<Laid> lay(const HbPdfPart& part, const QFont& font, const QSizeF
     return laid;
 }
 
-// Where the slice that starts at `top` (document px) ends: `top + room`, moved up to the top of
-// the first line or image it would cut. One taller than a page is cut.
-qreal sliceEnd(const HtmlContainer& c, qreal top, qreal room)
+// The part as the page breaks see it: its size and its lines and images.
+PlanPart planPart(const Laid& laid)
 {
-    qreal end = top + room;
-    for (bool moved = true; moved;) {
-        moved = false;
-        for (const auto& op : c.ops) {
-            if (op.op != HtmlContainer::Op::Text && op.op != HtmlContainer::Op::Image) continue;
-            const qreal y = op.rect.top();
-            if (y > top && y < end && op.rect.bottom() > end) {
-                end = y;
-                moved = true;
-            }
-        }
+    PlanPart part{ laid.height, laid.scale, laid.keepWithNext, {} };
+    for (const auto& op : laid.container->ops) {
+        if (op.op != HtmlContainer::Op::Text && op.op != HtmlContainer::Op::Image) continue;
+        part.boxes.push_back({ op.rect.top(), op.rect.bottom() });
     }
-    return end;
+    return part;
 }
 
 // Draws the ops in the slice from `top` to `end` (document px): a page carries only its own text,
@@ -243,37 +231,20 @@ extern "C" int hyperbox_render_pdf(const HbPdfPart* parts, size_t count, const c
     if (!painter.begin(&writer)) return OpenFailed;
     painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
-    qreal cursor = 0;
-    for (size_t i = 0; i < laid.size(); ++i) {
-        const auto& part = laid[i];
-        // A part kept with the next one (a message's header) needs room for the next one's start.
-        const auto start = [&](const Laid& one) { return std::min(one.height * one.scale, page.height() * kMinRoom); };
-        qreal room = start(*part);
-        if (part->keepWithNext && i + 1 < laid.size()) {
-            room = std::min(part->height * part->scale + start(*laid[i + 1]), page.height());
-        }
-        if (cursor > 0 && page.height() - cursor < room) {
-            if (!writer.newPage()) return WriteFailed;
-            cursor = 0;
-        }
-        qreal top = 0;
-        while (top < part->height) {
-            const qreal room = (page.height() - cursor) / part->scale;
-            const qreal end = top + room >= part->height ? part->height : sliceEnd(*part->container, top, room);
-            painter.save();
-            painter.setClipRect(QRectF(0, cursor, page.width(), (end - top) * part->scale));
-            painter.translate(0, cursor - top * part->scale);
-            painter.scale(part->scale, part->scale);
-            paintOps(painter, *part->container, top, end);
-            painter.restore();
-            cursor += (end - top) * part->scale;
-            top = end;
-            if (top < part->height) {
-                if (!writer.newPage()) return WriteFailed;
-                cursor = 0;
-            }
-        }
-        cursor += kGap;
+    std::vector<PlanPart> plan;
+    plan.reserve(laid.size());
+    for (const auto& one : laid) {
+        plan.push_back(planPart(*one));
+    }
+    for (const PlanSlice& slice : planPages(plan, page.height())) {
+        if (slice.newPage && !writer.newPage()) return WriteFailed;
+        const Laid& part = *laid[slice.part];
+        painter.save();
+        painter.setClipRect(QRectF(0, slice.y, page.width(), (slice.end - slice.top) * part.scale));
+        painter.translate(0, slice.y - slice.top * part.scale);
+        painter.scale(part.scale, part.scale);
+        paintOps(painter, *part.container, slice.top, slice.end);
+        painter.restore();
     }
     if (!painter.end()) return WriteFailed;
     return QFileInfo(path).size() > 0 ? Ok : WriteFailed;

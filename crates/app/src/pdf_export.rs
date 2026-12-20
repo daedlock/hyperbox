@@ -107,6 +107,7 @@ where
     }
     let look = format!("{};{PRINT_COLORS}", request.look);
     let mut pages = Vec::with_capacity(chosen.len() * 2);
+    let mut budget = Budget::new(MAX_FILE_BYTES);
     for (index, (meta, body)) in chosen.iter().enumerate() {
         pages.push(Page {
             html: crate::html::document(&header(meta, index == 0), false, &look, true),
@@ -118,7 +119,7 @@ where
         let html = open_quotes(&crate::html::message_document(body, remote, &look, false));
         let id = meta.id.0;
         let part = part.clone();
-        let images = images(&html, remote, move |key| part(id, key)).await;
+        let images = images(&html, remote, move |key| part(id, key), &mut budget).await;
         pages.push(Page {
             html,
             remote,
@@ -149,8 +150,12 @@ fn write(pages: &[Page], font: &str, size: i32, path: &Path) -> Result<(), Failu
         .collect();
     let partial = partial_path(path).ok_or(Failure::Failed)?;
     let written = hyperbox_render::write_pdf(&parts, font, size, &partial)
-        .map_err(|_| Failure::Failed)
-        .and_then(|()| std::fs::rename(&partial, path).map_err(|_| Failure::Failed));
+        .map_err(|e| log::warn!("the PDF was not written: {e:?}"))
+        .and_then(|()| {
+            std::fs::rename(&partial, path)
+                .map_err(|e| log::warn!("the PDF was not moved in place: {}", e.kind()))
+        })
+        .map_err(|()| Failure::Failed);
     if written.is_err() {
         let _ = std::fs::remove_file(&partial);
     }
@@ -201,7 +206,7 @@ pub fn pdf_filename(subject: &str) -> String {
 mod header;
 mod images;
 use header::header;
-use images::images;
+use images::{Budget, MAX_FILE_BYTES, images};
 
 #[cfg(test)]
 mod tests;

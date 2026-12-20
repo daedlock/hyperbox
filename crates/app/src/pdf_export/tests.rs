@@ -1,4 +1,4 @@
-use super::images::{fetch, web_image};
+use super::images::{Budget, MAX_FETCHES, MAX_FILE_BYTES, MAX_IMAGES, fetch, web_image};
 use super::*;
 use hyperbox_core::contract::model::{AccountId, Address, MessageId};
 use std::sync::Arc;
@@ -67,6 +67,10 @@ fn no_part(_: String) -> std::future::Ready<Option<Vec<u8>>> {
     std::future::ready(None)
 }
 
+fn room() -> Budget {
+    Budget::new(MAX_FILE_BYTES)
+}
+
 #[test]
 fn pdf_filename_sanitizes_and_bounds_subject() {
     assert_eq!(pdf_filename("Invoice #42: Q1/Q2"), "Invoice #42- Q1-Q2.pdf");
@@ -122,7 +126,7 @@ fn counting_web() -> (
 async fn a_blocked_sender_gets_no_request() {
     let (asked, web) = counting_web();
     let keys = vec!["https://track.example.com/pixel.png".to_owned()];
-    let images = fetch(keys, false, no_part, web).await;
+    let images = fetch(keys, false, no_part, web, &mut room()).await;
     assert!(images.iter().all(|(_, bytes)| bytes.is_empty()));
     assert!(asked.lock().unwrap().is_empty());
 }
@@ -135,7 +139,7 @@ async fn an_allowed_sender_gets_only_web_images_fetched() {
         "http://shop.example.com/old.png".to_owned(),
         "file:///etc/passwd".to_owned(),
     ];
-    let images = fetch(keys, true, no_part, web).await;
+    let images = fetch(keys, true, no_part, web, &mut room()).await;
     let mut asked = asked.lock().unwrap().clone();
     asked.sort();
     assert_eq!(
@@ -159,7 +163,7 @@ async fn the_web_fetch_goes_only_to_public_https_hosts() {
         format!("{}/pixel.png", server.uri()),
         "http://192.168.1.1/router.png".to_owned(),
     ];
-    let images = fetch(keys, true, no_part, web_image).await;
+    let images = fetch(keys, true, no_part, web_image, &mut room()).await;
     assert_eq!(images.len(), 2);
     assert!(images.iter().all(|(_, bytes)| bytes.is_empty()));
     assert!(server.received_requests().await.unwrap().is_empty());
@@ -174,7 +178,8 @@ async fn parts_come_from_the_mail_whatever_the_rule() {
         std::future::ready((key == "cid:logo").then(|| vec![1, 2, 3]))
     };
     let (_, web) = counting_web();
-    let images = fetch(vec!["cid:logo".into(), "data:x".into()], false, part, web).await;
+    let keys = vec!["cid:logo".into(), "data:x".into()];
+    let images = fetch(keys, false, part, web, &mut room()).await;
     assert_eq!(asked.load(Ordering::SeqCst), 1);
     let logo = images.iter().find(|(key, _)| key == "cid:logo").unwrap();
     assert_eq!(logo.1, vec![1, 2, 3]);
@@ -191,4 +196,44 @@ fn the_partial_file_sits_beside_the_target() {
             .to_string_lossy()
             .starts_with(".Receipt.pdf.")
     );
+}
+
+#[tokio::test]
+async fn many_images_fetch_up_to_the_cap_a_few_at_once() {
+    let running = Arc::new(AtomicUsize::new(0));
+    let most = Arc::new(AtomicUsize::new(0));
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (r, m, a) = (Arc::clone(&running), Arc::clone(&most), Arc::clone(&asked));
+    let web = move |_: String| {
+        let (running, most, asked) = (Arc::clone(&r), Arc::clone(&m), Arc::clone(&a));
+        async move {
+            asked.fetch_add(1, Ordering::SeqCst);
+            let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+            most.fetch_max(now, Ordering::SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            running.fetch_sub(1, Ordering::SeqCst);
+            Some(vec![1])
+        }
+    };
+    let mut keys: Vec<String> = (0..10).map(|n| format!("data:{n}")).collect();
+    keys.extend((0..100).map(|n| format!("https://shop.example.com/{n}.png")));
+    let images = fetch(keys, true, no_part, web, &mut room()).await;
+    assert_eq!(images.len(), 110);
+    assert_eq!(asked.load(Ordering::SeqCst), MAX_IMAGES);
+    assert_eq!(most.load(Ordering::SeqCst), MAX_FETCHES);
+    let loaded = images.iter().filter(|(_, bytes)| !bytes.is_empty()).count();
+    assert_eq!(loaded, MAX_IMAGES);
+}
+
+#[tokio::test]
+async fn a_file_keeps_images_while_its_budget_has_room() {
+    let part = |_: String| std::future::ready(Some(vec![0; 4]));
+    let (_, web) = counting_web();
+    let mut budget = Budget::new(10);
+    let keys = || (0..5).map(|n| format!("cid:{n}")).collect::<Vec<_>>();
+    let first = fetch(keys(), false, part, web.clone(), &mut budget).await;
+    let kept: usize = first.iter().map(|(_, bytes)| bytes.len()).sum();
+    assert_eq!(kept, 8);
+    let second = fetch(keys(), false, part, web, &mut budget).await;
+    assert!(second.iter().all(|(_, bytes)| bytes.is_empty()));
 }

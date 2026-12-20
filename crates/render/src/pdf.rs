@@ -148,3 +148,6 @@ pub fn write_pdf(
         _ => Err(PdfError::Write),
     }
 }
+
+#[cfg(test)]
+mod tests;

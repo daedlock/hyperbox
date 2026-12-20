@@ -73,7 +73,7 @@ pub async fn start(
     let item = Item {
         text,
         icon,
-        named: installed(&crate::data_dirs()),
+        icon_theme_path: installed_icon_dir(&crate::data_dirs()).unwrap_or_default(),
         on_action: Box::new(on_action),
     };
     let handle = item.spawn().await?;
@@ -90,21 +90,25 @@ fn icon_name(icon: TrayIcon) -> String {
     format!("{ICON_NAME}-{clear}symbolic")
 }
 
-/// Both glyphs are in an icon theme folder of `data_dirs`. Without them (the app is not
-/// installed) the item names no icon: a bar that has a name uses it even when it finds no file,
-/// and shows nothing, so it gets the pixmaps.
-fn installed(data_dirs: &[PathBuf]) -> bool {
-    [true, false].into_iter().all(|mail_waits| {
-        let file = format!(
+/// Find one directory with both glyphs so the host can resolve either state by name.
+/// Without it, publish only pixmaps: some hosts do not fall back from an unresolved name.
+fn installed_icon_dir(data_dirs: &[PathBuf]) -> Option<String> {
+    let files = [true, false].map(|mail_waits| {
+        format!(
             "{}.svg",
             icon_name(TrayIcon {
                 mail_waits,
                 dark: true
             })
-        );
-        data_dirs
-            .iter()
-            .any(|d| d.join("icons/hicolor/symbolic/apps").join(&file).is_file())
+        )
+    });
+    data_dirs.iter().find_map(|dir| {
+        let apps = dir.join("icons/hicolor/symbolic/apps");
+        if apps.is_absolute() && files.iter().all(|file| apps.join(file).is_file()) {
+            apps.into_os_string().into_string().ok()
+        } else {
+            None
+        }
     })
 }
 
@@ -131,8 +135,8 @@ fn decode(png: &[u8]) -> image::RgbaImage {
 pub struct Item {
     text: TrayText,
     icon: TrayIcon,
-    /// The glyphs are installed: the item names them.
-    named: bool,
+    /// The directory containing both named glyphs, or empty for a pixmap-only item.
+    icon_theme_path: String,
     on_action: Box<dyn Fn(TrayAction) + Send + Sync>,
 }
 
@@ -147,11 +151,14 @@ impl ksni::Tray for Item {
         ksni::Category::Communications
     }
     fn icon_name(&self) -> String {
-        if self.named {
-            icon_name(self.icon)
-        } else {
+        if self.icon_theme_path.is_empty() {
             String::new()
+        } else {
+            icon_name(self.icon)
         }
+    }
+    fn icon_theme_path(&self) -> String {
+        self.icon_theme_path.clone()
     }
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
         pixmaps(self.icon)
@@ -246,21 +253,50 @@ mod tests {
     }
 
     #[test]
-    fn the_item_names_the_glyphs_only_when_both_are_installed() {
+    fn the_item_names_the_glyphs_only_when_both_share_an_icon_directory() {
+        use ksni::Tray as _;
+
         let home = tempfile::tempdir().unwrap();
         let system = tempfile::tempdir().unwrap();
         let dirs = [home.path().to_path_buf(), system.path().to_path_buf()];
-        assert!(!installed(&dirs));
-        let apps = system.path().join("icons/hicolor/symbolic/apps");
-        std::fs::create_dir_all(&apps).unwrap();
-        std::fs::write(apps.join("email.hyperbox.Hyperbox-symbolic.svg"), "<svg/>").unwrap();
-        assert!(!installed(&dirs), "one glyph is not enough");
-        std::fs::write(
-            apps.join("email.hyperbox.Hyperbox-clear-symbolic.svg"),
-            "<svg/>",
-        )
-        .unwrap();
-        assert!(installed(&dirs));
+        assert_eq!(installed_icon_dir(&dirs), None);
+
+        let home_apps = home.path().join("icons/hicolor/symbolic/apps");
+        let system_apps = system.path().join("icons/hicolor/symbolic/apps");
+        let waits = "email.hyperbox.Hyperbox-symbolic.svg";
+        let clear = "email.hyperbox.Hyperbox-clear-symbolic.svg";
+        for apps in [&home_apps, &system_apps] {
+            std::fs::create_dir_all(apps).unwrap();
+        }
+        std::fs::write(home_apps.join(waits), "<svg/>").unwrap();
+        assert_eq!(installed_icon_dir(&dirs), None);
+        std::fs::write(system_apps.join(clear), "<svg/>").unwrap();
+
+        let mut item = Item {
+            text: TrayText {
+                title: String::new(),
+                open: String::new(),
+                compose: String::new(),
+                quit: String::new(),
+            },
+            icon: TrayIcon::default(),
+            icon_theme_path: installed_icon_dir(&dirs).unwrap_or_default(),
+            on_action: Box::new(|_| {}),
+        };
+        assert!(item.icon_name().is_empty());
+        assert!(item.icon_theme_path().is_empty());
+        assert!(!item.icon_pixmap().is_empty());
+
+        std::fs::write(system_apps.join(waits), "<svg/>").unwrap();
+        item.icon_theme_path = installed_icon_dir(&dirs).unwrap();
+        assert_eq!(item.icon_theme_path(), system_apps.to_str().unwrap());
+        assert_eq!(item.icon_name(), "email.hyperbox.Hyperbox-clear-symbolic");
+        item.icon.mail_waits = true;
+        assert_eq!(item.icon_name(), "email.hyperbox.Hyperbox-symbolic");
+        assert!(!item.icon_pixmap().is_empty());
+
+        std::fs::write(home_apps.join(clear), "<svg/>").unwrap();
+        assert_eq!(installed_icon_dir(&dirs).as_deref(), home_apps.to_str());
     }
 
     #[test]

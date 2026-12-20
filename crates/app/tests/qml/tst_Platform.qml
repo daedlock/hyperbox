@@ -12,6 +12,7 @@ Item {
         const mac = Qt.platform.os === "osx"
         check(Platform.nativeMenuBar === mac, "the system draws the menu bar on macOS only")
         check(Platform.trayOptional === mac, "the person chooses the tray item on macOS only")
+        check(Platform.dockOptional === mac, "the person chooses whether Hyperbox stays in the Dock on macOS only")
         check(Platform.composeWord === (mac ? "New Message" : "Compose"), "the menu word for a new message, got " + Platform.composeWord)
         check(Platform.systemName.length > 0, "the system has a name")
         check(Platform.installLabel.length > 0, "the install has a label")

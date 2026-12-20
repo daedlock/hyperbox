@@ -253,14 +253,21 @@ Window {
         // JSON: account key → that account's own choice; "Same as all accounts" has no entry.
         property string accountScopes: "{}"
         property bool login: false
-        // macOS: the menu bar item shows (Settings › General); Apple's guidelines let the person choose.
+        // macOS: where Hyperbox shows (Settings › General): "dockAndMenuBar", "dock" or "menuBar"
+        // (the Dock only while a window is open). Apple's guidelines let the person choose.
+        property string showIn: "dockAndMenuBar"
+        // The menu bar switch before version 2, which became `showIn`.
         property bool menuBar: true
         // macOS: what the Dock badge counts: "new" (the sidebar's new mail) or "unread" (all
         // unread threads in the inboxes, as Mail counts).
         property string dockCount: "new"
+        // What closing the main window does where the person chooses (Platform.closeCanQuit,
+        // Settings › General): "background" keeps Hyperbox running, "quit" quits as Ctrl Q does.
+        property string closeAction: "background"
         property bool explainedBackground: false
         property bool explainedDenial: false
-        // Version 1 moved the old notification switches (`people`, `muted`) to the choices above.
+        // Version 1 moved the old notification switches (`people`, `muted`) to the choices above;
+        // version 2 the menu bar switch to `showIn`.
         property int version: 0
         property bool people: true
         property var muted: []
@@ -278,14 +285,16 @@ Window {
             accountScopes = JSON.stringify(scopes)
         }
         Component.onCompleted: {
-            if (version >= 1) return
-            const scopes = {}
-            // A list of one item can load as a plain string.
-            for (const key of [].concat(muted)) scopes[key] = "nothing"
-            accountScopes = JSON.stringify(scopes)
-            scope = people ? "people" : "nothing"
-            muted = []
-            version = 1
+            if (version < 1) {
+                const scopes = {}
+                // A list of one item can load as a plain string.
+                for (const key of [].concat(muted)) scopes[key] = "nothing"
+                accountScopes = JSON.stringify(scopes)
+                scope = people ? "people" : "nothing"
+                muted = []
+            }
+            if (version < 2) showIn = menuBar ? "dockAndMenuBar" : "dock"
+            version = 2
         }
     }
 
@@ -369,9 +378,14 @@ Window {
     readonly property int dockCount: notificationPrefs.dockCount === "unread" ? shell.item?.unreadTotal ?? 0 : badgeCount
     onDockCountChanged: if (desktopStarted) Tray.setBadge(dockCount)
     readonly property int badgeCount: shell.item?.newTotal ?? 0
-    Connections {
-        target: notificationPrefs
-        function onMenuBarChanged() { if (window.desktopStarted) Tray.setShown(notificationPrefs.menuBar) }
+    // The menu bar item shows unless the person chose the Dock only; with the menu bar only,
+    // Hyperbox leaves the Dock while no window is open (the platform keeps it there while the
+    // item does not show).
+    readonly property string showIn: notificationPrefs.showIn
+    onShowInChanged: showWhereChosen()
+    function showWhereChosen() {
+        if (desktopStarted) Tray.setShown(showIn !== "dock")
+        Platform.setPresence(showIn)
     }
     Connections {
         target: DesktopTheme
@@ -379,8 +393,9 @@ Window {
     }
     Connections {
         target: Tray
+        // A click hides the window to the tray, whatever closing the window does.
         function onClicked() {
-            if (window.visible && window.active) window.close()
+            if (window.visible && window.active) window.keepInBackground()
             else window.bringToFront()
         }
         function onOpenRequested() { window.bringToFront() }
@@ -388,8 +403,8 @@ Window {
             window.bringToFront()
             window.composeFromLaunch()
         }
-        // The person dragged the menu bar item out (macOS): the Settings switch follows.
-        function onRemoved() { notificationPrefs.menuBar = false }
+        // The person dragged the menu bar item out (macOS): Hyperbox stays in the Dock only.
+        function onRemoved() { notificationPrefs.showIn = "dock" }
         // The tray's or the menu bar item's Quit, the Dock menu's Quit and a quit from the
         // system (macOS): an explicit quit.
         function onQuitRequested() { window.requestQuit() }
@@ -742,20 +757,35 @@ Window {
     // The tray or the desktop's background permission keeps Hyperbox running with no window (a
     // seam for tests).
     property var runsInBackground: () => Tray.available || desktopStarted && desktop.liveProfile && desktop.backgroundAllowed
+    // Closing the window quits, where the person chooses it (a seam for tests).
+    property var closeQuits: () => Platform.closeCanQuit && notificationPrefs.closeAction === "quit"
+    // Hides the window while Hyperbox runs on: the drafts are saved first, and the first time
+    // the desktop says that Hyperbox still runs.
+    function keepInBackground() {
+        if (!shell.item) return window.close()
+        if (!shell.item.compose.flushDrafts()) return
+        hide()
+        if (!notificationPrefs.explainedBackground) {
+            notificationPrefs.explainedBackground = true
+            desktop.stillRunning()
+        }
+    }
     onClosing: close => {
         savePlacement()
         // An explicit quit (`requestQuit`) runs the quit flow, which sets `quitting`: the window
         // goes, and `quitApp` ends the app. A close with no quit flow (the window's close button,
-        // or a Qt.quit() from a host) keeps Hyperbox running in the background.
+        // or a Qt.quit() from a host) keeps Hyperbox running in the background, unless the person
+        // chose that closing the window quits: then the close is that explicit quit. It runs after
+        // this close, which the quit flow's own close of the window must not be inside.
         if (shell.item?.compose.quitting) return
+        if (shell.item && closeQuits()) {
+            close.accepted = false
+            Qt.callLater(window.requestQuit)
+            return
+        }
         if (shell.item && runsInBackground()) {
             close.accepted = false
-            if (!shell.item.compose.flushDrafts()) return
-            hide()
-            if (!notificationPrefs.explainedBackground) {
-                notificationPrefs.explainedBackground = true
-                desktop.stillRunning()
-            }
+            keepInBackground()
             return
         }
         // A compose window keeps Hyperbox open, as in other mail apps; the last one to close
@@ -1308,6 +1338,7 @@ Window {
     // A fixed mode with a theme that needs nothing from the desktop: the first frame has it.
     Component.onCompleted: {
         if (Platform.nativeMenuBar) menuBar = macMenuBar.createObject(window)
+        showWhereChosen()
         if (updateFlow.startToast === "") updateFlow.firstRun()
         appTheme.migrate()
         if (appearanceSettings.mode !== "system" && appearanceSettings.theme !== "desktop"
@@ -1330,7 +1361,7 @@ Window {
         Tray.setBadge(dockCount)
         // The platform's word for a new message (macOS menus name it as File › New Message does).
         Tray.start(trayName, qsTr("Open %1").arg(trayName), qsTr(Platform.composeWord), qsTr("Quit %1").arg(trayName))
-        Tray.setShown(notificationPrefs.menuBar)
+        showWhereChosen()
     }
 
     Timer {

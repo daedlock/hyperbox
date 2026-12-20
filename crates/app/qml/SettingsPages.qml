@@ -524,25 +524,60 @@ Item {
                         }
                     }
                 }
-                // The menu bar item, where the person chooses whether it shows (macOS: Apple's
-                // guidelines ask for the choice).
+                // Where Hyperbox shows while it runs, where it can leave the Dock (macOS: Apple's
+                // guidelines ask for the choice of a menu bar extra). It is never in neither
+                // place, so it always has a way back.
                 SettingRow {
-                    visible: Platform.trayOptional
-                    title: qsTr("Show Hyperbox in the menu bar")
-                    description: qsTr("The icon fills with paper when new mail waits and is empty when the inbox is clear.")
+                    visible: Platform.dockOptional
+                    title: qsTr("Show Hyperbox in")
+                    description: ({
+                        dockAndMenuBar: qsTr("The menu bar icon fills with paper when new mail waits and is empty when the inbox is clear."),
+                        dock: qsTr("Hyperbox stays in the Dock while it runs, with no menu bar icon."),
+                        menuBar: qsTr("Hyperbox leaves the Dock when you close its last window. The menu bar icon opens it again.")
+                    })[root.notifications.showIn] ?? ""
                     // The system can hide the item (macOS: System Settings › Menu Bar) and does not
                     // tell the app.
                     details: TextLink {
-                        visible: root.system.tray === "unknown"
+                        visible: root.system.tray === "unknown" && root.notifications.showIn !== "dock"
                         text: qsTr("Not in the menu bar? Open Menu Bar settings")
                         onClicked: root.system.openSettings("tray")
                     }
-                    Switch {
-                        objectName: "menuBarSwitch"
-                        text: qsTr("Show Hyperbox in the menu bar")
+                    Select {
+                        objectName: "showIn"
+                        Layout.preferredWidth: Theme.px(240)
+                        label: qsTr("Show Hyperbox in")
                         hideLabel: true
-                        checked: root.notifications.menuBar
-                        onToggled: root.notifications.menuBar = checked
+                        options: [
+                            { value: "dockAndMenuBar", label: qsTr("Dock and menu bar") },
+                            { value: "dock", label: qsTr("Dock only") },
+                            { value: "menuBar", label: qsTr("Menu bar only") }
+                        ]
+                        value: root.notifications.showIn
+                        onActivated: v => root.notifications.showIn = v
+                    }
+                }
+            }
+        }
+        // What closing the main window does, where the person chooses (Linux, Windows). macOS
+        // keeps its own convention: a closed window leaves Hyperbox running, and Quit ends it.
+        SettingGroup {
+            visible: Platform.closeCanQuit
+            title: qsTr("Background")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("When you close the window")
+                    description: root.notifications.closeAction === "quit"
+                        ? qsTr("Hyperbox quits and gets no new mail until you open it again.")
+                        : qsTr("Hyperbox gets new mail and shows notifications with no window open.")
+                    Select {
+                        objectName: "closeAction"
+                        Layout.preferredWidth: Theme.px(280)
+                        label: qsTr("When you close the window")
+                        hideLabel: true
+                        options: [{ value: "background", label: qsTr("Keep running in the background") },
+                                  { value: "quit", label: qsTr("Quit Hyperbox") }]
+                        value: root.notifications.closeAction
+                        onActivated: v => root.notifications.closeAction = v
                     }
                 }
             }

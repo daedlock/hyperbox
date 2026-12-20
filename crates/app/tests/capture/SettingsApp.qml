@@ -16,7 +16,7 @@ import "../../../ui/tests/support/reveal.js" as Scroll
 // booking+loading, booking+unreachable, booking+paused, booking+calError, general+usage (the
 // usage data group in view, on), general+usageoff (turned off, with its toast), general+usagelist
 // (its list open), appearance+font (the font picker open), appearance+larger and appearance+smaller
-// (the text size), appearance+missing (a saved font that is not installed), appearance+system (the desktop's font); run general+usage with HYPERBOX_NO_ANALYTICS=1 for the blocked state. Page "switch" records the change from the first section to
+// (the text size), appearance+missing (a saved font that is not installed), appearance+system (the desktop's font), general+place_menuBar and general+place_dock_open (where Hyperbox shows, macOS: a choice, with its list open); run general+usage with HYPERBOX_NO_ANALYTICS=1 for the blocked state. Page "switch" records the change from the first section to
 // the second as frames in <dir>/<name>/fNNN-<ms>.png. The motion runs 8 times slower (the
 // offscreen clock runs ahead of the wall clock); <ms> is the time at normal speed.
 // Before it saves, the capture prints what LayoutAudit finds wrong in the layout ("layout: …" lines).
@@ -120,6 +120,17 @@ Item {
         Qt.callLater(() => Scroll.reveal(find(main.contentItem, i => i.objectName === "privacyPolicyLink")))
         return true
     }
+    // Where Hyperbox shows (macOS): general+place_<dockAndMenuBar|dock|menuBar>[_open], the row
+    // with that choice, and its list opened.
+    function place() {
+        if (page !== "general" || !state.startsWith("place_")) return false
+        const [, choice, open] = state.split("_")
+        pages().notifications.showIn = choice
+        const select = find(main.contentItem, i => i.objectName === "showIn")
+        Scroll.reveal(select)
+        if (open) Qt.callLater(() => select.openList())
+        return true
+    }
     // The Text group in view, and the font picker opened.
     function text() {
         if (page !== "appearance" || !["font", "larger", "smaller", "missing", "system"].includes(state)) return false
@@ -163,7 +174,7 @@ Item {
             { what: "its size", until: () => test.main.width === test.windowWidth && test.main.height === test.windowHeight },
             { what: "the mail is there", until: () => !!test.shell().mailboxChosen, then: () => { test.open(); test.mark = Date.now() } },
             { what: "settled", until: () => test.since(1200), then: () => {
-                if (test.usage() || test.text()) return test.mark = Date.now()
+                if (test.usage() || test.text() || test.place()) return test.mark = Date.now()
                 if (test.page !== "switch") return test.shoot()
                 Theme.motionScale = test.slow
                 test.mark = Date.now()

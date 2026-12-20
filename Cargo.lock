@@ -2035,6 +2035,7 @@ dependencies = [
  "hyperbox-mime",
  "hyperbox-net",
  "jiff 0.2.43",
+ "psl",
  "reqwest",
  "serde",
  "serde_json",

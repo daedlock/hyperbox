@@ -55,7 +55,12 @@ QtObject {
         // General
         if (live && SystemSetup.read) s.default_mail = ({ ok: "yes", needsYou: "no", unsupported: "unsupported" })[SystemSetup.defaultMail]
         s.start_at_login = flag(notifications, "login", false)
-        if (Platform.trayOptional) s.menu_bar = flag(notifications, "menuBar", true)
+        if (Platform.dockOptional) {
+            // Before version 2 of the notification settings, the menu bar switch said it.
+            const shownIn = text(notifications, "showIn", flag(notifications, "menuBar", true) ? "dockAndMenuBar" : "dock")
+            s.menu_bar = shownIn !== "dock"
+            s.show_in = ({ dockAndMenuBar: "dock_and_menu_bar", dock: "dock", menuBar: "menu_bar" })[shownIn]
+        }
         s.check_updates = flag(updates, "checkAutomatically", true)
         s.install_updates = flag(updates, "installAutomatically", true)
         // Appearance

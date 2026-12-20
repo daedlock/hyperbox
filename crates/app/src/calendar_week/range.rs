@@ -286,8 +286,11 @@ pub(super) fn read_days(
                 data.end_date = to.date().to_string();
                 data.start_ms = Some(*start);
                 data.end_ms = Some(*end);
+                // An event with no length holds its first moment, as in the store's index: one at
+                // midnight would else end before its own day.
+                let until = (*end).max(*start + 1);
                 for (day, bounds) in boundaries.windows(2).enumerate() {
-                    if *start >= bounds[1] || *end <= bounds[0] {
+                    if *start >= bounds[1] || until <= bounds[0] {
                         continue;
                     }
                     let mut min = if *start <= bounds[0] { 0 } else { minute(from) };
@@ -574,6 +577,37 @@ mod tests {
         let rows = data["events"].as_array().unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["startMs"], start);
+    }
+
+    /// An event with no length shows once, on the day it starts, also at that day's first moment.
+    #[test]
+    fn an_event_with_no_length_shows_on_its_day() {
+        let tz = TimeZone::get("Europe/Berlin").unwrap();
+        // The first moment of the range, a midnight inside it, a time of day, and the midnight
+        // after the range, which is not in it.
+        for (at, shown) in [
+            ("2026-11-09T00:00", Some((0, 0))),
+            ("2026-11-11T00:00", Some((2, 0))),
+            ("2026-11-11T09:00", Some((2, 540))),
+            ("2026-11-16T00:00", None),
+        ] {
+            let mut store = SqliteStore::in_memory().unwrap();
+            let cal = calendar(&mut store, "work", 2);
+            let local: jiff::civil::DateTime = at.parse().unwrap();
+            let ms = tz.to_timestamp(local).unwrap().as_millisecond();
+            store
+                .save_calendar_events(&[timed(cal, "moment", ms, ms)])
+                .unwrap();
+            let out = read_days(&store, "2026-11-09", "", "[]", &tz, 7, None).unwrap();
+            let data: Value = serde_json::from_str(&out).unwrap();
+            let rows: Vec<_> = (data["events"].as_array().unwrap().iter())
+                .map(|e| {
+                    let number = |key: &str| e[key].as_u64().unwrap();
+                    (number("day"), number("startMinute"))
+                })
+                .collect();
+            assert_eq!(rows, Vec::from_iter(shown), "{at}");
+        }
     }
 
     #[test]

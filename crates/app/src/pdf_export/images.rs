@@ -20,6 +20,10 @@ impl Budget {
         Self(bytes)
     }
 
+    fn spent(&self) -> bool {
+        self.0 == 0
+    }
+
     /// `bytes` when they fit in what is left, else none.
     fn take(&mut self, bytes: Vec<u8>) -> Vec<u8> {
         if bytes.len() > self.0 {
@@ -75,7 +79,7 @@ pub(super) async fn web_image(url: String) -> Option<Vec<u8>> {
 
 /// The bytes of each image: a part of the mail from `part`, a remote one from `web` only when
 /// `remote`. The first [`MAX_IMAGES`] that can load are fetched, [`MAX_FETCHES`] at a time, and
-/// kept while `budget` has room; every key comes back.
+/// kept while `budget` has room; none is fetched once it is spent. Every key comes back.
 pub(super) async fn fetch<P, F, W, G>(
     keys: Vec<String>,
     remote: bool,
@@ -92,9 +96,10 @@ where
     let gate = Arc::new(tokio::sync::Semaphore::new(MAX_FETCHES));
     let mut set = tokio::task::JoinSet::new();
     let mut out = Vec::new();
+    let limit = if budget.spent() { 0 } else { MAX_IMAGES };
     let mut fetched = 0;
     for key in keys {
-        let Some(from) = source(&key, remote).filter(|_| fetched < MAX_IMAGES) else {
+        let Some(from) = source(&key, remote).filter(|_| fetched < limit) else {
             out.push((key, Vec::new()));
             continue;
         };

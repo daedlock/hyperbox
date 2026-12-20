@@ -237,3 +237,29 @@ async fn a_file_keeps_images_while_its_budget_has_room() {
     let second = fetch(keys(), false, part, web, &mut budget).await;
     assert!(second.iter().all(|(_, bytes)| bytes.is_empty()));
 }
+
+#[tokio::test]
+async fn a_spent_budget_fetches_nothing() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&asked);
+    let part = move |_: String| {
+        counter.fetch_add(1, Ordering::SeqCst);
+        std::future::ready(Some(vec![0; 4]))
+    };
+    let (web_asked, web) = counting_web();
+    let mut budget = Budget::new(4);
+    fetch(
+        vec!["cid:a".into()],
+        true,
+        part.clone(),
+        web.clone(),
+        &mut budget,
+    )
+    .await;
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    let keys = vec!["cid:b".into(), "https://shop.example.com/c.png".into()];
+    let images = fetch(keys, true, part, web, &mut budget).await;
+    assert_eq!(images.len(), 2);
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    assert!(web_asked.lock().unwrap().is_empty());
+}

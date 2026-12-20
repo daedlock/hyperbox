@@ -40,9 +40,19 @@ impl Platform for MacOS {
         Box::new(menubar::MenuBarItem::default())
     }
 
-    /// Settings › General › Show Hyperbox in the menu bar.
+    /// Settings › General › Show Hyperbox in.
     fn tray_optional(&self) -> bool {
         true
+    }
+
+    /// Settings › General › Show Hyperbox in: the Dock, the menu bar or both.
+    fn dock_optional(&self) -> bool {
+        true
+    }
+
+    /// The menu bar choice leaves the Dock while no window is open (`dock.mm`).
+    fn set_presence(&self, presence: super::Presence) {
+        dock::follow_windows(presence == super::Presence::MenuBar);
     }
 
     fn install_label(&self) -> &'static str {

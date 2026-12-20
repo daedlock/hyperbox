@@ -12,6 +12,7 @@
     "default_mail": ["yes", "no", "unsupported"],
     "start_at_login": "bool",
     "menu_bar": "bool",
+    "show_in": ["dock_and_menu_bar", "dock", "menu_bar"],
     "check_updates": "bool",
     "install_updates": "bool",
     "mode": ["system", "dark", "light"],

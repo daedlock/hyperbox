@@ -50,6 +50,9 @@ pub mod qobject {
         #[qproperty(QString, install_label, READ, CONSTANT, cxx_name = "installLabel")]
         /// The person chooses whether the tray item shows (the macOS menu bar).
         #[qproperty(bool, tray_optional, READ, CONSTANT, cxx_name = "trayOptional")]
+        /// The app can leave the Dock and live in its menu bar item (macOS): Settings › General
+        /// asks where it shows.
+        #[qproperty(bool, dock_optional, READ, CONSTANT, cxx_name = "dockOptional")]
         type Platform = super::PlatformRust;
 
         /// Ends the app at the end of the quit flow (Main's `quitApp`). In place of `Qt.quit()`:
@@ -62,6 +65,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "cancelQuit"]
         fn cancel_quit(self: &Platform);
+        /// Shows Hyperbox where the person chose: "dockAndMenuBar", "dock" or "menuBar" (the
+        /// Dock only while a window is open). An unknown name changes nothing.
+        #[qinvokable]
+        #[cxx_name = "setPresence"]
+        fn set_presence(self: &Platform, presence: &QString);
         /// The main window's flags changed: its content moved under the title bar or out of it.
         #[qinvokable]
         #[cxx_name = "titleBarChanged"]
@@ -93,6 +101,7 @@ pub struct PlatformRust {
     system_name: QString,
     install_label: QString,
     tray_optional: bool,
+    dock_optional: bool,
 }
 
 impl qobject::Platform {
@@ -102,6 +111,12 @@ impl qobject::Platform {
 
     fn cancel_quit(&self) {
         crate::platform::current().cancel_quit();
+    }
+
+    fn set_presence(&self, presence: &QString) {
+        if let Some(presence) = crate::platform::Presence::parse(&presence.to_string()) {
+            crate::platform::current().set_presence(presence);
+        }
     }
 
     fn title_bar_changed(&self) {
@@ -137,6 +152,7 @@ impl Default for PlatformRust {
             system_name: QString::from(hyperbox_desktop::info::os_name().as_str()),
             install_label: QString::from(platform.install_label()),
             tray_optional: platform.tray_optional(),
+            dock_optional: platform.dock_optional(),
         }
     }
 }

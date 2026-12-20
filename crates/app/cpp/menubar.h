@@ -17,6 +17,8 @@ void hyperbox_app_menubar_show(rust::Slice<const std::uint8_t> image, rust::Slic
 // Shows or hides the item: the person's choice in Settings (Apple's guidelines: people, not the
 // app, decide whether a menu bar extra shows).
 void hyperbox_app_menubar_set_visible(bool visible);
+// Whether the item is made and shows (not hidden by Hyperbox, nor dragged out by the person).
+bool hyperbox_app_menubar_shown();
 // Ends the app at the end of the quit flow: Qt's Quit event closes the windows and ends the event
 // loop, and main() does its last steps. Never through [NSApp terminate:], which comes back as a
 // new request.

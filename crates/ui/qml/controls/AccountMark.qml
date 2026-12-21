@@ -68,13 +68,9 @@ Row {
         height: root.size
         radius: root.size / 2
         color: root.tint
-        Text {
-            anchors.centerIn: parent
-            font.family: Theme.fontSans
+        DiscLetter {
             font.pixelSize: Math.round(root.size * 0.64)
-            font.weight: 600
             color: Theme.islands ? Theme.island : Theme.canvas
-            renderType: Text.NativeRendering
             text: root.letter
         }
     }

@@ -52,13 +52,20 @@ Item {
     function fromSender(name, address) {
         return action("fromSender", qsTr("All mail from %1").arg(name?.split(" ")[0] || address), "search")
     }
+    // Why Archive is off: the folder the person chose left the server, or the account has none.
+    // Both point to the choice in Settings › Accounts.
+    function archiveReason(rows) {
+        if (rows.some(c => !c.canArchive && c.archiveGone)) return qsTr("The archive folder you chose is not on the server. Choose another in Settings › Accounts.")
+        if (rows.some(c => !c.canArchive)) return qsTr("This account has no Archive folder. Choose one in Settings › Accounts.")
+        return ""
+    }
     function threadItems(rows) {
         const first = rows[0], bulk = rows.length > 1 || selected.includes(first.id)
         const entries = bulk ? [{title: qsTr("%n selected", "", rows.length)}] : replies(first.canReplyAll, "", first.canReplyList).concat([{separator:true}])
         const archive = rows.every(c => c.inInbox)
         const moveReason = rows.some(c => c.accountId !== first.accountId) ? qsTr("Pick threads from one account to move them.") : ""
         entries.push(archive
-            ? action("archive", qsTr("Archive"), "archive", Keymap.hint("mail.archive"), rows.some(c => !c.canArchive) ? qsTr("This account has no Archive folder.") : "")
+            ? action("archive", qsTr("Archive"), "archive", Keymap.hint("mail.archive"), archiveReason(rows))
             : action("inbox", qsTr("Move to Inbox"), "inbox", Keymap.hint("mail.archive"), rows.some(c => c.inboxId < 0) ? qsTr("This account has no Inbox folder.") : ""))
         entries.push(action("move", qsTr("Move to folder"), "move", Keymap.hint("mail.move"), moveReason))
         entries.push(rows.every(c => c.starred) ? action("unstar", qsTr("Unstar"), "star-fill", Keymap.hint("mail.star")) : action("star", qsTr("Star"), "star", Keymap.hint("mail.star")))
@@ -66,7 +73,7 @@ Item {
         if (bulk) {
             // The selection menu (artboard MenuSelection): Clear selection, then Delete.
             entries.push(action("clear", qsTr("Clear selection"), "x", "Esc"))
-            if (rows.every(c => !c.inTrash && !c.inSpam))
+            if (rows.every(c => c.canDelete))
                 entries.push({separator:true}, action("delete", qsTr("Delete"), "trash", Keymap.hint("mail.delete"), "", true))
             return entries
         } else {
@@ -81,7 +88,7 @@ Item {
             // Plain text: spam can be undone ("Not spam"), so only Delete is red (artboard MenuThread).
             : action("spam", qsTr("Mark as spam"), "spam", "", rows.some(c => c.spamId < 0) ? qsTr("This account has no Spam folder.") : ""))
         // Permanent deletion needs the provider operation and a confirmation first.
-        if (rows.every(c => !c.inTrash && !c.inSpam)) entries.push(action("delete", qsTr("Delete"), "trash", Keymap.hint("mail.delete"), "", true))
+        if (rows.every(c => c.canDelete)) entries.push(action("delete", qsTr("Delete"), "trash", Keymap.hint("mail.delete"), "", true))
         return entries
     }
     // The page's part of a right-click in a mail: Copy for a selection, Copy link address on a

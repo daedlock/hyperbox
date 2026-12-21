@@ -1313,7 +1313,9 @@ AppFrame {
     property real sidebarWidth: Theme.sidebarWidth
     // Within its limits, so a stored value from an older version can never break the layout.
     readonly property real sidebarChosenWidth: Math.max(Theme.sidebarWidthMin, Math.min(Theme.sidebarWidthMax, sidebarWidth))
-    readonly property real sidebarShownWidth: Math.min(sidebarChosenWidth, Math.max(Theme.sidebarWidth, width - Theme.listWidthMin - readerMinimumWidth))
+    // A tight window narrows the reader so the layout fits, not to give the sidebar more room.
+    readonly property real sidebarShownWidth: Math.min(sidebarChosenWidth, Math.max(Theme.sidebarWidth,
+        width - Theme.listWidthMin - (tight ? Theme.readerWidthMin : readerMinimumWidth)))
     // The sidebar's width and its open accounts (S1: the account used last stays open).
     Settings {
         id: windowSettings
@@ -2221,7 +2223,7 @@ AppFrame {
         toolbar.enabled: root.thread !== null
         toolbar.opacity: root.thread ? 1 : 0
         toolbar.place: actions.current && !actions.current.inInbox ? (actions.current.inTrash || actions.current.inSpam ? "trash" : "folder") : "inbox"
-        toolbar.deleteAvailable: !(actions.current?.inTrash || actions.current?.inSpam)
+        toolbar.deleteAvailable: actions.current?.canDelete ?? true
         toolbar.starred: root.messages.some(m => m.starred)
 
         Connections {

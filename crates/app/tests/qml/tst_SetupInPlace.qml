@@ -15,6 +15,8 @@ import "../../../ui/tests/support"
 Item {
     id: test
     readonly property bool busy: driver.busy
+    // The host's time limit: about 16 s on the CI runner's cores, past the default 15 s.
+    readonly property int timeout: 45000
     property string addedName: ""
     property int closedCount: 0
     // Each flow's scene at its first step, and where it sat.

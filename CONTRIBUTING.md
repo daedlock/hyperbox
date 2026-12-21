@@ -74,7 +74,8 @@ python3 tools/hb.py run --fresh             # first-run setup, in a temp folder 
 | `hb.py check` | `cargo check --tests` for only the crates your branch changed. |
 | `hb.py build [app\|capture\|bench]` | Builds one binary. Each binary links all of Qt, so build only the one you need. |
 | `hb.py test <crate> [filter]` | One crate's tests. |
-| `hb.py qmltest tst_Name` | A QML test, with QML from the source tree: no build. |
+| `hb.py qmltest tst_Name` | A QML test, with QML from the source tree: no build. `--changed` runs the tests that use what you changed. |
+| `hb.py gate` | The checks CI runs, on what your branch changed: fmt, clippy, tests and the QML tests ([docs/ci.md](docs/ci.md)). |
 | `hb.py capture driver.qml out.png [w h theme]` | Renders a QML driver offscreen to a PNG. |
 
 QML changes need no build: run the command again. Only Rust changes need a build. QML tests, captures and `hb.py run` use a private D-Bus session, so they never meet a Hyperbox that runs on your desktop.
@@ -161,7 +162,7 @@ The decisions behind the design are in [`docs/adr/`](docs/adr/), and the crate m
 ## What a good change looks like
 
 - **Small and focused.** One change per pull request, with a clear description and a screenshot for UI changes, in the dark and the light theme.
-- **`cargo fmt --all`** before you commit. CI runs clippy with `-D warnings` and the tests.
+- **`python3 tools/hb.py gate`** before you push. Your pull request gets fmt, clippy (`-D warnings`) and the plain Rust tests on GitHub's runner; the maintainers run the rest, the QML tests too, before it lands ([docs/ci.md](docs/ci.md)).
 - **Tests that can fail.** Break the code once and see the new test fail.
 - **Untrusted input never panics.** Mail bytes, server JSON and search queries never reach SQL, headers or FTS syntax unescaped.
 - **Errors map to the contract.** `Auth`, `Offline`, `Server` (retry), `Rejected` (never retry), `CursorExpired` (full sync). A retried permanent error is a bug.

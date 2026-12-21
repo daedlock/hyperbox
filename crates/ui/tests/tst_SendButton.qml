@@ -123,6 +123,11 @@ Item {
               then: () => {
                   check(test.log[1] === "later 12 08:00", "the picked time; got " + test.log)
                   reply.editor.forceActiveFocus()
+              } },
+            // The key goes to the body once it has the focus: on a slow machine the picker's close
+            // gives it back a moment later.
+            { what: "the body has the focus again", until: () => reply.editor.activeFocus,
+              then: () => {
                   test.key(Qt.Key_Return, Qt.ControlModifier | Qt.AltModifier)
                   check(test.log[2] === "archive", "Ctrl Alt Enter sends and archives; got " + test.log)
                   reply.canSendAndArchive = false

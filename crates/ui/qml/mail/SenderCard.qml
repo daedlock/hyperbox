@@ -58,12 +58,19 @@ T.Control {
                 Layout.minimumWidth: 0
                 spacing: 0
                 Label {
+                    id: nameLabel
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     Layout.maximumWidth: Math.ceil(implicitWidth)
                     style: Theme.text.subtitle
                     elide: Text.ElideRight
                     text: root.name
+                    HoverHandler { id: nameHover }
+                    Tooltip {
+                        visible: nameLabel.truncated && nameHover.hovered
+                        y: nameLabel.height + Theme.space2
+                        text: root.name
+                    }
                 }
                 // .hb-sender__addr: 400 13px/18px, fg-muted; the copy button 2 px after it.
                 RowLayout {
@@ -72,6 +79,7 @@ T.Control {
                     Layout.minimumWidth: 0
                     spacing: 2
                     Label {
+                        id: emailLabel
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         Layout.maximumWidth: Math.ceil(implicitWidth)
@@ -79,6 +87,12 @@ T.Control {
                         color: Theme.fgMuted
                         elide: Text.ElideRight
                         text: root.email
+                        HoverHandler { id: emailHover }
+                        Tooltip {
+                            visible: emailLabel.truncated && emailHover.hovered
+                            y: emailLabel.height + Theme.space2
+                            text: root.email
+                        }
                     }
                     IconButton {
                         id: copy
@@ -123,7 +137,9 @@ T.Control {
             text: root.meta
         }
 
-        // .hb-sender__actions: gap 6px.
+        // .hb-sender__actions: gap 6px. The second button gives up width, its label cut with "…": a
+        // part that cannot shrink sets the whole column's minimum, and the long name and address
+        // then ran out of the card with it.
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: false
@@ -140,6 +156,9 @@ T.Control {
             Button {
                 size: "sm"
                 id: senderMail
+                Layout.fillWidth: true
+                Layout.minimumWidth: implicitHeight
+                Layout.maximumWidth: implicitWidth
                 enabled: root.email !== ""
                 icon.name: root.unknown ? "shield-off" : "search"
                 text: root.unknown ? qsTr("Block sender") : qsTr("All mail from %1").arg(root.name.split(" ")[0])

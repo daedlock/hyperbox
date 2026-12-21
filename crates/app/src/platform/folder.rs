@@ -78,14 +78,11 @@ mod imp {
                 Err(rustix::io::Errno::LOOP | rustix::io::Errno::NXIO) => continue,
                 Err(e) => return Err(e.into()),
             };
-            match FileType::from_raw_mode(fstat(&fd)?.st_mode as _) {
-                FileType::RegularFile => {
-                    if !visit(Part::File(File::from(fd), path))? {
-                        return Ok(false);
-                    }
-                }
-                FileType::Directory => folders.push((name, path)),
-                _ => {}
+            let kind = FileType::from_raw_mode(fstat(&fd)?.st_mode as _);
+            if kind == FileType::Directory {
+                folders.push((name, path));
+            } else if kind == FileType::RegularFile && !visit(Part::File(File::from(fd), path))? {
+                return Ok(false);
             }
         }
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;

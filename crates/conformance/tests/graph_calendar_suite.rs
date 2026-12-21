@@ -339,3 +339,138 @@ async fn changes_of_another_calendar_are_refused_without_a_read() {
     assert!(matches!(err, Error::Rejected(_)), "{err:?}");
     assert!(f.reads().is_empty());
 }
+
+/// The parts of a stored cursor (`graph4`): one for each `startDateTime` boundary it keeps.
+fn parts(run: &Run<'_, GraphFixture>) -> usize {
+    let cursor = run.cursor().expect("a cursor").0;
+    assert!(cursor.starts_with("graph4 "), "{cursor}");
+    (cursor.split(' ').count() - 7) / 2
+}
+
+/// Exchange refuses a calendar view of more instances than its find limit with a 500
+/// `ErrorExceededFindCountLimit`, and every retry of the same window fails the same way. The
+/// read splits the window until each part passes, keeps the parts in the cursor, and later
+/// refreshes read each part's delta: no new window read.
+#[tokio::test]
+async fn a_calendar_over_the_find_limit_syncs_in_parts() {
+    let f = GraphFixture::start().await;
+    let now = now_ms();
+    let window = calendar_window(now).unwrap();
+    let step = (window.end_ms - window.start_ms) / 8;
+    let at = |n: i64| window.start_ms + n * step + DAY_MS;
+    for n in 0..8 {
+        f.put(&format!("e{n}"), &format!("E{n}"), at(n));
+    }
+    f.fake.state().find_limit = Some(3);
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    let all: Vec<(String, String)> = (0..8).map(|n| (format!("e{n}"), format!("E{n}"))).collect();
+    let rows = |extra: &[(&str, &str)]| {
+        let mut rows: BTreeMap<String, String> = all.iter().cloned().collect();
+        rows.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        rows
+    };
+    assert_eq!(run.titles(), rows(&[]));
+    assert!(parts(&run) > 1);
+    let first = f.reads().len();
+
+    f.put("e7", "E7 moved", at(7) + DAY_MS);
+    f.put("new", "New", at(0) + DAY_MS);
+    run.refresh().await;
+    assert_eq!(run.titles(), rows(&[("e7", "E7 moved"), ("new", "New")]));
+    let reads = &f.reads()[first..];
+    assert!(reads.iter().all(|r| *r == Read::Delta), "{reads:?}");
+    assert_eq!(reads.len(), parts(&run));
+    run.stop().await;
+}
+
+/// With the window in parts, an event that moves from one part to another is `@removed` in
+/// one part's delta and live in the other's. In either order the event stays; a deleted one
+/// leaves.
+#[tokio::test]
+async fn an_event_moved_between_parts_stays() {
+    let f = GraphFixture::start().await;
+    let window = calendar_window(now_ms()).unwrap();
+    let early = window.start_ms + 10 * DAY_MS;
+    let late = window.end_ms - 10 * DAY_MS;
+    f.put("early", "Early", early);
+    f.put("late", "Late", late);
+    f.fake.state().find_limit = Some(1);
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    assert_eq!(parts(&run), 2);
+
+    f.put("early", "Early", late + DAY_MS);
+    f.put("late", "Late", early + DAY_MS);
+    run.refresh().await;
+    assert_eq!(
+        run.titles(),
+        titles(&[("early", "Early"), ("late", "Late")])
+    );
+    f.delete("early");
+    run.refresh().await;
+    assert_eq!(run.titles(), titles(&[("late", "Late")]));
+    run.stop().await;
+}
+
+/// A restart cuts a delta set in parts after its first part gave a moved event live, before
+/// the part that removes it. The memory of that set is gone, so the read starts the set again
+/// as a snapshot of every part, and the event stays.
+#[tokio::test]
+async fn a_set_in_parts_cut_by_a_restart_starts_again_and_keeps_a_moved_event() {
+    let f = GraphFixture::start().await;
+    let window = calendar_window(now_ms()).unwrap();
+    let early = window.start_ms + 10 * DAY_MS;
+    let late = window.end_ms - 10 * DAY_MS;
+    f.put("early", "Early", early);
+    f.put("late", "Late", late);
+    f.fake.state().find_limit = Some(1);
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    assert_eq!(parts(&run), 2);
+
+    f.put("late", "Late", early + DAY_MS);
+    let cut = f.cut_after(1);
+    run.engine().sync_calendar(run.account);
+    tokio::time::timeout(Duration::from_secs(10), cut.notified())
+        .await
+        .expect("the second part's read");
+    run.stop().await;
+    let reads = f.reads().len();
+    run.open().await;
+    run.refreshed().await;
+    assert_eq!(
+        f.reads()[reads],
+        Read::Snapshot,
+        "{:?}",
+        &f.reads()[reads..]
+    );
+    assert_eq!(
+        run.titles(),
+        titles(&[("early", "Early"), ("late", "Late")])
+    );
+    run.stop().await;
+}
+
+/// A single day over the find limit cannot be split: the read is `Rejected` (a retry gives the
+/// same answer) after it halved the window down to the day, never a loop.
+#[tokio::test]
+async fn a_day_over_the_find_limit_is_rejected() {
+    let f = GraphFixture::start().await;
+    let now = now_ms();
+    f.put("a", "A", now + DAY_MS);
+    f.fake.state().find_limit = Some(0);
+    let window = calendar_window(now).unwrap();
+    let graph = f.graph();
+    let mut cursor = None;
+    let err = loop {
+        match CalendarSource::changes(&graph, MAIN, &window, cursor.as_ref()).await {
+            Ok(page) if page.more => cursor = Some(page.cursor),
+            Ok(page) => panic!("the set ended: {page:?}"),
+            Err(err) => break err,
+        }
+    };
+    assert!(matches!(err, Error::Rejected(_)), "{err:?}");
+    let reads = f.reads().len();
+    assert!(reads <= 30, "{reads} reads");
+}

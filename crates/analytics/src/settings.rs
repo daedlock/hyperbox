@@ -57,6 +57,7 @@ settings! {
     DefaultMail = "default_mail": Choice(&["yes", "no", "unsupported"]),
     StartAtLogin = "start_at_login": Bool,
     MenuBar = "menu_bar": Bool,
+    ShowIn = "show_in": Choice(&["dock_and_menu_bar", "dock", "menu_bar"]),
     CheckUpdates = "check_updates": Bool,
     InstallUpdates = "install_updates": Bool,
     // Appearance

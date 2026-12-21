@@ -62,14 +62,26 @@ fn an_offset_computed_in_both_places_agrees() {
     }
 }
 
-/// Both crates use one jiff, so one tzdb: the lock file has one jiff, and the app and this
-/// crate read the system zoneinfo.
+/// Both crates use one jiff, so one tzdb: every Hyperbox crate in the lock file names the same
+/// jiff, and the app and this crate read the system zoneinfo. A dependency may bring another
+/// jiff (rmcp takes jiff 1 for timestamps only, with no time zone database).
 #[test]
 fn the_app_and_this_crate_use_one_jiff_on_the_system_zoneinfo() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let lock = std::fs::read_to_string(format!("{root}/Cargo.lock")).unwrap();
-    let jiffs = lock.matches("\nname = \"jiff\"\n").count();
-    assert_eq!(jiffs, 1, "one jiff in Cargo.lock");
+    let mut ours = std::collections::BTreeSet::new();
+    for package in lock
+        .split("[[package]]")
+        .filter(|p| p.contains("\nname = \"hyperbox"))
+    {
+        ours.extend(
+            package
+                .lines()
+                .map(|l| l.trim().trim_matches(|c| c == '"' || c == ','))
+                .filter(|l| *l == "jiff" || l.starts_with("jiff ")),
+        );
+    }
+    assert_eq!(ours.len(), 1, "one jiff for the Hyperbox crates: {ours:?}");
     for manifest in ["crates/app/Cargo.toml", "crates/ical/Cargo.toml"] {
         let text = std::fs::read_to_string(format!("{root}/{manifest}")).unwrap();
         let line = text.lines().find(|l| l.starts_with("jiff ")).unwrap();

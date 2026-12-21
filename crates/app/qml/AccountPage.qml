@@ -118,6 +118,27 @@ SettingsPage {
     signal avatarFetchRequested()
     // "Show in Unified Inbox" turned on or off (`account.unified`).
     signal unifiedToggled(bool on)
+    // The "Archive folder" choice (MailService.archiveFolders): { automatic, chosen: { id, name }
+    // or null, gone, folders: [{ id, name }] }; null while it is read. It shows where the account
+    // has `archivePicker`.
+    property var archiveFacts: null
+    // A folder chosen by its remote id; "" for Automatic.
+    signal archiveFolderChosen(string id)
+    // The choices: Automatic with the folder Hyperbox found, the chosen folder when it left the
+    // server, then the account's folders. A name that two folders share shows the folder's path.
+    readonly property var archiveOptions: {
+        const facts = archiveFacts
+        if (!facts) return []
+        const options = [{ value: "", label: facts.automatic !== ""
+            ? qsTr("Automatic · %1").arg(facts.automatic) : qsTr("Automatic · None") }]
+        if (facts.gone) options.push({ value: facts.chosen.id, label: qsTr("%1 · Not on the server").arg(facts.chosen.name), disabled: true })
+        const names = {}
+        for (const f of facts.folders) names[f.name] = (names[f.name] ?? 0) + 1
+        for (const f of facts.folders)
+            options.push({ value: f.id, label: f.name, detail: names[f.name] > 1 ? f.id : "" })
+        return options
+    }
+    readonly property alias archiveSelect: archiveSelect
     // Sending (AccountSending): the name people see, an alias added, renamed or removed, a
     // signature, Gmail's list.
     signal senderNameSaved(string name)
@@ -335,6 +356,31 @@ SettingsPage {
                     hideLabel: true
                     checked: root.account.unified ?? true
                     onToggled: root.unifiedToggled(checked)
+                }
+            }
+            // Where Archive moves mail, for a server that may mark no archive folder (IMAP,
+            // JMAP). A chosen folder that left the server turns Archive off until another is chosen.
+            SettingRow {
+                id: archiveRow
+                readonly property var facts: root.archiveFacts
+                readonly property bool off: !!facts && (facts.gone || (facts.chosen === null && facts.automatic === ""))
+                visible: root.account.archivePicker === true
+                title: qsTr("Archive folder")
+                status: off ? "warning" : ""
+                description: facts?.gone ? qsTr("%1 is not on the server, so Archive is off. Choose another folder.").arg(facts.chosen.name)
+                    : off ? qsTr("Hyperbox found no Archive folder, so Archive is off. Choose the folder Archive moves mail to.")
+                    : qsTr("Archive moves mail to this folder. Automatic uses the archive folder that Hyperbox finds on the server.")
+                Select {
+                    id: archiveSelect
+                    objectName: "archiveFolderSelect"
+                    Layout.preferredWidth: Theme.px(240)
+                    label: qsTr("Archive folder")
+                    hideLabel: true
+                    enabled: archiveRow.facts !== null
+                    placeholder: qsTr("Loading…")
+                    options: root.archiveOptions
+                    value: archiveRow.facts ? (archiveRow.facts.chosen?.id ?? "") : undefined
+                    onActivated: v => { if (v !== value) root.archiveFolderChosen(v) }
                 }
             }
         }

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import QtTest
 import Hyperbox.Ui
 import "support"
@@ -8,6 +9,8 @@ import "support"
 // View options keep "Density" clear of its buttons, and the Add theme menu's
 // long note stays in the menu, cut with "…", shows its whole text on hover and stays cut after a
 // font change. The size changes after the popups exist, as when a person picks it in Settings.
+// A segmented choice with a design width (Settings' 240 px) grows to fit its labels, also
+// translated ones about 40% longer.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -25,6 +28,20 @@ Item {
     ViewOptions { id: options; anchor: viewButton; scopeName: "Unified Inbox" }
 
     Button { id: addButton; x: 40; y: 20; text: "Add theme" }
+
+    ColumnLayout {
+        x: 40; y: 100
+        Repeater {
+            id: segments
+            model: [["System", "Full", "Reduced"], ["System", "Vollständig", "Verringert"]]
+            delegate: RowLayout {
+                required property var modelData
+                readonly property alias choice: choice
+                Item { Layout.fillWidth: true }
+                Segmented { id: choice; Layout.preferredWidth: 240; options: parent.modelData; value: "System" }
+            }
+        }
+    }
 
     // A reader pane as wide as the one in a 1280 px window.
     Item { id: readerPane; x: 400; y: 300; width: 545; height: 300 }
@@ -57,6 +74,19 @@ Item {
         id: driver
         timeout: 3000
         steps: [
+            { what: "each segmented option stays in its track, with its whole label", then: () => {
+                for (let i = 0; i < segments.count; i++) {
+                    const choice = segments.itemAt(i).choice
+                    const row = choice.contentItem.children[1]
+                    for (const option of row.children) {
+                        if (option.text === undefined) continue
+                        check(option.x >= 0 && option.x + option.width <= choice.availableWidth + 0.5,
+                              `“${option.text}” stays in its track: ${option.x}–${option.x + option.width} of ${choice.availableWidth}`)
+                        check(option.contentItem.contentWidth <= option.contentItem.width + 0.5,
+                              `“${option.text}” is not cut: ${option.contentItem.contentWidth} in ${option.contentItem.width}`)
+                    }
+                }
+            } },
             { what: "the action bar opens", then: () => actionBar.open() },
             { what: "it fits its pane, with icons", until: () => actionBar.opened && actionBar.iconsOnly, timeout: 2000, then: () => {
                 const r = actionBar.contentItem.mapToItem(readerPane, 0, 0, actionBar.contentItem.width, actionBar.contentItem.height)

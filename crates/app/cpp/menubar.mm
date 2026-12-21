@@ -1,4 +1,5 @@
 #include "menubar.h"
+#include "dock.h"
 
 #include <optional>
 
@@ -145,6 +146,7 @@ void hyperbox_app_answer_quit()
 {
     if (!settingVisible && ![change[NSKeyValueChangeNewKey] boolValue] && onAction)
         (*onAction)(removedChoice);
+    hyperbox_app_dock_update();
 }
 @end
 
@@ -221,6 +223,7 @@ void hyperbox_app_menubar_start(const QString &name, const QString &title, const
         [(id<HyperboxQtDelegate>)delegate setReflectionDelegate:terminateDelegate];
     else
         qWarning("a Qt.quit() only hides the window: Qt's application delegate has no setReflectionDelegate:");
+    hyperbox_app_dock_update();
 }
 
 void hyperbox_app_menubar_set_visible(bool visible)
@@ -230,6 +233,12 @@ void hyperbox_app_menubar_set_visible(bool visible)
     settingVisible = true;
     statusItem.visible = visible;
     settingVisible = false;
+    hyperbox_app_dock_update();
+}
+
+bool hyperbox_app_menubar_shown()
+{
+    return statusItem && statusItem.visible;
 }
 
 void hyperbox_app_menubar_show(rust::Slice<const std::uint8_t> image, rust::Slice<const std::uint8_t> image2x,

@@ -26,6 +26,29 @@ pub enum TitleBarClick {
     Minimize,
 }
 
+/// Where Hyperbox shows itself while it runs, on a system with a Dock (Settings › General ›
+/// Show Hyperbox in). Hyperbox is never in neither place: it would have no way back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Presence {
+    DockAndMenuBar,
+    Dock,
+    /// In the menu bar, and in the Dock only while one of its windows is open, so Command Tab
+    /// and the Window menu find it.
+    MenuBar,
+}
+
+impl Presence {
+    /// The choice by its name in the settings file.
+    pub fn parse(name: &str) -> Option<Presence> {
+        match name {
+            "dockAndMenuBar" => Some(Presence::DockAndMenuBar),
+            "dock" => Some(Presence::Dock),
+            "menuBar" => Some(Presence::MenuBar),
+            _ => None,
+        }
+    }
+}
+
 /// Choices that depend on the operating system. A method with a body is what a system does when
 /// it has nothing of its own: no command, no launcher files, no priority classes.
 pub trait Platform: Sync {
@@ -57,6 +80,16 @@ pub trait Platform: Sync {
     fn tray_optional(&self) -> bool {
         false
     }
+
+    /// Whether Hyperbox can leave the Dock and live in its menu bar item (macOS): Settings ›
+    /// General then asks where it shows.
+    fn dock_optional(&self) -> bool {
+        false
+    }
+
+    /// Shows Hyperbox where the person chose. The system keeps it in the Dock while its menu bar
+    /// item does not show, whatever the choice.
+    fn set_presence(&self, _presence: Presence) {}
 
     /// Whether the person chooses what closing the main window does (Settings › General): keep
     /// Hyperbox running in the background, or quit as the explicit quit does. macOS keeps its

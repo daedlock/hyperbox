@@ -15,6 +15,8 @@ Item {
     width: 1280
     height: 800
     readonly property bool busy: driver.busy
+    // The host's time limit: about 6 s on a desktop, over 15 s on the CI runner's slower cores.
+    readonly property int timeout: 45000
 
     AppShell { id: shell; anchors.fill: parent }
     TestEvent { id: events }

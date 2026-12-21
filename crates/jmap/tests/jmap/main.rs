@@ -291,6 +291,34 @@ async fn a_second_folder_with_a_role_does_not_take_it() {
     assert_eq!(inboxes, ["mb-inbox"]);
 }
 
+/// A mailbox without a role gets one by its name only when no mailbox has that role: the
+/// fake's marked Archive keeps it, and "Архив" gets it once the server marks none. A mailbox
+/// of the same name inside another one is the person's own and gets no role.
+#[tokio::test]
+async fn a_localized_name_gives_a_role_no_mailbox_has() {
+    let fake = FakeJmap::start().await;
+    let mut nested = mailbox("mb-nested", "Архив", None);
+    nested["parentId"] = json!("mb-travel");
+    fake.state().mailboxes.push(nested);
+    fake.state()
+        .mailboxes
+        .push(mailbox("mb-arkhiv", "Архив", None));
+    let role_of = |folders: &[hyperbox_core::contract::source::RemoteFolder], id: &str| {
+        folders
+            .iter()
+            .find(|f| f.remote_id == id)
+            .and_then(|f| f.role)
+    };
+    let folders = client(&fake).folders().await.unwrap();
+    assert_eq!(role_of(&folders, "mb-arkhiv"), None);
+    assert_eq!(role_of(&folders, "mb-archive"), Some(FolderRole::Archive));
+
+    fake.state().mailboxes.retain(|m| m["id"] != "mb-archive");
+    let folders = client(&fake).folders().await.unwrap();
+    assert_eq!(role_of(&folders, "mb-nested"), None);
+    assert_eq!(role_of(&folders, "mb-arkhiv"), Some(FolderRole::Archive));
+}
+
 #[tokio::test]
 async fn folders_follow_the_session_limits() {
     let fake = FakeJmap::start().await;

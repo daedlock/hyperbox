@@ -8,7 +8,8 @@
 //! - `calendarView/delta`, per calendar and as `/me/calendarView/delta` (the default calendar,
 //!   the only form v1.0 documents): a round is fixed to the window of its first request; pages
 //!   follow `Prefer: odata.maxpagesize` (at most [`GraphState::max_page`]); the last page has the
-//!   delta link. A delta gives each event
+//!   delta link; a new round of more instances than [`GraphState::find_limit`] answers 500
+//!   `ErrorExceededFindCountLimit`, as Exchange does. A delta gives each event
 //!   that changed since the link: live inside the window, `@removed` when deleted *or* when it
 //!   is outside the window (Graph does both). Series masters are never in a delta; occurrences
 //!   carry `seriesMasterId`. [`FakeGraph::expire_delta_links`] makes every delta link fail as
@@ -192,6 +193,9 @@ pub struct GraphState {
     pub seen: Vec<Seen>,
     /// Events per delta page at most, whatever the client asks for.
     pub max_page: Option<usize>,
+    /// Exchange's find limit: a new delta round of a window with more instances answers 500
+    /// `ErrorExceededFindCountLimit`.
+    pub find_limit: Option<usize>,
     /// Events per page of `GET /me/calendars/{id}/events`; `None`: one page.
     pub list_page: Option<usize>,
     /// Every delta read, in order: the first request of a page.
@@ -945,7 +949,14 @@ fn delta(
         else {
             return error(400, "ErrorInvalidParameter");
         };
-        first(state, calendar, (short(start), short(end)))
+        let round = first(state, calendar, (short(start), short(end)));
+        if state
+            .find_limit
+            .is_some_and(|limit| round.entries.len() > limit)
+        {
+            return error(500, "ErrorExceededFindCountLimit");
+        }
+        round
     };
     let (page, rest) = round.entries.split_at(round.entries.len().min(size));
     let mut answer = json!({ "value": page });

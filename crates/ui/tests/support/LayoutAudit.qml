@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 
 // What looks broken in a window's layout, as "layout: <what>: <item> …" lines on the warning
 // output: text wider than its box, controls the window cuts off, items of one layout on top of
@@ -66,6 +67,12 @@ QtObject {
                         const dy = Math.min(ka.y + ka.height, kb.y + kb.height) - Math.max(ka.y, kb.y)
                         if (dx > 1 && dy > 1) say(`overlap: ${path(ka)} and ${name(kb)} in ${name(item)} (${Math.round(dx)}×${Math.round(dy)})`)
                     }
+                // A row given less than its minimum lays its items out past its end (a segmented
+                // choice's last option out of its track). A negative margin moves an item out on purpose.
+                if (/^Row(Layout)?$/.test(name(item)))
+                    for (const kid of kids)
+                        if (kid.x + kid.width > item.width + 1 - Math.min(0, kid.Layout.rightMargin) || kid.x < -1 + Math.min(0, kid.Layout.leftMargin))
+                            say(`spills out of its row: ${path(kid)} (${Math.round(kid.x)}–${Math.round(kid.x + kid.width)} of ${Math.round(item.width)})`)
             }
             const inner = item.clip ? { left: Math.max(clip.left, r.x), right: Math.min(clip.right, r.x + r.width), top: Math.max(clip.top, r.y), bottom: Math.min(clip.bottom, r.y + r.height) } : clip
             const sideways = scrolls || item.flickableDirection !== undefined && item.contentWidth > item.width + 1

@@ -2,7 +2,7 @@
 //! empty box when the inbox is clear), the macOS form of the tray (`crate::tray`). Its menu
 //! shows the inbox state, then Open Hyperbox, New Message and Quit Hyperbox; the Dock menu
 //! offers New Message too. The Dock icon carries the new-mail count (`dock`). The person can
-//! hide the item in Settings, or drag it out of the menu bar with the Command key, which turns
+//! choose the Dock only in Settings, or drag it out of the menu bar with the Command key, which turns
 //! that setting off. A quit from the system (the Dock menu's Quit, AppleScript, a logout) comes
 //! as the Quit choice too, so it runs the app's quit flow and ends the app while it runs in the
 //! background; the system waits for the flow's answer (menubar.mm, `Platform::ended`).
@@ -106,7 +106,7 @@ impl TrayBackend for MenuBarItem {
         self.show();
     }
 
-    /// Settings › General › Show Hyperbox in the menu bar.
+    /// Settings › General › Show Hyperbox in: off for the Dock only.
     fn set_shown(&mut self, shown: bool) {
         super::ffi::hyperbox_app_menubar_set_visible(shown);
     }

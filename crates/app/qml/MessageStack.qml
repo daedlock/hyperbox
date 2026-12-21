@@ -550,6 +550,7 @@ ColumnLayout {
     }
     SenderPopover {
         id: senderPopup
+        scroller: root.flickable
         onCopyAddress: { root.copyText(address); root.copied(qsTr("Address copied.")) }
         onCompose: root.senderComposeRequested(address)
         onSearch: root.senderSearchRequested(address)

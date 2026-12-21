@@ -514,16 +514,23 @@ impl View {
     }
 
     /// The store query of the whole mailbox or search. A mailbox needs the Account's Folders
-    /// (its Archive), so it is made with the read.
+    /// and settings (its Archive), so it is made with the read.
     fn query_all(&self, store: &dyn Store) -> hyperbox_core::contract::Result<Query> {
         match (&self.search, self.scope) {
             (Some(search), None) => Ok(search.clone()),
             (Some(search), Some(account)) => Ok(search.clone().and(Term::Account(account))),
-            (None, Some(account)) => Ok(mailbox::query(
-                &self.mailbox,
-                Some(account),
-                &store.folders(account)?,
-            )),
+            (None, Some(account)) => {
+                let folders = store.folders(account)?;
+                let archive = match store.accounts()?.iter().find(|a| a.id == account) {
+                    Some(a) => mailbox::archive_folder(a, &folders).cloned(),
+                    None => None,
+                };
+                Ok(mailbox::query(
+                    &self.mailbox,
+                    Some(account),
+                    archive.as_ref(),
+                ))
+            }
             (None, None) => Ok(mailbox::unified_query(&self.mailbox, &store.accounts()?)),
         }
     }

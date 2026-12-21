@@ -1,3 +1,4 @@
+// quarantine: it samples the panel's motion in windows of 80 px; on the CI runner's slower cores a frame jumps past one and the step waits until the host's limit
 import QtQuick
 import QtTest
 import Hyperbox

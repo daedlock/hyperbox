@@ -2758,7 +2758,7 @@ Rectangle {
                     icon: "archive"
                     text: root.checked && !root.checked.can_move
                         ? qsTr("This server cannot move mail safely. You can read and send mail; Archive and Move are off for this account.")
-                        : qsTr("This account has no Archive folder. Archive is off until you make one on the server.")
+                        : qsTr("Hyperbox found no Archive folder. Archive is off until you choose a folder in Settings › Accounts.")
                 }
                 Banner {
                     visible: root.shownView === "calendar" && root.calendarKind === "offline" && !root.working

@@ -1,3 +1,4 @@
+// serial
 import QtQuick
 import QtQuick.Window
 import Hyperbox.Ui

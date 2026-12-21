@@ -253,7 +253,10 @@ Window {
         // JSON: account key → that account's own choice; "Same as all accounts" has no entry.
         property string accountScopes: "{}"
         property bool login: false
-        // macOS: the menu bar item shows (Settings › General); Apple's guidelines let the person choose.
+        // macOS: where Hyperbox shows (Settings › General): "dockAndMenuBar", "dock" or "menuBar"
+        // (the Dock only while a window is open). Apple's guidelines let the person choose.
+        property string showIn: "dockAndMenuBar"
+        // The menu bar switch before version 2, which became `showIn`.
         property bool menuBar: true
         // macOS: what the Dock badge counts: "new" (the sidebar's new mail) or "unread" (all
         // unread threads in the inboxes, as Mail counts).
@@ -263,7 +266,8 @@ Window {
         property string closeAction: "background"
         property bool explainedBackground: false
         property bool explainedDenial: false
-        // Version 1 moved the old notification switches (`people`, `muted`) to the choices above.
+        // Version 1 moved the old notification switches (`people`, `muted`) to the choices above;
+        // version 2 the menu bar switch to `showIn`.
         property int version: 0
         property bool people: true
         property var muted: []
@@ -281,14 +285,16 @@ Window {
             accountScopes = JSON.stringify(scopes)
         }
         Component.onCompleted: {
-            if (version >= 1) return
-            const scopes = {}
-            // A list of one item can load as a plain string.
-            for (const key of [].concat(muted)) scopes[key] = "nothing"
-            accountScopes = JSON.stringify(scopes)
-            scope = people ? "people" : "nothing"
-            muted = []
-            version = 1
+            if (version < 1) {
+                const scopes = {}
+                // A list of one item can load as a plain string.
+                for (const key of [].concat(muted)) scopes[key] = "nothing"
+                accountScopes = JSON.stringify(scopes)
+                scope = people ? "people" : "nothing"
+                muted = []
+            }
+            if (version < 2) showIn = menuBar ? "dockAndMenuBar" : "dock"
+            version = 2
         }
     }
 
@@ -372,9 +378,14 @@ Window {
     readonly property int dockCount: notificationPrefs.dockCount === "unread" ? shell.item?.unreadTotal ?? 0 : badgeCount
     onDockCountChanged: if (desktopStarted) Tray.setBadge(dockCount)
     readonly property int badgeCount: shell.item?.newTotal ?? 0
-    Connections {
-        target: notificationPrefs
-        function onMenuBarChanged() { if (window.desktopStarted) Tray.setShown(notificationPrefs.menuBar) }
+    // The menu bar item shows unless the person chose the Dock only; with the menu bar only,
+    // Hyperbox leaves the Dock while no window is open (the platform keeps it there while the
+    // item does not show).
+    readonly property string showIn: notificationPrefs.showIn
+    onShowInChanged: showWhereChosen()
+    function showWhereChosen() {
+        if (desktopStarted) Tray.setShown(showIn !== "dock")
+        Platform.setPresence(showIn)
     }
     Connections {
         target: DesktopTheme
@@ -392,8 +403,8 @@ Window {
             window.bringToFront()
             window.composeFromLaunch()
         }
-        // The person dragged the menu bar item out (macOS): the Settings switch follows.
-        function onRemoved() { notificationPrefs.menuBar = false }
+        // The person dragged the menu bar item out (macOS): Hyperbox stays in the Dock only.
+        function onRemoved() { notificationPrefs.showIn = "dock" }
         // The tray's or the menu bar item's Quit, the Dock menu's Quit and a quit from the
         // system (macOS): an explicit quit.
         function onQuitRequested() { window.requestQuit() }
@@ -1327,6 +1338,7 @@ Window {
     // A fixed mode with a theme that needs nothing from the desktop: the first frame has it.
     Component.onCompleted: {
         if (Platform.nativeMenuBar) menuBar = macMenuBar.createObject(window)
+        showWhereChosen()
         if (updateFlow.startToast === "") updateFlow.firstRun()
         appTheme.migrate()
         if (appearanceSettings.mode !== "system" && appearanceSettings.theme !== "desktop"
@@ -1349,7 +1361,7 @@ Window {
         Tray.setBadge(dockCount)
         // The platform's word for a new message (macOS menus name it as File › New Message does).
         Tray.start(trayName, qsTr("Open %1").arg(trayName), qsTr(Platform.composeWord), qsTr("Quit %1").arg(trayName))
-        Tray.setShown(notificationPrefs.menuBar)
+        showWhereChosen()
     }
 
     Timer {

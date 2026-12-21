@@ -1,80 +1,107 @@
-# The full checks run here, not on developer machines (owner, 2026-11-11).
-# Two jobs run in parallel: the plain Rust crates on Ubuntu (no Qt to install), and the Qt
-# crates in Arch Linux, which has the Qt version the app needs (6.11). The HTML spike is not
-# product code and is not checked.
+# The checks every change passes before it reaches main (docs/ci.md). Every job runs
+# tools/ci.py: the same checks as `hb.py gate` on a developer's machine, on the crates the change
+# touched and the crates that use them.
+#
+#   pull_request  From a branch of this repo: the gate on our runner, on the pull request merged
+#                 onto main (clippy, tests, the QML tests that use what changed), in a container
+#                 with a warm cache. From a fork: GitHub's own runner, formatting and the plain
+#                 Rust crates (no Qt); fork code never runs on our machines.
+#   push to main  The whole gate on main itself, every QML test too, so a break between two pull
+#                 requests shows at once, and the cache follows main. The same each night.
+#
+# `ci-ok` is the one required check: a pull request merges only when it passes.
 name: CI
-# On demand only (owner, 2026-11-11: checks run when the owner asks).
 on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "30 2 * * *"
   workflow_dispatch:
+permissions:
+  contents: read
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CARGO_TERM_COLOR: always
-  RUSTC_WRAPPER: sccache
-  SCCACHE_GHA_ENABLED: "true"
-  # The runner has about 14 GB free; incremental data and debug info filled it (2026-11-18).
-  CARGO_INCREMENTAL: "0"
-  CARGO_PROFILE_DEV_DEBUG: "0"
-  # mold links the large test binaries several times faster than ld.bfd.
-  RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+  # The same version as packaging/ci/Dockerfile.
+  RUST_VERSION: "1.95.0"
 jobs:
-  rust:
-    runs-on: ubuntu-latest
+  # Pull requests from forks: GitHub's runner, never ours. Fork code must not run where Plane and
+  # the release keys live.
+  quick:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      NO_QT: --exclude hyperbox --exclude hyperbox-ui
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
-      - uses: rui314/setup-mold@v1
-      - run: rustup default stable && rustup component add clippy rustfmt
-      - uses: mozilla-actions/sccache-action@v0.0.9
-      - name: fmt
-        run: cargo fmt --all --check
-      - name: clippy
-        run: cargo clippy --workspace $NO_QT --all-targets -- -D warnings
-      - name: tests
-        run: cargo test --workspace $NO_QT --no-fail-fast
-      - name: Time spent
-        if: always()
-        run: sccache --show-stats
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: rustup toolchain install $RUST_VERSION --profile minimal -c clippy -c rustfmt && rustup default $RUST_VERSION
+      - uses: mozilla-actions/sccache-action@v0.0.11
+        with:
+          version: "v0.21.0"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Plan
+        run: python3 tools/ci.py --plan --base origin/${{ github.base_ref }} --no-qt
+      - name: Checks
+        run: python3 tools/ci.py --base origin/${{ github.base_ref }} --no-qt --step fmt --step clippy --step test
 
-  qt:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    container:
-      image: archlinux:latest
-      # The host's preinstalled SDKs, mounted only to delete them for disk space.
-      volumes:
-        - /usr/share/dotnet:/host/dotnet
-        - /usr/local/lib/android:/host/android
-        - /opt/ghc:/host/ghc
-        - /opt/hostedtoolcache/CodeQL:/host/codeql
-    env:
-      QT_QPA_PLATFORM: xcb
-      QSG_RHI_BACKEND: opengl
-      LIBGL_ALWAYS_SOFTWARE: "1"
+  # Pull requests from our own branches, and main: the gate on our runner.
+  gate:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, hyperbox-ci]
+    timeout-minutes: 60
     steps:
-      - name: Free disk
-        run: rm -rf /host/dotnet/* /host/android/* /host/ghc/* /host/codeql/* && df -h /
-      - name: System packages
-        # qt6-multimedia: the attachment previewer plays audio and video (PreviewMedia.qml). Without
-        # it Main, AppShell and ComposeFlow do not load, and every test of the whole app fails.
-        run: |
-          pacman -Syu --noconfirm --needed base-devel git clang mold rustup \
-            qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-multimedia \
-            xorg-server-xvfb mesa ttf-dejavu sqlite dbus
-          rustup default stable
-          rustup component add clippy
-          pacman -Scc --noconfirm
       - uses: actions/checkout@v4
-      - uses: mozilla-actions/sccache-action@v0.0.9
-      - name: clippy
-        run: cargo clippy -p hyperbox -p hyperbox-ui --all-targets -- -D warnings
-      - name: tests
-        # The single-instance tests need a session bus.
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Image
         run: |
-          dbus-run-session -- xvfb-run -a cargo test -p hyperbox -p hyperbox-ui --no-fail-fast
-      - name: Time spent
-        if: always()
-        run: sccache --show-stats
+          hash=$(sha256sum packaging/ci/Dockerfile | cut -c1-12)
+          image="hyperbox-ci:$hash"
+          podman image exists "$image" || podman build -q -t "$image" packaging/ci
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          # target/ per image: a build script's choices (qt-build-utils picks the linker it
+          # finds) stay in target/ and do not run again when only the image changed. sccache
+          # keeps the compiled code, so a new target/ builds in minutes.
+          echo "TARGET=/cache/target-$hash" >> "$GITHUB_ENV"
+      - name: Gate
+        env:
+          # A pull request checks what it changes (its checkout is the merge onto main); main
+          # and the nightly run check everything.
+          BASE: ${{ github.event.pull_request.base.sha }}
+          FULL: ${{ github.event_name != 'pull_request' && '--full' || '' }}
+        run: |
+          # Rootless Podman: the container runs as the runner's user, inside the runner service,
+          # whose limits (15 GB, 10 CPUs) keep it from the memory of the other services there.
+          # 6 jobs: each C++ compile of Qt's headers takes over 1 GB.
+          # The volume keeps the cargo registry, sccache and target/ warm between runs.
+          podman run --rm --init -v "$PWD:/src" -v hyperbox-ci-cache:/cache \
+            -e CARGO_TERM_COLOR -e HYPERBOX_QML_JOBS=6 -e CARGO_BUILD_JOBS=6 -e CARGO_TARGET_DIR="$TARGET" \
+            "$IMAGE" bash -c "git config --global --add safe.directory /src \
+              && find /cache -maxdepth 1 -name 'target*' ! -path '$TARGET' -exec rm -rf {} + \
+              && python3 tools/ci.py ${BASE:+--base $BASE} $FULL"
+
+  ci-ok:
+    if: always()
+    needs: [quick, gate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: All checks passed
+        run: |
+          for result in "${{ needs.quick.result }}" "${{ needs.gate.result }}"; do
+            case "$result" in success|skipped) ;; *) echo "a check did not pass: $result"; exit 1 ;; esac
+          done

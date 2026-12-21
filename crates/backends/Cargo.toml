@@ -30,6 +30,7 @@ hyperbox-conformance = { path = "../conformance" }
 hyperbox-graph = { path = "../graph", features = ["fake"] }
 hyperbox-store = { path = "../store" }
 hyperbox-sync = { path = "../sync" }
+jiff = { version = "0.2", default-features = false, features = ["std"] }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "time"] }
 wiremock = "0.6"

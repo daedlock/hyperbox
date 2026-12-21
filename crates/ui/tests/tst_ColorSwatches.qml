@@ -98,7 +98,7 @@ Item {
                   check(items[0].width === 28 && items[0].height === 28, "a circle is 28 px")
                   const fill = items[2].children.find(c => c.radius === c.width / 2 && c.border.width === 0 && c.color.a === 1)
                   check(!!fill && Qt.colorEqual(fill.color, "#84cc16"), "the third circle has the third color")
-                  const ringOf = i => items[i].children.find(c => c.color.a === 0 && c.radius > 14)
+                  const ringOf = i => items[i].children.find(c => c.color?.a === 0 && c.radius > 14)
                   check(ringOf(1).border.width === 2 && ringOf(0).border.width === 0, "the chosen color is ringed")
                   events.mouseClick(items[0], 14, 14, Qt.LeftButton, Qt.NoModifier, -1)
                   check(circles.value === 1 && ringOf(0).border.width === 2 && ringOf(1).border.width === 0, "a click chooses the first color")

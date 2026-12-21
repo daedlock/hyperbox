@@ -14,6 +14,7 @@
 //! | 413 to a send | `Rejected`: the message is too large to send through Graph |
 //! | (no request) a message over the `sendMail` limit | `Invalid`: too large to send through Microsoft, not sent |
 //! | 429 | `Server` with `retry_after` (30 s when Graph names no time) |
+//! | `ErrorExceededFindCountLimit` (a 500: Exchange could not expand a calendar view of so many instances) | `Rejected`: the same window always fails; the read splits it first (`source.rs`) |
 //! | 5xx | `Server` with `retry_after` from the `Retry-After` header |
 //! | to a send: a 5xx (a 503 too) without `Retry-After`, an answer cut before or after a non-2xx status line (also a 503 with `Retry-After`, a 429, a 401) | `SendUnconfirmed`: Graph may have taken the message; only the person sends it again |
 //! | to a send: a whole 503 with `Retry-After`, a whole 429 | `Server` with `retry_after`: Graph was busy and did not take it |
@@ -85,6 +86,19 @@ pub(crate) fn is_duplicate_transaction(status: StatusCode, body: &[u8]) -> bool 
         && code(body).is_some_and(|c| c.eq_ignore_ascii_case("ErrorDuplicateTransactionId"))
 }
 
+/// Exchange did not expand a calendar view: the window holds more instances than its find
+/// limit. The same window always fails; a shorter one can work.
+pub(crate) fn is_find_limit(body: &[u8]) -> bool {
+    code(body).is_some_and(|c| c.eq_ignore_ascii_case("ErrorExceededFindCountLimit"))
+}
+
+/// A part of the calendar window that cannot be split again still holds too many instances.
+pub(crate) fn find_limit() -> Error {
+    Error::Rejected(
+        "Outlook has too many events in one day of this calendar for Hyperbox to read".into(),
+    )
+}
+
 /// The error for an answer that is not a success.
 pub(crate) fn from_status(
     status: StatusCode,
@@ -128,6 +142,9 @@ pub(crate) fn from_status(
         if status.is_server_error() && !throttled {
             return Error::SendUnconfirmed;
         }
+    }
+    if is(&["ErrorExceededFindCountLimit"]) {
+        return Error::Rejected(message);
     }
     match status {
         StatusCode::UNAUTHORIZED => Error::Auth(message),

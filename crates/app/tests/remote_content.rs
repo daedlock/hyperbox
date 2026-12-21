@@ -1,7 +1,8 @@
 //! HTML mail makes no network request until the user allows remote images (reading.md: "0 remote
 //! requests before the user allows them"). A fake server on 127.0.0.1 counts connections while
-//! hyperbox-capture shows a mail that asks for it in every way mail can; then, as a control, the
-//! same mail with images allowed must reach it.
+//! hyperbox-capture shows a mail that asks for it in every way mail can. With images allowed, the
+//! page asks for them, and the reader still never reaches a server on this computer: it loads
+//! images over https from public hosts only.
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -35,9 +36,9 @@ body {{ font-family: Tracker; background-image: url("{base}/body.png"); }}</styl
     )
 }
 
-/// Shows the mail in an HtmlBody (images allowed or not) for 3 s after it loads and returns the connections the
-/// server saw.
-fn connections_while_showing(images: bool) -> usize {
+/// Shows the mail in an HtmlBody (images allowed or not) for 3 s after it loads and returns the
+/// connections the server saw and the images the page asked the reader for.
+fn connections_while_showing(images: bool) -> (usize, usize) {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", server.local_addr().unwrap());
     let seen = Arc::new(AtomicUsize::new(0));
@@ -64,6 +65,11 @@ Item {{
     // The reader fetches the images the page may show (its id is not `reader`: inside the body,
     // that name is the body's own property).
     ThreadReader {{ id: fetcher }}
+    property int asked: 0
+    Connections {{
+        target: later.item?.page ?? null
+        function onImageRequested(url) {{ test.asked += 1 }}
+    }}
     Loader {{
         id: later
         active: false
@@ -72,34 +78,50 @@ Item {{
             html: {html}
             images: {images}
             reader: fetcher
+            // With a reader, a body makes its page for a message only; the html given here wins.
+            messageId: 1
             onReadyChanged: if (ready) done.start()
         }}
     }}
     Component.onCompleted: later.active = true
     Timer {{ id: done; interval: 3000; onTriggered: test.busy = false }}
-    Component.onDestruction: if (test.busy) console.error("FAIL: the mail did not load")
+    Component.onDestruction: {{
+        if (test.busy) console.error("FAIL: the mail did not load")
+        console.warn("asked:" + test.asked)
+    }}
 }}
 "#,
         html = serde_json::to_string(&document).unwrap(),
     );
-    capture(&driver);
-    seen.load(Ordering::SeqCst)
+    let stderr = capture(&driver);
+    let asked = stderr
+        .lines()
+        .find_map(|l| l.split("asked:").nth(1))
+        .and_then(|n| n.trim().parse().ok())
+        .expect("the driver reports what the page asked for");
+    (seen.load(Ordering::SeqCst), asked)
 }
 
 #[test]
 fn blocked_mail_makes_no_request_and_allowed_images_load() {
     assert_eq!(
         connections_while_showing(false),
-        0,
-        "a blocked mail reached the network"
+        (0, 0),
+        "a blocked mail asked for images or reached the network"
     );
+    let (seen, asked) = connections_while_showing(true);
     assert!(
-        connections_while_showing(true) > 0,
-        "allowed images never reached the server, so this test cannot see requests"
+        asked > 0,
+        "the page asked for no allowed image, so this test cannot see requests"
+    );
+    assert_eq!(
+        seen, 0,
+        "an allowed image reached a server on this computer"
     );
 }
 
-fn capture(driver: &str) {
+/// Runs the driver and returns what it printed.
+fn capture(driver: &str) -> String {
     let dir = tempfile::tempdir().unwrap();
     let qml = dir.path().join("mail.qml");
     std::fs::write(&qml, driver).unwrap();
@@ -109,50 +131,42 @@ fn capture(driver: &str) {
         .args(["800", "600"])
         .output()
         .expect("hyperbox-capture runs");
-    let stderr = String::from_utf8_lossy(&run.stderr);
+    let stderr = String::from_utf8_lossy(&run.stderr).into_owned();
     assert!(run.status.success() && !stderr.contains("FAIL"), "{stderr}");
+    stderr
 }
 
-#[tokio::test]
-async fn html_text_is_visible_while_an_allowed_image_is_still_loading() {
-    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let html = format!(
-        "<div style='height:120px'>Available text</div><img src='http://{}/slow.png'>",
-        server.local_addr().unwrap()
-    );
-    let document =
-        serde_json::to_string(&hyperbox::html::document(&html, true, "", false)).unwrap();
+#[test]
+fn html_text_is_visible_while_an_allowed_image_is_still_loading() {
+    let html =
+        "<div style='height:120px'>Available text</div><img src='https://example.com/slow.png'>";
+    let document = serde_json::to_string(&hyperbox::html::document(html, true, "", false)).unwrap();
     let driver = format!(
         r#"import QtQuick
 import Hyperbox
 Item {{
-    property bool busy: !later.item || !later.item.ready || later.item.pageHeight < 120
-    ThreadReader {{ id: fetcher }}
+    // No reader answers, so the image the page asked for never comes.
+    property bool asked: false
+    property bool busy: !asked || !later.item.ready || later.item.pageHeight < 120
+    Connections {{
+        target: later.item?.page ?? null
+        function onImageRequested(url) {{ asked = true }}
+    }}
     Loader {{
         id: later
         active: false
         sourceComponent: HtmlBody {{
             width: 800
             images: true
-            reader: fetcher
             html: {document}
         }}
     }}
     Component.onCompleted: later.active = true
-    Component.onDestruction: if (busy) console.error("FAIL: the available text stayed hidden")
+    Component.onDestruction: if (busy) console.error("FAIL: the available text stayed hidden, or the image was not asked for")
 }}
 "#
     );
-    let showing = tokio::task::spawn_blocking(move || capture(&driver));
-    let (_pending_image, _) = tokio::time::timeout(Duration::from_secs(10), server.accept())
-        .await
-        .expect("the enabled image was requested")
-        .unwrap();
-    // Keep the response open. The reader must be able to show the text before it arrives.
-    tokio::time::timeout(Duration::from_secs(5), showing)
-        .await
-        .expect("the reader waited for the remote image")
-        .unwrap();
+    capture(&driver);
 }
 
 /// A sender's color-scheme queries follow the reader's scheme, not the desktop's.

@@ -4,6 +4,7 @@ import QtTest
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
+import "../../../ui/tests/support/reveal.js" as Scroll
 
 // Run by crates/app/tests/qml.rs (artboards FixBridgeCert, AccountProvider proton). The
 // demo's third account is a Proton account on Proton Mail Bridge whose Bridge shows a new
@@ -36,7 +37,9 @@ Item {
     }
     function click(item) {
         check(item !== null && item.visible && item.enabled, "clickable: " + (item ? item.text : "null"))
-        if (item) events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+        if (!item) return
+        Scroll.reveal(item)
+        events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
     }
     function proton() {
         return JSON.parse(MailService.accountStatesJson).find(a => a.name === "Proton") ?? null
@@ -122,6 +125,7 @@ Item {
                   const trust = test.card.actionButton(0)
                   check(trust.text === "Trust the new certificate" && !trust.enabled, "Trust waits for the certificate")
                   check(trust.tooltip === "Hyperbox has not read the new certificate yet.", "the reason, got " + trust.tooltip)
+                  Scroll.reveal(trust)
                   events.mouseClick(trust, trust.width / 2, trust.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
                   check(trusts.count === 0 && !trust.loading, "a click before the read trusts nothing")
                   // The backend's answer when Bridge refused another certificate since the read.

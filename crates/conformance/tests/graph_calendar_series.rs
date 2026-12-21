@@ -690,8 +690,8 @@ async fn old_id_keyed_rows_leave_when_masters_arrive() {
 
     // With it: a `graph2` cursor (no series mark) starts a snapshot whose sweep removes them.
     let parts: Vec<&str> = p20b.0.split(' ').collect();
-    assert_eq!(parts[0], "graph3");
-    let old = format!("graph2 {} {} {} {}", parts[1], parts[2], parts[3], parts[5]);
+    assert_eq!(parts[0], "graph4");
+    let old = format!("graph2 {} {} {} {}", parts[1], parts[2], parts[3], parts[8]);
     run.publish_cursor(&CalendarCursor(old));
     let reads = f.reads().len();
     run.refresh().await;

@@ -69,6 +69,9 @@ T.Control {
     onValueChanged: if (thumb.width > 0) thumb.slides = true
     implicitWidth: Math.round(Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding))
     implicitHeight: Math.round(Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding))
+    // An owner's design width (Settings: 240 px) is a preferred width; a larger text size, a wider
+    // font (Segoe UI) or a longer translation needs more, and the options then ran out of the track.
+    Layout.minimumWidth: implicitWidth
     // .hb-seg: padding 2px.
     padding: 2
     Accessible.role: Accessible.Grouping

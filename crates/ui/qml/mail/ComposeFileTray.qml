@@ -129,8 +129,11 @@ Item {
                     acceptedButtons: Qt.RightButton
                     onTapped: point => chip.menu().popup(chip, point.position.x, point.position.y)
                 }
-                // Open in app is the chip's while it has the focus, before any shortcut.
-                Keys.onShortcutOverride: event => event.accepted = external && Keymap.matches("attachment.openInApp", event)
+                // Open in app and Delete are the chip's while it has the focus, before any shortcut:
+                // Delete is also the thread's Delete key.
+                Keys.onShortcutOverride: event => event.accepted = (external && Keymap.matches("attachment.openInApp", event))
+                    || (event.key === Qt.Key_Delete && (event.modifiers === Qt.NoModifier || event.modifiers === Qt.KeypadModifier)
+                        && entry.removable !== false)
                 Keys.onPressed: event => {
                     const plain = event.modifiers === Qt.NoModifier || event.modifiers === Qt.KeypadModifier
                     if (plain && [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key) && previewable) tray.opened(index)

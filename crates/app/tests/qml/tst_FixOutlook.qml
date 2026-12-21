@@ -4,6 +4,7 @@ import QtTest
 import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
+import "../../../ui/tests/support/reveal.js" as Scroll
 
 // Run by crates/app/tests/qml.rs (artboard FixOutlookImap). The demo's third account is an
 // Outlook.com account whose sign-in Microsoft refuses for mail (`fix-outlook`, service/staged.rs).
@@ -33,7 +34,9 @@ Item {
     }
     function click(item) {
         check(item !== null && item.visible && item.enabled, "clickable: " + (item ? item.text : "null"))
-        if (item) events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+        if (!item) return
+        Scroll.reveal(item)
+        events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
     }
     function type(text) {
         for (const c of text) events.keyClickChar(c, Qt.NoModifier, -1)

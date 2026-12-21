@@ -1,3 +1,4 @@
+// quarantine: on the CI runner's slower cores, Z after a send leaves the message in the Outbox in 4 runs of 6 (the undo toast shows, the focus is on a thread row)
 import QtQuick
 import QtTest
 import Hyperbox
@@ -46,7 +47,10 @@ Item {
             }},
             { what: "a message with no subject asks first", until: () => compose.sendCheck.opened,
               then: () => key(Qt.Key_Return, Qt.ControlModifier) },
-            { what: "Ctrl Enter sends anyway: the undo toast shows", until: () => !sheet.visible && outbox.length === 1 && compose.toast.visible, then: () => key(Qt.Key_Z) },
+            // Z is Undo once the focus has left the sheet's fields (in a field it is a letter);
+            // on a slow machine the focus comes back a moment after the sheet hides.
+            { what: "Ctrl Enter sends anyway: the undo toast shows", until: () => !sheet.visible && outbox.length === 1 && compose.toast.visible
+                    && test.Window.activeFocusItem?.cursorPosition === undefined, then: () => key(Qt.Key_Z) },
             { what: "Z takes it back", until: () => sheet.opened && outbox.length === 0, then: () => {
                 check(addresses(compose.sheetState, "bcc").join() === blind, "Undo restores the uncommitted Bcc as Bcc")
                 check(addresses(compose.sheetState, "to").length === 0 && sheet.recipientEditor.bccInput.visible, "Bcc-only message reopens with Bcc visible")

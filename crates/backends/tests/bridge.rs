@@ -43,7 +43,9 @@ impl Bridge {
             s.add_mailbox("INBOX", &[], 101);
             s.add_mailbox("Sent", &["\\Sent"], 102);
             let raw = message("1@example.com", "Hello from Proton");
-            s.append("INBOX", &raw, "18-Nov-2026 10:00:00 +0000", &[]);
+            // Today: the first sync fetches only recent mail.
+            let today = jiff::Timestamp::now().strftime("%d-%b-%Y %H:%M:%S +0000");
+            s.append("INBOX", &raw, &today.to_string(), &[]);
         }
         let smtp = FakeSmtp::start(Mode::StartTls, smtp_tls).await;
         Self { imap, smtp }

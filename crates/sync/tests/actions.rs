@@ -394,6 +394,67 @@ async fn imap_archive_without_an_archive_folder_is_rejected_before_any_change() 
     assert!(fake.script().applied.is_empty());
 }
 
+/// The person chose "Travel" as the archive (Settings › Accounts): Archive moves there, not to
+/// the marked Archive. Then the server renames Travel: Archive is off with a clear error and
+/// moves nothing, offline or not, and never falls back to the marked Archive.
+#[tokio::test(start_paused = true)]
+async fn imap_archive_uses_the_chosen_folder_and_stops_when_it_is_gone() {
+    use hyperbox_core::archive::{Choice, with_choice};
+    let fake = Fake::new(imap_folders());
+    fake.page(vec![inbox(1), inbox(2)], "c1", false);
+    let mut account = imap_account();
+    let travel = Choice {
+        id: "Travel".into(),
+        name: "Travel".into(),
+    };
+    account.settings = with_choice(&account.settings, Some(&travel));
+    let t = setup(account, fake.clone()).await;
+    t.start();
+    run_for(1).await;
+    let (thread, _) = t.find(1).await;
+    t.engine.archive(thread).await.unwrap();
+    assert_eq!(t.find(1).await.1.folders, vec![t.folder_id("Travel").await]);
+    run_for(1).await;
+    assert_eq!(
+        fake.script().applied,
+        vec![move_("m1", &["Travel"], &["INBOX"])]
+    );
+
+    // Renamed on the server: the next folder list has "Trips" in its place.
+    for f in &mut fake.script().folders {
+        if f.remote_id == "Travel" {
+            f.remote_id = "Trips".into();
+            f.name = "Trips".into();
+        }
+    }
+    fake.page(vec![], "c2", false);
+    run_for(DEFAULT_POLL.as_secs() + 1).await;
+    let names: Vec<String> = {
+        let account = t.account;
+        t.engine
+            .read(move |s| s.folders(account))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|f| f.remote_id)
+            .collect()
+    };
+    assert!(!names.contains(&"Travel".to_string()), "{names:?}");
+
+    fake.script().down = Some(OFFLINE);
+    let (thread, before) = t.find(2).await;
+    match t.engine.archive(thread).await {
+        Err(Error::Rejected(message)) => {
+            assert!(message.contains("you chose"), "{message}")
+        }
+        other => panic!("archive with the chosen folder gone: {other:?}"),
+    }
+    assert_eq!(t.find(2).await.1.folders, before.folders, "nothing moved");
+    fake.script().down = None;
+    run_for(120).await;
+    assert_eq!(fake.script().applied.len(), 1, "only the first archive");
+}
+
 #[tokio::test(start_paused = true)]
 async fn set_flags_changes_only_the_given_flags() {
     let t = synced_then_offline(gmail_account()).await;

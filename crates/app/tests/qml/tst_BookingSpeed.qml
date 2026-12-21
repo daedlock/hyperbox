@@ -1,3 +1,5 @@
+// nightly
+// serial
 import QtQuick
 import QtTest
 import Hyperbox

@@ -1,3 +1,4 @@
+// serial
 import QtCore
 import QtQuick
 import QtTest

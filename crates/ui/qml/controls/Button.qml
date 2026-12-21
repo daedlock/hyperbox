@@ -76,11 +76,30 @@ T.Button {
     Accessible.name: text
     Accessible.description: KeyLabel.text(kbd)
 
+    // The label is cut with "…" when a layout gives the button less than its width (a long name in
+    // "All mail from …"); the tooltip then shows the whole label.
+    readonly property bool labelTruncated: label.truncated
+    // A layout gave the button less than its width. Up to a pixel less is not a cut: the label then
+    // runs into the padding by less than a pixel, where "…" would hide a word for nothing (the button
+    // also rounds its width, up to half a pixel under its content).
+    readonly property bool cut: width + 1 < implicitWidth
+    readonly property real labelWidth: text !== "" ? label.implicitWidth : 0
+
     // A Row, not a RowLayout: the button's width comes from this sequence, and a layout rounds its
     // implicit width up (68.16 px of content reported as 69). A button wider than its content (a
-    // full-width button) centers it, as .hb-btn does.
+    // full-width button) centers it, as .hb-btn does. The implicit width is the sum of the parts at
+    // their natural widths, not the Row's: the Row narrows with a cut label, and the button would
+    // then ask its layout for less again.
     contentItem: Item {
-        implicitWidth: row.implicitWidth
+        // The icons and the gaps beside the label. From what the button shows, not the parts'
+        // `visible`: that follows the button's own, and a hidden button would change its width.
+        readonly property bool hasIcon: control.icon.name !== ""
+        readonly property bool hasLabel: control.text !== ""
+        readonly property bool hasTrailing: control.trailingIcon !== ""
+        readonly property real iconsWidth: (hasIcon ? leadIcon.width + (hasLabel ? row.spacing : 0) : 0)
+            + (hasTrailing ? (hasLabel ? row.spacing : 0) + trailIcon.width : 0)
+            + (hasIcon && hasTrailing && !hasLabel ? row.spacing : 0)
+        implicitWidth: iconsWidth + control.labelWidth
         implicitHeight: row.implicitHeight
         // The label and the spinner cross-fade over duration-fast (the Add account motion spec, T3a).
         opacity: control.loading ? 0 : 1
@@ -93,6 +112,7 @@ T.Button {
             anchors.left: control.leading ? parent.left : undefined
             spacing: control.spacing
             Icon {
+                id: leadIcon
                 visible: control.icon.name !== ""
                 anchors.verticalCenter: parent.verticalCenter
                 name: control.icon.name
@@ -101,13 +121,21 @@ T.Button {
                 color: control.foreground
             }
             Label {
+                id: label
                 visible: control.text !== ""
                 anchors.verticalCenter: parent.verticalCenter
+                // Cut, the label takes the room the icons leave and ends in "…"; else its own width.
+                // Not from its implicitWidth: an elided Text lays out again when that is read, and the
+                // binding then runs inside itself. The elide goes off with the cut: a Text whose
+                // width is reset keeps its elided line.
+                width: control.cut ? Math.max(0, row.parent.width - row.parent.iconsWidth) : undefined
+                elide: control.cut ? Text.ElideRight : Text.ElideNone
                 style: control.size === "sm" ? Theme.text.labelSm : control.size === "lg" ? control.largeLabel : Theme.text.label
                 color: control.foreground
                 text: control.text
             }
             Icon {
+                id: trailIcon
                 visible: control.trailingIcon !== ""
                 anchors.verticalCenter: parent.verticalCenter
                 name: control.trailingIcon
@@ -179,7 +207,7 @@ T.Button {
     Tooltip {
         // Before `visible`: a tooltip shown from outside (tooltipShown) opens with no delay.
         delay: control.tooltipShown || TooltipState.open > 0 ? 0 : Theme.timing.delayTooltip
-        visible: control.tooltipShown || ((control.kbd !== "" || control.tooltip !== "") && (control.pointerOver || control.visualFocus))
+        visible: control.tooltipShown || ((control.kbd !== "" || control.tooltip !== "" || control.labelTruncated) && (control.pointerOver || control.visualFocus))
         text: control.tooltip !== "" ? control.tooltip : control.text
         kbd: control.enabled ? control.kbd : ""
         y: control.tooltipAbove ? -height - Theme.space2 : control.height + Theme.space2

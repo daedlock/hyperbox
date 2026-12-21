@@ -16,6 +16,15 @@
 //! - The cursor holds the window, the step and Graph's link: a `nextLink` of a `Window` or a
 //!   `Delta` page set, or the `deltaLink` of a finished one. A cursor for another window, or one
 //!   whose link left Graph's root, starts a `Window` snapshot of the engine's window.
+//! - The window in parts: Exchange expands every instance of a calendar view before its first
+//!   page and refuses a view of more than its find limit (`ErrorExceededFindCountLimit`, a 500).
+//!   A calendar with a few daily series passes it within the engine's three years. A refused
+//!   part is split in two at a day's start and read again, down to one day (then `Rejected`).
+//!   The cursor keeps the parts, each with its own link, so later sets read each part's delta
+//!   in turn; one page set covers every part. An event that moves between parts is `@removed`
+//!   in one part and live in the other, in either order: the removals of a set in parts wait
+//!   for its last page, and leave only when no part gave the id live. That memory is not
+//!   stored: a set in parts that a restart cut starts again as a `Window` snapshot.
 //! - A single event is a `Single` item keyed by its own immutable id, with that id as
 //!   `instance`: `@removed` carries only the id, so a removal names the same key and the store
 //!   deletes only a SYNCED row of it.
@@ -46,6 +55,7 @@
 //!   an outage never looks like an empty calendar.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, MutexGuard};
 use std::time::Duration;
 
@@ -69,9 +79,14 @@ use crate::{put, recurrence};
 
 /// How often the engine reads the window when nothing wakes it (as Google).
 const POLL: Duration = Duration::from_secs(120);
-/// `graph3`: an older cursor keyed series by their instances, so its first read is a
-/// `Window` snapshot whose sweep removes them.
-const CURSOR_TAG: &str = "graph3";
+/// `graph4`: the window in parts. An older cursor than `graph3` keyed series by their
+/// instances, so its first read is a `Window` snapshot whose sweep removes them.
+const CURSOR_TAG: &str = "graph4";
+/// `graph3`: one window, read as one part.
+const OLD_CURSOR_TAG: &str = "graph3";
+/// Parts of the window at most: halving a 37-month window down to single days gives about
+/// 1,100.
+const MAX_PARTS: usize = 2_048;
 /// At most this many occurrences are kept in memory; past it the memory starts again empty.
 const MAX_MEMBERS: usize = 100_000;
 /// Hosts of Outlook's own pages for an event (`webLink`).
@@ -222,43 +237,171 @@ struct Position {
     step: Step,
     /// A converted series was read since the last fresh `Window` snapshot.
     series: bool,
-    link: Url,
+    /// The page set: a new one gets a new number, so the memo can tell it holds this set's
+    /// removals.
+    round: u64,
+    /// The part the next page is of; 0 when `Done`.
+    at: usize,
+    /// The window in parts, in order: one, unless Exchange refused a part as too large.
+    parts: Vec<Part>,
+}
+
+/// One part of the window. It starts where the one before it ends (the first at the window's
+/// start).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Part {
+    end: Timestamp,
+    /// The part's next page: a `nextLink`, or its `deltaLink`. `None`: a new read of the part
+    /// (a `Window` snapshot only).
+    link: Option<Url>,
 }
 
 impl Position {
-    fn encode(&self) -> CalendarCursor {
-        let Span { start, end } = self.window;
-        CalendarCursor(format!(
-            "{CURSOR_TAG} {start} {end} {} {} {}",
-            self.step.name(),
-            u8::from(self.series),
-            self.link
-        ))
+    /// A `Window` snapshot of `window` in `parts`, in a new page set.
+    fn snapshot(window: Span, parts: Vec<Timestamp>) -> Self {
+        Self {
+            window,
+            step: Step::Window,
+            series: false,
+            round: new_round(),
+            at: 0,
+            parts: parts
+                .into_iter()
+                .map(|end| Part { end, link: None })
+                .collect(),
+        }
     }
 
-    /// `None` for a cursor of another build or backend, and for a link off Graph's root: a
-    /// stored value is not trusted with the token.
+    fn ends(&self) -> Vec<Timestamp> {
+        self.parts.iter().map(|part| part.end).collect()
+    }
+
+    /// The span of the part the next page is of.
+    fn part(&self) -> Span {
+        let start = match self.at {
+            0 => self.window.start,
+            at => self.parts[at - 1].end,
+        };
+        Span {
+            start,
+            end: self.parts[self.at].end,
+        }
+    }
+
+    /// Splits the current part in two at a day's start, so each half expands fewer instances;
+    /// both halves are read anew. `false` when the part is too short to split.
+    fn split(&mut self) -> bool {
+        let Some(middle) = middle(&self.part()) else {
+            return false;
+        };
+        self.parts[self.at].link = None;
+        self.parts.insert(
+            self.at,
+            Part {
+                end: middle,
+                link: None,
+            },
+        );
+        true
+    }
+
+    fn encode(&self) -> CalendarCursor {
+        let Span { start, end } = self.window;
+        let mut text = format!(
+            "{CURSOR_TAG} {start} {end} {} {} {} {}",
+            self.step.name(),
+            u8::from(self.series),
+            self.round,
+            self.at
+        );
+        for part in &self.parts {
+            let link = part.link.as_ref().map_or("-", Url::as_str);
+            text.push_str(&format!(" {} {link}", part.end));
+        }
+        CalendarCursor(text)
+    }
+
+    /// `None` for a cursor of another build or backend, for parts that do not cover the window
+    /// in order, and for a link off Graph's root: a stored value is not trusted with the token.
+    /// A `graph3` cursor (one window, no parts) reads as one part.
     fn decode(cursor: &CalendarCursor) -> Option<Self> {
         let mut parts = cursor.0.split(' ');
-        if parts.next()? != CURSOR_TAG {
+        let tag = parts.next()?;
+        if tag != CURSOR_TAG && tag != OLD_CURSOR_TAG {
             return None;
         }
-        let start = parts.next()?.parse().ok()?;
-        let end = parts.next()?.parse().ok()?;
+        let start: Timestamp = parts.next()?.parse().ok()?;
+        let end: Timestamp = parts.next()?.parse().ok()?;
         let step = Step::named(parts.next()?)?;
         let series = match parts.next()? {
             "0" => false,
             "1" => true,
             _ => return None,
         };
-        let link = api::delta_link(parts.next()?)?;
-        parts.next().is_none().then_some(Self {
-            window: Span { start, end },
+        let window = Span { start, end };
+        if tag == OLD_CURSOR_TAG {
+            let link = api::delta_link(parts.next()?)?;
+            return parts.next().is_none().then_some(Self {
+                window,
+                step,
+                series,
+                round: 0,
+                at: 0,
+                parts: vec![Part {
+                    end,
+                    link: Some(link),
+                }],
+            });
+        }
+        let round = parts.next()?.parse().ok()?;
+        let at = parts.next()?.parse().ok()?;
+        let mut list = Vec::new();
+        while let Some(part_end) = parts.next() {
+            let link = match parts.next()? {
+                "-" => None,
+                link => Some(api::delta_link(link)?),
+            };
+            list.push(Part {
+                end: part_end.parse().ok()?,
+                link,
+            });
+        }
+        let ordered = list.len() <= MAX_PARTS
+            && list.last()?.end == end
+            && list.first()?.end > start
+            && list.windows(2).all(|pair| pair[0].end < pair[1].end);
+        let linked = |part: &Part| part.link.is_some();
+        let complete = match step {
+            Step::Window => list.iter().skip(at + 1).all(|part| !linked(part)),
+            Step::Delta | Step::Done => list.iter().all(linked),
+        };
+        (ordered && at < list.len() && complete).then_some(Self {
+            window,
             step,
             series,
-            link,
+            round,
+            at,
+            parts: list,
         })
     }
+}
+
+/// A number for a new page set, never the last one's.
+fn new_round() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let now = Timestamp::now().as_nanosecond() as u64;
+    now.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+/// The start of the UTC day nearest below the middle of `span`, when it is inside `span`.
+fn middle(span: &Span) -> Option<Timestamp> {
+    const DAY: i64 = 86_400;
+    let (start, end) = (span.start.as_second(), span.end.as_second());
+    let middle = start + (end - start) / 2;
+    let middle = middle - middle.rem_euclid(DAY);
+    (start < middle && middle < end)
+        .then(|| Timestamp::from_second(middle).ok())
+        .flatten()
 }
 
 /// The engine's window as UTC instants.
@@ -317,39 +460,72 @@ impl Graph {
         cursor: Option<&CalendarCursor>,
     ) -> Result<CalendarPage> {
         let window = span(window)?;
-        let mut at = cursor
+        let mut at = match cursor
             .and_then(Position::decode)
-            .filter(|at| at.window == window);
+            .filter(|at| at.window == window)
+        {
+            Some(at) => at,
+            None => self.snapshot(window, vec![window.end]),
+        };
         loop {
-            let (coverage, url, series) = match &at {
-                Some(at) if at.step == Step::Window => {
-                    (Coverage::Window, at.link.clone(), at.series)
-                }
-                Some(at) => (Coverage::Delta, at.link.clone(), at.series),
+            // A page set in parts that this process did not begin: the removals it held are
+            // lost, so it starts again.
+            if at.parts.len() > 1
+                && at.step != Step::Done
+                && self.memo().round.as_ref().map(|r| r.id) != Some(at.round)
+            {
+                at = self.snapshot(window, at.ends());
+            }
+            if at.step == Step::Done {
+                at.step = Step::Delta;
+                at.round = new_round();
+                let mut memo = self.memo();
+                memo.masters.clear();
+                memo.round = Some(Round::new(at.round));
+            }
+            let coverage = match at.step {
+                Step::Window => Coverage::Window,
+                _ => Coverage::Delta,
+            };
+            let url = match &at.parts[at.at].link {
+                Some(link) => link.clone(),
                 None => {
+                    let part = at.part();
                     let mut url = self.api.url(&["me", "calendarView", "delta"]);
                     url.query_pairs_mut()
-                        .append_pair("startDateTime", &window.start.to_string())
-                        .append_pair("endDateTime", &window.end.to_string());
-                    (Coverage::Window, url, false)
+                        .append_pair("startDateTime", &part.start.to_string())
+                        .append_pair("endDateTime", &part.end.to_string());
+                    url
                 }
             };
-            match &at {
-                None => {
-                    *self.memo() = Memo {
-                        filling: Some(window),
-                        ..Memo::default()
-                    }
-                }
-                Some(at) if at.step == Step::Done => self.memo().masters.clear(),
-                Some(_) => {}
-            }
             let mut page_size = PAGE_SIZE;
-            let body = self.api.delta_body(&url, &mut page_size).await?;
-            let raw = parse_page(&body)?;
-            if coverage == Coverage::Delta && series && !self.memo().knows_removals(&window, &raw) {
-                at = None;
+            let body = match self.api.delta_page(&url, &mut page_size).await? {
+                Ok(body) => body,
+                // Exchange expands every instance of the part before its first page, up to a
+                // limit: the same part always fails, its halves can pass.
+                Err(answer) if error::is_find_limit(&answer.body) => {
+                    if !at.split() {
+                        return Err(error::find_limit());
+                    }
+                    if coverage == Coverage::Delta {
+                        at = self.snapshot(window, at.ends());
+                    }
+                    continue;
+                }
+                Err(answer) => return Err(self.api.failure(&answer, Asked::Delta).await),
+            };
+            let mut raw = parse_page(&body)?;
+            if coverage == Coverage::Delta
+                && at.series
+                && !self.memo().knows_removals(&window, &raw)
+            {
+                at = self.snapshot(window, at.ends());
                 continue;
+            }
+            let last_part = at.at + 1 == at.parts.len();
+            if at.parts.len() > 1 {
+                let last = !raw.more && last_part;
+                self.memo().hold(&mut raw, last);
             }
             let wanted: BTreeSet<String> = {
                 let memo = self.memo();
@@ -371,41 +547,54 @@ impl Graph {
                 }
             }
             let mut memo = self.memo();
-            let page = assemble(raw, &mut memo, &fetched);
-            let series = series
+            let mut page = assemble(raw, &mut memo, &fetched);
+            at.series = at.series
                 || !memo.keys.is_empty()
                 || memo
                     .masters
                     .values()
                     .any(|master| matches!(master, Master::Mapped(_)));
-            if !page.more && coverage == Coverage::Window && memo.filling == Some(window) {
+            at.parts[at.at].link = Some(page.link.clone());
+            let more = match (page.more, last_part) {
+                (true, _) => true,
+                (false, false) => {
+                    at.at += 1;
+                    true
+                }
+                (false, true) => {
+                    at.step = Step::Done;
+                    at.at = 0;
+                    false
+                }
+            };
+            if !more && coverage == Coverage::Window && memo.filling == Some(window) {
                 memo.complete = Some(window);
                 memo.filling = None;
             }
             drop(memo);
-            let mut page = page;
             self.mark_self(&mut page.items);
-            let (more, step) = match (page.more, coverage) {
-                (false, _) => (false, Step::Done),
-                (true, Coverage::Window) => (true, Step::Window),
-                (true, _) => (true, Step::Delta),
-            };
             return Ok(CalendarPage {
                 objects: page.objects,
                 items: page.items,
                 removed: page.removed,
-                cursor: Position {
-                    window,
-                    step,
-                    series,
-                    link: page.link,
-                }
-                .encode(),
+                cursor: at.encode(),
                 more,
                 coverage,
                 skipped: page.skipped,
             });
         }
+    }
+
+    /// A new `Window` snapshot of `window` in parts that end at `ends`: the memory of series
+    /// starts again, filling for this window.
+    fn snapshot(&self, window: Span, ends: Vec<Timestamp>) -> Position {
+        let at = Position::snapshot(window, ends);
+        *self.memo() = Memo {
+            filling: Some(window),
+            round: Some(Round::new(at.round)),
+            ..Memo::default()
+        };
+        at
     }
 
     /// The master of `series`, read once per page set.
@@ -448,9 +637,56 @@ pub(crate) struct Memo {
     keys: HashMap<String, String>,
     /// The Graph id of each such key.
     ids: HashMap<String, String>,
+    /// The page set in progress, when the window is in parts.
+    round: Option<Round>,
+}
+
+/// A page set of a window in parts. An event that moves from one part to another is
+/// `@removed` in one and live in the other, in either order: a removal waits for the set's last
+/// page, and leaves only when no part of the set gave the id live.
+#[derive(Debug, Default)]
+pub(crate) struct Round {
+    id: u64,
+    live: HashSet<String>,
+    held: BTreeSet<String>,
+}
+
+impl Round {
+    fn new(id: u64) -> Self {
+        Self {
+            id,
+            ..Self::default()
+        }
+    }
 }
 
 impl Memo {
+    /// Takes the removals out of `raw` until the set's `last` page, which gets every one that
+    /// no part gave live.
+    fn hold(&mut self, raw: &mut Raw, last: bool) {
+        let Some(round) = self.round.as_mut() else {
+            return;
+        };
+        raw.said.retain(|(id, said)| match said {
+            Said::Live(_) => {
+                round.held.remove(id);
+                round.live.insert(id.clone());
+                true
+            }
+            Said::Removed => {
+                if !round.live.contains(id) {
+                    round.held.insert(id.clone());
+                }
+                false
+            }
+        });
+        if last {
+            let held = std::mem::take(&mut round.held);
+            raw.said
+                .extend(held.into_iter().map(|id| (id, Said::Removed)));
+        }
+    }
+
     /// Whether each id that `raw` removes can be keyed: the memory is complete for `window`,
     /// or knows every one.
     fn knows_removals(&self, window: &Span, raw: &Raw) -> bool {
@@ -1061,24 +1297,43 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_cursor_keeps_its_window_and_step_and_refuses_a_link_off_graph() {
-        let at = Position {
+    fn position(step: Step, links: &[Option<&str>]) -> Position {
+        let ends = [
+            "2026-11-18T00:00:00Z",
+            "2027-11-18T00:00:00Z",
+            "2028-11-18T00:00:00Z",
+        ];
+        let mut parts: Vec<Part> = links
+            .iter()
+            .zip(ends)
+            .map(|(link, end)| Part {
+                end: end.parse().unwrap(),
+                link: link.map(|l| Url::parse(l).unwrap()),
+            })
+            .collect();
+        parts.last_mut().unwrap().end = window().end;
+        Position {
             window: window(),
-            step: Step::Window,
+            step,
             series: true,
-            link: Url::parse(NEXT).unwrap(),
-        };
+            round: 7,
+            at: 0,
+            parts,
+        }
+    }
+
+    #[test]
+    fn a_cursor_keeps_its_window_parts_and_step_and_refuses_a_link_off_graph() {
+        let at = position(Step::Window, &[Some(NEXT), None, None]);
         let cursor = at.encode();
         assert_eq!(Position::decode(&cursor), Some(at));
+        assert!(cursor.0.starts_with("graph4 ") && cursor.0.contains(" window 1 7 0 "));
+        let done = position(Step::Done, &[Some(DELTA), Some(DELTA), Some(DELTA)]);
+        assert_eq!(Position::decode(&done.encode()), Some(done.clone()));
         let moved = CalendarCursor(cursor.0.replace("graph.microsoft.com", "graph.example.com"));
         assert_eq!(Position::decode(&moved), None);
         let mail = CalendarCursor(cursor.0.replace("/me/calendarView/delta", "/me/messages"));
         assert_eq!(Position::decode(&mail), None);
-        assert!(cursor.0.starts_with("graph3 ") && cursor.0.contains(" window 1 "));
-        // A `graph2` cursor (no series mark) starts a snapshot.
-        let old = CalendarCursor(cursor.0.replace("graph3", "graph2").replace(" 1 ", " "));
-        assert_eq!(Position::decode(&old), None);
         let bad_mark = CalendarCursor(cursor.0.replace(" window 1 ", " window 2 "));
         assert_eq!(Position::decode(&bad_mark), None);
         let bad_step = CalendarCursor(cursor.0.replace(" window ", " later "));
@@ -1087,6 +1342,110 @@ mod tests {
             Position::decode(&CalendarCursor(format!("{} x", cursor.0))),
             None
         );
+        // A finished set needs every part's delta link.
+        let mut gap = done.clone();
+        gap.parts[1].link = None;
+        assert_eq!(Position::decode(&gap.encode()), None);
+        // Parts cover the window in order, and `at` names one of them.
+        let mut short = done.clone();
+        short.parts.last_mut().unwrap().end = "2028-01-01T00:00:00Z".parse().unwrap();
+        assert_eq!(Position::decode(&short.encode()), None);
+        let mut swapped = done.clone();
+        swapped.parts.swap(0, 1);
+        assert_eq!(Position::decode(&swapped.encode()), None);
+        let mut past = done;
+        past.at = 3;
+        assert_eq!(Position::decode(&past.encode()), None);
+    }
+
+    /// A cursor from before the parts reads as one part, so an update starts no snapshot.
+    #[test]
+    fn a_graph3_cursor_is_one_part() {
+        let Span { start, end } = window();
+        let old = CalendarCursor(format!("graph3 {start} {end} done 1 {DELTA}"));
+        assert_eq!(
+            Position::decode(&old),
+            Some(Position {
+                round: 0,
+                ..position(Step::Done, &[Some(DELTA)])
+            })
+        );
+        let graph2 = CalendarCursor(format!("graph2 {start} {end} done {DELTA}"));
+        assert_eq!(Position::decode(&graph2), None);
+    }
+
+    #[test]
+    fn a_part_splits_at_a_day_start_down_to_one_day() {
+        let mut at = position(Step::Window, &[Some(NEXT)]);
+        assert!(at.split());
+        let middle: Timestamp = "2027-05-20T00:00:00Z".parse().unwrap();
+        assert_eq!(at.ends(), [middle, window().end]);
+        assert!(at.parts.iter().all(|part| part.link.is_none()));
+        assert_eq!(
+            at.part(),
+            Span {
+                start: window().start,
+                end: middle
+            }
+        );
+        let mut day = Position::snapshot(
+            Span {
+                start: "2026-01-01T00:00:00Z".parse().unwrap(),
+                end: "2026-01-03T00:00:00Z".parse().unwrap(),
+            },
+            vec!["2026-01-03T00:00:00Z".parse().unwrap()],
+        );
+        assert!(day.split());
+        assert_eq!(
+            day.ends()[0],
+            "2026-01-02T00:00:00Z".parse::<Timestamp>().unwrap()
+        );
+        assert!(!day.split(), "one day does not split");
+    }
+
+    fn said(entries: &[(&str, bool)]) -> Raw {
+        Raw {
+            said: entries
+                .iter()
+                .map(|(id, live)| {
+                    let what = match live {
+                        true => Said::Live(Box::new(serde_json::from_value(event(id)).unwrap())),
+                        false => Said::Removed,
+                    };
+                    (id.to_string(), what)
+                })
+                .collect(),
+            skipped: 0,
+            link: Url::parse(DELTA).unwrap(),
+            more: false,
+        }
+    }
+
+    fn ids(raw: &Raw) -> Vec<(String, bool)> {
+        raw.said
+            .iter()
+            .map(|(id, said)| (id.clone(), matches!(said, Said::Live(_))))
+            .collect()
+    }
+
+    /// An event moved across parts is live in one and `@removed` in the other: it stays, in
+    /// either order. A removal no part answers live leaves on the set's last page.
+    #[test]
+    fn a_removal_in_one_part_waits_and_loses_to_a_live_id_in_another() {
+        let mut memo = Memo {
+            round: Some(Round::new(1)),
+            ..Memo::default()
+        };
+        let mut first = said(&[("moved-in", true), ("moved-out", false), ("gone", false)]);
+        memo.hold(&mut first, false);
+        assert_eq!(ids(&first), [("moved-in".to_string(), true)]);
+        let mut last = said(&[("moved-in", false), ("moved-out", true)]);
+        memo.hold(&mut last, true);
+        assert_eq!(
+            ids(&last),
+            [("moved-out".to_string(), true), ("gone".to_string(), false)]
+        );
+        assert!(memo.round.unwrap().held.is_empty());
     }
 
     #[test]

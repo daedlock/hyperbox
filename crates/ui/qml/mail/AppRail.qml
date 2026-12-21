@@ -223,12 +223,10 @@ T.Pane {
                     stroke: 2
                     color: Theme.island
                 }
-                Label {
+                DiscLetter {
                     objectName: "accountLetter"
                     visible: !mark.all && mark.avatar.toString().length === 0 && mark.iconPath === ""
-                    anchors.centerIn: parent
-                    style: Theme.text.labelSm
-                    font.weight: 600
+                    font.pixelSize: Theme.text.labelSm.font.pixelSize
                     color: Theme.island
                     text: mark.letter !== "" ? mark.letter : mark.text.charAt(0).toUpperCase()
                 }

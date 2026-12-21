@@ -84,7 +84,7 @@ fn parse_marks(json: &str) -> Marks {
 
 /// New mail since `mark` in the Account's Inbox: unread, not Automated (C1, "Mail from people").
 fn new_since(account: AccountId, mark: Timestamp) -> Query {
-    let mut q = mailbox::query(&Mailbox::Inbox, Some(account), &[]);
+    let mut q = mailbox::query(&Mailbox::Inbox, Some(account), None);
     q.clauses.extend([
         Clause {
             negated: false,

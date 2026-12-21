@@ -1,0 +1,11 @@
+# cargo nextest (tools/ci.py). Each test runs in its own process.
+[profile.default]
+slow-timeout = { period = "30s", terminate-after = 4 }
+
+# The CI gate: a test that fails runs once more; a pass then is reported as flaky, and the run
+# still passes. A flaky test goes on the nightly report; it is not left to retry for good.
+[profile.ci]
+retries = 1
+failure-output = "immediate-final"
+slow-timeout = { period = "30s", terminate-after = 4 }
+fail-fast = false

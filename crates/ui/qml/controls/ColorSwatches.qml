@@ -115,6 +115,8 @@ T.Control {
                     readonly property var used: root.usedMarks[swatch.tone] ?? null
                     // The dot; a color in use carries its account's icon or letter in the ground's color.
                     Rectangle {
+                        id: dot
+                        objectName: "dot"
                         visible: !root.circles
                         anchors.centerIn: parent
                         width: 16
@@ -129,23 +131,21 @@ T.Control {
                             stroke: 2.5
                             color: Theme.surfaceCard
                         }
-                        Text {
+                        DiscLetter {
+                            objectName: "letter"
                             visible: parent.parent.used !== null && (parent.parent.used.iconPath ?? "") === ""
-                            anchors.centerIn: parent
-                            font.family: Theme.fontSans
                             font.pixelSize: Theme.px(9)
-                            font.weight: 600
-                            renderType: Text.NativeRendering
                             color: Theme.surfaceCard
                             text: parent.parent.used?.letter ?? ""
                         }
                     }
+                    // The rings take the dot's box with margins, so they share its center: a ring
+                    // of an odd size, centered on its own, was rounded half a pixel to one side.
                     Rectangle {
+                        objectName: "ring"
                         visible: !root.circles && swatch.isChecked
-                        anchors.centerIn: parent
-                        width: 23
-                        height: 23
-                        radius: 11.5
+                        anchors { fill: dot; margins: -4 }
+                        radius: width / 2
                         color: "transparent"
                         border.width: 1.5
                         border.color: Theme.fg
@@ -153,9 +153,7 @@ T.Control {
                     // Keyboard focus: an accent ring 2 px outside the dot, or outside the picked ring.
                     Rectangle {
                         visible: !root.circles && swatch.showFocus
-                        anchors.centerIn: parent
-                        width: swatch.isChecked ? 31 : 24
-                        height: width
+                        anchors { fill: dot; margins: swatch.isChecked ? -8 : -4 }
                         radius: width / 2
                         color: "transparent"
                         border.width: 2

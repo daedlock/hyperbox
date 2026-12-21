@@ -196,6 +196,7 @@ impl Session {
             session.sign_in(server, user, secret).await?;
             session.capability().await?;
         }
+        session.identify().await?;
         if session.has("COMPRESS=DEFLATE") {
             session = session.compress().await?;
         }
@@ -208,6 +209,32 @@ impl Session {
             });
         }
         Ok(session)
+    }
+
+    /// RFC 2971, after the sign-in: some servers (163.com, 126.com) refuse EXAMINE and SELECT
+    /// with "Unsafe Login" until the client sends its ID. A server that does not advertise ID
+    /// gets no command, and a NO or BAD from a server that advertises it keeps the connection.
+    async fn identify(&mut self) -> Result<()> {
+        if !self.has("ID") {
+            return Ok(());
+        }
+        let os = match std::env::consts::OS {
+            "macos" => "macOS",
+            "windows" => "Windows",
+            "linux" => "Linux",
+            other => other,
+        };
+        let escape = |value: &str| value.replace('\\', "\\\\").replace('"', "\\\"");
+        let command = Command::new("ID").raw(format!(
+            "(\"name\" \"Hyperbox\" \"version\" \"{}\" \"vendor\" \"Hyperbox\" \"os\" \"{}\")",
+            escape(hyperbox_core::version()),
+            escape(os),
+        ));
+        match self.run(command, is_id).await {
+            Ok(_) => Ok(()),
+            Err(Error::Rejected(_)) if self.usable() => Ok(()),
+            Err(e) => Err(e),
+        }
     }
 
     /// RFC 4978, after the sign-in. A NO or BAD (a server that offers it and then refuses)
@@ -1308,6 +1335,11 @@ fn copyuid(answer: &[Response<'_>]) -> Option<(u32, u32)> {
 
 fn is_capabilities(response: &Response<'_>) -> bool {
     matches!(response, Response::Capabilities(_))
+}
+
+/// The untagged answer to ID: a list of pairs, or NIL (`Response::Id(None)`).
+fn is_id(response: &Response<'_>) -> bool {
+    matches!(response, Response::Id(_))
 }
 
 /// `imap-proto` gives a quoted mailbox name with its escapes; `\\` and `\"` are one character.

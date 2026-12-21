@@ -6,7 +6,7 @@ use crate::acp::{self, AcpSpec};
 use crate::backend::AiBackend;
 use crate::env::Env;
 use crate::run::Run;
-use crate::status::BackendStatus;
+use crate::status::{BackendStatus, ModelOption};
 use crate::task::Task;
 use crate::{BoxFuture, Driver};
 
@@ -22,6 +22,16 @@ impl Driver for Antigravity {
     fn status(&self) -> BoxFuture<'_, BackendStatus> {
         Box::pin(async move {
             acp::status(&self.env, AiBackend::Antigravity, &base_args(), Vec::new()).await
+        })
+    }
+
+    fn has_dynamic_models(&self) -> bool {
+        true
+    }
+
+    fn models(&self) -> BoxFuture<'_, Vec<ModelOption>> {
+        Box::pin(async move {
+            acp::models(&self.env, AiBackend::Antigravity, &base_args(), Vec::new()).await
         })
     }
 

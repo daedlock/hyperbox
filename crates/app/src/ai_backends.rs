@@ -110,6 +110,7 @@ fn install_page(backend: AiBackend) -> &'static str {
     match backend {
         AiBackend::ClaudeCode => "https://code.claude.com/docs/en/setup",
         AiBackend::Codex => "https://developers.openai.com/codex/cli",
+        AiBackend::Antigravity => "https://antigravity.google/docs/cli",
         _ => "",
     }
 }
@@ -119,6 +120,7 @@ fn sign_in_command(backend: AiBackend) -> &'static str {
     match backend {
         AiBackend::ClaudeCode => "claude auth login",
         AiBackend::Codex => "codex login",
+        AiBackend::Antigravity => "agy login",
         _ => "",
     }
 }

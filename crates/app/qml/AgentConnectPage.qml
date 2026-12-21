@@ -18,6 +18,7 @@ SettingsPage {
     readonly property var kinds: [
         { value: "claude", label: qsTr("Claude Code") },
         { value: "codex", label: qsTr("Codex") },
+        { value: "agy", label: qsTr("Antigravity") },
         { value: "other", label: qsTr("Other") },
     ]
     readonly property string name: {

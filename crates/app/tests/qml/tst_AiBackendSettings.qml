@@ -53,7 +53,7 @@ Item {
               then: () => {
                   const backend = app.named("aiBackendSelect")
                   check(backend.value === "claude", "the signed-in backend shows: " + backend.value)
-                  check(backend.items.map(o => o.hint).join(",") === "Signed in,Not signed in", "the hints: " + backend.items.map(o => o.hint))
+                  check(backend.items.map(o => o.hint).join(",") === "Signed in,Not signed in,Not found", "the hints: " + backend.items.map(o => o.hint))
                   check(app.named("aiBackendRow").description === qsTr("It uses your own sign-in. Hyperbox has no AI account of its own."), "the ready line")
                   const model = app.named("aiModelSelect")
                   check(model.value === "" && model.items[0].label === "Default" && model.items.length === 4, "Claude Code's models, Default first")
@@ -88,7 +88,7 @@ Item {
             { what: "no backend on this computer", until: () => !!app.named("aiMissingRow") && app.settled(app.named("aiMissingRow")),
               then: () => {
                   check(!app.named("aiBackendRow") && !app.named("aiModelSelect"), "no backend or model rows")
-                  check(text(qsTr("Install Claude Code or Codex and sign in to it. Hyperbox finds it on its own.")), "what to do")
+                  check(text(qsTr("Install Claude Code, Codex or Antigravity and sign in to it. Hyperbox finds it on its own.")), "what to do")
                   app.click(app.named("aiInstallButton"))
               } },
             { what: "the install page opens", until: () => test.opened !== "",

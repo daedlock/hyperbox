@@ -1482,6 +1482,7 @@ fn agent_call(
         agent: match agent {
             Kind::Claude => AgentKind::Claude,
             Kind::Codex => AgentKind::Codex,
+            Kind::Antigravity => AgentKind::Antigravity,
             Kind::Other => AgentKind::Other,
         },
         tool: AgentTool::parse(tool),

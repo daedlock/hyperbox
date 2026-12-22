@@ -82,6 +82,13 @@ pub mod qobject {
         #[cxx_name = "checkKeyring"]
         fn check_keyring(self: &AccountSetup);
 
+        /// Signs in to Proton's native API with SRP and unlocks the account keys. `request` is
+        /// `{address, totp, mailbox_password}`; `password` is the account password. Answers
+        /// with `protonChecked`.
+        #[qinvokable]
+        #[cxx_name = "protonSignIn"]
+        fn proton_sign_in(self: Pin<&mut AccountSetup>, request: &QString, password: &QString);
+
         /// The color (1 … 4) the Account being added gets.
         #[qinvokable]
         #[cxx_name = "nextTone"]
@@ -138,6 +145,9 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "calendarFound"]
         fn calendar_found(self: Pin<&mut AccountSetup>, json: QString);
+        #[qsignal]
+        #[cxx_name = "protonChecked"]
+        fn proton_checked(self: Pin<&mut AccountSetup>, json: QString);
         #[qsignal]
         fn saved(self: Pin<&mut AccountSetup>, json: QString);
         #[qsignal]
@@ -215,10 +225,17 @@ pub struct AccountSetupRust {
     google_project: QString,
     /// Ends the calendar sign-in that waits.
     calendar_consent: Option<tokio::sync::oneshot::Sender<()>>,
+    /// The Proton sign-in waiting to be saved as an Account.
+    pending_proton: Option<ProtonPending>,
     /// Counts `find`, `check` and `cancel` calls: an answer for an older call is dropped.
     run: u64,
     /// Stops the running `find` when a new run starts.
     cancel: Cancel,
+}
+
+pub(crate) struct ProtonPending {
+    secret: hyperbox_proton::ProtonSecret,
+    addresses: Vec<String>,
 }
 
 impl Default for AccountSetupRust {
@@ -228,6 +245,7 @@ impl Default for AccountSetupRust {
             syncing: QString::from("[]"),
             google_project: QString::default(),
             calendar_consent: None,
+            pending_proton: None,
             run: 0,
             cancel: Cancel::new(),
         }
@@ -257,6 +275,18 @@ struct Request {
     /// the one `checked` passed, and the Account then reads and sends over JMAP.
     #[serde(default)]
     jmap: Option<String>,
+    /// A native Proton Account whose sign-in `protonSignIn` already completed.
+    #[serde(default, rename = "protonNative")]
+    proton_native: bool,
+}
+
+#[derive(Deserialize)]
+struct ProtonRequest {
+    address: String,
+    #[serde(default)]
+    totp: String,
+    #[serde(default, rename = "mailboxPassword")]
+    mailbox_password: String,
 }
 
 #[derive(Deserialize)]
@@ -522,6 +552,76 @@ impl qobject::AccountSetup {
         });
     }
 
+    fn proton_sign_in(mut self: Pin<&mut Self>, request: &QString, password: &QString) {
+        let run = self.as_mut().next_run();
+        let request: ProtonRequest = match serde_json::from_str(&request.to_string()) {
+            Ok(r) => r,
+            Err(_) => {
+                self.proton_checked(QString::from(r#"{"ok":false,"kind":"failed"}"#));
+                return;
+            }
+        };
+        let password = secret(password);
+        let qt = self.qt_thread();
+        let s = service();
+        s.spawn(async move {
+            let answer = |json: Value| {
+                let _ = qt.queue(move |setup| {
+                    if setup.run == run {
+                        setup.proton_checked(QString::from(json.to_string().as_str()));
+                    }
+                });
+            };
+            if s.keyring_ready().await.is_err() {
+                answer(json!({ "ok": false, "kind": "keyring" }));
+                return;
+            }
+            let totp = (!request.totp.trim().is_empty()).then(|| request.totp.trim().to_owned());
+            let mailbox =
+                (!request.mailbox_password.is_empty()).then(|| request.mailbox_password.clone());
+            match hyperbox_proton::sign_in(
+                &request.address.trim(),
+                &password,
+                totp.as_deref(),
+                mailbox.as_deref(),
+            )
+            .await
+            {
+                Ok(sign_in) => {
+                    let response = json!({
+                        "ok": true,
+                        "primaryEmail": sign_in.primary_email,
+                        "addresses": sign_in.addresses,
+                    });
+                    let pending = ProtonPending {
+                        secret: sign_in.secret,
+                        addresses: sign_in.addresses.clone(),
+                    };
+                    let _ = qt.queue(move |mut setup| {
+                        if setup.run == run {
+                            setup.as_mut().rust_mut().pending_proton = Some(pending);
+                            setup.proton_checked(QString::from(response.to_string().as_str()));
+                        }
+                    });
+                }
+                Err(error) => {
+                    let (kind, text) = match error {
+                        Error::Auth(text) => ("auth", text),
+                        Error::Offline(_) => {
+                            ("offline", "Hyperbox cannot reach Proton now.".to_owned())
+                        }
+                        Error::Server { .. } => (
+                            "server",
+                            "Proton asked Hyperbox to wait. Try again.".to_owned(),
+                        ),
+                        _ => ("failed", "Hyperbox could not sign in to Proton.".to_owned()),
+                    };
+                    answer(json!({ "ok": false, "kind": kind, "text": text }));
+                }
+            }
+        });
+    }
+
     fn find_bridge(mut self: Pin<&mut Self>, settings: &QString) {
         let run = self.as_mut().next_run();
         let s = service();
@@ -573,7 +673,7 @@ impl qobject::AccountSetup {
     }
 
     fn save(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         request: &QString,
         password: &QString,
         calendar_password: &QString,
@@ -585,6 +685,11 @@ impl qobject::AccountSetup {
                 self.saved(QString::from(r#"{"ok":false,"kind":"failed"}"#));
                 return;
             }
+        };
+        let pending_proton = if request.proton_native {
+            self.as_mut().rust_mut().pending_proton.take()
+        } else {
+            None
         };
         let password = secret(password);
         let calendar_password = secret(calendar_password);
@@ -611,22 +716,33 @@ impl qobject::AccountSetup {
                 discovered: c.discovered,
                 password: (!calendar_password.is_empty()).then_some(calendar_password),
             });
-            let result = match jmap {
-                Some(session) => {
-                    s.add_jmap_account(&address, &name, profile, session, password, calendar)
+            let result = if let Some(pending) = pending_proton {
+                s.add_proton_account(
+                    &address,
+                    &name,
+                    ProfileId::Proton,
+                    pending.secret,
+                    pending.addresses,
+                )
+                .await
+            } else {
+                match jmap {
+                    Some(session) => {
+                        s.add_jmap_account(&address, &name, profile, session, password, calendar)
+                            .await
+                    }
+                    None => {
+                        s.add_imap_account(
+                            &address,
+                            &name,
+                            profile,
+                            settings,
+                            password,
+                            calendar,
+                            certificate,
+                        )
                         .await
-                }
-                None => {
-                    s.add_imap_account(
-                        &address,
-                        &name,
-                        profile,
-                        settings,
-                        password,
-                        calendar,
-                        certificate,
-                    )
-                    .await
+                    }
                 }
             };
             let json = match result {

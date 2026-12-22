@@ -92,8 +92,10 @@ fn account_info_in(a: &Account, avatar_dir: Option<&std::path::Path>) -> Value {
         "name": a.name,
         "address": a.address,
         "provider": a.profile,
+        "protonNative": matches!(a.mail.backend, MailBackend::Proton),
         "providerName": match a.profile {
             ProfileId::Microsoft => hyperbox_backends::microsoft_profile(&a.address).name,
+            ProfileId::Proton if matches!(a.mail.backend, MailBackend::Proton) => "Proton Mail",
             _ => "",
         },
         "signIn": sign_in,
@@ -117,7 +119,7 @@ fn account_info_in(a: &Account, avatar_dir: Option<&std::path::Path>) -> Value {
 fn archive_picker(a: &Account) -> bool {
     matches!(
         a.mail.backend,
-        MailBackend::Imap(_) | MailBackend::Jmap { .. }
+        MailBackend::Imap(_) | MailBackend::Jmap { .. } | MailBackend::Proton
     ) && a.semantics.archive == ArchiveMode::MoveToArchive
         && a.profile != ProfileId::Google
 }

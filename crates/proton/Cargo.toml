@@ -1,0 +1,34 @@
+[package]
+name = "hyperbox-proton"
+description = "Hyperbox mail backend for Proton Mail's native API: login, keys, sync, bodies, actions and sending. No Qt."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# A fake Proton API for this crate's tests.
+fake = []
+
+[dependencies]
+hyperbox-auth = { path = "../auth" }
+hyperbox-core.workspace = true
+hyperbox-mime = { path = "../mime" }
+hyperbox-net = { path = "../net" }
+base64 = "0.22"
+chrono = "0.4"
+mail-parser = "0.11"
+proton-crypto = { version = "0.12", default-features = false, features = ["rustpgp"] }
+proton-srp = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+secrecy = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time"] }
+zeroize = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+hyperbox-conformance = { path = "../conformance" }
+hyperbox-proton = { path = ".", features = ["fake"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+wiremock = "0.6"

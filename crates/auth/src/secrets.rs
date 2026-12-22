@@ -26,6 +26,8 @@ pub enum SecretKind {
     Password,
     /// A password for the calendar only (contract v13): an app password scoped to one service.
     CalendarPassword,
+    /// The Proton session document: tokens and key passphrase for the native API.
+    ProtonSession,
     /// The booking service's API key. It belongs to the install,
     /// not to an Account: the app keeps it under [`BOOKING_ACCOUNT`].
     BookingKey,
@@ -60,6 +62,7 @@ impl SecretKind {
             SecretKind::CalendarWriteRefreshTokenClient => "calendar-write-refresh-token-client",
             SecretKind::Password => "password",
             SecretKind::CalendarPassword => "calendar-password",
+            SecretKind::ProtonSession => "proton-session",
             SecretKind::BookingKey => "booking-api-key",
             SecretKind::ImageHostKey => "image-host-key",
         }

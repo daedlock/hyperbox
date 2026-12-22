@@ -63,10 +63,12 @@ SettingsPage {
     readonly property bool google: account.signIn === "google"
     readonly property bool microsoft: account.signIn === "microsoft"
     readonly property bool proton: account.provider === "proton"
+    readonly property bool protonNative: account.protonNative === true
     readonly property bool imap: !google && !microsoft && !proton
     readonly property string providerName: account.providerName || (({
         google: qsTr("Google"), microsoft: qsTr("Microsoft"), fastmail: qsTr("Fastmail"),
-        icloud: qsTr("iCloud"), yahoo: qsTr("Yahoo"), proton: qsTr("Proton Mail Bridge")
+        icloud: qsTr("iCloud"), yahoo: qsTr("Yahoo"),
+        proton: root.protonNative ? qsTr("Proton Mail") : qsTr("Proton Mail Bridge")
     })[account.provider] ?? qsTr("IMAP"))
     // The other accounts' names by color, for the swatches' tooltips, and their marks.
     readonly property var usedBy: {
@@ -408,8 +410,10 @@ SettingsPage {
             // Proton Mail Bridge. "Change Bridge password" comes with its flow.
             SettingRow {
                 visible: root.proton && root.fix === ""
-                title: qsTr("Proton Mail Bridge")
-                description: qsTr("Hyperbox keeps the Bridge password in your system keyring. Bridge must run on this computer.")
+                title: root.protonNative ? qsTr("Proton Mail") : qsTr("Proton Mail Bridge")
+                description: root.protonNative
+                    ? qsTr("Hyperbox signs in to Proton directly. Your mail is decrypted on this computer.")
+                    : qsTr("Hyperbox keeps the Bridge password in your system keyring. Bridge must run on this computer.")
             }
 
             // Gmail.
@@ -653,6 +657,13 @@ SettingsPage {
                             : root.fix === "bridgeCert" ? qsTr("paused: Bridge certificate changed")
                             : qsTr("paused until Hyperbox is approved")
                         if (root.proton) {
+                            if (root.protonNative) {
+                                return [
+                                    { name: qsTr("Mail"), detail: qsTr("Proton API") },
+                                    { name: qsTr("Sending"), detail: qsTr("Proton API") },
+                                    { name: qsTr("Calendar"), state: "info", detail: qsTr("Proton Calendar is not supported yet") }
+                                ]
+                            }
                             const bridge = (host, port) => qsTr("Bridge · %1:%2").arg(host).arg(port)
                             const off = root.fix === "bridgeCert"
                             return [

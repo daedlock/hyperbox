@@ -53,7 +53,7 @@ pub enum ProfileId {
     Fastmail,
     Icloud,
     Yahoo,
-    /// Proton Mail through Proton Mail Bridge on this computer (contract v13c note).
+    /// Proton Mail, either natively or through Proton Mail Bridge on this computer.
     Proton,
     Generic,
 }
@@ -139,6 +139,9 @@ pub enum MailBackend {
     Jmap {
         session: String,
     },
+    /// Proton Mail's native encrypted API (contract v18): SRP sign-in, OpenPGP bodies, and
+    /// the Proton event stream. Its credential is the Proton session in the keyring.
+    Proton,
 }
 
 /// Where mail is sent.
@@ -153,6 +156,9 @@ pub enum SubmitBackend {
     /// JMAP `EmailSubmission` on the session of `MailBackend::Jmap` (contract v17). The server
     /// keeps the Sent copy. An Account sends over JMAP only when it reads over JMAP.
     Jmap,
+    /// Proton's encrypted send API (contract v18). Proton keeps the Sent copy; an Account
+    /// sends over Proton only when it reads over Proton.
+    Proton,
 }
 
 /// An SMTP submission server (contract v14a).
@@ -214,6 +220,8 @@ pub enum CredentialRef {
     OAuth { grant: GrantId },
     /// The secret of the mail service (Microsoft: one refresh token for mail and calendar).
     SameAsMail,
+    /// The Proton session document in the keyring (tokens and key passphrase).
+    Proton,
 }
 
 /// One OAuth refresh token of an Account, with its own keyring name (ADR 0011 keeps Google's

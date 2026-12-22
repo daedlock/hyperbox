@@ -30,14 +30,15 @@ use hyperbox_auth::{Endpoints, MemorySecrets, SecretKind, Secrets};
 use hyperbox_backends::Backends;
 use hyperbox_core::archive;
 use hyperbox_core::contract::model::{
-    Account, AccountId, CalendarBackend, CredentialRef, MailBackend, MailSemantics, ProfileId,
-    ServiceConfig, SubmitBackend, Timestamp,
+    Account, AccountId, Address, ArchiveMode, CalendarBackend, CredentialRef, Identity,
+    MailBackend, MailSemantics, ProfileId, ServiceConfig, SubmitBackend, Timestamp,
 };
 use hyperbox_core::contract::session::Session;
 use hyperbox_core::contract::store::Store;
 use hyperbox_core::contract::{Error, Result};
 use hyperbox_demo::{DEMO_NOW, DemoSource, demo_accounts};
 use hyperbox_imap::ImapSettings;
+use hyperbox_proton::ProtonSecret;
 use hyperbox_store::SqliteStore;
 use hyperbox_sync::{DEFAULT_POLL, DEFAULT_UNDO_WINDOW, Engine};
 use tokio::runtime::Runtime;
@@ -389,6 +390,7 @@ impl Service {
                 engine.remove_account(account.id).await?;
                 for kind in [
                     SecretKind::Password,
+                    SecretKind::ProtonSession,
                     SecretKind::RefreshToken,
                     SecretKind::CalendarRefreshToken,
                     SecretKind::CalendarWriteRefreshToken,
@@ -511,6 +513,69 @@ impl Service {
             .await
     }
 
+    /// Adds an Account that reads and sends through Proton's native encrypted API. `secret`
+    /// is the signed-in Proton session, saved in the keyring; `addresses` are the account's
+    /// addresses in sending order.
+    pub async fn add_proton_account(
+        &self,
+        address: &str,
+        name: &str,
+        profile: ProfileId,
+        secret: ProtonSecret,
+        addresses: Vec<String>,
+    ) -> Result<Account> {
+        let secrets = self
+            .secrets
+            .clone()
+            .ok_or_else(|| Error::Invalid("The demo cannot add accounts.".into()))?;
+        let _changing = self.account_changes.lock().await;
+        let tones: Vec<u8> = self.accounts_ref().values().map(|a| a.tone).collect();
+        let next_order = crate::account_order::next_position(self.accounts_ref().values());
+        let mut account = new_account(
+            address.trim().to_owned(),
+            name.to_owned(),
+            free_tone(&tones),
+            profile,
+            (
+                ServiceConfig::new(MailBackend::Proton, CredentialRef::Proton),
+                ServiceConfig::new(SubmitBackend::Proton, CredentialRef::Proton),
+            ),
+            None,
+        );
+        account.identities = addresses
+            .into_iter()
+            .filter(|a| !a.eq_ignore_ascii_case(address.trim()))
+            .map(|email| Identity {
+                address: Address { name: None, email },
+            })
+            .collect();
+        account.semantics = MailSemantics {
+            labels: true,
+            archive: ArchiveMode::MoveToArchive,
+            max_connections: 4,
+            poll: Duration::from_secs(60),
+        };
+        self.take_sync_window(&mut account);
+        if let Some(pos) = next_order {
+            account.settings = crate::account_order::with_position(&account.settings, pos);
+        }
+        let id = self.engine.add_account(adding::pending(&account)).await?;
+        let text = serde_json::to_string(&secret)
+            .map_err(|_| Error::Storage("The Proton sign-in cannot be saved.".into()))?;
+        if let Err(e) = secrets.store(id, SecretKind::ProtonSession, &text).await {
+            let _ = self.engine.remove_account(id).await;
+            return Err(e);
+        }
+        let account = Account { id, ..account };
+        self.engine.update_account(account.clone()).await?;
+        self.engine
+            .start(id, self.backends.build(&account)?, DEFAULT_POLL)?;
+        self.accounts.send_modify(|map| {
+            map.insert(id, account.clone());
+        });
+        Ok(account)
+    }
+
     /// Adds the Account that `make` builds with a free tone and the sync window of the other
     /// Accounts, stores its passwords and starts it. A password the keyring refuses takes the Account back out.
     async fn add_password_account(
@@ -595,6 +660,7 @@ impl Service {
         if let Some(secrets) = &self.secrets {
             for kind in [
                 SecretKind::Password,
+                SecretKind::ProtonSession,
                 SecretKind::CalendarPassword,
                 SecretKind::RefreshToken,
                 SecretKind::CalendarRefreshToken,

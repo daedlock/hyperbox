@@ -32,6 +32,7 @@ Each lesson cost an agent time once. The rule comes first, then the reason.
 - A Repeater whose model is a JS array makes every delegate again when the array is built again. A delegate that animates gets a count model and reads its data by index (`Sidebar.qml` groups).
 - A Repeater whose model is a count also makes every delegate again when the count changes. A delegate with state of its own (a list with rows, a scroll place) gets a `KeyedListModel`: the ones that stay keep it when one comes, goes or moves (`MailBoard.qml` columns).
 - In a component that a Loader makes, the Loader's own properties hide the ids around the component: `status`, `item`, `source`, `active` and `progress` mean the Loader's, with no warning. Give an object that such a component reads another id (`BoardColumn`'s `mailStatus`).
+- An id of the file also hides an object's own property of the same name, in its bindings and handlers: a `property Item pane` on a `KeyAction` in AppShell read the reader (`id: pane`). Give such a property a name that no id has.
 - An object made from a `Component` keeps the context it was made in, and `createObject(parent)` makes `parent` its QObject parent (a later `parent` change moves only the visual parent). An object that must outlive its host is made with a longer-lived owner.
 - A QML singleton is made on first use. Touch it at load if it starts work (`tst_DesktopTheme.qml`).
 

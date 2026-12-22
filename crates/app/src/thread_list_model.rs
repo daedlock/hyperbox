@@ -424,16 +424,6 @@ struct Loaded {
     sending: HashMap<ThreadId, SendingThread>,
 }
 
-impl Drop for ThreadListModelRust {
-    fn drop(&mut self) {
-        for (&account, window) in &self.folders {
-            if window.remote.is_some() {
-                service().engine.select_folder(account, None);
-            }
-        }
-    }
-}
-
 fn count(n: usize) -> i32 {
     i32::try_from(n).unwrap_or(i32::MAX)
 }

@@ -10,6 +10,9 @@ T.Control {
     id: root
 
     property string title
+    // The account the title names ({ tone, iconPath, letter, avatar }): its mark stands before the
+    // title (a column of the Board). Null: no mark.
+    property var titleAccount: null
     // One account's mailbox: its mark and name above the title (.hb-listpane__scope).
     property string scopeName
     property int scopeTone: 0
@@ -25,6 +28,9 @@ T.Control {
     // Multi-select (ActionBar README): some rows are checked. Rows show their checkbox, the
     // current row is the keyboard cursor (an outline), and a click opens a row without a check.
     property bool selecting: false
+    // false: the threads of this list cannot be checked (a column of the Board), so no row shows a
+    // checkbox, and Ctrl and Shift clicks open the row as a plain click does.
+    property bool selectable: true
     // Threads a bulk action takes out: they fade together over duration-exit, then fold over
     // duration-base while the rows below close the gap; then they can leave the model.
     property var leavingThreads: []
@@ -305,6 +311,15 @@ T.Control {
                         kbd: "Esc"
                         onClicked: root.backClicked()
                     }
+                    AccountMark {
+                        visible: root.titleAccount !== null
+                        Layout.rightMargin: -4 // 8 px before the title
+                        tone: root.titleAccount?.tone ?? 1
+                        glyph: (root.titleAccount?.letter ?? "") !== ""
+                        iconPath: root.titleAccount?.iconPath ?? ""
+                        letter: root.titleAccount?.letter ?? ""
+                        avatar: root.titleAccount?.avatar ?? ""
+                    }
                     // In a narrow row the count gives up its width first: the title keeps at least
                     // 64 px, never one letter (a 360 px window with the window buttons has room for 72).
                     Label {
@@ -330,53 +345,10 @@ T.Control {
                         text: shown
                     }
                     Item { Layout.fillWidth: true }
-                    IconButton {
-                        id: refreshButton
-                        objectName: "refreshMailButton"
+                    RefreshButton {
                         visible: root.refreshAvailable
-                        // Disabled until the icon's last turn ends, not only while the sync runs.
-                        enabled: !busy
-                        size: "sm"
-                        icon.name: "refresh"
-                        text: busy ? qsTr("Syncing…") : qsTr("Check for new mail")
-                        tooltip: busy ? qsTr("Syncing…") : ""
-                        property bool turning: false
-                        readonly property bool busy: root.refreshing || turning
-                        readonly property bool motionAllowed: visible && Theme.motionScale > 0
-                        readonly property bool syncing: root.refreshing
-                        function startTurn() {
-                            if (motionAllowed) turning = true
-                        }
-                        onSyncingChanged: if (syncing) startTurn()
-                        onMotionAllowedChanged: {
-                            if (!motionAllowed) turning = false
-                            else if (syncing) startTurn()
-                        }
-                        onClicked: {
-                            startTurn()
-                            root.refreshClicked()
-                        }
-                        contentItem: Item {
-                            Icon {
-                                id: refreshIcon
-                                objectName: "refreshMailIcon"
-                                anchors.centerIn: parent
-                                name: refreshButton.icon.name
-                                size: refreshButton.iconSize
-                                color: refreshButton.foreground
-                                // A finite turn finishes even if sync ends before the next frame.
-                                NumberAnimation on rotation {
-                                    running: refreshButton.visible && Theme.motionScale > 0 && refreshButton.turning
-                                    from: 0
-                                    to: 360
-                                    duration: Theme.duration.spin
-                                    onFinished: {
-                                        refreshButton.turning = false
-                                        if (root.refreshing) refreshButton.startTurn()
-                                    }
-                                }
-                            }
-                        }
+                        refreshing: root.refreshing
+                        onRefreshRequested: root.refreshClicked()
                     }
                     // .hb-listpane__viewbtn: margin -4px -6px -4px 0.
                     IconButton {
@@ -911,6 +883,7 @@ T.Control {
                         item.email = Qt.binding(() => threadRow.model.senderEmail ?? "")
                     }
                 }
+                selectable: root.selectable
                 multiselect: root.selecting
                 checked: root.selecting && (model.checked ?? false)
                 focused: (root.selecting && ListView.isCurrentItem)
@@ -1015,7 +988,7 @@ T.Control {
                         ListView.view.forceActiveFocus()
                         return
                     }
-                    if (!root.plainRows && clickModifiers & (Qt.ControlModifier | Qt.ShiftModifier)) {
+                    if (!root.plainRows && root.selectable && clickModifiers & (Qt.ControlModifier | Qt.ShiftModifier)) {
                         if (clickModifiers & Qt.ShiftModifier) root.rangeRequested(ListView.view.currentIndex, index)
                         else root.toggleRequested(index)
                         ListView.view.forceActiveFocus()

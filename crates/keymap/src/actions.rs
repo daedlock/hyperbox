@@ -96,6 +96,7 @@ pub const ACTIONS: &[ActionDef] = &[
     action("mail.details", &[Mail], &["I"]),
     action("mail.viewOptions", &[Mail], &["Shift+V"]),
     action("mail.goInbox", &[Mail], &["G,I"]),
+    action("mail.goBoard", &[Mail], &["G,B"]),
     action("mail.goStarred", &[Mail], &["G,S"]),
     action("mail.goSent", &[Mail], &["G,T"]),
     action("mail.goDrafts", &[Mail], &["G,D"]),

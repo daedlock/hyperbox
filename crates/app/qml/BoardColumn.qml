@@ -1,0 +1,154 @@
+import QtQuick
+import QtQuick.Layouts
+import Hyperbox
+import Hyperbox.Ui
+
+// A column of the Board (MailBoard): the Inbox of one account, with its own rows, sync state and
+// list end. It is the mail list of the app with no search, no multi-select and no row swipes (two
+// fingers sideways scroll the board). The rows are always comfortable, the sender over the subject:
+// a column is too narrow for both on one line.
+ListPane {
+    id: column
+
+    required property Item shell
+    // The account ({ id, name, tone, unread, iconPath, letter, avatar }), or null while it leaves.
+    required property var account
+    readonly property real accountId: account?.id ?? -1
+    readonly property alias threads: inbox
+    // The thread of the current row, or -1. From the row itself, as AppShell's `currentThread`.
+    readonly property real currentThread: listView.currentItem?.model.threadId ?? -1
+    // The rows of this account were read: a thread that is not here now is not in the Inbox's
+    // newest rows.
+    property bool localRead: false
+    // The rows are in: after the first read, and after each change.
+    signal loaded()
+
+    // The account can change in place: the columns follow the order of the accounts.
+    property bool made: false
+    onAccountIdChanged: if (made) open()
+    Component.onCompleted: {
+        made = true
+        open()
+    }
+    function open() {
+        if (accountId < 0) return
+        currentIndex = -1
+        localRead = false
+        inbox.setView(accountId, "inbox", "")
+        showSends()
+    }
+
+    // The person's own replies on their way show in the column as in the Unified Inbox.
+    function showSends() { inbox.setSending(shell.compose.sends.listSending) }
+    Connections {
+        target: column.shell.compose.sends
+        function onListSendingChanged() { column.showSends() }
+    }
+
+    ThreadListModel {
+        id: inbox
+        onLoaded: {
+            column.localRead = true
+            column.loaded()
+            Qt.callLater(column.nearEnd)
+        }
+        onSendingConverged: (thread, messageId) => column.shell.compose.sends.listConverged(thread, messageId)
+        onNotice: text => column.shell.compose.notify(text)
+    }
+    MailStatus {
+        // Not `status`: in a Loader's component that name is the Loader's own status.
+        id: mailStatus
+        threads: inbox
+        scope: column.accountId
+        place: qsTr("Inbox")
+        accountSyncs: column.shell.accountSyncs
+        firstSyncs: column.shell.accountSyncs.filter(a => a.id === column.accountId)
+    }
+
+    // Within 100 px of the end, or no scrolling at all: 50 more, as the mailbox list.
+    function nearEnd() {
+        const v = listView
+        if (visible && v.height > 0 && v.contentY - v.originY + v.height >= v.contentHeight - 100)
+            inbox.loadMore()
+    }
+    Connections {
+        target: column.listView
+        function onContentYChanged() { column.nearEnd() }
+        function onContentHeightChanged() { column.nearEnd() }
+        function onHeightChanged() { column.nearEnd() }
+    }
+
+    model: inbox
+    currentIndex: -1
+    title: account?.name ?? ""
+    titleAccount: account
+    count: inbox.unreadCount === 0 ? "" : qsTr("%1 unread").arg(inbox.unreadCount.toLocaleString(Format.locale, "f", 0))
+    searchVisible: false
+    selectable: false
+    density: "comfortable"
+    previews: shell.previews
+    dimReadThreads: shell.dimReadThreads
+    // Every row is from the column's account: no mark, and the bar takes no space for one.
+    markAccounts: false
+    accountStyle: "bar"
+    photoResolver: shell.listPane.photoResolver
+    replyDraftThreads: shell.listPane.replyDraftThreads
+    sendRows: shell.sendRows
+    contextThread: shell.readerActions.outlinedThread
+    island: shell.islands
+    onThreadMenuRequested: (id, anchor, x, y, keyboard) => shell.readerActions.showThread(id, anchor, x, y, keyboard)
+    onRowRested: index => shell.prepareThread(inbox.threadId(index))
+
+    afterHead: AccountBanner {
+        status: mailStatus
+        folderError: inbox.folderError
+        // With every account offline, the board says it once for all of them.
+        shown: needed && !mailStatus.allOffline
+        // The sentence is long for a column: the button goes under it.
+        stacked: true
+        onRetryRequested: inbox.retryFolder(column.accountId)
+        onSettingsRequested: account => column.shell.openAccountSettings(account)
+    }
+
+    readonly property bool blocked: mailStatus.problem !== null || inbox.folderError !== ""
+    loading: inbox.threadCount === 0 && inbox.folderLoading && !blocked
+    skeletonDelay: localRead ? 0 : Theme.timing.delaySkeleton
+    emptyState: blocked ? noMailYet : inboxClear
+    Component {
+        id: inboxClear
+        EmptyState {
+            icon: "check"
+            title: qsTr("Inbox clear")
+            body: qsTr("New mail will show up here.")
+        }
+    }
+    Component {
+        id: noMailYet
+        EmptyState {
+            icon: "inbox"
+            title: qsTr("No mail here yet")
+            body: mailStatus.problem ? qsTr("Mail shows up here when %1 answers.").arg(mailStatus.problem.name) : ""
+        }
+    }
+
+    readonly property var end: JSON.parse(inbox.listEndJson || "{}")
+    listEnd: Component {
+        ListEnd {
+            readonly property string wanted: column.end.state ?? ""
+            // An empty column shows its empty state or the first load's skeleton.
+            state: column.listView.count === 0 && (wanted !== "loading" || column.showsSkeleton) ? "" : wanted
+            mailbox: qsTr("Inbox")
+            signInAccount: column.end.signIn ?? ""
+            provider: column.end.provider ?? ""
+            retryAt: column.end.retryAt ?? 0
+            density: column.density
+            onRetryClicked: inbox.retryFolder(column.accountId)
+            onSignInClicked: column.shell.openAccountSettings(column.accountId)
+        }
+    }
+
+    syncActivities: mailStatus.syncActivities
+    footerStart: mailStatus.syncing ? qsTr("Syncing…") : mailStatus.fixStatus !== "" ? mailStatus.fixStatus : mailStatus.viewStatus
+    footerTone: mailStatus.fixStatus !== "" ? "danger" : ["Offline", "Sync failed"].includes(mailStatus.viewStatus) ? "warning" : ""
+    footerEnd: inbox.threadCount === 1 ? qsTr("1 thread") : qsTr("%1 threads").arg(inbox.threadCount.toLocaleString(Format.locale, "f", 0))
+}

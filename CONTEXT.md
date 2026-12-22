@@ -19,8 +19,8 @@ A saved query rendered as one list of mail, which may span Accounts (e.g. "Starr
 _Avoid_: Smart folder, filter, split, section
 
 **Board**:
-A user-arranged screen of several Views laid out as dockable panes.
-_Avoid_: Multi-inbox, multiple inboxes, dashboard
+A screen of several Views side by side, each in its own column. The built-in Board has a column for the Inbox of each Account.
+_Avoid_: Kanban, multi-inbox, multiple inboxes, dashboard
 
 ### Organizing mail
 

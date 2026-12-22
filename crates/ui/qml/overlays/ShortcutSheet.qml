@@ -21,6 +21,7 @@ T.Popup {
             [qsTr("Search"), Keymap.hint("workspace.search")], [qsTr("Command palette"), Keymap.hint("app.commandPalette")],
             [qsTr("Expand or collapse the sidebar"), Keymap.hint("workspace.toggleSidebar")], [qsTr("Go to account 1–9"), control.accounts()],
             [qsTr("Move focus: sidebar, list, reader, toast"), Keymap.hint("app.focusNext")], [qsTr("Go to Unified Inbox"), Keymap.hint("mail.goInbox")],
+            [qsTr("Go to Board"), Keymap.hint("mail.goBoard")],
             [qsTr("Go to Starred"), Keymap.hint("mail.goStarred")], [qsTr("Go to Sent"), Keymap.hint("mail.goSent")], [qsTr("Go to Drafts"), Keymap.hint("mail.goDrafts")],
             [qsTr("Go to Archive"), Keymap.hint("mail.goArchive")]] },
         { title: qsTr("Act"), rows: [

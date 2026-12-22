@@ -24,6 +24,7 @@ pub mod desktop_theme;
 pub mod diagnostics;
 mod file_url;
 pub mod fold_rule;
+mod folder_claims;
 pub mod html;
 pub mod install;
 pub mod instance;

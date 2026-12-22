@@ -80,7 +80,7 @@ Item {
             entries.push({separator:true})
             if (first.fromAddress) entries.push(fromSender(first.fromName, first.fromAddress))
             entries.push(action("savePdf", qsTr("Save as PDF"), "download"))
-            entries.push(action("select", qsTr("Select"), "check-square", Keymap.hint("mail.select")))
+            if (shell.selectable) entries.push(action("select", qsTr("Select"), "check-square", Keymap.hint("mail.select")))
         }
         entries.push({separator:true})
         entries.push(rows.every(c => c.inSpam)
@@ -263,8 +263,8 @@ Item {
         }
         for (const row of rows) {
             switch (id) {
-            case "archive": shell.threads.archive(row.id); break
-            case "delete": shell.threads.trash(row.id); break
+            case "archive": shell.modelOf(row.id).archive(row.id); break
+            case "delete": shell.modelOf(row.id).trash(row.id); break
             case "spam": case "notSpam": case "inbox":
                 if (id === "spam") move([row], row.spamId)
                 else MailService.moveThread(row.id, row.inboxId, row.inSpam ? row.spamId : row.inTrash ? row.trashId : sourceFolder(row))

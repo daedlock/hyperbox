@@ -14,6 +14,7 @@ use hyperbox_sync::AccountState;
 
 use super::rows::{Row, rows};
 use super::{PAGE, display, qobject};
+use crate::folder_claims::FolderClaim;
 use crate::mailbox::Mailbox;
 use crate::service::service;
 
@@ -22,6 +23,8 @@ pub(super) struct FolderWindow {
     opened_on: u64,
     // None means an IMAP virtual view backed by account sync.
     pub(super) remote: Option<String>,
+    /// The account's sync watches this folder while the window is open.
+    _claim: Option<FolderClaim>,
     next: Option<SyncCursor>,
     busy: bool,
     ended: bool,
@@ -182,25 +185,22 @@ impl qobject::ThreadListModel {
         number: u64,
     ) {
         self.as_mut().rust_mut().folders.retain(|id, window| {
-            let keep = folders
+            folders
                 .iter()
-                .any(|(a, remote)| a == id && remote == &window.remote);
-            if !keep && window.remote.is_some() {
-                service().engine.select_folder(*id, None);
-            }
-            keep
+                .any(|(a, remote)| a == id && remote == &window.remote)
         });
         for (id, remote) in folders {
             if self.folders.contains_key(&id) {
                 continue;
             }
             let physical = remote.is_some();
-            service().engine.select_folder(id, remote.clone());
+            let claim = remote.clone().map(|folder| FolderClaim::new(id, folder));
             self.as_mut().rust_mut().folders.insert(
                 id,
                 FolderWindow {
                     opened_on: number,
                     remote,
+                    _claim: claim,
                     ..Default::default()
                 },
             );
@@ -372,11 +372,6 @@ impl qobject::ThreadListModel {
     }
 
     pub(super) fn close_folders(mut self: Pin<&mut Self>) {
-        for (id, folder) in &self.folders {
-            if folder.remote.is_some() {
-                service().engine.select_folder(*id, None);
-            }
-        }
         let mut rust = self.as_mut().rust_mut();
         rust.folders.clear();
         rust.draft_limit = 0;

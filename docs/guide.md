@@ -2,6 +2,12 @@
 
 How to use the parts of Hyperbox that need more than one line. For a first look, run the demo: `cargo run -- --demo`.
 
+## Board
+
+With two accounts or more, **Board** (under Unified Inbox in the sidebar, or <kbd>G</kbd> <kbd>B</kbd>) shows every inbox at the same time, each account in its own column. The columns follow the order of your accounts in **Settings → Accounts**. An account that you keep out of the Unified Inbox has a column too.
+
+Click a thread to read it beside the board; <kbd>Esc</kbd> closes it. <kbd>J</kbd> and <kbd>K</kbd> move in a column, <kbd>←</kbd> and <kbd>→</kbd> go to the next column, and the keys for archive, star, move and delete work as in every list. When the columns do not fit, scroll sideways with two fingers or <kbd>Shift</kbd> and the mouse wheel. Search opens the Unified Inbox.
+
 ## Google Calendar
 
 Open **Calendar** in the app rail and select your Gmail or Google Workspace account. Click **Connect** next to its address and approve read-only calendar access in your browser. This also works when the account uses a Gmail IMAP app password. Each account has its own calendar permission.

@@ -92,11 +92,11 @@ QtObject {
         interval: 2000
         onTriggered: refreshWaits = refreshWaits.filter(id => refreshStarted.includes(id))
     }
+    readonly property bool allOffline: syncStates.length > 0 && syncStates.every(a => a.state === "offline")
     // S6 and S11: a sign-in, offline, certificate or failed sync shows on its account; offline
     // only while another account works (else the banner says it for all).
     function health(account) {
         const s = syncStates.find(x => x.id === account.id)
-        const allOffline = syncStates.length > 0 && syncStates.every(x => x.state === "offline")
         if (accountSyncs.some(f => f.id === account.id)) return { health: "syncing", healthText: qsTr("Syncing…") }
         if (!s) return {}
         if (s.fix === "outlookImap") return { health: "signIn", healthText: qsTr("IMAP is off") }

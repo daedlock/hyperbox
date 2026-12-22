@@ -13,6 +13,8 @@ QtObject {
     required property real scope
     // An Inbox of `scope`, or the Unified Inbox, is on screen and the window has focus.
     required property bool looking
+    // The Board: the accounts whose Inbox is on screen, in place of those of `scope`; else null.
+    property var shownInboxes: null
 
     readonly property var nav: JSON.parse(boxes.json)
     // Mail that comes while you look at its Inbox is not new (C2).
@@ -31,7 +33,7 @@ QtObject {
     // window has focus. Its mark moves to now when you start and when you stop looking, and when
     // mail comes while you look. An account without a mark gets one, so its first sync is not new.
     // The marks are kept between runs with the account's address, as the notification settings.
-    readonly property var lookedAt: looking ? (scope < 0 ? nav.accounts.filter(a => a.unified !== false).map(a => a.id) : [scope]) : []
+    readonly property var lookedAt: looking ? shownInboxes ?? (scope < 0 ? nav.accounts.filter(a => a.unified !== false).map(a => a.id) : [scope]) : []
     property var lastLooked: []
     // For tst_Sidebar.qml: the marks of notifications.md C2, by markKey().
     property alias countMarks: lookMarks.marks

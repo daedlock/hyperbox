@@ -5,7 +5,7 @@ import Hyperbox.Ui
 
 // The mail panel beside the app rail (artboards on the
 // Sidebar page): a header that names the account choice, Compose, then the mailboxes and folders
-// of that choice. All accounts: the Unified Inbox, Starred, Sent, Drafts, the Outbox while it has
+// of that choice. All accounts: the Unified Inbox, the Board, Starred, Sent, Drafts, the Outbox while it has
 // mail, Scheduled while mail waits for its time (Send later), and each account's folders in a
 // group. One account: its mailboxes, then its folders.
 //     Sidebar {
@@ -21,7 +21,7 @@ T.Pane {
 
     // [{ id, name, tone, address, new, rows, open, health, healthText }]; `rows` as `Mailboxes.json`.
     property var accounts: []
-    // The selected mailbox: the account (-1 for all accounts), the key (`inbox`, `starred`, `sent`,
+    // The selected mailbox: the account (-1 for all accounts), the key (`inbox`, `board`, `starred`, `sent`,
     // `drafts`, `outbox`, `scheduled`, `archive`, `spam`, `trash`), or a folder name. The account is also the
     // account choice that the rail shows.
     property real selectedAccount: -1
@@ -289,6 +289,7 @@ T.Pane {
                 Repeater {
                     model: root.account ? [] : [
                         { key: "inbox", label: qsTr("Unified Inbox"), icon: "inbox", count: root.unified },
+                        { key: "board", label: qsTr("Board"), icon: "columns", count: 0 },
                         { key: "starred", label: qsTr("Starred"), icon: "star", count: 0 },
                         { key: "sent", label: qsTr("Sent"), icon: "send", count: 0 },
                         { key: "drafts", label: qsTr("Drafts"), icon: "file", count: 0 }

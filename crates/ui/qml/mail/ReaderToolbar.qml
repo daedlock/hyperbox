@@ -4,7 +4,8 @@ import QtQuick.Templates as T
 import Hyperbox.Ui
 
 // The toolbar above an open thread: Archive · Move · Star · Delete, and More at the far end.
-// `back` adds a Back button first (narrow windows). The first icon lines up with the subject.
+// `back` adds a Back button first (narrow windows), named by `backText`; beside the Board it closes
+// the thread (`backIcon`). The first icon lines up with the subject.
 // `place` names where the thread is: outside the Inbox, Archive reads "Move to Inbox" (E still
 // sends `archiveClicked()`, which the screen runs as a move to the Inbox); in Trash, Delete reads
 // "Delete forever" (the screen asks first).
@@ -12,6 +13,8 @@ T.ToolBar {
     id: root
 
     property bool back: false
+    property string backText: qsTr("Back to list")
+    property string backIcon: "chevron-left"
     readonly property alias moreButton: moreButton
     property bool deleteAvailable: true
     // Other buttons in place of the thread's (the Outbox: Edit draft, Delete draft), with no More.
@@ -64,8 +67,8 @@ T.ToolBar {
             id: backButton
             visible: root.back
             size: "sm"
-            icon.name: "chevron-left"
-            text: qsTr("Back to list")
+            icon.name: root.backIcon
+            text: root.backText
             kbd: "Esc"
             onClicked: root.backClicked()
         }

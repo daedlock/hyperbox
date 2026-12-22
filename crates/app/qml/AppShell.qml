@@ -181,7 +181,8 @@ AppFrame {
         id: status
         threads: inbox
         scope: root.scope
-        place: root.folder || (root.mailbox === "inbox" ? qsTr("Inbox") : root.mailboxTitle)
+        place: root.folder || (root.mailbox === "inbox" || root.boardView ? qsTr("Inbox") : root.mailboxTitle)
+        folderRequests: root.boardView ? root.board?.folderRequests ?? {} : JSON.parse(inbox.folderRequestsJson || "{}")
         accountSyncs: root.accountSyncs
         firstSyncs: root.firstSyncs
     }
@@ -398,10 +399,14 @@ AppFrame {
             for (let i = Math.min(...at) - 1; i >= 0 && next < 0; i--)
                 if (!ids.includes(rowsThreads.threadId(i))) next = rowsThreads.threadId(i)
         }
-        removal = { rows, kind, destination, name, next }
+        // The mailbox can change before the rows have faded: what the move takes the threads out of,
+        // and the view whose checks and cursor it touches, are those of now.
+        const leaving = rows.map(row => Object.assign({}, row, { source: actions.sourceFolder(row) }))
+        removal = { rows: leaving, kind, destination, name, next, view: viewKey }
         for (const pane of threadPanes()) pane.leavingThreads = ids
         fadeRows.restart()
     }
+    readonly property string viewKey: [scope, mailbox, folder].join("\n")
     Timer {
         id: fadeRows
         interval: Theme.fade(Theme.duration.exit) + Theme.duration.base * Theme.motionScale
@@ -414,13 +419,15 @@ AppFrame {
             const threads = modelOf(row.id)
             if (r.kind === "archive") threads.archive(row.id)
             else if (r.kind === "delete") threads.trash(row.id)
-            else if (r.kind === "inbox") threads.moveTo(row.id, row.inboxId, row.inSpam ? row.spamId : row.inTrash ? row.trashId : actions.sourceFolder(row))
-            else threads.moveTo(row.id, r.destination, actions.sourceFolder(row))
+            else if (r.kind === "inbox") threads.moveTo(row.id, row.inboxId, row.inSpam ? row.spamId : row.inTrash ? row.trashId : row.source)
+            else threads.moveTo(row.id, r.destination, row.source)
         }
-        for (const pane of threadPanes()) pane.leavingThreads = []
-        clearChecked()
-        const next = r.next >= 0 ? rowsThreads?.rowOf(r.next) ?? -1 : -1
-        if (next >= 0) rowsPane.currentIndex = next
+        for (const pane of [list].concat(threadPanes())) pane.leavingThreads = []
+        if (r.view === viewKey) {
+            clearChecked()
+            const next = r.next >= 0 ? rowsThreads?.rowOf(r.next) ?? -1 : -1
+            if (next >= 0) rowsPane.currentIndex = next
+        }
         const n = r.rows.length
         const threads = n === 1 ? qsTr("1 thread") : qsTr("%1 threads").arg(n.toLocaleString(Format.locale, "f", 0))
         if (r.kind === "archive") {
@@ -478,11 +485,13 @@ AppFrame {
     KeyAction { action: "view.zoomIn"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(stack.stepZoom(1)) }
     KeyAction { action: "view.zoomOut"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(stack.stepZoom(-1)) }
     KeyAction { action: "view.zoomReset"; enabled: root.mailKeys && root.thread !== null; onActivated: root.zoomReaderTo(1) }
-    KeyAction { action: "mail.archive"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.archive() }
-    KeyAction { action: "mail.delete"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.trash() }
-    KeyAction { action: "mail.star"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.toggleStar() }
-    KeyAction { action: "mail.toggleRead"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.markUnread() }
-    KeyAction { action: "mail.move"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: actions.runCurrent("move") }
+    // On the Board threads can be checked with no current row.
+    readonly property bool canAct: mailKeys && (currentThread >= 0 || selecting)
+    KeyAction { action: "mail.archive"; enabled: root.canAct; onActivated: root.archive() }
+    KeyAction { action: "mail.delete"; enabled: root.canAct; onActivated: root.trash() }
+    KeyAction { action: "mail.star"; enabled: root.canAct; onActivated: root.toggleStar() }
+    KeyAction { action: "mail.toggleRead"; enabled: root.canAct; onActivated: root.markUnread() }
+    KeyAction { action: "mail.move"; enabled: root.canAct; onActivated: actions.runCurrent("move") }
     readonly property bool canCheck: mailKeys && !draftsView && (rowsPane?.currentIndex ?? -1) >= 0
     KeyAction { action: "mail.select"; enabled: root.canCheck; onActivated: root.rowsThreads.toggleChecked(root.rowsPane.currentIndex) }
     KeyAction { action: "mail.selectDown"; enabled: root.canCheck; onActivated: root.extendSelection(1) }
@@ -501,6 +510,7 @@ AppFrame {
         action: "mail.open"
         enabled: root.mailKeys && root.showSummary && root.currentThread >= 0
         onActivated: {
+            if (root.boardView) return root.openBoardThread(root.currentThread)
             root.openedThread = root.currentThread
             root.choose(root.currentThread)
         }
@@ -837,27 +847,33 @@ AppFrame {
         if (thread < 0) return
         const before = boardReading ? notedThread : -1
         if (compact || before !== thread) navigation.leaving(before)
-        boardReading = true
+        readBoardThread(thread)
         Analytics.count("thread_open", "list")
         choose(thread)
         if (compact) showPage(2)
     }
+    // The reader shows `thread` beside the board, also while threads are checked; -1: no reader.
+    function readBoardThread(thread) {
+        openedThread = selecting ? thread : -1
+        boardReading = thread >= 0
+    }
     function closeBoardThread() {
-        openedThread = -1
-        boardReading = false
+        readBoardThread(-1)
         focusList()
     }
     // Beside an open thread the columns need the sidebar's place: it closes until the thread does,
     // when they do not all fit with it. The person can open it again (L), and it stays so on the
     // Board; `sidebarExpanded`, their own choice for the app, does not change.
     readonly property bool sidebarYields: boardReading && docked
-        && width - sidebarChosenWidth - Theme.readerWidthMin < (board?.tightWidth ?? 0)
+        && boardRoom(sidebarChosenWidth, Theme.readerWidthMin) < (board?.tightWidth ?? 0)
     property bool sidebarKept: false
     readonly property bool sidebarShown: sidebarExpanded && (!sidebarYields || sidebarKept)
+    // What a sidebar and a reader of these widths leave the columns.
+    function boardRoom(sidebar, reader) { return width - sidebar - reader - 2 * islandGap }
     // The Board's width beside an open thread: whole columns, as many as leave the reader its least
     // width, so none is cut at the reader's edge.
     readonly property real boardWidth: {
-        const room = width - (docked && sidebarShown ? sidebarShownWidth : 0) - readerMinimumWidth - 2 * islandGap
+        const room = boardRoom(docked && sidebarShown ? sidebarShownWidth : 0, readerMinimumWidth)
         const columns = Math.max(1, Math.floor((room + islandGap) / (Theme.listWidthTight + islandGap)))
         return Math.min(board?.tightWidth ?? 0, columns * (Theme.listWidthTight + islandGap) - islandGap)
     }
@@ -1168,7 +1184,7 @@ AppFrame {
         if (id < 0) return false
         if (draftsView) return draftReaderThread === id
         if (boardView) {
-            boardReading = true
+            readBoardThread(id)
             board?.selectThread(id, place)
             return boardReading // false: the thread left the board (onThreadMissing)
         }
@@ -1183,7 +1199,7 @@ AppFrame {
     function restoreBoard(target) {
         if (!boardView) setMailbox(-1, "board", "")
         const reading = target.page === 2 && target.thread >= 0
-        boardReading = reading
+        readBoardThread(reading ? target.thread : -1)
         if (reading) board?.selectThread(target.thread, target.place)
         // The thread is gone (onThreadMissing): the board alone.
         showPage(reading && !boardReading ? 1 : target.page)
@@ -1227,7 +1243,7 @@ AppFrame {
     // The last thread of a column left it (archive, delete): nothing is open beside the Board. After
     // this turn, when the change that took the current row away has ended.
     function closeEmptyReader() {
-        if (boardView && currentThread < 0 && (board?.wanted ?? -1) < 0) boardReading = false
+        if (boardView && currentThread < 0 && (board?.wanted ?? -1) < 0) readBoardThread(-1)
     }
     Shortcut {
         sequence: "Escape"
@@ -2055,7 +2071,7 @@ AppFrame {
             onThreadOpened: thread => root.openBoardThread(thread)
             onCursorMoved: root.cursorMoved()
             onThreadMissing: {
-                root.boardReading = false
+                root.readBoardThread(-1)
                 if (root.compact && root.page === 2) root.showPage(1)
             }
         }
@@ -2397,14 +2413,14 @@ AppFrame {
         Connections {
             target: pane.toolbar
             function onBackClicked() { root.compact ? navigation.back() : root.closeBoardThread() }
-            function onArchiveClicked() { root.archive("toolbar") }
-            function onDeleteClicked() { root.trash("toolbar") }
+            function onArchiveClicked() { actions.runOpen("archiveKey") }
+            function onDeleteClicked() { actions.runOpen("delete") }
             function onMoreClicked() {
                 const button = pane.toolbar.moreButton
                 actions.showThread(root.currentThread, button, 0, button.height, false, "toolbar")
             }
-            function onMoveClicked() { actions.runCurrent("move", "toolbar") }
-            function onStarClicked() { root.toggleStar("toolbar") }
+            function onMoveClicked() { actions.runOpen("move") }
+            function onStarClicked() { actions.runOpen("starKey") }
         }
         ThreadHeader {
             id: threadHeader

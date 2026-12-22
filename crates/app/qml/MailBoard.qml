@@ -50,6 +50,8 @@ ColumnLayout {
         for (let i = 0; i < columns.count; i++) if (columns.itemAt(i)) list.push(columns.itemAt(i))
         return list
     }
+    // The folder pages the columns wait for, by account id (ThreadListModel's folderRequestsJson).
+    readonly property var folderRequests: Object.assign({}, ...columnList().map(c => JSON.parse(c.threads.folderRequestsJson || "{}")))
     // The model of the column that lists `thread`, or null.
     function modelOf(thread) {
         return columnList().find(c => c.threads.rowOf(thread) >= 0)?.threads ?? null

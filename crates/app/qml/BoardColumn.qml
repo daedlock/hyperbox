@@ -99,22 +99,26 @@ ListPane {
     onRowRested: index => shell.prepareThread(inbox.threadId(index))
 
     // Multi-select goes over all columns: the board adds their checks up. The pointer takes the
-    // current row along, so the keys go on in the column where the person checks.
+    // current row and the focus along (a checkbox takes no focus itself), so the keys go on in the
+    // column where the person checks.
     selecting: shell.selecting
+    function follow(index) {
+        currentIndex = index
+        listView.forceActiveFocus(Qt.MouseFocusReason)
+    }
     onToggleRequested: index => {
         inbox.toggleChecked(index)
-        currentIndex = index
+        follow(index)
     }
     onRangeRequested: (from, to) => {
         inbox.checkRange(from < 0 ? to : from, to)
-        currentIndex = to
+        follow(to)
     }
     onCheckDragStarted: index => {
         inbox.beginCheckDrag(index)
-        currentIndex = index
+        follow(index)
     }
     onCheckDragMoved: index => inbox.checkDragTo(index)
-    onOpenRequested: index => shell.openedThread = inbox.threadId(index)
 
     afterHead: AccountBanner {
         id: banner

@@ -18,6 +18,14 @@ Item {
     readonly property var account: shell.nav.accounts.find(a => a.name === "Fastmail")
     property real thread: -1
     property double changed: 0
+    // The board's own status said that a column fetches its older mail.
+    property bool fetchSaid: false
+    Connections {
+        target: shell.mailStatus
+        function onSyncActivitiesChanged() {
+            if (board && shell.mailStatus.syncActivities.some(a => a.name === "Fastmail" && a.detail.includes("Fetching older messages in Inbox"))) test.fetchSaid = true
+        }
+    }
 
     function check(ok, what) {
         if (!ok) console.error("FAIL: " + what)
@@ -60,6 +68,7 @@ Item {
                   return false
               },
               then: () => {
+                  check(test.fetchSaid, "the board says that Fastmail fetches older mail")
                   fastmail.currentIndex = 60
                   fastmail.threadOpened(60, -1)
               } },

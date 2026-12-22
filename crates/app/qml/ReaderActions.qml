@@ -142,9 +142,10 @@ Item {
     }
     // `bulk`: act on the selection whatever `id` is (the bar, its keys, the palette).
     // `via`: the path the person took, for the usage count ("shortcut", "toolbar", "palette", "row_swipe"…).
-    function request(id, kind, anchor, x, y, keyboard, command, bulk = false, above = false, via = "shortcut") {
+    // `alone`: act on `id` only, also when it is one of the checked threads.
+    function request(id, kind, anchor, x, y, keyboard, command, bulk = false, above = false, via = "shortcut", alone = false) {
         if (id < 0) return
-        const ids = bulk || selected.includes(id) ? selected.slice() : [id]
+        const ids = !alone && (bulk || selected.includes(id)) ? selected.slice() : [id]
         pending = { id, ids, kind, point: anchor ? anchor.mapToItem(actions, x, y) : Qt.point(0, 0),
                     keyboard, command, above, via, data: {} }
         for (const item of ids) MailService.requestThreadMenu(item)
@@ -160,6 +161,8 @@ Item {
         request(target, "palette", null, 0, 0, false, "", selected.length > 0)
     }
     function runCurrent(id, via = "shortcut") { request(target, "action", null, 0, 0, false, id, selected.length > 0, false, via) }
+    // The reader's toolbar: the open thread, which can be another one than the checked threads.
+    function runOpen(id) { request(shell.currentThread, "action", null, 0, 0, false, id, false, false, "toolbar", true) }
     // The ActionBar's More: the selection menu above the bar, at its right edge.
     function showSelection(bar) {
         request(target, "menu", bar, bar.width, 0, false, "", true, true, "selection_bar")
@@ -229,6 +232,9 @@ Item {
         }
         return c.inInbox ? c.inboxId : -1
     }
+    function wholeSelection(rows) {
+        return selected.length > 0 && rows.length === selected.length && rows.every(row => selected.includes(row.id))
+    }
     function move(rows, destination) {
         for (const c of rows) MailService.moveThread(c.id, destination, sourceFolder(c))
     }
@@ -259,7 +265,7 @@ Item {
         case "clear": shell.clearChecked(); return
         }
         // On the selection, the rows that leave go together (ActionBar README "Motion").
-        if (selected.length && rows.every(row => selected.includes(row.id)) && ["archive", "delete", "inbox"].includes(id)) {
+        if (wholeSelection(rows) && ["archive", "delete", "inbox"].includes(id)) {
             shell.removeTogether(rows, id)
             return
         }
@@ -345,7 +351,7 @@ Item {
         shortcutLink: true
         onShortcutsRequested: { close(); shell.openShortcutSheet("palette") }
         onActivated: item => {
-            if (actions.selected.length && rows.every(r => actions.selected.includes(r.id)))
+            if (actions.wholeSelection(rows))
                 actions.shell.removeTogether(rows, "move", item.folderId, item.label)
             else
                 actions.move(rows, item.folderId)

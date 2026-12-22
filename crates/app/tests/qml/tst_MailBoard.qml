@@ -43,6 +43,13 @@ Item {
         // On the subject: the start of a row is where other lists have a checkbox.
         if (item) events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, modifiers, -1)
     }
+    // On the checkbox itself, which takes no focus: the lead column of a narrow row.
+    function clickCheckbox(column, row) {
+        const item = column.listView.itemAtIndex(row)
+        check(item?.checkVisible === true, "a checkbox on row " + row + " of " + column.title)
+        if (item) events.mouseClick(item, item.leftPadding + item.leadWidth / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+    }
+    function checks() { return board.columnList().map(c => c.threads.checkedCount).join() }
     function press(item) {
         check(!!item && item.visible, "a control to press")
         if (item) events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
@@ -104,6 +111,14 @@ Item {
                   const row = columns[0].listView.itemAtIndex(0)
                   check(Math.abs(row.width - row.subjectCellWidth - 88) <= 1, "the subject runs on under the time, got " + row.subjectCellWidth + " of " + row.width)
                   check(board.activeFocusItem !== null && shell.inside(test.Window.activeFocusItem, board), "the keys go to the board")
+                  events.keyClick(Qt.Key_A, Qt.ControlModifier, -1)
+                  check(checks() === "5,0,0" && current() === "", "Ctrl A with no current row, got " + checks())
+              } },
+            { what: "the bar shows", until: () => shell.actionBar.visible, then: () => keys(Qt.Key_E) },
+            { what: "E works on the checks with no current row", until: () => counts() === "0,8,3", then: () => keys(Qt.Key_Z) },
+            { what: "Z brings the whole column back", until: () => counts() === "5,8,3",
+              then: () => {
+                  check(current() === "", "still no current row, got " + current())
                   keys(Qt.Key_J)
               } },
             { what: "J: the first row of the first column", until: () => current() === "Gmail" && column("Gmail").currentIndex === 0,
@@ -242,7 +257,37 @@ Item {
                   keys(Qt.Key_Escape)
               } },
             { what: "and closed", until: () => !shell.readerPane.visible,
-              then: () => clickRow(column("Work"), 1) },
+              then: () => keys(Qt.Key_X, Qt.Key_Return) },
+            { what: "Enter opens the current row of a selection", until: () => shell.readerPane.visible && shell.thread?.subject === "Re: March invoice",
+              then: () => {
+                  check(checks() === "0,1,0", "its check stays, got " + checks())
+                  clickRow(column("Fastmail"), 1)
+              } },
+            { what: "a thread that is not checked", until: () => shell.readerPane.visible && shell.thread?.subject === subject(column("Fastmail"), 1),
+              then: () => {
+                  test.before = { thread: shell.currentThread }
+                  press(toolbarButton("Archive"))
+              } },
+            { what: "the reader's Archive takes the open thread, not the checked one", until: () => counts() === "5,7,3",
+              then: () => {
+                  check(column("Fastmail").threads.rowOf(test.before.thread) < 0 && checks() === "0,1,0", "the checked thread stays, got " + checks())
+                  keys(Qt.Key_Z)
+              } },
+            { what: "Z", until: () => counts() === "5,8,3",
+              then: () => {
+                  keys(Qt.Key_Escape, Qt.Key_Escape)
+                  check(!shell.selecting && !shell.boardReading, "nothing is checked or open")
+              } },
+            { what: "the columns have the whole width again", until: () => shell.panelShown && !shell.readerPane.visible && view.width > 3 * Theme.listWidthTight,
+              then: () => {
+                  clickRow(column("Gmail"), 0, Qt.ControlModifier)
+                  clickCheckbox(column("Work"), 0)
+                  check(checks() === "1,0,1" && shell.inside(test.Window.activeFocusItem, column("Work")), "a checkbox takes the keys to its column")
+                  events.keyClick(Qt.Key_A, Qt.ControlModifier, -1)
+                  check(checks() === "1,0,3", "so Ctrl A checks that column, got " + checks())
+                  keys(Qt.Key_Escape)
+                  clickRow(column("Work"), 1)
+              } },
             { what: "a thread of Work", until: () => shell.thread?.subject === subject(column("Work"), 1),
               then: () => {
                   test.before = { thread: shell.currentThread }
@@ -320,6 +365,16 @@ Item {
               } },
             { what: "Forward opens the thread that was open", until: () => shell.page === 2 && shell.boardReading && shell.currentThread === test.before.thread,
               then: () => {
+                  shell.showPage(1)
+                  clickRow(column("Work"), 0, Qt.ControlModifier)
+                  clickRow(column("Work"), 1)
+                  check(shell.page === 2 && shell.readerPane.visible && checks() === "0,0,1", "a thread opens over a selection")
+                  shell.navigateBack()
+                  check(shell.page === 1 && board.visible, "Back: the board")
+                  shell.navigateForward()
+                  check(shell.page === 2 && shell.readerPane.visible && !shell.summaryPane.visible, "Forward: the thread, not the summary")
+                  shell.navigateBack()
+                  shell.clearChecked()
                   shell.showPage(0)
                   keys(Qt.Key_G, Qt.Key_B)
               } },

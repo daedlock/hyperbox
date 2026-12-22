@@ -27,8 +27,9 @@ QtObject {
         : ({ outlookImap: qsTr("%1: IMAP is off"), fastmailPlan: qsTr("%1: password not accepted"),
              adminConsent: qsTr("%1: mail paused"),
              bridgeCert: problem.declined ? qsTr("%1: paused") : qsTr("%1: Bridge certificate changed") })[problem.fix].arg(problem.name)
-    // Account sync and selected-folder pages can be active independently.
-    readonly property var folderRequests: JSON.parse(threads.folderRequestsJson || "{}")
+    // Account sync and selected-folder pages can be active independently. By account id; the Board
+    // gives those of its columns.
+    property var folderRequests: JSON.parse(threads.folderRequestsJson || "{}")
     readonly property var syncActivities: {
         if (threads.searching || problem) return []
         const rows = []

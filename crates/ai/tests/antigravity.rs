@@ -3,13 +3,21 @@
 mod common;
 
 use common::{Fake, events, result, task};
-use hyperbox_ai::{AiBackend, AiError, Event, Limits, ModelOption, SignIn, driver};
+use hyperbox_ai::{AiBackend, AiError, Event, FailKind, Limits, ModelOption, SignIn, driver};
 use serde_json::{Value, json};
 
 fn fake_agy_acp(cases: &str) -> String {
+    fake_agy_acp_with("1.6.1", "[]", cases)
+}
+
+fn fake_agy_acp_with(version: &str, plugins_json: &str, cases: &str) -> String {
     format!(
         r#"if [ "$1" = "--version" ]; then
-  printf '1.6.1\n'
+  printf '{version}\n'
+  exit 0
+fi
+if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
+  printf '%s\n' '{plugins_json}'
   exit 0
 fi
 if [ "$1" = "models" ]; then
@@ -31,7 +39,7 @@ done
 }
 
 #[tokio::test]
-async fn status_uses_initialize_and_models_cli_without_session() {
+async fn status_uses_initialize_and_models_cli_without_writing_home() {
     let fake = Fake::new();
     let home = fake.root.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
@@ -68,10 +76,9 @@ async fn status_uses_initialize_and_models_cli_without_session() {
             "hyperbox-isolated",
         ]
     );
+    // `status()` must never write into the person's home folder.
     let settings_path = home.join(".gemini/antigravity-cli/hyperbox-isolated/settings.json");
-    let settings: Value =
-        serde_json::from_str(&std::fs::read_to_string(&settings_path).unwrap()).unwrap();
-    assert_eq!(settings["allowNonWorkspaceAccess"], json!(false));
+    assert!(!settings_path.exists(), "status() should not write profile");
 
     assert!(drv.has_dynamic_models());
     let models = drv.models().await;
@@ -92,11 +99,16 @@ async fn status_uses_initialize_and_models_cli_without_session() {
             },
         ]
     );
+    assert!(settings_path.exists());
 }
 
 #[tokio::test]
-async fn status_reports_signed_out_or_unknown_from_models_cli_and_auth_errors() {
+async fn status_reports_signed_out_or_unknown_and_surfaces_acp_failures() {
     let fake = Fake::new();
+    let home = fake.root.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let env = fake.env().set_var("HOME", &home);
+
     // initialize succeeds, `agy models` reports "Please sign in" -> SignIn::No.
     fake.backend(
         "agy",
@@ -118,7 +130,7 @@ while IFS= read -r line; do
 done
 "#,
     );
-    let status = driver(AiBackend::Antigravity, fake.env()).status().await;
+    let status = driver(AiBackend::Antigravity, env.clone()).status().await;
     assert_eq!(status.signed_in, SignIn::No);
     assert!(status.models.is_empty());
 
@@ -143,25 +155,60 @@ while IFS= read -r line; do
 done
 "#,
     );
-    let status_unknown = driver(AiBackend::Antigravity, fake.env()).status().await;
+    let status_unknown = driver(AiBackend::Antigravity, env.clone()).status().await;
     assert_eq!(status_unknown.signed_in, SignIn::Unknown);
+
+    // initialize fails (e.g., unknown flag) -> must NOT show "Ready" even if `agy models` succeeds.
+    fake.backend(
+        "agy",
+        r#"if [ "$1" = "--version" ]; then
+  printf '1.6.1\n'
+  exit 0
+fi
+if [ "$1" = "models" ]; then
+  printf 'gemini-4-neon-high\tGemini Neon (High)\n'
+  exit 0
+fi
+printf 'Error: unknown flag --cli_dir_name\n' >&2
+exit 2
+"#,
+    );
+    let status_acp_fail = driver(AiBackend::Antigravity, env.clone()).status().await;
+    assert_eq!(status_acp_fail.signed_in, SignIn::Unknown);
+    assert!(!status_acp_fail.ready());
 
     // initialize itself reports auth error -> SignIn::No even if `agy models` succeeds.
     fake.backend(
         "agy",
         &fake_agy_acp(
             r#"    *'"method":"initialize"'*)
-      printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"Authentication required: run agy login"}}\n' "$id"
+      printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"Authentication required: run agy"}}\n' "$id"
       ;;"#,
         ),
     );
-    let status_auth = driver(AiBackend::Antigravity, fake.env()).status().await;
+    let status_auth = driver(AiBackend::Antigravity, env.clone()).status().await;
     assert_eq!(status_auth.signed_in, SignIn::No);
     assert!(status_auth.models.is_empty());
+
+    // Outdated version (1.5.13) -> never Ready.
+    fake.backend(
+        "agy",
+        &fake_agy_acp_with(
+            "1.5.13",
+            "[]",
+            r#"    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{}}}\n' "$id"
+      ;;"#,
+        ),
+    );
+    let status_old = driver(AiBackend::Antigravity, env).status().await;
+    assert_eq!(status_old.signed_in, SignIn::Unknown);
+    assert!(!status_old.ready());
+    assert!(!home.join(".gemini").exists());
 }
 
 #[tokio::test]
-async fn run_without_workspace_writes_isolated_profile_and_refuses_permissions() {
+async fn run_without_workspace_writes_isolated_profile_agent_and_refuses_permissions() {
     let fake = Fake::new();
     let home = fake.root.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
@@ -204,20 +251,98 @@ async fn run_without_workspace_writes_isolated_profile_and_refuses_permissions()
             "--include-default-customizations=false",
             "--cli_dir_name",
             "hyperbox-isolated",
+            "--agent",
+            "hyperbox-text",
         ]
     );
-    assert!(fake.read("cwd").trim().ends_with("work/agy"));
+    let cwd = fake.read("cwd");
+    let cwd = cwd.trim();
+    assert!(cwd.ends_with("work/agy"));
+    let agent_md =
+        std::fs::read_to_string(std::path::Path::new(cwd).join(".agents/agents/hyperbox-text.md"))
+            .unwrap();
+    assert!(agent_md.contains("tools: []"), "{agent_md}");
+
     let settings_path = home.join(".gemini/antigravity-cli/hyperbox-isolated/settings.json");
     let settings: Value =
         serde_json::from_str(&std::fs::read_to_string(&settings_path).unwrap()).unwrap();
     assert_eq!(settings["allowNonWorkspaceAccess"], json!(false));
     let deny = settings["permissions"]["deny"].as_array().unwrap();
-    assert!(deny.contains(&json!("read_file(*)")));
-    assert!(deny.contains(&json!("command(*)")));
-    assert!(deny.contains(&json!("mcp(*)")));
+    for rule in [
+        "command(*)",
+        "unsandboxed(*)",
+        "read_file(*)",
+        "write_file(*)",
+        "mcp(*)",
+        "read_url(*)",
+        "execute_url(*)",
+        "download_url(*)",
+    ] {
+        assert!(deny.contains(&json!(rule)), "missing {rule}");
+    }
 
     let perm: Value = serde_json::from_str(&fake.read("perm")).unwrap();
     assert_eq!(perm["result"]["outcome"]["optionId"], "reject");
+}
+
+#[tokio::test]
+async fn run_refuses_when_plugins_hooks_outdated_or_profile_write_fails() {
+    let fake = Fake::new();
+    let home = fake.root.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+
+    // Enabled plugin -> refuses run before spawning ACP.
+    fake.backend(
+        "agy",
+        &fake_agy_acp_with(
+            "1.6.1",
+            r#"[{"name":"personal","enabled":true,"hooks":["rtk-rewrite"]}]"#,
+            "",
+        ),
+    );
+    let err = driver(AiBackend::Antigravity, fake.env().set_var("HOME", &home))
+        .run(task())
+        .finish()
+        .await
+        .unwrap_err();
+    assert_eq!(err, AiError::Failed(FailKind::ToolError));
+    assert!(fake.read("rpc").is_empty());
+
+    // Global ~/.gemini/config/hooks.json -> refuses run before spawning ACP.
+    fake.backend("agy", &fake_agy_acp(""));
+    let hooks_dir = home.join(".gemini/config");
+    std::fs::create_dir_all(&hooks_dir).unwrap();
+    std::fs::write(hooks_dir.join("hooks.json"), "{}").unwrap();
+    let err = driver(AiBackend::Antigravity, fake.env().set_var("HOME", &home))
+        .run(task())
+        .finish()
+        .await
+        .unwrap_err();
+    assert_eq!(err, AiError::Failed(FailKind::ToolError));
+    std::fs::remove_file(hooks_dir.join("hooks.json")).unwrap();
+
+    // Outdated version (1.5.13) -> AiError::Failed(FailKind::Outdated).
+    fake.backend("agy", &fake_agy_acp_with("1.5.13", "[]", ""));
+    let err = driver(AiBackend::Antigravity, fake.env().set_var("HOME", &home))
+        .run(task())
+        .finish()
+        .await
+        .unwrap_err();
+    assert_eq!(err, AiError::Failed(FailKind::Outdated));
+
+    // Unwritable profile path (HOME points to a file instead of a dir) -> refuses run.
+    let bad_home = fake.root.path().join("not_a_dir");
+    std::fs::write(&bad_home, "x").unwrap();
+    fake.backend("agy", &fake_agy_acp(""));
+    let err = driver(
+        AiBackend::Antigravity,
+        fake.env().set_var("HOME", &bad_home),
+    )
+    .run(task())
+    .finish()
+    .await
+    .unwrap_err();
+    assert_eq!(err, AiError::Failed(FailKind::ToolError));
 }
 
 #[tokio::test]
@@ -280,7 +405,9 @@ async fn run_with_workspace_uses_workspace_profile_blocking_mcp_only() {
 #[tokio::test]
 async fn not_installed_returns_error() {
     let fake = Fake::new();
-    let err = driver(AiBackend::Antigravity, fake.env())
+    let home = fake.root.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let err = driver(AiBackend::Antigravity, fake.env().set_var("HOME", &home))
         .run(task())
         .finish()
         .await

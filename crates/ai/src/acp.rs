@@ -60,6 +60,7 @@ pub(crate) struct AcpProbe {
 /// typically report "authentication required" only at `session/new`, a successful `initialize`
 /// reports [`SignIn::Unknown`]; backends with a session-free sign-in check should report
 /// [`SignIn::Yes`] or [`SignIn::No`] themselves.
+#[allow(dead_code)] // Used by ACP backends that delegate status directly to `acp::status`.
 pub(crate) async fn status(
     env: &Env,
     backend: AiBackend,

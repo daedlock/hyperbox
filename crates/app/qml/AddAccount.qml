@@ -116,6 +116,9 @@ Rectangle {
     // Native Proton sign-in fields: the two-factor code and a separate mailbox password.
     property string protonTotp: ""
     property string protonMailbox: ""
+    // The primary address of the signed-in Proton account, and whether its secret is ready.
+    property string protonPrimary: ""
+    property bool protonNativePending: false
     // The re-check of a Bridge that is not running.
     property int bridgeRetryAfter: 5000
     // A browser sign-in waits or ended badly (Connecting, SetupMicrosoft waiting).
@@ -467,9 +470,12 @@ Rectangle {
     readonly property alias calendarHelp: calendarHelp
     readonly property alias calendarFacts: calendarFacts
     readonly property alias calendarPasswordField: calendarPasswordField
+    readonly property alias protonHelp: protonHelp
     readonly property alias bridgeHelp: bridgeHelp
     readonly property alias bridgeSteps: bridgeSteps
     readonly property alias bridgePasswordField: bridgePasswordField
+    readonly property alias protonTotpField: protonTotpField
+    readonly property alias protonMailboxField: protonMailboxField
     readonly property alias bridgeCard: bridgeCard
     readonly property alias importCard: importCard
     readonly property alias importList: importList
@@ -713,7 +719,7 @@ Rectangle {
             if (bridge === "notRunning" || bridge === "looking") return qsTr("Try again")
         }
         if (step === "address") {
-            if (result === "proton") return found.from === "profile" ? qsTr("Set up Bridge") : qsTr("Use Bridge on this computer")
+            if (result === "proton") return qsTr("Sign in")
             if (result === "google") return googleSignIn ? qsTr("Continue with Google") : qsTr("Continue")
             if (result === "microsoft") return qsTr("Continue with Microsoft")
             if (result === "notFound") return qsTr("Type settings")
@@ -1034,18 +1040,21 @@ Rectangle {
     // The record AccountSetup.save gets: the passed settings, the profile and the calendar.
     function saveRequest() {
         return {
-            address: address.trim(), name: providerName, settings: checked.settings,
+            address: protonNativePending && protonPrimary !== "" ? protonPrimary : address.trim(),
+            name: providerName, settings: checked.settings,
             profile: found && found.profile ? found.profile : "generic",
             calendar: calendar ? { home_set: calendar.home_set, discovered: calendar.discovered } : null,
-            certificate: checkStep === "proton" ? bridgeCertificate : null,
-            jmap: checked.jmap ?? null
+            certificate: checkStep === "proton" && !protonNativePending ? bridgeCertificate : null,
+            jmap: checked.jmap ?? null,
+            protonNative: protonNativePending
         }
     }
 
     function save() {
         problem = null
         busy = "saving"
-        AccountSetup.save(JSON.stringify(saveRequest()), sentPassword(), calendar && calendar.own ? calendarPassword : "")
+        AccountSetup.save(JSON.stringify(saveRequest()), protonNativePending ? "" : sentPassword(),
+                          calendar && calendar.own ? calendarPassword : "")
     }
 
     // The mail check passed: the calendar next (in place, with the checks), then the save.
@@ -1386,6 +1395,8 @@ Rectangle {
             root.busy = ""
             const answer = JSON.parse(json)
             if (!answer.ok) {
+                root.protonNativePending = false
+                root.protonPrimary = ""
                 root.problem = {
                     kind: answer.kind === "offline" ? "offline"
                         : answer.kind === "keyring" ? "keyring" : "proton",
@@ -1393,16 +1404,12 @@ Rectangle {
                 }
                 return
             }
-            const primary = answer.primaryEmail || root.address.trim()
-            root.busy = "saving"
+            root.protonPrimary = answer.primaryEmail || root.address.trim()
+            root.protonNativePending = true
             root.checkStep = "proton"
-            AccountSetup.save(JSON.stringify({
-                address: primary,
-                name: root.providerName || "Proton Mail",
-                settings: root.settings(),
-                profile: "proton",
-                protonNative: true
-            }), "", "")
+            root.checked = { settings: root.settings(), can_move: true, has_archive: true }
+            root.user = root.protonPrimary
+            root.save()
         }
         function onBridgeFound(json) {
             if (root.step !== "proton" || root.bridge !== "looking") return
@@ -1462,6 +1469,7 @@ Rectangle {
         }
         function onSaved(json) {
             root.busy = ""
+            root.protonNativePending = false
             const answer = JSON.parse(json)
             if (answer.ok) {
                 root.addedName = answer.name

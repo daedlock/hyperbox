@@ -105,7 +105,15 @@ async fn initial_page(
     let begin = state
         .days
         .map(|days| Utc::now().timestamp().saturating_sub(i64::from(days) * DAY));
-    let (total, messages) = list(&account.api, None, page, size, begin, None).await?;
+    let (total, messages) = list(
+        &account.api,
+        Some(crate::labels::ids::ALL_MAIL),
+        page,
+        size,
+        begin,
+        None,
+    )
+    .await?;
     let changes = messages
         .into_iter()
         .map(|meta| Change::Summary(raw::summary(&meta, false)))
@@ -265,7 +273,15 @@ pub(crate) async fn older(
         },
     };
     let size = u32::try_from(limit.clamp(1, MAX_PAGE as usize)).unwrap_or(MAX_PAGE);
-    let (total, messages) = list(&account.api, None, state.page, size, None, Some(edge)).await?;
+    let (total, messages) = list(
+        &account.api,
+        Some(crate::labels::ids::ALL_MAIL),
+        state.page,
+        size,
+        None,
+        Some(edge),
+    )
+    .await?;
     let changes = messages
         .into_iter()
         .map(|meta| Change::Summary(raw::summary(&meta, false)))
@@ -292,7 +308,7 @@ pub(crate) async fn total(account: &ProtonAccount, days: Option<u32>) -> Result<
         .api
         .get_json(
             "/mail/v4/messages",
-            &query(None, 0, 1, begin, None),
+            &query(Some(crate::labels::ids::ALL_MAIL), 0, 1, begin, None),
             Lane::Sync,
         )
         .await?;
@@ -388,5 +404,157 @@ fn flag(value: &Value, key: &str) -> bool {
         Some(Value::Bool(b)) => *b,
         Some(Value::Number(n)) => n.as_i64().unwrap_or(0) != 0,
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{Api, DEFAULT_BASE_URL};
+    use crate::auth::ProtonSecret;
+    use crate::crypto::keys::KeyStore;
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn meta(id: &str) -> Value {
+        serde_json::json!({
+            "ID": id,
+            "ConversationID": format!("conv-{id}"),
+            "Subject": "Hello",
+            "Unread": 1,
+            "Sender": { "Name": "Ada", "Address": "ada@example.com" },
+            "ToList": [{ "Name": "Me", "Address": "me@proton.me" }],
+            "Time": 1_700_000_000,
+            "Size": 42,
+            "AddressID": "addr-1",
+            "LabelIDs": ["0", "5"],
+            "ExternalID": format!("<{id}@example.com>"),
+            "Flags": 0
+        })
+    }
+
+    async fn account(server: &MockServer) -> ProtonAccount {
+        let secret = ProtonSecret::new(
+            DEFAULT_BASE_URL,
+            "uid".into(),
+            "access".into(),
+            "refresh".into(),
+            String::new(),
+        );
+        let api = Api::new(
+            secret,
+            None,
+            Some(reqwest::Url::parse(&server.uri()).unwrap()),
+        )
+        .unwrap();
+        ProtonAccount {
+            api,
+            keys: KeyStore { addresses: vec![] },
+            email: "me@proton.me".into(),
+            addresses: vec!["me@proton.me".into()],
+        }
+    }
+
+    #[tokio::test]
+    async fn first_sync_pages_then_follows_events() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/core/v4/events/latest"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "Code": 1000, "EventID": "evt1"
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/mail/v4/messages"))
+            .and(query_param("LabelID", "5"))
+            .and(query_param("Page", "0"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "Code": 1000,
+                "Total": 1,
+                "Messages": [meta("m1")]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/core/v4/events/evt1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "Code": 1000,
+                "EventID": "evt2",
+                "More": 0,
+                "Refresh": 0,
+                "Messages": [
+                    { "ID": "m1", "Action": 3, "Message": {
+                        "ID": "m1", "ConversationID": "conv-m1", "Subject": "Hello",
+                        "Unread": 0, "Sender": { "Name": "Ada", "Address": "ada@example.com" },
+                        "Time": 1_700_000_000, "Size": 42, "AddressID": "addr-1",
+                        "LabelIDs": ["5", "6"], "Flags": 0
+                    } },
+                    { "ID": "m2", "Action": 0 }
+                ]
+            })))
+            .mount(&server)
+            .await;
+
+        let account = account(&server).await;
+        let first = sync(&account, None, None, 50).await.unwrap();
+        assert_eq!(first.changes.len(), 1);
+        assert!(first.more);
+        match &first.changes[0] {
+            Change::Summary(summary) => {
+                assert_eq!(summary.remote_id, "m1");
+                assert_eq!(summary.folders, ["0", "5"]);
+                assert_eq!(summary.provider_thread.as_deref(), Some("conv-m1"));
+                assert!(!summary.flags.seen);
+            }
+            other => panic!("expected summary, got {other:?}"),
+        }
+        let next = sync(&account, None, Some(&first.cursor), 50).await.unwrap();
+        assert!(!next.more);
+        assert!(
+            next.changes
+                .iter()
+                .any(|c| matches!(c, Change::Deleted { remote_id } if remote_id == "m2"))
+        );
+        assert!(next.changes.iter().any(|c| matches!(
+            c,
+            Change::Folders { remote_id, folders }
+                if remote_id == "m1" && folders.iter().map(String::as_str).eq(["5", "6"])
+        )));
+    }
+
+    #[tokio::test]
+    async fn folder_page_returns_a_summary_page() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/mail/v4/messages"))
+            .and(query_param("LabelID", "0"))
+            .and(query_param("Page", "0"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "Code": 1000,
+                "Total": 1,
+                "Messages": [meta("m1")]
+            })))
+            .mount(&server)
+            .await;
+        let account = account(&server).await;
+        let page = folder_page(&account, "0", None, 50).await.unwrap();
+        assert_eq!(page.changes.len(), 1);
+        assert!(!page.more);
+    }
+
+    #[tokio::test]
+    async fn an_api_error_code_becomes_a_rejected_error() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/core/v4/events/latest"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "Code": 8000, "Error": "bad"
+            })))
+            .mount(&server)
+            .await;
+        let account = account(&server).await;
+        let err = sync(&account, None, None, 50).await.unwrap_err();
+        assert!(matches!(err, Error::Rejected(_)), "{err:?}");
     }
 }

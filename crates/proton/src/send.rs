@@ -91,6 +91,7 @@ pub(crate) async fn send(account: &ProtonAccount, raw: &[u8]) -> Result<SentCopy
     .await
     {
         Ok(()) => Ok(SentCopy::ServerKept(Some(message_id))),
+        Err(Error::SendUnconfirmed) => Err(Error::SendUnconfirmed),
         Err(e) => {
             let _ = account
                 .api

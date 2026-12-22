@@ -564,6 +564,9 @@ impl qobject::AccountSetup {
         let password = secret(password);
         let qt = self.qt_thread();
         let s = service();
+        if s.is_demo() {
+            return;
+        }
         s.spawn(async move {
             let answer = |json: Value| {
                 let _ = qt.queue(move |setup| {

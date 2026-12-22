@@ -291,7 +291,7 @@ async fn run_refuses_when_plugins_hooks_outdated_or_profile_write_fails() {
     let home = fake.root.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
 
-    // Enabled plugin -> refuses run before spawning ACP.
+    // Enabled plugin -> refuses run with PluginsEnabled (non-retryable) before spawning ACP.
     fake.backend(
         "agy",
         &fake_agy_acp_with(
@@ -305,10 +305,11 @@ async fn run_refuses_when_plugins_hooks_outdated_or_profile_write_fails() {
         .finish()
         .await
         .unwrap_err();
-    assert_eq!(err, AiError::Failed(FailKind::ToolError));
+    assert_eq!(err, AiError::Failed(FailKind::PluginsEnabled));
+    assert!(!err.retryable());
     assert!(fake.read("rpc").is_empty());
 
-    // Global ~/.gemini/config/hooks.json -> refuses run before spawning ACP.
+    // Global ~/.gemini/config/hooks.json -> refuses run with PluginsEnabled before spawning ACP.
     fake.backend("agy", &fake_agy_acp(""));
     let hooks_dir = home.join(".gemini/config");
     std::fs::create_dir_all(&hooks_dir).unwrap();
@@ -318,11 +319,36 @@ async fn run_refuses_when_plugins_hooks_outdated_or_profile_write_fails() {
         .finish()
         .await
         .unwrap_err();
-    assert_eq!(err, AiError::Failed(FailKind::ToolError));
+    assert_eq!(err, AiError::Failed(FailKind::PluginsEnabled));
     std::fs::remove_file(hooks_dir.join("hooks.json")).unwrap();
 
     // Outdated version (1.5.13) -> AiError::Failed(FailKind::Outdated).
     fake.backend("agy", &fake_agy_acp_with("1.5.13", "[]", ""));
+    let err = driver(AiBackend::Antigravity, fake.env().set_var("HOME", &home))
+        .run(task())
+        .finish()
+        .await
+        .unwrap_err();
+    assert_eq!(err, AiError::Failed(FailKind::Outdated));
+
+    // Failing or unparseable `agy --version` -> fails closed with Outdated.
+    fake.backend("agy", "exit 1\n");
+    let err = driver(AiBackend::Antigravity, fake.env().set_var("HOME", &home))
+        .run(task())
+        .finish()
+        .await
+        .unwrap_err();
+    assert_eq!(err, AiError::Failed(FailKind::Outdated));
+
+    fake.backend(
+        "agy",
+        r#"if [ "$1" = "--version" ]; then
+  printf 'antigravity dev build\n'
+  exit 0
+fi
+exit 0
+"#,
+    );
     let err = driver(AiBackend::Antigravity, fake.env().set_var("HOME", &home))
         .run(task())
         .finish()

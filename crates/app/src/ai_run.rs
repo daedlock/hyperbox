@@ -290,6 +290,17 @@ pub fn error_text(backend: &str, error: &AiError, thing: &str) -> String {
         AiError::Failed(FailKind::Outdated) => {
             format!("{backend} is too old for Hyperbox. Update it, then try again.")
         }
+        AiError::Failed(FailKind::PluginsEnabled) => {
+            if backend == AiBackend::Antigravity.name() {
+                format!(
+                    "{backend} has hooks or plugins turned on. Hyperbox does not run them. Turn them off with `agy plugin disable`, then try again."
+                )
+            } else {
+                format!(
+                    "{backend} has hooks or plugins turned on. Hyperbox does not run them. Turn them off, then try again."
+                )
+            }
+        }
         AiError::NoAnswer | AiError::InvalidAnswer(_) | AiError::Failed(FailKind::BadOutput) => {
             format!("{backend} gave no {thing} Hyperbox can use. Try again.")
         }
@@ -364,11 +375,20 @@ mod tests {
             error_text("Codex", &AiError::NoAnswer, "reply"),
             "Codex gave no reply Hyperbox can use. Try again."
         );
+        assert_eq!(
+            error_text(
+                "Antigravity",
+                &AiError::Failed(FailKind::PluginsEnabled),
+                "signature"
+            ),
+            "Antigravity has hooks or plugins turned on. Hyperbox does not run them. Turn them off with `agy plugin disable`, then try again."
+        );
         for e in [
             AiError::NotInstalled,
             AiError::InvalidAnswer("x".into()),
             AiError::Timeout { idle: true },
             AiError::Failed(FailKind::ToolError),
+            AiError::Failed(FailKind::PluginsEnabled),
         ] {
             let text = error_text("Codex", &e, "signature");
             assert!(text.ends_with('.') && !text.contains("we "), "{text}");

@@ -1,11 +1,10 @@
 //! Antigravity backend over ACP (`agy acp`).
 
 use std::ffi::{OsStr, OsString};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -48,60 +47,33 @@ impl Driver for Antigravity {
             // Never write into `~/.gemini` from `status()`; `initialize` alone does not start a
             // session or invoke tools.
             let args = base_args(ISOLATED_PROFILE, false);
+            let mut probed =
+                acp::status(&self.env, AiBackend::Antigravity, &args, Vec::new()).await;
 
-            let (cli_version, probe) = tokio::join!(
-                run_short(
-                    AiBackend::Antigravity,
-                    &program,
-                    &["--version"],
-                    &cwd,
-                    &vars,
-                    Duration::from_secs(5),
-                ),
-                acp::probe(AiBackend::Antigravity, &program, &args, &cwd, &vars, false),
-            );
-            let version_from_cli = cli_version
-                .and_then(|(code, out)| (code == Some(0)).then_some(out))
-                .as_deref()
-                .and_then(parse_version);
-
-            let version = match probe {
-                Ok(probe) => version_from_cli.or(probe.version),
-                Err(AiError::NotSignedIn) => {
-                    return BackendStatus::installed(
-                        AiBackend::Antigravity,
-                        program,
-                        version_from_cli,
-                        SignIn::No,
-                    );
-                }
-                Err(_) => {
-                    // Do not run `agy models` when ACP `initialize` failed (for example, an
-                    // unsupported flag or broken binary); otherwise Settings would show "Ready"
-                    // while every run fails.
-                    return BackendStatus::installed(
-                        AiBackend::Antigravity,
-                        program,
-                        version_from_cli,
-                        SignIn::Unknown,
-                    );
-                }
-            };
-
-            if version.as_deref().is_some_and(|v| !is_supported_version(v)) {
-                return BackendStatus::installed(
-                    AiBackend::Antigravity,
-                    program,
-                    version,
-                    SignIn::Unknown,
-                );
+            // Do not run `agy models` when ACP `initialize` failed (for example, an unsupported
+            // flag or broken binary) or when the installed version is unknown / below MIN_VERSION;
+            // otherwise Settings would show "Ready" while every run fails.
+            if probed.status.install.is_none()
+                || probed.status.signed_in == SignIn::No
+                || !probed.initialized
+            {
+                return probed.status;
+            }
+            if !probed
+                .status
+                .install
+                .as_ref()
+                .and_then(|i| i.version.as_deref())
+                .is_some_and(is_supported_version)
+            {
+                return probed.status;
             }
 
             // `agy acp` `initialize` succeeds even when signed out (auth is only checked on
             // `session/new`). `agy models` checks sign-in without creating an ACP session and
             // reports sign-out errors on stderr. Note: `agy models` only accepts `-h`/`--help`
             // (it rejects `--cli_dir_name` and `--disable-telemetry`).
-            let signed_in = match run_models_probe(&program, &cwd, &vars).await {
+            probed.status.signed_in = match run_models_probe(&program, &cwd, &vars).await {
                 Some((Some(0), stdout, _)) => {
                     if has_model_entries(&stdout) {
                         SignIn::Yes
@@ -116,7 +88,7 @@ impl Driver for Antigravity {
                 }
                 _ => SignIn::Unknown,
             };
-            BackendStatus::installed(AiBackend::Antigravity, program, version, signed_in)
+            probed.status
         })
     }
 
@@ -134,7 +106,7 @@ impl Driver for Antigravity {
                 .work_dir(AiBackend::Antigravity)
                 .unwrap_or_else(|_| std::env::temp_dir());
             let vars = self.env.vars_for(&program);
-            if check_min_version(&program, &cwd, &vars).is_err() {
+            if check_min_version(&program, &cwd, &vars).await.is_err() {
                 return Vec::new();
             }
             if ensure_profile_settings(|name| var_from_slice(&vars, name), false).is_err() {
@@ -153,24 +125,30 @@ impl Driver for Antigravity {
     fn run(&self, task: Task) -> Run {
         let env = self.env.clone();
         acp::run(AiBackend::Antigravity, env, task, |task, prepared| {
-            check_min_version(&prepared.program, &prepared.cwd, &prepared.vars)?;
-            ensure_no_user_hooks_or_plugins(&prepared.program, &prepared.cwd, &prepared.vars)?;
+            Box::pin(async move {
+                check_min_version(&prepared.program, &prepared.cwd, &prepared.vars).await?;
+                ensure_no_user_hooks_or_plugins(&prepared.program, &prepared.cwd, &prepared.vars)
+                    .await?;
 
-            let has_workspace = task.workspace.is_some();
-            ensure_profile_settings(|name| var_from_slice(&prepared.vars, name), has_workspace)?;
-            if !has_workspace {
-                ensure_isolated_agent(&prepared.cwd)?;
-            }
+                let has_workspace = task.workspace.is_some();
+                ensure_profile_settings(
+                    |name| var_from_slice(&prepared.vars, name),
+                    has_workspace,
+                )?;
+                if !has_workspace {
+                    ensure_isolated_agent(&prepared.cwd)?;
+                }
 
-            let profile = if has_workspace {
-                WORKSPACE_PROFILE
-            } else {
-                ISOLATED_PROFILE
-            };
-            Ok(AcpSpec {
-                args: base_args(profile, !has_workspace),
-                vars: prepared.vars.clone(),
-                cwd: prepared.cwd.clone(),
+                let profile = if has_workspace {
+                    WORKSPACE_PROFILE
+                } else {
+                    ISOLATED_PROFILE
+                };
+                Ok(AcpSpec {
+                    args: base_args(profile, !has_workspace),
+                    vars: prepared.vars.clone(),
+                    cwd: prepared.cwd.clone(),
+                })
             })
         })
     }
@@ -227,19 +205,32 @@ pub(crate) fn is_supported_version(version: &str) -> bool {
     parse_semver(version).is_some_and(|v| v >= MIN_VERSION)
 }
 
-fn check_min_version(
+/// Checks that `agy --version` succeeds and reports at least `MIN_VERSION`. Fails closed on
+/// error, timeout, or unparseable output so isolation guarantees are never bypassed on an unknown
+/// or outdated version.
+async fn check_min_version(
     program: &Path,
     cwd: &Path,
     vars: &[(OsString, OsString)],
 ) -> Result<(), AiError> {
-    let Some((Some(0), stdout, _)) =
-        run_sync_command(program, &["--version"], cwd, vars, Duration::from_secs(5))
+    let Some((Some(0), stdout)) = run_short(
+        AiBackend::Antigravity,
+        program,
+        &["--version"],
+        cwd,
+        vars,
+        Duration::from_secs(5),
+    )
+    .await
     else {
-        return Ok(());
+        log::warn!("ai: agy: refusing run because `agy --version` did not succeed");
+        return Err(AiError::Failed(FailKind::Outdated));
     };
-    if let Some(version) = parse_version(&stdout)
-        && !is_supported_version(&version)
-    {
+    let Some(version) = parse_version(&stdout) else {
+        log::warn!("ai: agy: refusing run because `agy --version` printed no version");
+        return Err(AiError::Failed(FailKind::Outdated));
+    };
+    if !is_supported_version(&version) {
         log::warn!(
             "ai: agy: version {} is older than minimum {}.{}.{}",
             version,
@@ -255,7 +246,7 @@ fn check_min_version(
 /// Refuses the run when user plugins or global hooks are present, because `agy acp` still loads
 /// hooks from `~/.gemini/config/plugins/` and `~/.gemini/config/hooks.json` even under
 /// `--include-default-customizations=false` and `--app-data-dir`.
-fn ensure_no_user_hooks_or_plugins(
+async fn ensure_no_user_hooks_or_plugins(
     program: &Path,
     cwd: &Path,
     vars: &[(OsString, OsString)],
@@ -266,16 +257,19 @@ fn ensure_no_user_hooks_or_plugins(
             log::warn!(
                 "ai: agy: refusing run because global hooks file exists; disable hooks to use Antigravity in Hyperbox"
             );
-            return Err(AiError::Failed(FailKind::ToolError));
+            return Err(AiError::Failed(FailKind::PluginsEnabled));
         }
     }
-    let Some((Some(0), stdout, _)) = run_sync_command(
+    let Some((Some(0), stdout)) = run_short(
+        AiBackend::Antigravity,
         program,
         &["plugin", "list", "--json"],
         cwd,
         vars,
         Duration::from_secs(5),
-    ) else {
+    )
+    .await
+    else {
         log::warn!("ai: agy: refusing run because `agy plugin list --json` did not succeed");
         return Err(AiError::Failed(FailKind::ToolError));
     };
@@ -285,7 +279,7 @@ fn ensure_no_user_hooks_or_plugins(
             log::warn!(
                 "ai: agy: refusing run because enabled Antigravity plugins/hooks are installed; disable them with `agy plugin disable <name>`"
             );
-            Err(AiError::Failed(FailKind::ToolError))
+            Err(AiError::Failed(FailKind::PluginsEnabled))
         }
         Err(()) => {
             log::warn!("ai: agy: refusing run because `agy plugin list --json` output was invalid");
@@ -406,52 +400,6 @@ fn ensure_isolated_agent(cwd: &Path) -> Result<(), AiError> {
         .join("agents")
         .join(format!("{ISOLATED_AGENT}.md"));
     write_file_atomic_verified(&path, ISOLATED_AGENT_MD)
-}
-
-fn run_sync_command(
-    program: &Path,
-    args: &[&str],
-    cwd: &Path,
-    vars: &[(OsString, OsString)],
-    limit: Duration,
-) -> Option<(Option<i32>, String, String)> {
-    let mut cmd = std::process::Command::new(program);
-    cmd.args(args)
-        .current_dir(cwd)
-        .env_clear()
-        .envs(vars.iter().map(|(k, v)| (k, v)))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = cmd.spawn().ok()?;
-    let deadline = Instant::now() + limit;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return None;
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    };
-    let mut stdout = String::new();
-    if let Some(mut out) = child.stdout.take() {
-        let _ = out.read_to_string(&mut stdout);
-    }
-    let mut stderr = String::new();
-    if let Some(mut err) = child.stderr.take() {
-        let _ = err.read_to_string(&mut stderr);
-    }
-    Some((status.code(), stdout, stderr))
 }
 
 async fn run_models_probe(

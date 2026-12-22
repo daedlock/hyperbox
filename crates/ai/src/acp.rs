@@ -52,6 +52,12 @@ pub(crate) struct AcpProbe {
     pub models: Vec<ModelOption>,
 }
 
+/// Result of [`status`]: the [`BackendStatus`] plus whether ACP `initialize` succeeded.
+pub(crate) struct StatusProbe {
+    pub status: BackendStatus,
+    pub initialized: bool,
+}
+
 /// Checks whether an ACP backend is installed and answers ACP `initialize`.
 ///
 /// The `--version` command and the ACP `initialize` handshake run concurrently so Settings stays
@@ -60,15 +66,17 @@ pub(crate) struct AcpProbe {
 /// typically report "authentication required" only at `session/new`, a successful `initialize`
 /// reports [`SignIn::Unknown`]; backends with a session-free sign-in check should report
 /// [`SignIn::Yes`] or [`SignIn::No`] themselves.
-#[allow(dead_code)] // Used by ACP backends that delegate status directly to `acp::status`.
 pub(crate) async fn status(
     env: &Env,
     backend: AiBackend,
     probe_args: &[OsString],
     extra_vars: Vec<(OsString, OsString)>,
-) -> BackendStatus {
+) -> StatusProbe {
     let Some(program) = env.find(backend) else {
-        return BackendStatus::not_installed(backend);
+        return StatusProbe {
+            status: BackendStatus::not_installed(backend),
+            initialized: false,
+        };
     };
     let mut vars = env.vars_for(&program);
     vars.extend(extra_vars);
@@ -94,12 +102,19 @@ pub(crate) async fn status(
     match probe {
         Ok(probe) => {
             let version = version_from_cli.or(probe.version);
-            BackendStatus::installed(backend, program, version, SignIn::Unknown)
+            StatusProbe {
+                status: BackendStatus::installed(backend, program, version, SignIn::Unknown),
+                initialized: true,
+            }
         }
-        Err(AiError::NotSignedIn) => {
-            BackendStatus::installed(backend, program, version_from_cli, SignIn::No)
-        }
-        Err(_) => BackendStatus::installed(backend, program, version_from_cli, SignIn::Unknown),
+        Err(AiError::NotSignedIn) => StatusProbe {
+            status: BackendStatus::installed(backend, program, version_from_cli, SignIn::No),
+            initialized: false,
+        },
+        Err(_) => StatusProbe {
+            status: BackendStatus::installed(backend, program, version_from_cli, SignIn::Unknown),
+            initialized: false,
+        },
     }
 }
 
@@ -226,11 +241,13 @@ pub(crate) async fn probe(
 /// [`Answer`].
 pub(crate) fn run<F>(backend: AiBackend, env: Env, task: Task, build_spec: F) -> Run
 where
-    F: FnOnce(&Task, &Prepared) -> Result<AcpSpec, AiError> + Send + 'static,
+    F: for<'a> FnOnce(&'a Task, &'a Prepared) -> crate::BoxFuture<'a, Result<AcpSpec, AiError>>
+        + Send
+        + 'static,
 {
     Run::start(move |stop, events| async move {
         let prepared = prepare(&env, backend, &task)?;
-        let spec = build_spec(&task, &prepared)?;
+        let spec = build_spec(&task, &prepared).await?;
         let deadline = Instant::now() + task.limits.total;
         progress(&events, Event::Started);
 
@@ -1007,10 +1024,12 @@ done
         let env = fake_env(tmp.path(), &bin, &log);
         let task = sample_task(None);
         let run = run(AiBackend::ClaudeCode, env, task, |_task, prep| {
-            Ok(AcpSpec {
-                args: vec![OsString::from("acp"), OsString::from("--pure")],
-                vars: prep.vars.clone(),
-                cwd: prep.cwd.clone(),
+            Box::pin(async move {
+                Ok(AcpSpec {
+                    args: vec![OsString::from("acp"), OsString::from("--pure")],
+                    vars: prep.vars.clone(),
+                    cwd: prep.cwd.clone(),
+                })
             })
         });
         let events = collect_events(run).await;
@@ -1096,10 +1115,12 @@ done
         let mut t = sample_task(None);
         t.model = None;
         let answer = run(AiBackend::ClaudeCode, env.clone(), t, |_t, prep| {
-            Ok(AcpSpec {
-                args: vec![OsString::from("acp")],
-                vars: prep.vars.clone(),
-                cwd: prep.cwd.clone(),
+            Box::pin(async move {
+                Ok(AcpSpec {
+                    args: vec![OsString::from("acp")],
+                    vars: prep.vars.clone(),
+                    cwd: prep.cwd.clone(),
+                })
             })
         })
         .finish()
@@ -1112,10 +1133,12 @@ done
         let mut t2 = sample_task(Some(ws));
         t2.model = None;
         let answer2 = run(AiBackend::ClaudeCode, env, t2, |_t, prep| {
-            Ok(AcpSpec {
-                args: vec![OsString::from("acp")],
-                vars: prep.vars.clone(),
-                cwd: prep.cwd.clone(),
+            Box::pin(async move {
+                Ok(AcpSpec {
+                    args: vec![OsString::from("acp")],
+                    vars: prep.vars.clone(),
+                    cwd: prep.cwd.clone(),
+                })
             })
         })
         .finish()
@@ -1154,13 +1177,15 @@ done
 "#;
         write_fake_acp(&bin, "claude", ok_script);
         let env = fake_env(tmp.path(), &bin, &log);
-        let st = status(
+        let probed = status(
             &env,
             AiBackend::ClaudeCode,
             &[OsString::from("acp")],
             vec![],
         )
         .await;
+        assert!(probed.initialized);
+        let st = probed.status;
         assert_eq!(st.signed_in, SignIn::Unknown);
         assert_eq!(st.install.unwrap().version.as_deref(), Some("1.9.2"));
         assert!(st.models.is_empty());
@@ -1214,22 +1239,26 @@ while IFS= read -r line; do
 done
 "#;
         write_fake_acp(&bin, "claude", session_auth_fail_script);
-        let st_session_auth = status(
+        let probed_session_auth = status(
             &env,
             AiBackend::ClaudeCode,
             &[OsString::from("acp")],
             vec![],
         )
         .await;
+        assert!(probed_session_auth.initialized);
+        let st_session_auth = probed_session_auth.status;
         assert_eq!(st_session_auth.signed_in, SignIn::Unknown);
         assert!(st_session_auth.models.is_empty());
         let mut t = sample_task(None);
         t.model = None;
         let run_auth = run(AiBackend::ClaudeCode, env.clone(), t, |_t, prep| {
-            Ok(AcpSpec {
-                args: vec![OsString::from("acp")],
-                vars: prep.vars.clone(),
-                cwd: prep.cwd.clone(),
+            Box::pin(async move {
+                Ok(AcpSpec {
+                    args: vec![OsString::from("acp")],
+                    vars: prep.vars.clone(),
+                    cwd: prep.cwd.clone(),
+                })
             })
         })
         .finish()
@@ -1252,13 +1281,15 @@ while IFS= read -r line; do
 done
 "#;
         write_fake_acp(&bin, "claude", auth_fail_script);
-        let st2 = status(
+        let probed2 = status(
             &env,
             AiBackend::ClaudeCode,
             &[OsString::from("acp")],
             vec![],
         )
         .await;
+        assert!(!probed2.initialized);
+        let st2 = probed2.status;
         assert_eq!(st2.signed_in, SignIn::No);
         assert!(st2.models.is_empty());
     }
@@ -1298,10 +1329,12 @@ done
         t.limits.total = Duration::from_secs(10);
         t.limits.idle = Duration::from_secs(10);
         let run = run(AiBackend::ClaudeCode, env, t, |_t, prep| {
-            Ok(AcpSpec {
-                args: vec![OsString::from("acp")],
-                vars: prep.vars.clone(),
-                cwd: prep.cwd.clone(),
+            Box::pin(async move {
+                Ok(AcpSpec {
+                    args: vec![OsString::from("acp")],
+                    vars: prep.vars.clone(),
+                    cwd: prep.cwd.clone(),
+                })
             })
         });
         let stop = run.stop_handle();
@@ -1372,10 +1405,12 @@ done
         t.model = None;
         t.limits.max_line = 200;
         let res = run(AiBackend::ClaudeCode, env.clone(), t, |_t, prep| {
-            Ok(AcpSpec {
-                args: vec![OsString::from("acp")],
-                vars: prep.vars.clone(),
-                cwd: prep.cwd.clone(),
+            Box::pin(async move {
+                Ok(AcpSpec {
+                    args: vec![OsString::from("acp")],
+                    vars: prep.vars.clone(),
+                    cwd: prep.cwd.clone(),
+                })
             })
         })
         .finish()
@@ -1404,10 +1439,12 @@ done
         t2.limits.idle = Duration::from_millis(200);
         t2.limits.total = Duration::from_secs(3);
         let res2 = run(AiBackend::ClaudeCode, env, t2, |_t, prep| {
-            Ok(AcpSpec {
-                args: vec![OsString::from("acp")],
-                vars: prep.vars.clone(),
-                cwd: prep.cwd.clone(),
+            Box::pin(async move {
+                Ok(AcpSpec {
+                    args: vec![OsString::from("acp")],
+                    vars: prep.vars.clone(),
+                    cwd: prep.cwd.clone(),
+                })
             })
         })
         .finish()
@@ -1446,10 +1483,12 @@ done
         let mut t = sample_task(None);
         t.model = None;
         let res = run(AiBackend::ClaudeCode, env.clone(), t, |_t, prep| {
-            Ok(AcpSpec {
-                args: vec![OsString::from("acp")],
-                vars: prep.vars.clone(),
-                cwd: prep.cwd.clone(),
+            Box::pin(async move {
+                Ok(AcpSpec {
+                    args: vec![OsString::from("acp")],
+                    vars: prep.vars.clone(),
+                    cwd: prep.cwd.clone(),
+                })
             })
         })
         .finish()
@@ -1478,10 +1517,12 @@ done
         let mut t2 = sample_task(None);
         t2.model = None;
         let res2 = run(AiBackend::ClaudeCode, env, t2, |_t, prep| {
-            Ok(AcpSpec {
-                args: vec![OsString::from("acp")],
-                vars: prep.vars.clone(),
-                cwd: prep.cwd.clone(),
+            Box::pin(async move {
+                Ok(AcpSpec {
+                    args: vec![OsString::from("acp")],
+                    vars: prep.vars.clone(),
+                    cwd: prep.cwd.clone(),
+                })
             })
         })
         .finish()

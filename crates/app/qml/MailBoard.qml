@@ -53,8 +53,13 @@ ColumnLayout {
         return columnList().find(c => c.threads.rowOf(thread) >= 0)?.threads ?? null
     }
 
-    // The column takes the board's current row. It is active before the old one loses its row, so
-    // the reader goes from thread to thread, never through none.
+    function accountOf(thread) {
+        return columnList().find(c => c.threads.rowOf(thread) >= 0)?.accountId ?? -1
+    }
+
+    // The column takes the board's current row: once its row's thread is known (`currentThread`; the
+    // list changes its index first), and before the old one loses its row, so the reader goes from
+    // thread to thread, never through none.
     function activate(column) {
         wanted = -1
         const old = activeColumn
@@ -64,26 +69,36 @@ ColumnLayout {
     function select(column, row) {
         column.currentIndex = row
         column.listView.positionViewAtIndex(row, ListView.Contain)
+        // The keys follow the current row, when the board has them.
+        if (shell.inside(board.Window.activeFocusItem, board)) column.listView.forceActiveFocus(Qt.OtherFocusReason)
         Qt.callLater(reveal)
     }
 
-    // A thread to make current: at once, or when its column has read its rows (the board shows
-    // again after another mailbox).
+    // A thread to make current: at once, or when its column has read as far as its row (the board
+    // shows again after another mailbox). `account`: its column, when known; else all of them.
     property real wanted: -1
-    function selectThread(thread) {
+    property real wantedAccount: -1
+    function selectThread(thread, account = -1) {
         wanted = thread
+        wantedAccount = account
         selectWanted()
     }
     function selectWanted() {
         if (wanted < 0) return
-        const list = columnList()
-        const column = list.find(c => c.threads.rowOf(wanted) >= 0)
+        const all = columnList()
+        const column = all.find(c => c.threads.rowOf(wanted) >= 0)
         if (column) {
             select(column, column.threads.rowOf(wanted))
-        } else if (list.length === accounts.length && list.every(c => c.localRead)) {
             wanted = -1
-            threadMissing()
+            return
         }
+        if (all.length < accounts.length) return
+        // Each column that can have it reads on, a page of this computer's mail at a time.
+        const known = all.filter(c => c.accountId === wantedAccount)
+        const waits = (known.length ? known : all).filter(c => !c.localRead || c.threads.loadMoreCached())
+        if (waits.length) return
+        wanted = -1
+        threadMissing()
     }
 
     // J and K, from the current row; with none, the first row of the board.
@@ -287,6 +302,8 @@ ColumnLayout {
             Repeater {
                 id: columns
                 model: board.accounts.length
+                // The column with the focus can be the one that goes.
+                onItemRemoved: Qt.callLater(board.shell.keepFocus)
                 BoardColumn {
                     required property int index
                     objectName: "boardColumn"
@@ -295,7 +312,7 @@ ColumnLayout {
                     Layout.minimumWidth: Theme.listWidthTight
                     Layout.preferredWidth: Theme.listWidthTight
                     Layout.maximumWidth: Number.POSITIVE_INFINITY
-                    onCurrentIndexChanged: if (currentIndex >= 0) board.activate(this)
+                    onCurrentThreadChanged: if (currentThread >= 0) board.activate(this)
                     onLoaded: board.selectWanted()
                     onCursorMoved: board.moved()
                     onThreadOpened: board.threadOpened(currentThread)

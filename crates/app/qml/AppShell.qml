@@ -236,6 +236,7 @@ AppFrame {
     property bool searchOnServer: true
     ThreadListModel {
         id: inbox
+        paused: root.boardView
         // The first rows arrive after the first sync: open the newest Thread.
         onThreadCountChanged: if (!root.draftsView && !root.restoringMailbox && root.pendingThread < 0 && !searching && !root.searchReturn && list.currentIndex < 0 && threadCount > 0 && root.addedAccount === "" && root.viewing === null) list.currentIndex = 0
     }
@@ -435,12 +436,12 @@ AppFrame {
     }
     // The search field is in the mailbox list: from the Board, the Unified Inbox shows it.
     function startSearch() {
-        if (boardView) go(-1, "inbox", "")
+        if (boardView) openMailbox("inbox")
         list.search.input.forceActiveFocus()
     }
     function searchSender(address) {
         if (!address) return
-        if (boardView) go(-1, "inbox", "")
+        if (boardView) openMailbox("inbox")
         list.search.text = ""
         list.search.chips = ['from:"' + address.replace(/"/g, "") + '"']
         list.search.input.forceActiveFocus()
@@ -747,6 +748,11 @@ AppFrame {
         value: compose.replying && stack.messageOf(compose.replyMessage)?.can_reply_list === true
     }
 
+    // Opens a mailbox of all accounts from a key or the palette; a compact window goes to its page.
+    function openMailbox(key) {
+        go(-1, key, "")
+        if (compact) showPage(1)
+    }
     // The mailbox on screen. `scope` is an account id, or -1 for all accounts; `mailbox`
     // a key (inbox, board, starred, sent, drafts, archive, spam, trash); `folder` a folder name.
     property real scope: -1
@@ -780,7 +786,7 @@ AppFrame {
         scope: root.scope
         looking: root.Window.active && root.visible && root.mailContentActive && (root.mailbox === "inbox" || root.boardView)
             && root.folder === "" && !inbox.searching && (!root.compact || root.page > 0)
-        shownInboxes: root.boardView ? root.board?.shownAccounts ?? [] : null
+        shownInboxes: root.boardView ? (boardPane.visible ? root.board?.shownAccounts ?? [] : []) : null
     }
     readonly property alias nav: sidebarState.nav
     // The sidebar's Outbox: its rows, but a send that counts down or leaves shows itself, not
@@ -995,7 +1001,7 @@ AppFrame {
     }
 
     KeyAction { action: "mail.goInbox"; enabled: root.mailKeys; onActivated: root.go(-1, "inbox", "") }
-    KeyAction { action: "mail.goBoard"; enabled: root.mailKeys && !root.singleAccount; onActivated: root.go(-1, "board", "") }
+    KeyAction { action: "mail.goBoard"; enabled: root.mailKeys && !root.singleAccount; onActivated: root.openMailbox("board") }
     KeyAction { action: "mail.goStarred"; enabled: root.mailKeys; onActivated: root.goHere("starred") }
     KeyAction { action: "mail.goSent"; enabled: root.mailKeys; onActivated: root.goHere("sent") }
     KeyAction { action: "mail.goDrafts"; enabled: root.mailKeys; onActivated: root.goHere("drafts") }
@@ -1120,11 +1126,17 @@ AppFrame {
         const destination = compact ? page : boardView ? (boardReading ? 2 : 1)
             : navigation.hasCompactPage ? page : thread >= 0 && !showSummary ? 2 : 1
         return { account: scope, key: mailbox, folder, thread, page: destination,
+                 column: boardView ? board?.accountOf(thread) ?? -1 : -1,
                  text: list.search.text, chips: list.search.chips.slice() }
     }
     function restoreReader(id) {
         if (id < 0) return false
         if (draftsView) return draftReaderThread === id
+        if (boardView) {
+            boardReading = true
+            board?.selectThread(id)
+            return boardReading // false: the thread left the board (onThreadMissing)
+        }
         const row = inbox.rowOf(id)
         if (row < 0) return false
         list.currentIndex = row
@@ -1137,7 +1149,7 @@ AppFrame {
         if (!boardView) setMailbox(-1, "board", "")
         const reading = target.page === 2 && target.thread >= 0
         boardReading = reading
-        if (reading) board?.selectThread(target.thread)
+        if (reading) board?.selectThread(target.thread, target.column)
         showPage(target.page)
         if (!compact) focusList()
     }
@@ -1173,9 +1185,13 @@ AppFrame {
         if (compact && page === 2 && pendingThread < 0 && pagedThread >= 0 && pagedThread !== currentThread
                 && (currentThread < 0 || (!draftsView && !listed(pagedThread))))
             showPage(1)
-        // The last thread of a column left it (archive, delete): nothing is open beside the Board.
-        else if (boardView && boardReading && currentThread < 0 && (board?.wanted ?? -1) < 0) boardReading = false
+        else if (boardReading && currentThread < 0) Qt.callLater(closeEmptyReader)
         pagedThread = currentThread
+    }
+    // The last thread of a column left it (archive, delete): nothing is open beside the Board. After
+    // this turn, when the change that took the current row away has ended.
+    function closeEmptyReader() {
+        if (boardView && currentThread < 0 && (board?.wanted ?? -1) < 0) boardReading = false
     }
     Shortcut {
         sequence: "Escape"

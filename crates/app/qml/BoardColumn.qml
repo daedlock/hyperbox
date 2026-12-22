@@ -20,7 +20,7 @@ ListPane {
     // The rows of this account were read: a thread that is not here now is not in the Inbox's
     // newest rows.
     property bool localRead: false
-    // The rows are in: after the first read, and after each change.
+    // Rows came in, or no more do: after the first read, each change and each older page.
     signal loaded()
 
     // The account can change in place: the columns follow the order of the accounts.
@@ -52,6 +52,8 @@ ListPane {
             column.loaded()
             Qt.callLater(column.nearEnd)
         }
+        onRowsInserted: Qt.callLater(column.loaded)
+        onListEndJsonChanged: Qt.callLater(column.loaded)
         onSendingConverged: (thread, messageId) => column.shell.compose.sends.listConverged(thread, messageId)
         onNotice: text => column.shell.compose.notify(text)
     }

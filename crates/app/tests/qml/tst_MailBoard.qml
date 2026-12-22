@@ -67,6 +67,7 @@ Item {
         WheelInput.sendAt(p.x, p.y, 0, 0, 0, 0, Qt.ScrollEnd, true, 0, clock += 400)
     }
     TestEvent { id: events }
+    SignalSpy { id: readerSwitch; target: test.shell; signalName: "boardReadingChanged" }
 
     // The steps set its width.
     RailedShell { id: workspace; width: 1440; height: 900 }
@@ -144,7 +145,27 @@ Item {
                   keys(Qt.Key_Z)
               } },
             { what: "Z brings it back to its column", until: () => column("Fastmail").threads.rowOf(test.before.thread) >= 0,
-              then: () => keys(Qt.Key_Escape) },
+              then: () => {
+                  check(shell.readerPane.visible, "the reader stayed open")
+                  readerSwitch.clear()
+                  keys(Qt.Key_Right)
+              } },
+            { what: "Right with a thread open: the next column's thread", until: () => current() === "Work" && shell.thread !== null
+                  && shell.thread.subject === subject(column("Work"), column("Work").currentIndex),
+              then: () => {
+                  test.before = { thread: shell.currentThread }
+                  clickRow(column("Fastmail"), 0)
+              } },
+            { what: "a click in another column", until: () => shell.thread?.subject === "Re: March invoice",
+              then: () => {
+                  check(readerSwitch.count === 0, "the reader never closed on the way, got " + readerSwitch.count)
+                  shell.navigateBack()
+              } },
+            { what: "Back: the thread of the column before", until: () => shell.readerPane.visible && shell.currentThread === test.before.thread,
+              then: () => {
+                  clickRow(column("Fastmail"), 0)
+                  keys(Qt.Key_Escape)
+              } },
             { what: "Esc closes the thread", until: () => !shell.readerPane.visible,
               then: () => {
                   press(findBy(board, c => c.objectName === "refreshMailButton"))
@@ -175,6 +196,7 @@ Item {
                   && shell.thread !== null,
               then: () => {
                   check(current() === "Work", "its row is current again, got " + current())
+                  check(shell.inside(test.Window.activeFocusItem, column("Work")), "the keys go to its column, not to the first")
                   keys(Qt.Key_Slash)
               } },
             { what: "/: the search is in the Unified Inbox", until: () => !shell.boardView && shell.mailbox === "inbox" && shell.listPane.search.input.activeFocus,
@@ -226,8 +248,22 @@ Item {
                   check(shell.page === 2, "J stays on the thread's page")
               } },
             { what: "J: the next thread of the column", until: () => shell.thread?.subject === subject(column("Work"), 1),
-              then: () => press(toolbarButton("Back to list")) },
+              then: () => {
+                  test.before = { thread: shell.currentThread }
+                  press(toolbarButton("Back to list"))
+              } },
             { what: "back to the board", until: () => shell.page === 1 && board.visible,
+              then: () => {
+                  keys(Qt.Key_K)
+                  check(shell.currentThread !== test.before.thread, "another row is current")
+                  shell.navigateForward()
+              } },
+            { what: "Forward opens the thread that was open", until: () => shell.page === 2 && shell.boardReading && shell.currentThread === test.before.thread,
+              then: () => {
+                  shell.showPage(0)
+                  keys(Qt.Key_G, Qt.Key_B)
+              } },
+            { what: "G B on the Mailboxes page shows the board", until: () => shell.page === 1 && board.visible && !shell.boardReading,
               then: () => {
                   workspace.width = 1440
               } },

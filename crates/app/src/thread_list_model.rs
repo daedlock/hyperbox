@@ -84,6 +84,10 @@ pub mod qobject {
         // While true, a reload's rows wait (at most `HOLD_CAP`): rows that slide to their new
         // places never meet a second change. `setSending` applies at once.
         #[qproperty(bool, hold, READ, WRITE = set_hold, NOTIFY)]
+        // While true the list is behind the Board: it keeps its rows, reads nothing and watches
+        // no folder, so the Board's columns alone own the accounts' folders. It reads its mailbox
+        // again after.
+        #[qproperty(bool, paused, READ, WRITE = set_paused, NOTIFY)]
         type ThreadListModel = super::ThreadListModelRust;
     }
 
@@ -288,6 +292,8 @@ pub mod qobject {
 
         fn set_hold(self: Pin<&mut ThreadListModel>, hold: bool);
 
+        fn set_paused(self: Pin<&mut ThreadListModel>, paused: bool);
+
         /// The rows of the view are on screen: after the first read of a new view, and after
         /// each reload.
         #[qsignal]
@@ -403,6 +409,7 @@ pub struct ThreadListModelRust {
     sending_extra: HashSet<ThreadId>,
     /// The sends whose `sendingConverged` went out.
     converged: HashSet<String>,
+    paused: bool,
     hold: bool,
     /// The newest reload that waits for the end of the hold, and when the hold began.
     held: Option<Loaded>,
@@ -706,7 +713,7 @@ impl cxx_qt::Initialize for qobject::ThreadListModel {
 impl qobject::ThreadListModel {
     /// Reads the loaded rows again (at least one page) and applies them in place.
     fn reload(mut self: Pin<&mut Self>) {
-        if self.searching && !self.query_error.is_empty() {
+        if self.paused || self.searching && !self.query_error.is_empty() {
             return;
         }
         if self.server.local.is_some() {
@@ -1073,6 +1080,22 @@ impl qobject::ThreadListModel {
             });
         } else {
             self.release_held();
+        }
+    }
+
+    fn set_paused(mut self: Pin<&mut Self>, paused: bool) {
+        if self.paused == paused {
+            return;
+        }
+        self.as_mut().rust_mut().paused = paused;
+        self.as_mut().paused_changed();
+        if paused {
+            // Drops the folders, and with the new generation every answer still on its way: it
+            // would open them again.
+            self.as_mut().close_folders();
+            self.as_mut().rust_mut().generation += 1;
+        } else {
+            self.reload();
         }
     }
 

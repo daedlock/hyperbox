@@ -54,7 +54,7 @@ QtObject {
         const target = next[next.length - 1]
         next = next.slice(0, -1)
         if (shell.compact && target.fromCompactBack) {
-            if (target.page !== 2 || shell.restoreReader(target.thread)) shell.showPage(target.page)
+            if (target.page !== 2 || shell.restoreReader(target.thread, target.place)) shell.showPage(target.page)
             return
         }
         previous = previous.concat(shell.mailLocation()).slice(-100)

@@ -11,29 +11,22 @@ ListPane {
     id: column
 
     required property Item shell
-    // The account ({ id, name, tone, unread, iconPath, letter, avatar }), or null while it leaves.
-    required property var account
-    readonly property real accountId: account?.id ?? -1
+    required property real accountId
+    // { id, name, tone, unread, iconPath, letter, avatar }, or null while it leaves.
+    readonly property var account: shell.nav.accounts.find(a => a.id === accountId) ?? null
     readonly property alias threads: inbox
     // The thread of the current row, or -1. From the row itself, as AppShell's `currentThread`.
     readonly property real currentThread: listView.currentItem?.model.threadId ?? -1
     // The rows of this account were read: a thread that is not here now is not in the Inbox's
     // newest rows.
     property bool localRead: false
+    // This computer's mail did not read: no rows come until a retry. A folder that only the server
+    // did not give still has its list end.
+    readonly property bool readFailed: inbox.folderError !== "" && inbox.listEndJson === ""
     // Rows came in, or no more do: after the first read, each change and each older page.
     signal loaded()
 
-    // The account can change in place: the columns follow the order of the accounts.
-    property bool made: false
-    onAccountIdChanged: if (made) open()
     Component.onCompleted: {
-        made = true
-        open()
-    }
-    function open() {
-        if (accountId < 0) return
-        currentIndex = -1
-        localRead = false
         inbox.setView(accountId, "inbox", "")
         showSends()
     }
@@ -54,6 +47,7 @@ ListPane {
         }
         onRowsInserted: Qt.callLater(column.loaded)
         onListEndJsonChanged: Qt.callLater(column.loaded)
+        onFolderErrorChanged: Qt.callLater(column.loaded)
         onSendingConverged: (thread, messageId) => column.shell.compose.sends.listConverged(thread, messageId)
         onNotice: text => column.shell.compose.notify(text)
     }

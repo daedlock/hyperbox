@@ -1126,15 +1126,16 @@ AppFrame {
         const destination = compact ? page : boardView ? (boardReading ? 2 : 1)
             : navigation.hasCompactPage ? page : thread >= 0 && !showSummary ? 2 : 1
         return { account: scope, key: mailbox, folder, thread, page: destination,
-                 column: boardView ? board?.accountOf(thread) ?? -1 : -1,
+                 place: boardView ? board?.placeOf(thread) ?? null : null,
                  text: list.search.text, chips: list.search.chips.slice() }
     }
-    function restoreReader(id) {
+    // `place`: where the thread was on the Board (`mailLocation`).
+    function restoreReader(id, place = null) {
         if (id < 0) return false
         if (draftsView) return draftReaderThread === id
         if (boardView) {
             boardReading = true
-            board?.selectThread(id)
+            board?.selectThread(id, place)
             return boardReading // false: the thread left the board (onThreadMissing)
         }
         const row = inbox.rowOf(id)
@@ -1149,8 +1150,9 @@ AppFrame {
         if (!boardView) setMailbox(-1, "board", "")
         const reading = target.page === 2 && target.thread >= 0
         boardReading = reading
-        if (reading) board?.selectThread(target.thread, target.column)
-        showPage(target.page)
+        if (reading) board?.selectThread(target.thread, target.place)
+        // The thread is gone (onThreadMissing): the board alone.
+        showPage(reading && !boardReading ? 1 : target.page)
         if (!compact) focusList()
     }
     function restoreLocation(target) {

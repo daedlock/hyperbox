@@ -53,8 +53,10 @@ ColumnLayout {
         return columnList().find(c => c.threads.rowOf(thread) >= 0)?.threads ?? null
     }
 
-    function accountOf(thread) {
-        return columnList().find(c => c.threads.rowOf(thread) >= 0)?.accountId ?? -1
+    // Where `thread` is now, for the way back to it (`selectThread`), or null.
+    function placeOf(thread) {
+        const column = columnList().find(c => c.threads.rowOf(thread) >= 0)
+        return column ? { account: column.accountId, row: column.threads.rowOf(thread) } : null
     }
 
     // The column takes the board's current row: once its row's thread is known (`currentThread`; the
@@ -74,29 +76,28 @@ ColumnLayout {
         Qt.callLater(reveal)
     }
 
-    // A thread to make current: at once, or when its column has read as far as its row (the board
-    // shows again after another mailbox). `account`: its column, when known; else all of them.
+    // A thread to make current again: at once, or when its column has read as far as its row (the
+    // board shows again after another mailbox). `place`: where it was (`placeOf`).
     property real wanted: -1
-    property real wantedAccount: -1
-    function selectThread(thread, account = -1) {
+    property var wantedPlace: null
+    function selectThread(thread, place) {
         wanted = thread
-        wantedAccount = account
+        wantedPlace = place
         selectWanted()
     }
     function selectWanted() {
         if (wanted < 0) return
-        const all = columnList()
-        const column = all.find(c => c.threads.rowOf(wanted) >= 0)
-        if (column) {
-            select(column, column.threads.rowOf(wanted))
+        const column = columnList().find(c => c.accountId === wantedPlace?.account)
+        const row = column?.threads.rowOf(wanted) ?? -1
+        if (row >= 0) {
+            select(column, row)
             wanted = -1
             return
         }
-        if (all.length < accounts.length) return
-        // Each column that can have it reads on, a page of this computer's mail at a time.
-        const known = all.filter(c => c.accountId === wantedAccount)
-        const waits = (known.length ? known : all).filter(c => !c.localRead || c.threads.loadMoreCached())
-        if (waits.length) return
+        // The column reads on, a page of this computer's mail at a time, to a page past the row
+        // where the thread was: new mail moves it down. Further down it is not worth the reads.
+        if (column && !column.readFailed && (!column.localRead
+                || column.listView.count < wantedPlace.row + 50 && column.threads.loadMoreCached())) return
         wanted = -1
         threadMissing()
     }
@@ -297,18 +298,20 @@ ColumnLayout {
             width: view.contentWidth
             height: view.height
             spacing: board.shell.islandGap
-            // A count, not the accounts: the shell reads them again on each new mail, and a list
-            // model would make every column again.
+            // By account, in place: the shell reads the accounts again on each new mail, and a list or
+            // a count as the model would make every column again when one comes or goes.
             Repeater {
                 id: columns
-                model: board.accounts.length
-                // The column with the focus can be the one that goes.
-                onItemRemoved: Qt.callLater(board.shell.keepFocus)
+                model: KeyedListModel { entries: board.accounts.map(a => ({ entryKey: String(a.id), accountId: a.id })) }
+                // The column that goes can hold the current row and the focus: the keys go to one that
+                // stays.
+                onItemRemoved: (index, column) => {
+                    const hadFocus = board.shell.inside(board.Window.activeFocusItem, column)
+                    if (board.activeColumn === column) board.activeColumn = null
+                    if (hadFocus) Qt.callLater(board.focusCurrent, Qt.OtherFocusReason)
+                }
                 BoardColumn {
-                    required property int index
-                    objectName: "boardColumn"
                     shell: board.shell
-                    account: board.accounts[index] ?? null
                     Layout.minimumWidth: Theme.listWidthTight
                     Layout.preferredWidth: Theme.listWidthTight
                     Layout.maximumWidth: Number.POSITIVE_INFINITY

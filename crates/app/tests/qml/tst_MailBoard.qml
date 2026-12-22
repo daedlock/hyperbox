@@ -268,12 +268,31 @@ Item {
                   workspace.width = 1440
               } },
             { what: "a wide window again: no thread is open", until: () => !shell.compact && board.visible && !shell.readerPane.visible,
+              then: () => clickRow(column("Work"), 0) },
+            { what: "a thread of Work, then one of Fastmail", until: () => shell.thread?.subject === subject(column("Work"), 0),
               then: () => {
+                  test.before = { thread: shell.currentThread }
+                  clickRow(column("Fastmail"), 0)
+              } },
+            { what: "the first one is archived meanwhile", until: () => shell.thread?.subject === "Re: March invoice",
+              then: () => {
+                  column("Work").threads.archive(test.before.thread)
+                  shell.navigateBack()
+              } },
+            { what: "Back to a thread that is gone: the board alone, not another thread", until: () => !shell.boardReading && !shell.readerPane.visible,
+              then: () => {
+                  clickRow(column("Work"), 0)
+                  keys(Qt.Key_Escape)
                   MailService.removeAccount(shell.nav.accounts[2].id)
               } },
-            { what: "an account goes: its column goes", until: () => board?.columnList().length === 2,
+            { what: "an account goes: its column goes", until: () => board?.columnList().length === 2 && shell.inside(test.Window.activeFocusItem, column("Gmail")),
               then: () => {
-                  check(board.columnList().map(c => c.title).join() === "Gmail,Fastmail", "the others stay")
+                  check(board.columnList().map(c => c.title + c.listView.count).join() === "Gmail5,Fastmail8", "the others stay with their rows, got "
+                        + board.columnList().map(c => c.title + c.listView.count))
+                  keys(Qt.Key_Down)
+              } },
+            { what: "the keys work on: they were in the column that went", until: () => current() === "Gmail",
+              then: () => {
                   MailService.removeAccount(shell.nav.accounts[1].id)
               } },
             { what: "one account: its Inbox, no board", until: () => shell.singleAccount && !shell.boardView && shell.mailbox === "inbox" && shell.listPane.visible,
@@ -281,9 +300,9 @@ Item {
                   shell.go(-1, "board", "")
                   check(!shell.boardView && shell.mailbox === "inbox", "one account has no board")
               } },
-            // The list makes its older-mail skeleton in the background: the test ends after it.
-            { what: "the list is at rest", until: () => findBy(shell.listPane, c => c.objectName === "listEndSkeleton")?.status !== Loader.Loading
-                  && shell.threads.threadCount === 5 },
+            // Parts that Qt makes in the background (a list's skeleton, an attachment): the test ends after them.
+            { what: "the window is at rest", until: () => shell.threads.threadCount === 5 && shell.thread !== null
+                  && !findBy(shell, c => c.asynchronous === true && c.sourceComponent !== undefined && c.status === Loader.Loading) },
         ]
     }
 }

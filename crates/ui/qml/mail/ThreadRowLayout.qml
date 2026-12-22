@@ -8,6 +8,9 @@ T.ItemDelegate {
     id: row
     property string density: "compact"
     readonly property bool comfortable: density === "comfortable"
+    // A narrow list (a column of the Board): less room at the sides and around the lead, and in
+    // Comfortable the subject line runs on under the meta, so most subjects fit.
+    property bool narrow: false
     readonly property int rowHeight: comfortable ? Theme.rowComfortable : Theme.rowCompact
     property alias leadItems: leadCell.data
     property Component avatarComponent
@@ -26,9 +29,10 @@ T.ItemDelegate {
     implicitWidth: Math.round(Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding))
     implicitHeight: Math.round(Math.max(rowHeight, implicitContentHeight + topPadding + bottomPadding))
     // .hb-thread: margin 0 12px, padding 0 8px 0 10px (owner, 2026-11-12: the checkbox needs room).
-    leftInset: 12
-    rightInset: 12
-    leftPadding: leftInset + 10
+    // Narrow: margin 0 6px, padding 0 8px 0 6px, so the lead stands under the list's title.
+    leftInset: narrow ? 6 : 12
+    rightInset: narrow ? 6 : 12
+    leftPadding: leftInset + (narrow ? 6 : 10)
     rightPadding: rightInset + 8
     topPadding: 0
     bottomPadding: 0
@@ -47,6 +51,7 @@ T.ItemDelegate {
 
         // The avatar and its skeleton occupy this cell in both densities.
         Loader {
+            Layout.leftMargin: row.narrow ? 6 - row.spacing : 0 // 6 px after the lead
             Layout.preferredWidth: row.avatarSize
             Layout.minimumWidth: row.avatarSize
             Layout.maximumWidth: row.avatarSize
@@ -81,6 +86,7 @@ T.ItemDelegate {
                 Layout.fillWidth: true
                 Layout.fillHeight: false
                 Layout.minimumWidth: 0
+                Layout.rightMargin: row.narrow && row.comfortable ? -(metaCell.implicitWidth + row.spacing) : 0
                 spacing: 0
             }
         }

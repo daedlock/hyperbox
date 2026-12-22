@@ -6,7 +6,11 @@ How to use the parts of Hyperbox that need more than one line. For a first look,
 
 With two accounts or more, **Board** (under Unified Inbox in the sidebar, or <kbd>G</kbd> <kbd>B</kbd>) shows every inbox at the same time, each account in its own column. The columns follow the order of your accounts in **Settings → Accounts**. An account that you keep out of the Unified Inbox has a column too.
 
-Click a thread to read it beside the board; <kbd>Esc</kbd> closes it. <kbd>J</kbd> and <kbd>K</kbd> move in a column, <kbd>←</kbd> and <kbd>→</kbd> go to the next column, and the keys for archive, star, move and delete work as in every list. When the columns do not fit, scroll sideways with two fingers or <kbd>Shift</kbd> and the mouse wheel. Search opens the Unified Inbox.
+Click a thread to read it beside the board; <kbd>Esc</kbd> closes it. While a thread is open and the columns need the room, the sidebar closes; <kbd>L</kbd> brings it back. <kbd>J</kbd> and <kbd>K</kbd> move in a column, <kbd>←</kbd> and <kbd>→</kbd> go to the next column, and the keys for archive, star, move and delete work as in every list.
+
+Select threads with <kbd>X</kbd>, their checkbox or <kbd>Ctrl</kbd> click, also in more than one column, then archive, star or delete them together. Move needs threads of one account. <kbd>Ctrl</kbd> <kbd>A</kbd> selects the threads of one column.
+
+When the columns do not fit, scroll sideways with two fingers or <kbd>Shift</kbd> and the mouse wheel. Search opens the Unified Inbox.
 
 ## Google Calendar
 

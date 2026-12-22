@@ -30,6 +30,8 @@ ColumnLayout {
     readonly property real currentThread: activeColumn?.currentThread ?? -1
     // The width at which every column has its least width: beside the reader the board takes no more.
     readonly property real tightWidth: lanes.implicitWidth
+    // The width the board comes to rest at while the shell's panes still move; 0 when they do not.
+    property real restWidth: 0
     // The accounts whose column shows, at least by half: their new mail is looked at. Through a
     // text, so a scroll that changes nothing says nothing.
     readonly property string shownIds: {
@@ -58,6 +60,20 @@ ColumnLayout {
         const column = columnList().find(c => c.threads.rowOf(thread) >= 0)
         return column ? { account: column.accountId, row: column.threads.rowOf(thread) } : null
     }
+
+    // The checked threads of all columns as one selection, in the shape of ThreadListModel's
+    // selectionJson. The column checked last comes first: its card is on top of the summary's deck.
+    property Item checkedColumn: null
+    readonly property int checkedCount: columnList().reduce((n, c) => n + c.threads.checkedCount, 0)
+    readonly property var selection: {
+        const parts = columnList().filter(c => c.threads.checkedCount > 0)
+            .sort((a, b) => (b === checkedColumn) - (a === checkedColumn)).map(c => JSON.parse(c.threads.selectionJson))
+        if (parts.length === 0) return {}
+        const all = key => [...new Set(parts.reduce((list, part) => list.concat(part[key]), []))]
+        return { ids: all("ids"), accounts: all("accounts"), senders: all("senders"), deck: all("deck"),
+                 unread: parts.some(part => part.unread), starred: parts.every(part => part.starred) }
+    }
+    function clearChecked() { for (const column of columnList()) column.threads.clearChecked() }
 
     // The column takes the board's current row: once its row's thread is known (`currentThread`; the
     // list changes its index first), and before the old one loses its row, so the reader goes from
@@ -176,7 +192,7 @@ ColumnLayout {
         const column = activeColumn
         if (!column) return
         const at = slide.running ? slide.to : view.contentX
-        if (column.x >= at - 1 && column.x + column.width <= at + view.width + 1) return
+        if (column.x >= at - 1 && column.x + column.width <= at + Math.max(view.width, restWidth) + 1) return
         slideTo(Math.min(column.x, maxX), Theme.duration.base * Theme.motionScale)
     }
     // A wheel notch: one column, from where the board is or goes.
@@ -241,6 +257,19 @@ ColumnLayout {
             text: qsTr("%1 unread").arg(unread.toLocaleString(Format.locale, "f", 0))
         }
         Item { Layout.fillWidth: true }
+        // The sync state of the whole board, as the footer of a list. An account with a problem of
+        // its own says so in its column.
+        SyncActivity {
+            readonly property var status: board.shell.mailStatus
+            objectName: "boardSync"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.maximumWidth: implicitWidth
+            below: true
+            activities: status.syncActivities
+            textColor: status.allOffline ? Theme.warning : Theme.fgSubtle
+            text: status.syncing ? qsTr("Syncing…") : status.problem === null || status.allOffline ? status.viewStatus : ""
+        }
         RefreshButton {
             refreshing: board.shell.mailStatus.refreshing
             onRefreshRequested: {
@@ -317,6 +346,7 @@ ColumnLayout {
                     Layout.maximumWidth: Number.POSITIVE_INFINITY
                     onCurrentThreadChanged: if (currentThread >= 0) board.activate(this)
                     onLoaded: board.selectWanted()
+                    onChecksChanged: board.checkedColumn = this
                     onCursorMoved: board.moved()
                     onThreadOpened: board.threadOpened(currentThread)
                 }

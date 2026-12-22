@@ -10,6 +10,8 @@ ColumnLayout {
 
     property int rows: 6
     property string density: "compact"
+    // The rows of a narrow list (ThreadRowLayout).
+    property bool narrow: false
     readonly property int rowHeight: density === "comfortable" ? Theme.rowComfortable : Theme.rowCompact
     // The wait before the rows show, in ms (Theme.timing.delaySkeleton).
     property int delay: Theme.timing.delaySkeleton
@@ -59,6 +61,7 @@ ColumnLayout {
             required property int index
             readonly property var barWidths: root.widths[index % root.widths.length]
             density: root.density
+            narrow: root.narrow
             Layout.fillWidth: true
             enabled: false
             focusPolicy: Qt.NoFocus

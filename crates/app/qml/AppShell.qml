@@ -61,7 +61,7 @@ AppFrame {
     // The rail shows beside the shell, except on a narrow window's list and thread pages (S10).
     readonly property bool railShown: !compact || page === 0
     // The rail's sidebar button: "Collapse sidebar" while the panel shows.
-    readonly property bool panelShown: docked ? sidebarExpanded : overlay.visible
+    readonly property bool panelShown: docked ? sidebarShown : overlay.visible
     property int lastMailPage: 1
     // Settings opened from the rail give the focus back to the rail (Main.qml); from the mail,
     // to where it was.
@@ -146,10 +146,16 @@ AppFrame {
     // Multi-select (Hyperbox UI ActionBar README): the checked threads (see
     // ThreadListModel selectionJson). While some are checked, J and K move only the keyboard
     // cursor and the reader shows the summary; Enter opens the cursor's thread (`openedThread`).
-    readonly property var selection: JSON.parse(inbox.selectionJson || "{}")
-    readonly property bool selecting: inbox.checkedCount > 0 && !draftsView
-    // The Drafts and the Board have no multi-select.
-    readonly property bool selectable: !draftsView && !boardView
+    // On the Board the selection goes over all its columns.
+    readonly property var selection: boardView ? board?.selection ?? {} : JSON.parse(inbox.selectionJson || "{}")
+    readonly property int checkedCount: boardView ? board?.checkedCount ?? 0 : inbox.checkedCount
+    readonly property bool selecting: checkedCount > 0 && !draftsView
+    function clearChecked() { boardView ? board?.clearChecked() : inbox.clearChecked() }
+    // The lists of threads on screen, and the one the keys work in with its model: the mailbox list,
+    // or the column of the Board that has the current row.
+    function threadPanes() { return boardView ? board?.columnList() ?? [] : [list] }
+    readonly property Item rowsPane: boardView ? board?.activeColumn ?? null : list
+    readonly property var rowsThreads: boardView ? board?.activeColumn?.threads ?? null : inbox
     property real openedThread: -1
     readonly property bool showSummary: selecting && openedThread !== currentThread
     onSelectingChanged: {
@@ -281,11 +287,10 @@ AppFrame {
         id: prepareNeighbors
         interval: Theme.duration.slow + 50
         onTriggered: {
-            const threads = root.boardView ? root.board?.activeColumn?.threads : inbox
-            const i = (root.boardView ? root.board?.activeColumn : list)?.currentIndex ?? -1
-            if (!threads || i < 0) return
-            root.prepareThread(threads.threadId(i + 1))
-            root.prepareThread(threads.threadId(i - 1))
+            const i = root.rowsPane?.currentIndex ?? -1
+            if (i < 0) return
+            root.prepareThread(root.rowsThreads.threadId(i + 1))
+            root.prepareThread(root.rowsThreads.threadId(i - 1))
         }
     }
     // A thread likely next is read ahead, and the page of its newest message is made on the reader's
@@ -385,14 +390,16 @@ AppFrame {
     function removeTogether(rows, kind, destination = -1, name = "") {
         if (removal) return
         const ids = rows.map(r => r.id)
-        const at = ids.map(id => inbox.rowOf(id)).filter(i => i >= 0)
+        const at = ids.map(id => rowsThreads?.rowOf(id) ?? -1).filter(i => i >= 0)
         let next = -1
-        for (let i = Math.max(...at) + 1; i < list.listView.count && next < 0; i++)
-            if (!ids.includes(inbox.threadId(i))) next = inbox.threadId(i)
-        for (let i = Math.min(...at) - 1; i >= 0 && next < 0; i--)
-            if (!ids.includes(inbox.threadId(i))) next = inbox.threadId(i)
+        if (at.length > 0) {
+            for (let i = Math.max(...at) + 1; i < rowsPane.listView.count && next < 0; i++)
+                if (!ids.includes(rowsThreads.threadId(i))) next = rowsThreads.threadId(i)
+            for (let i = Math.min(...at) - 1; i >= 0 && next < 0; i--)
+                if (!ids.includes(rowsThreads.threadId(i))) next = rowsThreads.threadId(i)
+        }
         removal = { rows, kind, destination, name, next }
-        list.leavingThreads = ids
+        for (const pane of threadPanes()) pane.leavingThreads = ids
         fadeRows.restart()
     }
     Timer {
@@ -404,14 +411,16 @@ AppFrame {
         const r = removal
         removal = null
         for (const row of r.rows) {
-            if (r.kind === "archive") inbox.archive(row.id)
-            else if (r.kind === "delete") inbox.trash(row.id)
-            else if (r.kind === "inbox") inbox.moveTo(row.id, row.inboxId, row.inSpam ? row.spamId : row.inTrash ? row.trashId : actions.sourceFolder(row))
-            else inbox.moveTo(row.id, r.destination, actions.sourceFolder(row))
+            const threads = modelOf(row.id)
+            if (r.kind === "archive") threads.archive(row.id)
+            else if (r.kind === "delete") threads.trash(row.id)
+            else if (r.kind === "inbox") threads.moveTo(row.id, row.inboxId, row.inSpam ? row.spamId : row.inTrash ? row.trashId : actions.sourceFolder(row))
+            else threads.moveTo(row.id, r.destination, actions.sourceFolder(row))
         }
-        list.leavingThreads = []
-        inbox.clearChecked()
-        if (r.next >= 0) list.currentIndex = inbox.rowOf(r.next)
+        for (const pane of threadPanes()) pane.leavingThreads = []
+        clearChecked()
+        const next = r.next >= 0 ? rowsThreads?.rowOf(r.next) ?? -1 : -1
+        if (next >= 0) rowsPane.currentIndex = next
         const n = r.rows.length
         const threads = n === 1 ? qsTr("1 thread") : qsTr("%1 threads").arg(n.toLocaleString(Format.locale, "f", 0))
         if (r.kind === "archive") {
@@ -474,12 +483,19 @@ AppFrame {
     KeyAction { action: "mail.star"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.toggleStar() }
     KeyAction { action: "mail.toggleRead"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.markUnread() }
     KeyAction { action: "mail.move"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: actions.runCurrent("move") }
-    KeyAction { action: "mail.select"; enabled: root.mailKeys && root.selectable && list.currentIndex >= 0; onActivated: inbox.toggleChecked(list.currentIndex) }
-    KeyAction { action: "mail.selectDown"; enabled: root.mailKeys && root.selectable && list.currentIndex >= 0; onActivated: root.extendSelection(1) }
-    KeyAction { action: "mail.selectUp"; enabled: root.mailKeys && root.selectable && list.currentIndex >= 0; onActivated: root.extendSelection(-1) }
+    readonly property bool canCheck: mailKeys && !draftsView && (rowsPane?.currentIndex ?? -1) >= 0
+    KeyAction { action: "mail.select"; enabled: root.canCheck; onActivated: root.rowsThreads.toggleChecked(root.rowsPane.currentIndex) }
+    KeyAction { action: "mail.selectDown"; enabled: root.canCheck; onActivated: root.extendSelection(1) }
+    KeyAction { action: "mail.selectUp"; enabled: root.canCheck; onActivated: root.extendSelection(-1) }
     // Ctrl A checks every thread only while the list has the focus: in the reader it selects the
     // mail's text, and in an editor it selects the text (a page takes no shortcut override).
-    KeyAction { action: "mail.selectAll"; enabled: root.mailKeys && root.selectable && root.inside(root.Window.activeFocusItem, list); onActivated: inbox.checkAll() }
+    // On the Board: every thread of the column with the focus.
+    KeyAction {
+        action: "mail.selectAll"
+        readonly property Item focused: root.threadPanes().find(p => root.inside(root.Window.activeFocusItem, p)) ?? null
+        enabled: root.mailKeys && !root.draftsView && focused !== null
+        onActivated: (root.boardView ? focused.threads : inbox).checkAll()
+    }
     // Enter opens the cursor's thread; the checks and the bar stay.
     KeyAction {
         action: "mail.open"
@@ -491,10 +507,10 @@ AppFrame {
     }
     // Shift J, Shift K: the cursor moves and the range runs from the anchor to it.
     function extendSelection(by) {
-        const from = list.currentIndex
-        const to = Math.max(0, Math.min(list.listView.count - 1, from + by))
-        list.currentIndex = to
-        inbox.checkRange(from, to)
+        const from = rowsPane.currentIndex
+        const to = Math.max(0, Math.min(rowsPane.listView.count - 1, from + by))
+        rowsPane.currentIndex = to
+        rowsThreads.checkRange(from, to)
     }
     KeyAction { action: "workspace.search"; enabled: root.mailKeys; onActivated: root.startSearch() }
     KeyAction { action: "workspace.next"; enabled: root.mailKeys; onActivated: root.next() }
@@ -548,16 +564,16 @@ AppFrame {
         // A popup sits in the window's overlay: it hides with the mail view (Settings, the
         // calendar) on its own, and shows again with the checks when the mail comes back.
         visible: root.mailContentActive && root.selecting && !root.paletteOpen && !commands.opened && root.removal === null
-        count: inbox.checkedCount
+        count: root.checkedCount
         place: root.mailbox === "trash" && root.folder === "" ? "trash"
-            : root.mailbox === "inbox" && root.folder === "" && !inbox.searching ? "inbox" : "folder"
+            : root.boardView || root.mailbox === "inbox" && root.folder === "" && !inbox.searching ? "inbox" : "folder"
         markLabel: root.selection.unread ? qsTr("Mark as read") : qsTr("Mark as unread")
         starLabel: root.selection.starred ? qsTr("Unstar") : qsTr("Star")
         moveBlocked: (root.selection.accounts?.length ?? 0) > 1 ? qsTr("Pick threads from one account to move them.") : ""
         // Delete forever needs the engine's call.
         deleteBlocked: place === "trash" ? qsTr("Delete forever is not available yet.") : ""
         menuOpen: actions.menu.visible && actions.fromBar
-        onClearClicked: inbox.clearChecked()
+        onClearClicked: root.clearChecked()
         onArchiveClicked: root.archive("selection_bar")
         onMoveClicked: actions.runCurrent("move", "selection_bar")
         onStarClicked: root.toggleStar("selection_bar")
@@ -807,7 +823,10 @@ AppFrame {
     // one account it is that account's Inbox, so it never shows.
     readonly property bool boardView: mailbox === "board"
     readonly property Item board: boardPane.item
-    onBoardViewChanged: Qt.callLater(keepFocus)
+    onBoardViewChanged: {
+        sidebarKept = false
+        Qt.callLater(keepFocus)
+    }
     onSingleAccountChanged: if (singleAccount && boardView) go(-1, "inbox", "")
     // A thread of the Board is open in the reader beside it.
     property bool boardReading: false
@@ -824,8 +843,23 @@ AppFrame {
         if (compact) showPage(2)
     }
     function closeBoardThread() {
+        openedThread = -1
         boardReading = false
         focusList()
+    }
+    // Beside an open thread the columns need the sidebar's place: it closes until the thread does,
+    // when they do not all fit with it. The person can open it again (L), and it stays so on the
+    // Board; `sidebarExpanded`, their own choice for the app, does not change.
+    readonly property bool sidebarYields: boardReading && docked
+        && width - sidebarChosenWidth - Theme.readerWidthMin < (board?.tightWidth ?? 0)
+    property bool sidebarKept: false
+    readonly property bool sidebarShown: sidebarExpanded && (!sidebarYields || sidebarKept)
+    // The Board's width beside an open thread: whole columns, as many as leave the reader its least
+    // width, so none is cut at the reader's edge.
+    readonly property real boardWidth: {
+        const room = width - (docked && sidebarShown ? sidebarShownWidth : 0) - readerMinimumWidth - 2 * islandGap
+        const columns = Math.max(1, Math.floor((room + islandGap) / (Theme.listWidthTight + islandGap)))
+        return Math.min(board?.tightWidth ?? 0, columns * (Theme.listWidthTight + islandGap) - islandGap)
     }
     // The model that lists `thread`: a column's on the Board, else the mailbox list's. An action on
     // the thread goes through it, so its row leaves at once.
@@ -1033,7 +1067,7 @@ AppFrame {
     // sidebar docks open (1288 px), the list and the reader may go to their tight widths, and the
     // reader padding to 24 px. The docked sidebar counts: width-expanded (1212 px) leaves out the
     // rail, and from there to 1288 px the reader ran past the window's edge.
-    readonly property bool tight: frameWidth < Theme.railWidth + (docked && sidebarExpanded ? Theme.sidebarWidth : 0) + Theme.listWidthMin + Theme.readerWidthMin
+    readonly property bool tight: frameWidth < Theme.railWidth + (docked && sidebarShown ? Theme.sidebarWidth : 0) + Theme.listWidthMin + Theme.readerWidthMin
     readonly property real readerMinimumWidth: compact ? 0 : tight ? Theme.readerWidthTight : Theme.readerWidthMin
     readonly property real windowMinimumWidth: Theme.widthCompact
 
@@ -1053,7 +1087,7 @@ AppFrame {
         stackMotion.stop()
         if (compact) {
             if (overlay.opened) page = 0
-            else if (boardView) page = boardReading ? 2 : 1
+            else if (boardView) page = boardReading && !showSummary ? 2 : 1
             else if (!navigation.hasCompactPage) page = currentThread >= 0 && !showSummary ? 2 : 1
             overlay.close()
         }
@@ -1066,7 +1100,7 @@ AppFrame {
     }
     // F6 and Shift F6 (sidebar.md "Keys"): the focus moves sidebar → list → reader and round.
     function focusRegion(step) {
-        const nav = docked && sidebarExpanded ? sidebar : appRail
+        const nav = docked && sidebarShown ? sidebar : appRail
         const regions = (nav ? [nav] : []).concat([listArea]).concat(pane.visible && currentThread >= 0 ? [pane] : [])
         const here = regions.findIndex(r => inside(Window.activeFocusItem, r))
         const next = regions[(here + step + regions.length) % regions.length]
@@ -1399,7 +1433,9 @@ AppFrame {
         if (compact) {
             showPage(page === 0 ? lastMailPage : 0, reason)
         } else if (docked) {
-            sidebarExpanded = !sidebarExpanded
+            const open = !sidebarShown
+            sidebarKept = open && sidebarYields
+            if (open || !sidebarYields) sidebarExpanded = open
             appRail?.focusToggle(reason)
         }
         else if (overlay.requested) overlay.close()
@@ -1445,7 +1481,7 @@ AppFrame {
     WorkspaceDockMotion {
         id: dockMotion
         width: root.sidebarShownWidth
-        expanded: root.docked && root.sidebarExpanded
+        expanded: root.docked && root.sidebarShown
         animate: root.docked && root.workspaceActive && root.visible
     }
     Item {
@@ -1479,7 +1515,7 @@ AppFrame {
                 width: fill ? parent.width : dockMotion.width
                 fill: root.compact
                 transform: Translate { x: root.compact ? 0 : dockMotion.panelShift }
-                enabled: root.workspaceActive && (root.compact || (root.docked && root.sidebarExpanded)) && !overlay.visible
+                enabled: root.workspaceActive && (root.compact || (root.docked && root.sidebarShown)) && !overlay.visible
                 visible: root.compact || dockMotion.visualWidth > 0
                 accounts: root.sidebarAccounts
                 selectedAccount: root.scope
@@ -1503,7 +1539,7 @@ AppFrame {
         PaneResizer {
             objectName: "sidebarResizer"
             anchors.rightMargin: sidebar.islandGap - 5
-            visible: root.docked && root.sidebarExpanded && !dockMotion.moving && !overlay.visible
+            visible: root.docked && root.sidebarShown && !dockMotion.moving && !overlay.visible
             value: root.sidebarChosenWidth
             shownValue: navColumn.width
             from: Theme.sidebarWidthMin
@@ -1730,7 +1766,15 @@ AppFrame {
     Keys.onEscapePressed: event => {
         if (!mailContentActive) { event.accepted = false; return }
         if (compact && page === 0) { showPage(lastMailPage); return }
-        if (boardView) { closeBoardThread(); return }
+        if (boardView) {
+            if (selecting && openedThread < 0) {
+                clearChecked()
+                focusList()
+            } else {
+                closeBoardThread()
+            }
+            return
+        }
         if (selecting && openedThread >= 0) {
             openedThread = -1
             if (compact && page === 2) showPage(1)
@@ -2001,13 +2045,13 @@ AppFrame {
         Layout.topMargin: root.islandGap
         Layout.bottomMargin: root.islandGap
         Layout.rightMargin: root.islandGap
-        // Beside the reader: as wide as its columns at their least width, and it gives way first,
-        // down to one column. The reader takes the rest.
+        // Beside the reader: whole columns at their least width, down to one. The reader takes the rest.
         Layout.minimumWidth: root.compact ? 0 : Theme.listWidthTight
-        Layout.preferredWidth: item?.tightWidth ?? Theme.listWidthTight
-        Layout.maximumWidth: root.readerSlot && !root.compact ? item?.tightWidth ?? Theme.listWidthTight : Number.POSITIVE_INFINITY
+        Layout.preferredWidth: root.boardWidth
+        Layout.maximumWidth: root.readerSlot && !root.compact ? root.boardWidth : Number.POSITIVE_INFINITY
         sourceComponent: MailBoard {
             shell: root
+            restWidth: root.readerSlot ? root.boardWidth : 0
             onThreadOpened: thread => root.openBoardThread(thread)
             onCursorMoved: root.cursorMoved()
             onThreadMissing: {
@@ -2267,7 +2311,7 @@ AppFrame {
         color: root.islands ? "transparent" : Theme.canvas
         SelectionSummary {
             anchors.centerIn: parent
-            count: inbox.checkedCount
+            count: root.checkedCount
             items: root.selection.deck ?? []
             detail: root.selectionDetail(root.selection)
         }
@@ -2278,7 +2322,7 @@ AppFrame {
         const join = names => names.length < 2 ? names.join("")
             : qsTr("%1 and %2").arg(names.slice(0, -1).join(", ")).arg(names[names.length - 1])
         const senders = s.senders ?? []
-        const who = inbox.checkedCount > 1 && inbox.checkedCount === list.listView.count ? qsTr("Every thread in view")
+        const who = checkedCount > 1 && checkedCount === threadPanes().reduce((n, p) => n + p.listView.count, 0) ? qsTr("Every thread in view")
             : senders.length > 3 ? qsTr("%1, %2, %3 and %n others", "", senders.length - 3).arg(senders[0]).arg(senders[1]).arg(senders[2])
             : join(senders)
         const accounts = (s.accounts ?? []).map(id => root.accounts.find(a => a.id === id)?.name).filter(n => !!n)

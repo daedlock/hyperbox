@@ -9,6 +9,8 @@ T.AbstractButton {
 
     property var activities: []
     property color textColor: Theme.fgSubtle
+    // The text is at the top of its pane (the Board): the details open under it.
+    property bool below: false
     readonly property bool syncing: activities.length > 0
     readonly property alias panel: panel
 
@@ -85,7 +87,7 @@ T.AbstractButton {
         property bool pinned: false
         parent: trigger
         x: 0
-        y: -height - Theme.space2
+        y: trigger.below ? trigger.height + Theme.space2 : -height - Theme.space2
         margins: Theme.space2
         padding: 0
         width: Math.min(264, Math.max(1, (trigger.Window.width || 264) - 2 * margins))
@@ -103,7 +105,7 @@ T.AbstractButton {
             implicitHeight: items.implicitHeight + topPadding + bottomPadding
             Accessible.role: Accessible.Pane
             Accessible.name: qsTr("Sync activity")
-            transformOrigin: Item.BottomLeft
+            transformOrigin: trigger.below ? Item.TopLeft : Item.BottomLeft
             background: Surface {
                 color: Theme.surfaceRaised
                 radius: Theme.radiusLg

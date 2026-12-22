@@ -30,7 +30,7 @@ Item {
         id: thread
         active: commands.shell.mailContentActive
         rank: 0
-        prefix: commands.shell.selecting ? qsTr("%1 selected").arg(commands.shell.threads.checkedCount) : ""
+        prefix: commands.shell.selecting ? qsTr("%1 selected").arg(commands.shell.checkedCount) : ""
         prepare: () => commands.shell.readerActions.preparePalette()
         groups: () => {
             const reader = commands.shell.readerActions

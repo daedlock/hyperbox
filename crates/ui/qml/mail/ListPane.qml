@@ -28,9 +28,6 @@ T.Control {
     // Multi-select (ActionBar README): some rows are checked. Rows show their checkbox, the
     // current row is the keyboard cursor (an outline), and a click opens a row without a check.
     property bool selecting: false
-    // false: the threads of this list cannot be checked (a column of the Board), so no row shows a
-    // checkbox, and Ctrl and Shift clicks open the row as a plain click does.
-    property bool selectable: true
     // Threads a bulk action takes out: they fade together over duration-exit, then fold over
     // duration-base while the rows below close the gap; then they can leave the model.
     property var leavingThreads: []
@@ -107,6 +104,8 @@ T.Control {
     // compact | comfortable: the rows' density (the Appearance setting). A change keeps the
     // current row and the row at the top of the list.
     property string density: "compact"
+    // A narrow list (a column of the Board): its rows leave less room at the sides (ThreadRowLayout).
+    property bool narrow: false
     property bool dimReadThreads: true
     // How the rows show their account (ThreadRow `accountStyle`): bar | dot | icon. `markAccounts`:
     // the list holds more than one account and is not grouped by account, so rows show a mark.
@@ -149,6 +148,8 @@ T.Control {
     // [{ name, tone, detail }] for the work in this view.
     property var syncActivities: []
     property string footerEnd
+    // A list with nothing to say there has no footer.
+    readonly property bool footerShown: footerStart !== "" || footerEnd !== "" || syncActivities.length > 0
     // warning | danger: colors the first footer text.
     property string footerTone: ""
     // A handle on the right border lets people drag the width (list-width-min … list-width-max).
@@ -785,6 +786,7 @@ T.Control {
                     delay: root.skeletonDelay
                     // Enough rows to fill the pane; the view clips the last one.
                     density: root._rowDensity
+                    narrow: root.narrow
                     spacing: root.listView.spacing
                     rows: Math.max(1, Math.ceil((skeleton.parent.height - root.listView.topMargin) / (rowHeight + spacing)))
                 }
@@ -802,6 +804,7 @@ T.Control {
                         rows: 1
                         delay: 0
                         density: root._rowDensity
+                        narrow: root.narrow
                     }
                 }
             }
@@ -826,6 +829,7 @@ T.Control {
                     onTriggered: root.rowRested(threadRow.index)
                 }
                 density: root._rowDensity
+                narrow: root.narrow
                 // A row that a model change takes away can read its roles once more before the view
                 // lets it go.
                 from: model.from ?? ""
@@ -883,7 +887,6 @@ T.Control {
                         item.email = Qt.binding(() => threadRow.model.senderEmail ?? "")
                     }
                 }
-                selectable: root.selectable
                 multiselect: root.selecting
                 checked: root.selecting && (model.checked ?? false)
                 focused: (root.selecting && ListView.isCurrentItem)
@@ -988,7 +991,7 @@ T.Control {
                         ListView.view.forceActiveFocus()
                         return
                     }
-                    if (!root.plainRows && root.selectable && clickModifiers & (Qt.ControlModifier | Qt.ShiftModifier)) {
+                    if (!root.plainRows && clickModifiers & (Qt.ControlModifier | Qt.ShiftModifier)) {
                         if (clickModifiers & Qt.ShiftModifier) root.rangeRequested(ListView.view.currentIndex, index)
                         else root.toggleRequested(index)
                         ListView.view.forceActiveFocus()
@@ -1009,10 +1012,11 @@ T.Control {
             }
         }
 
-        Separator {}
+        Separator { visible: root.footerShown }
 
         // .hb-listpane__foot: space-between, padding 8px 12px.
         RowLayout {
+            visible: root.footerShown
             Layout.fillWidth: true
             Layout.fillHeight: false
             Layout.margins: 12

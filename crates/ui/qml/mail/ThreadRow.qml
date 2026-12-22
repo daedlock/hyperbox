@@ -52,8 +52,6 @@ ThreadRowLayout {
     property bool starred: false
     // The list is in multi-select: the lead column shows a checkbox, and `checked` selects.
     property bool multiselect: false
-    // false: the row never shows a checkbox (a list without multi-select).
-    property bool selectable: true
     // "" | sending | failed | waiting | draft | noReply | countdown | queued | notSent
     property string status: ""
     // countdown: the seconds left; below 0 once the time is up (the clock alone).
@@ -83,7 +81,7 @@ ThreadRowLayout {
     // Selected (the open thread) or checked (multi-select) share one fill.
     readonly property bool showSelected: highlighted || (multiselect && checked)
     // The checkbox takes the unread dot's place: in multi-select, and under the pointer.
-    readonly property bool checkVisible: selectable && (multiselect || hovered || forceState === "hover")
+    readonly property bool checkVisible: multiselect || hovered || forceState === "hover"
     readonly property bool dimmed: dimReadThreads && !unread && status === ""
     readonly property bool dimContent: dimmed && !showHover && !showActive && !showSelected
     // Dims the text only: the checkbox, the avatar and the account dot keep 3:1. The foreground

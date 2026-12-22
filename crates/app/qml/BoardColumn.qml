@@ -3,10 +3,10 @@ import QtQuick.Layouts
 import Hyperbox
 import Hyperbox.Ui
 
-// A column of the Board (MailBoard): the Inbox of one account, with its own rows, sync state and
-// list end. It is the mail list of the app with no search, no multi-select and no row swipes (two
-// fingers sideways scroll the board). The rows are always comfortable, the sender over the subject:
-// a column is too narrow for both on one line.
+// A column of the Board (MailBoard): the Inbox of one account, with its own rows and list end. It is
+// the mail list of the app with no search and no row swipes (two fingers sideways scroll the board).
+// The rows are always comfortable, the sender over the subject: a column is too narrow for both on
+// one line. The board says the sync state once for all; a column speaks only for a problem of its own.
 ListPane {
     id: column
 
@@ -25,6 +25,8 @@ ListPane {
     readonly property bool readFailed: inbox.folderError !== "" && inbox.listEndJson === ""
     // Rows came in, or no more do: after the first read, each change and each older page.
     signal loaded()
+    // A thread was checked or unchecked.
+    signal checksChanged()
 
     Component.onCompleted: {
         inbox.setView(accountId, "inbox", "")
@@ -48,6 +50,7 @@ ListPane {
         onRowsInserted: Qt.callLater(column.loaded)
         onListEndJsonChanged: Qt.callLater(column.loaded)
         onFolderErrorChanged: Qt.callLater(column.loaded)
+        onSelectionJsonChanged: column.checksChanged()
         onSendingConverged: (thread, messageId) => column.shell.compose.sends.listConverged(thread, messageId)
         onNotice: text => column.shell.compose.notify(text)
     }
@@ -80,8 +83,8 @@ ListPane {
     titleAccount: account
     count: inbox.unreadCount === 0 ? "" : qsTr("%1 unread").arg(inbox.unreadCount.toLocaleString(Format.locale, "f", 0))
     searchVisible: false
-    selectable: false
     density: "comfortable"
+    narrow: true
     previews: shell.previews
     dimReadThreads: shell.dimReadThreads
     // Every row is from the column's account: no mark, and the bar takes no space for one.
@@ -95,7 +98,26 @@ ListPane {
     onThreadMenuRequested: (id, anchor, x, y, keyboard) => shell.readerActions.showThread(id, anchor, x, y, keyboard)
     onRowRested: index => shell.prepareThread(inbox.threadId(index))
 
+    // Multi-select goes over all columns: the board adds their checks up. The pointer takes the
+    // current row along, so the keys go on in the column where the person checks.
+    selecting: shell.selecting
+    onToggleRequested: index => {
+        inbox.toggleChecked(index)
+        currentIndex = index
+    }
+    onRangeRequested: (from, to) => {
+        inbox.checkRange(from < 0 ? to : from, to)
+        currentIndex = to
+    }
+    onCheckDragStarted: index => {
+        inbox.beginCheckDrag(index)
+        currentIndex = index
+    }
+    onCheckDragMoved: index => inbox.checkDragTo(index)
+    onOpenRequested: index => shell.openedThread = inbox.threadId(index)
+
     afterHead: AccountBanner {
+        id: banner
         status: mailStatus
         folderError: inbox.folderError
         // With every account offline, the board says it once for all of them.
@@ -130,7 +152,8 @@ ListPane {
     readonly property var end: JSON.parse(inbox.listEndJson || "{}")
     listEnd: Component {
         ListEnd {
-            readonly property string wanted: column.end.state ?? ""
+            // The plain end of the mail needs no line in each column.
+            readonly property string wanted: column.end.state === "end" ? "" : column.end.state ?? ""
             // An empty column shows its empty state or the first load's skeleton.
             state: column.listView.count === 0 && (wanted !== "loading" || column.showsSkeleton) ? "" : wanted
             mailbox: qsTr("Inbox")
@@ -138,13 +161,14 @@ ListPane {
             provider: column.end.provider ?? ""
             retryAt: column.end.retryAt ?? 0
             density: column.density
+            narrow: column.narrow
             onRetryClicked: inbox.retryFolder(column.accountId)
             onSignInClicked: column.shell.openAccountSettings(column.accountId)
         }
     }
 
-    syncActivities: mailStatus.syncActivities
-    footerStart: mailStatus.syncing ? qsTr("Syncing…") : mailStatus.fixStatus !== "" ? mailStatus.fixStatus : mailStatus.viewStatus
-    footerTone: mailStatus.fixStatus !== "" ? "danger" : ["Offline", "Sync failed"].includes(mailStatus.viewStatus) ? "warning" : ""
-    footerEnd: inbox.threadCount === 1 ? qsTr("1 thread") : qsTr("%1 threads").arg(inbox.threadCount.toLocaleString(Format.locale, "f", 0))
+    // A problem of this account that has no banner: a server that asks to wait, a declined certificate.
+    footerStart: mailStatus.problem === null || mailStatus.allOffline || banner.needed ? ""
+        : mailStatus.fixStatus !== "" ? mailStatus.fixStatus : mailStatus.viewStatus
+    footerTone: mailStatus.fixStatus !== "" ? "danger" : ""
 }

@@ -16,7 +16,7 @@
 
 ## Run and check on the Mac
 - A shell over SSH is not in the GUI session. Run `screencapture`, `open` and the app through the GUI session (`launchctl asuser 501 …` with root, or `launchctl bootstrap gui/501` without). The Keychain answers "User interaction is not allowed" outside it.
-- Captures on the Mac need `HYPERBOX_CAPTURE_PLATFORM=cocoa` (the offscreen platform has no OpenGL there).
+- Captures on the Mac need `HYPERBOX_CAPTURE_PLATFORM=cocoa` (the offscreen platform has no OpenGL there). Set `QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1` too: without it the window takes the focus, and keys that a person types in another app land in the capture.
 - QML tests run with `HYPERBOX_CAPTURE_PLATFORM=offscreen QSG_RHI_BACKEND=null QT_LOGGING_RULES=qt.qpa.fonts=false`: no window opens and nothing draws. With `cocoa`, keys reach a test only while its window is active, so tests fail at random while a person uses the Mac. Tests that make `Main` or a file dialog still fail there on Qt's own warnings (no native menu, the dialog's style).
 - Never send a system key to the Mac in a test (Command Shift Q, Command Tab, Command Space, the screenshot keys): a test Command Shift Q logged the owner out. The keymap refuses these keys (`crates/keymap/src/system.rs`).
 - Never drive the owner's pointer or use System Events (it asks for Accessibility).

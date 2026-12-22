@@ -8,8 +8,9 @@ import "../../../ui/tests/support"
 // Captures of the Board (MailBoard) on the real window in the demo. The out file's name picks the
 // view, the theme, the layout and the window size; `layout:` lines name layout problems:
 //   hb.py capture $PWD/crates/app/tests/capture/BoardApp.qml <dir>/board-dark-classic-1440x900.png 1440 900 dark
-// Views: board, cursor (J), reading (a thread open), last (the last column's thread open), hover,
-// menu (a row's menu), sidebar (the panel closed), palette.
+// Views: board, cursor (J), reading (a thread open), last (the last column's thread open), selected
+// (threads of two columns checked), summary (the same with a thread open), hover, menu (a row's
+// menu), sidebar (the panel closed), palette.
 // States: HYPERBOX_DEMO_STATE=empty | loading | offline | fix-outlook | paged, with the view `board`.
 Item {
     id: test
@@ -44,7 +45,12 @@ Item {
         if (view === "cursor") shell.next()
         else if (view === "reading") open(columns[1], 0)
         else if (view === "last") open(last, 0)
-        else if (view === "hover") columns[0].listView.itemAtIndex(1).forceState = "hover"
+        else if (view === "selected" || view === "summary") {
+            if (view === "summary") open(columns[1], 0)
+            columns[0].toggleRequested(1)
+            columns[0].toggleRequested(2)
+            columns[1].toggleRequested(2)
+        } else if (view === "hover") columns[0].listView.itemAtIndex(1).forceState = "hover"
         else if (view === "menu") columns[0].threadMenuRequested(columns[0].threads.threadId(0), columns[0].listView.itemAtIndex(0), 120, 40, true)
         else if (view === "sidebar") shell.sidebarExpanded = false
         else if (view === "palette") shell.openCommandPalette("shortcut")
@@ -69,7 +75,8 @@ Item {
                 test.show()
                 test.mark = Date.now()
             } },
-            { what: "settled", until: () => test.since(1500), then: () => {
+            // Long enough for an open thread to be read.
+            { what: "settled", until: () => test.since(2500), then: () => {
                 audit.run(main, probe.overlay)
                 main.contentItem.grabToImage(result => {
                     if (!result.saveToFile(test.out)) console.error("cannot write " + test.out)

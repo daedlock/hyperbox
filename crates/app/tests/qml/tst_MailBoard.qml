@@ -7,7 +7,8 @@ import "../../../ui/tests/support"
 // Run by crates/app/tests/qml.rs. The Board with real clicks, keys and wheel input: G B shows a
 // column for each account with only its own Inbox; J, K and the arrows move one current row over
 // the board; a click opens the thread beside it and reads it, E takes its row out at once and Z
-// brings it back; Esc and Back close the thread, and Back from another mailbox shows it again; the
+// brings it back; Esc and Back close the thread, and Back from another mailbox shows it again. The
+// sidebar gives its place to the columns while a thread is open. Checks go over all columns. The
 // board scrolls sideways when its columns do not fit; a narrow window shows one page at a time.
 Item {
     id: test
@@ -35,6 +36,7 @@ Item {
     function subject(column, row) { return column.threads.data(column.threads.index(row, 0), 0x0100 + 2) }
     function account(column, row) { return column.threads.data(column.threads.index(row, 0), 0x0100 + 12) }
     function keys(...list) { for (const k of list) events.keyClick(k, Qt.NoModifier, -1) }
+    function counts() { return board.columnList().map(c => c.listView.count).join() }
     function clickRow(column, row, modifiers = Qt.NoModifier) {
         const item = column.listView.itemAtIndex(row)
         check(!!item, "row " + row + " of " + column.title)
@@ -97,6 +99,10 @@ Item {
                   check(view.contentWidth === view.width, "three columns fit at 1440 px")
                   check(board.shownAccounts.length === 3, "every account's Inbox is on screen, got " + board.shownIds)
                   check(findBy(shell.sidebarOverlay.parent, c => c.current === true && c.text === "Board") !== null, "the sidebar says where I am")
+                  check(columns.every(c => !c.footerShown && findBy(c, i => i.objectName === "listEndLine")?.shown === false), "no column repeats that all is well")
+                  check(findBy(board, c => c.objectName === "boardSync")?.text === "Synced just now", "the board says it once")
+                  const row = columns[0].listView.itemAtIndex(0)
+                  check(Math.abs(row.width - row.subjectCellWidth - 88) <= 1, "the subject runs on under the time, got " + row.subjectCellWidth + " of " + row.width)
                   check(board.activeFocusItem !== null && shell.inside(test.Window.activeFocusItem, board), "the keys go to the board")
                   keys(Qt.Key_J)
               } },
@@ -122,19 +128,24 @@ Item {
                   check(board.width + shell.readerPane.width <= shell.width && shell.readerPane.width >= shell.readerMinimumWidth,
                         "the board gives way to the reader: " + board.width + " + " + shell.readerPane.width)
                   check(current() === "Fastmail", "its row is current")
+                  check(!shell.panelShown && shell.sidebarExpanded, "the sidebar gives its place to the columns, for now")
               } },
             { what: "the open thread is read after a moment", until: () => column("Fastmail").threads.unreadCount === 0 },
-            { what: "its column is in view", until: () => column("Fastmail").x >= view.contentX - 1 && column("Fastmail").x + column("Fastmail").width <= view.contentX + view.width + 1,
+            { what: "two whole columns beside it", until: () => view.width === 2 * Theme.listWidthTight,
               then: () => {
-                  check(view.contentX === Math.min(column("Fastmail").x, board.maxX), "the board rests on it, got " + view.contentX)
-                  check(!board.shownAccounts.includes(column("Gmail").accountId), "Gmail is not on screen: its new mail stays new")
-                  // A Ctrl click has nothing to check here: it opens, as a plain click.
-                  clickRow(column("Fastmail"), 1, Qt.ControlModifier)
-                  check(!column("Fastmail").listView.itemAtIndex(1).checkVisible, "a row of the board shows no checkbox under the pointer")
+                  check(view.contentX === 0, "the board did not move: Fastmail was in view, got " + view.contentX)
+                  check(!board.shownAccounts.includes(column("Work").accountId), "Work is not on screen: its new mail stays new")
+                  keys(Qt.Key_L)
               } },
-            { what: "a Ctrl click opens the row", until: () => shell.thread?.subject === subject(column("Fastmail"), 1),
+            { what: "L: the sidebar comes back, with one whole column", until: () => shell.panelShown && view.width === Theme.listWidthTight,
+              then: () => keys(Qt.Key_L) },
+            { what: "L again: the columns have its place", until: () => !shell.panelShown && view.width === 2 * Theme.listWidthTight,
               then: () => {
-                  check(column("Fastmail").threads.checkedCount === 0 && !shell.selecting, "nothing is checked")
+                  check(shell.sidebarExpanded, "the person's own choice for the sidebar stays")
+                  clickRow(column("Fastmail"), 1)
+              } },
+            { what: "another row", until: () => shell.thread?.subject === subject(column("Fastmail"), 1),
+              then: () => {
                   test.before = { thread: shell.currentThread, next: subject(column("Fastmail"), 2) }
                   keys(Qt.Key_E)
               } },
@@ -168,6 +179,7 @@ Item {
               } },
             { what: "Esc closes the thread", until: () => !shell.readerPane.visible,
               then: () => {
+                  check(shell.panelShown, "the sidebar is back")
                   press(findBy(board, c => c.objectName === "refreshMailButton"))
                   check(shell.mailStatus.refreshWaits.length === 3, "the board's refresh asks every account, got " + shell.mailStatus.refreshWaits.length)
                   check(shell.boardView && current() === "Fastmail", "the board stays, with its current row")
@@ -181,7 +193,55 @@ Item {
             { what: "R opens the thread with its reply box", until: () => shell.readerPane.visible && shell.compose.replying && shell.compose.replyFocused,
               then: () => shell.compose.closeReply() },
             { what: "the reply box closes", until: () => !shell.compose.replying, then: () => press(toolbarButton("Close thread")) },
-            { what: "the close button closes it", until: () => !shell.readerPane.visible,
+            { what: "the close button closes it", until: () => !shell.readerPane.visible && counts() === "5,8,3",
+              then: () => {
+                  clickRow(column("Gmail"), 1, Qt.ControlModifier)
+                  check(shell.selecting && column("Gmail").listView.itemAtIndex(0).checkVisible && column("Work").listView.itemAtIndex(0).checkVisible,
+                        "a Ctrl click checks: every row shows its checkbox")
+                  clickRow(column("Work"), 0, Qt.ControlModifier)
+                  check(current() === "Work" && column("Work").currentIndex === 0, "the pointer takes the current row along")
+                  events.keyClick(Qt.Key_J, Qt.ShiftModifier, -1)
+                  check(shell.checkedCount === 3 && column("Work").threads.checkedCount === 2, "Shift J goes on in that column, got " + shell.checkedCount)
+                  check(!shell.readerPane.visible && !shell.summaryPane.visible, "the columns keep the whole width")
+                  test.before = { next: column("Work").threads.threadId(2) }
+              } },
+            { what: "the bar counts the checks of every column", until: () => shell.actionBar.visible && shell.actionBar.count === 3,
+              then: () => {
+                  check(shell.actionBar.moveBlocked !== "" && shell.actionBar.place === "inbox", "threads of two accounts have no folder in common")
+                  keys(Qt.Key_E)
+              } },
+            { what: "E archives them in both columns", until: () => counts() === "4,8,1" && !shell.selecting,
+              then: () => {
+                  check(shell.toast.message === "Archived 3 threads", "one toast for all, got " + shell.toast.message)
+                  check(shell.currentThread === test.before.next, "the next thread of the column is current")
+                  keys(Qt.Key_Z)
+              } },
+            { what: "Z brings all three back", until: () => counts() === "5,8,3",
+              then: () => {
+                  column("Fastmail").listView.forceActiveFocus()
+                  events.keyClick(Qt.Key_A, Qt.ControlModifier, -1)
+                  check(shell.checkedCount === 8 && column("Fastmail").threads.checkedCount === 8, "Ctrl A: the column with the keys, got " + shell.checkedCount)
+                  clickRow(column("Fastmail"), 0)
+              } },
+            { what: "a click opens a thread, and the checks stay", until: () => shell.readerPane.visible && shell.thread?.subject === "Re: March invoice" && shell.checkedCount === 8,
+              then: () => keys(Qt.Key_Escape) },
+            { what: "Esc closes the thread first", until: () => !shell.readerPane.visible && !shell.summaryPane.visible,
+              then: () => {
+                  check(shell.checkedCount === 8, "the checks are still there")
+                  keys(Qt.Key_Escape)
+                  check(!shell.selecting && shell.boardView, "Esc again clears them")
+                  clickRow(column("Fastmail"), 0)
+              } },
+            { what: "a thread is open", until: () => shell.readerPane.visible && shell.thread?.subject === "Re: March invoice",
+              then: () => {
+                  keys(Qt.Key_X)
+                  check(shell.summaryPane.visible && !shell.readerPane.visible, "X: the selection takes the reader's place")
+                  check(shell.selection.deck[0].subject === "Re: March invoice", "with the thread on top")
+                  keys(Qt.Key_Escape)
+                  check(shell.readerPane.visible && !shell.selecting, "Esc: the thread again")
+                  keys(Qt.Key_Escape)
+              } },
+            { what: "and closed", until: () => !shell.readerPane.visible,
               then: () => clickRow(column("Work"), 1) },
             { what: "a thread of Work", until: () => shell.thread?.subject === subject(column("Work"), 1),
               then: () => {

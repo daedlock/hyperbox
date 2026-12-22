@@ -80,7 +80,7 @@ Item {
             entries.push({separator:true})
             if (first.fromAddress) entries.push(fromSender(first.fromName, first.fromAddress))
             entries.push(action("savePdf", qsTr("Save as PDF"), "download"))
-            if (shell.selectable) entries.push(action("select", qsTr("Select"), "check-square", Keymap.hint("mail.select")))
+            entries.push(action("select", qsTr("Select"), "check-square", Keymap.hint("mail.select")))
         }
         entries.push({separator:true})
         entries.push(rows.every(c => c.inSpam)
@@ -127,7 +127,9 @@ Item {
         pdfDialog.open()
     }
     function toggleSelection(id) {
-        if (id >= 0) shell.threads.toggleChecked(shell.threads.rowOf(id))
+        if (id < 0) return
+        const threads = shell.modelOf(id)
+        threads.toggleChecked(threads.rowOf(id))
     }
     function refreshCurrent() {
         if (current?.id !== shell.currentThread) current = null
@@ -254,7 +256,7 @@ Item {
         case "fromSender": shell.searchSender(m ? m.sender.email : c.fromAddress); return
         case "move": picker.rows = rows.slice(); picker.query = ""; picker.open(); picker.input.forceActiveFocus(); return
         case "select": toggleSelection(c.id); return
-        case "clear": shell.threads.clearChecked(); return
+        case "clear": shell.clearChecked(); return
         }
         // On the selection, the rows that leave go together (ActionBar README "Motion").
         if (selected.length && rows.every(row => selected.includes(row.id)) && ["archive", "delete", "inbox"].includes(id)) {

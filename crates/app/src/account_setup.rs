@@ -89,6 +89,12 @@ pub mod qobject {
         #[cxx_name = "protonSignIn"]
         fn proton_sign_in(self: Pin<&mut AccountSetup>, request: &QString, password: &QString);
 
+        /// Hands the verification token captured from Proton's verification page to the
+        /// sign-in that waits for it.
+        #[qinvokable]
+        #[cxx_name = "protonVerify"]
+        fn proton_verify(self: Pin<&mut AccountSetup>, token: &QString, kind: &QString);
+
         /// The color (1 … 4) the Account being added gets.
         #[qinvokable]
         #[cxx_name = "nextTone"]
@@ -148,6 +154,10 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "protonChecked"]
         fn proton_checked(self: Pin<&mut AccountSetup>, json: QString);
+        /// Proton asked for human verification: `{url, methods}` to show in the web view.
+        #[qsignal]
+        #[cxx_name = "protonVerification"]
+        fn proton_verification(self: Pin<&mut AccountSetup>, json: QString);
         #[qsignal]
         fn saved(self: Pin<&mut AccountSetup>, json: QString);
         #[qsignal]
@@ -227,6 +237,8 @@ pub struct AccountSetupRust {
     calendar_consent: Option<tokio::sync::oneshot::Sender<()>>,
     /// The Proton sign-in waiting to be saved as an Account.
     pending_proton: Option<ProtonPending>,
+    /// The verification answer the Proton sign-in waits for, while the web view shows.
+    proton_hv: Option<tokio::sync::oneshot::Sender<Option<hyperbox_proton::HvSolution>>>,
     /// Counts `find`, `check` and `cancel` calls: an answer for an older call is dropped.
     run: u64,
     /// Stops the running `find` when a new run starts.
@@ -246,6 +258,7 @@ impl Default for AccountSetupRust {
             google_project: QString::default(),
             calendar_consent: None,
             pending_proton: None,
+            proton_hv: None,
             run: 0,
             cancel: Cancel::new(),
         }
@@ -398,6 +411,9 @@ impl qobject::AccountSetup {
         let run = self.run + 1;
         let mut this = self.as_mut().rust_mut();
         this.run = run;
+        if let Some(tx) = this.proton_hv.take() {
+            let _ = tx.send(None);
+        }
         std::mem::replace(&mut this.cancel, Cancel::new()).cancel();
         run
     }
@@ -563,14 +579,44 @@ impl qobject::AccountSetup {
         };
         let password = secret(password);
         let qt = self.qt_thread();
+        let solver_qt = self.qt_thread();
+        let solver: hyperbox_proton::HvSolver = Arc::new(move |challenge| {
+            let qt = solver_qt.clone();
+            Box::pin(async move {
+                let url = challenge.verification_url().ok_or_else(|| {
+                    Error::Auth(
+                        "Proton asked for human verification but sent no verification page.".into(),
+                    )
+                })?;
+                let payload = json!({
+                    "url": url,
+                    "methods": challenge.methods,
+                });
+                let text = payload.to_string();
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                let _ = qt.queue(move |mut setup| {
+                    if setup.run == run {
+                        setup.as_mut().rust_mut().proton_hv = Some(tx);
+                        setup.proton_verification(QString::from(text.as_str()));
+                    }
+                });
+                match rx.await {
+                    Ok(Some(solution)) => Ok(solution),
+                    _ => Err(Error::Auth(
+                        "Proton's human verification was cancelled.".into(),
+                    )),
+                }
+            })
+        });
         let s = service();
         if s.is_demo() {
             return;
         }
         s.spawn(async move {
             let answer = |json: Value| {
-                let _ = qt.queue(move |setup| {
+                let _ = qt.queue(move |mut setup| {
                     if setup.run == run {
+                        setup.as_mut().rust_mut().proton_hv = None;
                         setup.proton_checked(QString::from(json.to_string().as_str()));
                     }
                 });
@@ -587,6 +633,7 @@ impl qobject::AccountSetup {
                 &password,
                 totp.as_deref(),
                 mailbox.as_deref(),
+                Some(solver),
             )
             .await
             {
@@ -603,6 +650,7 @@ impl qobject::AccountSetup {
                     let _ = qt.queue(move |mut setup| {
                         if setup.run == run {
                             setup.as_mut().rust_mut().pending_proton = Some(pending);
+                            setup.as_mut().rust_mut().proton_hv = None;
                             setup.proton_checked(QString::from(response.to_string().as_str()));
                         }
                     });
@@ -623,6 +671,15 @@ impl qobject::AccountSetup {
                 }
             }
         });
+    }
+
+    fn proton_verify(mut self: Pin<&mut Self>, token: &QString, kind: &QString) {
+        if let Some(tx) = self.as_mut().rust_mut().proton_hv.take() {
+            let _ = tx.send(Some(hyperbox_proton::HvSolution {
+                token: token.to_string().trim().to_owned(),
+                kind: kind.to_string().trim().to_owned(),
+            }));
+        }
     }
 
     fn find_bridge(mut self: Pin<&mut Self>, settings: &QString) {

@@ -126,6 +126,7 @@ fn main() {
                     "qml/OutboxListModel.qml",
                     "qml/OutboxReader.qml",
                     "qml/AddAccount.qml",
+                    "qml/ProtonVerification.qml",
                     "qml/ImportList.qml",
                     "qml/HtmlBody.qml",
                     "qml/MailPage.qml",
@@ -220,6 +221,7 @@ fn main() {
         builder
             .qt_module("Quick")
             .qt_module("Pdf")
+            .qt_module("WebEngineQuick")
             .files([
                 "src/account_setup.rs",
                 "src/agent_settings.rs",
@@ -267,6 +269,7 @@ fn main() {
             .cpp_file("cpp/qml_dev.cpp")
             .cpp_file("cpp/clipboard_file.cpp")
             .cpp_file("cpp/attachment_cache.cpp")
+            .cpp_file("cpp/webengine.cpp")
             .cc_builder(|cc| {
                 // Avoid a temporary assembly file for each generated QML source.
                 cc.flag_if_supported("-pipe");

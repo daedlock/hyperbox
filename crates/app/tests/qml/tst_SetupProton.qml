@@ -5,11 +5,14 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Proton Mail native sign-in on the real AccountSetup in the demo. The demo never goes on the
-// network, so the test sends AccountSetup's answers (`found`, `protonChecked`) and clicks the
-// real buttons. The password, two-factor code and mailbox password go to `protonSignIn`.
+// network, so the test sends AccountSetup's answers (`found`, `protonVerification`,
+// `protonChecked`) and clicks the real buttons. The human-verification web view loads a local
+// page that posts the same message Proton's page does. The password, two-factor code and
+// mailbox password go to `protonSignIn`.
 Item {
     id: test
     readonly property bool busy: driver.busy
+    readonly property string verificationPage: String(Qt.resolvedUrl("../fixtures/proton-verification.html"))
 
     function check(ok, what) {
         if (!ok) console.error("FAIL: " + what)
@@ -31,7 +34,7 @@ Item {
 
     StepDriver {
         id: driver
-        timeout: 3000
+        timeout: 10000
         steps: [
             { what: "the chooser shows", until: () => flow.settled && flow.step === "welcome",
               then: () => {
@@ -64,20 +67,50 @@ Item {
                   type("proton-password")
                   click(flow.primaryButton)
               } },
-            { what: "the sign-in runs", until: () => flow.busy === "proton",
+            { what: "the sign-in waits for Proton's verification page", until: () => flow.busy === "proton",
               then: () => {
                   check(flow.primaryButton.loading, "the button shows Connecting…")
-                  // Human verification is an error with the server's words.
-                  AccountSetup.protonChecked(JSON.stringify({ ok: false, kind: "proton",
-                      text: "Proton asked for human verification in a browser. Complete it and sign in again." }))
+                  AccountSetup.protonVerification(JSON.stringify({
+                      url: test.verificationPage,
+                      methods: ["captcha"]
+                  }))
               } },
-            { what: "a refused sign-in shows the banner", until: () => flow.settled && flow.busy === "" && flow.problemBanner.visible,
+            { what: "the verification page posts its token back",
+              until: () => flow.protonLastVerification !== null && flow.protonChallenge === null,
               then: () => {
-                  check(flow.banner.text === "Proton asked for human verification in a browser. Complete it and sign in again.",
-                        "the banner, got " + flow.banner.text)
+                  check(flow.protonLastVerification.token === "captured-captcha-token",
+                        "the token, got " + JSON.stringify(flow.protonLastVerification))
+                  check(flow.protonLastVerification.kind === "captcha",
+                        "the method, got " + flow.protonLastVerification.kind)
+                  check(flow.busy === "proton", "the sign-in resumes")
+                  AccountSetup.protonVerification(JSON.stringify({
+                      url: test.verificationPage,
+                      methods: ["captcha"]
+                  }))
+              } },
+            { what: "Cancel closes the verification and stops the sign-in",
+              until: () => flow.protonVerification !== null && flow.protonVerification.titleLabel.text === "Verify it's you",
+              then: () => {
+                  check(flow.protonVerification.webView.url.toString() === test.verificationPage,
+                        "the page URL, got " + flow.protonVerification.webView.url)
+                  click(flow.protonVerification.cancelButton)
+              } },
+            { what: "the sign-in form is back", until: () => flow.settled && flow.protonChallenge === null
+                    && flow.protonVerification === null && flow.busy === "" && flow.problem === null,
+              then: () => {
+                  check(flow.step === "proton" && flow.bridge === "native", "still on the Proton form")
                   click(flow.primaryButton)
               } },
             { what: "the sign-in runs again", until: () => flow.busy === "proton",
+              then: () => AccountSetup.protonChecked(JSON.stringify({ ok: false, kind: "auth",
+                  text: "Proton did not accept the password." })) },
+            { what: "a refused sign-in shows the banner", until: () => flow.settled && flow.busy === "" && flow.problemBanner.visible,
+              then: () => {
+                  check(flow.banner.text === "Proton did not accept the password.",
+                        "the banner, got " + flow.banner.text)
+                  click(flow.primaryButton)
+              } },
+            { what: "the sign-in succeeds", until: () => flow.busy === "proton",
               then: () => AccountSetup.protonChecked(JSON.stringify({ ok: true,
                   primaryEmail: "lina@pm.me", addresses: ["lina@pm.me", "lina@pm.ch"] })) },
             // The demo refuses every save, so the step shows why.

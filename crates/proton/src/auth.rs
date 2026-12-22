@@ -16,6 +16,7 @@ use hyperbox_net::Lane;
 
 use crate::api::{Api, DEFAULT_BASE_URL, Persist};
 use crate::error;
+use crate::hv::HvSolver;
 
 /// The keyring secret of a Proton Account. It is serialized as JSON into one keyring item.
 #[derive(Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
@@ -74,6 +75,7 @@ pub async fn sign_in(
     password: &str,
     totp: Option<&str>,
     mailbox_password: Option<&str>,
+    hv_solver: Option<HvSolver>,
 ) -> Result<ProtonSignIn> {
     sign_in_at(
         DEFAULT_BASE_URL,
@@ -82,6 +84,7 @@ pub async fn sign_in(
         totp,
         mailbox_password,
         None,
+        hv_solver,
     )
     .await
 }
@@ -94,8 +97,9 @@ pub async fn sign_in_at(
     totp: Option<&str>,
     mailbox_password: Option<&str>,
     route: Option<reqwest::Url>,
+    hv_solver: Option<HvSolver>,
 ) -> Result<ProtonSignIn> {
-    let api = Api::new(
+    let mut api = Api::new(
         ProtonSecret::new(
             base_url,
             String::new(),
@@ -106,6 +110,9 @@ pub async fn sign_in_at(
         None,
         route,
     )?;
+    if let Some(solver) = hv_solver {
+        api.set_hv_solver(solver);
+    }
 
     // 1. Unauthenticated session.
     let session = api

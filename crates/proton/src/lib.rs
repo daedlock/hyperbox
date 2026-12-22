@@ -18,6 +18,7 @@ mod body;
 mod crypto;
 mod error;
 mod folders;
+mod hv;
 mod labels;
 mod model;
 mod raw;
@@ -38,6 +39,7 @@ use hyperbox_net::Lane;
 
 pub use api::DEFAULT_BASE_URL;
 pub use auth::{ProtonSecret, ProtonSignIn, sign_in, sign_in_at};
+pub use hv::{HumanVerification, HvSolution, HvSolver};
 pub use labels::ids;
 
 use auth::ProtonAccount;

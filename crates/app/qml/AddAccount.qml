@@ -119,6 +119,10 @@ Rectangle {
     // The primary address of the signed-in Proton account, and whether its secret is ready.
     property string protonPrimary: ""
     property bool protonNativePending: false
+    // Proton's human-verification challenge while its web view shows: { url, methods }, or null.
+    property var protonChallenge: null
+    // The last token and method handed back to AccountSetup (for tests).
+    property var protonLastVerification: null
     // The re-check of a Bridge that is not running.
     property int bridgeRetryAfter: 5000
     // A browser sign-in waits or ended badly (Connecting, SetupMicrosoft waiting).
@@ -476,6 +480,7 @@ Rectangle {
     readonly property alias bridgePasswordField: bridgePasswordField
     readonly property alias protonTotpField: protonTotpField
     readonly property alias protonMailboxField: protonMailboxField
+    readonly property Item protonVerification: protonVerificationLoader.item
     readonly property alias bridgeCard: bridgeCard
     readonly property alias importCard: importCard
     readonly property alias importList: importList
@@ -777,6 +782,10 @@ Rectangle {
         // A save cannot be stopped half-way; a Google cancel waits for its answer; "Connected"
         // and the first sync close by themselves.
         if (busy === "cancelling" || busy === "saving" || connected || hold !== "") return
+        if (protonChallenge !== null) {
+            cancelProtonVerification()
+            return
+        }
         if (step === "calendar") {
             // Skip: the account is saved without a calendar.
             skipCalendar()
@@ -1000,6 +1009,8 @@ Rectangle {
         password = ""
         protonTotp = ""
         protonMailbox = ""
+        protonChallenge = null
+        protonLastVerification = null
         bridgeCertificate = null
         bridge = "native"
         step = "proton"
@@ -1007,12 +1018,26 @@ Rectangle {
     }
     function protonSignIn() {
         problem = null
+        protonChallenge = null
+        protonLastVerification = null
         busy = "proton"
         AccountSetup.protonSignIn(JSON.stringify({
             address: address.trim(),
             totp: protonTotp,
             mailboxPassword: protonMailbox
         }), password)
+    }
+    function protonVerified(token, kind) {
+        protonLastVerification = { token: token, kind: kind }
+        protonChallenge = null
+        AccountSetup.protonVerify(token, kind)
+    }
+    function cancelProtonVerification() {
+        if (protonChallenge === null && busy !== "proton") return
+        protonChallenge = null
+        busy = ""
+        AccountSetup.cancel()
+        Qt.callLater(focusStep)
     }
     // A certificate seen before is never offered again: the person trusts the one found now.
     function findBridge() {
@@ -1393,6 +1418,7 @@ Rectangle {
         function onProtonChecked(json) {
             if (root.step !== "proton" || root.busy !== "proton") return
             root.busy = ""
+            root.protonChallenge = null
             const answer = JSON.parse(json)
             if (!answer.ok) {
                 root.protonNativePending = false
@@ -1410,6 +1436,10 @@ Rectangle {
             root.checked = { settings: root.settings(), can_move: true, has_archive: true }
             root.user = root.protonPrimary
             root.save()
+        }
+        function onProtonVerification(json) {
+            if (root.step !== "proton" || root.busy !== "proton") return
+            root.protonChallenge = JSON.parse(json)
         }
         function onBridgeFound(json) {
             if (root.step !== "proton" || root.bridge !== "looking") return
@@ -1470,6 +1500,7 @@ Rectangle {
         function onSaved(json) {
             root.busy = ""
             root.protonNativePending = false
+            root.protonChallenge = null
             const answer = JSON.parse(json)
             if (answer.ok) {
                 root.addedName = answer.name
@@ -1708,6 +1739,7 @@ Rectangle {
             focusSmtp = false
             break
         case "proton":
+            if (protonChallenge !== null) break
             if (bridge === "password" || bridge === "native") {
                 bridgePasswordField.input.forceActiveFocus()
                 if (problemKind === "password") bridgePasswordField.input.selectAll()
@@ -2945,6 +2977,29 @@ Rectangle {
                     }
                 }
             }
+        }
+    }
+
+    // Proton's human verification (API 9001): the web view opens only while a challenge waits.
+    Loader {
+        id: protonVerificationLoader
+        anchors.fill: parent
+        z: 100
+        active: root.protonChallenge !== null
+        source: "ProtonVerification.qml"
+        onLoaded: {
+            item.accepted.connect((token, kind) => root.protonVerified(token, kind))
+            item.cancelled.connect(() => root.cancelProtonVerification())
+            if (root.protonChallenge) {
+                item.methods = root.protonChallenge.methods ?? []
+                item.targetUrl = root.protonChallenge.url
+            }
+        }
+    }
+    onProtonChallengeChanged: {
+        if (root.protonChallenge !== null && protonVerificationLoader.item) {
+            protonVerificationLoader.item.methods = root.protonChallenge.methods ?? []
+            protonVerificationLoader.item.targetUrl = root.protonChallenge.url
         }
     }
 

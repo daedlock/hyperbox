@@ -131,8 +131,19 @@ pub fn exec(
     code
 }
 
-/// Registers this crate's QML module with Qt. Call once, before a QML engine loads anything.
+/// Initializes Qt WebEngine before the QGuiApplication exists. QML loads its module only when
+/// the Proton human-verification view opens.
+fn initialize_webengine() {
+    unsafe extern "C" {
+        fn hyperbox_webengine_initialize();
+    }
+    // SAFETY: every binary calls this once before it makes the QGuiApplication.
+    unsafe { hyperbox_webengine_initialize() }
+}
+
+/// Registers this crate's QML module with Qt. Call once, before a QGuiApplication or QML engine.
 pub fn init() {
+    initialize_webengine();
     hyperbox_ui::init();
     hyperbox_render::init();
     cxx_qt::init_crate!(hyperbox);

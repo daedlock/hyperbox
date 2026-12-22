@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use crate::auth::ProtonSecret;
 use crate::error;
+use crate::hv::{HumanVerification, HvSolution, HvSolver, headers as hv_headers};
 
 /// Requests per second for one account. Proton publishes no rate; this stays low.
 const BUDGET: Budget = Budget {
@@ -60,6 +61,8 @@ pub(crate) struct Api {
     gate: Gate,
     secret: Mutex<ProtonSecret>,
     persist: Option<Persist>,
+    hv_solver: Option<HvSolver>,
+    hv_solution: Mutex<Option<HvSolution>>,
 }
 
 impl Api {
@@ -79,7 +82,46 @@ impl Api {
             gate: Gate::default(),
             secret: Mutex::new(secret),
             persist,
+            hv_solver: None,
+            hv_solution: Mutex::new(None),
         })
+    }
+
+    pub(crate) fn set_hv_solver(&mut self, solver: HvSolver) {
+        self.hv_solver = Some(solver);
+    }
+
+    /// Ask the app to solve a challenge and keep the solution for the retried request.
+    /// Returns false when no solver is attached.
+    async fn solve_hv(&self, challenge: HumanVerification) -> Result<bool> {
+        let Some(solver) = self.hv_solver.clone() else {
+            return Ok(false);
+        };
+        let solution = solver(challenge).await?;
+        if hv_headers(&solution).is_none() {
+            return Err(Error::Auth(
+                "Proton's human verification returned an invalid token.".into(),
+            ));
+        }
+        *self
+            .hv_solution
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(solution);
+        Ok(true)
+    }
+
+    fn attach_hv(&self, mut req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        let solution = self
+            .hv_solution
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some((token, kind)) = solution.as_ref().and_then(hv_headers) {
+            req = req
+                .header("x-pm-human-verification-token", token)
+                .header("x-pm-human-verification-token-type", kind);
+        }
+        req
     }
 
     pub(crate) fn secret(&self) -> ProtonSecret {
@@ -133,37 +175,48 @@ impl Api {
         body: Option<Value>,
         unauth_session: bool,
     ) -> Result<Value> {
-        let url = self.url(path)?;
-        let secret = self.secret();
-        self.http.limiter().take(1, Lane::Now).await;
-        let mut req = self
-            .http
-            .request(method, url)
-            .header("x-pm-appversion", "Other")
-            .header(ACCEPT, "application/json");
-        if !secret.uid.is_empty() {
-            req = req.header("x-pm-uid", secret.uid.clone());
+        let mut hv_tried = false;
+        loop {
+            let url = self.url(path)?;
+            let secret = self.secret();
+            self.http.limiter().take(1, Lane::Now).await;
+            let mut req = self
+                .http
+                .request(method.clone(), url)
+                .header("x-pm-appversion", "Other")
+                .header(ACCEPT, "application/json");
+            if !secret.uid.is_empty() {
+                req = req.header("x-pm-uid", secret.uid.clone());
+            }
+            if !secret.access.is_empty() {
+                req = req.header(AUTHORIZATION, format!("Bearer {}", secret.access));
+            }
+            if unauth_session {
+                req = req.header("x-enforce-unauthsession", "true");
+            }
+            if !query.is_empty() {
+                req = req.query(query);
+            }
+            if let Some(v) = body.clone() {
+                req = req
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(v.to_string());
+            }
+            let req = self.attach_hv(req);
+            let answer = self
+                .http
+                .send_limited(req, None, ANSWER_LIMIT)
+                .await
+                .map_err(error::from_transport)?;
+            if !hv_tried
+                && let Some(challenge) = HumanVerification::from_body(&answer.body)
+                && self.solve_hv(challenge).await?
+            {
+                hv_tried = true;
+                continue;
+            }
+            return self.envelope(answer, Purpose::Read).await;
         }
-        if !secret.access.is_empty() {
-            req = req.header(AUTHORIZATION, format!("Bearer {}", secret.access));
-        }
-        if unauth_session {
-            req = req.header("x-enforce-unauthsession", "true");
-        }
-        if !query.is_empty() {
-            req = req.query(query);
-        }
-        if let Some(v) = body {
-            req = req
-                .header(CONTENT_TYPE, "application/json")
-                .body(v.to_string());
-        }
-        let answer = self
-            .http
-            .send_limited(req, None, ANSWER_LIMIT)
-            .await
-            .map_err(error::from_transport)?;
-        self.envelope(answer, Purpose::Read).await
     }
 
     pub(crate) async fn public_post(&self, path: &str, body: Value) -> Result<Value> {
@@ -259,9 +312,11 @@ impl Api {
         lane: Lane,
         purpose: Purpose,
     ) -> Result<Vec<u8>> {
-        let pass = self.gate.pass().await;
+        let mut pass = Some(self.gate.pass().await);
         let mut token = self.token();
-        for attempt in 0..2 {
+        let mut refreshed = false;
+        let mut hv_tried = false;
+        loop {
             let answer = self
                 .attempt(
                     method.clone(),
@@ -273,7 +328,16 @@ impl Api {
                     purpose,
                 )
                 .await?;
-            if answer.refresh && attempt == 0 {
+            if !hv_tried
+                && let Some(challenge) = HumanVerification::from_body(&answer.body)
+                && self.solve_hv(challenge).await?
+            {
+                hv_tried = true;
+                continue;
+            }
+            if answer.refresh && !refreshed {
+                refreshed = true;
+                let pass = pass.take().expect("the gate pass is used once");
                 self.refresh(pass).await?;
                 token = self.token();
                 continue;
@@ -287,7 +351,6 @@ impl Api {
                 purpose,
             );
         }
-        Err(error::unauthorized())
     }
 
     /// Returns the raw answer; a 401 sets `refresh` for the retry loop.
@@ -327,6 +390,7 @@ impl Api {
         if !matches!(body, Body::None) {
             req = req.body(bytes);
         }
+        let req = self.attach_hv(req);
         match self.http.send_limited(req, None, ANSWER_LIMIT).await {
             Ok(answer) => Ok(answer),
             Err(Transport::Cut {
@@ -462,4 +526,151 @@ fn code_of(body: &[u8]) -> Option<i64> {
     serde_json::from_slice::<Value>(body)
         .ok()
         .and_then(|v| v.get("Code").and_then(Value::as_i64))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn solver(seen: Arc<Mutex<Vec<HumanVerification>>>) -> HvSolver {
+        Arc::new(move |challenge| {
+            let seen = Arc::clone(&seen);
+            Box::pin(async move {
+                seen.lock().unwrap().push(challenge);
+                Ok(HvSolution {
+                    token: "captcha-answer".into(),
+                    kind: "captcha".into(),
+                })
+            })
+        })
+    }
+
+    fn api(server: &MockServer, solver: Option<HvSolver>) -> Api {
+        let mut api = Api::new(
+            ProtonSecret::new(
+                DEFAULT_BASE_URL,
+                "uid".into(),
+                "access".into(),
+                "refresh".into(),
+                String::new(),
+            ),
+            None,
+            Some(Url::parse(&server.uri()).unwrap()),
+        )
+        .unwrap();
+        if let Some(solver) = solver {
+            api.set_hv_solver(solver);
+        }
+        api
+    }
+
+    #[tokio::test]
+    async fn public_login_call_solves_human_verification_and_retries() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/core/v4/auth/info"))
+            .and(header("x-pm-human-verification-token", "captcha-answer"))
+            .and(header("x-pm-human-verification-token-type", "captcha"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({ "Code": 1000, "Salt": "ok" })),
+            )
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/core/v4/auth/info"))
+            .respond_with(ResponseTemplate::new(422).set_body_json(serde_json::json!({
+                "Code": 9001,
+                "Error": "Human verification required",
+                "Details": {
+                    "HumanVerificationToken": "challenge-1",
+                    "HumanVerificationMethods": ["captcha", "email"],
+                    "WebUrl": "https://verify.proton.me/?methods=captcha,email&token=challenge-1"
+                }
+            })))
+            .with_priority(2)
+            .mount(&server)
+            .await;
+
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let api = api(&server, Some(solver(Arc::clone(&seen))));
+        let answer = api
+            .public_json(
+                Method::POST,
+                "/core/v4/auth/info",
+                &[],
+                Some(serde_json::json!({ "Username": "ada@example.com" })),
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(answer["Salt"], "ok");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].token, "challenge-1");
+        assert_eq!(seen[0].methods, ["captcha", "email"]);
+        assert_eq!(
+            seen[0].web_url.as_deref(),
+            Some("https://verify.proton.me/?methods=captcha,email&token=challenge-1")
+        );
+    }
+
+    #[tokio::test]
+    async fn authenticated_call_solves_verification_inside_a_200_envelope() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/core/v4/users"))
+            .and(header("x-pm-human-verification-token", "captcha-answer"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({ "Code": 1000, "User": { "ID": "u1" } })),
+            )
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/core/v4/users"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "Code": 9001,
+                "Error": "Human verification required",
+                "Details": {
+                    "HumanVerificationToken": "challenge-2",
+                    "HumanVerificationMethods": ["captcha"]
+                }
+            })))
+            .with_priority(2)
+            .mount(&server)
+            .await;
+
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let api = api(&server, Some(solver(Arc::clone(&seen))));
+        let answer = api
+            .get_json("/core/v4/users", &[], Lane::Now)
+            .await
+            .unwrap();
+        assert_eq!(answer["User"]["ID"], "u1");
+        assert_eq!(seen.lock().unwrap()[0].token, "challenge-2");
+    }
+
+    #[tokio::test]
+    async fn without_a_solver_human_verification_is_an_auth_error() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/core/v4/users"))
+            .respond_with(ResponseTemplate::new(422).set_body_json(serde_json::json!({
+                "Code": 9001,
+                "Details": { "HumanVerificationToken": "challenge-1", "HumanVerificationMethods": ["captcha"] }
+            })))
+            .mount(&server)
+            .await;
+        let api = api(&server, None);
+        let error = api
+            .get_json("/core/v4/users", &[], Lane::Now)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::Auth(_)), "{error:?}");
+    }
 }

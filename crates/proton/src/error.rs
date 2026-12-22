@@ -117,7 +117,3 @@ pub(crate) fn unreadable() -> Error {
         retry_after: None,
     }
 }
-
-pub(crate) fn unauthorized() -> Error {
-    Error::Auth("the Proton session expired: sign in again".into())
-}

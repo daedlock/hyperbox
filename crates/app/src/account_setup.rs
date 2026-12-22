@@ -583,7 +583,7 @@ impl qobject::AccountSetup {
             let mailbox =
                 (!request.mailbox_password.is_empty()).then(|| request.mailbox_password.clone());
             match hyperbox_proton::sign_in(
-                &request.address.trim(),
+                request.address.trim(),
                 &password,
                 totp.as_deref(),
                 mailbox.as_deref(),

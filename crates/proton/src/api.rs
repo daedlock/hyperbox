@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use hyperbox_auth::{SecretKind, Secrets};
 use hyperbox_core::contract::model::AccountId;
 use hyperbox_core::contract::{BoxFuture, Error, Result};
-use hyperbox_net::{Budget, ErrorStatusHook, Gate, Http, Lane, Limiter, Transport};
+use hyperbox_net::{Budget, ErrorStatusHook, Gate, Http, Lane, Limiter};
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{Method, StatusCode, Url};
 use serde_json::Value;
@@ -528,6 +528,7 @@ fn code_of(body: &[u8]) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hyperbox_net::Transport;
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 

@@ -182,7 +182,7 @@ mod tests {
             "ConversationID": "conv1",
             "Subject": "hi",
             "Unread": 1,
-            "Sender": {"Name": "A", "Address": "a@proton.me"},
+            "Sender": {"Name": "A", "Address": "a@example.com"},
             "ToList": [{"Name":"B","Address":"b@x.com"}],
             "Time": 1700000000,
             "Flags": 34359738372i64, // 2^35 + 2^2

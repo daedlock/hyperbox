@@ -307,18 +307,18 @@ mod tests {
             addresses: vec![
                 AddressKeys {
                     address_id: "1".into(),
-                    email: "me@protonmail.ch".into(),
+                    email: "me@example.com".into(),
                     keys: vec![],
                 },
                 AddressKeys {
                     address_id: "2".into(),
-                    email: "me@pm.me".into(),
+                    email: "me@example.com".into(),
                     keys: vec![],
                 },
             ],
         };
         assert_eq!(ks.primary_address().unwrap().address_id, "1");
-        assert_eq!(ks.primary_address().unwrap().email, "me@protonmail.ch");
+        assert_eq!(ks.primary_address().unwrap().email, "me@example.com");
     }
 
     #[test]
@@ -329,19 +329,19 @@ mod tests {
         let addrs = [
             Address {
                 id: "b".into(),
-                email: "second@pm.me".into(),
+                email: "second@example.com".into(),
                 order: 2,
                 keys: vec![],
             },
             Address {
                 id: "a".into(),
-                email: "first@protonmail.ch".into(),
+                email: "first@example.com".into(),
                 order: 1,
                 keys: vec![],
             },
             Address {
                 id: "c".into(),
-                email: "tie@proton.me".into(),
+                email: "tie@example.com".into(),
                 order: 1,
                 keys: vec![],
             },
@@ -350,7 +350,7 @@ mod tests {
         // [a(1), c(1), b(2)] — the two `order == 1` entries keep their API order.
         let ordered = addresses_by_order(&addrs);
         assert_eq!(ordered[0].id, "a");
-        assert_eq!(ordered[0].email, "first@protonmail.ch");
+        assert_eq!(ordered[0].email, "first@example.com");
         assert_eq!(ordered[1].id, "c");
         assert_eq!(ordered[2].id, "b");
     }

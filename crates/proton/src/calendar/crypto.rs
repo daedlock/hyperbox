@@ -869,7 +869,7 @@ mod tests {
     #[test]
     fn unlocks_calendar_keys_and_verifies_signed_and_encrypted_cards() {
         let provider = crate::crypto::provider();
-        let (store, addr_pub) = make_address(&provider, "me@proton.me");
+        let (store, addr_pub) = make_address(&provider, "me@example.com");
         let cal_pass = "calendar-passphrase";
         let (cal_priv, cal_pub) = make_calendar_key(&provider, cal_pass);
 
@@ -896,7 +896,7 @@ mod tests {
             members: vec![ApiMember {
                 id: "m1".into(),
                 address_id: "addr1".into(),
-                email: "me@proton.me".into(),
+                email: "me@example.com".into(),
                 ..Default::default()
             }],
         };
@@ -917,13 +917,13 @@ DTSTAMP:20260101T000000Z\r\nDTSTART:20260101T100000Z\r\nDTEND:20260101T110000Z\r
 END:VEVENT\r\nEND:VCALENDAR\r\n";
         let event = event_with(
             vec![
-                signed_card(&provider, signed_card_text, "me@proton.me", &store),
+                signed_card(&provider, signed_card_text, "me@example.com", &store),
                 encrypted_card(
                     &provider,
                     &session,
                     secret_card,
                     secret_card,
-                    "me@proton.me",
+                    "me@example.com",
                     &store,
                 ),
             ],
@@ -931,7 +931,7 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
         );
         let ics = decrypt_event(&provider, &keys, &store, &event).unwrap();
         assert!(ics.contains("SUMMARY:Secret Standup"));
-        let objects = convert::convert_event(&ics, "UTC", "eid1", "42", &["me@proton.me"], Some(1));
+        let objects = convert::convert_event(&ics, "UTC", "eid1", "42", &["me@example.com"], Some(1));
         assert_eq!(objects.len(), 1);
         let items = &objects[0].1;
         assert_eq!(items.len(), 1);
@@ -959,7 +959,7 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
                 &session,
                 &tampered_secret,
                 secret_card,
-                "me@proton.me",
+                "me@example.com",
                 &store,
             )],
             STANDARD.encode(packet.clone()),
@@ -995,7 +995,7 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
     #[test]
     fn encrypts_cards_and_keeps_the_session_key_on_update() {
         let provider = crate::crypto::provider();
-        let (store, addr_pub) = make_address(&provider, "me@proton.me");
+        let (store, addr_pub) = make_address(&provider, "me@example.com");
         let cal_pass = "calendar-passphrase";
         let (cal_priv, _cal_pub) = make_calendar_key(&provider, cal_pass);
         let encrypted_pass = provider
@@ -1020,7 +1020,7 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
             members: vec![ApiMember {
                 id: "m1".into(),
                 address_id: "addr1".into(),
-                email: "me@proton.me".into(),
+                email: "me@example.com".into(),
                 ..Default::default()
             }],
         };
@@ -1048,7 +1048,7 @@ SUMMARY:Made here\r\nDESCRIPTION:Notes\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
                 .clone()
                 .map(|value| {
                     let mut card: Card = serde_json::from_value(value.clone()).unwrap();
-                    card.author = "me@proton.me".into();
+                    card.author = "me@example.com".into();
                     card
                 })
                 .collect()

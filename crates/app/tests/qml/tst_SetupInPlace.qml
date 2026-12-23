@@ -9,7 +9,7 @@ import "../../../ui/tests/support"
 // the words and the slot under it cross-fade. First run walks Other provider, the address, the
 // checks, the password (its provider link and Back), a refused password, the checks again and the
 // first sync. "Add another account" walks the server settings (the compact scene, a short window
-// that scrolls), Proton Mail Bridge, the Microsoft browser sign-in (open the browser again), "Add
+// that scrolls), Proton Mail native sign-in, the Microsoft browser sign-in (open the browser again), "Add
 // this account?" and Cancel. Real clicks and keys on each primary
 // action; the demo's answers are sent as AccountSetup's and MailService's signals.
 Item {
@@ -44,6 +44,21 @@ Item {
     }
     function key(k) {
         events.keyClick(k, Qt.NoModifier, -1)
+    }
+    // The demo finds Proton by its own domains, so the test sends the profile answer for the
+    // example.com address.
+    function protonFound(address) {
+        return JSON.stringify({
+            address: address, duplicate: false, known: "proton", name: "Proton Mail",
+            source: "preset", from: "profile", verified: true, profile: "proton",
+            calendar: false, calendar_host: null, fallback_user: null,
+            help: { app_password: null, settings: null, plans: null },
+            settings: {
+                imap: { host: "127.0.0.1", port: 1143, security: "starttls" },
+                smtp: { host: "127.0.0.1", port: 1025, security: "starttls" },
+                user: address, sent_copy: false
+            }
+        })
     }
     function sceneTop(flow) {
         return flow.sceneItem.mapToItem(test, 0, 0).y
@@ -214,8 +229,8 @@ Item {
             { what: "the address again", until: () => another.settled && another.view === "address" && another.addressField.input.activeFocus,
               then: () => {
                   another.addressField.input.selectAll()
-                  type("lina@pm.me")
-                  key(Qt.Key_Return)
+                  type("lina@example.com")
+                  AccountSetup.found(test.protonFound("lina@example.com"))
               } },
             { what: "Proton found", until: () => another.settled && another.result === "proton",
               then: () => click(another.primaryButton) },

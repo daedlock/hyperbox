@@ -333,7 +333,7 @@ mod tests {
     #[test]
     fn self_draft_roundtrip_verifies() {
         let provider = proton_crypto::new_pgp_provider();
-        let (addr, pub_armored) = make_address(&provider, "me@proton.me");
+        let (addr, pub_armored) = make_address(&provider, "me@example.com");
         let armored = encrypt_self_draft(&provider, &addr, "hello body").unwrap();
         let (body, verdict) = decrypt_body(&provider, &addr, &[pub_armored], &armored).unwrap();
         assert_eq!(body, "hello body");
@@ -343,7 +343,7 @@ mod tests {
     #[test]
     fn unverified_when_no_sender_key() {
         let provider = proton_crypto::new_pgp_provider();
-        let (addr, _pub) = make_address(&provider, "me@proton.me");
+        let (addr, _pub) = make_address(&provider, "me@example.com");
         let armored = encrypt_self_draft(&provider, &addr, "secret").unwrap();
         let (body, verdict) = decrypt_body(&provider, &addr, &[], &armored).unwrap();
         assert_eq!(body, "secret");
@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn attachment_roundtrip() {
         let provider = proton_crypto::new_pgp_provider();
-        let (addr, _pub) = make_address(&provider, "me@proton.me");
+        let (addr, _pub) = make_address(&provider, "me@example.com");
         let data = b"attachment payload bytes";
         let up = encrypt_attachment(&provider, &addr, data).unwrap();
         let kp_b64 = STANDARD.encode(&up.key_packet);
@@ -364,7 +364,7 @@ mod tests {
     #[test]
     fn transport_body_wraps_and_decrypts() {
         let provider = proton_crypto::new_pgp_provider();
-        let (addr, _pub) = make_address(&provider, "me@proton.me");
+        let (addr, _pub) = make_address(&provider, "me@example.com");
         let (mat, data_packet) = encrypt_for_transport(&provider, &addr, "transport body").unwrap();
         let key_packet = wrap_session_key_to_self(&provider, &addr, &mat).unwrap();
         // Reassemble as an attachment-style decrypt to prove the packets pair up.

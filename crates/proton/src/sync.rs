@@ -423,7 +423,7 @@ mod tests {
             "Subject": "Hello",
             "Unread": 1,
             "Sender": { "Name": "Ada", "Address": "ada@example.com" },
-            "ToList": [{ "Name": "Me", "Address": "me@proton.me" }],
+            "ToList": [{ "Name": "Me", "Address": "me@example.com" }],
             "Time": 1_700_000_000,
             "Size": 42,
             "AddressID": "addr-1",
@@ -450,8 +450,8 @@ mod tests {
         ProtonAccount {
             api,
             keys: KeyStore { addresses: vec![] },
-            email: "me@proton.me".into(),
-            addresses: vec!["me@proton.me".into()],
+            email: "me@example.com".into(),
+            addresses: vec!["me@example.com".into()],
         }
     }
 

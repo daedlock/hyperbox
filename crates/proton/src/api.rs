@@ -393,10 +393,7 @@ impl Api {
         let req = self.attach_hv(req);
         match self.http.send_limited(req, None, ANSWER_LIMIT).await {
             Ok(answer) => Ok(answer),
-            Err(Transport::Cut {
-                status: Some(s), ..
-            }) if purpose == Purpose::Send && s.is_success() => Err(Error::SendUnconfirmed),
-            Err(_err) if purpose == Purpose::Send => Err(Error::SendUnconfirmed),
+            Err(err) if purpose == Purpose::Send => Err(error::from_send_transport(err)),
             Err(err) => Err(error::from_transport(err)),
         }
     }
@@ -672,5 +669,98 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(error, Error::Auth(_)), "{error:?}");
+    }
+
+    #[test]
+    fn send_transport_errors_keep_retryable_failures_apart_from_unconfirmed() {
+        assert!(matches!(
+            error::from_send_transport(Transport::Offline("no route".into())),
+            Error::Offline(_)
+        ));
+        assert!(matches!(
+            error::from_send_transport(Transport::Invalid("bad request".into())),
+            Error::Invalid(_)
+        ));
+        assert!(matches!(
+            error::from_send_transport(Transport::Cut {
+                status: Some(StatusCode::BAD_REQUEST),
+                message: "cut".into(),
+            }),
+            Error::Rejected(_)
+        ));
+        assert!(matches!(
+            error::from_send_transport(Transport::Cut {
+                status: Some(StatusCode::TOO_MANY_REQUESTS),
+                message: "cut".into(),
+            }),
+            Error::Server { .. }
+        ));
+        assert_eq!(
+            error::from_send_transport(Transport::Cut {
+                status: Some(StatusCode::OK),
+                message: "cut".into(),
+            }),
+            Error::SendUnconfirmed
+        );
+        assert_eq!(
+            error::from_send_transport(Transport::Cut {
+                status: None,
+                message: "cut".into(),
+            }),
+            Error::SendUnconfirmed
+        );
+    }
+
+    #[tokio::test]
+    async fn a_send_refusal_is_rejected_and_a_server_failure_is_unconfirmed() {
+        let refused = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/mail/v4/messages/m1"))
+            .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+                "Code": 8000, "Error": "bad"
+            })))
+            .mount(&refused)
+            .await;
+        let err = api(&refused, None)
+            .post_send("/mail/v4/messages/m1", serde_json::json!({}))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Rejected(_)), "{err:?}");
+
+        let failed = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/mail/v4/messages/m1"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&failed)
+            .await;
+        let err = api(&failed, None)
+            .post_send("/mail/v4/messages/m1", serde_json::json!({}))
+            .await
+            .unwrap_err();
+        assert_eq!(err, Error::SendUnconfirmed);
+    }
+
+    #[tokio::test]
+    async fn an_offline_send_stays_offline() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let api = Api::new(
+            ProtonSecret::new(
+                DEFAULT_BASE_URL,
+                "uid".into(),
+                "access".into(),
+                "refresh".into(),
+                String::new(),
+            ),
+            None,
+            Some(Url::parse(&origin).unwrap()),
+        )
+        .unwrap();
+        let err = api
+            .post_send("/mail/v4/messages/m1", serde_json::json!({}))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Offline(_)), "{err:?}");
     }
 }

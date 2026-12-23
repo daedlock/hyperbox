@@ -63,6 +63,10 @@ pub(crate) fn from_status(status: StatusCode, code: Option<i64>, busy: Option<u6
             Error::Auth("this Proton session does not allow this service".into())
         }
         StatusCode::NOT_FOUND => Error::NotFound(message),
+        StatusCode::TOO_MANY_REQUESTS => Error::Server {
+            message,
+            retry_after: busy.or(Some(BUSY_WAIT)),
+        },
         _ if busy.is_some() => Error::Server {
             message,
             retry_after: busy,
@@ -108,6 +112,19 @@ pub(crate) fn from_transport(err: Transport) -> Error {
         Transport::Offline(text) | Transport::Cut { message: text, .. } => {
             Error::Offline(format!("the Proton server is not reachable: {text}"))
         }
+    }
+}
+
+/// A send without a whole answer and without a 2xx status line (`Api` reads that one as a
+/// success). Only a request that never reached Proton, or a 4xx, may be sent again.
+pub(crate) fn from_send_transport(err: Transport) -> Error {
+    match err {
+        Transport::Cut {
+            status: Some(status),
+            ..
+        } if status.is_client_error() => from_status(status, None, None),
+        Transport::Cut { .. } => Error::SendUnconfirmed,
+        other => from_transport(other),
     }
 }
 

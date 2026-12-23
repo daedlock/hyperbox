@@ -16,7 +16,7 @@ use imap_proto::{BodyStructure, ContentEncoding};
 
 use crate::cursor::{parse_remote_id, remote_id_of};
 use crate::session::{Budget, Session};
-use crate::sync::copies_in;
+use crate::sync::{Copies, copies_in};
 use crate::uidset::UidSet;
 use hyperbox_mime::headers;
 
@@ -124,9 +124,11 @@ pub(crate) async fn recheck(session: &mut Session, ids: &[String]) -> Result<Vec
         {
             for folder in mailboxes.iter().filter(|f| f.remote_id != home) {
                 match copies_in(session, &folder.remote_id, &[&header]).await? {
-                    Some(copies) if !copies.is_empty() => paths.push(folder.remote_id.clone()),
-                    Some(_) => {}
-                    None => {
+                    Copies::Found(copies) if !copies.is_empty() => {
+                        paths.push(folder.remote_id.clone());
+                    }
+                    Copies::Found(_) => {}
+                    Copies::Unopened | Copies::Refused => {
                         complete = false;
                         break;
                     }
@@ -205,10 +207,9 @@ async fn move_message(
     }
     if let Some(id) = &message_id {
         for path in leaving.iter().filter(|p| ***p != home) {
-            let found = copies_in(session, path, &[id.as_str()])
-                .await?
-                .unwrap_or_default();
-            copies.extend(found.into_iter().map(|c| ((*path).clone(), c.uid)));
+            if let Copies::Found(found) = copies_in(session, path, &[id.as_str()]).await? {
+                copies.extend(found.into_iter().map(|c| ((*path).clone(), c.uid)));
+            }
         }
     }
 
@@ -302,8 +303,8 @@ async fn message_id_of(session: &mut Session, uid: u32) -> Result<Option<String>
 }
 
 /// A copy of the Message in a mailbox that it does not leave, other than `skip`. Virtual
-/// mailboxes count only with `virtual_too`. Returns `None` when no copy was found and at least
-/// one mailbox could not be searched.
+/// mailboxes count only with `virtual_too`. Returns `None` only when the server refused
+/// `UID SEARCH HEADER Message-ID`; a mailbox that does not open is skipped.
 async fn copy_outside(
     session: &mut Session,
     id: &str,
@@ -311,21 +312,21 @@ async fn copy_outside(
     skip: Option<(&String, u32)>,
     virtual_too: bool,
 ) -> Result<Option<bool>> {
-    let mut complete = true;
     for folder in session.list().await? {
         if leaving.contains(&&folder.remote_id) || (!virtual_too && is_virtual(folder.role)) {
             continue;
         }
-        let Some(copies) = copies_in(session, &folder.remote_id, &[id]).await? else {
-            complete = false;
-            continue;
+        let copies = match copies_in(session, &folder.remote_id, &[id]).await? {
+            Copies::Found(copies) => copies,
+            Copies::Unopened => continue,
+            Copies::Refused => return Ok(None),
         };
         let other = |c: &crate::sync::Copy| skip != Some((&folder.remote_id, c.uid));
         if copies.iter().any(other) {
             return Ok(Some(true));
         }
     }
-    Ok(complete.then_some(false))
+    Ok(Some(false))
 }
 
 /// Virtual mailboxes only show mail that is somewhere else.

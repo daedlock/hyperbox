@@ -2807,3 +2807,209 @@ async fn transient_uid_search_failure_still_retries_without_disabling_search() {
         Change::Folders { folders, .. } if folders == &["INBOX", "Archive"]
     )));
 }
+
+#[tokio::test]
+async fn plain_no_on_uid_search_never_disables_search_forms() {
+    use hyperbox_core::contract::source::DraftMirror;
+
+    // 1. copies_selected: a plain NO (Exchange's passing session error) fails the sync as a
+    //    server error instead of turning copy search off and splitting copies into new messages.
+    let world = World::new(PLAIN).await;
+    {
+        let mut s = world.imap.lock();
+        s.append(
+            "INBOX",
+            &message("one@example.com", "one"),
+            "01-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+        s.append(
+            "INBOX",
+            &message("two@example.com", "two"),
+            "02-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+    }
+    let source = world.source();
+    let (_, cursor) = sync_all(&source, None, 10).await;
+
+    {
+        let mut s = world.imap.lock();
+        s.copy("INBOX", 1, "Archive");
+        s.fail_next("UID SEARCH", "NO User is authenticated but not connected.");
+    }
+    assert!(matches!(
+        source.sync(Some(&cursor), 10).await,
+        Err(Error::Server { .. })
+    ));
+
+    let retry = source.sync(Some(&cursor), 10).await.unwrap();
+    assert!(
+        new_messages(&retry.changes).is_empty(),
+        "copy must join instead of creating a duplicate: {:?}",
+        retry.changes
+    );
+    assert!(retry.changes.iter().any(|c| matches!(
+        c,
+        Change::Folders { remote_id, folders }
+            if remote_id == "INBOX/101:1" && folders == &["INBOX", "Archive"]
+    )));
+
+    // Message 2 copied later still joins too.
+    world.imap.lock().copy("INBOX", 2, "Archive");
+    let later = source.sync(Some(&retry.cursor), 10).await.unwrap();
+    assert!(new_messages(&later.changes).is_empty());
+    assert!(later.changes.iter().any(|c| matches!(
+        c,
+        Change::Folders { remote_id, folders }
+            if remote_id == "INBOX/101:2" && folders == &["INBOX", "Archive"]
+    )));
+
+    // 2. uid_present: a plain NO fails the CONDSTORE sync without disabling UID SEARCH UID.
+    let world = World::new(CONDSTORE).await;
+    {
+        let mut s = world.imap.lock();
+        s.append(
+            "INBOX",
+            &message("u1@example.com", "u1"),
+            "01-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+        s.append(
+            "INBOX",
+            &message("u2@example.com", "u2"),
+            "02-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+    }
+    let source = world.source();
+    let (_, cursor) = sync_all(&source, None, 10).await;
+    {
+        let mut s = world.imap.lock();
+        s.expunge("INBOX", 1);
+        s.fail_next(
+            "UID SEARCH UID",
+            "NO User is authenticated but not connected.",
+        );
+    }
+    assert!(matches!(
+        source.sync(Some(&cursor), 10).await,
+        Err(Error::Server { .. })
+    ));
+    let before = world.imap.lock().log.len();
+    let retry = source.sync(Some(&cursor), 10).await.unwrap();
+    assert!(retry.changes.contains(&Change::Deleted {
+        remote_id: "INBOX/101:1".into()
+    }));
+    assert!(
+        world.imap.lock().log[before..]
+            .iter()
+            .any(|l| l.starts_with("UID SEARCH UID ")),
+        "UID SEARCH UID stayed enabled after a plain NO"
+    );
+
+    // 3. window_search: a plain NO fails the windowed sync without disabling UID or SINCE.
+    let world = World::new(CONDSTORE).await;
+    {
+        let mut s = world.imap.lock();
+        s.append(
+            "INBOX",
+            &message("recent@example.com", "recent"),
+            "01-Jan-2090 10:00:00 +0000",
+            &[],
+        );
+        s.fail_next(
+            "UID SEARCH UID",
+            "NO User is authenticated but not connected.",
+        );
+    }
+    let source = world.source().with_window(14);
+    assert!(matches!(
+        source.sync(None, 10).await,
+        Err(Error::Server { .. })
+    ));
+    let before = world.imap.lock().log.len();
+    let (calls, _) = sync_all(&source, None, 10).await;
+    assert_eq!(
+        calls
+            .iter()
+            .flatten()
+            .filter_map(|c| match c {
+                Change::Summary(m) => Some(subject(m)),
+                _ => None,
+            })
+            .collect::<Vec<_>>(),
+        ["recent"]
+    );
+    assert!(
+        world.imap.lock().log[before..]
+            .iter()
+            .any(|l| l.starts_with("UID SEARCH UID ") && l.contains("SINCE")),
+        "window search stayed enabled after a plain NO"
+    );
+
+    // 4. find_draft_uids: a plain NO fails mirror_draft without disabling HEADER search.
+    let world = World::new(PLAIN).await;
+    let draft = DraftMirror::new("11111111-1234-4123-8123-111111111111", 1, [3; 32]).unwrap();
+    let raw = draft.sign(
+        format!(
+            "Message-ID: <{}>\r\n{}: 1\r\n\r\nDraft body\r\n",
+            draft.message_id(),
+            DraftMirror::REVISION_HEADER
+        )
+        .as_bytes(),
+    );
+    {
+        let mut s = world.imap.lock();
+        s.add_mailbox("Drafts", &["\\Drafts"], 105);
+        s.fail_next(
+            "UID SEARCH HEADER",
+            "NO User is authenticated but not connected.",
+        );
+    }
+    let source = world.source();
+    assert!(matches!(
+        source.mirror_draft(&draft, Some(&raw)).await,
+        Err(Error::Rejected(_))
+    ));
+    let before = world.imap.lock().log.len();
+    assert!(
+        source
+            .mirror_draft(&draft, Some(&raw))
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        world.imap.lock().log[before..]
+            .iter()
+            .any(|l| l.starts_with("UID SEARCH HEADER ")),
+        "Drafts HEADER search stayed enabled after a plain NO"
+    );
+}
+
+#[tokio::test]
+async fn unopenable_folder_does_not_turn_archive_move_into_unknown() {
+    let world = World::new(PLAIN).await;
+    {
+        let mut s = world.imap.lock();
+        s.add_mailbox("Shared", &[], 104);
+        s.append(
+            "INBOX",
+            &message("one@example.com", "one"),
+            "01-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+        s.fail_next("EXAMINE Shared", "NO [NOPERM] permission denied");
+    }
+    let source = world.source();
+    let applied = source
+        .apply(&Action::Move {
+            remote_id: "INBOX/101:1".into(),
+            add: vec!["Archive".into()],
+            remove: vec!["INBOX".into()],
+        })
+        .await
+        .unwrap();
+    assert_eq!(applied, Applied::Renamed("Archive/102:1".into()));
+}

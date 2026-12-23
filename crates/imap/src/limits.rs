@@ -11,7 +11,7 @@
 //! the sync, the reader, an action and IDLE all wait, and the rates halve once per throttle,
 //! not once per connection.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
 
 use hyperbox_net::{Budget, Gate, Lane, Limiter, Pass};
@@ -25,6 +25,20 @@ pub(crate) const THROTTLE_SECS: u64 = 60;
 /// A budget that no account reaches: units per second and burst.
 const UNLIMITED: f64 = 1e12;
 
+/// `UID SEARCH` forms that a server can reject with `BAD` (unknown key or parameter).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum SearchForm {
+    /// `UID SEARCH UID <set>` (also `UID 1:high SINCE <date>`).
+    Uid = 1 << 0,
+    /// `UID SEARCH SINCE <date>`.
+    Since = 1 << 1,
+    /// Compound `UID SEARCH OR ... HEADER Message-ID ...`.
+    Or = 1 << 2,
+    /// Single `UID SEARCH HEADER Message-ID ...`.
+    Header = 1 << 3,
+}
+
 pub(crate) struct Limits {
     gate: Gate,
     commands: Limiter,
@@ -32,14 +46,8 @@ pub(crate) struct Limits {
     /// The server refused this password as SASL PLAIN and took it with LOGIN: the next
     /// connections start with LOGIN, so a server never counts a refused sign-in for each one.
     login_only: AtomicBool,
-    /// The server refused `UID SEARCH UID <set>` (e.g. `BAD invalid command or parameters`).
-    no_uid_search_uid: AtomicBool,
-    /// The server refused `UID SEARCH SINCE <date>`.
-    no_uid_search_since: AtomicBool,
-    /// The server refused compound `UID SEARCH OR ... HEADER Message-ID ...`.
-    no_uid_search_or: AtomicBool,
-    /// The server refused single `UID SEARCH HEADER Message-ID ...`.
-    no_uid_search_header: AtomicBool,
+    /// Bitmask of [`SearchForm`] values this server rejected with `BAD`.
+    refused_search: AtomicU8,
 }
 
 impl Limits {
@@ -49,10 +57,7 @@ impl Limits {
             commands: Limiter::new(budget(limits.commands)),
             bytes: Limiter::new(budget(limits.bytes)),
             login_only: AtomicBool::new(false),
-            no_uid_search_uid: AtomicBool::new(false),
-            no_uid_search_since: AtomicBool::new(false),
-            no_uid_search_or: AtomicBool::new(false),
-            no_uid_search_header: AtomicBool::new(false),
+            refused_search: AtomicU8::new(0),
         }
     }
 
@@ -71,36 +76,12 @@ impl Limits {
         self.login_only.store(true, Ordering::Relaxed);
     }
 
-    pub(crate) fn no_uid_search_uid(&self) -> bool {
-        self.no_uid_search_uid.load(Ordering::Relaxed)
+    pub(crate) fn search_refused(&self, form: SearchForm) -> bool {
+        (self.refused_search.load(Ordering::Relaxed) & form as u8) != 0
     }
 
-    pub(crate) fn set_no_uid_search_uid(&self) {
-        self.no_uid_search_uid.store(true, Ordering::Relaxed);
-    }
-
-    pub(crate) fn no_uid_search_since(&self) -> bool {
-        self.no_uid_search_since.load(Ordering::Relaxed)
-    }
-
-    pub(crate) fn set_no_uid_search_since(&self) {
-        self.no_uid_search_since.store(true, Ordering::Relaxed);
-    }
-
-    pub(crate) fn no_uid_search_or(&self) -> bool {
-        self.no_uid_search_or.load(Ordering::Relaxed)
-    }
-
-    pub(crate) fn set_no_uid_search_or(&self) {
-        self.no_uid_search_or.store(true, Ordering::Relaxed);
-    }
-
-    pub(crate) fn no_uid_search_header(&self) -> bool {
-        self.no_uid_search_header.load(Ordering::Relaxed)
-    }
-
-    pub(crate) fn set_no_uid_search_header(&self) {
-        self.no_uid_search_header.store(true, Ordering::Relaxed);
+    pub(crate) fn set_search_refused(&self, form: SearchForm) {
+        self.refused_search.fetch_or(form as u8, Ordering::Relaxed);
     }
 
     /// Before a command: waits while a throttle holds the account, then for one command unit

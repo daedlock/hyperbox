@@ -348,10 +348,12 @@ pub(crate) async fn run(
             let ids: Vec<_> = ids.iter().map(String::as_str).collect();
             let mut excluded = BTreeSet::new();
             for f in excluded_folders {
-                for copy in super::copies_in(session, &f.remote_id, &ids)
-                    .await?
-                    .ok_or_else(mailbox_unavailable)?
-                {
+                let super::Copies::Found(copies) =
+                    super::copies_in(session, &f.remote_id, &ids).await?
+                else {
+                    return Err(mailbox_unavailable());
+                };
+                for copy in copies {
                     excluded.insert(copy.message_id);
                 }
             }

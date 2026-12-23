@@ -4,6 +4,7 @@ use hyperbox_core::contract::model::{Flags, FolderRole};
 use hyperbox_core::contract::source::DraftMirror;
 use hyperbox_core::contract::{Error, Result};
 
+use crate::limits::SearchForm;
 use crate::session::{Budget, Command, Session};
 use crate::uidset::UidSet;
 use hyperbox_mime::headers;
@@ -206,22 +207,20 @@ async fn owned(
 }
 
 /// Finds UIDs in the selected Drafts folder whose Message-ID contains `message_id`. Falls back
-/// to scanning Drafts headers with `UID FETCH 1:*` when the server refuses `UID SEARCH HEADER`.
+/// to scanning Drafts headers with `UID FETCH 1:*` when the server refuses `UID SEARCH HEADER`
+/// with `BAD`.
 async fn find_draft_uids(session: &mut Session, exists: u32, message_id: &str) -> Result<Vec<u32>> {
-    if !session.no_uid_search_header() {
+    if !session.search_refused(SearchForm::Header) {
         let search = Command::search()
             .raw("HEADER Message-ID")
             .string(message_id);
-        match session.uid_search(search).await {
-            Ok(uids) => return Ok(uids),
-            Err(Error::Rejected(_)) if session.usable() => {
-                log::info!(
-                    "IMAP: the server refused UID SEARCH HEADER Message-ID; falling back to UID FETCH in Drafts"
-                );
-                session.set_no_uid_search_header();
-            }
-            Err(e) => return Err(e),
+        if let Some(uids) = session.try_uid_search(search).await? {
+            return Ok(uids);
         }
+        log::info!(
+            "IMAP: the server refused UID SEARCH HEADER Message-ID; falling back to UID FETCH in Drafts"
+        );
+        session.set_search_refused(SearchForm::Header);
     }
     if exists == 0 {
         return Ok(Vec::new());

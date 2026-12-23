@@ -29,6 +29,7 @@ use hyperbox_core::contract::{Error, Result};
 
 use crate::cursor::{FolderState, Loc, State};
 use crate::gmail;
+use crate::limits::SearchForm;
 use crate::session::{Budget, Command, Fetched, Mailbox, Session};
 use crate::uidset::UidSet;
 use hyperbox_mime::headers;
@@ -790,6 +791,9 @@ async fn scan(
             waiting.truncate(limit);
             candidates.extend(dated(session, &waiting.into_iter().collect()).await?);
         } else {
+            // When `window_days` is set and the server refused `UID SEARCH SINCE` with `BAD`,
+            // this fallback reads INTERNALDATE across the folder until `limit` messages within
+            // the cutoff are found or UID 1 is reached.
             let min_date = since.map(|s| s.min_date);
             let mut hi = high;
             let mut span = u32::try_from(limit.saturating_mul(2))
@@ -849,43 +853,40 @@ async fn scan(
 }
 
 /// A window search under `high`: tries `UID 1:high SINCE <date>`, falls back to `SINCE <date>`
-/// alone when the server refuses the `UID` key, and returns `None` when the server refuses `SINCE`
-/// too so the caller falls back to `UID FETCH`.
+/// alone when the server refuses the `UID` key with `BAD`, and returns `None` when the server
+/// refuses `SINCE` with `BAD` too so the caller falls back to `UID FETCH`.
 async fn window_search(
     session: &mut Session,
     high: u32,
     since_date: &str,
 ) -> Result<Option<Vec<u32>>> {
-    if session.no_uid_search_since() {
+    if session.search_refused(SearchForm::Since) {
         return Ok(None);
     }
     let mut tried_uid = false;
-    if !session.no_uid_search_uid() {
+    if !session.search_refused(SearchForm::Uid) {
         tried_uid = true;
         let search = Command::search().raw(format!("UID 1:{high} SINCE {since_date}"));
-        match session.uid_search(search).await {
-            Ok(uids) => return Ok(Some(uids)),
-            Err(Error::Rejected(_)) if session.usable() => {}
-            Err(e) => return Err(e),
+        if let Some(uids) = session.try_uid_search(search).await? {
+            return Ok(Some(uids));
         }
     }
     let search = Command::search().raw(format!("SINCE {since_date}"));
-    match session.uid_search(search).await {
-        Ok(uids) => {
+    match session.try_uid_search(search).await? {
+        Some(uids) => {
             if tried_uid {
                 log::info!(
                     "IMAP: the server refused UID SEARCH UID ... SINCE; searching with SINCE alone"
                 );
-                session.set_no_uid_search_uid();
+                session.set_search_refused(SearchForm::Uid);
             }
             Ok(Some(uids))
         }
-        Err(Error::Rejected(_)) if session.usable() => {
+        None => {
             log::info!("IMAP: the server refused UID SEARCH SINCE; falling back to UID FETCH");
-            session.set_no_uid_search_since();
+            session.set_search_refused(SearchForm::Since);
             Ok(None)
         }
-        Err(e) => Err(e),
     }
 }
 
@@ -1172,7 +1173,7 @@ async fn find_known_copies(
     ids: &[&str],
 ) -> Result<BTreeMap<String, Loc>> {
     let mut found: BTreeMap<String, Loc> = BTreeMap::new();
-    if session.no_uid_search_header() {
+    if session.search_refused(SearchForm::Header) {
         return Ok(found);
     }
     for path in listed {
@@ -1218,21 +1219,30 @@ pub(crate) struct Copy {
     pub(crate) message_id: String,
 }
 
-/// The messages in `path` with one of the Message-IDs. `None` when the server refuses to open
-/// the mailbox or refuses `UID SEARCH HEADER Message-ID`. A Message-ID that is not printable
-/// ASCII is not searched: its copies stay apart.
-pub(crate) async fn copies_in(
-    session: &mut Session,
-    path: &str,
-    ids: &[&str],
-) -> Result<Option<Vec<Copy>>> {
-    if session.no_uid_search_header() {
-        return Ok(None);
+/// Outcome of searching one mailbox for Message-ID copies.
+pub(crate) enum Copies {
+    /// The mailbox opened and the search finished.
+    Found(Vec<Copy>),
+    /// The server refused `EXAMINE` on this mailbox.
+    Unopened,
+    /// The server refused `UID SEARCH HEADER Message-ID` with `BAD`.
+    Refused,
+}
+
+/// The messages in `path` with one of the Message-IDs. Keeps an unopenable mailbox apart from
+/// a refused `UID SEARCH HEADER Message-ID`. A Message-ID that is not printable ASCII is not
+/// searched: its copies stay apart.
+pub(crate) async fn copies_in(session: &mut Session, path: &str, ids: &[&str]) -> Result<Copies> {
+    if session.search_refused(SearchForm::Header) {
+        return Ok(Copies::Refused);
     }
     if examine(session, path).await?.is_none() {
-        return Ok(None);
+        return Ok(Copies::Unopened);
     }
-    copies_selected(session, ids).await
+    match copies_selected(session, ids).await? {
+        Some(copies) => Ok(Copies::Found(copies)),
+        None => Ok(Copies::Refused),
+    }
 }
 
 async fn copies_selected(session: &mut Session, ids: &[&str]) -> Result<Option<Vec<Copy>>> {
@@ -1244,37 +1254,31 @@ async fn copies_selected(session: &mut Session, ids: &[&str]) -> Result<Option<V
     if ids.is_empty() {
         return Ok(Some(Vec::new()));
     }
-    if session.no_uid_search_header() {
+    if session.search_refused(SearchForm::Header) {
         return Ok(None);
     }
     let mut hits: Vec<u32> = Vec::new();
     for batch in ids.chunks(SEARCH_BATCH) {
-        if batch.len() > 1 && !session.no_uid_search_or() {
-            match session.uid_search(message_id_search(batch)).await {
-                Ok(uids) => {
-                    hits.extend(uids);
-                    continue;
-                }
-                Err(Error::Rejected(_)) if session.usable() => {
-                    log::info!(
-                        "IMAP: the server refused compound OR UID SEARCH; searching one Message-ID at a time"
-                    );
-                    session.set_no_uid_search_or();
-                }
-                Err(e) => return Err(e),
+        if batch.len() > 1 && !session.search_refused(SearchForm::Or) {
+            if let Some(uids) = session.try_uid_search(message_id_search(batch)).await? {
+                hits.extend(uids);
+                continue;
             }
+            log::info!(
+                "IMAP: the server refused compound OR UID SEARCH; searching one Message-ID at a time"
+            );
+            session.set_search_refused(SearchForm::Or);
         }
         for &id in batch {
-            match session.uid_search(message_id_search(&[id])).await {
-                Ok(uids) => hits.extend(uids),
-                Err(Error::Rejected(_)) if session.usable() => {
+            match session.try_uid_search(message_id_search(&[id])).await? {
+                Some(uids) => hits.extend(uids),
+                None => {
                     log::info!(
                         "IMAP: the server refused UID SEARCH HEADER Message-ID; skipping cross-folder copy search"
                     );
-                    session.set_no_uid_search_header();
+                    session.set_search_refused(SearchForm::Header);
                     return Ok(None);
                 }
-                Err(e) => return Err(e),
             }
         }
     }

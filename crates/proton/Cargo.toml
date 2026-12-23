@@ -13,8 +13,10 @@ fake = []
 [dependencies]
 hyperbox-auth = { path = "../auth" }
 hyperbox-core.workspace = true
+hyperbox-ical = { path = "../ical" }
 hyperbox-mime = { path = "../mime" }
 hyperbox-net = { path = "../net" }
+jiff = { version = "0.2", default-features = false, features = ["std"] }
 base64 = "0.22"
 chrono = "0.4"
 mail-parser = "0.11"

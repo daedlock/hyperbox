@@ -385,7 +385,7 @@ impl Service {
             backends = backends.with_microsoft(microsoft);
         }
         let mut accounts = HashMap::new();
-        for account in saved {
+        for mut account in saved {
             if adding::is_pending(&account) {
                 engine.remove_account(account.id).await?;
                 for kind in [
@@ -400,6 +400,13 @@ impl Service {
                     let _ = secrets.delete(account.id, kind).await;
                 }
                 continue;
+            }
+            if matches!(account.mail.backend, MailBackend::Proton)
+                && matches!(account.submit.backend, SubmitBackend::Proton)
+                && account.calendar.is_none()
+            {
+                account.calendar = Some(ServiceConfig::proton_calendar());
+                engine.update_account(account.clone()).await?;
             }
             if sync {
                 match backends.build(&account) {
@@ -555,6 +562,7 @@ impl Service {
             max_connections: 4,
             poll: Duration::from_secs(60),
         };
+        account.calendar = Some(ServiceConfig::proton_calendar());
         self.take_sync_window(&mut account);
         if let Some(pos) = next_order {
             account.settings = crate::account_order::with_position(&account.settings, pos);

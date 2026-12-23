@@ -15,6 +15,7 @@ mod actions;
 mod api;
 mod auth;
 mod body;
+mod calendar;
 mod crypto;
 mod error;
 mod folders;
@@ -39,6 +40,7 @@ use hyperbox_net::Lane;
 
 pub use api::DEFAULT_BASE_URL;
 pub use auth::{ProtonSecret, ProtonSignIn, sign_in, sign_in_at};
+pub use calendar::ProtonCalendar;
 pub use hv::{HumanVerification, HvSolution, HvSolver};
 pub use labels::ids;
 

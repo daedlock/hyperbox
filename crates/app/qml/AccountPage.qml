@@ -661,7 +661,7 @@ SettingsPage {
                                 return [
                                     { name: qsTr("Mail"), detail: qsTr("Proton API") },
                                     { name: qsTr("Sending"), detail: qsTr("Proton API") },
-                                    { name: qsTr("Calendar"), state: "info", detail: qsTr("Proton Calendar is not supported yet") }
+                                    { name: qsTr("Calendar"), detail: root.calendars === 1 ? qsTr("1 calendar · Proton API") : qsTr("%1 calendars · Proton API").arg(root.calendars) }
                                 ]
                             }
                             const bridge = (host, port) => qsTr("Bridge · %1:%2").arg(host).arg(port)

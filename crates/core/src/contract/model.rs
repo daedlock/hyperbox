@@ -120,6 +120,11 @@ impl ServiceConfig<CalendarBackend> {
             },
         )
     }
+
+    /// The Proton Calendar of a native Proton Account: it uses the mail session.
+    pub fn proton_calendar() -> Self {
+        Self::new(CalendarBackend::Proton, CredentialRef::Proton)
+    }
 }
 
 /// Where mail is read.
@@ -187,6 +192,9 @@ pub enum CalendarBackend {
     CalDav {
         home_set: String,
     },
+    /// Proton Calendar (contract v19d): the encrypted calendars of a native Proton Account.
+    /// Its credential is the same Proton session as the mail (`CredentialRef::Proton`).
+    Proton,
 }
 
 /// A server, and the login name on it.

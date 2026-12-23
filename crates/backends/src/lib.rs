@@ -42,7 +42,7 @@ use hyperbox_graph::{ConsentPage, Graph, GraphMail, MailboxLimit};
 use hyperbox_imap::setup::gmail_settings;
 use hyperbox_imap::{Credentials, ImapSettings, ImapSource, Sasl, SmtpSubmission};
 use hyperbox_jmap::Jmap;
-use hyperbox_proton::ProtonMail;
+use hyperbox_proton::{ProtonCalendar, ProtonMail};
 use url::Url;
 
 use alias_relay::AliasRelaySubmission;
@@ -411,6 +411,10 @@ impl Backends {
     ) -> Option<Arc<dyn CalendarSource>> {
         match calendar {
             Calendar::Google => self.calendars.source(account.id, &account.address),
+            Calendar::Proton => {
+                let secrets = self.secrets.clone()?;
+                Some(Arc::new(ProtonCalendar::new(secrets, account.id)))
+            }
             Calendar::Graph => match self.graph(account, tokens()?) {
                 Ok(source) => Some(Arc::new(source)),
                 Err(e) => {
@@ -655,6 +659,8 @@ enum SignIn {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Calendar {
     Google,
+    /// The Proton calendars of a native Proton Account, opened with its mail session.
+    Proton,
     /// The primary calendar on Microsoft Graph, with the mail's refresh token.
     Graph,
     /// The CalDAV home, the login name, what it signs in with, and the server's quirks as
@@ -753,6 +759,11 @@ impl Plan {
         let calendar = account.calendar.as_ref()?;
         match &calendar.backend {
             CalendarBackend::GoogleApi => Some(Calendar::Google),
+            CalendarBackend::Proton => (calendar.credential == CredentialRef::Proton
+                && account.mail.credential == CredentialRef::Proton
+                && matches!(account.mail.backend, MailBackend::Proton)
+                && matches!(account.submit.backend, SubmitBackend::Proton))
+            .then_some(Calendar::Proton),
             // A Microsoft token goes only to Microsoft: the mail must sign in with Microsoft.
             CalendarBackend::Graph => (calendar.credential == CredentialRef::SameAsMail
                 && account.mail.credential

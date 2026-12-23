@@ -7,7 +7,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use hyperbox_core::contract::{Error, Result};
 use proton_crypto::crypto::{
     DataEncoding, Decryptor, DecryptorSync, Encryptor, EncryptorSync, PGPProviderSync,
-    SessionKeyAlgorithm, Signer, SignerSync, VerifiedData,
+    SessionKeyAlgorithm, Signer, SignerSync, VerifiedData, Verifier, VerifierSync,
 };
 use secrecy::{ExposeSecret, SecretString};
 
@@ -184,14 +184,45 @@ fn decrypt_with_key<P: PGPProviderSync>(
     Ok(String::from_utf8_lossy(verified.as_bytes()).into_owned())
 }
 
+fn verify_card<P: PGPProviderSync>(
+    provider: &P,
+    keys: &[P::PublicKey],
+    data: &str,
+    signature: Option<&str>,
+) -> Result<()> {
+    let signature = signature
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(rejected)?;
+    if keys.is_empty() {
+        // Like the web client, an event from an author whose keys we do not have is usable
+        // but unverified. Keys of the account's own addresses are always available here.
+        return Ok(());
+    }
+    provider
+        .new_verifier()
+        .with_verification_keys(keys.iter())
+        .verify_detached(data.as_bytes(), signature.as_bytes(), DataEncoding::Armor)
+        .map(|_| ())
+        .map_err(|_| rejected())
+}
+
 fn card_text<P: PGPProviderSync>(
     provider: &P,
     card: &Card,
     sk: Option<&P::SessionKey>,
+    keys: &[P::PublicKey],
 ) -> Result<Option<String>> {
     match card.kind {
-        0 | 2 => Ok(card.data.clone().filter(|d| !d.is_empty())),
-        1 | 3 => {
+        0 => Ok(card.data.clone().filter(|d| !d.is_empty())),
+        2 => {
+            let Some(text) = card.data.clone().filter(|d| !d.trim().is_empty()) else {
+                return Ok(None);
+            };
+            verify_card(provider, keys, &text, card.signature.as_deref())?;
+            Ok(Some(text))
+        }
+        1 => {
             let data = card.data.as_deref().unwrap_or("");
             if data.is_empty() {
                 return Ok(None);
@@ -199,8 +230,46 @@ fn card_text<P: PGPProviderSync>(
             let sk = sk.ok_or_else(rejected)?;
             decrypt_with_key(provider, sk, data).map(Some)
         }
+        3 => {
+            let data = card.data.as_deref().unwrap_or("");
+            if data.is_empty() {
+                return Ok(None);
+            }
+            let sk = sk.ok_or_else(rejected)?;
+            let text = decrypt_with_key(provider, sk, data)?;
+            verify_card(provider, keys, &text, card.signature.as_deref())?;
+            Ok(Some(text))
+        }
         _ => Ok(None),
     }
+}
+
+/// The author public keys this account can verify event cards with: the account's own address
+/// keys. External authors stay readable without verification, as in the web client.
+fn author_public_keys<P: PGPProviderSync>(
+    provider: &P,
+    key_store: &KeyStore,
+) -> HashMap<String, Vec<P::PublicKey>> {
+    let mut out: HashMap<String, Vec<P::PublicKey>> = HashMap::new();
+    for address in &key_store.addresses {
+        let mut pubs = Vec::new();
+        for key in &address.keys {
+            let Ok(private) = provider.private_key_import(
+                key.armored.as_bytes(),
+                key.passphrase.expose_secret().as_bytes(),
+                DataEncoding::Armor,
+            ) else {
+                continue;
+            };
+            if let Ok(public) = provider.private_key_to_public_key(&private) {
+                pubs.push(public);
+            }
+        }
+        if !pubs.is_empty() {
+            out.insert(address.email.to_ascii_lowercase(), pubs);
+        }
+    }
+    out
 }
 
 /// Decrypt an event's cards and merge their VEVENT properties into one VCALENDAR document.
@@ -240,20 +309,33 @@ pub(crate) fn decrypt_event<P: PGPProviderSync>(
         &[&cal_privs[..], &addr_privs[..]],
     );
 
+    let known_keys = author_public_keys(provider, key_store);
+    let keys_for = |card: &Card| {
+        let author = if card.author.trim().is_empty() {
+            event.author.trim()
+        } else {
+            card.author.trim()
+        };
+        known_keys
+            .get(&author.to_ascii_lowercase())
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    };
+
     let mut cards_text = Vec::new();
     for card in &event.shared_events {
-        if let Some(text) = card_text(provider, card, shared_sk.as_ref())? {
+        if let Some(text) = card_text(provider, card, shared_sk.as_ref(), keys_for(card))? {
             cards_text.push(text);
         }
     }
     for card in &event.calendar_events {
         let sk = calendar_sk.as_ref().or(shared_sk.as_ref());
-        if let Some(text) = card_text(provider, card, sk)? {
+        if let Some(text) = card_text(provider, card, sk, keys_for(card))? {
             cards_text.push(text);
         }
     }
     for card in &event.attendees_events {
-        if let Some(text) = card_text(provider, card, shared_sk.as_ref())? {
+        if let Some(text) = card_text(provider, card, shared_sk.as_ref(), keys_for(card))? {
             cards_text.push(text);
         }
     }
@@ -721,8 +803,71 @@ mod tests {
         (String::from_utf8(locked).unwrap(), pubk)
     }
 
+    fn sign<P: PGPProviderSync>(provider: &P, store: &KeyStore, text: &str) -> String {
+        let key = &store.addresses[0].keys[0];
+        let private = provider
+            .private_key_import(
+                key.armored.as_bytes(),
+                key.passphrase.expose_secret().as_bytes(),
+                DataEncoding::Armor,
+            )
+            .unwrap();
+        let signature = provider
+            .new_signer()
+            .with_signing_key(&private)
+            .sign_detached(text.as_bytes(), DataEncoding::Armor)
+            .unwrap();
+        String::from_utf8(signature).unwrap()
+    }
+
+    fn encrypted_card<P: PGPProviderSync>(
+        provider: &P,
+        session: &P::SessionKey,
+        plaintext: &str,
+        signature_over: &str,
+        author: &str,
+        store: &KeyStore,
+    ) -> Card {
+        let data = provider
+            .new_encryptor()
+            .with_session_key_ref(session)
+            .encrypt_raw(plaintext.as_bytes(), DataEncoding::Bytes)
+            .unwrap();
+        Card {
+            kind: 3,
+            data: Some(STANDARD.encode(data)),
+            signature: Some(sign(provider, store, signature_over)),
+            author: author.into(),
+        }
+    }
+
+    fn signed_card<P: PGPProviderSync>(
+        provider: &P,
+        plaintext: &str,
+        author: &str,
+        store: &KeyStore,
+    ) -> Card {
+        Card {
+            kind: 2,
+            data: Some(plaintext.into()),
+            signature: Some(sign(provider, store, plaintext)),
+            author: author.into(),
+        }
+    }
+
+    fn event_with(shared_events: Vec<Card>, packet: String) -> ApiEvent {
+        ApiEvent {
+            id: "eid1".into(),
+            uid: "ev1".into(),
+            shared_key_packet: Some(packet),
+            shared_events,
+            is_organizer: Some(1),
+            ..Default::default()
+        }
+    }
+
     #[test]
-    fn unlocks_calendar_keys_and_decrypts_an_encrypted_card() {
+    fn unlocks_calendar_keys_and_verifies_signed_and_encrypted_cards() {
         let provider = crate::crypto::provider();
         let (store, addr_pub) = make_address(&provider, "me@proton.me");
         let cal_pass = "calendar-passphrase";
@@ -762,36 +907,28 @@ mod tests {
             .unwrap();
         let secret_card = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:ev1\r\n\
 DTSTAMP:20260101T000000Z\r\nSUMMARY:Secret Standup\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-        let data = provider
-            .new_encryptor()
-            .with_session_key_ref(&session)
-            .encrypt_raw(secret_card.as_bytes(), DataEncoding::Bytes)
-            .unwrap();
         let packet = provider
             .new_encryptor()
             .with_encryption_key(&cal_pub)
             .encrypt_session_key(&session)
             .unwrap();
-        let signed_card = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:ev1\r\n\
+        let signed_card_text = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:ev1\r\n\
 DTSTAMP:20260101T000000Z\r\nDTSTART:20260101T100000Z\r\nDTEND:20260101T110000Z\r\n\
 END:VEVENT\r\nEND:VCALENDAR\r\n";
-        let event = ApiEvent {
-            id: "eid1".into(),
-            uid: "ev1".into(),
-            shared_key_packet: Some(STANDARD.encode(packet)),
-            shared_events: vec![
-                Card {
-                    kind: 2,
-                    data: Some(signed_card.into()),
-                },
-                Card {
-                    kind: 3,
-                    data: Some(STANDARD.encode(data)),
-                },
+        let event = event_with(
+            vec![
+                signed_card(&provider, signed_card_text, "me@proton.me", &store),
+                encrypted_card(
+                    &provider,
+                    &session,
+                    secret_card,
+                    secret_card,
+                    "me@proton.me",
+                    &store,
+                ),
             ],
-            is_organizer: Some(1),
-            ..Default::default()
-        };
+            STANDARD.encode(packet.clone()),
+        );
         let ics = decrypt_event(&provider, &keys, &store, &event).unwrap();
         assert!(ics.contains("SUMMARY:Secret Standup"));
         let objects = convert::convert_event(&ics, "UTC", "eid1", "42", &["me@proton.me"], Some(1));
@@ -801,7 +938,60 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
         assert_eq!(items[0].event.title, "Secret Standup");
         assert_eq!(items[0].instance.as_deref(), Some("eid1"));
         assert_eq!(items[0].event.details.etag, "42");
+
+        // A tampered signed card from a known author is refused.
+        let mut tampered_text = signed_card_text.replace("20260101T100000Z", "20260101T120000Z");
+        tampered_text.push(' ');
+        let tampered = event_with(
+            vec![Card {
+                data: Some(tampered_text),
+                ..event.shared_events[0].clone()
+            }],
+            STANDARD.encode(packet.clone()),
+        );
+        assert!(decrypt_event(&provider, &keys, &store, &tampered).is_err());
+
+        // A tampered encrypted-and-signed card is refused too.
+        let tampered_secret = secret_card.replace("Secret Standup", "Tampered");
+        let tampered_encrypted = event_with(
+            vec![encrypted_card(
+                &provider,
+                &session,
+                &tampered_secret,
+                secret_card,
+                "me@proton.me",
+                &store,
+            )],
+            STANDARD.encode(packet.clone()),
+        );
+        assert!(decrypt_event(&provider, &keys, &store, &tampered_encrypted).is_err());
+
+        // A signed card without a signature is refused.
+        let unsigned = event_with(
+            vec![Card {
+                signature: None,
+                ..event.shared_events[0].clone()
+            }],
+            STANDARD.encode(packet.clone()),
+        );
+        assert!(decrypt_event(&provider, &keys, &store, &unsigned).is_err());
+
+        // An author whose keys we do not have stays usable, as in the web client.
+        let external = event_with(
+            vec![encrypted_card(
+                &provider,
+                &session,
+                &tampered_secret,
+                secret_card,
+                "stranger@example.com",
+                &store,
+            )],
+            STANDARD.encode(packet),
+        );
+        let ics = decrypt_event(&provider, &keys, &store, &external).unwrap();
+        assert!(ics.contains("SUMMARY:Tampered"));
     }
+
     #[test]
     fn encrypts_cards_and_keeps_the_session_key_on_update() {
         let provider = crate::crypto::provider();
@@ -843,7 +1033,6 @@ SUMMARY:Made here\r\nDESCRIPTION:Notes\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         let enc = encrypt_event(&provider, &keys, &store, &cards[0], None).unwrap();
         assert!(enc.shared_key_packet.is_some());
         {
-            use proton_crypto::crypto::{Verifier, VerifierSync};
             let card = &enc.shared_events[0];
             let data = card.get("Data").unwrap().as_str().unwrap();
             let sig = card.get("Signature").unwrap().as_str().unwrap();
@@ -853,17 +1042,23 @@ SUMMARY:Made here\r\nDESCRIPTION:Notes\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
                 .verify_detached(data.as_bytes(), sig.as_bytes(), DataEncoding::Armor);
             assert!(res.is_ok(), "signature verifies: {:?}", res.err());
         }
+        let as_cards = |values: &[Value]| -> Vec<Card> {
+            values
+                .iter()
+                .clone()
+                .map(|value| {
+                    let mut card: Card = serde_json::from_value(value.clone()).unwrap();
+                    card.author = "me@proton.me".into();
+                    card
+                })
+                .collect()
+        };
         let packet = enc.shared_key_packet.clone();
-        let events: Vec<Card> = enc
-            .shared_events
-            .iter()
-            .map(|v| serde_json::from_value(v.clone()).unwrap())
-            .collect();
         let event = ApiEvent {
             id: "eid1".into(),
             uid: "ev1".into(),
             shared_key_packet: packet.clone(),
-            shared_events: events,
+            shared_events: as_cards(&enc.shared_events),
             is_organizer: Some(1),
             ..Default::default()
         };
@@ -880,11 +1075,7 @@ SUMMARY:Made here\r\nDESCRIPTION:Notes\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
             id: "eid1".into(),
             uid: "ev1".into(),
             shared_key_packet: packet,
-            shared_events: updated
-                .shared_events
-                .iter()
-                .map(|v| serde_json::from_value(v.clone()).unwrap())
-                .collect(),
+            shared_events: as_cards(&updated.shared_events),
             is_organizer: Some(1),
             ..Default::default()
         };

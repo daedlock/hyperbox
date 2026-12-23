@@ -81,6 +81,10 @@ pub(crate) struct Card {
     pub kind: u8,
     #[serde(default)]
     pub data: Option<String>,
+    #[serde(default)]
+    pub signature: Option<String>,
+    #[serde(default)]
+    pub author: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -93,13 +97,9 @@ pub(crate) struct ApiEvent {
     #[serde(rename = "CalendarID", default)]
     pub calendar_id: String,
     #[serde(default)]
-    pub start_timezone: Option<String>,
-    #[serde(rename = "RecurrenceID", default)]
-    pub recurrence_id: Option<i64>,
-    #[serde(rename = "RRule", default)]
-    pub rrule: Option<String>,
+    pub author: String,
     #[serde(default)]
-    pub exdates: Vec<i64>,
+    pub start_timezone: Option<String>,
     #[serde(default)]
     pub modify_time: Option<i64>,
     #[serde(default)]

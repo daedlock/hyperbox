@@ -6,7 +6,7 @@ mod api;
 mod convert;
 mod crypto;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -113,7 +113,56 @@ struct State {
     window_end: i64,
     model_event_id: String,
     next_ms: i64,
+    /// Event record ids already returned in this window, so a record that overlaps a chunk
+    /// boundary is not returned twice.
     seen: Vec<String>,
+    /// Every event record revision seen in this window: (record id, UID, revision). It gives
+    /// one object revision for a whole Proton series (master and overrides).
+    #[serde(default)]
+    revisions: Vec<(String, String, String)>,
+}
+
+impl State {
+    fn remember(&mut self, record: &str, uid: &str, revision: &str) {
+        if record.is_empty() || revision.is_empty() {
+            return;
+        }
+        if let Some(slot) = self.revisions.iter_mut().find(|(id, _, _)| id == record) {
+            slot.1 = uid.to_owned();
+            slot.2 = revision.to_owned();
+        } else {
+            self.revisions
+                .push((record.to_owned(), uid.to_owned(), revision.to_owned()));
+        }
+    }
+
+    fn revision_for(&self, uid: &str) -> String {
+        combined_revision(
+            self.revisions
+                .iter()
+                .filter(|(_, record_uid, _)| record_uid == uid)
+                .map(|(id, _, revision)| (id.as_str(), revision.as_str())),
+        )
+    }
+}
+
+/// One revision for an event's records: the record's own revision when there is one, or a
+/// stable list of every record's id and revision for a Proton series (master + overrides).
+fn combined_revision<'a>(items: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
+    let mut records: BTreeMap<&str, &str> = BTreeMap::new();
+    for (id, revision) in items {
+        if !id.is_empty() && !revision.is_empty() {
+            records.insert(id, revision);
+        }
+    }
+    if records.is_empty() {
+        return String::new();
+    }
+    if records.len() == 1 {
+        return records.values().next().copied().unwrap_or_default().to_owned();
+    }
+    let pairs: Vec<(&str, &str)> = records.into_iter().collect();
+    serde_json::to_string(&pairs).unwrap_or_default()
 }
 
 fn lock_cursor(state: &State) -> Result<CalendarCursor> {
@@ -143,6 +192,7 @@ async fn snapshot_state(
         model_event_id,
         next_ms: window.start_ms.max(0),
         seen: Vec::new(),
+        revisions: Vec::new(),
     })
 }
 
@@ -169,6 +219,7 @@ async fn current_object(
     let mut handle = String::new();
     let mut revision = String::new();
     let mut master_revision = None;
+    let mut records: Vec<(String, String)> = Vec::new();
     for event in events
         .into_iter()
         .filter(|e| e.calendar_id.is_empty() || e.calendar_id == calendar)
@@ -188,9 +239,11 @@ async fn current_object(
             event.id.clone()
         };
         let rev = event_revision(&event);
+        let mut produced = false;
         for (_, items) in convert::convert_event(&ics, floating, &id, &rev, me, event.is_organizer)
         {
             for item in items {
+                produced = true;
                 if item.key.recurrence_id.is_none() {
                     if master_revision.is_none()
                         || rev > master_revision.clone().unwrap_or_default()
@@ -205,9 +258,20 @@ async fn current_object(
                 }
             }
         }
+        if produced {
+            records.push((id, rev));
+        }
     }
     if master.is_none() && overrides.is_empty() {
         return Ok(None);
+    }
+    let combined = combined_revision(
+        records
+            .iter()
+            .map(|(id, rev)| (id.as_str(), rev.as_str())),
+    );
+    if !combined.is_empty() {
+        revision = combined;
     }
     if revision.is_empty() {
         if let Some(item) = overrides.first() {
@@ -350,6 +414,7 @@ impl CalendarSource for ProtonCalendar {
                             model_event_id: latest,
                             next_ms: window.start_ms.max(0),
                             seen: Vec::new(),
+                            revisions: Vec::new(),
                             ..state
                         }
                     } else {
@@ -398,9 +463,7 @@ impl CalendarSource for ProtonCalendar {
                             if !chunk_seen.insert(id.clone()) {
                                 continue;
                             }
-                            let recurring = event.rrule.as_deref().is_some_and(|r| !r.is_empty())
-                                || !event.exdates.is_empty();
-                            if recurring && state.seen.iter().any(|s| s == &id) {
+                            if state.seen.iter().any(|s| s == &id) {
                                 continue;
                             }
                             let floating = event
@@ -439,13 +502,16 @@ impl CalendarSource for ProtonCalendar {
                                 skipped += 1;
                                 continue;
                             }
-                            for (object, list) in converted {
+                            for (mut object, list) in converted {
+                                state.remember(&id, &object.uid, &revision);
+                                let combined = state.revision_for(&object.uid);
+                                if !combined.is_empty() {
+                                    object.revision = Some(combined);
+                                }
                                 objects.push(object);
                                 items.extend(list);
                             }
-                            if recurring {
-                                state.seen.push(id);
-                            }
+                            state.seen.push(id);
                         }
                         if !response.more {
                             break;
@@ -675,12 +741,22 @@ impl CalendarSource for ProtonCalendar {
                 ));
             }
             if !revision.is_empty() {
-                let expected = found
+                let revisions: Vec<(String, String)> = found
                     .iter()
-                    .find(|e| e.recurrence_id.is_none())
-                    .or_else(|| found.first())
-                    .map(event_revision)
-                    .unwrap_or_default();
+                    .map(|event| {
+                        let id = if event.id.is_empty() {
+                            event.uid.clone()
+                        } else {
+                            event.id.clone()
+                        };
+                        (id, event_revision(event))
+                    })
+                    .collect();
+                let expected = combined_revision(
+                    revisions
+                        .iter()
+                        .map(|(id, rev)| (id.as_str(), rev.as_str())),
+                );
                 if !expected.is_empty() && expected != revision {
                     let conflict = current_object(&client, &keys, calendar, uid, &me)
                         .await?
@@ -730,5 +806,550 @@ impl CalendarSource for ProtonCalendar {
                 "Hyperbox cannot answer Proton invitations yet.".into(),
             ))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::DEFAULT_BASE_URL;
+    use crate::auth::ProtonSecret;
+    use crate::calendar::api::{
+        ApiMember, Bootstrap, CalendarKey, CalendarPassphrase, MemberPassphrase,
+    };
+    use crate::calendar::crypto::unlock_calendar_keys;
+    use crate::crypto::keys::{AddressKeys, KeyStore, StoredKey};
+    use hyperbox_auth::{MemorySecrets, SecretKind, Secrets};
+    use hyperbox_core::contract::calendar::{
+        CalendarRange, CalendarSource, ItemKey, WriteResult,
+    };
+    use hyperbox_core::contract::model::AccountId;
+    use proton_crypto::crypto::{
+        DataEncoding, Encryptor, EncryptorSync, KeyGenerator, KeyGeneratorAlgorithm,
+        KeyGeneratorSync, PGPMessage, PGPProviderSync,
+    };
+    use secrecy::SecretString;
+    use serde_json::{Value, json};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    struct Fixture {
+        server: MockServer,
+        calendar: ProtonCalendar,
+        key_store: KeyStore,
+        cal_keys: CalendarKeys,
+    }
+
+    fn ok_json(value: Value) -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_json(value)
+    }
+
+    fn generate_key<P: PGPProviderSync>(
+        provider: &P,
+        user_id: &str,
+        email: &str,
+        pass: &str,
+    ) -> (String, P::PublicKey) {
+        let key = provider
+            .new_key_generator()
+            .with_user_id(user_id, email)
+            .with_algorithm(KeyGeneratorAlgorithm::ECC)
+            .generate()
+            .unwrap();
+        let locked = provider
+            .private_key_export(&key, pass, DataEncoding::Armor)
+            .unwrap()
+            .as_ref()
+            .to_vec();
+        let public = provider.private_key_to_public_key(&key).unwrap();
+        (String::from_utf8(locked).unwrap(), public)
+    }
+
+    impl Fixture {
+        async fn new() -> Self {
+            let provider = crate::crypto::provider();
+            let skp = "skp-pass";
+            let (user_priv, _user_pub) =
+                generate_key(&provider, "Test User", "me@example.com", skp);
+            let (addr_priv, addr_pub) =
+                generate_key(&provider, "Me", "me@example.com", skp);
+            let cal_pass = "cal-pass";
+            let (cal_priv, _cal_pub) = generate_key(&provider, "Calendar", "", cal_pass);
+            let encrypted_pass = provider
+                .new_encryptor()
+                .with_encryption_key(&addr_pub)
+                .with_utf8()
+                .encrypt(cal_pass.as_bytes())
+                .unwrap()
+                .armor()
+                .unwrap();
+            let encrypted_pass = String::from_utf8(encrypted_pass).unwrap();
+            let key_store = KeyStore {
+                addresses: vec![AddressKeys {
+                    address_id: "addr1".into(),
+                    email: "me@example.com".into(),
+                    keys: vec![StoredKey {
+                        armored: addr_priv.clone(),
+                        passphrase: SecretString::from(skp.to_string()),
+                    }],
+                }],
+            };
+            let bootstrap = Bootstrap {
+                keys: vec![CalendarKey {
+                    private_key: cal_priv.clone(),
+                    flags: 3,
+                }],
+                passphrase: CalendarPassphrase {
+                    member_passphrases: vec![MemberPassphrase {
+                        member_id: "m1".into(),
+                        passphrase: encrypted_pass.clone(),
+                    }],
+                },
+                members: vec![ApiMember {
+                    id: "m1".into(),
+                    address_id: "addr1".into(),
+                    email: "me@example.com".into(),
+                    permissions: 31,
+                    ..Default::default()
+                }],
+            };
+            let cal_keys = unlock_calendar_keys(&provider, &key_store, &bootstrap).unwrap();
+
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/core/v4/users"))
+                .respond_with(ok_json(json!({
+                    "Code": 1000,
+                    "User": { "Keys": [{ "ID": "uk1", "PrivateKey": user_priv, "Active": 1 }] }
+                })))
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path("/core/v4/addresses"))
+                .respond_with(ok_json(json!({
+                    "Code": 1000,
+                    "Addresses": [{
+                        "ID": "addr1", "Email": "me@example.com", "Order": 1,
+                        "Keys": [{ "ID": "ak1", "PrivateKey": addr_priv, "Active": 1 }]
+                    }]
+                })))
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path("/calendar/v2/cal1/bootstrap"))
+                .respond_with(ok_json(json!({
+                    "Code": 1000,
+                    "Keys": [{ "PrivateKey": cal_priv, "Flags": 3 }],
+                    "Passphrase": { "MemberPassphrases": [
+                        { "MemberID": "m1", "Passphrase": encrypted_pass }
+                    ] },
+                    "Members": [{
+                        "ID": "m1", "AddressID": "addr1", "Email": "me@example.com",
+                        "Permissions": 31
+                    }]
+                })))
+                .mount(&server)
+                .await;
+
+            let secrets = Arc::new(MemorySecrets::new());
+            let secret = ProtonSecret::new(
+                DEFAULT_BASE_URL,
+                "uid".into(),
+                "access".into(),
+                "refresh".into(),
+                skp.into(),
+            );
+            secrets
+                .store(
+                    AccountId(1),
+                    SecretKind::ProtonSession,
+                    &serde_json::to_string(&secret).unwrap(),
+                )
+                .await
+                .unwrap();
+            let calendar = ProtonCalendar::routed(secrets, AccountId(1), &server.uri()).unwrap();
+            Self {
+                server,
+                calendar,
+                key_store,
+                cal_keys,
+            }
+        }
+
+        fn event(
+            &self,
+            id: &str,
+            uid: &str,
+            summary: &str,
+            recurrence_id: Option<&str>,
+            recurring: bool,
+            revision: i64,
+        ) -> Value {
+            let provider = crate::crypto::provider();
+            let rid = recurrence_id
+                .map(|r| format!("RECURRENCE-ID:{r}\r\n"))
+                .unwrap_or_default();
+            let rrule = if recurring {
+                "RRULE:FREQ=DAILY;COUNT=3\r\n"
+            } else {
+                ""
+            };
+            let ics = format!(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{uid}\r\n\
+DTSTAMP:20260101T000000Z\r\nDTSTART:20260101T100000Z\r\nDTEND:20260103T110000Z\r\n\
+{rid}{rrule}SUMMARY:{summary}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+            );
+            let cards = crypto::split_event_cards(&ics, uid);
+            let encrypted = crypto::encrypt_event(
+                &provider,
+                &self.cal_keys,
+                &self.key_store,
+                &cards[0],
+                None,
+            )
+            .unwrap();
+            let with_author = |values: &[Value]| -> Vec<Value> {
+                values
+                    .iter()
+                    .map(|value| {
+                        let mut value = value.clone();
+                        value["Author"] = json!("me@example.com");
+                        value
+                    })
+                    .collect()
+            };
+            json!({
+                "ID": id,
+                "UID": uid,
+                "CalendarID": "cal1",
+                "Author": "me@example.com",
+                "StartTimezone": "UTC",
+                "RecurrenceID": recurrence_id.map(|_| 1_767_250_800i64),
+                "ModifyTime": revision,
+                "LastEditTime": revision,
+                "IsOrganizer": 1,
+                "SharedKeyPacket": encrypted.shared_key_packet,
+                "SharedEvents": with_author(&encrypted.shared_events),
+                "CalendarEvents": with_author(&encrypted.calendar_events),
+                "AttendeesEvents": with_author(&encrypted.attendees_events),
+            })
+        }
+
+        fn range(&self) -> CalendarRange {
+            CalendarRange {
+                start_ms: 0,
+                end_ms: 2 * CHUNK_SECONDS * 1000,
+                start_date: "2026-01-01".into(),
+                end_date: "2026-03-01".into(),
+            }
+        }
+    }
+
+    fn simple_ics(uid: &str, summary: &str) -> String {
+        format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{uid}\r\n\
+DTSTAMP:20260101T000000Z\r\nDTSTART:20260101T100000Z\r\nDTEND:20260101T110000Z\r\n\
+SUMMARY:{summary}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
+    }
+
+    #[tokio::test]
+    async fn changes_returns_each_event_once_across_chunks_and_then_skips_unchanged() {
+        let fixture = Fixture::new().await;
+        let first = fixture.event("e1", "ev1", "Across the boundary", None, false, 11);
+        let second = fixture.event("e2", "ev2", "In the second chunk", None, false, 12);
+        Mock::given(method("GET"))
+            .and(path("/calendar/v1/cal1/modelevents/latest"))
+            .respond_with(ok_json(json!({
+                "Code": 1000, "CalendarModelEventID": "m0"
+            })))
+            .mount(&fixture.server)
+            .await;
+        let chunk = CHUNK_SECONDS.to_string();
+        let chunk2 = (2 * CHUNK_SECONDS).to_string();
+        Mock::given(method("GET"))
+            .and(path("/calendar/v1/cal1/events"))
+            .and(query_param("Start", "0"))
+            .and(query_param("End", chunk.as_str()))
+            .respond_with(ok_json(json!({
+                "Code": 1000, "Events": [first], "More": 0
+            })))
+            .mount(&fixture.server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/calendar/v1/cal1/events"))
+            .and(query_param("Start", chunk.as_str()))
+            .and(query_param("End", chunk2.as_str()))
+            .respond_with(ok_json(json!({
+                "Code": 1000, "Events": [first, second], "More": 0
+            })))
+            .mount(&fixture.server)
+            .await;
+
+        let range = fixture.range();
+        let one = fixture
+            .calendar
+            .changes("cal1", &range, None)
+            .await
+            .unwrap();
+        assert!(one.more);
+        assert_eq!(one.objects.len(), 1);
+        assert_eq!(one.objects[0].uid, "ev1");
+        assert_eq!(one.objects[0].revision.as_deref(), Some("11"));
+        assert_eq!(one.items.len(), 1);
+        assert_eq!(one.items[0].event.title, "Across the boundary");
+
+        let two = fixture
+            .calendar
+            .changes("cal1", &range, Some(&one.cursor))
+            .await
+            .unwrap();
+        assert!(!two.more);
+        assert_eq!(two.objects.len(), 1);
+        assert_eq!(two.objects[0].uid, "ev2");
+        assert_eq!(two.items.len(), 1);
+        assert_eq!(two.items[0].event.title, "In the second chunk");
+
+        let three = fixture
+            .calendar
+            .changes("cal1", &range, Some(&two.cursor))
+            .await
+            .unwrap();
+        assert!(!three.more);
+        assert!(three.objects.is_empty() && three.items.is_empty());
+        assert_eq!(three.coverage, Coverage::Delta);
+    }
+
+    #[tokio::test]
+    async fn put_creates_an_event_and_a_replay_keeps_the_existing_one() {
+        let fixture = Fixture::new().await;
+        let uid = "ev1";
+        let raw = simple_ics(uid, "Created in Hyperbox");
+        let object = CalendarObject {
+            uid: uid.into(),
+            revision: None,
+            handle: String::new(),
+            raw: Some(raw.clone()),
+            master: None,
+            overrides: Vec::new(),
+        };
+        Mock::given(method("GET"))
+            .and(path("/calendar/v1/events"))
+            .and(query_param("UID", uid))
+            .respond_with(ok_json(json!({ "Code": 1000, "Events": [] })))
+            .mount(&fixture.server)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/calendar/v1/cal1/events/sync"))
+            .respond_with(ok_json(json!({
+                "Code": 1000,
+                "Responses": [{
+                    "Index": 0,
+                    "Response": {
+                        "Code": 1000,
+                        "Event": { "ID": "e1", "UID": uid, "LastEditTime": 100 }
+                    }
+                }]
+            })))
+            .expect(1)
+            .mount(&fixture.server)
+            .await;
+
+        let result = fixture
+            .calendar
+            .put("cal1", &object, None, "request-1")
+            .await
+            .unwrap();
+        let WriteResult::Applied(written) = result else {
+            panic!("expected applied, got {result:?}");
+        };
+        assert_eq!(written.revision.as_deref(), Some("100"));
+        assert_eq!(written.handle, "e1");
+        assert_eq!(
+            written.items,
+            [(
+                ItemKey {
+                    uid: uid.into(),
+                    recurrence_id: None
+                },
+                "100".into()
+            )]
+        );
+        let requests = fixture.server.received_requests().await.unwrap();
+        let sync = requests
+            .iter()
+            .find(|r| r.url.path() == "/calendar/v1/cal1/events/sync")
+            .unwrap();
+        let body: Value = serde_json::from_slice(&sync.body).unwrap();
+        assert_eq!(body["MemberID"], "m1");
+        assert_eq!(body["Events"][0]["Overwrite"], 0);
+        assert!(body["Events"][0].get("ID").is_none());
+
+        fixture.server.reset().await;
+        // Reset removed the auth mocks, but the client and calendar keys are cached already.
+        // Mount the existing event for the replay.
+        let existing = fixture.event("e1", uid, "Already here", None, false, 50);
+        Mock::given(method("GET"))
+            .and(path("/calendar/v1/events"))
+            .and(query_param("UID", uid))
+            .respond_with(ok_json(json!({
+                "Code": 1000, "Events": [existing]
+            })))
+            .mount(&fixture.server)
+            .await;
+        let replayed = fixture
+            .calendar
+            .put("cal1", &object, None, "request-2")
+            .await
+            .unwrap();
+        let WriteResult::Applied(written) = replayed else {
+            panic!("expected applied, got {replayed:?}");
+        };
+        assert_eq!(written.revision.as_deref(), Some("50"));
+        assert_eq!(written.handle, "e1");
+        assert!(written.items.iter().any(|(_, rev)| rev == "50"));
+    }
+
+    #[tokio::test]
+    async fn a_stale_put_revision_is_a_conflict() {
+        let fixture = Fixture::new().await;
+        let uid = "ev1";
+        let raw = simple_ics(uid, "Edited");
+        let updated = fixture.event("e1", uid, "Changed elsewhere", None, false, 22);
+        let previous = {
+            let (info, items) = convert::convert_event(
+                &simple_ics(uid, "Original"),
+                "UTC",
+                "e1",
+                "21",
+                &["me@example.com"],
+                Some(1),
+            )
+            .remove(0);
+            CalendarObject {
+                uid: uid.into(),
+                revision: info.revision,
+                handle: info.handle,
+                raw: info.raw,
+                master: items.into_iter().next(),
+                overrides: Vec::new(),
+            }
+        };
+        Mock::given(method("GET"))
+            .and(path("/calendar/v1/cal1/events/e1"))
+            .respond_with(ok_json(json!({
+                "Code": 1000, "Event": updated
+            })))
+            .mount(&fixture.server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/calendar/v1/events"))
+            .and(query_param("UID", uid))
+            .respond_with(ok_json(json!({
+                "Code": 1000, "Events": [updated]
+            })))
+            .mount(&fixture.server)
+            .await;
+
+        let object = CalendarObject {
+            revision: previous.revision.clone(),
+            handle: previous.handle.clone(),
+            raw: Some(raw),
+            master: previous.master.clone(),
+            overrides: Vec::new(),
+            ..previous.clone()
+        };
+        let result = fixture
+            .calendar
+            .put("cal1", &object, Some(&previous), "request-1")
+            .await
+            .unwrap();
+        match result {
+            WriteResult::Conflict(remote) => {
+                assert_eq!(remote.revision.as_deref(), Some("22"));
+                assert_eq!(remote.master.unwrap().event.title, "Changed elsewhere");
+            }
+            other => panic!("expected conflict, got {other:?}"),
+        }
+        let requests = fixture.server.received_requests().await.unwrap();
+        assert!(
+            !requests
+                .iter()
+                .any(|r| r.method == reqwest::Method::PUT),
+            "no event change is written on a conflict"
+        );
+    }
+
+    #[tokio::test]
+    async fn delete_checks_series_overrides_and_deletes_every_record() {
+        let fixture = Fixture::new().await;
+        let uid = "series-1";
+        let master = fixture.event("e1", uid, "Standup", None, true, 50);
+        let override_event = fixture.event(
+            "e2",
+            uid,
+            "Standup moved",
+            Some("20260102T100000Z"),
+            true,
+            60,
+        );
+        Mock::given(method("GET"))
+            .and(path("/calendar/v1/events"))
+            .and(query_param("UID", uid))
+            .respond_with(ok_json(json!({
+                "Code": 1000, "Events": [master, override_event]
+            })))
+            .mount(&fixture.server)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/calendar/v1/cal1/events/sync"))
+            .respond_with(ok_json(json!({ "Code": 1000, "Responses": [] })))
+            .expect(1)
+            .mount(&fixture.server)
+            .await;
+
+        let stale = combined_revision([("e1", "50"), ("e2", "59")]);
+        let conflict = fixture
+            .calendar
+            .delete("cal1", uid, &stale)
+            .await
+            .unwrap();
+        let WriteResult::Conflict(remote) = conflict else {
+            panic!("expected conflict, got {conflict:?}");
+        };
+        assert_eq!(
+            remote.revision.as_deref(),
+            Some(combined_revision([("e1", "50"), ("e2", "60")]).as_str())
+        );
+        let requests = fixture.server.received_requests().await.unwrap();
+        assert!(
+            !requests
+                .iter()
+                .any(|r| r.method == reqwest::Method::PUT),
+            "a stale delete writes nothing"
+        );
+
+        let revision = remote.revision.clone().unwrap();
+        let applied = fixture
+            .calendar
+            .delete("cal1", uid, &revision)
+            .await
+            .unwrap();
+        assert!(matches!(applied, WriteResult::Applied(_)));
+        let requests = fixture.server.received_requests().await.unwrap();
+        let sync = requests
+            .iter()
+            .find(|r| r.url.path() == "/calendar/v1/cal1/events/sync")
+            .unwrap();
+        let body: Value = serde_json::from_slice(&sync.body).unwrap();
+        assert_eq!(body["MemberID"], "m1");
+        assert_eq!(body["Events"].as_array().unwrap().len(), 2);
+        let ids: Vec<&str> = body["Events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["ID"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["e1", "e2"]);
     }
 }

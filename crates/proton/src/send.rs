@@ -370,3 +370,324 @@ async fn upload_attachment(
             retry_after: None,
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{Api, DEFAULT_BASE_URL};
+    use crate::auth::ProtonSecret;
+    use crate::crypto::keys::{AddressKeys, KeyStore, StoredKey};
+    use proton_crypto::crypto::{
+        DataEncoding, KeyGenerator, KeyGeneratorAlgorithm, KeyGeneratorSync, PGPProviderSync,
+    };
+    use secrecy::SecretString;
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn generate<P: PGPProviderSync>(provider: &P, email: &str, pass: &str) -> (String, String) {
+        let key = provider
+            .new_key_generator()
+            .with_user_id("Test", email)
+            .with_algorithm(KeyGeneratorAlgorithm::ECC)
+            .generate()
+            .unwrap();
+        let locked = provider
+            .private_key_export(&key, pass, DataEncoding::Armor)
+            .unwrap()
+            .as_ref()
+            .to_vec();
+        let public = provider.private_key_to_public_key(&key).unwrap();
+        let public = provider
+            .public_key_export(&public, DataEncoding::Armor)
+            .unwrap()
+            .as_ref()
+            .to_vec();
+        (
+            String::from_utf8(locked).unwrap(),
+            String::from_utf8(public).unwrap(),
+        )
+    }
+
+    async fn account(server: &MockServer) -> ProtonAccount {
+        let provider = crate::crypto::provider();
+        let (armored, _public) = generate(&provider, "me@example.com", "addr-pass");
+        let api = Api::new(
+            ProtonSecret::new(
+                DEFAULT_BASE_URL,
+                "uid".into(),
+                "access".into(),
+                "refresh".into(),
+                String::new(),
+            ),
+            None,
+            Some(reqwest::Url::parse(&server.uri()).unwrap()),
+        )
+        .unwrap();
+        ProtonAccount {
+            api,
+            keys: KeyStore {
+                addresses: vec![AddressKeys {
+                    address_id: "addr1".into(),
+                    email: "me@example.com".into(),
+                    keys: vec![StoredKey {
+                        armored,
+                        passphrase: SecretString::from("addr-pass".to_string()),
+                    }],
+                }],
+            },
+            email: "me@example.com".into(),
+            addresses: vec!["me@example.com".into()],
+        }
+    }
+
+    fn draft(recipients: &str) -> Vec<u8> {
+        format!(
+            "From: Me <me@example.com>\r\n{recipients}Subject: Hello\r\n\
+MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nBody text\r\n"
+        )
+        .into_bytes()
+    }
+
+    fn ok() -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_json(json!({ "Code": 1000 }))
+    }
+
+    async fn mount_direct_recipient(server: &MockServer, email: &str, public: &str) {
+        Mock::given(method("GET"))
+            .and(path("/core/v4/keys/all"))
+            .and(query_param("Email", email))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000,
+                "Address": { "Keys": [{ "PublicKey": public, "Flags": 2, "Primary": 1 }] },
+                "Unverified": { "Keys": [] }
+            })))
+            .mount(server)
+            .await;
+    }
+
+    #[tokio::test]
+    async fn sends_encrypted_packages_and_keeps_the_sent_copy() {
+        let server = MockServer::start().await;
+        let account = account(&server).await;
+        let provider = crate::crypto::provider();
+        let (_ada_priv, ada_pub) = generate(&provider, "ada@example.com", "ada-pass");
+        let (_bob_priv, bob_pub) = generate(&provider, "bob@example.com", "bob-pass");
+        let raw = b"From: Me <me@example.com>\r\n\
+To: Ada <ada@example.com>\r\n\
+Cc: Bob <bob@example.com>\r\n\
+Bcc: Carol <carol@example.com>\r\n\
+Subject: Hello\r\n\
+MIME-Version: 1.0\r\n\
+Content-Type: multipart/mixed; boundary=\"b1\"\r\n\
+\r\n\
+--b1\r\n\
+Content-Type: text/plain; charset=utf-8\r\n\
+\r\n\
+Body text\r\n\
+--b1\r\n\
+Content-Type: application/octet-stream; name=\"note.txt\"\r\n\
+Content-Disposition: attachment; filename=\"note.txt\"\r\n\
+Content-Transfer-Encoding: base64\r\n\
+\r\n\
+aGVsbG8=\r\n\
+--b1--\r\n"
+            .to_vec();
+        Mock::given(method("POST"))
+            .and(path("/mail/v4/messages"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000, "Message": { "ID": "draft1" }
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        mount_direct_recipient(&server, "ada@example.com", &ada_pub).await;
+        Mock::given(method("GET"))
+            .and(path("/core/v4/keys/all"))
+            .and(query_param("Email", "bob@example.com"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000,
+                "Address": { "Keys": [] },
+                "Unverified": { "Keys": [{ "PublicKey": bob_pub, "Flags": 2, "Primary": 1 }] }
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/core/v4/keys/all"))
+            .and(query_param("Email", "carol@example.com"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000,
+                "Address": { "Keys": [] },
+                "Unverified": { "Keys": [] }
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/mail/v4/attachments"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000, "Attachment": { "ID": "att1" }
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/mail/v4/messages/draft1"))
+            .respond_with(ok())
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let sent = send(&account, &raw).await.unwrap();
+        assert_eq!(sent, SentCopy::ServerKept(Some("draft1".into())));
+        let requests = server.received_requests().await.unwrap();
+        assert!(
+            !requests
+                .iter()
+                .any(|r| r.method == reqwest::Method::PUT),
+            "no draft cleanup after a sent message"
+        );
+        let created = requests
+            .iter()
+            .find(|r| r.url.path() == "/mail/v4/messages")
+            .unwrap();
+        let created: Value = serde_json::from_slice(&created.body).unwrap();
+        let message = &created["Message"];
+        assert_eq!(message["Subject"], "Hello");
+        assert_eq!(message["Sender"]["Address"], "me@example.com");
+        assert_eq!(message["ToList"][0]["Address"], "ada@example.com");
+        assert_eq!(message["CCList"][0]["Address"], "bob@example.com");
+        assert_eq!(message["BCCList"][0]["Address"], "carol@example.com");
+        let body = message["Body"].as_str().unwrap();
+        assert!(body.contains("BEGIN PGP MESSAGE"), "{body}");
+        assert!(!body.contains("Body text"), "the body is encrypted");
+
+        let submit = requests
+            .iter()
+            .find(|r| r.url.path() == "/mail/v4/messages/draft1")
+            .unwrap();
+        let submit: Value = serde_json::from_slice(&submit.body).unwrap();
+        assert_eq!(submit["AutoSaveContacts"], 0);
+        assert!(submit["ExpirationTime"].is_null());
+        let packages = submit["Packages"].as_array().unwrap();
+        assert_eq!(packages.len(), 3);
+        let types: Vec<i64> = packages
+            .iter()
+            .map(|p| p["Type"].as_i64().unwrap())
+            .collect();
+        assert_eq!(types, [1, 8, 4]);
+        assert_eq!(packages[0]["Addresses"]["ada@example.com"]["Type"], 1);
+        assert_eq!(packages[1]["Addresses"]["bob@example.com"]["Type"], 8);
+        assert_eq!(packages[2]["Addresses"]["carol@example.com"]["Type"], 4);
+        assert!(
+            packages[0]["Addresses"]["ada@example.com"]["AttachmentKeyPackets"]["att1"]
+                .as_str()
+                .is_some_and(|k| !k.is_empty())
+        );
+        assert!(
+            packages[1]["Addresses"]["bob@example.com"]["AttachmentKeyPackets"]["att1"]
+                .as_str()
+                .is_some_and(|k| !k.is_empty())
+        );
+        assert!(
+            packages[2]["AttachmentKeys"]["att1"]["Key"]
+                .as_str()
+                .is_some_and(|k| !k.is_empty())
+        );
+        assert!(packages[2]["BodyKey"]["Key"].as_str().is_some_and(|k| !k.is_empty()));
+        let upload = requests
+            .iter()
+            .find(|r| r.url.path() == "/mail/v4/attachments")
+            .unwrap();
+        let upload = String::from_utf8_lossy(&upload.body);
+        assert!(upload.contains("name=\"Filename\"") && upload.contains("note.txt"), "{upload}");
+        assert!(upload.contains("name=\"DataPacket\""), "{upload}");
+    }
+
+    #[tokio::test]
+    async fn a_refused_send_removes_the_unsent_draft() {
+        let server = MockServer::start().await;
+        let account = account(&server).await;
+        let provider = crate::crypto::provider();
+        let (_ada_priv, ada_pub) = generate(&provider, "ada@example.com", "ada-pass");
+        let raw = draft("To: Ada <ada@example.com>\r\n");
+        Mock::given(method("POST"))
+            .and(path("/mail/v4/messages"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000, "Message": { "ID": "draft1" }
+            })))
+            .mount(&server)
+            .await;
+        mount_direct_recipient(&server, "ada@example.com", &ada_pub).await;
+        Mock::given(method("POST"))
+            .and(path("/mail/v4/messages/draft1"))
+            .respond_with(ResponseTemplate::new(400).set_body_json(json!({
+                "Code": 8000, "Error": "bad package"
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/mail/v4/messages/delete"))
+            .respond_with(ok())
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let err = send(&account, &raw).await.unwrap_err();
+        assert!(matches!(err, Error::Rejected(_)), "{err:?}");
+        let requests = server.received_requests().await.unwrap();
+        let delete = requests
+            .iter()
+            .find(|r| r.url.path() == "/mail/v4/messages/delete")
+            .unwrap();
+        let body: Value = serde_json::from_slice(&delete.body).unwrap();
+        assert_eq!(body, json!({ "IDs": ["draft1"] }));
+    }
+
+    #[tokio::test]
+    async fn an_unconfirmed_send_keeps_the_draft_and_is_not_retried() {
+        let server = MockServer::start().await;
+        let account = account(&server).await;
+        let provider = crate::crypto::provider();
+        let (_ada_priv, ada_pub) = generate(&provider, "ada@example.com", "ada-pass");
+        let raw = draft("To: Ada <ada@example.com>\r\n");
+        Mock::given(method("POST"))
+            .and(path("/mail/v4/messages"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000, "Message": { "ID": "draft1" }
+            })))
+            .mount(&server)
+            .await;
+        mount_direct_recipient(&server, "ada@example.com", &ada_pub).await;
+        Mock::given(method("POST"))
+            .and(path("/mail/v4/messages/draft1"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&server)
+            .await;
+
+        let err = send(&account, &raw).await.unwrap_err();
+        assert_eq!(err, Error::SendUnconfirmed);
+        let requests = server.received_requests().await.unwrap();
+        assert!(
+            !requests
+                .iter()
+                .any(|r| r.url.path() == "/mail/v4/messages/delete"),
+            "an unconfirmed send must keep the draft"
+        );
+        assert_eq!(
+            requests
+                .iter()
+                .filter(|r| r.url.path() == "/mail/v4/messages/draft1")
+                .count(),
+            1,
+            "a send is never sent twice"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_draft_without_recipients_is_refused_before_any_request() {
+        let server = MockServer::start().await;
+        let account = account(&server).await;
+        let err = send(&account, &draft("")).await.unwrap_err();
+        assert!(matches!(err, Error::Rejected(_)), "{err:?}");
+        assert!(server.received_requests().await.unwrap().is_empty());
+    }
+}

@@ -179,3 +179,156 @@ fn sanitize(id: &str) -> String {
         .take(32)
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{Api, DEFAULT_BASE_URL};
+    use crate::auth::ProtonSecret;
+    use crate::crypto::keys::{AddressKeys, KeyStore, StoredKey};
+    use proton_crypto::crypto::{
+        DataEncoding, KeyGenerator, KeyGeneratorAlgorithm, KeyGeneratorSync, PGPProviderSync,
+    };
+    use secrecy::SecretString;
+    use serde_json::json;
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn address_keys<P: PGPProviderSync>(
+        provider: &P,
+        email: &str,
+        pass: &str,
+    ) -> (AddressKeys, String) {
+        let key = provider
+            .new_key_generator()
+            .with_user_id("Me", email)
+            .with_algorithm(KeyGeneratorAlgorithm::ECC)
+            .generate()
+            .unwrap();
+        let locked = provider
+            .private_key_export(&key, pass, DataEncoding::Armor)
+            .unwrap()
+            .as_ref()
+            .to_vec();
+        let public = provider.private_key_to_public_key(&key).unwrap();
+        let public = provider
+            .public_key_export(&public, DataEncoding::Armor)
+            .unwrap()
+            .as_ref()
+            .to_vec();
+        (
+            AddressKeys {
+                address_id: "addr1".into(),
+                email: email.into(),
+                keys: vec![StoredKey {
+                    armored: String::from_utf8(locked).unwrap(),
+                    passphrase: SecretString::from(pass.to_string()),
+                }],
+            },
+            String::from_utf8(public).unwrap(),
+        )
+    }
+
+    async fn account(server: &MockServer, keys: AddressKeys) -> ProtonAccount {
+        let api = Api::new(
+            ProtonSecret::new(
+                DEFAULT_BASE_URL,
+                "uid".into(),
+                "access".into(),
+                "refresh".into(),
+                String::new(),
+            ),
+            None,
+            Some(reqwest::Url::parse(&server.uri()).unwrap()),
+        )
+        .unwrap();
+        ProtonAccount {
+            api,
+            keys: KeyStore {
+                addresses: vec![keys],
+            },
+            email: "me@example.com".into(),
+            addresses: vec!["me@example.com".into()],
+        }
+    }
+
+    #[tokio::test]
+    async fn decrypts_a_signed_body_and_its_attachment() {
+        let server = MockServer::start().await;
+        let provider = crate::crypto::provider();
+        let (addr, public) = address_keys(&provider, "me@example.com", "addr-pass");
+        let body = crate::crypto::encrypt_self_draft(&provider, &addr, "Hello from Proton").unwrap();
+        let attachment =
+            crate::crypto::encrypt_attachment(&provider, &addr, b"attachment bytes").unwrap();
+
+        Mock::given(method("GET"))
+            .and(path("/core/v4/keys/all"))
+            .and(query_param("Email", "me@example.com"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000,
+                "Address": { "Keys": [{ "PublicKey": public, "Flags": 2, "Primary": 1 }] }
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/mail/v4/attachments/att1"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(attachment.data_packet.clone()))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/mail/v4/messages/m1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000,
+                "Message": {
+                    "ID": "m1",
+                    "ConversationID": "c1",
+                    "Subject": "Hello",
+                    "Unread": 1,
+                    "Sender": { "Name": "Me", "Address": "me@example.com" },
+                    "ToList": [{ "Name": "Ada", "Address": "ada@example.com" }],
+                    "Time": 1_700_000_000,
+                    "Size": 128,
+                    "AddressID": "addr1",
+                    "LabelIDs": ["0"],
+                    "MIMEType": "text/plain",
+                    "Body": body,
+                    "Attachments": [{
+                        "ID": "att1",
+                        "Name": "note.txt",
+                        "Size": 16,
+                        "KeyPackets": STANDARD.encode(&attachment.key_packet),
+                        "MIMEType": "text/plain",
+                        "Disposition": "attachment"
+                    }]
+                }
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/mail/v4/messages/bad"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000,
+                "Message": {
+                    "ID": "bad",
+                    "AddressID": "addr1",
+                    "Sender": { "Name": "Me", "Address": "me@example.com" },
+                    "Body": "not a PGP message"
+                }
+            })))
+            .mount(&server)
+            .await;
+
+        let account = account(&server, addr).await;
+        let raw = raw_message(&account, "m1", Lane::Now).await.unwrap();
+        let text = String::from_utf8_lossy(&raw);
+        assert!(text.contains("From: Me <me@example.com>"), "{text}");
+        assert!(text.contains("Subject: Hello"), "{text}");
+        assert!(text.contains("Hello from Proton"), "{text}");
+        assert!(text.contains("filename=\"note.txt\""), "{text}");
+        assert!(text.contains(&STANDARD.encode(b"attachment bytes")), "{text}");
+        assert_eq!(hyperbox_mime::part(&raw, "2"), Some(b"attachment bytes".to_vec()));
+
+        let err = raw_message(&account, "bad", Lane::Now).await.unwrap_err();
+        assert!(matches!(err, Error::Invalid(_)), "{err:?}");
+    }
+}

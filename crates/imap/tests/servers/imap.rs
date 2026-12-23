@@ -2466,3 +2466,344 @@ async fn draft_cleanup_without_uidplus_marks_the_verified_uid_and_expunges_draft
     assert_eq!(server.logged("EXPUNGE").len(), 1);
     assert!(server.logged("UID EXPUNGE").is_empty());
 }
+
+#[tokio::test]
+async fn uid_search_or_refused_falls_back_to_single_message_id_searches() {
+    let world = World::new(PLAIN).await;
+    {
+        let mut s = world.imap.lock();
+        s.reject_search_keys = vec!["OR".into()];
+        s.append(
+            "INBOX",
+            &message("one@example.com", "one"),
+            "01-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+        s.append(
+            "INBOX",
+            &message("two@example.com", "two"),
+            "02-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+        s.append(
+            "INBOX",
+            &message("three@example.com", "three"),
+            "03-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+        s.append(
+            "INBOX",
+            &message("four@example.com", "four"),
+            "04-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+    }
+    let source = world.source();
+    let (_, cursor) = sync_all(&source, None, 10).await;
+
+    // Copy two messages into Archive at once: join_copies sends a compound OR search for both,
+    // gets BAD, and falls back to single HEADER Message-ID searches.
+    {
+        let mut s = world.imap.lock();
+        s.copy("INBOX", 1, "Archive");
+        s.copy("INBOX", 2, "Archive");
+    }
+    let second = source.sync(Some(&cursor), 10).await.unwrap();
+    let joined_first: Vec<_> = second
+        .changes
+        .iter()
+        .filter_map(|c| match c {
+            Change::Folders { remote_id, folders } => Some((remote_id.as_str(), folders.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        joined_first.len(),
+        2,
+        "first pair joins across folders: {joined_first:?}"
+    );
+
+    // Copy two more messages: OR is already known unsupported, so no second OR is sent.
+    {
+        let mut s = world.imap.lock();
+        s.copy("INBOX", 3, "Archive");
+        s.copy("INBOX", 4, "Archive");
+    }
+    let third = source.sync(Some(&second.cursor), 10).await.unwrap();
+    let joined_second: Vec<_> = third
+        .changes
+        .iter()
+        .filter_map(|c| match c {
+            Change::Folders { remote_id, folders } => Some((remote_id.as_str(), folders.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        joined_second.len(),
+        2,
+        "second pair joins without re-probing OR: {joined_second:?}"
+    );
+
+    let searches = world.imap.lock().logged("UID SEARCH");
+    let or_searches: Vec<_> = searches.iter().filter(|l| l.contains(" OR ")).collect();
+    assert_eq!(
+        or_searches.len(),
+        1,
+        "compound OR is probed once then skipped: {searches:?}"
+    );
+}
+
+#[tokio::test]
+async fn uid_search_header_refused_syncs_all_mail_and_reconciles_drafts() {
+    use hyperbox_core::contract::source::DraftMirror;
+    let world = World::new(&[]).await;
+    let draft_v1 = DraftMirror::new("11111111-1234-4123-8123-111111111111", 1, [3; 32]).unwrap();
+    let draft_v2 = DraftMirror::new("11111111-1234-4123-8123-111111111111", 2, [3; 32]).unwrap();
+    let make_draft = |draft: &DraftMirror, rev: i64, body: &str| {
+        let raw = format!(
+            "Message-ID: <{}>\r\n{}: {rev}\r\n\r\n{body}\r\n",
+            draft.message_id(),
+            DraftMirror::REVISION_HEADER
+        );
+        draft.sign(raw.as_bytes())
+    };
+    let raw_v1 = make_draft(&draft_v1, 1, "First draft");
+    let raw_v2 = make_draft(&draft_v2, 2, "Second draft");
+    {
+        let mut s = world.imap.lock();
+        s.add_mailbox("Drafts", &["\\Drafts"], 105);
+        s.reject_search_keys = vec!["OR".into(), "HEADER".into()];
+        let uid = s.append(
+            "INBOX",
+            &message("shared@example.com", "shared"),
+            "01-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+        s.copy("INBOX", uid, "Archive");
+        s.append(
+            "INBOX",
+            &message("two@example.com", "two"),
+            "02-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+        s.append(
+            "Archive",
+            &message("old@example.com", "old"),
+            "01-Oct-2026 10:00:00 +0000",
+            &[],
+        );
+    }
+    let source = world.source();
+    let (calls, _cursor) = sync_all(&source, None, 2).await;
+    let summaries: Vec<_> = calls
+        .iter()
+        .flatten()
+        .filter_map(|c| match c {
+            Change::Summary(m) => Some(subject(m)),
+            _ => None,
+        })
+        .collect();
+    assert!(summaries.contains(&"two".to_owned()), "{summaries:?}");
+    assert!(summaries.contains(&"shared".to_owned()), "{summaries:?}");
+    assert!(summaries.contains(&"old".to_owned()), "{summaries:?}");
+
+    // Draft mirror without APPENDUID/UIDPLUS still saves, replaces and cleans up via UID FETCH.
+    let loc1 = source
+        .mirror_draft(&draft_v1, Some(&raw_v1))
+        .await
+        .unwrap()
+        .expect("v1 location");
+    assert_eq!(loc1, "Drafts/105:1");
+    let loc2 = source
+        .mirror_draft(&draft_v2, Some(&raw_v2))
+        .await
+        .unwrap()
+        .expect("v2 location");
+    assert_eq!(loc2, "Drafts/105:2");
+    assert_eq!(world.imap.lock().uids("Drafts"), [2]);
+    source.mirror_draft(&draft_v2, None).await.unwrap();
+    assert!(world.imap.lock().uids("Drafts").is_empty());
+
+    // HEADER search is probed once and not repeated once refused.
+    let header_searches: Vec<_> = world
+        .imap
+        .lock()
+        .logged("UID SEARCH")
+        .into_iter()
+        .filter(|l| l.contains("HEADER") && !l.contains(" OR "))
+        .collect();
+    assert_eq!(header_searches.len(), 1, "{header_searches:?}");
+}
+
+#[tokio::test]
+async fn uid_search_uid_refused_falls_back_for_folder_page_condstore_and_window() {
+    let world = World::new(CONDSTORE).await;
+    let old = "01-Jan-2000 10:00:00 +0000";
+    let recent = "01-Jan-2090 10:00:00 +0000";
+    {
+        let mut s = world.imap.lock();
+        s.reject_search_keys = vec!["UID".into()];
+        s.append("INBOX", &message("old@example.com", "old"), old, &[]);
+        s.append("INBOX", &message("new1@example.com", "new1"), recent, &[]);
+        s.append("INBOX", &message("new2@example.com", "new2"), recent, &[]);
+    }
+    let source = world.source().with_window(14);
+    // Windowed sync falls back from `UID SEARCH UID 1:N SINCE` to `UID SEARCH SINCE`.
+    let (calls, cursor) = sync_all(&source, None, 10).await;
+    let got: Vec<_> = calls
+        .iter()
+        .flatten()
+        .filter_map(|c| match c {
+            Change::Summary(m) => Some(subject(m)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(got, ["new2", "new1"]);
+
+    // CONDSTORE later sync uses UID FETCH fallback in uid_present to detect expunges and arrivals.
+    {
+        let mut s = world.imap.lock();
+        s.expunge("INBOX", 2);
+        s.append("INBOX", &message("new3@example.com", "new3"), recent, &[]);
+    }
+    let later = source.sync(Some(&cursor), 10).await.unwrap();
+    assert!(later.changes.contains(&Change::Deleted {
+        remote_id: "INBOX/101:2".into()
+    }));
+    assert_eq!(
+        new_messages(&later.changes)
+            .into_iter()
+            .map(subject)
+            .collect::<Vec<_>>(),
+        ["new3"]
+    );
+
+    // Foreground folder_page falls back from `UID SEARCH UID low:high` to `UID FETCH`.
+    let (head, state) = source
+        .folder_page_with_state("INBOX", None, 2, Some(&later.cursor))
+        .await
+        .unwrap();
+    assert!(head.more);
+    let (page2, _) = source
+        .folder_page_with_state("INBOX", Some(&head.cursor), 2, state.as_ref())
+        .await
+        .unwrap();
+    assert!(!page2.more);
+    assert_eq!(
+        new_messages(&page2.changes)
+            .into_iter()
+            .map(subject)
+            .collect::<Vec<_>>(),
+        ["old"]
+    );
+
+    // UID key was probed once (during window_search) and never repeated.
+    let uid_searches: Vec<_> = world
+        .imap
+        .lock()
+        .logged("UID SEARCH")
+        .into_iter()
+        .filter(|l| l.starts_with("UID SEARCH UID "))
+        .collect();
+    assert_eq!(uid_searches.len(), 1, "{uid_searches:?}");
+}
+
+#[tokio::test]
+async fn uid_search_all_sync_keys_refused_falls_back_to_uid_fetch() {
+    let world = World::new(CONDSTORE).await;
+    let old = "01-Jan-2000 10:00:00 +0000";
+    let recent = "01-Jan-2090 10:00:00 +0000";
+    {
+        let mut s = world.imap.lock();
+        s.reject_search_keys = vec!["UID".into(), "SINCE".into(), "HEADER".into(), "OR".into()];
+        s.append("INBOX", &message("old@example.com", "old"), old, &[]);
+        s.append("INBOX", &message("new@example.com", "new"), recent, &[]);
+        s.append("Archive", &message("arc@example.com", "arc"), recent, &[]);
+    }
+    let source = world.source().with_window(14);
+    let (calls, cursor) = sync_all(&source, None, 10).await;
+    let got: Vec<_> = calls
+        .iter()
+        .flatten()
+        .filter_map(|c| match c {
+            Change::Summary(m) => Some(subject(m)),
+            _ => None,
+        })
+        .collect();
+    assert!(got.contains(&"new".to_owned()), "{got:?}");
+    assert!(got.contains(&"arc".to_owned()), "{got:?}");
+    assert!(!got.contains(&"old".to_owned()), "{got:?}");
+
+    // Move to Archive still works when HEADER search is refused (returns Unknown because
+    // copy_outside cannot rule out another copy).
+    let moved = source
+        .apply(&Action::Move {
+            remote_id: "INBOX/101:2".into(),
+            add: vec!["Archive".into()],
+            remove: vec!["INBOX".into()],
+        })
+        .await
+        .unwrap();
+    assert!(matches!(moved, Applied::Unknown));
+    // Removing the only copy with no destination stays refused so mail is never lost.
+    assert!(matches!(
+        source
+            .apply(&Action::Move {
+                remote_id: "Archive/102:1".into(),
+                add: vec![],
+                remove: vec!["Archive".into()],
+            })
+            .await,
+        Err(Error::Rejected(_))
+    ));
+    // Reopening a folder still loads the older out-of-window message via UID FETCH.
+    let (page, _) = source
+        .folder_page_with_state("INBOX", None, 5, Some(&cursor))
+        .await
+        .unwrap();
+    assert_eq!(
+        new_messages(&page.changes)
+            .into_iter()
+            .map(subject)
+            .collect::<Vec<_>>(),
+        ["old"]
+    );
+}
+
+#[tokio::test]
+async fn transient_uid_search_failure_still_retries_without_disabling_search() {
+    let world = World::new(CONDSTORE).await;
+    {
+        let mut s = world.imap.lock();
+        let uid = s.append(
+            "INBOX",
+            &message("one@example.com", "one"),
+            "01-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+        s.copy("INBOX", uid, "Archive");
+        s.append(
+            "INBOX",
+            &message("two@example.com", "two"),
+            "02-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+    }
+    let source = world.source();
+    let first = source.sync(None, 2).await.unwrap();
+    // Inject a transient [UNAVAILABLE] failure on UID SEARCH during the second sync.
+    world
+        .imap
+        .lock()
+        .fail_next("UID SEARCH", "NO [UNAVAILABLE] busy");
+    assert!(matches!(
+        source.sync(Some(&first.cursor), 2).await,
+        Err(Error::Server { .. })
+    ));
+    // Next sync retries normally and still joins copies via UID SEARCH.
+    let second = source.sync(Some(&first.cursor), 2).await.unwrap();
+    assert!(second.changes.iter().any(|c| matches!(
+        c,
+        Change::Folders { folders, .. } if folders == &["INBOX", "Archive"]
+    )));
+}

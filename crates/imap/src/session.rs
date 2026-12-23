@@ -302,6 +302,38 @@ impl Session {
         self.qresync || self.has("CONDSTORE")
     }
 
+    pub(crate) fn no_uid_search_uid(&self) -> bool {
+        self.limits.no_uid_search_uid()
+    }
+
+    pub(crate) fn set_no_uid_search_uid(&self) {
+        self.limits.set_no_uid_search_uid();
+    }
+
+    pub(crate) fn no_uid_search_since(&self) -> bool {
+        self.limits.no_uid_search_since()
+    }
+
+    pub(crate) fn set_no_uid_search_since(&self) {
+        self.limits.set_no_uid_search_since();
+    }
+
+    pub(crate) fn no_uid_search_or(&self) -> bool {
+        self.limits.no_uid_search_or()
+    }
+
+    pub(crate) fn set_no_uid_search_or(&self) {
+        self.limits.set_no_uid_search_or();
+    }
+
+    pub(crate) fn no_uid_search_header(&self) -> bool {
+        self.limits.no_uid_search_header()
+    }
+
+    pub(crate) fn set_no_uid_search_header(&self) {
+        self.limits.set_no_uid_search_header();
+    }
+
     /// What this signed-in connection offers (contract v14b). Without CONDSTORE the source can
     /// only diff each mailbox, and it checks STATUS first (`sync::scan`).
     pub(crate) fn mail_capabilities(&self) -> MailCapabilities {
@@ -689,12 +721,23 @@ impl Session {
         Ok(self.search_lines(search).await?.unwrap_or_default())
     }
 
-    /// The UIDs of `set` that still exist. A search without its result line is checked with a
-    /// FETCH, whose answer names each message, so a lost line never reads as an expunge.
+    /// The UIDs of `set` that still exist. A search without its result line, or a server that
+    /// refuses `UID SEARCH UID`, falls back to a FETCH, whose answer names each message, so a
+    /// lost line never reads as an expunge.
     pub(crate) async fn uid_present(&mut self, set: &str) -> Result<BTreeSet<u32>> {
-        let search = Command::search().raw(format!("UID {set}"));
-        if let Some(uids) = self.search_lines(search).await? {
-            return Ok(uids.into_iter().collect());
+        if !self.limits.no_uid_search_uid() {
+            let search = Command::search().raw(format!("UID {set}"));
+            match self.search_lines(search).await {
+                Ok(Some(uids)) => return Ok(uids.into_iter().collect()),
+                Ok(None) => {}
+                Err(Error::Rejected(_)) if self.usable() => {
+                    log::info!(
+                        "IMAP: the server refused UID SEARCH UID; falling back to UID FETCH"
+                    );
+                    self.limits.set_no_uid_search_uid();
+                }
+                Err(e) => return Err(e),
+            }
         }
         let answer = self.uid_fetch(set, "(UID)", None, Budget::Listing).await?;
         Ok(answer.messages.iter().map(|f| f.uid).collect())

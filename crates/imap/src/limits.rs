@@ -32,6 +32,14 @@ pub(crate) struct Limits {
     /// The server refused this password as SASL PLAIN and took it with LOGIN: the next
     /// connections start with LOGIN, so a server never counts a refused sign-in for each one.
     login_only: AtomicBool,
+    /// The server refused `UID SEARCH UID <set>` (e.g. `BAD invalid command or parameters`).
+    no_uid_search_uid: AtomicBool,
+    /// The server refused `UID SEARCH SINCE <date>`.
+    no_uid_search_since: AtomicBool,
+    /// The server refused compound `UID SEARCH OR ... HEADER Message-ID ...`.
+    no_uid_search_or: AtomicBool,
+    /// The server refused single `UID SEARCH HEADER Message-ID ...`.
+    no_uid_search_header: AtomicBool,
 }
 
 impl Limits {
@@ -41,6 +49,10 @@ impl Limits {
             commands: Limiter::new(budget(limits.commands)),
             bytes: Limiter::new(budget(limits.bytes)),
             login_only: AtomicBool::new(false),
+            no_uid_search_uid: AtomicBool::new(false),
+            no_uid_search_since: AtomicBool::new(false),
+            no_uid_search_or: AtomicBool::new(false),
+            no_uid_search_header: AtomicBool::new(false),
         }
     }
 
@@ -57,6 +69,38 @@ impl Limits {
 
     pub(crate) fn set_login_only(&self) {
         self.login_only.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn no_uid_search_uid(&self) -> bool {
+        self.no_uid_search_uid.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn set_no_uid_search_uid(&self) {
+        self.no_uid_search_uid.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn no_uid_search_since(&self) -> bool {
+        self.no_uid_search_since.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn set_no_uid_search_since(&self) {
+        self.no_uid_search_since.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn no_uid_search_or(&self) -> bool {
+        self.no_uid_search_or.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn set_no_uid_search_or(&self) {
+        self.no_uid_search_or.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn no_uid_search_header(&self) -> bool {
+        self.no_uid_search_header.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn set_no_uid_search_header(&self) {
+        self.no_uid_search_header.store(true, Ordering::Relaxed);
     }
 
     /// Before a command: waits while a throttle holds the account, then for one command unit

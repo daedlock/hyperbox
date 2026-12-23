@@ -217,7 +217,9 @@ async fn move_message(
     let stays = !targets.is_empty()
         || !leaving.contains(&&home)
         || match &message_id {
-            Some(id) => copy_outside(session, id, &leaving, None, false).await?,
+            Some(id) => copy_outside(session, id, &leaving, None, false)
+                .await?
+                .unwrap_or(false),
             None => false,
         };
     if !stays {
@@ -267,7 +269,9 @@ async fn move_message(
         return Ok(Applied::Unknown);
     };
     if let Some(id) = &message_id
-        && copy_outside(session, id, &leaving, Some((target, new)), true).await?
+        && copy_outside(session, id, &leaving, Some((target, new)), true)
+            .await?
+            .unwrap_or(true)
     {
         return Ok(Applied::Unknown);
     }
@@ -298,27 +302,30 @@ async fn message_id_of(session: &mut Session, uid: u32) -> Result<Option<String>
 }
 
 /// A copy of the Message in a mailbox that it does not leave, other than `skip`. Virtual
-/// mailboxes count only with `virtual_too`.
+/// mailboxes count only with `virtual_too`. Returns `None` when no copy was found and at least
+/// one mailbox could not be searched.
 async fn copy_outside(
     session: &mut Session,
     id: &str,
     leaving: &[&String],
     skip: Option<(&String, u32)>,
     virtual_too: bool,
-) -> Result<bool> {
+) -> Result<Option<bool>> {
+    let mut complete = true;
     for folder in session.list().await? {
         if leaving.contains(&&folder.remote_id) || (!virtual_too && is_virtual(folder.role)) {
             continue;
         }
-        let copies = copies_in(session, &folder.remote_id, &[id])
-            .await?
-            .unwrap_or_default();
+        let Some(copies) = copies_in(session, &folder.remote_id, &[id]).await? else {
+            complete = false;
+            continue;
+        };
         let other = |c: &crate::sync::Copy| skip != Some((&folder.remote_id, c.uid));
         if copies.iter().any(other) {
-            return Ok(true);
+            return Ok(Some(true));
         }
     }
-    Ok(false)
+    Ok(complete.then_some(false))
 }
 
 /// Virtual mailboxes only show mail that is somewhere else.

@@ -540,9 +540,7 @@ aGVsbG8=\r\n\
         assert_eq!(sent, SentCopy::ServerKept(Some("draft1".into())));
         let requests = server.received_requests().await.unwrap();
         assert!(
-            !requests
-                .iter()
-                .any(|r| r.method == reqwest::Method::PUT),
+            !requests.iter().any(|r| r.method == reqwest::Method::PUT),
             "no draft cleanup after a sent message"
         );
         let created = requests
@@ -592,13 +590,20 @@ aGVsbG8=\r\n\
                 .as_str()
                 .is_some_and(|k| !k.is_empty())
         );
-        assert!(packages[2]["BodyKey"]["Key"].as_str().is_some_and(|k| !k.is_empty()));
+        assert!(
+            packages[2]["BodyKey"]["Key"]
+                .as_str()
+                .is_some_and(|k| !k.is_empty())
+        );
         let upload = requests
             .iter()
             .find(|r| r.url.path() == "/mail/v4/attachments")
             .unwrap();
         let upload = String::from_utf8_lossy(&upload.body);
-        assert!(upload.contains("name=\"Filename\"") && upload.contains("note.txt"), "{upload}");
+        assert!(
+            upload.contains("name=\"Filename\"") && upload.contains("note.txt"),
+            "{upload}"
+        );
         assert!(upload.contains("name=\"DataPacket\""), "{upload}");
     }
 

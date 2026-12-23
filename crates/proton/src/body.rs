@@ -257,7 +257,8 @@ mod tests {
         let server = MockServer::start().await;
         let provider = crate::crypto::provider();
         let (addr, public) = address_keys(&provider, "me@example.com", "addr-pass");
-        let body = crate::crypto::encrypt_self_draft(&provider, &addr, "Hello from Proton").unwrap();
+        let body =
+            crate::crypto::encrypt_self_draft(&provider, &addr, "Hello from Proton").unwrap();
         let attachment =
             crate::crypto::encrypt_attachment(&provider, &addr, b"attachment bytes").unwrap();
 
@@ -325,8 +326,14 @@ mod tests {
         assert!(text.contains("Subject: Hello"), "{text}");
         assert!(text.contains("Hello from Proton"), "{text}");
         assert!(text.contains("filename=\"note.txt\""), "{text}");
-        assert!(text.contains(&STANDARD.encode(b"attachment bytes")), "{text}");
-        assert_eq!(hyperbox_mime::part(&raw, "2"), Some(b"attachment bytes".to_vec()));
+        assert!(
+            text.contains(&STANDARD.encode(b"attachment bytes")),
+            "{text}"
+        );
+        assert_eq!(
+            hyperbox_mime::part(&raw, "2"),
+            Some(b"attachment bytes".to_vec())
+        );
 
         let err = raw_message(&account, "bad", Lane::Now).await.unwrap_err();
         assert!(matches!(err, Error::Invalid(_)), "{err:?}");

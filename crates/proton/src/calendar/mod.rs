@@ -159,7 +159,12 @@ fn combined_revision<'a>(items: impl IntoIterator<Item = (&'a str, &'a str)>) ->
         return String::new();
     }
     if records.len() == 1 {
-        return records.values().next().copied().unwrap_or_default().to_owned();
+        return records
+            .values()
+            .next()
+            .copied()
+            .unwrap_or_default()
+            .to_owned();
     }
     let pairs: Vec<(&str, &str)> = records.into_iter().collect();
     serde_json::to_string(&pairs).unwrap_or_default()
@@ -265,11 +270,7 @@ async fn current_object(
     if master.is_none() && overrides.is_empty() {
         return Ok(None);
     }
-    let combined = combined_revision(
-        records
-            .iter()
-            .map(|(id, rev)| (id.as_str(), rev.as_str())),
-    );
+    let combined = combined_revision(records.iter().map(|(id, rev)| (id.as_str(), rev.as_str())));
     if !combined.is_empty() {
         revision = combined;
     }
@@ -820,9 +821,7 @@ mod tests {
     use crate::calendar::crypto::unlock_calendar_keys;
     use crate::crypto::keys::{AddressKeys, KeyStore, StoredKey};
     use hyperbox_auth::{MemorySecrets, SecretKind, Secrets};
-    use hyperbox_core::contract::calendar::{
-        CalendarRange, CalendarSource, ItemKey, WriteResult,
-    };
+    use hyperbox_core::contract::calendar::{CalendarRange, CalendarSource, ItemKey, WriteResult};
     use hyperbox_core::contract::model::AccountId;
     use proton_crypto::crypto::{
         DataEncoding, Encryptor, EncryptorSync, KeyGenerator, KeyGeneratorAlgorithm,
@@ -871,8 +870,7 @@ mod tests {
             let skp = "skp-pass";
             let (user_priv, _user_pub) =
                 generate_key(&provider, "Test User", "me@example.com", skp);
-            let (addr_priv, addr_pub) =
-                generate_key(&provider, "Me", "me@example.com", skp);
+            let (addr_priv, addr_pub) = generate_key(&provider, "Me", "me@example.com", skp);
             let cal_pass = "cal-pass";
             let (cal_priv, _cal_pub) = generate_key(&provider, "Calendar", "", cal_pass);
             let encrypted_pass = provider
@@ -1000,14 +998,9 @@ DTSTAMP:20260101T000000Z\r\nDTSTART:20260101T100000Z\r\nDTEND:20260103T110000Z\r
 {rid}{rrule}SUMMARY:{summary}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
             );
             let cards = crypto::split_event_cards(&ics, uid);
-            let encrypted = crypto::encrypt_event(
-                &provider,
-                &self.cal_keys,
-                &self.key_store,
-                &cards[0],
-                None,
-            )
-            .unwrap();
+            let encrypted =
+                crypto::encrypt_event(&provider, &self.cal_keys, &self.key_store, &cards[0], None)
+                    .unwrap();
             let with_author = |values: &[Value]| -> Vec<Value> {
                 values
                     .iter()
@@ -1273,9 +1266,7 @@ SUMMARY:{summary}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         }
         let requests = fixture.server.received_requests().await.unwrap();
         assert!(
-            !requests
-                .iter()
-                .any(|r| r.method == reqwest::Method::PUT),
+            !requests.iter().any(|r| r.method == reqwest::Method::PUT),
             "no event change is written on a conflict"
         );
     }
@@ -1309,11 +1300,7 @@ SUMMARY:{summary}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
             .await;
 
         let stale = combined_revision([("e1", "50"), ("e2", "59")]);
-        let conflict = fixture
-            .calendar
-            .delete("cal1", uid, &stale)
-            .await
-            .unwrap();
+        let conflict = fixture.calendar.delete("cal1", uid, &stale).await.unwrap();
         let WriteResult::Conflict(remote) = conflict else {
             panic!("expected conflict, got {conflict:?}");
         };
@@ -1323,9 +1310,7 @@ SUMMARY:{summary}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         );
         let requests = fixture.server.received_requests().await.unwrap();
         assert!(
-            !requests
-                .iter()
-                .any(|r| r.method == reqwest::Method::PUT),
+            !requests.iter().any(|r| r.method == reqwest::Method::PUT),
             "a stale delete writes nothing"
         );
 

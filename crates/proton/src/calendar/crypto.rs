@@ -931,7 +931,8 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
         );
         let ics = decrypt_event(&provider, &keys, &store, &event).unwrap();
         assert!(ics.contains("SUMMARY:Secret Standup"));
-        let objects = convert::convert_event(&ics, "UTC", "eid1", "42", &["me@example.com"], Some(1));
+        let objects =
+            convert::convert_event(&ics, "UTC", "eid1", "42", &["me@example.com"], Some(1));
         assert_eq!(objects.len(), 1);
         let items = &objects[0].1;
         assert_eq!(items.len(), 1);

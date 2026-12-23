@@ -10,6 +10,7 @@ CalendarPopover {
     property var event: null
     property bool guestsExpanded: true
     property bool gravatar: false
+    property string senderFaces: "initials"
     property var openMeeting: url => Qt.openUrlExternally(url)
     property bool joinFailed: false
     property bool linkCopied: false
@@ -446,6 +447,7 @@ CalendarPopover {
                                     accountId: card.event?.accountId ?? -1
                                     email: modelData.email || (modelData.name.includes("@") ? modelData.name : "")
                                     gravatar: card.gravatar
+                                    faces: card.senderFaces
                                 }
                                 Avatar { size: 22; name: modelData.name; photoSource: guestPhoto.source }
                                 Label { Layout.fillWidth: true; text: modelData.isSelf ? qsTr("%1 (you)").arg(modelData.name) : modelData.name; elide: Text.ElideRight }

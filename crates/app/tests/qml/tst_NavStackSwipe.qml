@@ -1,3 +1,4 @@
+// motion: the page follows the fingers and settles: input that moves
 import QtQuick
 import Hyperbox
 import Hyperbox.Ui

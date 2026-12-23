@@ -19,7 +19,7 @@ AppFrame {
     required property QtObject privacy
     required property QtObject notifications
     required property QtObject desktop
-    // { preparedPages } (QtCore Settings in Main.qml; the reader reads it).
+    // Reader, search and text editor settings from Main.qml.
     required property QtObject advanced
     // { defaultReply: reply | replyAll } (QtCore Settings in Main.qml; the mail reads it).
     required property QtObject compose

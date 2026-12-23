@@ -124,33 +124,17 @@ Item {
                         "durable Mail draft lost the latest typed text")
                   sheet.close()
                   workspace.width = Theme.widthExpanded - 1
-                  Theme.motionScale = 1
               } },
             { what: "the draft closes", until: () => !sheet.visible,
               then: () => click(control(workspace, "workspaceToggle")) },
-            // Acts while the drawer slides in: its motion schedules a polish on every frame.
-            { what: "the drawer is mid-way", layout: false, until: () => shell.sidebarOverlay.progress > 0 && shell.sidebarOverlay.progress < 1,
+            { what: "the drawer opens", until: () => shell.sidebarOverlay.opened,
               then: () => {
                   check(shell.listPane.mapToItem(workspace, 0, 0).x === Theme.railWidth, "the floating panel reflowed the message list")
+                  check(shell.sidebarOverlay.x === 0, "the drawer missed its endpoint")
                   events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1)
-                  events.keyClick(Qt.Key_L, Qt.NoModifier, -1)
-              } },
-            { what: "the reversed drawer opens", until: () => shell.sidebarOverlay.opened,
-              then: () => {
-                  check(shell.sidebarOverlay.x === 0, "reversed drawer missed its endpoint")
-                  events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1)
-              } },
-            // Turns off motion while the drawer slides out: its motion schedules a polish on every frame.
-            { what: "the drawer starts to close", layout: false, until: () => shell.sidebarOverlay.progress < 1,
-              then: () => {
-                  Theme.motionScale = 0
-                  check(shell.sidebarOverlay.progress === 0, "reduced motion did not settle drawer")
               } },
             { what: "the drawer hides", until: () => !shell.sidebarOverlay.visible,
-              then: () => {
-                  Theme.motionScale = 1
-                  workspace.width = test.width
-              } },
+              then: () => workspace.width = test.width },
             { what: "the toggle shows", until: () => control(workspace, "workspaceToggle"),
               then: () => click(control(workspace, "workspaceToggle")) },
             { what: "a click expands the sidebar", until: () => control(workspace, "workspaceToggle")?.activeFocus && shell.sidebarExpanded,

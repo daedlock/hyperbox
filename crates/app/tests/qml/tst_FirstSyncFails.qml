@@ -37,7 +37,6 @@ Item {
         steps: [
             { what: "the chooser", until: () => flow.settled && flow.view === "welcome",
               then: () => {
-                  Theme.motionScale = 1
                   test.signIn(flow, "you@example.com")
               } },
             { what: "Getting your mail", until: () => flow.settled && flow.view === "syncing", layout: false,

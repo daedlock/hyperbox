@@ -136,7 +136,6 @@ Item {
               then: () => {
                   check(test.count === test.before - 1, "one thread left the list")
                   check(test.swipe.row === null, "no row stays aside")
-                  Theme.motionScale = 1
               } },
         ]
     }

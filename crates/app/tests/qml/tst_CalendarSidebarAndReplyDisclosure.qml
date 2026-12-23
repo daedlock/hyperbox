@@ -11,7 +11,6 @@ Item {
     property var second
     property int quoteOpens: 0
     property real secondTop: 0
-    property real lifted: 0
     readonly property date day: new Date(2026, 10, 12, 12)
     TestEvent { id: input }
     CalendarPalette { id: colors }
@@ -69,22 +68,13 @@ Item {
                         && test.first.progress === 0, "every group is closed and makes no rows")
                   check(test.first.swatches.length === 2 && test.first.swatches.every(c => c.on), "the head shows two shown calendars")
                   test.secondTop = test.second.y
-                  Theme.motionScale = 1
                   test.clickHead(test.first)
               } },
-            // The first group opens: the layout takes its height at once, and the group below
-            // glides down with the clip's edge (a Translate), not in one jump.
-            { what: "the first group opens and the second glides", layout: false,
-              until: () => test.first.moving && test.first.progress > 0.1 && test.first.progress < 0.9,
+            { what: "the first group opens", until: () => !test.first.moving,
               then: () => {
                   check(test.first.open && !!test.first.item && side.scope === "", "the head opens the group without a change of scope")
-                  check(test.second.y > test.secondTop && test.second.lift > 0, "the layout moved once and the second group is lifted")
-                  test.lifted = test.second.y - test.second.lift
-                  check(test.lifted > test.secondTop && test.lifted < test.second.y, "the second group is drawn between its two places")
-              } },
-            { what: "the open ends", until: () => !test.first.moving,
-              then: () => {
-                  check(test.first.progress === 1 && test.second.lift === 0, "the group is open and the second group is in its place")
+                  check(test.first.progress === 1 && test.second.y > test.secondTop && test.second.lift === 0,
+                        "the group is open and the second group is in its new place")
                   // A second click at the same point closes it (the head did not move).
                   test.clickHead(test.first)
               } },
@@ -121,12 +111,10 @@ Item {
                   reply.quoteFolded = false
                   check(!btn.visible, "an unfolded quote has no button")
                   // Reduced motion: nothing moves, the rows still fade in over duration-exit.
-                  Theme.motionScale = 0
                   test.clickHead(test.first)
                   check(test.first.progress === 1 && test.second.lift === 0 && !!test.first.item, "reduced motion opens the group at once")
               } },
-            { what: "the reduced fade ends", until: () => !test.first.moving,
-              then: () => { Theme.motionScale = 1 } },
+            { what: "the reduced fade ends", until: () => !test.first.moving },
         ]
     }
 }

@@ -48,6 +48,9 @@ MACOS = sys.platform == "darwin"
 
 # Lines that are not test failures; the same lists as crates/app/tests/qml.rs.
 NOT_FAILURES = (
+    # Qt still built an item in the background (an asynchronous Loader) when the test ended and
+    # its window went. A slow machine builds longer; the app drops the item in the same way.
+    "Object or context destroyed during incubation",
     "This plugin does not support createPlatformVulkanInstance",
     "QVulkanInstance: Failed to initialize Vulkan",
     "GBM is not supported with the current configuration and Vulkan is not available. Fallback to software rendering.",
@@ -287,27 +290,78 @@ def directives(test):
     return [l.removeprefix("// ") for l in itertools.takewhile(lambda l: l.startswith("// "), test.read_text().splitlines())]
 
 
+def qml_code(path):
+    """A QML file without its comments and strings: a type named only in a comment or in a
+    string (a log line, an object name) is not used there. A string that loads a QML file
+    ("qrc:/…/Main.qml") keeps the file's type."""
+    def keep(m):
+        file = re.search(r"(\w+)\.qml[\"']$", m.group(0))
+        return f" {file.group(1)} " if file else " "
+    text = path.read_text(errors="replace")
+    return re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', keep, text, flags=re.S)
+
+
+def registered_types(path):
+    """The QML types a Rust or C++ file registers: a cxx-qt `#[qml_element]` (its `type Name =`
+    line), or a C++ class with QML_ELEMENT or QML_NAMED_ELEMENT(Name). A C++ source file
+    registers what its header does."""
+    if path.suffix in (".cpp", ".mm"):
+        path = path.with_suffix(".h")
+    if not path.exists():
+        return set()
+    text = path.read_text(errors="replace")
+    if path.suffix == ".rs":
+        # The attributes right above each `type Name =`, without the comments between them.
+        code = re.sub(r"//[^\n]*", "", text)
+        found = set()
+        for m in re.finditer(r"\btype\s+(\w+)\s*=", code):
+            start = max(code.rfind(c, 0, m.start()) for c in ";{}")
+            if "#[qml_element]" in code[start + 1:m.start()]:
+                found.add(m.group(1))
+        return found
+    named = set(re.findall(r"QML_NAMED_ELEMENT\((\w+)\)", text))
+    return named | set(re.findall(r"class\s+(?:\w+\s+)?(\w+)\b[^;{]*\{(?:(?!\bclass\b).)*?\bQML_(?:ELEMENT|SINGLETON)\b", text, flags=re.S))
+
+
+def changed_types(files):
+    """The QML types behind the changed files. A QML file is its type (Format.qml: Format). A Rust
+    or C++ file is the types it registers; an app Rust file that registers none is the types of
+    the app files that use its module. Other crates' Rust has its own tests and no QML type."""
+    types = {Path(f).stem for f in files if f.endswith(".qml") and not Path(f).name.startswith("tst_")}
+    app = ROOT / "crates/app/src"
+    for f in files:
+        path = ROOT / f
+        if path.suffix not in (".rs", ".h", ".cpp", ".mm") or "/tests/" in f or not path.exists():
+            continue
+        found = registered_types(path)
+        if not found and path.suffix == ".rs" and path.is_relative_to(app):
+            module = re.compile(rf"\b{re.escape(path.stem)}::")
+            for user in app.rglob("*.rs"):
+                if user != path and module.search(user.read_text(errors="replace")):
+                    found |= registered_types(user)
+        types |= found
+    return types
+
+
 def changed_tests():
-    """The tests that name a type the branch changed, or a type that uses one. A QML file is its
-    type (Format.qml: Format); a Rust file is its CamelCase name (signature_editor.rs:
-    SignatureEditor), as its QML type is named. A changed test always runs. The base is the
-    branch's merge base with origin/main, or HYPERBOX_CI_BASE (the merge queue's main)."""
+    """The tests that use a type the branch changed, or a QML type that uses one (one step out).
+    A changed test always runs; a change to the demo data runs every test. The base is the
+    branch's merge base with origin/main, or HYPERBOX_CI_BASE (CI's main)."""
     base = os.environ.get("HYPERBOX_CI_BASE") or subprocess.run(
         ["git", "merge-base", "HEAD", "origin/main"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     files = subprocess.run(["git", "diff", "--name-only", base], cwd=ROOT, capture_output=True, text=True).stdout.split()
     files += subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    if any(f.startswith("crates/demo/") for f in files):
+        return all_tests()
     tests = {Path(f).name for f in files if Path(f).name.startswith("tst_") and f.endswith(".qml")}
-    types = {Path(f).stem for f in files if f.endswith(".qml") and not Path(f).name.startswith("tst_")}
-    types |= {"".join(w.title() for w in Path(f).stem.split("_")) for f in files if f.endswith(".rs") and "/tests/" not in f}
-    types.discard("Mod")
+    types = changed_types(files)
     word = lambda names: re.compile(r"\b(" + "|".join(map(re.escape, sorted(names))) + r")\b")
     if types:
-        # One step out: the QML that uses a changed type is changed for its tests too.
         used = word(types)
         qml = [q for c in (ROOT / "crates").glob("*/qml") for q in c.rglob("*.qml")]
-        types |= {q.stem for q in qml if used.search(q.read_text(errors="replace"))}
+        types |= {q.stem for q in qml if used.search(qml_code(q))}
         named = word(types)
-        tests |= {t.name for t in all_tests() if named.search(t.read_text(errors="replace"))}
+        tests |= {t.name for t in all_tests() if named.search(qml_code(t))}
     return [t for t in all_tests() if t.name in tests]
 
 
@@ -346,11 +400,11 @@ def qmltest(names, meta):
         jobs, names = int(names[1]), names[2:]
     retry = "--retry" in names
     names = [n for n in names if n != "--retry"]
+    # A test of speed (`// nightly`) depends on the machine's load: it runs at night, not at each merge.
     if names == ["--changed"]:
-        tests = changed_tests()
+        tests = [t for t in changed_tests() if "nightly" not in directives(t)]
         print(f"hb: {len(tests)} tests use the changed files: {' '.join(t.stem for t in tests) or '(none)'}")
     elif names == ["--all"]:
-        # A test of speed (`// nightly`) depends on the machine's load: it runs at night, not at each merge.
         tests = [t for t in all_tests() if "nightly" not in directives(t)]
     elif names == ["--nightly"]:
         tests = all_tests()

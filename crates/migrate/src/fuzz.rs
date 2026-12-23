@@ -1,8 +1,9 @@
-//! Fuzz-style checks of the shared config parsers: every cut of every fixture file, and seeded
+//! Fuzz-style checks of the shared config parsers (INI, prefs, registry exports, SQLite with
+//! its WAL): every cut of every fixture file, and seeded
 //! random changes of them. Nothing may panic or hang. Seeded, so a failure repeats. Each
 //! client's reader gets the same through the scan, in `tests/conformance.rs`.
 
-use crate::config::{ini::Ini, mailbox, prefs::Prefs};
+use crate::config::{ini::Ini, mailbox, prefs::Prefs, registry::RegTree, sqlite};
 use std::path::Path;
 
 /// xorshift64*: small, seeded, good enough to pick bytes.
@@ -175,6 +176,21 @@ fn parse_configs(bytes: &[u8]) {
         prefs.str("x"),
     );
     let _ = mailbox(&String::from_utf8_lossy(bytes));
+    if let Some(tree) = RegTree::parse(bytes) {
+        for key in tree.keys("") {
+            let _ = (
+                tree.keys(&key),
+                tree.text(&key, "Email"),
+                tree.subtree(&key),
+            );
+        }
+    }
+    // A WAL against the bytes themselves: its frames must fit any image.
+    for wal in [None, Some(bytes)] {
+        if let Some(db) = sqlite::database(bytes, wal) {
+            let _ = db.prepare("SELECT key, value FROM AccountsJson").is_ok();
+        }
+    }
 }
 
 #[test]

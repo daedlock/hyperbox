@@ -26,11 +26,12 @@ Rectangle {
     border.color: Theme.line
     Accessible.ignored: true
 
-    // Sample the cached photo directly, without an offscreen mask per row.
+    // Sample the cached photo directly, without an offscreen mask per row. Without shaders the
+    // initials stay.
     Loader {
         id: photo
         anchors.fill: parent
-        active: root.photoSource.toString().length > 0
+        active: Graphics.shaders && root.photoSource.toString().length > 0
         sourceComponent: Item {
             readonly property bool ready: image.status === Image.Ready
             Image {
@@ -59,6 +60,8 @@ Rectangle {
         anchors.centerIn: parent
         style: root.size <= 24 ? Theme.text.micro : root.size >= 40 ? Theme.text.subtitle : Theme.text.initials
         color: Theme.fgMuted
-        text: root.initials(root.name, root.size <= 24)
+        // A binding can run once more while Qt destroys the delegate, after its functions are
+        // gone ("is not a function").
+        text: typeof root.initials === "function" ? root.initials(root.name, root.size <= 24) : ""
     }
 }

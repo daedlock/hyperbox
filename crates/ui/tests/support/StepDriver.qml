@@ -17,9 +17,10 @@ import QtTest
 // (optional). A step that samples a running motion sets `layout: false`: a motion that moves the
 // layout schedules a polish on each frame.
 // A step that waits longer than its `timeout` (ms, default `driver.timeout`) or throws fails the
-// test and stops it. After the last step it waits for open popups to close: a window torn down
-// during a popup's exit transition can crash Qt (finalizeExitTransition). An app quit after
-// the last step also ends the test (a test of a quit during an exit transition).
+// test and stops it. After the last step it waits for popups that close: a window torn down
+// during a popup's exit transition can crash Qt (finalizeExitTransition). A popup that rests open
+// for `restingOpen` ms (a toast that showed late) does not hold the end. An app quit after the
+// last step also ends the test (a test of a quit during an exit transition).
 Item {
     id: driver
 
@@ -28,6 +29,7 @@ Item {
     property var windows: []
     property int interval: 20
     property int timeout: 5000
+    readonly property int restingOpen: 1000
     // Index of the step that runs next, and how long (ms of ticks) it has waited.
     readonly property alias step: run.step
     readonly property alias waited: run.waited
@@ -46,6 +48,7 @@ Item {
         property int step: 0
         property int waited: 0
         property bool inStep: false
+        property int rested: 0
         property bool finished: false
         property bool failed: false
 
@@ -57,13 +60,14 @@ Item {
             return windows().every(w => !w.visible || !result.isPolishScheduled(w))
         }
         // The popups that are open or still in their exit transition: their items sit in the overlay.
+        // The exit fades the item, so a full opacity is a popup at rest.
         function openPopups() {
             const open = []
             for (const w of windows())
                 for (const layer of w.contentItem.children)
                     if (String(layer).startsWith("QQuickOverlay"))
                         for (const item of layer.children)
-                            if (item.visible && String(item).startsWith("QQuickPopupItem")) open.push(String(item.children[0] ?? item))
+                            if (item.visible && String(item).startsWith("QQuickPopupItem")) open.push(item)
             return open
         }
         function wait(limit, message) {
@@ -76,7 +80,9 @@ Item {
             try {
                 if (step === driver.steps.length) {
                     const open = openPopups()
-                    if (open.length) return wait(driver.timeout, "a popup is still open at the end: " + open.join(", "))
+                    rested = open.every(p => p.opacity === 1) ? rested + driver.interval : 0
+                    if (open.length && rested < driver.restingOpen)
+                        return wait(driver.timeout, "a popup never closed: " + open.map(p => String(p.children[0] ?? p)).join(", "))
                     finished = true
                     return
                 }

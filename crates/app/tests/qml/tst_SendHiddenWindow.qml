@@ -45,7 +45,6 @@ Item {
         height: 800
         AppShell { id: shell; anchors.fill: parent }
     }
-    Component.onCompleted: Theme.motionScale = 1
 
     StepDriver {
         id: driver

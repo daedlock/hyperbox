@@ -14,7 +14,7 @@
 //! ```ignore
 //! let spec = Spec {
 //!     backend,
-//!     env: ai_run::env(""),
+//!     env: ai_run::env("", ""),
 //!     task: Box::new(move |_| task),
 //!     tools: false,
 //!     answer_steps: &[("body", "writing")],
@@ -27,6 +27,7 @@
 //! properties when [`Runs::is_current`]; `ai_done` starts with [`Runs::ended`]. The kit's
 //! `AiLog` and `AiStep` (Hyperbox.Ui) show them.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -272,57 +273,72 @@ impl<T: Threading> Clone for Tell<T> {
     }
 }
 
-/// What a window says after a failed run, by the backend's name; `thing` is what the run
+/// What a window says after a failed run, for the backend that ran; `thing` is what the run
 /// makes ("signature": "Codex gave no signature Hyperbox can use").
-pub fn error_text(backend: &str, error: &AiError, thing: &str) -> String {
+pub fn error_text(backend: AiBackend, error: &AiError, thing: &str) -> String {
+    let name = backend.name();
     match error {
         AiError::NotInstalled => {
-            format!("{backend} is not on this computer. Install it, then try again.")
+            format!(
+                "Hyperbox cannot start {name}. Install it, or correct its command in Settings › AI."
+            )
         }
         AiError::NotSignedIn => {
-            format!("{backend} is not signed in. Sign in to it in a terminal, then try again.")
+            format!("{name} is not signed in. Sign in to it in a terminal, then try again.")
         }
         AiError::RateLimited { .. } => {
-            format!("{backend} reached its usage limit. Try again later.")
+            format!("{name} reached its usage limit. Try again later.")
         }
         AiError::Overloaded { .. } => "The AI service is busy. Try again in a minute.".into(),
-        AiError::Timeout { .. } => format!("{backend} took too long to answer. Try again."),
+        AiError::Timeout { .. } => format!("{name} took too long to answer. Try again."),
         AiError::Failed(FailKind::Outdated) => {
-            format!("{backend} is too old for Hyperbox. Update it, then try again.")
+            format!("{name} is too old for Hyperbox. Update it, then try again.")
         }
-        AiError::Failed(FailKind::PluginsEnabled) => {
-            if backend == AiBackend::Antigravity.name() {
-                format!(
-                    "{backend} has hooks or plugins turned on. Hyperbox does not run them. Turn them off with `agy plugin disable`, then try again."
-                )
-            } else {
-                format!(
-                    "{backend} has hooks or plugins turned on. Hyperbox does not run them. Turn them off, then try again."
-                )
-            }
-        }
+        AiError::Failed(FailKind::PluginsEnabled) => match backend {
+            AiBackend::Antigravity => format!(
+                "{name} has hooks or plugins turned on. Hyperbox does not run them. Turn them off with `agy plugin disable`, then try again."
+            ),
+            _ => format!(
+                "{name} has hooks or plugins turned on. Hyperbox does not run them. Turn them off, then try again."
+            ),
+        },
         AiError::NoAnswer | AiError::InvalidAnswer(_) | AiError::Failed(FailKind::BadOutput) => {
-            format!("{backend} gave no {thing} Hyperbox can use. Try again.")
+            format!("{name} gave no {thing} Hyperbox can use. Try again.")
         }
-        _ => format!("{backend} stopped with an error. Try again."),
+        _ => format!("{name} stopped with an error. Try again."),
     }
 }
 
 /// How the AI backends are found: the usual folders, or only the folders a test gives (so a
-/// real backend is never found or started in a test).
-pub fn env(search_path: &str) -> Env {
+/// real backend is never found or started in a test), or the person's own commands (Settings › AI ›
+/// Advanced): `{ "<backend id>": "<command>" }`.
+pub fn env(search_path: &str, commands: &str) -> Env {
     let work_root = hyperbox_core::profile::home().join("ai");
-    if search_path.is_empty() {
+    let env = if search_path.is_empty() {
         Env::new(work_root)
     } else {
         Env::with_search_path(work_root, std::env::split_paths(search_path).collect())
-    }
+    };
+    commands_by_backend(commands)
+        .into_iter()
+        .fold(env, |env, (backend, command)| {
+            env.with_command(backend, &command)
+        })
+}
+
+/// The commands of the setting; one that cannot be read counts as not set.
+pub fn commands_by_backend(json: &str) -> HashMap<AiBackend, String> {
+    serde_json::from_str::<HashMap<String, String>>(json)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(id, command)| Some((AiBackend::from_id(&id)?, command)))
+        .collect()
 }
 
 /// The chosen backend (Settings › AI), or the first one on this computer.
 pub fn pick_backend(id: &str, env: &Env) -> AiBackend {
     AiBackend::from_id(id)
-        .or_else(|| AiBackend::ALL.into_iter().find(|b| env.find(*b).is_some()))
+        .or_else(|| AiBackend::ALL.into_iter().find(|b| env.program(*b).is_ok()))
         .unwrap_or(AiBackend::ClaudeCode)
 }
 
@@ -368,16 +384,16 @@ mod tests {
     #[test]
     fn error_texts_name_the_backend_and_the_next_step() {
         assert_eq!(
-            error_text("Claude Code", &AiError::NotSignedIn, "signature"),
+            error_text(AiBackend::ClaudeCode, &AiError::NotSignedIn, "signature"),
             "Claude Code is not signed in. Sign in to it in a terminal, then try again."
         );
         assert_eq!(
-            error_text("Codex", &AiError::NoAnswer, "reply"),
+            error_text(AiBackend::Codex, &AiError::NoAnswer, "reply"),
             "Codex gave no reply Hyperbox can use. Try again."
         );
         assert_eq!(
             error_text(
-                "Antigravity",
+                AiBackend::Antigravity,
                 &AiError::Failed(FailKind::PluginsEnabled),
                 "signature"
             ),
@@ -390,7 +406,7 @@ mod tests {
             AiError::Failed(FailKind::ToolError),
             AiError::Failed(FailKind::PluginsEnabled),
         ] {
-            let text = error_text("Codex", &e, "signature");
+            let text = error_text(AiBackend::Codex, &e, "signature");
             assert!(text.ends_with('.') && !text.contains("we "), "{text}");
             assert!(!text.contains('\''), "no contractions: {text}");
         }

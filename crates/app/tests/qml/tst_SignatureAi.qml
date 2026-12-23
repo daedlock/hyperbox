@@ -74,12 +74,13 @@ Item {
               } },
             { what: "closed", until: () => !test.win.visible,
               then: () => main.editSignature(test.first.id, test.first.tone, test.first.address, "") },
-            { what: "Suggested by AI", until: () => test.win.editor.aiLabel === "suggested" && test.win.paper.settled,
+            // The label comes first; the page with its marks is drawn off the GUI thread.
+            { what: "Suggested by AI, its name is a part to click",
+              until: () => test.win.editor.aiLabel === "suggested" && test.win.paper.settled && test.win.paper.shownMarks.some(m => m.name === "name"),
               then: () => {
                   check(test.sawSkeleton, "a skeleton while AI writes")
                   check(test.model().design === "ai" && test.model().hasAi, "an AI design: " + test.model().design)
                   check(!!test.named("signatureDesign-ai"), "Made by AI in the design list")
-                  check(test.win.paper.shownMarks.some(m => m.name === "name"), "its name is a part to click")
                   check(test.win.editor.dirty, "Save is on")
                   test.win.editor.searchPath = test.fake("signature-split")
                   test.click(test.named("signatureTryAnother"))
@@ -100,11 +101,11 @@ Item {
                   check(test.win.activeBar.idea === 1, "the second row: " + test.win.activeBar.idea)
                   test.key(Qt.Key_Return)
               } },
-            { what: "Changed by AI", until: () => test.win.editor.aiLabel === "changed" && test.win.paper.settled,
+            { what: "Changed by AI, the changed parts are marked",
+              until: () => test.win.editor.aiLabel === "changed" && test.win.paper.settled && test.win.editor.marked.split(" ").includes("name"),
               then: () => {
                   check(test.win.editor.aiAsked === "Use a softer colour", "the request: " + test.win.editor.aiAsked)
                   check(test.win.changedAsk === "Use a softer colour", "the row names it")
-                  check(test.win.editor.marked.split(" ").indexOf("name") >= 0, "the changed parts are marked: " + test.win.editor.marked)
                   test.win.editor.searchPath = test.fake("signature-slow")
                   test.win.activeBar.focusField()
                   test.type("Make it more minimal")

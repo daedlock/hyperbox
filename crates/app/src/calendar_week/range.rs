@@ -147,7 +147,7 @@ pub(super) fn read_days(
         })
         .collect();
     let mut accounts = store.accounts()?;
-    accounts.sort_by_key(|account| (account.tone, account.id));
+    crate::account_order::sort(&mut accounts);
     let calendars = store.calendars()?;
     let tones: HashMap<AccountId, u8> = accounts.iter().map(|a| (a.id, a.tone)).collect();
     let colors = super::colors::colors(&calendars, grounds, &tones);
@@ -510,6 +510,29 @@ mod tests {
         let plain = week(None);
         assert!(plain["accounts"][0]["calendars"][0]["colors"].is_null());
         assert_eq!(plain["picks"], json!([]));
+    }
+
+    #[test]
+    fn calendar_range_uses_custom_account_order() {
+        let mut store = SqliteStore::in_memory().unwrap();
+        let mut first = crate::service::gmail_api_account("first@example.com", "First", 1);
+        first.settings = crate::account_order::with_position(&first.settings, 1);
+        let mut second = crate::service::gmail_api_account("second@example.com", "Second", 2);
+        second.settings = crate::account_order::with_position(&second.settings, 0);
+        let first_id = store.add_account(&first).unwrap();
+        let second_id = store.add_account(&second).unwrap();
+        let json = read_days(&store, "2026-11-09", "", "[]", &TimeZone::UTC, 7, None).unwrap();
+        let week: Value = serde_json::from_str(&json).unwrap();
+        let keys: Vec<&str> = week["accounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["key"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            keys,
+            vec![format!("a:{}", second_id.0), format!("a:{}", first_id.0)]
+        );
     }
 
     #[test]

@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 pub enum Kind {
     Claude,
     Codex,
+    OpenCode,
     #[serde(rename = "agy")]
     Antigravity,
     Other,
@@ -69,6 +70,7 @@ impl Kind {
         match self {
             Kind::Claude => "claude",
             Kind::Codex => "codex",
+            Kind::OpenCode => "opencode",
             Kind::Antigravity => "agy",
             Kind::Other => "other",
         }

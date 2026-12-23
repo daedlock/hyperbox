@@ -100,8 +100,7 @@ Item {
         }
     }
 
-    // The countdown label changes once a second in every motion setting: it starts at motion scale 0
-    // and turns motion on after the first second.
+    // The countdown label changes once a second.
     function countdown() {
         let labels = []
         let names = []
@@ -109,12 +108,10 @@ Item {
         ticking.secondsLeftChanged.connect(() => {
             labels.push(ticking.message)
             names.push(ticking.contentItem.Accessible.name)
-            Theme.motionScale = 1
         })
         ticking.closed.connect(() => {
             check(JSON.stringify(labels) === JSON.stringify(["Sending in 1s", "Sending in 0s"]), "the label counts down each second once, got " + JSON.stringify(labels))
             check(names.every(n => n === ticking.announce), "screen readers hear the sentence only, got " + JSON.stringify(names))
-            Theme.motionScale = 0
             ticking.destroy()
             root.pendingChecks -= 1
         })
@@ -253,7 +250,7 @@ Item {
         buttons(clicked.contentItem)[0].clicked()
         check(undone && !clicked.opened, "the action sends actionClicked and closes the toast")
         clicked.destroy()
-        // The countdown: seconds left, and the line only with motion.
+        // The countdown: seconds left, and no line at motion scale 0.
         const seconds = Theme.timing.durationUndoSend / 1000
         const sending = make(`Toast { message: "Sending"; countdown: true }`)
         check(sending.lifetime === Theme.timing.durationUndoSend && sending.secondsLeft === seconds, `undo send lasts duration-undo-send: ${seconds} s left`)
@@ -261,11 +258,7 @@ Item {
         check(sending.secondsLeft === Math.ceil(0.55 * seconds), "a part of a second left shows as the next whole second, got " + sending.secondsLeft)
         const track = find(sending.contentItem.background, i => i.height === 2 && i.radius === 1)
         check(track && !track.visible, "at motion scale 0 the countdown line is hidden")
-        sending.open()
-        Theme.motionScale = 1
-        check(track.visible, "with motion the countdown line shows")
         check(same(track.color, Theme.line) && same(track.children[0].color, Theme.fgMuted), "countdown track is line, progress is fg-muted")
-        Theme.motionScale = 0
         sending.destroy()
         const archived = make(`Toast { message: "Archived"; countdown: false }`)
         check(archived.lifetime === Theme.timing.durationToastLife, "a toast lasts duration-toast-life")
@@ -339,34 +332,20 @@ Item {
             const bars = skeleton.children.filter(c => c.radius !== undefined)
             check(bars[0].width === 168 && bars[1].width === 384 && bars[0].height === 8 && bars[0].radius === 4, `bars: 42% and 96% of 400 px, 8 px pills, got ${bars[0].width} ${bars[1].width}`)
             check(bars.every(b => b.opacity === 0.8), "at motion scale 0 the bars are still at 0.8")
-            Theme.motionScale = 1
-            check(bars.every(b => b.opacity === 1), "with motion the bars rest at 1 and pulse")
-            motionOff.start()
-        }
-    }
-
-    Timer {
-        id: motionOff
-        interval: 100
-        onTriggered: {
-            Theme.motionScale = 0
             settle.start()
         }
     }
 
     Timer {
         id: settle
-        interval: 30
+        interval: 130
         onTriggered: {
             check(banner.implicitHeight === 40, "the banner is back at full height, got " + banner.implicitHeight)
-            const bars = skeleton.children.filter(c => c.radius !== undefined)
-            check(bars.every(b => b.opacity === 0.8), "when motion stops mid-pulse the bars go still at 0.8, got " + bars.map(b => b.opacity))
             toasts.hovered.destroy()
             toasts.focused.destroy()
             banner.destroy()
             skeleton.destroy()
             root.pendingChecks -= 1
-            // After the motion checks above, which set the motion scale themselves.
             countdown()
         }
     }

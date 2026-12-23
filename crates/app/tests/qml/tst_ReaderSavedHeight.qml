@@ -18,7 +18,7 @@ Item {
         + "</body>"
 
     // On the second open the page comes 400 ms later (as a cold page does through `htmlReady`), so
-    // the card's open motion runs before the page is ready.
+    // the card is open before the page is ready.
     property bool slow: false
     ThreadReader {
         id: reader
@@ -68,26 +68,15 @@ Item {
     }
     function card() { return stack.cardOf(1) }
     property real finalHeight: 0
-    // From mid-motion on: the card's target height, whether its page was ready then, and how often
-    // the target changed after.
-    property real midSpace: -1
-    property bool midReady: false
+    // From the open on: how often the card's target height changed.
     property int laterChanges: 0
     property bool watching: false
     Connections {
         target: test.watching ? test.card() : null
-        function onOpennessChanged() {
-            const card = test.card()
-            if (test.midSpace < 0 && card.openness >= 0.5) {
-                test.midSpace = card.naturalSpace
-                test.midReady = test.body(card)?.ready ?? false
-            }
-        }
-        function onNaturalSpaceChanged() { if (test.midSpace >= 0) test.laterChanges++ }
+        function onNaturalSpaceChanged() { test.laterChanges++ }
     }
 
     Component.onCompleted: {
-        Theme.motionScale = 1
         stack.messages = [message(1), message(2)]
     }
     StepDriver {
@@ -109,18 +98,18 @@ Item {
             { what: "it closes", until: () => test.card().openness === 0, then: () => stack.keptBodies = [] },
             { what: "its page goes", until: () => test.body(test.card()) === null, then: () => {
                 test.slow = true
-                test.watching = true
                 stack.opened = { 1: true, 2: true }
             }},
-            { what: "it opens at its saved height", until: () => test.midSpace >= 0, then: () => {
-                test.check(!test.midReady, "the page is made again (the test needs a cold open)")
-                test.check(Math.abs(test.midSpace - test.finalHeight) < 1,
-                           "the card opened to " + test.midSpace + ", not its saved " + test.finalHeight)
+            { what: "it opens at its saved height", until: () => test.card().openness === 1, then: () => {
+                test.check(!(test.body(test.card())?.ready ?? false), "the page is made again (the test needs a cold open)")
+                test.check(Math.abs(test.card().naturalSpace - test.finalHeight) < 1,
+                           "the card opened to " + test.card().naturalSpace + ", not its saved " + test.finalHeight)
+                test.watching = true
             }},
             { what: "its page fades in with no height change", until: () => test.body(test.card())?.ready, interval: 300, then: () => {
                 test.check(Math.abs(test.card().naturalSpace - test.finalHeight) < 1,
                            "the height changed when the page showed: " + test.card().naturalSpace + " of " + test.finalHeight)
-                test.check(test.laterChanges === 0, "the card's height changed " + test.laterChanges + " times after mid-motion")
+                test.check(test.laterChanges === 0, "the card's height changed " + test.laterChanges + " times after the open")
             }},
         ]
     }

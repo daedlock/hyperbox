@@ -1,7 +1,7 @@
 # Checks and CI
 
 Every change passes the same checks before it reaches `main`, on a developer's machine and in CI.
-A pull request merges only when CI's `ci-ok` passes, and every push to `main` runs everything.
+A pull request merges only when CI's `ci-ok` passes, and each night CI runs everything on `main`.
 
 ## The checks: `tools/ci.py`
 
@@ -13,10 +13,11 @@ A pull request merges only when CI's `ci-ok` passes, and every push to `main` ru
 | fmt | `cargo fmt --all --check` | always |
 | clippy | `cargo clippy -p … --all-targets -- -D warnings` | a crate changed |
 | test | `cargo nextest run --profile ci -p …` | a crate changed |
-| qml | `hb.py qmltest --retry --changed`: the QML tests that use what changed, 8 at a time; with `--full`, all of them | QML, the kit, the app or the demo data changed |
+| qml | `hb.py qmltest --retry --changed`: the QML tests that use what changed (see below), 8 at a time; with `--full`, all of them | QML, the kit, the app or the demo data changed |
 
-- A change to the build setup (`Cargo.toml`, `Cargo.lock`, `.cargo/`, the CI files) checks
-  everything, as `--full` does. A change outside the crates (docs, packaging) checks only fmt. A
+- A change to the build setup (`Cargo.toml`, `Cargo.lock`, `.cargo/`, `ci.yml`, `tools/ci.py`,
+  `tools/hb.py`, `packaging/ci/`) checks everything, as `--full` does. The other workflows
+  (`release.yml`) do not. A change outside the crates (docs, packaging) checks only fmt. A
   `.qml` change compiles nothing: the QML tests read QML from the source folders.
 - `--plan` prints what would run; `--step qml` runs one step.
 - With a warm cache, a full gate takes about 5 minutes on a 16-core machine (fmt 2 s, clippy 30 s,
@@ -28,9 +29,28 @@ A test that fails runs again (nextest once; a QML test up to twice, alone). If i
 (nextest: `FLAKY`, `hb.py`: `hb: FLAKY tst_Name`). A flaky test is a bug in the test or the code:
 fix it soon, never leave it to retry for good.
 
-QML tests take two marks in their first lines:
+## No motion in QML tests
 
-- `// serial`: the test times motion on the wall clock; it runs alone, after the others.
+A QML test checks what the app does, never how it moves (owner, 2026-12-21). The test host
+(`hyperbox-capture`) runs every `tst_*.qml` with reduced motion, `Theme.motionScale` 0, and sets
+it back to 0 when the test changes it: the app then skips movement and keeps only very short
+fades. A test checks the end state (the card is in the thread, the pill is gone), never a frame
+in between or the length of a motion. The look of motion is checked by eye in the running app.
+
+Only a test marked `// motion: <why>` may turn motion on, for one of three reasons: input that
+moves (the glide after a fast lift, the overscroll stretch, a page that follows the fingers), the
+Motion setting itself, or a check that a hidden part runs no animation (the idle CPU bug). Now:
+`tst_Scrolling`, `tst_WheelInput`, `tst_ReaderZoom`, `tst_NavStackSwipe`, `tst_SettingsNavigation`,
+`tst_Theme`, `tst_SkeletonHidden`, `tst_OnboardSceneHidden`, `tst_SendEdgeHidden`.
+
+Running at reduced motion also tests that setting, which most tests never did: it found a theme
+change that did not apply with Reduced motion on, and the two `tst_ThreadFold` bugs below.
+
+QML tests take these marks in their first lines:
+
+- `// motion: <why>`: see above.
+- `// serial`: the test depends on the wall clock (a timer, a hidden part that must not run); it
+  runs alone, after the others.
 - `// nightly`: the test measures speed (it depends on the machine's load); it runs only in the
   nightly run (`hb.py qmltest --nightly`, or `HYPERBOX_QML_NIGHTLY=1` for `cargo test`), never in
   the gate.
@@ -41,16 +61,22 @@ QML tests take two marks in their first lines:
     Outbox in 4 runs of 6 (the undo toast shows; the focus is on a thread row).
   - `tst_SettingsSending`: on the CI runner's slower cores, Make a signature opens no window in
     5 runs of 6, even in 10 s.
-  - `tst_CalendarDockResize`: it samples the panel's motion in windows of 80 px; on the CI
-    runner's slower cores a frame jumps past one, and the step waits until the host's limit.
+  - `tst_ThreadFold`: at reduced motion, Show more scrolls before the page grows, so the first
+    new row is cut, and one wheel notch moves about 123 px too far while older cards are made.
 
 ## CI (`.github/workflows/ci.yml`)
 
 | Event | Runner | What |
 | --- | --- | --- |
 | pull request from a branch of this repo | ours (`hyperbox-ci`) | the gate on the pull request merged onto `main`; the QML tests that use what changed |
+| the same, when the change needs no Qt (docs, packaging) | GitHub's `ubuntu-24.04` | the same as for a fork |
 | pull request from a fork | GitHub's `ubuntu-24.04` | `ci.py --no-qt`: fmt, clippy and tests of the plain Rust crates |
-| push to `main`, and each night | ours | the whole gate (`--full`): every QML test; a red run shows a break at once |
+| each night (02:30 UTC), or by hand | ours | the whole gate (`--full`) on `main`: every QML test |
+
+The job `plan` picks the runner (`ci.py --plan`). There is one runner of ours, and a docs change
+waited up to 14 minutes in its line for 11 s of work. The gate itself stays on ours when it is
+busy too: on GitHub's runner, with 4 cores and an empty cache, clippy and the build of the tests
+took over 30 minutes (measured 2026-12-22), longer than the wait.
 
 `ci-ok` is the one required check: a pull request merges only when it passes. There is no merge
 queue (GitHub has one only for repositories of an organization; the owner chose plain CI,
@@ -59,7 +85,20 @@ queue (GitHub has one only for repositories of an organization; the owner chose 
 
 A pull request runs only the QML tests that use what changed (owner, 2026-12-20): on the shared
 runner, a few of the 339 hit timing races in every full run, a different few each time, and they
-would block most changes. `main` and the nightly run still run all of them.
+would block most changes. The nightly run still runs all of them.
+
+A push to `main` runs no CI: its pull request already ran the gate on the same merge onto
+`main`, and the one runner then stayed busy for 10 minutes after each merge while new pull
+requests waited (owner, 2026-12-21). Two pull requests that pass alone and break together show
+in the next nightly run.
+
+**Which QML tests use a change** (`hb.py qmltest --changed`): a changed test; the tests that
+use a changed QML type (the file's name); the tests that use a QML type that a changed Rust or
+C++ file registers (a cxx-qt `#[qml_element]`, a C++ `QML_ELEMENT`), or, for an app Rust file
+that registers none, the types of the app files that use its module; and, one step out, the
+tests that use a QML type that uses one of those. A word in a comment or a string does not
+count, except a string that loads a QML file. A change to the demo data runs every test. Rust
+outside the app crate has its own tests and picks no QML test.
 
 - **Fork code never runs on our machines.** A pull request from a fork runs on GitHub's runner
   only. Our runner runs only branches of this repo, which only its maintainers can push.
@@ -86,4 +125,4 @@ would block most changes. `main` and the nightly run still run all of them.
 
 Push the branch, open the pull request, and merge it with `gh pr merge --auto --merge`: GitHub
 merges it when `ci-ok` passes. Nobody waits for it; a failed gate leaves the pull request open,
-with the log. A red run on `main` is everyone's first task.
+with the log. A red nightly run is everyone's first task.

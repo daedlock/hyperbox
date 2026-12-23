@@ -153,6 +153,7 @@ async fn settings_change_in_their_stored_form_and_undo() {
                 "density": "comfortable",
                 "default_reply": "reply_all",
                 "load_remote_images": true,
+                "sender_faces": "open_peeps",
                 "my_domains": "Example.com, @example.org",
                 "theme": "custom:moss",
                 "notify_about_by_account": {"acc_2": "nothing"},
@@ -163,6 +164,7 @@ async fn settings_change_in_their_stored_form_and_undo() {
     assert_eq!(hub.host.setting("appearance/density"), "comfortable");
     assert_eq!(hub.host.setting("compose/defaultReply"), "replyAll");
     assert_eq!(hub.host.setting("privacy/blockRemoteImages"), false);
+    assert_eq!(hub.host.setting("privacy/senderFaces"), "open-peeps");
     assert_eq!(
         hub.host.setting("compose/internalDomains"),
         "example.com, example.org"
@@ -187,7 +189,7 @@ async fn settings_change_in_their_stored_form_and_undo() {
 
     let lines = hub.agents.activity(agent, 10).unwrap();
     assert!(
-        lines[0].text.starts_with("Changed 6 settings"),
+        lines[0].text.starts_with("Changed 7 settings"),
         "{}",
         lines[0].text
     );

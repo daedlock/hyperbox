@@ -8,6 +8,12 @@ rust-version.workspace = true
 
 [dependencies]
 hyperbox-core.workspace = true
+# eM Client keeps its accounts in SQLite, read from an image in memory (`serialize`).
+rusqlite = { version = "0.40", features = ["bundled", "serialize"] }
+serde_json = "1"
 
 [dev-dependencies]
 tempfile = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry"] }

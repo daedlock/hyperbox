@@ -2208,7 +2208,10 @@ name = "hyperbox-migrate"
 version = "0.0.0-dev"
 dependencies = [
  "hyperbox-core",
+ "rusqlite",
+ "serde_json",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

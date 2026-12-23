@@ -78,7 +78,6 @@ Item {
               then: () => {
                   const days = (test.moved.startMs - test.startMs) / 86400000
                   check(Math.abs(days - test.days) < 0.01, test.days + " days on, got " + days)
-                  Theme.motionScale = 1
                   test.moved = null
               } },
             { what: "with motion: a movable event shows, then a drag to the left edge",

@@ -31,6 +31,12 @@ Item {
     // An inset line above the row: none on the card's first visible row.
     property bool divider: parent ? parent.visibleChildren[0] !== root : false
     default property alias controls: control.data
+    property alias dragHandle: handleSlot.data
+    property bool dragHandleVisible: false
+    property bool dragActive: false
+    property bool dragged: false
+    // -1: drop indicator at the top edge; 1: at the bottom edge; 0: none.
+    property int dropEdge: 0
     property alias leading: lead.data
     property int leadingSize: 32
     property alias details: detailsSlot.data
@@ -38,19 +44,20 @@ Item {
     readonly property alias hovered: hover.hovered
     readonly property alias titleLabel: titleLabel
     readonly property bool stacked: control.children.length > 0 && control.implicitWidth > 0
-        && width - leftPad - rightPad - leadWidth - control.implicitWidth - 32 < minTextWidth
+        && width - leftPad - rightPad - handleWidth - leadWidth - control.implicitWidth - 32 < minTextWidth
     // A row with a leading item names something short (an account, an event type): its text may
     // get narrower before the control goes under it.
     readonly property int minTextWidth: leadWidth > 0 ? 160 : 260
 
-    readonly property int leftPad: 16
+    readonly property int leftPad: root.dragHandleVisible ? 8 : 16
     readonly property int rightPad: 16
+    readonly property int handleWidth: root.dragHandleVisible && handleSlot.implicitWidth > 0 ? handleSlot.implicitWidth + 6 : 0
     readonly property int leadWidth: lead.children.length > 0 ? leadingSize + 12 : 0
 
     signal clicked()
 
     Layout.fillWidth: true
-    implicitWidth: leftPad + leadWidth + textColumn.implicitWidth + 32 + control.implicitWidth + rightPad
+    implicitWidth: leftPad + handleWidth + leadWidth + textColumn.implicitWidth + 32 + control.implicitWidth + rightPad
     implicitHeight: Math.max(64, grid.implicitHeight + 24) + noteBox.height
     activeFocusOnTab: clickable
     Accessible.role: clickable ? Accessible.Button : Accessible.Grouping
@@ -67,13 +74,36 @@ Item {
     Rectangle {
         anchors { fill: parent; margins: 4 }
         radius: Theme.radiusMd
-        visible: root.clickable
-        color: tap.pressed ? Theme.surfaceCardPressed : hover.hovered ? Theme.surfaceCardHover : "transparent"
-        StateFade on color { instant: () => hover.hovered || tap.pressed }
+        visible: root.clickable || root.dragged
+        color: root.dragged ? Theme.surface : root.dragActive ? "transparent" : tap.pressed ? Theme.surfaceCardPressed : hover.hovered ? Theme.surfaceCardHover : "transparent"
+        border.width: root.dragged ? 1 : 0
+        border.color: root.dragged ? Theme.accent : "transparent"
+        StateFade on color { instant: () => hover.hovered || tap.pressed || root.dragged }
         FocusRing { visible: root.activeFocus && root.clickable; radius: Theme.radiusMd }
     }
-    HoverHandler { id: hover; enabled: root.clickable }
-    TapHandler { id: tap; enabled: root.clickable; onTapped: root.clicked() }
+    Rectangle {
+        visible: root.dropEdge !== 0
+        anchors {
+            left: parent.left; right: parent.right; leftMargin: 16; rightMargin: 16
+            top: root.dropEdge < 0 ? parent.top : undefined
+            bottom: root.dropEdge > 0 ? parent.bottom : undefined
+        }
+        height: 2
+        radius: 1
+        color: Theme.accent
+    }
+    HoverHandler { id: hover; enabled: root.clickable && !root.dragActive }
+    TapHandler {
+        id: tap
+        enabled: root.clickable && !root.dragActive
+        onTapped: eventPoint => {
+            if (root.dragHandleVisible) {
+                const p = root.mapToItem(handleSlot, eventPoint.position.x, eventPoint.position.y)
+                if (p.x >= 0 && p.x <= handleSlot.width && p.y >= 0 && p.y <= handleSlot.height) return
+            }
+            root.clicked()
+        }
+    }
 
     Rectangle {
         visible: root.divider
@@ -86,6 +116,15 @@ Item {
         anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: root.leftPad; rightMargin: root.rightPad }
         height: root.height - noteBox.height
         spacing: 12
+
+        RowLayout {
+            id: handleSlot
+            visible: root.dragHandleVisible && children.length > 0
+            spacing: 0
+            Layout.rightMargin: visible ? -6 : 0
+            Layout.alignment: root.stacked ? Qt.AlignTop : Qt.AlignVCenter
+            Layout.topMargin: root.stacked ? 4 : 0
+        }
 
         Item {
             id: lead
@@ -184,7 +223,7 @@ Item {
     // The note line: a clip that opens to the text's height.
     Item {
         id: noteBox
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: root.leftPad + root.leadWidth; rightMargin: root.rightPad }
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: root.leftPad + root.handleWidth + root.leadWidth; rightMargin: root.rightPad }
         clip: true
         height: root.note !== "" ? noteRow.implicitHeight + 12 : 0
         Behavior on height {

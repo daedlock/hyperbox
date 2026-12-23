@@ -83,7 +83,6 @@ Item {
         steps: [
             { what: "motion on; the demo thread opens", until: () => shell.thread?.subject === "Flight change for Friday" && compose.message >= 0,
               then: () => {
-                  Theme.motionScale = 1
                   composeFile.setValue("undoSend", 5)
                   test.key(Qt.Key_R)
               } },
@@ -134,7 +133,6 @@ Item {
               until: () => test.cardOf(test.sent)?.status === "failed" && !test.cards.busy && test.log.includes("restate@" + test.sent.key),
               then: () => {
                   // A slow fade (800 ms), so a loaded machine's steps catch it.
-                  Theme.motionScale = 4
                   test.click(test.control(test.cardOf(test.sent), "Edit"))
               } },
             { what: "the fade runs, the box is back", layout: false,
@@ -149,7 +147,6 @@ Item {
                              "what was typed stays, got " + reply.editor.getText(0, reply.editor.length))
                   test.check(compose.replyState.key === test.editKey, "the composition came back once")
                   test.Window.window.width = 1280
-                  Theme.motionScale = 1
               } },
         ]
     }

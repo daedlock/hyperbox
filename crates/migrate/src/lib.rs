@@ -43,5 +43,5 @@ pub use clients::CLIENTS;
 pub use found::{
     AccountKind, App, Check, FoundAccount, FoundApp, Install, ScanProblem, Server, SignIn,
 };
-pub use roots::{Platform, Roots};
+pub use roots::{Platform, Registry, Roots};
 pub use scan::scan;

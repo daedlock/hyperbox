@@ -26,6 +26,7 @@ Item {
         running: driver.busy && driver.step === 4
         onTriggered: test.noteRequest()
     }
+    Timer { id: deadline; interval: 1250 }
     StepDriver {
         id: driver
         interval: 15
@@ -71,6 +72,19 @@ Item {
                   const state = shell.searchState
                   if (state.started || state.busy) console.error("FAIL: a cached empty result should show the empty state before the debounce")
               } },
+            { what: "disable server search", until: () => true, then: () => {
+                  shell.searchOnServer = false
+                  shell.listPane.search.text = "paid"
+                  deadline.restart()
+              } },
+            { what: "saved hit stays hidden", until: () => !deadline.running, then: () => {
+                  if (shell.searchState.started || shell.searchState.remote || shell.threads.rowOf(test.savedHit) >= 0)
+                      console.error("FAIL: local mode restored a saved hit")
+                  shell.searchOnServer = true
+              } },
+            { what: "enabling restores cached membership", until: () => shell.threads.rowOf(test.savedHit) >= 0,
+              then: () => shell.searchOnServer = false },
+            { what: "disabling removes an existing hit", until: () => shell.threads.rowOf(test.savedHit) < 0 && !shell.searchState.remote },
         ]
     }
 }

@@ -1,3 +1,4 @@
+// motion: the glide after a fast lift and the overscroll stretch are input, not decoration
 import QtQuick
 import QtQuick.Templates as T
 import QtTest

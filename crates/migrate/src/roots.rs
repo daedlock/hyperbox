@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 pub enum Platform {
     Linux,
     MacOs,
+    Windows,
 }
 
 /// Where to look for other apps: the person's own folders, outside any sandbox.
@@ -15,27 +16,59 @@ pub struct Roots {
     pub home: PathBuf,
     /// `$XDG_CONFIG_HOME`, else `~/.config`.
     pub config_home: PathBuf,
+    /// Windows: `%APPDATA%` (`~\AppData\Roaming`).
+    pub app_data: PathBuf,
+    /// Windows: `%LOCALAPPDATA%` (`~\AppData\Local`).
+    pub local_app_data: PathBuf,
+    /// Windows: where the scan reads the person's registry (`HKEY_CURRENT_USER`).
+    pub registry: Registry,
     pub platform: Platform,
 }
 
+/// The registry that the scan reads (Outlook keeps its accounts there).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Registry {
+    /// This user's registry, through the Windows API. Elsewhere it has no keys.
+    Live,
+    /// Exports of keys, as `reg export` writes them: the key `HKCU\<path>` is the file
+    /// `key.reg` in the folder `<path>` under this one. Tests give the exports of a real app.
+    Exports(PathBuf),
+}
+
 impl Roots {
-    /// The roots of this user: `$HOME` and `$XDG_CONFIG_HOME`. `None` when `$HOME` is not set
-    /// or not absolute.
+    /// The roots of this user: `$HOME` and `$XDG_CONFIG_HOME`; on Windows `%USERPROFILE%`,
+    /// `%APPDATA%`, `%LOCALAPPDATA%` and the live registry. `None` when the home is not set or
+    /// not absolute.
     pub fn from_env(platform: Platform) -> Option<Roots> {
-        let home = absolute(std::env::var_os("HOME").map(PathBuf::from))?;
-        Some(Roots {
-            config_home: absolute(std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))
-                .unwrap_or_else(|| home.join(".config")),
-            home,
-            platform,
-        })
+        let var = |name| absolute(std::env::var_os(name).map(PathBuf::from));
+        if platform == Platform::Windows {
+            let home = var("USERPROFILE")?;
+            return Some(Roots {
+                config_home: home.join(".config"),
+                app_data: var("APPDATA").unwrap_or_else(|| home.join("AppData/Roaming")),
+                local_app_data: var("LOCALAPPDATA").unwrap_or_else(|| home.join("AppData/Local")),
+                registry: Registry::Live,
+                home,
+                platform,
+            });
+        }
+        let home = var("HOME")?;
+        let mut roots = Roots::under(&home, platform);
+        if let Some(config) = var("XDG_CONFIG_HOME") {
+            roots.config_home = config;
+        }
+        Some(roots)
     }
 
-    /// Roots under one home with the XDG default, as a test sees them.
+    /// Roots under one home with the defaults, as a test sees them: on Windows the registry is
+    /// the exports in `<home>/Registry`.
     pub fn under(home: &Path, platform: Platform) -> Roots {
         Roots {
             home: home.to_path_buf(),
             config_home: home.join(".config"),
+            app_data: home.join("AppData/Roaming"),
+            local_app_data: home.join("AppData/Local"),
+            registry: Registry::Exports(home.join("Registry")),
             platform,
         }
     }

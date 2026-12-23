@@ -16,12 +16,17 @@ pub struct App {
 /// How the app is installed: each install keeps its files in other folders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Install {
-    /// A package of the system, a tarball, a Homebrew formula or a macOS app.
+    /// A package of the system, a tarball, a Homebrew formula, a macOS app or a Windows
+    /// installer.
     Native,
     /// A Flatpak, by its app ID ("org.gnome.Geary"): its own folders are in `~/.var/app/<id>`.
     Flatpak(&'static str),
     /// A Snap, by its name ("thunderbird"): its own folders are in `~/snap/<name>`.
     Snap(&'static str),
+    /// A Microsoft Store (MSIX) app, by its package family name
+    /// ("eMClient.20054CA46072C_veq4nz3ze5v72"): its own folders are in
+    /// `%LOCALAPPDATA%\Packages\<family>`.
+    Store(&'static str),
 }
 
 /// One profile of one app.

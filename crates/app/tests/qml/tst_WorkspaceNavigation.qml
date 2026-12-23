@@ -66,7 +66,6 @@ Item {
                 return true
             }, then: () => {
                 check(!loader.active && !loader.item, "calendar loaded during mail startup")
-                Theme.motionScale = 0
                 shell.sidebarExpanded = true
                 shell.go(shell.nav.accounts[0].id, "inbox", "")
             }},
@@ -139,7 +138,6 @@ Item {
                 if (calendar.docked || calendar.compact || !button("Expand sidebar")) return false
                 return true
             }, then: () => {
-                Theme.motionScale = 0
                 button("Expand sidebar").forceActiveFocus(Qt.TabFocusReason)
                 key(Qt.Key_L)
             }},
@@ -153,26 +151,11 @@ Item {
                 check(content && Math.abs(content.x) <= 1, "the floating panel displaced calendar content")
                 key(Qt.Key_Escape)
             }},
-            { what: "open the drawer with motion", until: () => {
-                if (calendar.navigationOpen || !button("Expand sidebar")?.activeFocus) return false
-                return true
-            }, then: () => {
-                Theme.motionScale = 1
-                calendar.toggleNavigation()
-            }},
-            { what: "reverse the drawer while it opens", until: () => {
-                if (!calendar.navigationOpen || calendar.panelProgress <= 0) return false
-                return true
-            }, then: () => {
-                check(calendar.panelProgress < 1, "drawer settled before its reversal")
-                calendar.toggleNavigation()
-            }},
             { what: "make the window compact", until: () => {
                 if (calendar.navigationOpen || calendar.panelProgress > 0.001) return false
                 return true
             }, then: () => {
-                check(calendarLocation() === calendarPlace, "drawer reversal navigated the calendar")
-                Theme.motionScale = 0
+                check(calendarLocation() === calendarPlace, "the drawer navigated the calendar")
                 main.width = 390
             }},
             { what: "open the compact navigation", until: () => {

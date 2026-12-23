@@ -858,9 +858,8 @@ fn the_xdg_folders_follow_xdg_config_home() {
         &config.join("thunderbird"),
     );
     let roots = Roots {
-        home: home.path().to_path_buf(),
         config_home: config.clone(),
-        platform: Platform::Linux,
+        ..Roots::under(home.path(), Platform::Linux)
     };
     let apps = scan(&roots);
     let ids: Vec<&str> = apps.iter().map(|a| a.app.id).collect();

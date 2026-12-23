@@ -5,10 +5,9 @@ import "support"
 
 // Run by crates/app/tests/qml.rs. The calendar page with no calendar (artboard CalendarOnboard):
 // it clicks the real buttons for one and for many Google accounts in each phase (start, waiting,
-// denied, wrongAccount, offline) and checks the signals, the copy and which actions are off. A step change
-// cross-fades the words and the step, as in the account setup; while the browser waits, the real
-// "Open the browser again" opens Google's page again. Then an account connects: the page holds
-// through syncing and done, and hands off to the week. Then reduced motion in a waiting row, a
+// denied, wrongAccount, offline) and checks the signals, the copy and which actions are off. While
+// the browser waits, the real "Open the browser again" opens Google's page again. Then an account
+// connects: the page holds through syncing, and hands off to the week. Then reduced motion in a waiting row, a
 // connection whose first sync never shows, and one whose first sync fails. Last, a CalDAV account
 // that needs an app password: the provider's settings link under the field, Connect and Back.
 Item {
@@ -79,19 +78,14 @@ Item {
         timeout: 4000
         steps: [
             { what: "one account: one Connect button", until: () => setup.settled, then: () => {
-                Theme.motionScale = 1
                 check(title() === "Add your Google calendar", "the one-account title: " + title())
                 check(!list(), "no account list for one account")
                 checkPlace()
                 click(button("connectGoogleCalendar"))
                 check(requested.join() === "a:1", "Connect asks for the account: " + requested)
                 setup.authorizing = "a:1"
-                // The old words and step fade out before the new ones come; the scene stays.
-                check(!setup.settled && setup.phase === "waiting" && title() === "Add your Google calendar"
-                      && button("connectGoogleCalendar"), "a cross-fade from the old step")
               } },
-            { what: "one account waits: Cancel, and the browser again", layout: false, until: () => setup.settled, then: () => {
-                Theme.motionScale = 0
+            { what: "one account waits: Cancel, and the browser again", until: () => setup.settled, then: () => {
                 check(title() === "Continue in your browser", "the waiting title: " + title())
                 check(!button("connectGoogleCalendar"), "no Connect while the browser is open")
                 const again = button("calendarOpenBrowserAgain")
@@ -178,14 +172,10 @@ Item {
                 check(setup.holding && title() === "Getting your events", "the syncing title: " + title())
                 check(list().visible && list().services[0].detail === "getting events…" && list().services[1].name === "Work", "the connected row gets its events")
                 syncs = { "a:1": { syncing: true } }
-                Theme.motionScale = 1
                 setup.calendarsAvailable = true
                 syncs = { "a:1": { state: "synced" } }
               } },
-            { what: "done plays, then the week takes the page",
-              until: () => title() === "Your calendar is ready" && !list() },
             { what: "the hand-off", until: () => handOffs === 1 && !setup.holding && !setup.leaving, then: () => {
-                Theme.motionScale = 0
                 setup.calendarsAvailable = false
                 setup.accounts = [test.gmail, test.work]
                 setup.authorizing = "a:1"

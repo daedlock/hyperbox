@@ -10,9 +10,9 @@ Thank you for your help. This file tells you how the code is set up, how to buil
 
 ## Before you open a pull request
 
-Every pull request starts from an **accepted issue**: an issue with the `accepted` label. Only a maintainer adds that label. A pull request from someone outside the team that does not name an accepted issue closes on its own, with a link to this section.
+Every pull request starts from an **accepted issue**: an issue with the `accepted` label. Only a maintainer adds that label. A pull request from someone outside the team that does not name an accepted issue closes on its own, with a link to this section. A bug fix gets a week first (see below).
 
-- **A bug fix:** report the bug with the bug report form, with the steps that make it happen. A new report has the `triage` label until a maintainer looks at it. When a maintainer can make it happen too, the issue gets `accepted`, and a fix is welcome.
+- **A bug fix:** report the bug with the bug report form, with the steps that make it happen. A new report has the `triage` label until a maintainer looks at it. When a maintainer can make it happen too, the issue gets `accepted`, and a fix is welcome. A fix that comes before its report (its title starts with "Fix", or its description has "Steps to reproduce") stays open for 7 days with the `needs-issue` label while a maintainer checks the bug, and closes on its own if no accepted issue is named by then.
 - **A feature, a UI change or a change in behavior:** describe it in [Discussions › Ideas](https://github.com/daedlock/hyperbox/discussions/categories/ideas) first, not as an issue. The UI comes from a design that a maintainer makes and approves (every screen and state), so a UI change without that design cannot merge, even when its code is good. When the idea and the design are ready, it moves to an issue with the `accepted` label.
 - **Want to help, but have no idea yet?** Issues with the [`help wanted`](https://github.com/daedlock/hyperbox/labels/help%20wanted) label are accepted and have a plan. Say in the issue that you take it.
 - Name the issue in the pull request: `Closes #123`. A pull request that the bot closed opens again when you add the link to an accepted issue and reopen it.

@@ -38,7 +38,6 @@ Item {
     // Another app's window: the offscreen platform moves the activation only to a top-level window
     // with no transient parent.
     Window { id: other; transientParent: null; width: 240; height: 120; visible: false; color: "black" }
-    Component.onCompleted: Theme.motionScale = 1
 
     StepDriver {
         id: driver

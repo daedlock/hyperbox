@@ -77,8 +77,11 @@ Item {
               } },
             { what: "the end of the mail", until: () => {
                   if (test.state() === "error") {
+                      // The rows that Try again loaded push the next account's line below the
+                      // view: bring it back before the click, or the click lands on nothing.
+                      if (!list.atYEnd) list.positionViewAtEnd()
                       const link = named("listEndAction")
-                      if (link?.visible) events.mouseClick(link, link.width / 2, link.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+                      if (link?.visible && list.atYEnd) events.mouseClick(link, link.width / 2, link.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
                   } else if (test.state() !== "end") scrollDown()
                   return test.state() === "end" && lineText() !== ""
               },

@@ -1,0 +1,68 @@
+[
+    Seen {
+        app: "betterbird",
+        profile: "Profiles/ihc1s6c9.default-default",
+        profile_name: "",
+        accounts: [
+            FoundAccount {
+                address: "grace@example.org",
+                display_name: Some(
+                    "Grace Example",
+                ),
+                label: "Grace in Betterbird",
+                kind: Imap {
+                    imap: Server {
+                        host: "imap.example.org",
+                        port: 993,
+                        security: Some(
+                            Tls,
+                        ),
+                        user: "grace@example.org",
+                    },
+                    smtp: Some(
+                        Server {
+                            host: "smtp.example.org",
+                            port: 465,
+                            security: Some(
+                                Tls,
+                            ),
+                            user: "grace@example.org",
+                        },
+                    ),
+                },
+                sign_in: Password,
+                other_addresses: [],
+            },
+            FoundAccount {
+                address: "henry@example.com",
+                display_name: Some(
+                    "Henry Example",
+                ),
+                label: "henry@example.com",
+                kind: Imap {
+                    imap: Server {
+                        host: "mail.example.com",
+                        port: 143,
+                        security: Some(
+                            StartTls,
+                        ),
+                        user: "henry",
+                    },
+                    smtp: Some(
+                        Server {
+                            host: "mail.example.com",
+                            port: 587,
+                            security: Some(
+                                StartTls,
+                            ),
+                            user: "henry",
+                        },
+                    ),
+                },
+                sign_in: Password,
+                other_addresses: [],
+            },
+        ],
+        problems: [],
+    },
+]

@@ -36,10 +36,10 @@ ColumnLayout {
         return account.kind === "google" ? qsTr("Google sign-in")
             : account.kind === "microsoft" ? qsTr("Microsoft sign-in") : qsTr("Password")
     }
-    // A group's caption: the app's name; its install (Flatpak, Snap) when the same app is found
-    // in another install too; the profile's name when the app has several. When two groups
-    // would still read the same (two Flatpaks of one app, two folders of one install), each
-    // also says its folder.
+    // A group's caption: the app's name; its install (Flatpak, Snap, Microsoft Store) when the
+    // same app is found in another install too; the profile's name when the app has several.
+    // When two groups would still read the same (two Flatpaks of one app, two folders of one
+    // install), each also says its folder.
     function caption(app) {
         const name = shortCaption(app)
         const same = root.apps.filter(other => shortCaption(other) === name).length > 1
@@ -47,7 +47,8 @@ ColumnLayout {
     }
     function shortCaption(app) {
         const twice = root.apps.some(other => other.app === app.app && (other.install ?? "") !== (app.install ?? ""))
-        const install = !twice ? "" : app.install === "flatpak" ? qsTr("Flatpak") : app.install === "snap" ? qsTr("Snap") : ""
+        const install = !twice ? "" : app.install === "flatpak" ? qsTr("Flatpak") : app.install === "snap" ? qsTr("Snap")
+            : app.install === "store" ? qsTr("Microsoft Store") : ""
         const name = install !== "" ? qsTr("%1 · %2").arg(app.name).arg(install) : app.name
         return app.profile_name !== "" ? qsTr("%1 · %2").arg(name).arg(app.profile_name) : name
     }

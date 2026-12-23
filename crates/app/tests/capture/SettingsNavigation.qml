@@ -39,6 +39,7 @@ Item {
             property bool blockRemoteImages: true
             property bool gravatar: false
             property bool companyLogos: false
+            property string senderFaces: "initials"
         }
         notifications: QtObject {
             property bool people: true

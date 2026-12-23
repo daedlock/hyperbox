@@ -3,8 +3,8 @@ import QtTest
 import Hyperbox.Ui
 import "support"
 
-// Follow a single message through a reversal, sampling the actual height between its endpoints.
-// With keepBody, the body is made on the first open and kept when the card closes.
+// Follow a single message through its opens and closes: the header stays in place, and the card
+// lands at its open and compact heights. With keepBody, the body is made on the first open and kept when the card closes.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -12,7 +12,6 @@ Item {
     property int bodiesDestroyed: 0
     property real compactHeight: 0
     property real openHeight: 0
-    property real turningHeight: 0
     property var anchorsAtRest: []
     property var disclosure: null
 
@@ -90,20 +89,6 @@ Item {
             // A closed card keeps its body, so its page, selection and images stay for the next open.
             { what: "body kept after closing", until: () => card.collapsed && card.height === test.compactHeight, then: () => {
                 test.check(test.bodiesCreated === 1 && test.bodiesDestroyed === 0, "the closed card keeps its body")
-                Theme.motionScale = 2
-                test.toggle()
-            }},
-            // Samples the height while it animates: the animation polishes the layout on each frame.
-            { what: "opening between endpoints", layout: false, until: () => card.height > test.compactHeight + 45 && card.height < test.openHeight - 5, then: () => {
-                test.checkHeader()
-                test.turningHeight = card.height
-                test.toggle()
-                test.check(Math.abs(card.height - test.turningHeight) < 2, "reversing direction preserves the visible height")
-            }},
-            // Samples the height while it animates: the animation polishes the layout on each frame.
-            { what: "closing between endpoints", layout: false, until: () => card.collapsed && card.height < test.turningHeight - 5 && card.height > test.compactHeight + 2, then: () => {
-                test.checkHeader()
-                test.check(test.bodiesCreated === test.bodiesDestroyed + 1, "the closing body is still mounted")
                 test.toggle()
             }},
             { what: "reopening completes", until: () => !card.collapsed && card.height === test.openHeight, then: () => {
@@ -111,12 +96,8 @@ Item {
                 test.check(test.bodiesCreated === 1 && test.bodiesDestroyed === 0, "opening again reuses the same body")
                 test.toggle()
             }},
-            // Acts while the close animates: the animation polishes the layout on each frame.
-            { what: "switch to reduced motion during the close", layout: false, until: () => card.height < test.openHeight - 10 && card.height > test.compactHeight + 10, then: () => {
-                Theme.motionScale = 0
-            }},
-            { what: "active animation settles by the next frame", until: () => true, then: () => {
-                test.check(card.height === test.compactHeight, "a new reduced-motion preference settles the in-flight close")
+            { what: "the card closes again", until: () => card.collapsed, then: () => {
+                test.check(card.height === test.compactHeight, "the card closes at its compact height")
                 test.checkHeader()
                 test.toggle()
             }},

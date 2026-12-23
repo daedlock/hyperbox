@@ -58,11 +58,13 @@ fn main() {
             .cpp_files(["cpp/calendargridlines.h", "cpp/calendargridlines.cpp"])
             .cpp_files(["cpp/fontcatalog.h", "cpp/fontcatalog.cpp"])
             .cpp_files(["cpp/gestures.h", "cpp/gestures.cpp"])
+            .cpp_files(["cpp/graphics.h", "cpp/graphics.cpp"])
             .cpp_files(["cpp/gesturesink.h", "cpp/gesturesink.cpp"])
             .cpp_files(["cpp/keylabel.h", "cpp/keylabel.cpp"])
             .cpp_files(["cpp/relativetime.h", "cpp/relativetime.cpp"])
             .cpp_files(["cpp/richtextformatter.h", "cpp/richtextformatter.cpp"])
             .cpp_files(["cpp/wheelsource.h", "cpp/wheelsource.cpp"])
+            .cpp_files(["cpp/windowexposure.h", "cpp/windowexposure.cpp"])
             .cc_builder(|cc| {
                 // Avoid a temporary assembly file for each generated QML source.
                 cc.flag_if_supported("-pipe");

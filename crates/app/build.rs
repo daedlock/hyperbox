@@ -36,6 +36,7 @@ fn main() {
             QmlModule::new("Hyperbox")
                 .qml_files([
                     "qml/Main.qml",
+                    "qml/StartupProblem.qml",
                     "qml/WindowButtons.qml",
                     "qml/WindowChrome.qml",
                     "qml/AgentAccessTable.qml",
@@ -85,6 +86,8 @@ fn main() {
                     "qml/UsageSettings.qml",
                     "qml/ReaderActions.qml",
                     "qml/ReaderState.qml",
+                    "qml/ReaderWindow.qml",
+                    "qml/ThreadPane.qml",
                     "qml/MailCommands.qml",
                     "qml/CommandCenter.qml",
                     "qml/CommandSource.qml",
@@ -127,8 +130,10 @@ fn main() {
                     "qml/SettingsSections.qml",
                     "qml/SnippetSettings.qml",
                     "qml/AccountIconPicker.qml",
+                    "qml/AccountOrder.qml",
                     "qml/AccountPage.qml",
                     "qml/AccountStyleChoice.qml",
+                    "qml/FaceStyleChoice.qml",
                     "qml/AccountSending.qml",
                     "qml/ListViewOptions.qml",
                     "qml/BookingCall.qml",
@@ -231,6 +236,7 @@ fn main() {
             ])
             .cpp_file("cpp/instance.cpp")
             .cpp_file("cpp/quit.cpp")
+            .cpp_file("cpp/graphics.cpp")
             .cpp_file("cpp/diagnostics.cpp")
             .cpp_file("cpp/memory.cpp")
             .cpp_file("cpp/wheel.cpp")

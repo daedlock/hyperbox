@@ -26,7 +26,7 @@ Item {
     // Stored photo URL (stays non-empty while a photo is saved, even when a letter or icon is active).
     property url savedAvatar
     property bool avatarFetching: false
-    // Gravatar photos are on (Privacy): the Fetch cell shows.
+    // Gravatar photos are on (General): the Fetch cell shows.
     property bool gravatar: true
     property var search: query => []
     readonly property alias popover: popover

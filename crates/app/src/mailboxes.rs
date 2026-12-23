@@ -181,9 +181,11 @@ impl cxx_qt::Initialize for qobject::Mailboxes {
         let qt = self.qt_thread();
         let s = service();
         let mut events = s.engine.events();
+        let mut accounts = s.watch_accounts();
         let mut marks = self.rust().marks.subscribe();
         s.spawn(async move {
             loop {
+                let _ = accounts.borrow_and_update();
                 let now = marks.borrow_and_update().clone();
                 let json = load(s, now).await;
                 if qt.queue(move |model| model.set(json)).is_err() {
@@ -192,6 +194,10 @@ impl cxx_qt::Initialize for qobject::Mailboxes {
                 // Wait for a change or new marks; a burst of changes is one reload.
                 loop {
                     tokio::select! {
+                        changed = accounts.changed() => match changed {
+                            Ok(()) => break,
+                            Err(_) => return,
+                        },
                         event = events.recv() => match event {
                             Ok(
                                 Event::ThreadsChanged { .. }

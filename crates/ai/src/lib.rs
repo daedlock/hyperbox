@@ -21,8 +21,10 @@ mod antigravity;
 mod backend;
 mod claude;
 mod codex;
+mod command;
 mod env;
 mod error;
+mod opencode;
 mod run;
 mod status;
 pub mod steps;
@@ -31,6 +33,7 @@ mod task;
 use std::pin::Pin;
 
 pub use backend::{AiBackend, ModelChoice};
+pub use command::{Command, Missing, Program};
 pub use env::Env;
 pub use error::{AiError, FailKind};
 pub use run::{Event, RetryReason, Run, StopHandle};
@@ -71,6 +74,7 @@ pub fn driver(backend: AiBackend, env: Env) -> Box<dyn Driver> {
     match backend {
         AiBackend::ClaudeCode => Box::new(claude::Claude { env }),
         AiBackend::Codex => Box::new(codex::Codex { env }),
+        AiBackend::OpenCode => Box::new(opencode::OpenCode { env }),
         AiBackend::Antigravity => Box::new(antigravity::Antigravity { env }),
     }
 }

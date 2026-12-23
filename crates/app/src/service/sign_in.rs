@@ -503,6 +503,9 @@ impl Service {
         grant: Grant,
     ) -> std::result::Result<Account, SignInError> {
         self.take_sync_window(&mut account);
+        if let Some(pos) = crate::account_order::next_position(self.accounts_ref().values()) {
+            account.settings = crate::account_order::with_position(&account.settings, pos);
+        }
         let id = self
             .engine
             .add_account(super::adding::pending(&account))

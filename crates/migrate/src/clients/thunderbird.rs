@@ -3,7 +3,7 @@
 use super::mozilla;
 use crate::client::{Base, Files, Location, MailClient, Profile};
 use crate::found::{App, FoundAccount, Install};
-use crate::roots::Platform::{Linux, MacOs};
+use crate::roots::Platform::{Linux, MacOs, Windows};
 use std::path::Path;
 
 pub(super) struct Thunderbird;
@@ -72,6 +72,20 @@ impl MailClient for Thunderbird {
                 install: Install::Native,
                 base: Base::Home,
                 path: "Library/Thunderbird",
+            },
+            Location {
+                platform: Windows,
+                install: Install::Native,
+                base: Base::AppData,
+                path: "Thunderbird",
+            },
+            // The Microsoft Store app: Windows puts its `%APPDATA%` writes in its package's
+            // folder (Mozilla bug 1878276).
+            Location {
+                platform: Windows,
+                install: Install::Store("MozillaThunderbird.MZLA_h5892qc0xkpca"),
+                base: Base::AppData,
+                path: "Thunderbird",
             },
         ]
     }

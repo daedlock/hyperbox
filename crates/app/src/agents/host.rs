@@ -473,8 +473,7 @@ impl Host for AppHost {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let mut accounts: Vec<_> = self
-            .s()
+        self.s()
             .accounts()
             .into_iter()
             .map(|a| AccountInfo {
@@ -483,9 +482,7 @@ impl Host for AppHost {
                 name: a.name,
                 address: a.address,
             })
-            .collect();
-        accounts.sort_by_key(|a| a.id.0);
-        accounts
+            .collect()
     }
 
     async fn owner(&self, id: &Id) -> Result<AccountId> {
@@ -1482,6 +1479,7 @@ fn agent_call(
         agent: match agent {
             Kind::Claude => AgentKind::Claude,
             Kind::Codex => AgentKind::Codex,
+            Kind::OpenCode => AgentKind::OpenCode,
             Kind::Antigravity => AgentKind::Antigravity,
             Kind::Other => AgentKind::Other,
         },

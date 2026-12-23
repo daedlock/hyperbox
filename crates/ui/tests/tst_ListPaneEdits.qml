@@ -147,7 +147,7 @@ Item {
     }
     function steps() {
         // The motions run (the test runs at motion-scale 0).
-        const out = [{ what: "the first answer", then: () => { Theme.motionScale = 1; apply(answer(0.5, false)) } }]
+        const out = [{ what: "the first answer", then: () => { apply(answer(0.5, false)) } }]
         for (let k = 0; k < 150; ++k)
             out.push({ what: "a new answer", then: () => step("answer") })
         for (let k = 0; k < 18; ++k) {

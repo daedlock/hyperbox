@@ -81,6 +81,9 @@ pub mod qobject {
         // Multi-select: the checked Threads (see `selection_text`) and how many.
         #[qproperty(QString, selection_json, READ, NOTIFY, cxx_name = "selectionJson")]
         #[qproperty(i32, checked_count, READ, NOTIFY, cxx_name = "checkedCount")]
+        // The unread rows in the list, what `checkUnread` checks. `unreadCount` also counts
+        // the Threads that are not loaded.
+        #[qproperty(i32, unread_rows, READ, NOTIFY, cxx_name = "unreadRows")]
         // While true, a reload's rows wait (at most `HOLD_CAP`): rows that slide to their new
         // places never meet a second change. `setSending` applies at once.
         #[qproperty(bool, hold, READ, WRITE = set_hold, NOTIFY)]
@@ -187,6 +190,9 @@ pub mod qobject {
         fn query_problem(self: &ThreadListModel, text: &QString) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "setSearchOnServer"]
+        fn set_search_on_server(self: Pin<&mut ThreadListModel>, enabled: bool);
+        #[qinvokable]
         #[cxx_name = "searchServer"]
         fn search_server(self: Pin<&mut ThreadListModel>);
 
@@ -271,6 +277,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "checkAll"]
         fn check_all(self: Pin<&mut ThreadListModel>);
+        /// Checks the unread rows in the list, and only them.
+        #[qinvokable]
+        #[cxx_name = "checkUnread"]
+        fn check_unread(self: Pin<&mut ThreadListModel>);
         #[qinvokable]
         #[cxx_name = "clearChecked"]
         fn clear_checked(self: Pin<&mut ThreadListModel>);
@@ -353,6 +363,8 @@ pub struct ThreadListModelRust {
     searching: bool,
     query_error: QString,
     mailbox_return_limit: u32,
+    query_text: String,
+    local_search_only: bool,
     server: server_search::ServerSearch,
     server_search_json: QString,
     /// The store may have more rows after the loaded ones.
@@ -379,6 +391,7 @@ pub struct ThreadListModelRust {
     selection: selection::Selection,
     selection_json: QString,
     checked_count: i32,
+    unread_rows: i32,
     shown_count: i32,
     groups_json: QString,
     grouping_mode: String,
@@ -657,6 +670,7 @@ impl cxx_qt::Initialize for qobject::ThreadListModel {
         let qt = self.qt_thread();
         let s = service();
         let mut events = s.engine.events();
+        let mut accounts = s.watch_accounts();
         s.spawn(async move {
             // Load once, then again after every change; a burst of changes is one reload.
             if qt.queue(|model| model.reload()).is_err() {
@@ -664,13 +678,20 @@ impl cxx_qt::Initialize for qobject::ThreadListModel {
             }
             loop {
                 let mut changed = HashSet::new();
-                match events.recv().await {
-                    Ok(Event::ThreadsChanged { .. }) | Err(RecvError::Lagged(_)) => {}
-                    Ok(Event::Account { account, .. }) => {
-                        changed.insert(account);
+                tokio::select! {
+                    update = accounts.changed() => {
+                        if update.is_err() {
+                            return;
+                        }
                     }
-                    Ok(_) => continue,
-                    Err(RecvError::Closed) => return,
+                    event = events.recv() => match event {
+                        Ok(Event::ThreadsChanged { .. }) | Err(RecvError::Lagged(_)) => {}
+                        Ok(Event::Account { account, .. }) => {
+                            changed.insert(account);
+                        }
+                        Ok(_) => continue,
+                        Err(RecvError::Closed) => return,
+                    }
                 }
                 tokio::time::sleep(Service::SETTLE).await;
                 while let Ok(event) = events.try_recv() {
@@ -1330,6 +1351,17 @@ impl qobject::ThreadListModel {
         self.selection_changed();
     }
 
+    fn check_unread(mut self: Pin<&mut Self>) {
+        let order: Vec<ThreadId> = self
+            .rows
+            .iter()
+            .filter(|r| r.thread.unread)
+            .map(|r| r.thread.id)
+            .collect();
+        self.as_mut().rust_mut().selection.all(&order);
+        self.selection_changed();
+    }
+
     fn clear_checked(mut self: Pin<&mut Self>) {
         if self.selection.is_empty() {
             return;
@@ -1338,8 +1370,14 @@ impl qobject::ThreadListModel {
         self.selection_changed();
     }
 
-    /// Drops checked Threads that left the rows, then publishes the selection.
+    /// After the rows changed: counts the unread ones, drops checked Threads that left the rows,
+    /// then publishes the selection.
     fn prune_checked(mut self: Pin<&mut Self>) {
+        let unread = count(self.rows.iter().filter(|r| r.thread.unread).count());
+        if unread != self.unread_rows {
+            self.as_mut().rust_mut().unread_rows = unread;
+            self.as_mut().unread_rows_changed();
+        }
         let shown: HashSet<ThreadId> = self.rows.iter().map(|r| r.thread.id).collect();
         self.as_mut().rust_mut().selection.retain(&shown);
         self.selection_changed();
@@ -1448,6 +1486,7 @@ impl qobject::ThreadListModel {
             }
         };
         let searching = !text.trim().is_empty();
+        self.as_mut().rust_mut().query_text = text;
         if searching && !self.searching {
             let limit = u32::try_from(self.rows.len()).unwrap_or(u32::MAX);
             self.as_mut().rust_mut().mailbox_return_limit = limit;
@@ -1480,7 +1519,11 @@ impl qobject::ThreadListModel {
             self.as_mut().query_error_changed();
         }
         if changed || search_toggled || error_changed {
-            if searching && valid && server_search::eligible(&text) {
+            if searching
+                && valid
+                && !self.local_search_only
+                && server_search::eligible(&self.query_text)
+            {
                 self.as_mut().rust_mut().server.eligible = true;
                 self.as_mut().restore_search_cache();
                 self.as_mut().publish_search();

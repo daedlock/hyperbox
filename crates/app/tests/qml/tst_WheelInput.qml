@@ -1,3 +1,4 @@
+// motion: a fast swipe glides on after the lift: input that moves
 import QtQuick
 import Hyperbox
 import Hyperbox.Ui

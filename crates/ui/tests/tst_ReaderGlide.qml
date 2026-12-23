@@ -71,7 +71,7 @@ Item {
     StepDriver {
         id: driver
         steps: [
-            { what: "at the page's end", then: () => { Theme.motionScale = 1; test.toEnd() } },
+            { what: "at the page's end", then: () => { test.toEnd() } },
             { what: "the page gets shorter at its end", then: () => {
                   test.markAt = test.markOnScreen()
                   test.check(test.markAt > 0, "the mark shows")

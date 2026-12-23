@@ -8,6 +8,17 @@ QtObject {
     id: mailSearch
 
     required property var threads
+    property bool searchOnServer: true
+    Component.onCompleted: threads.setSearchOnServer(searchOnServer)
+    onSearchOnServerChanged: {
+        if (threads) threads.setSearchOnServer(searchOnServer)
+        if (searchOnServer && query) askServer.restart()
+    }
+    function settleSearch() {
+        applySearch()
+        if (searchOnServer) threads.searchServer()
+        countSearch()
+    }
     // The list pane: its search field, its list and the current row.
     required property Item pane
     required property string query
@@ -57,15 +68,13 @@ QtObject {
         Timer {
             id: askServer
             interval: 1000
-            onTriggered: { mailSearch.applySearch(); mailSearch.threads.searchServer(); mailSearch.countSearch() }
+            onTriggered: mailSearch.settleSearch()
         },
         Connections {
             target: mailSearch.pane.search.input
             function onAccepted() {
                 askServer.stop()
-                mailSearch.applySearch()
-                mailSearch.threads.searchServer()
-                mailSearch.countSearch()
+                mailSearch.settleSearch()
             }
         },
         Connections {

@@ -1,51 +1,47 @@
-//! Account secrets in the macOS Keychain ([`Keychain`]): one generic password item for each
-//! secret, with the service [`hyperbox_core::profile::APP_ID`] (a dev profile has its own, so it
-//! never reads the release app's secrets) and the account `<account id>/<kind>`. Keychain Access
-//! shows them under the app ID. The Security framework may ask the person to allow the access;
-//! every call runs off the async runtime's threads.
+//! Account secrets in the macOS Keychain ([`Keychain`]): the Security framework calls. How the
+//! secrets are kept in one item, and the move from older items, is in `keychain_vault.rs`.
+
+use std::fs::File;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use hyperbox_core::contract::model::AccountId;
 use hyperbox_core::contract::{BoxFuture, Error, Result};
 use security_framework::passwords::{
     delete_generic_password, get_generic_password, set_generic_password,
 };
+use zeroize::Zeroizing;
 
+use crate::keychain_vault::{
+    KeychainStore, SERVICE, VaultKeychain, VaultState, acquire_file_lock, lock_path_in,
+};
 use crate::secrets::{SecretKind, Secrets};
 
-/// The service of every item: the app ID of this profile.
-const SERVICE: &str = hyperbox_core::profile::APP_ID;
 /// The Security framework's "item not found".
 const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
 
-pub struct Keychain;
+static SHARED_VAULT: OnceLock<Arc<Mutex<VaultState<OsKeychain>>>> = OnceLock::new();
+
+pub struct Keychain {
+    vault: VaultKeychain<OsKeychain>,
+}
 
 impl Keychain {
-    /// The Keychain is part of macOS: connecting cannot fail.
+    /// The Keychain is part of macOS: connecting cannot fail. Connections in one process share
+    /// one state so writes through one are immediately visible to the others.
     pub async fn connect() -> Result<Self> {
-        Ok(Self)
+        let state = SHARED_VAULT
+            .get_or_init(|| VaultKeychain::new_state(OsKeychain::new()))
+            .clone();
+        Ok(Self {
+            vault: VaultKeychain::from_state(state),
+        })
     }
 
     /// The login keychain unlocks with the session; nothing to check.
     pub async fn ready(&self) -> Result<()> {
         Ok(())
     }
-}
-
-/// The account name of a secret's item. Never change it: stored secrets use it.
-fn account_name(account: AccountId, kind: SecretKind) -> String {
-    format!("{}/{}", account.0, kind.name())
-}
-
-fn keychain_error(what: &str, e: security_framework::base::Error) -> Error {
-    Error::Storage(format!("the Keychain could not {what}: {e}"))
-}
-
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T> + Send + 'static,
-) -> Result<T> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|e| Error::Storage(format!("the Keychain call did not finish: {e}")))?
 }
 
 impl Secrets for Keychain {
@@ -55,36 +51,64 @@ impl Secrets for Keychain {
         kind: SecretKind,
         secret: &'a str,
     ) -> BoxFuture<'a, Result<()>> {
-        let name = account_name(account, kind);
-        let secret = secret.to_owned();
-        Box::pin(blocking(move || {
-            set_generic_password(SERVICE, &name, secret.as_bytes())
-                .map_err(|e| keychain_error("save the secret", e))
-        }))
+        self.vault.store(account, kind, secret)
     }
 
     fn load(&self, account: AccountId, kind: SecretKind) -> BoxFuture<'_, Result<Option<String>>> {
-        let name = account_name(account, kind);
-        Box::pin(blocking(move || {
-            match get_generic_password(SERVICE, &name) {
-                Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(|_| {
-                    Error::Storage(format!("the {} in the Keychain is not text", kind.name()))
-                }),
-                Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(None),
-                Err(e) => Err(keychain_error("read the secret", e)),
-            }
-        }))
+        self.vault.load(account, kind)
     }
 
     fn delete(&self, account: AccountId, kind: SecretKind) -> BoxFuture<'_, Result<()>> {
-        let name = account_name(account, kind);
-        Box::pin(blocking(move || {
-            match delete_generic_password(SERVICE, &name) {
-                Ok(()) => Ok(()),
-                Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(()),
-                Err(e) => Err(keychain_error("remove the secret", e)),
-            }
-        }))
+        self.vault.delete(account, kind)
+    }
+}
+
+fn keychain_error(what: &str, e: security_framework::base::Error) -> Error {
+    Error::Storage(format!("the Keychain could not {what}: {e}"))
+}
+
+fn default_lock_path() -> PathBuf {
+    lock_path_in(std::env::home_dir(), std::env::temp_dir())
+}
+
+struct OsKeychain {
+    lock_path: PathBuf,
+}
+
+impl OsKeychain {
+    fn new() -> Self {
+        Self {
+            lock_path: default_lock_path(),
+        }
+    }
+}
+
+impl KeychainStore for OsKeychain {
+    type LockGuard = File;
+
+    fn lock(&self) -> Result<File> {
+        acquire_file_lock(&self.lock_path)
+    }
+
+    fn get(&self, account: &str) -> Result<Option<Zeroizing<Vec<u8>>>> {
+        match get_generic_password(SERVICE, account) {
+            Ok(bytes) => Ok(Some(Zeroizing::new(bytes))),
+            Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(None),
+            Err(e) => Err(keychain_error("read the secret", e)),
+        }
+    }
+
+    fn set(&self, account: &str, bytes: &[u8]) -> Result<()> {
+        set_generic_password(SERVICE, account, bytes)
+            .map_err(|e| keychain_error("save the secret", e))
+    }
+
+    fn delete(&self, account: &str) -> Result<()> {
+        match delete_generic_password(SERVICE, account) {
+            Ok(()) => Ok(()),
+            Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(()),
+            Err(e) => Err(keychain_error("remove the secret", e)),
+        }
     }
 }
 
@@ -129,16 +153,12 @@ mod tests {
         });
     }
 
-    #[test]
-    fn the_item_names_the_account_and_the_kind() {
-        assert_eq!(
-            account_name(AccountId(7), SecretKind::Password),
-            "7/password"
-        );
-        assert_eq!(
-            account_name(AccountId(7), SecretKind::RefreshToken),
-            "7/refresh-token"
-        );
-        assert_eq!(SERVICE, hyperbox_core::profile::APP_ID);
+    #[tokio::test]
+    async fn process_connections_share_one_state() {
+        // Real Keychain::connect() does not touch the OS Keychain until a secret is accessed, and
+        // every connection in the process shares the same state handle.
+        let k1 = Keychain::connect().await.unwrap();
+        let k2 = Keychain::connect().await.unwrap();
+        assert!(Arc::ptr_eq(&k1.vault.state, &k2.vault.state));
     }
 }

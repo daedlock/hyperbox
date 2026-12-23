@@ -103,7 +103,7 @@ SettingsPage {
     signal colorChosen(int tone)
     // An icon from the library; "" for the first letter.
     signal iconChosen(string name)
-    // Privacy › Gravatar photos: the picker offers a fetch only while it is on.
+    // General › Gravatar photos: the picker offers a fetch only while it is on.
     property bool gravatar: false
     property bool avatarFetching: false
     property string avatarNote: ""

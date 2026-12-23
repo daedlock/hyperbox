@@ -1,6 +1,8 @@
 //! What every client of `CLIENTS` must do, with no test code of its own (docs/adr/0027). Each
 //! client brings the files its real app wrote, in a home folder at their real place:
-//! `tests/fixtures/real/<id>/native/` (a Linux location; `macos/` for an app only on macOS), and
+//! `tests/fixtures/real/<id>/native/` (a Linux location; `macos/` for an app only on macOS,
+//! `windows/` for an app only on Windows: its registry keys are `reg export` files in the home's
+//! `Registry` folder), and
 //! `expected.txt`, the accounts the scan must find there. Then, for every client:
 //! - the scan of the fixture finds exactly the expected accounts, from this client only;
 //! - the same files at each of the client's locations, on its platform, give the same accounts
@@ -13,19 +15,21 @@
 //!   folder that is a looping link, and no folder at all give no account.
 //!
 //! Every other home that a real app wrote (`tests/fixtures/real/<id>/<install>/`: `flatpak…`,
-//! `snap…`, `tarball…`, `macos…`) finds its own `expected.txt`, in a location of that install.
+//! `snap…`, `tarball…`, `macos…`, `windows…`, `windows-store…`) finds its own `expected.txt`, in
+//! a location of that install.
 //!
 //! `HYPERBOX_BLESS=<id>/<install>` writes that home's `expected.txt` from the scan
 //! (`HYPERBOX_BLESS=<id>`: each home of the client; `all`: every home), and the other homes are
 //! still checked. Compare a written file with what the app shows before you commit it. The support matrix in docs/adr/0027 is made from `CLIENTS`: a
 //! failing `the_support_matrix_is_in_the_adr` prints the table to paste.
 //!
-//! Unix only: The scan reads Linux and macOS homes only (docs/adr/0027); its fixtures use Unix links and modes.
+//! Unix only: the fixtures use Unix links and modes. Windows homes are read here with the
+//! Windows folders and registry exports.
 #![cfg(unix)]
 
 use hyperbox_migrate::{
-    CLIENTS, FoundAccount, FoundApp, Install, Location, MailClient, Platform, Roots, ScanProblem,
-    scan,
+    CLIENTS, FoundAccount, FoundApp, Install, Location, MailClient, Platform, Registry, Roots,
+    ScanProblem, scan,
 };
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -46,10 +50,24 @@ fn manifest() -> &'static Path {
 fn fixture(client: &dyn MailClient) -> (PathBuf, Platform) {
     let base = manifest().join("tests/fixtures/real").join(client.app().id);
     let linux = base.join("native");
+    let windows = base.join("windows");
     if linux.is_dir() {
         (linux, Platform::Linux)
+    } else if !base.join("macos").is_dir() && windows.is_dir() {
+        (windows, Platform::Windows)
     } else {
         (base.join("macos"), Platform::MacOs)
+    }
+}
+
+/// The system of a real home, by its name: `macos…`, `windows…`, else Linux.
+fn platform_of(name: &str) -> Platform {
+    if name.starts_with("macos") {
+        Platform::MacOs
+    } else if name.starts_with("windows") {
+        Platform::Windows
+    } else {
+        Platform::Linux
     }
 }
 
@@ -308,7 +326,7 @@ fn every_location_finds_the_accounts() {
             assert_eq!(seen(&apps, &roots), expected, "{what}");
             // On the other platforms the folder is found only when the client looks there too
             // (Claws Mail's `~/.claws-mail`).
-            for platform in [Platform::Linux, Platform::MacOs] {
+            for platform in [Platform::Linux, Platform::MacOs, Platform::Windows] {
                 let other = Roots::under(&roots.home, platform);
                 if platform == location.platform
                     || client
@@ -329,13 +347,25 @@ fn every_location_finds_the_accounts() {
 }
 
 /// The kind of install that a home of the real app was made with, by its folder's name:
-/// `flatpak…`, `snap…`, else native (`native`, `tarball…`, `macos…`).
+/// `flatpak…`, `snap…`, `windows-store…`, else native (`native`, `tarball…`, `macos…`,
+/// `windows…`).
 fn install_kind(install: Install) -> &'static str {
     match install {
         Install::Native => "native",
         Install::Flatpak(_) => "flatpak",
         Install::Snap(_) => "snap",
+        Install::Store(_) => "store",
     }
+}
+
+fn kind_of(name: &str) -> &'static str {
+    if name.starts_with("windows-store") {
+        return "store";
+    }
+    ["flatpak", "snap"]
+        .into_iter()
+        .find(|k| name.starts_with(k))
+        .unwrap_or("native")
 }
 
 #[test]
@@ -362,15 +392,8 @@ fn every_real_home_finds_its_expected_accounts() {
                 bless || expected.is_file(),
                 "{what}: no expected.txt; HYPERBOX_BLESS={what} writes it"
             );
-            let platform = if name.starts_with("macos") {
-                Platform::MacOs
-            } else {
-                Platform::Linux
-            };
-            let kind = ["flatpak", "snap"]
-                .into_iter()
-                .find(|k| name.starts_with(k))
-                .unwrap_or("native");
+            let platform = platform_of(&name);
+            let kind = kind_of(&name);
             let roots = Roots::under(&variant, platform);
             let apps = scan(&roots);
             if bless {
@@ -731,24 +754,46 @@ fn a_half_written_profile_never_panics() {
 }
 
 /// The columns of the support matrix: each location is in one.
-const COLUMNS: [(&str, Platform, &str); 4] = [
+const COLUMNS: [(&str, Platform, &str); 6] = [
     ("Linux", Platform::Linux, "native"),
     ("Linux Flatpak", Platform::Linux, "flatpak"),
     ("Linux Snap", Platform::Linux, "snap"),
     ("macOS", Platform::MacOs, "native"),
+    ("Windows", Platform::Windows, "native"),
+    ("Windows Store", Platform::Windows, "store"),
 ];
 
 fn column(location: &Location) -> &'static str {
-    let install = match location.install {
-        Install::Native => "native",
-        Install::Flatpak(_) => "flatpak",
-        Install::Snap(_) => "snap",
-    };
+    let install = install_kind(location.install);
     COLUMNS
         .iter()
         .find(|(_, platform, kind)| *platform == location.platform && *kind == install)
         .map(|(name, _, _)| *name)
         .unwrap_or_else(|| panic!("no column of the matrix for {location:?}: add one"))
+}
+
+/// A location's folder as the matrix shows it: from `~`, and on Windows from the folders'
+/// variables (`%APPDATA%\Thunderbird`) or the registry key (`HKCU\Software\…`).
+fn shown(location: &Location, platform: Platform) -> String {
+    if platform != Platform::Windows {
+        return location
+            .dir(&Roots::under(Path::new("~"), platform))
+            .display()
+            .to_string();
+    }
+    let roots = Roots {
+        home: "%USERPROFILE%".into(),
+        config_home: "%USERPROFILE%/.config".into(),
+        app_data: "%APPDATA%".into(),
+        local_app_data: "%LOCALAPPDATA%".into(),
+        registry: Registry::Exports("HKCU".into()),
+        platform,
+    };
+    location
+        .dir(&roots)
+        .display()
+        .to_string()
+        .replace('/', "\\")
 }
 
 /// The support matrix of `CLIENTS`: each app's folders for each platform and install.
@@ -763,12 +808,11 @@ fn matrix() -> String {
     for client in CLIENTS {
         out.push_str(&format!("| {} |", client.app().name));
         for (name, platform, _) in COLUMNS {
-            let tilde = Roots::under(Path::new("~"), platform);
             let cell: Vec<String> = client
                 .locations()
                 .iter()
                 .filter(|l| column(l) == name)
-                .map(|l| format!("`{}`", l.dir(&tilde).display()))
+                .map(|l| format!("`{}`", shown(l, platform)))
                 .collect();
             let cell = if cell.is_empty() {
                 "none".to_owned()

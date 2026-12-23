@@ -39,6 +39,12 @@ QtObject {
     // [{ id, name, address, tone, kind: "google"|"caldav", calendars: [{ remoteId, name, primary,
     // writable }] }] (Booking.loadAccounts()).
     readonly property var accounts: JSON.parse(Booking.accountsJson || "[]")
+    property Connections _mailAccounts: Connections {
+        target: MailService
+        function onAccountsJsonChanged() {
+            if (Booking.accountsJson && Booking.accountsJson !== "[]") kit.loadAccounts()
+        }
+    }
     // "book.<domain>/" (the demo), else the booking service's host
     readonly property string base: Booking.linkBase + "/"
     readonly property string slug: host?.slug ?? setup?.slug ?? ""

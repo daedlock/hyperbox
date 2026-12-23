@@ -56,7 +56,6 @@ Item {
     property real focusedAt: 0
 
     Component.onCompleted: {
-        Theme.motionScale = 1
         stack.messages = [1, 2, 3, 4].map(i => message(i))
     }
     StepDriver {

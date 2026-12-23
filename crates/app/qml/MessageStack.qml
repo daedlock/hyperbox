@@ -19,6 +19,7 @@ ColumnLayout {
     property string provider: "Gmail"
     property bool gravatar: false
     property bool companyLogos: false
+    property string senderFaces: "initials"
     property ThreadReader reader
     // The reader's scrolling page: mail pages exist only near its visible part.
     property Flickable flickable
@@ -56,6 +57,8 @@ ColumnLayout {
     function showSender(anchor, message) { senderPopup.show(anchor, message) }
     // Cards and HTML show without motion (a compact window: the page push is the motion).
     property bool instantMotion: false
+    // One file tile per row: a compact window, or a reader window (ReaderWindow) as narrow.
+    property bool narrowFiles: Window.width < Theme.widthMedium
     // Remote images wait until the user allows them. Off by default (owner decision 2026-11-11);
     // Settings › Accounts sets it.
     property bool blockRemoteImages: false
@@ -904,6 +907,7 @@ ColumnLayout {
                 email: card.kept ? root.photoEmail(card.message) : ""
                 gravatar: root.gravatar
                 companyLogos: root.companyLogos
+                faces: root.senderFaces
             }
             email: message ? message.to_line : ""
             draft: message?.draft === true
@@ -912,7 +916,7 @@ ColumnLayout {
             starred: message?.starred ?? false
             snippet: message ? message.snippet : ""
             attachments: message ? message.attachments.map(a => messageAttachments.tileOf(messageId, a)) : []
-            narrowFiles: root.Window.width < Theme.widthMedium
+            narrowFiles: root.narrowFiles
             readonly property bool imagesBlocked: !!message && message.html && message.remote_content && !images
             // The invitation card over the body, and the blocked images banner.
             notice: message && !message.loading ? notices : imagesBlocked ? imagesNotice : null
@@ -1194,9 +1198,9 @@ ColumnLayout {
                 onUnfoldClicked: group.unfold(false)
                 onUnfoldAllClicked: group.unfold(true)
             }
-            SenderPhoto { id: face0; accountId: root.accountId; email: group.foldSenders[0]?.email ?? ""; gravatar: root.gravatar; companyLogos: root.companyLogos }
-            SenderPhoto { id: face1; accountId: root.accountId; email: group.foldSenders[1]?.email ?? ""; gravatar: root.gravatar; companyLogos: root.companyLogos }
-            SenderPhoto { id: face2; accountId: root.accountId; email: group.foldSenders[2]?.email ?? ""; gravatar: root.gravatar; companyLogos: root.companyLogos }
+            SenderPhoto { id: face0; accountId: root.accountId; email: group.foldSenders[0]?.email ?? ""; gravatar: root.gravatar; companyLogos: root.companyLogos; faces: root.senderFaces }
+            SenderPhoto { id: face1; accountId: root.accountId; email: group.foldSenders[1]?.email ?? ""; gravatar: root.gravatar; companyLogos: root.companyLogos; faces: root.senderFaces }
+            SenderPhoto { id: face2; accountId: root.accountId; email: group.foldSenders[2]?.email ?? ""; gravatar: root.gravatar; companyLogos: root.companyLogos; faces: root.senderFaces }
             NumberAnimation {
                 id: foldOut
                 target: fold

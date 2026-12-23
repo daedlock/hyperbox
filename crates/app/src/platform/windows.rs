@@ -41,6 +41,10 @@ impl Platform for Windows {
         hyperbox_analytics::Os::Windows
     }
 
+    fn mail_apps_platform(&self) -> Option<hyperbox_migrate::Platform> {
+        Some(hyperbox_migrate::Platform::Windows)
+    }
+
     /// Velopack's Setup.exe installs it for the person (`packaging/windows`).
     fn analytics_install(&self) -> hyperbox_analytics::Install {
         hyperbox_analytics::Install::Setup

@@ -202,10 +202,9 @@ Item {
         Theme.current = "dark"
     }
 
-    // Real pointer input: hover and press, with motion, so the state colors are instant in and eased
-    // out (README "State colors"), and a press toggles on release.
+    // Real pointer input: hover and press show their state colors at once (README "State colors"),
+    // and a press toggles on release.
     function pointerStates() {
-        Theme.motionScale = 1
         const track = find(sw, c => c.objectName === "track")
         check(events.mouseMove(sw, 9, 9, -1, Qt.NoButton, Qt.NoModifier), "the pointer moves over the switch")
         check(sw.hovered && same(track.color, Theme.controlHover), "hover turns the track control-hover at once, got " + track.color)
@@ -214,7 +213,7 @@ Item {
         check(events.mouseRelease(sw, 9, 9, Qt.LeftButton, Qt.NoModifier, -1), "the switch is released")
         check(sw.checked && same(track.color, Theme.primaryHover), "the release turns it on: the primary-hover track at once, got " + track.color)
         check(events.mouseMove(root, 1, 1, -1, Qt.NoButton, Qt.NoModifier), "the pointer leaves")
-        check(same(sw.trackColor, Theme.primary) && !same(track.color, Theme.primary), "the track eases back to primary over duration-fast")
+        check(same(sw.trackColor, Theme.primary), "the track goes back to primary when the pointer leaves")
         sw.checked = false
 
         const opts = options(seg)
@@ -223,7 +222,6 @@ Item {
         check(events.mouseMove(tf.input, 5, 5, -1, Qt.NoButton, Qt.NoModifier), "the pointer moves over the field's input")
         check(tf.showHover && same(tf.borderColor, Theme.controlHover), "the field shows hover over its input too")
         check(events.mouseMove(root, 1, 1, -1, Qt.NoButton, Qt.NoModifier), "the pointer leaves")
-        Theme.motionScale = 0
     }
 
     function options(segmented) {

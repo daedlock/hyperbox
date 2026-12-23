@@ -261,7 +261,7 @@ Type your address, and Hyperbox finds the servers. For a custom domain, it reads
 | Go to account 1–9 | <kbd>G</kbd> <kbd>1</kbd>–<kbd>9</kbd> | Delete | <kbd>#</kbd> | Send | <kbd>Ctrl</kbd> <kbd>Enter</kbd> |
 | Mail / calendar | <kbd>G</kbd> <kbd>M</kbd> · <kbd>G</kbd> <kbd>C</kbd> | Undo | <kbd>Z</kbd> | Settings | <kbd>Ctrl</kbd> <kbd>,</kbd> |
 
-Press <kbd>?</kbd> in the app to see every shortcut.
+Press <kbd>?</kbd> in the app to see every shortcut. Settings › Keyboard changes them: choose the Superhuman, the Gmail or the Thunderbird preset, or add keys of your own.
 
 </details>
 
@@ -302,6 +302,7 @@ Every event is a typed value in the code, and the server drops any field it does
 | [Contributing](CONTRIBUTING.md) | The crates, the dev tools, and the rules for a good change. |
 | [Decisions](docs/adr/) | Architecture decision records. |
 | [Glossary](CONTEXT.md) | The words Hyperbox uses in code and UI. |
+| [Agent rules](CLAUDE.md) | The rules for Claude Code agents, and [lessons by area](docs/agents/). |
 
 ## Google security audit (CASA)
 

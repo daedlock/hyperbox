@@ -23,11 +23,13 @@ It reads these files, read-only:
 - KMail: `akonadi_imap_resource_*rc`, `akonadi_gmail_resource_*rc`, `akonadi_pop3_resource_*rc`, the resource names in `akonadi/agent_config_<instance>`, `emailidentities`, `mailtransports`. An Akonadi with a name (the Kontact Flatpak runs `flatpak`) adds `_<name>` to the resource files and keeps the names in `akonadi/instance/<name>/`. An IMAP account with no identity of its own (KConfig leaves `UseDefaultIdentity=true` out of the file) is the identity of its login, else the default identity. A transport with no port is 465 for SSL/TLS and 587 for the others (KMail before KDE Gear 25.12 wrote no port for 587, and 25.12 writes none for 465: kmailtransport 79d3da0).
 - Evolution: `sources/*.source`, when Evolution's own `mail` folder is there (GNOME Calendar and Contacts make `sources/` without Evolution).
 - Claws Mail: `accountrc`, in the numbers of 3.14 and later and in the older ones (Claws changes them only at its next start).
+- Outlook for Windows, the classic app (Microsoft 365 and Office 2013 and later; added 2026-12-21): the mail profiles in the registry, `HKCU\Software\Microsoft\Office\<16.0 or 15.0>\Outlook\Profiles\<profile>`, one key for each account under the account manager's key `9375CFF0413111d3B88A00104B2A6676`. The account's `clsid` says its kind (IMAP, POP, Exchange); its strings are UTF-16 in binary values. Outlook leaves a value out when it is the default (no port, no security, no SMTP user: the SMTP server then uses the incoming user). An Exchange account (Microsoft 365, Outlook.com) is a Microsoft account. On Windows the scan reads the registry with the Windows API, read-only; the tests read the `reg export` file that Outlook's keys gave, in the fake home's `Registry` folder.
+- eM Client (Windows; added 2026-12-21): `accounts.dat`, a SQLite database in WAL mode, with `accounts.dat-wal`. Its `AccountsJson` table holds one JSON object for each part of an account: the mail account (address, name, label, aliases) and, bound to it by `BindingConfigurationUID`, its IMAP or POP, SMTP, calendar and contacts parts. The scan reads both files through `Files` and applies the WAL's committed frames to an image in memory (salts and checksums as SQLite checks them), so it never opens eM Client's own file: no lock, no journal, no write. eM Client keeps its files locked while it runs: the scan then finds a file that does not read, and no account (close eM Client to add its accounts).
 
 Where each app keeps these files, for each system and install, is the support matrix below.
 
 ### What Hyperbox never reads
-- Passwords and tokens of other apps: `logins.json`, `key4.db`, the `password` keys of old Claws Mail files, the Secret Service, KWallet, the Keychain. The person signs in again in Hyperbox: a password, or Google or Microsoft in the browser.
+- Passwords and tokens of other apps: `logins.json`, `key4.db`, the `password` keys of old Claws Mail files, the Secret Service, KWallet, the Keychain, the Windows Credential Manager, the `Credentials` secret of an eM Client part (empty in the file: eM Client keeps it elsewhere). The person signs in again in Hyperbox: a password, or Google or Microsoft in the browser.
 - Mail, signatures, filters, contacts and calendars. The mail comes from the server.
 
 ### The journey
@@ -56,9 +58,12 @@ pub trait MailClient: Sync {
     fn accounts(&self, profile: &Profile, files: &mut Files) -> Vec<FoundAccount>;
 }
 pub struct Location { pub platform: Platform, pub install: Install, pub base: Base, pub path: &'static str }
-pub enum Install { Native, Flatpak(&'static str /* app ID */), Snap(&'static str /* name */) }
-pub enum Base { Home, XdgConfig, App }  // App: ~/.var/app/<id> (Flatpak), ~/snap/<name> (Snap)
-pub static CLIENTS: &[&dyn MailClient] = &[&Thunderbird, &Betterbird, &SeaMonkey, &Geary, &KMail, &Evolution, &ClawsMail];
+pub enum Install { Native, Flatpak(&'static str /* app ID */), Snap(&'static str /* name */), Store(&'static str /* package family */) }
+pub enum Base { Home, XdgConfig, App, AppData, LocalAppData, Registry }
+// App: ~/.var/app/<id> (Flatpak), ~/snap/<name> (Snap), %LOCALAPPDATA%\Packages\<family> (Microsoft Store).
+// AppData, LocalAppData: Windows' %APPDATA% and %LOCALAPPDATA% (a Store app's writes there are in its package's LocalCache).
+// Registry: a key under HKEY_CURRENT_USER; the client reads it with Files::registry.
+pub static CLIENTS: &[&dyn MailClient] = &[&Thunderbird, &Betterbird, &SeaMonkey, &Geary, &KMail, &Evolution, &ClawsMail, &Outlook, &EmClient];
 ```
 
 `scan()` is the only code that walks the clients: for each client of `CLIENTS` and each of its locations on this platform, it lists the profiles and reads their accounts. The rules are the same for every client and are in `scan.rs` and `Files`, never in a client:
@@ -70,23 +75,27 @@ pub static CLIENTS: &[&dyn MailClient] = &[&Thunderbird, &Betterbird, &SeaMonkey
 
 The bridge and the UI name no client: they show `App.id` and `App.name`.
 
-**To add a client**: one new file with one struct, one line in `CLIENTS` (and its `mod` line), and the files that the real app wrote, at their place in a home folder, in `crates/migrate/tests/fixtures/real/<id>/native/` with `expected.txt` (`HYPERBOX_BLESS=<id> cargo test -p hyperbox-migrate --test conformance` writes it, and only it; compare it with what the app shows). Then paste the table that the conformance test prints into the matrix below. The crate doc (`lib.rs`) has the same recipe.
+**To add a client**: one new file with one struct, one line in `CLIENTS` (and its `mod` line), and the files that the real app wrote, at their place in a home folder, in `crates/migrate/tests/fixtures/real/<id>/native/` (`windows/` for an app only on Windows, with its registry keys as `Registry/<key path>/key.reg`, the output of `reg export`) with `expected.txt` (`HYPERBOX_BLESS=<id> cargo test -p hyperbox-migrate --test conformance` writes it, and only it; compare it with what the app shows). Then paste the table that the conformance test prints into the matrix below. The crate doc (`lib.rs`) has the same recipe.
 
 **The conformance test** (`crates/migrate/tests/conformance.rs`) runs for every client with no test code of its own: the fixture finds exactly `expected.txt`, from this client only; the same files at each location of the client, on its platform, find the same accounts with that location's install; each file cut short, cut at random, with random bytes, empty, a folder, a FIFO, a looping link, too large or with no permission never panics or hangs, and adds no account; a profile whose files are all empty, unreadable, too large or looping links, a location folder that is a looping link and no folder give no account. Each home that a real app wrote (`tests/fixtures/real/<id>/<install>/`) must have its `expected.txt`, and each folder there must be a client's, or the test fails. Each `expected.txt` was compared, field by field, with what the real app shows (its account dialogs and its own files, by a script outside the repo) before it was committed. `real_<app>.rs` also checks the `native` homes (and KMail's `wizard`, Claws Mail's `first-run`) value by value in code; the Flatpak, Snap and tarball homes are checked against their `expected.txt` only.
 
 **The support matrix** is made from `CLIENTS`; the conformance test fails when this table is not the same (`~/.config` is `$XDG_CONFIG_HOME`):
 
 <!-- support-matrix:start -->
-| App | Linux | Linux Flatpak | Linux Snap | macOS |
-| --- | --- | --- | --- | --- |
-| Thunderbird | `~/.thunderbird`<br>`~/.config/thunderbird` | `~/.var/app/org.mozilla.thunderbird/.thunderbird`<br>`~/.var/app/org.mozilla.thunderbird_esr/.thunderbird`<br>`~/.var/app/org.mozilla.Thunderbird/.thunderbird` | `~/snap/thunderbird/common/.thunderbird`<br>`~/snap/thunderbird/current/.config/thunderbird` | `~/Library/Thunderbird` |
-| Betterbird | `~/.thunderbird`<br>`~/.config/thunderbird` | `~/.var/app/eu.betterbird.Betterbird/.thunderbird` | none | `~/Library/Thunderbird` |
-| SeaMonkey | `~/.mozilla/seamonkey` | none | none | `~/Library/Application Support/SeaMonkey` |
-| Geary | `~/.config/geary` | `~/.var/app/org.gnome.Geary/config/geary` | none | none |
-| KMail | `~/.config` | `~/.var/app/org.kde.kontact/config` | none | none |
-| Evolution | `~/.config/evolution` | `~/.var/app/org.gnome.Evolution/config/evolution` | none | none |
-| Claws Mail | `~/.claws-mail` | `~/.claws-mail` | none | `~/.claws-mail` |
+| App | Linux | Linux Flatpak | Linux Snap | macOS | Windows | Windows Store |
+| --- | --- | --- | --- | --- | --- | --- |
+| Thunderbird | `~/.thunderbird`<br>`~/.config/thunderbird` | `~/.var/app/org.mozilla.thunderbird/.thunderbird`<br>`~/.var/app/org.mozilla.thunderbird_esr/.thunderbird`<br>`~/.var/app/org.mozilla.Thunderbird/.thunderbird` | `~/snap/thunderbird/common/.thunderbird`<br>`~/snap/thunderbird/current/.config/thunderbird` | `~/Library/Thunderbird` | `%APPDATA%\Thunderbird` | `%LOCALAPPDATA%\Packages\MozillaThunderbird.MZLA_h5892qc0xkpca\LocalCache\Roaming\Thunderbird` |
+| Betterbird | `~/.thunderbird`<br>`~/.config/thunderbird` | `~/.var/app/eu.betterbird.Betterbird/.thunderbird` | none | `~/Library/Thunderbird` | `%APPDATA%\Thunderbird` | none |
+| SeaMonkey | `~/.mozilla/seamonkey` | none | none | `~/Library/Application Support/SeaMonkey` | `%APPDATA%\Mozilla\SeaMonkey` | none |
+| Geary | `~/.config/geary` | `~/.var/app/org.gnome.Geary/config/geary` | none | none | none | none |
+| KMail | `~/.config` | `~/.var/app/org.kde.kontact/config` | none | none | none | none |
+| Evolution | `~/.config/evolution` | `~/.var/app/org.gnome.Evolution/config/evolution` | none | none | none | none |
+| Claws Mail | `~/.claws-mail` | `~/.claws-mail` | none | `~/.claws-mail` | none | none |
+| Outlook | none | none | none | none | `HKCU\Software\Microsoft\Office\16.0\Outlook\Profiles`<br>`HKCU\Software\Microsoft\Office\15.0\Outlook\Profiles` | none |
+| eM Client | none | none | none | none | `%APPDATA%\eM Client` | none |
 <!-- support-matrix:end -->
+
+On Windows a home of a real app is `tests/fixtures/real/<id>/windows…/` (`windows-store…` for a Microsoft Store app), with its files under `AppData/Roaming`, `AppData/Local` and `Registry`. The registry is read live on Windows, and from the exports in the tests (`Roots::under` with `Platform::Windows`); a test on Windows (`the_live_registry_reads_as_its_export`, run by hand) checks that both give the same tree.
 
 Not in the matrix, because the install does not exist (checked 2026-12-09): a Snap of Betterbird, SeaMonkey, Geary, Evolution, KMail or Kontact, or Claws Mail (only `claws-mail-moon127`, an old 3.19.1 build of one person); a Flatpak of SeaMonkey, or of KMail on its own (`org.kde.kmail2` is not on Flathub; KMail is in `org.kde.kontact`); Geary, Evolution and KMail on macOS.
 
@@ -102,12 +111,24 @@ Not in the matrix, because the install does not exist (checked 2026-12-09): a Sn
 | Evolution | Debian 3.56.2 wrote it; 66/66; journey and 3 sign-ins | `org.gnome.Evolution` 3.62.2: 28/28; journey and 2 sign-ins | n/a | n/a |
 | Claws Mail | Debian 4.3.1 wrote it; 74/74; journey and 4 sign-ins | `org.claws_mail.Claws-Mail` 4.4.0 writes `~/.claws-mail` (found as the native app): 42/42; journey and 3 sign-ins | n/a | conformance only: no official macOS build exists |
 
+**Windows** (2026-12-21, a Windows 10 22H2 VM; the real apps made their files through their own account code, as on the Mac):
+
+| App | Windows | Windows Store |
+| --- | --- | --- |
+| Thunderbird | Thunderbird 162 (installer) made 6 accounts with its account setup code (IMAP over TLS with a label and a second identity, STARTTLS with another user, Gmail and Microsoft 365 with OAuth, POP, plain text); 60/60 fields against what Thunderbird shows | not run: the Store app is the same Thunderbird in a package folder; conformance only |
+| Betterbird | Betterbird (installer) alone: 28/28. Beside Thunderbird in one `%APPDATA%\Thunderbird`, each with its own `[Install…]` profile: 60 + 28 fields, each profile under its own app | n/a |
+| SeaMonkey | conformance only | n/a |
+| Outlook | Microsoft 365 Apps (Outlook 16.0, not activated) imported a profile of 6 accounts with its own `outlook.exe /importprf` (IMAP over TLS with a label, STARTTLS with its own SMTP user, Gmail, a Microsoft 365 host over IMAP, POP, plain text with every default left out); 54/54 fields against the values Outlook wrote. An Exchange account (Microsoft 365 signed in) not run: it needs a Microsoft account | n/a |
+| eM Client | eM Client 11.0.1953 (the Microsoft Store package; it writes the real `%APPDATA%\eM Client`) imported the 8 Thunderbird and Betterbird accounts with its first-run wizard's Import; 80/80 fields against its own records, read from the WAL as eM Client left it | (the same folder) |
+
+Not read yet, with the reason (2026-12-21): the new Outlook for Windows (`olk.exe`) keeps its accounts in Microsoft's cloud, needs a Microsoft account before any account, and its local `AccountLocalBackup.json` holds cached tokens; Mailbird checks every password on the server when it adds an account, and the free version adds few accounts, so its files need a reachable test server; Windows Mail and Calendar ended in 2024.
+
 **Life-like mailboxes** (macOS, 2026-12-09). An imported account must work with the mail a person already has, so the macOS journey also ran on generated mailboxes on the test server: conversations with quotes and replies, HTML newsletters with tables and images, receipts with PDFs, invitations, a 6 MB attachment, a forwarded message, a very long mail, 61 recipients, no subject, no Date header, ISO-8859-1, quoted-printable, HTML only, right-to-left HTML, Arabic, Japanese, Russian and emoji, in 12 folders (one nested), with read, flagged and draft flags. After each journey a script compared the store with the server by Message-ID, folder by folder.
 - **Moved recently** (2,340 messages in 2 accounts, all with today's server date, as after a move between providers, so all of them are in the sync window; profile by Thunderbird): every message in every folder came in, with no extra message and no duplicate, 8 s after the inbox showed. 17 of 17 messages that the check searched for opened with the right text and attachments (one screenshot each). The last 2 checks (a receipt with a PDF, an invitation) did not run: Hyperbox ended while it drew a PDF attachment's thumbnail, a crash in Qt PDF that is on `main` too and is fixed apart.
 - **Three years of mail** (4,000 messages in 2 accounts, each with its real server date; profiles by Thunderbird and by Betterbird): every message of the 14-day window came in, each stored message is on the server, and there are no duplicates. More rows came in on scroll, 50 at a time. In both runs the server search found a mail 700 days old that was not on the computer, and it opened with its text; in the Thunderbird run it also found the old mails with the 6 MB attachment and the long text. The generated mailbox has its server UIDs in random date order (a real mailbox mostly has them in date order), so this run does not show the order in which older mail comes in.
 
 ### Code
-- **Crate `hyperbox-migrate`** (no Qt, no store, no network): `scan(&Roots)` gives the apps and their accounts (see The clients). All paths come from a `Roots` value, so tests use fake homes with each app's real file layout. Every config parser takes untrusted bytes and never panics (a fuzz test of the parsers, and the conformance test of each client). It depends only on `hyperbox-core`.
+- **Crate `hyperbox-migrate`** (no Qt, no store, no network): `scan(&Roots)` gives the apps and their accounts (see The clients). All paths come from a `Roots` value (on Windows also `%APPDATA%`, `%LOCALAPPDATA%` and the registry), so tests use fake homes with each app's real file layout. Every config parser takes untrusted bytes and never panics (a fuzz test of the parsers, and the conformance test of each client). It depends on `hyperbox-core`, `rusqlite` (eM Client's database, in memory), `serde_json` and, on Windows, `windows-sys` (the registry).
 - **Limits.** The scan never blocks the GUI thread: it runs on a thread of its own, and a scan that takes longer than 3 s (a home on a network disk that does not answer) gives no answer, so the chooser shows no card. It reads only regular files, of at most 8 MiB (prefs.js, user.js, accountrc, geary.ini, KMail's resource files, `emailidentities` and `mailtransports`) or 1 MiB (profiles.ini, compatibility.ini, a .source file, GNOME Online Accounts' file, KMail's `akonadi/agent_config_<instance>`), never a FIFO or a device. A link that loops is a file that does not read. It reads at most 512 entries of a folder, 32 profiles of an app and 64 accounts of a profile. The 512 entries count only the entries that the scan looks for (KMail's resource files, Evolution's .source files, Geary's account folders): `~/.config` holds the files of all apps, and they do not push an account out. The INI parser finds a group through an index, a list gives each item once, and KMail finds the identity of each resource through an index: the time of a scan grows with the size of its files, not with the square of the size. A broken, empty, half-written or unreadable file gives no account and no error on the page.
 - **Bridge `Migrate`** (the app crate): `scan()` answers with the JSON of the apps and their accounts in `scanned`; an older scan's answer is dropped. One scan thread runs at a time: a scan that did not end (a disk that does not answer) can stay blocked, and a new scan waits for it, in its own time limit, so the page adds no thread on each visit. `keepNames(address, label, name)` gives a saved account the other app's names. Each account carries the `found` answer of `AccountSetup`, so the add account flow takes it unchanged. The system to look on comes from `platform::current()`. In the demo the answer is empty. A debug build reads `HYPERBOX_IMPORT_HOME` as the home to scan, in the demo too (tests and captures).
 - **The flow** is a queue in `AddAccount.qml` over its existing steps: the password check, the server settings form, the Google and Microsoft browser sign-in, the calendar step and the save. `ImportList.qml` is the choose step's list.

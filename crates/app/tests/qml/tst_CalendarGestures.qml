@@ -167,7 +167,6 @@ Item {
             { what: "a sideways flick on the mini month shows the previous month",
               until: () => !mini || !mini.visible || Qt.formatDate(mini.month, "yyyy-MM") !== test.before,
               then: () => {
-                  Theme.motionScale = 1
               } },
         ]
     }

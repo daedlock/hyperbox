@@ -22,7 +22,10 @@ const TEST_LIMIT: Duration = Duration::from_secs(90);
 /// Lines the test environment causes, not the test: the offscreen platform cannot raise a window
 /// (AddAccount asks when Google answers), nor pass on size hints (Main's minimum width changes
 /// when the shell loads, after the window shows: the store opens on the worker).
-const ENVIRONMENT: [&str; 2] = [
+const ENVIRONMENT: [&str; 3] = [
+    // Qt still built an item in the background (an asynchronous Loader) when the test ended and
+    // its window went. A slow machine builds longer; the app drops the item in the same way.
+    "Object or context destroyed during incubation",
     "This plugin does not support raise()",
     "This plugin does not support propagateSizeHints()",
 ];

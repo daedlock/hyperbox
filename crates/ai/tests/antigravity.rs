@@ -440,3 +440,37 @@ async fn not_installed_returns_error() {
         .unwrap_err();
     assert_eq!(err, AiError::NotInstalled);
 }
+
+#[tokio::test]
+async fn custom_wrapper_command_runs_status_and_preflight_checks() {
+    let fake = Fake::new();
+    let home = fake.root.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    fake.backend(
+        "wrap",
+        &format!(
+            "shift\n{}",
+            fake_agy_acp(
+                r#"    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{}}}\n' "$id"
+      ;;
+    *'"method":"session/new"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"ses_1"}}\n' "$id"
+      ;;
+    *'"method":"session/prompt"'*)
+      printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses_1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"{\\"name\\":\\"Lina\\",\\"html\\":\\"<p>Lina</p>\\"}"}}}}\n'
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
+      ;;"#,
+            )
+        ),
+    );
+    let env = fake
+        .env()
+        .set_var("HOME", &home)
+        .with_command(AiBackend::Antigravity, "wrap --");
+    let drv = driver(AiBackend::Antigravity, env);
+    let status = drv.status().await;
+    assert!(status.ready(), "{status:?}");
+    let answer = drv.run(task()).finish().await.expect("wrapped run");
+    assert_eq!(answer.value, json!({"name": "Lina", "html": "<p>Lina</p>"}));
+}

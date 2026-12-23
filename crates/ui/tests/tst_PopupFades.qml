@@ -92,7 +92,6 @@ Item {
 
     // hyperbox-capture sets motion scale 0; these fades are checked with full motion. The first step
     // waits for the window's first frames, which are slow while everything loads.
-    Component.onCompleted: Theme.motionScale = 1
     Timer {
         running: true
         interval: 100

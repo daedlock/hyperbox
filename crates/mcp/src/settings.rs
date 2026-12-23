@@ -41,6 +41,18 @@ pub struct Key {
     pub about: &'static str,
 }
 
+/// How a sender with no photo shows: the initials, or a face in one of the DiceBear styles.
+const FACES: &[(&str, &str)] = &[
+    ("initials", "initials"),
+    ("notionists", "notionists-neutral"),
+    ("lorelei", "lorelei-neutral"),
+    ("open_peeps", "open-peeps"),
+    ("thumbs", "thumbs"),
+    ("pixel_art", "pixel-art-neutral"),
+    ("shapes", "shapes"),
+    ("glass", "glass"),
+];
+
 const NOTIFY: &[(&str, &str)] = &[("all", "all"), ("people", "people"), ("nothing", "nothing")];
 
 pub const KEYS: &[Key] = &[
@@ -219,6 +231,15 @@ pub const KEYS: &[Key] = &[
         kind: Kind::Bool,
         default: "false",
         about: "Sender photos: Hyperbox sends sender domains to Logo.dev.",
+    },
+    Key {
+        name: "sender_faces",
+        needs: Action::Privacy,
+        category: "privacy",
+        stored: "senderFaces",
+        kind: Kind::Choice(FACES),
+        default: r#""initials""#,
+        about: "Senders with no photo: initials, or a face that DiceBear draws from a hash of the address.",
     },
     Key {
         name: "notify_about",

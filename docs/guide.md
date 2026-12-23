@@ -31,7 +31,7 @@ Each agent's page shows its recent activity for 30 days, with **Undo**. **Make a
 
 The thread list and message headers share one avatar cache in the mail profile at `cache/avatars/avatars.sqlite3`. Hyperbox checks the sender's address against local Evolution address books. Building with the `libebook-1.2` development files enables that source on Linux. Initials show while a lookup runs or when no photo is available.
 
-In **Settings → Accounts**, turn on **Company logos** to look up company domains, or **Gravatar photos** to look up a hash of the sender's address. Both switches start off. Builds read `HYPERBOX_LOGO_DEV_TOKEN` from the project-root `.env` file (or the build environment in CI). Only the Logo.dev publishable key (`pk_…`) goes into the executable. Users can turn on company logos without a key of their own. [Logos provided by Logo.dev](https://www.logo.dev).
+In **Settings → General**, turn on **Company logos** to look up company domains, or **Gravatar photos** to look up a hash of the sender's address. Both switches start off. **Senders with no photo** chooses what shows when no source has a photo: initials (the default), or a picture that [DiceBear](https://www.dicebear.com) draws from a hash of the address, in one of seven styles. The hash is salted for each computer, so it differs from the one Gravatar gets. Builds read `HYPERBOX_LOGO_DEV_TOKEN` from the project-root `.env` file (or the build environment in CI). Only the Logo.dev publishable key (`pk_…`) goes into the executable. Users can turn on company logos without a key of their own. [Logos provided by Logo.dev](https://www.logo.dev).
 
 ## Desktop notifications
 

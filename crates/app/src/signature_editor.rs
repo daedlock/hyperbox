@@ -80,6 +80,8 @@ pub mod qobject {
         /// For tests and captures: only these folders are searched for the AI backends (as
         /// `AiBackends.searchPath`), so a real backend is never found or started.
         #[qproperty(QString, search_path, READ, WRITE, NOTIFY, cxx_name = "searchPath")]
+        /// The person's own commands for the backends (`AiBackends.commands`).
+        #[qproperty(QString, commands, READ, WRITE, NOTIFY)]
         /// For tests and captures: `hold` (an upload never ends), `fail` or `ok`; never the network.
         #[qproperty(QString, upload_mode, READ, WRITE, NOTIFY, cxx_name = "uploadMode")]
         /// For tests and captures: the sent messages' text as a JSON array, in place of the store
@@ -283,6 +285,7 @@ pub struct SignatureEditorRust {
     saving: bool,
     glyphs_json: QString,
     search_path: QString,
+    commands: QString,
     upload_mode: QString,
     sent_fixture: QString,
     // Not properties.
@@ -294,8 +297,9 @@ pub struct SignatureEditorRust {
     /// Stop pressed while the sent-mail search runs: the search then starts no suggestion.
     held: bool,
     upload_generation: u64,
-    /// The AI run on show.
+    /// The AI run on show, and the backend it runs.
     ai: Runs,
+    ai_backend: AiBackend,
     /// The kind and the marks of the change the next render shows.
     pending_kind: &'static str,
     pending_marks: String,
@@ -347,6 +351,7 @@ impl Default for SignatureEditorRust {
             saving: false,
             glyphs_json: QString::from("{}"),
             search_path: QString::default(),
+            commands: QString::default(),
             upload_mode: QString::default(),
             sent_fixture: QString::default(),
             edits: None,
@@ -356,6 +361,7 @@ impl Default for SignatureEditorRust {
             held: false,
             upload_generation: 0,
             ai: Runs::default(),
+            ai_backend: AiBackend::ClaudeCode,
             pending_kind: "fresh",
             pending_marks: String::new(),
             found: None,
@@ -700,9 +706,7 @@ impl qobject::SignatureEditor {
         self.as_mut().set_logo_name(QString::from(name.as_str()));
         self.as_mut().set_logo_meta(QString::from(meta.as_str()));
         self.as_mut().set_logo_image(QString::from(image.as_str()));
-        let env_path = self.search_path().to_string();
-        let chosen = self.backend().to_string();
-        let name = ai_run::pick_backend(&chosen, &ai_run::env(&env_path)).name();
+        let name = ai_run::pick_backend(&self.backend().to_string(), &self.ai_env()).name();
         self.as_mut().set_backend_name(QString::from(name));
         if self.rust().glyphs_json.to_string() == "{}" {
             self.as_mut().send(Job::Glyphs);
@@ -786,6 +790,13 @@ impl qobject::SignatureEditor {
         });
     }
 
+    fn ai_env(&self) -> hyperbox_ai::Env {
+        ai_run::env(
+            &self.search_path().to_string(),
+            &self.commands().to_string(),
+        )
+    }
+
     fn look_for_sent(mut self: Pin<&mut Self>, suggest: bool) {
         let account = AccountId(self.rust().account as i64);
         let address = self.address().to_string();
@@ -793,7 +804,7 @@ impl qobject::SignatureEditor {
         let fixture_text = self.sent_fixture().to_string();
         if suggest {
             // The loading line names the backend from the start, not only once AI runs.
-            let env = ai_run::env(&self.search_path().to_string());
+            let env = self.ai_env();
             let backend = ai_run::pick_backend(&self.backend().to_string(), &env);
             self.as_mut()
                 .set_backend_name(QString::from(backend.name()));
@@ -1197,8 +1208,9 @@ impl qobject::SignatureEditor {
         self.as_mut().set_ai_stream(QString::default());
         self.as_mut()
             .set_ai_asked(QString::from(words.as_deref().unwrap_or_default()));
-        let env = ai_run::env(&self.search_path().to_string());
+        let env = self.ai_env();
         let backend = ai_run::pick_backend(&self.backend().to_string(), &env);
+        self.as_mut().rust_mut().ai_backend = backend;
         self.as_mut()
             .set_backend_name(QString::from(backend.name()));
         hyperbox_analytics::record(hyperbox_analytics::Event::FeatureUsed {
@@ -1250,7 +1262,7 @@ impl qobject::SignatureEditor {
             .start(qt, spec, Self::ai_update, Self::ai_done);
         if let Err(error) = started {
             self.as_mut().set_ai_phase(QString::from("error"));
-            let text = ai_run::error_text(backend.name(), &error, "signature");
+            let text = ai_run::error_text(backend, &error, "signature");
             self.set_ai_error(QString::from(text.as_str()));
         }
     }
@@ -1345,8 +1357,7 @@ impl qobject::SignatureEditor {
             }
             Err(error) => {
                 log::info!("signature: the AI run ended: {error}");
-                let text =
-                    ai_run::error_text(&self.backend_name().to_string(), &error, "signature");
+                let text = ai_run::error_text(self.rust().ai_backend, &error, "signature");
                 self.as_mut().set_ai_error(QString::from(text.as_str()));
                 self.set_ai_phase(QString::from("error"));
             }

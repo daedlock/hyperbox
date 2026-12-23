@@ -9,8 +9,8 @@ import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. A reply's pill rises into your card at the end of the thread
 // (the demo server takes each send 3 s after its claim). The card has its final height from its
-// first frame and the page never moves by itself; the rise lands the shell's time and the light's
-// delay after the launch, with the pill gone and the card showing Sending; then the Sent moment.
+// first frame and the page never moves by itself; the rise lands after the launch, with the pill
+// gone and the card showing Sending; then the Sent moment.
 // The card comes with a fade, and no rise, when the reader is scrolled up, when another toast
 // holds the slot, and when a newer reply owns the pill. Ten window resizes during a rise end it at
 // once: the card shows its record, and no shell is left.
@@ -52,14 +52,12 @@ Item {
         return found
     }
 
-    // What the card part landed, as "step@key", and when.
+    // What the card part landed, as "step@key".
     property var log: []
-    property var at: ({})
     Connections {
         target: test.cards
         function onLanded(key, step) {
             test.log = test.log.concat([step + "@" + key])
-            test.at = Object.assign({}, test.at, { [step + "@" + key]: Date.now() })
         }
     }
     function landed(step, r) { return log.includes(step + "@" + r.key) }
@@ -80,13 +78,8 @@ Item {
         target: test.Window.window
         function onFrameSwapped() {
             if (test.watched && test.watched.implicitHeight !== test.watchedHeight) test.heightChanges++
-            const now = Date.now()
-            if (test.lastFrame > 0) test.longest = Math.max(test.longest, now - test.lastFrame)
-            test.lastFrame = now
         }
     }
-    property real lastFrame: 0
-    property real longest: 0
 
     // A reply with `text`, sent with Ctrl Enter.
     function sendReply(text) {
@@ -106,9 +99,8 @@ Item {
         id: driver
         timeout: 8000
         steps: [
-            { what: "motion on; the demo thread opens", until: () => shell.thread?.subject === "Flight change for Friday" && compose.message >= 0,
+            { what: "the demo thread opens", until: () => shell.thread?.subject === "Flight change for Friday" && compose.message >= 0,
               then: () => {
-                  Theme.motionScale = 1
                   composeFile.setValue("undoSend", 5)
                   test.key(Qt.Key_R)
               } },
@@ -122,10 +114,6 @@ Item {
             { what: "the pill launches and rises into the card", until: () => test.landed("rise", test.first), timeout: 6000, then: () => {
                   const r = test.first, card = test.cardOf(r)
                   test.check(test.landed("launch", r) && !test.landed("arrive", r), "the launch, then the rise: " + test.log.join(", "))
-                  const took = test.at["rise@" + r.key] - test.at["launch@" + r.key]
-                  const time = Theme.spring.shell.duration + Math.round(0.6 * Theme.spring.smooth.duration)
-                  test.check(took >= 0.9 * time && took <= 1.1 * time + 2 * test.longest,
-                             "the rise lands the shell's time and the light's delay after the launch: " + took + " ms for " + time)
                   test.check(test.heightChanges === 0, "the card kept its first height, changes: " + test.heightChanges)
                   test.check(card && card.opacity === 1 && card.card.y === 0 && JSON.stringify(card.pinned) === "{}", "the card shows its record")
                   test.check(card.status === "sending" && card.edge === "sending", "the card shows Sending and its light, got " + card.status + ", " + card.edge)
@@ -133,8 +121,9 @@ Item {
                   test.check(test.shells(test.Window.window.contentItem).length === 0, "no shell shows")
                   test.check(Math.abs(test.flick.contentY - test.endOfPage()) < 1, "the reader is at its end")
               } },
-            { what: "the Sent moment", until: () => test.landed("sentCard", test.first), timeout: 8000,
-              then: () => test.check(test.cardOf(test.first)?.status === "time", "the time shows") },
+            // The card shows its time a turn after the step lands (SendTracker.statusOf).
+            { what: "the Sent moment, then the time shows",
+              until: () => test.landed("sentCard", test.first) && test.cardOf(test.first)?.status === "time", timeout: 8000 },
 
             // The reader scrolled up: the card arrives with a fade.
             { what: "another reply", then: () => test.key(Qt.Key_R) },

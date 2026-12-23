@@ -82,7 +82,6 @@ Item {
             // ---- First run: Other provider to the inbox ----
             { what: "the chooser", until: () => first.settled && first.view === "welcome" && first.googleButton.activeFocus,
               then: () => {
-                  Theme.motionScale = 1
                   first.syncWaitMax = 0
                   test.scene = first.sceneItem
                   test.sceneY = test.sceneTop(first)

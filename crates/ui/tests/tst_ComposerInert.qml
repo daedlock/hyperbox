@@ -177,7 +177,6 @@ Item {
                   check(!sheet.visible, "closed at once")
                   const scrim = test.scrim()
                   check(!scrim || scrim.opacity === 0 || !scrim.visible, "its dim gone at once")
-                  Theme.motionScale = 1
                   sheet.open()
                   check(!sheet.opened, "a normal open still moves in")
               } },

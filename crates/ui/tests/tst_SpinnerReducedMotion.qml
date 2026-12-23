@@ -27,7 +27,6 @@ Item {
                   if (test.labelOf(decorative).visible) driver.fail("a decorative spinner shows its label")
                   if (decorative.implicitWidth !== 0) driver.fail("a decorative spinner takes " + decorative.implicitWidth + " px")
                   if (!test.labelOf(alone).visible || alone.implicitWidth === 0) driver.fail("a spinner alone lost its label")
-                  Theme.motionScale = 1
               } },
         ]
     }

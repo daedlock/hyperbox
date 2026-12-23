@@ -100,9 +100,12 @@ settings! {
     RemoteImageSenders = "remote_image_senders": Count,
     Gravatar = "gravatar": Bool,
     CompanyLogos = "company_logos": Bool,
+    SenderFaces = "sender_faces": Choice(&[
+        "initials", "notionists", "lorelei", "open_peeps", "thumbs", "pixel_art", "shapes", "glass",
+    ]),
     // AI
     Ai = "ai": Bool,
-    AiBackend = "ai_backend": Choice(&["auto", "claude", "codex", "agy"]),
+    AiBackend = "ai_backend": Choice(&["auto", "claude", "codex", "opencode", "agy"]),
     // The models of `hyperbox_ai::AiBackend::models` (a test in the app checks them); a model
     // this list does not name, never its id, goes as `other`.
     AiModel = "ai_model": Choice(&[
@@ -112,6 +115,7 @@ settings! {
     Agents = "agents": Count,
     // Advanced
     PreparedPages = "prepared_pages": Count,
+    SearchOnServer = "search_on_server": Bool,
 }
 
 /// The settings the app gave, each value checked against its rule.

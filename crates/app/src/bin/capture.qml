@@ -24,6 +24,18 @@ Window {
         Qt.exit(2)
     }
 
+    // A QML test checks what the app does, never how it moves: it runs with reduced motion
+    // (scale 0), as a still capture does, and cannot turn motion on (owner, 2026-12-21). Only a
+    // test marked `// motion: <why>` may: one of input that moves (a glide, a stretch, a page
+    // that follows the fingers), of the motion setting itself, or that a hidden part runs no
+    // animation. hyperbox-capture.rs sets this.
+    readonly property bool motionLocked: false
+    Connections {
+        target: Theme
+        enabled: root.motionLocked
+        function onMotionScaleChanged() { if (Theme.motionScale !== 0) Theme.motionScale = 0 }
+    }
+
     Component.onCompleted: {
         Theme.motionScale = 0 // a capture is a still: no transition may be half done
         Format.locale = Qt.locale("en_GB") // 24-hour times, day-month dates (TZ=UTC is set too)

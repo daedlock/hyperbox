@@ -5,11 +5,11 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Exercise the shipped popups and keyboard controls, including a second input during the fade.
+// Exercise the shipped popups and keyboard controls.
 // The event editor has no disclosure since 96e63a5a: its guests are chips, as on the
 // EventCreate artboard.
-// The height is set once per change (docs/adr/0012): full at the start of an opening, given back
-// at the end of a closing; the content fades, and a reversal starts from the opacity on screen.
+// The height is set once per change (docs/adr/0012): an open disclosure rests at its full height,
+// and a closed one gives its height back and unloads its content.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -17,13 +17,8 @@ Item {
     property var popup
     property var header
     property var body
-    property var retainedItem
     property real headerTop
-    property real startedAt
     property real collapsedHeight
-    // The motion phases run four times slower than full motion: the reversal checks must act while
-    // a fade runs, and a slow software renderer (CI) can finish a 100 ms fade between two ticks.
-    readonly property real slow: 4
     readonly property var event: ({
         key: "motion", title: "Weekly planning", calendar: "Team", account: "Example",
         startMs: new Date(2026, 10, 12, 12).getTime(), endMs: new Date(2026, 10, 12, 13).getTime(),
@@ -54,12 +49,8 @@ Item {
         check(header.activeFocus, "keyboard focus stays on the disclosure")
         const icon = find(header, i => i.name === "chevron-right")
         check(icon && Math.abs(icon.rotation - 90 * body.progress) < 1, "chevron follows the disclosure state")
-        check(body.moving && Math.abs(body.implicitHeight - fullHeight()) < 1, "the full height is held while the content fades")
     }
-    Component.onCompleted: {
-        Theme.motionScale = 0
-        details.showFor(anchor, event, Qt.point(0,0))
-    }
+    Component.onCompleted: details.showFor(anchor, event, Qt.point(0,0))
     // The same steps run for the invitation (section 0), then for the guests (section 1).
     function sectionSteps() {
         return [
@@ -80,55 +71,26 @@ Item {
               then: () => {
                   headerTop = headerY()
                   collapsedHeight = popup.height
-                  Theme.motionScale = slow
                   toggle()
-                  check(body.progress === 1 && body.item, "an opening loads its content at once")
+                  check(body.progress === 1 && !body.moving && body.item, "an opening loads its content at once")
                   checkFrame()
-                  startedAt = Date.now()
               } },
-            // Halfway through the fade in, toggle again: the fade out starts from the opacity on screen.
-            { what: "halfway through the fade in", until: () => Date.now() - startedAt >= Theme.duration.base * slow / 2,
+            { what: "the disclosure is open",
               then: () => {
                   checkFrame()
-                  retainedItem = body.item
-                  toggle()
-                  // The fade runs on the render thread: its value on screen is not readable here.
-                  check(body.progress === 0 && body.item === retainedItem, "reversal keeps the content")
-                  checkFrame()
-                  startedAt = Date.now()
-              } },
-            { what: "a quarter through the fade out", until: () => Date.now() - startedAt >= Theme.duration.exit * slow / 4,
-              then: () => {
-                  checkFrame()
-                  toggle()
-                  check(body.item === retainedItem && body.progress === 1, "reversing a close reuses content")
-              } },
-            { what: "the opening ends", until: () => !body.moving,
-              then: () => {
-                  check(body.progress === 1 && body.item.parent.opacity === 1 && Math.abs(body.height - fullHeight()) < 1
+                  check(body.item.parent.opacity === 1 && Math.abs(body.height - fullHeight()) < 1
                         && popup.height >= collapsedHeight + body.height - 1, "an opened disclosure rests at its full height")
                   toggle()
-                  check(body.progress === 0 && Math.abs(body.implicitHeight - fullHeight()) < 1, "a closing keeps its height until the fade ends")
+                  check(body.progress === 0 && !body.moving && !body.item, "a closing unloads its content at once")
               } },
-            { what: "the closing ends", until: () => !body.moving,
+            { what: "the disclosure is closed again",
               then: () => {
+                  checkFrame()
                   check(body.implicitHeight === 0 && !body.item, "a closed disclosure gives its height back and unloads")
-                  console.info("Calendar disclosure", section, "closed")
-                  Theme.motionScale = 0
-                  check(body.progress === 0 && !body.moving && !body.item, "a closed disclosure stays unloaded")
-              } },
-            { what: "reduced motion opens",
-              then: () => {
                   check(Math.abs(popup.height - collapsedHeight) < 1, "popup returns to its resting height")
-                  toggle()
-                  check(body.progress === 1 && !body.moving && body.item, "reduced motion opens synchronously")
-              } },
-            { what: "reduced motion closes",
-              then: () => {
-                  toggle()
-                  check(body.progress === 0 && !body.item && !body.moving, "reduced motion closes synchronously")
+                  console.info("Calendar disclosure", section, "closed")
                   if (++section === 2 && driver.busy)
-                      console.info("PASS: details invitation and details guests disclose with a reversible fade and one layout")
+                      console.info("PASS: details invitation and details guests disclose with one layout")
               } },
         ]
     }

@@ -3,10 +3,12 @@
 
 mod betterbird;
 mod claws;
+mod emclient;
 mod evolution;
 mod geary;
 mod kmail;
 mod mozilla;
+mod outlook;
 mod seamonkey;
 mod thunderbird;
 
@@ -23,6 +25,8 @@ pub static CLIENTS: &[&dyn MailClient] = &[
     &kmail::KMail,
     &evolution::Evolution,
     &claws::ClawsMail,
+    &outlook::Outlook,
+    &emclient::EmClient,
 ];
 
 /// The kind of an account on this host: Gmail and Microsoft hosts get their own sign-in.

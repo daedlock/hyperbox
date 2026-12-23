@@ -283,7 +283,9 @@ Item {
                   click(flow.primaryButton)
               } },
             // The person does not allow Hyperbox in Google's page, and takes an app password.
-            { what: "Google: not allowed", until: () => flow.step === "google",
+            // The demo's own refusal comes from another thread: this answer waits for it, else it
+            // would replace the page.
+            { what: "Google: not allowed", until: () => flow.step === "google" && flow.googleError !== null,
               then: () => MailService.googleSignIn(-1, "denied", "You did not allow Hyperbox to read your mail.", "", "") },
             { what: "the refusal page offers an app password, and Skip",
               until: () => flow.settled && flow.googleError !== null && flow.appPasswordButton && flow.appPasswordButton.visible,
@@ -379,7 +381,7 @@ Item {
                   check(!flow.importCard.visible && flow.importReveal === 0, "no card")
                   check(!flow.importCard.parent.visible, "no space for it")
               } },
-            { what: "one app in two installs: each group says its install, or its folder when that is not enough",
+            { what: "one app in two installs (the Microsoft Store too): each group says its install, or its folder when that is not enough",
               then: () => {
                   const group = (app, install, profile, place) => ({ app: app, name: app === "geary" ? "Geary" : "Thunderbird",
                       install: install, place: place, profile_name: profile, accounts: [test.account(app + install + place.length + "@example.org",
@@ -388,12 +390,13 @@ Item {
                                    group("thunderbird", "flatpak", "", "~/.var/app/org.mozilla.thunderbird/.thunderbird/b.default"),
                                    group("thunderbird", "flatpak", "", "~/.var/app/org.mozilla.thunderbird_esr/.thunderbird/c.default"),
                                    group("thunderbird", "snap", "second", "~/snap/thunderbird/current/.config/thunderbird/d.second"),
+                                   group("thunderbird", "store", "", "~\\AppData\\Local\\Packages\\MozillaThunderbird.MZLA_h5892qc0xkpca\\LocalCache\\Roaming\\Thunderbird\\Profiles\\e.default"),
                                    group("geary", "flatpak", "", "~/.var/app/org.gnome.Geary/config/geary")]
                   const captions = flow.mailApps.map(app => flow.importList.caption(app))
                   check(JSON.stringify(captions) === JSON.stringify(["Thunderbird",
                         "Thunderbird · Flatpak · ~/.var/app/org.mozilla.thunderbird/.thunderbird/b.default",
                         "Thunderbird · Flatpak · ~/.var/app/org.mozilla.thunderbird_esr/.thunderbird/c.default",
-                        "Thunderbird · Snap · second", "Geary"]),
+                        "Thunderbird · Snap · second", "Thunderbird · Microsoft Store", "Geary"]),
                         "the captions, got " + JSON.stringify(captions))
               } },
         ]

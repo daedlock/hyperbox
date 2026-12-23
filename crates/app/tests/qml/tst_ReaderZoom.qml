@@ -1,3 +1,4 @@
+// motion: the list stretches past its top under the fingers: input that moves
 import QtQuick
 import QtTest
 import Hyperbox

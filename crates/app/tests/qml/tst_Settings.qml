@@ -51,6 +51,7 @@ Item {
     Main { id: main }
     // The file the composer reads Undo send from at each send.
     Settings { id: composeFile; location: AppInfo.settingsFile; category: "compose" }
+    Settings { id: lookFile; location: AppInfo.settingsFile; category: "appearance" }
     // Found once when its page shows, never a binding: a binding that walks the item tree runs the
     // walk again on every change of any `visible` or `children` it read, so each page change took
     // seconds (the test took 151 s and the runner killed it at 90 s).
@@ -137,6 +138,20 @@ Item {
               } },
             { what: "Light again", until: () => Theme.current === "system-light",
               then: () => {
+                  const counts = test.named("sidebarCounts")
+                  check(counts.value === "new" && !test.shell.countUnread, "New mail is the default count")
+                  test.click(counts.trigger)
+              } },
+            { what: "the Sidebar counts list opens", until: () => test.named("sidebarCounts").list?.opened,
+              then: () => test.click(test.find(test.named("sidebarCounts").list.contentItem, "All unread mail")) },
+            { what: "All unread mail reaches the sidebar and the file at once",
+              until: () => test.shell.countUnread && lookFile.value("sidebarCounts", "") === "unread" && !test.named("sidebarCounts").list.visible,
+              then: () => {
+                  check(test.shell.sidebarTotal === test.shell.unreadTotal, "the sidebar counts unread threads")
+                  // A value from another version.
+                  test.settings.appearance.sidebarCounts = "other"
+                  check(test.named("sidebarCounts").value === "new" && !test.shell.countUnread, "an unknown value is New mail")
+                  test.settings.appearance.sidebarCounts = "new"
                   check(test.pages.densityControl.value === "compact", "Compact is the default density")
                   test.click(test.find(test.pages.densityControl, "Comfortable"))
               } },
@@ -221,10 +236,28 @@ Item {
             { what: "Load remote images turns on", until: () => !test.settings.privacy.blockRemoteImages && !test.shell.blockRemoteImages,
               then: () => test.click(test.pages.remoteImages) },
             { what: "remote images are blocked again", until: () => test.settings.privacy.blockRemoteImages,
-              then: () => test.click(test.named("gravatarSwitch")) },
+              then: () => test.nav("General") },
+            { what: "General shows the sender photos", until: () => test.settings.section === "General" && !!test.named("gravatarSwitch") && !test.pages.stack.busy,
+              then: () => {
+                  Scroll.reveal(test.named("senderFacesChoice"))
+                  test.click(test.named("gravatarSwitch"))
+              } },
             { what: "Gravatar photos turn on", until: () => test.settings.privacy.gravatar,
               then: () => test.click(test.named("gravatarSwitch")) },
             { what: "Gravatar photos turn off", until: () => !test.settings.privacy.gravatar,
+              then: () => {
+                  const faces = test.named("senderFacesChoice")
+                  check(faces.value === "initials" && test.shell.senderFaces === "initials", "a sender with no photo shows initials by default")
+                  test.click(faces.cards.itemAt(4))
+              } },
+            { what: "a face style reaches the mail", until: () => test.settings.privacy.senderFaces === "thumbs" && test.shell.senderFaces === "thumbs",
+              then: () => {
+                  check(test.named("senderFacesChoice").activeFocus, "the choice has the focus")
+                  events.keyClick(Qt.Key_Right, Qt.NoModifier, -1)
+              } },
+            { what: "Right takes the next style", until: () => test.settings.privacy.senderFaces === "pixel-art-neutral",
+              then: () => events.keyClick(Qt.Key_Home, Qt.NoModifier, -1) },
+            { what: "Home takes the initials", until: () => test.settings.privacy.senderFaces === "initials" && test.shell.senderFaces === "initials",
               then: () => test.nav("Notifications") },
             { what: "Notifications shows", until: () => test.settings.section === "Notifications" && !!test.named("notifyScope") && !test.pages.stack.busy,
               then: () => test.click(test.named("notifyScope").trigger) },

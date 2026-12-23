@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Shapes
 import Hyperbox.Ui
 
 // A Lucide outline icon from Icons.qml: Icon { name: "archive"; size: 16; color: … }.
@@ -15,8 +14,8 @@ Item {
     // icon comes from (AccountMark), saved with the account.
     property string path
     property int size: 16
-    // Stroke width on the 24 px grid. "more" is three dots, drawn as thick round points.
-    property real stroke: name === "more" ? 3 : 1.75
+    // Stroke width on the 24 px grid. "more" and "grip-vertical" are dots, drawn as round points.
+    property real stroke: name === "more" ? 3 : name === "grip-vertical" ? 2.6 : 1.75
     property color color: Theme.fgMuted
     readonly property color ink: name === "star-fill" ? Theme.star : color
 
@@ -37,35 +36,10 @@ Item {
     property bool shown: false
     onVisibleChanged: if (visible) shown = true
     Component.onCompleted: if (visible) shown = true
-    Repeater {
-        model: root.shown && root.path === "" ? root.brand ?? [] : []
-        Shape {
-            required property var modelData
-            anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                scale: Qt.size(root.size / 48, root.size / 48)
-                strokeColor: "transparent"
-                fillColor: modelData.color ?? root.color
-                PathSvg { path: modelData.path }
-            }
-        }
-    }
-
+    // From a file, not a Component here: a hidden icon then holds only the Loader.
     Loader {
         anchors.fill: parent
-        active: root.shown && (root.brand === null || root.path !== "")
-        sourceComponent: Shape {
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                scale: Qt.size(root.size / 24, root.size / 24)
-                strokeColor: root.ink
-                strokeWidth: root.stroke * root.size / 24
-                fillColor: root.name.endsWith("-fill") ? root.ink : "transparent"
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-                PathSvg { path: root.path !== "" ? root.path : Icons.paths[root.name] ?? "" }
-            }
-        }
+        active: root.shown
+        source: root.brand === null || root.path !== "" ? "IconOutline.qml" : "IconBrand.qml"
     }
 }

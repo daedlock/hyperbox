@@ -35,14 +35,23 @@ fn fake_chain_remote(dir: &Path, server: &MockServer) -> Resolver {
 const LOGOS: Policy = Policy {
     logos: true,
     gravatar: false,
+    faces: None,
     offline: false,
 };
 
 const BOTH: Policy = Policy {
     logos: true,
     gravatar: true,
+    faces: None,
     offline: false,
 };
+
+fn with_faces(style: FaceStyle) -> Policy {
+    Policy {
+        faces: Some(style),
+        ..BOTH
+    }
+}
 
 fn favicon_hit() -> ResponseTemplate {
     ResponseTemplate::new(200)
@@ -72,6 +81,7 @@ async fn sender_fixture_contacts_policy_and_offline_cache() {
     let policy = Policy {
         logos: true,
         gravatar: true,
+        faces: None,
         offline: false,
     };
 
@@ -219,6 +229,7 @@ async fn sender_fixture_gravatar_fallback_sends_only_the_hash() {
     let policy = Policy {
         logos: true,
         gravatar: true,
+        faces: None,
         offline: false,
     };
     assert!(
@@ -492,7 +503,7 @@ async fn dicebear_gets_a_salted_hash_and_only_the_sources_hear_of_a_sender() {
         .expect(1)
         .mount(&server)
         .await;
-    Mock::given(path("/dicebear"))
+    Mock::given(path("/dicebear/notionists-neutral/png"))
         .respond_with(ResponseTemplate::new(200).set_body_bytes(png(64, 64)))
         .expect(1)
         .mount(&server)
@@ -500,7 +511,7 @@ async fn dicebear_gets_a_salted_hash_and_only_the_sources_hear_of_a_sender() {
 
     assert!(
         resolver
-            .resolve("work", email, BOTH)
+            .resolve("work", email, with_faces(FaceStyle::Notionists))
             .await
             .unwrap()
             .is_some()
@@ -509,7 +520,10 @@ async fn dicebear_gets_a_salted_hash_and_only_the_sources_hear_of_a_sender() {
     // A shared mail domain gets no favicon request, and no request names the address.
     assert_eq!(
         requested(&server).await,
-        [format!("/avatar/{gravatar}"), "/dicebear".to_owned()]
+        [
+            format!("/avatar/{gravatar}"),
+            "/dicebear/notionists-neutral/png".to_owned()
+        ]
     );
     let requests = server.received_requests().await.unwrap();
     let seed = requests[1]
@@ -528,4 +542,59 @@ async fn dicebear_gets_a_salted_hash_and_only_the_sources_hear_of_a_sender() {
     let other = tempdir().unwrap();
     let other = Resolver::new(other.path(), Arc::new(()), None).unwrap();
     assert_ne!(other.salt, resolver.salt);
+}
+
+#[tokio::test]
+async fn faces_do_not_need_gravatar_and_each_style_has_its_own_picture() {
+    let dir = tempdir().unwrap();
+    let server = MockServer::start().await;
+    let resolver = fake_chain_remote(dir.path(), &server);
+    // Each style answers a picture of its own height, so a mixed-up cache shows.
+    for (height, style) in (1..).zip(FaceStyle::ALL) {
+        Mock::given(path(format!("/dicebear/{}/png", style.as_str())))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(png(96, height)))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let resolve = |faces, offline| {
+        let policy = Policy {
+            faces,
+            offline,
+            ..Policy::default()
+        };
+        resolver.resolve("work", "person@example.com", policy)
+    };
+
+    for offline in [false, true] {
+        for (height, style) in (1..).zip(FaceStyle::ALL) {
+            let face = resolve(Some(style), offline).await.unwrap().unwrap();
+            let face = image::load_from_memory_with_format(&face, ImageFormat::Png).unwrap();
+            assert_eq!(face.height(), height, "{style:?}, offline {offline}");
+        }
+    }
+    assert!(resolve(None, false).await.unwrap().is_none());
+
+    // Only a line drawing asks for a ground, and Gravatar hears of nobody.
+    for request in server.received_requests().await.unwrap() {
+        let drawing = ["notionists", "lorelei", "open-peeps"]
+            .iter()
+            .any(|style| request.url.path().contains(style));
+        let ground = request
+            .url
+            .query_pairs()
+            .any(|(k, _)| k == "backgroundColor");
+        assert_eq!(ground, drawing, "{}", request.url);
+        assert!(request.url.path().starts_with("/dicebear/"));
+    }
+}
+
+#[test]
+fn a_face_style_is_one_of_the_list() {
+    for style in FaceStyle::ALL {
+        assert_eq!(FaceStyle::parse(style.as_str()), Some(style));
+    }
+    for other in ["", "initials", "adventurer", "../thumbs", "Thumbs"] {
+        assert_eq!(FaceStyle::parse(other), None, "{other}");
+    }
 }

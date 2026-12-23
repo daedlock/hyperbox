@@ -203,6 +203,7 @@ FocusScope {
     }
 
     property bool gravatar: false
+    property string senderFaces: "initials"
     property bool demoMode: MailService.nowMs > 0
 
     // The bookings list in place of the week (artboard BookAppBookings): "bookings", "" for the
@@ -1452,6 +1453,7 @@ FocusScope {
         id: details; active: false
         sourceComponent: EventDetailsCard {
             gravatar: root.gravatar
+            senderFaces: root.senderFaces
             bookingFor: event => root.bookingOf(event)
             onBookingRequested: (id, action) => { close(); root.openBooking("bookings", id, action) }
             onBookingDone: text => { actionToast.message = text; actionToast.show() }

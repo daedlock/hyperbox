@@ -48,7 +48,6 @@ Item {
         height: 800
         AppShell { id: shell; anchors.fill: parent }
     }
-    Component.onCompleted: Theme.motionScale = 1
 
     // What screen readers heard of the app's pill, and the thread list's rows on the way.
     property var heard: []

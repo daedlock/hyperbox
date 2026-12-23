@@ -95,7 +95,6 @@ Item {
               until: () => week.shownMode === "week" && !range.moving,
               then: () => {
                   check(day(week.viewDate) === test.expected, "the date under the fingers: " + day(week.viewDate) + ", want " + test.expected)
-                  Theme.motionScale = 1
               } },
         ]
     }

@@ -107,6 +107,7 @@ impl Provider {
     pub async fn dicebear(
         &self,
         client: &Client,
+        style: crate::FaceStyle,
         seed: &str,
         permit: tokio::sync::OwnedSemaphorePermit,
     ) -> io::Result<Option<Vec<u8>>> {
@@ -117,8 +118,14 @@ impl Provider {
         }
         let size = THUMB_SIZE.to_string();
         let response = client
-            .get(&self.base)
+            .get(format!("{}/{}/png", self.base, style.as_str()))
             .query(&[("seed", seed), ("size", size.as_str())])
+            .query(
+                &style
+                    .background()
+                    .map(|color| ("backgroundColor", color))
+                    .as_slice(),
+            )
             .send()
             .await
             .map_err(|_| {

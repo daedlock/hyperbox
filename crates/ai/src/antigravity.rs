@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::acp::{self, AcpSpec};
 use crate::backend::AiBackend;
+use crate::command::Program;
 use crate::env::Env;
 use crate::error::{AiError, FailKind, classify_text};
 use crate::run::{Run, run_short};
@@ -36,8 +37,11 @@ impl Driver for Antigravity {
 
     fn status(&self) -> BoxFuture<'_, BackendStatus> {
         Box::pin(async move {
-            let Some(program) = self.env.find(AiBackend::Antigravity) else {
-                return BackendStatus::not_installed(AiBackend::Antigravity);
+            let program = match self.env.program(AiBackend::Antigravity) {
+                Ok(program) => program,
+                Err(missing) => {
+                    return BackendStatus::not_installed(AiBackend::Antigravity, missing);
+                }
             };
             let cwd = self
                 .env
@@ -98,7 +102,7 @@ impl Driver for Antigravity {
 
     fn models(&self) -> BoxFuture<'_, Vec<ModelOption>> {
         Box::pin(async move {
-            let Some(program) = self.env.find(AiBackend::Antigravity) else {
+            let Ok(program) = self.env.program(AiBackend::Antigravity) else {
                 return Vec::new();
             };
             let cwd = self
@@ -209,7 +213,7 @@ pub(crate) fn is_supported_version(version: &str) -> bool {
 /// error, timeout, or unparseable output so isolation guarantees are never bypassed on an unknown
 /// or outdated version.
 async fn check_min_version(
-    program: &Path,
+    program: &Program,
     cwd: &Path,
     vars: &[(OsString, OsString)],
 ) -> Result<(), AiError> {
@@ -247,7 +251,7 @@ async fn check_min_version(
 /// hooks from `~/.gemini/config/plugins/` and `~/.gemini/config/hooks.json` even under
 /// `--include-default-customizations=false` and `--app-data-dir`.
 async fn ensure_no_user_hooks_or_plugins(
-    program: &Path,
+    program: &Program,
     cwd: &Path,
     vars: &[(OsString, OsString)],
 ) -> Result<(), AiError> {
@@ -403,12 +407,13 @@ fn ensure_isolated_agent(cwd: &Path) -> Result<(), AiError> {
 }
 
 async fn run_models_probe(
-    program: &Path,
+    program: &Program,
     cwd: &Path,
     vars: &[(OsString, OsString)],
 ) -> Option<(Option<i32>, String, String)> {
-    let mut cmd = tokio::process::Command::new(program);
-    cmd.arg("models")
+    let mut cmd = tokio::process::Command::new(&program.path);
+    cmd.args(&program.args)
+        .arg("models")
         .current_dir(cwd)
         .env_clear()
         .envs(vars.iter().map(|(k, v)| (k, v)))

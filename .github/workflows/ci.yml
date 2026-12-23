@@ -4,17 +4,17 @@
 #
 #   pull_request  From a branch of this repo: the gate on our runner, on the pull request merged
 #                 onto main (clippy, tests, the QML tests that use what changed), in a container
-#                 with a warm cache. From a fork: GitHub's own runner, formatting and the plain
-#                 Rust crates (no Qt); fork code never runs on our machines.
-#   push to main  The whole gate on main itself, every QML test too, so a break between two pull
-#                 requests shows at once, and the cache follows main. The same each night.
+#                 with a warm cache. A change that needs no Qt (docs, packaging) runs on GitHub's
+#                 own runner, so it does not wait for ours. From a fork: always GitHub's runner,
+#                 formatting and the plain Rust crates (no Qt); fork code never runs on our machines.
+#   each night    The whole gate on main, every QML test too: it shows a break between two pull
+#                 requests that passed alone. A push to main runs nothing: its pull request ran
+#                 the gate on the same merge.
 #
 # `ci-ok` is the one required check: a pull request merges only when it passes.
 name: CI
 on:
   pull_request:
-    branches: [main]
-  push:
     branches: [main]
   schedule:
     - cron: "30 2 * * *"
@@ -29,10 +29,26 @@ env:
   # The same version as packaging/ci/Dockerfile.
   RUST_VERSION: "1.95.0"
 jobs:
+  # What a pull request needs: `qt` sends it to our runner, the only one with Qt.
+  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      qt: ${{ steps.plan.outputs.qt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        run: python3 tools/ci.py --plan --base ${{ github.event.pull_request.base.sha }}
+
   # Pull requests from forks: GitHub's runner, never ours. Fork code must not run where Plane and
-  # the release keys live.
+  # the release keys live. And our own pull requests that need no Qt.
   quick:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+    needs: plan
+    if: github.event.pull_request.head.repo.full_name != github.repository || needs.plan.outputs.qt == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -57,9 +73,12 @@ jobs:
       - name: Checks
         run: python3 tools/ci.py --base origin/${{ github.base_ref }} --no-qt --step fmt --step clippy --step test
 
-  # Pull requests from our own branches, and main: the gate on our runner.
+  # Pull requests from our own branches that need Qt, and main: the gate on our runner.
   gate:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: plan
+    if: >-
+      !cancelled() && (github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository && needs.plan.outputs.qt == 'true'))
     runs-on: [self-hosted, Linux, X64, hyperbox-ci]
     timeout-minutes: 60
     steps:
@@ -79,8 +98,8 @@ jobs:
           echo "TARGET=/cache/target-$hash" >> "$GITHUB_ENV"
       - name: Gate
         env:
-          # A pull request checks what it changes (its checkout is the merge onto main); main
-          # and the nightly run check everything.
+          # A pull request checks what it changes (its checkout is the merge onto main); the
+          # nightly run checks everything.
           BASE: ${{ github.event.pull_request.base.sha }}
           FULL: ${{ github.event_name != 'pull_request' && '--full' || '' }}
         run: |
@@ -96,12 +115,14 @@ jobs:
 
   ci-ok:
     if: always()
-    needs: [quick, gate]
+    needs: [plan, quick, gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: All checks passed
+        # Exactly one of the two ran and passed. Two skipped jobs (the plan failed) are no pass.
         run: |
-          for result in "${{ needs.quick.result }}" "${{ needs.gate.result }}"; do
-            case "$result" in success|skipped) ;; *) echo "a check did not pass: $result"; exit 1 ;; esac
-          done
+          case "${{ needs.quick.result }} ${{ needs.gate.result }}" in
+            "success skipped" | "skipped success") ;;
+            *) echo "a check did not pass: plan ${{ needs.plan.result }}, quick ${{ needs.quick.result }}, gate ${{ needs.gate.result }}"; exit 1 ;;
+          esac

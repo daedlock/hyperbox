@@ -158,7 +158,6 @@ Item {
             ...test.frameSteps("light"),
             { what: "a card's edge", then: () => {
                   Theme.current = "dark"
-                  Theme.motionScale = 1
                   card.visible = true
                   test.check(test.edgeOf(card) === null, "a card with no edge makes no light")
                   card.edge = "sending"

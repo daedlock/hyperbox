@@ -71,7 +71,6 @@ Item {
     }
 
     Component.onCompleted: {
-        Theme.motionScale = 1
         show(10)
     }
     StepDriver {

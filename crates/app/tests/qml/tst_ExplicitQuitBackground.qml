@@ -40,8 +40,10 @@ Item {
         id: driver
         windows: [mainWindow.item]
         steps: [
-            { what: "the window shows its accounts",
-              until: () => main?.visible && (test.shell = test.shellOf(main.contentItem))?.nav.accounts.length,
+            // Loaded first: Qt warns about each item that a quit destroys half made.
+            { what: "the window shows its accounts and the open thread",
+              until: () => main?.visible && (test.shell = test.shellOf(main.contentItem))?.nav.accounts.length
+                  && test.shell.thread && test.shell.messageStack?.messages.length > 0,
               then: () => {
                   main.runsInBackground = () => true
                   main.close()

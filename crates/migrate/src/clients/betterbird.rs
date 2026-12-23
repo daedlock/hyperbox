@@ -3,7 +3,7 @@
 use super::mozilla;
 use crate::client::{Base, Files, Location, MailClient, Profile};
 use crate::found::{App, FoundAccount, Install};
-use crate::roots::Platform::{Linux, MacOs};
+use crate::roots::Platform::{Linux, MacOs, Windows};
 use std::path::Path;
 
 pub(super) struct Betterbird;
@@ -44,6 +44,12 @@ impl MailClient for Betterbird {
                 install: Install::Native,
                 base: Base::Home,
                 path: "Library/Thunderbird",
+            },
+            Location {
+                platform: Windows,
+                install: Install::Native,
+                base: Base::AppData,
+                path: "Thunderbird",
             },
         ]
     }

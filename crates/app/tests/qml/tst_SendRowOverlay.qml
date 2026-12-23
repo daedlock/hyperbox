@@ -134,7 +134,6 @@ Item {
         steps: [
             { what: "the inbox is in", until: () => shell.thread && threads.threadCount === 16 && test.list.listView.itemAtIndex(2) !== null,
               then: () => {
-                  Theme.motionScale = 1
                   composeFile.setValue("undoSend", 5)
                   test.thread = threads.threadId(2)
                   test.before = test.shown(test.thread)

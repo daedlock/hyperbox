@@ -26,6 +26,13 @@ Window {
     // (MailService, AccountSetup, Booking, DesktopNotifications, the tray) is made before it is
     // open; a store that does not open shows why, never the demo.
     readonly property bool mailOpen: Startup.ready
+    // Try again on the store's problem screen runs: Startup's problem is empty until it answers.
+    property bool startupRetrying: false
+    Connections {
+        target: Startup
+        function onProblemChanged() { if (Startup.problem !== "") window.startupRetrying = false }
+        function onReadyChanged() { window.startupRetrying = false }
+    }
     // First-run setup shows while there is no account.
     readonly property bool setupNeeded: mailOpen && AccountSetup.needed
     readonly property bool mailReady: mailOpen && !AccountSetup.needed
@@ -145,6 +152,8 @@ Window {
         // The snippet line in the list (View options, Previews).
         property bool previews: true
         property bool dimReadThreads: true
+        // What the sidebar counts: new (new mail since you last looked) | unread (every unread thread).
+        property string sidebarCounts: "new"
         property bool relativeTimestamps: true
         property bool matchHtmlMail: true
         // system (the desktop's setting) | full | reduced
@@ -182,6 +191,8 @@ Window {
         category: "advanced"
         // Collapsed messages whose page loads before a click (MessageStack.preparedPages).
         property int preparedPages: 2
+        // When off, only downloaded mail appears in search results.
+        property bool searchOnServer: true
         // The message text in the person's own editor (TextEditorFlow): the switch, the command
         // (empty: $VISUAL, then $EDITOR), and whether every new message opens there first.
         property bool textEditor: false
@@ -204,17 +215,20 @@ Window {
     // Settings › AI › AI in Hyperbox (docs/adr/0024): off until the person turns it on; an empty
     // backend is the first one that is ready, an empty model the backend's own default. Agents
     // cannot change these (not in AgentSettings' stores).
-    // The person's own keys, beside the built-in ones (the keymap's saved form; KeymapEngine).
+    // The keymap: the preset of built-in keys (empty: none chosen) and the person's own keys beside
+    // them (the keymap's saved form; KeymapEngine).
     Settings {
         id: keyboardSettings
         location: AppInfo.settingsFile
         category: "keyboard"
+        property string preset: ""
         property string keymap: ""
-        Component.onCompleted: KeymapEngine.load(Platform.nativeMenuBar, value("keymap", ""))
+        Component.onCompleted: KeymapEngine.load(Platform.nativeMenuBar, value("preset", ""), value("keymap", ""))
     }
     Connections {
         target: KeymapEngine
         function onSavedChanged() { keyboardSettings.keymap = KeymapEngine.saved }
+        function onSavedPresetChanged() { keyboardSettings.preset = KeymapEngine.savedPreset }
     }
     Settings {
         id: aiSettings
@@ -223,6 +237,8 @@ Window {
         property bool enabled: false
         property string backend: ""
         property string model: ""
+        // The person's own command per backend (AiBackends.commands).
+        property string commands: ""
         // The key was `tool` before the backend had its own name: a saved choice moves once.
         Component.onCompleted: {
             const old = value("tool", "")
@@ -242,6 +258,16 @@ Window {
         property bool blockRemoteImages: true
         property bool gravatar: false
         property bool companyLogos: false
+        // What shows for a sender with no photo: "initials", or a DiceBear style (`FaceStyle`).
+        property string senderFaces: "initials"
+        // Gravatar photos drew the faces too before they had a choice of their own: a person who
+        // had them on keeps them. Written once, so turning Gravatar on later adds no faces.
+        Component.onCompleted: {
+            if (value("senderFaces") !== undefined) return
+            const kept = gravatar ? "notionists-neutral" : "initials"
+            setValue("senderFaces", kept)
+            senderFaces = kept
+        }
     }
 
     Settings {
@@ -342,14 +368,29 @@ Window {
         // The person kept working at the quit's question: a quit from the system that waits
         // for the answer (macOS) gets it.
         function onQuitCancelled() { Platform.cancelQuit() }
-        // The main window was closed while compose windows stayed: the last of them quits as the
-        // main window would have, and a question about unsent mail shows the window again.
-        function onWindowClosed() {
-            const compose = shell.item.compose
-            if (window.visible || compose.windows.length || compose.quitting || window.runsInBackground()) return
-            if (compose.mayQuit()) compose.quit()
-            else window.bringToFront()
+        // The main window was closed while a compose window or a thread's window stayed: the last of
+        // them quits as the main window would have, and a question about unsent mail shows the
+        // window again.
+        function onWindowClosed() { window.secondaryWindowClosed() }
+    }
+    Connections {
+        target: shell.item
+        function onReaderWindowClosed() { window.secondaryWindowClosed() }
+        function onWindowRequested() { window.bringToFront() }
+        // "All mail from …" in a thread's own window: the list of the main window shows it.
+        function onSenderSearchRequested(address) {
+            window.bringToFront()
+            window.onMail(() => {
+                shell.item?.showPage(1)
+                shell.item?.searchSender(address)
+            })
         }
+    }
+    function secondaryWindowClosed() {
+        const compose = shell.item.compose
+        if (window.visible || shell.item.secondaryWindows || compose.quitting || window.runsInBackground()) return
+        if (compose.mayQuit()) compose.quit()
+        else window.bringToFront()
     }
     // The tray glyph is the status (Hyperbox Brand hand-off): paper in the box while the Unified
     // Inbox has new mail (the sidebar's count), an empty box when it is clear. A bar that takes
@@ -705,19 +746,19 @@ Window {
     // Shows the window in front, from the tray.
     function bringToFront() {
         openWindow()
-        show()
         raise()
         requestActivate()
     }
 
     property bool opened: false
-    // A notification, the tray or a launch (instance.cpp) shows a hidden window in the normal
-    // state (owner, 2026-12-02). A hidden window keeps its maximized state, and a tiling desktop
-    // (Hyprland) fills the screen when a window asks to open maximized.
+    // A notification, the tray or a launch (instance.cpp) shows a hidden or minimized window as it
+    // was before: maximized, or in the normal state (#493). No show() after it: that puts a
+    // maximized window in the normal state.
     function openWindow() {
-        if (opened && visible) return
+        if (opened && visible && visibility !== Window.Minimized) return
         if (!opened) placeWindow()
-        showNormal()
+        if (placement.maximized) showMaximized()
+        else showNormal()
         opened = true
     }
     function placeWindow() {
@@ -788,9 +829,9 @@ Window {
             keepInBackground()
             return
         }
-        // A compose window keeps Hyperbox open, as in other mail apps; the last one to close
-        // quits (`onWindowClosed`).
-        if (shell.item?.compose.windows.length) {
+        // A compose window or a thread's window keeps Hyperbox open, as in other mail apps; the
+        // last one to close quits (`secondaryWindowClosed`).
+        if (shell.item?.secondaryWindows) {
             close.accepted = false
             if (shell.item.compose.flushDrafts()) hide()
             return
@@ -801,11 +842,13 @@ Window {
         }
     }
 
-    // Reduced motion keeps fades and stops movement (Theme.fade).
+    // Reduced motion keeps fades and stops movement (Theme.fade). Nothing moves without shaders:
+    // the transitions are drawn with them.
     Binding {
         target: Theme
         property: "motionScale"
-        value: appearanceSettings.motion === "full" ? 1
+        value: !Graphics.shaders ? 0
+            : appearanceSettings.motion === "full" ? 1
             : appearanceSettings.motion === "reduced" ? 0
             : DesktopTheme.motionScale
     }
@@ -848,7 +891,8 @@ Window {
             anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
             calendar: window.calendarOpen && !window.settingsOpen
             settingsCurrent: window.settingsOpen
-            mailCount: shell.item?.newTotal ?? 0
+            mailCount: shell.item?.sidebarTotal ?? 0
+            countUnread: shell.item?.countUnread ?? false
             accounts: shell.item?.singleAccount ? [] : shell.item?.sidebarAccounts ?? []
             scopeIndex: shell.item?.scopeIndex ?? -1
             panelShown: stage.page?.panelShown ?? true
@@ -907,8 +951,10 @@ Window {
                 onDensityRequested: v => appearanceSettings.density = v
                 onPreviewsRequested: on => appearanceSettings.previews = on
                 dimReadThreads: appearanceSettings.dimReadThreads
+                countUnread: appearanceSettings.sidebarCounts === "unread"
                 matchHtmlMail: appearanceSettings.matchHtmlMail
                 defaultReplyAll: composeSettings.defaultReply === "replyAll"
+                searchOnServer: advancedSettings.searchOnServer
                 editorSettings: advancedSettings
                 onEditorSettingsRequested: window.openSettingsSection(qsTr("Advanced"))
                 markExternal: composeSettings.markExternal
@@ -917,6 +963,7 @@ Window {
                 blockRemoteImages: privacySettings.blockRemoteImages
                 gravatar: privacySettings.gravatar
                 companyLogos: privacySettings.companyLogos
+                senderFaces: privacySettings.senderFaces
                 addedAccount: window.added
                 addedCalendars: window.addedCalendars
                 onAddedSeen: {
@@ -960,6 +1007,7 @@ Window {
             Binding { target: calendar.item; property: "workspaceActive"; value: calendar.enabled; when: !!calendar.item }
             Binding { target: calendar.item; property: "workspaceMenuOpen"; value: shell.item?.globalMenusOpen ?? false; when: !!calendar.item }
             Binding { target: calendar.item; property: "gravatar"; value: privacySettings.gravatar; when: !!calendar.item }
+            Binding { target: calendar.item; property: "senderFaces"; value: privacySettings.senderFaces; when: !!calendar.item }
             Binding { target: calendar.item; property: "appRail"; value: windowRail; when: !!calendar.item }
             Binding { target: calendar.item; property: "frameWidth"; value: stage.width - themeEditor.dockWidth; when: !!calendar.item }
             // One account choice for both apps: the calendar shows the account chosen in the rail.
@@ -1084,6 +1132,25 @@ Window {
                 : (shell.item ?? null)
         }
 
+        // The store did not open: why, and the next step, in place of the mail.
+        Loader {
+            id: startupProblem
+            objectName: "startupProblem"
+            anchors.fill: parent
+            active: !window.shuttingDown && !window.mailOpen && (Startup.problem !== "" || window.startupRetrying)
+            sourceComponent: StartupProblem {
+                problem: Startup.problem
+                file: Startup.file
+                folder: Startup.folder
+                detail: Startup.detail
+                busy: window.startupRetrying
+                onRetryRequested: {
+                    window.startupRetrying = true
+                    Startup.retry()
+                }
+            }
+        }
+
         // Add account fades over the app (in when opened, out into the added account's inbox).
         WorkspaceTransition { id: setupFade; shown: window.setupShown; target: setup }
         Loader {
@@ -1173,6 +1240,11 @@ Window {
     KeyAction { action: "app.minimize"; firstKeyInMenu: true; enabled: Platform.nativeMenuBar; onActivated: window.showMinimized() }
     // The entry points of the native menu bar on macOS (MacMenuBar): what the rail, the keys and
     // the palette do, from the menu.
+    // The menu bar is the app's: Edit and Window act on the window in front, which can be a compose
+    // window or a thread's own window.
+    function frontWindow() {
+        return shell.item?.compose.windows.concat(shell.item.readerWindows).find(w => w.active) ?? window
+    }
     function toggleSettings() {
         if (window.settingsOpen) window.closeSettings()
         else window.showSettings(Qt.TabFocusReason)
@@ -1329,7 +1401,12 @@ Window {
         openAtStart()
     }
 
+    // Later in this turn: a change handler of a setting runs before ThemeState's bindings read the
+    // new value, and at motion scale 0 the stage applies at once (reduced motion kept the old theme).
     function applyTheme() {
+        Qt.callLater(applyThemeNow)
+    }
+    function applyThemeNow() {
         if (!appTheme.draft) stage.change(() => appTheme.applyNow())
     }
     // Stock and own themes are in the list, read on a worker: apply again once it is there.

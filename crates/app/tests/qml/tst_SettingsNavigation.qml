@@ -1,3 +1,4 @@
+// motion: it checks the Motion setting itself
 import QtQuick
 import QtTest
 import Hyperbox

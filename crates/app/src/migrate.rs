@@ -7,8 +7,8 @@
 //! `[{app, name, install, place, profile_name, accounts: [{address, name, label, kind, sign_in,
 //! needs_check, check, added, found}]}]`, one entry per app profile that has an account.
 //! - `app` is the client's id (`hyperbox_migrate::App`, "thunderbird"); `name` is the app's own
-//!   name ("Claws Mail"); `install` is `flatpak`, `snap`, or empty for the app installed with the
-//!   system; `place` is the profile's folder, from `~` when it is in the home folder
+//!   name ("Claws Mail"); `install` is `flatpak`, `snap`, `store` (Microsoft Store), or empty for
+//!   the app installed with the system or its own installer; `place` is the profile's folder, from `~` when it is in the home folder
 //!   ("~/.var/app/org.mozilla.thunderbird/.thunderbird/x.default"); `profile_name` is the
 //!   profile's name when the app has several ("default-release"), else empty.
 //! - `address`, `name` (the person's name, or empty) and `label` (the other app's name for the
@@ -31,7 +31,8 @@
 //!
 //! Debug builds only: `HYPERBOX_IMPORT_HOME` is a fake home folder that the scan reads in place
 //! of the person's (the fixtures of `hyperbox-migrate`), for tests and captures, in the demo too.
-//! `HYPERBOX_IMPORT_PLATFORM` (`linux` or `macos`) reads it with that system's folders.
+//! `HYPERBOX_IMPORT_PLATFORM` (`linux`, `macos` or `windows`) reads it with that system's folders
+//! (Windows: the registry exports in its `Registry` folder).
 //! A relative path is in the source tree.
 
 #[cxx_qt::bridge]
@@ -262,12 +263,13 @@ fn roots() -> Option<(Roots, bool)> {
     }
 }
 
-/// The system whose folders a fake home has (`HYPERBOX_IMPORT_PLATFORM`: `linux` or `macos`), so
-/// a test reads its fixture home the same way on every system.
+/// The system whose folders a fake home has (`HYPERBOX_IMPORT_PLATFORM`: `linux`, `macos` or
+/// `windows`), so a test reads its fixture home the same way on every system.
 fn fake_platform() -> Option<hyperbox_migrate::Platform> {
     match std::env::var("HYPERBOX_IMPORT_PLATFORM").ok()?.as_str() {
         "linux" => Some(hyperbox_migrate::Platform::Linux),
         "macos" => Some(hyperbox_migrate::Platform::MacOs),
+        "windows" => Some(hyperbox_migrate::Platform::Windows),
         _ => None,
     }
 }

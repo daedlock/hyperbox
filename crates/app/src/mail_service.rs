@@ -335,6 +335,16 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "syncWindowSaved"]
         fn sync_window_saved(self: Pin<&mut MailService>, error: QString);
+
+        /// Saves the display order of all Accounts (`json`: `[id, …]`, each Account once).
+        /// Answers with `accountOrderSaved`.
+        #[qinvokable]
+        #[cxx_name = "reorderAccounts"]
+        fn reorder_accounts(self: &MailService, json: &QString);
+        /// `error` is empty when the order is saved, else why it is not.
+        #[qsignal]
+        #[cxx_name = "accountOrderSaved"]
+        fn account_order_saved(self: Pin<&mut MailService>, error: QString);
     }
 
     impl cxx_qt::Initialize for MailService {}
@@ -875,6 +885,22 @@ impl qobject::MailService {
             .map_or_else(String::new, |e| e.to_string());
             let _ = qt.queue(move |service| {
                 service.sync_window_saved(QString::from(error.as_str()));
+            });
+        });
+    }
+
+    fn reorder_accounts(&self, json: &QString) {
+        let qt = self.qt_thread();
+        let s = service();
+        let parsed = crate::account_order::parse_ids(&json.to_string());
+        s.spawn(async move {
+            let error = match parsed {
+                Ok(order) => s.reorder_accounts(&order).await.err(),
+                Err(e) => Some(e),
+            }
+            .map_or_else(String::new, |e| e.to_string());
+            let _ = qt.queue(move |service| {
+                service.account_order_saved(QString::from(error.as_str()));
             });
         });
     }

@@ -48,11 +48,62 @@ impl ContactPhotos for () {
     }
 }
 
-/// Both external sources require opt-in, even to show a previously cached image.
+/// A DiceBear style that Hyperbox offers for a sender with no photo. All of them are CC0
+/// (dicebear.com/licenses), so a drawn face needs no credit beside it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FaceStyle {
+    Notionists,
+    Lorelei,
+    OpenPeeps,
+    Thumbs,
+    PixelArt,
+    Shapes,
+    Glass,
+}
+
+impl FaceStyle {
+    pub const ALL: [Self; 7] = [
+        Self::Notionists,
+        Self::Lorelei,
+        Self::OpenPeeps,
+        Self::Thumbs,
+        Self::PixelArt,
+        Self::Shapes,
+        Self::Glass,
+    ];
+
+    /// The style's name in DiceBear's API, which the settings store too.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Notionists => "notionists-neutral",
+            Self::Lorelei => "lorelei-neutral",
+            Self::OpenPeeps => "open-peeps",
+            Self::Thumbs => "thumbs",
+            Self::PixelArt => "pixel-art-neutral",
+            Self::Shapes => "shapes",
+            Self::Glass => "glass",
+        }
+    }
+
+    /// None for "initials" and for any text that is not a style, so no other text gets into a URL.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|style| style.as_str() == text)
+    }
+
+    /// The ground for a style that DiceBear draws on white or on nothing: a light gray, so the
+    /// circle shows on a white list too.
+    fn background(self) -> Option<&'static str> {
+        matches!(self, Self::Notionists | Self::Lorelei | Self::OpenPeeps).then_some("e4e4e9")
+    }
+}
+
+/// Each external source requires opt-in, even to show a previously cached image.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Policy {
     pub logos: bool,
     pub gravatar: bool,
+    /// The drawn face for a sender with no photo; None leaves the initials.
+    pub faces: Option<FaceStyle>,
     pub offline: bool,
 }
 
@@ -80,7 +131,7 @@ enum Source<'a> {
     Logo(&'a str),
     Gravatar(&'a str),
     Favicon(&'a str),
-    Dicebear(&'a str),
+    Dicebear { style: FaceStyle, seed: &'a str },
 }
 
 impl Source<'_> {
@@ -105,9 +156,10 @@ impl Source<'_> {
                 hash.update(b"favicon");
                 hash.update(apex);
             }
-            Self::Dicebear(digest) => {
+            Self::Dicebear { style, seed } => {
                 hash.update(b"dicebear");
-                hash.update(digest);
+                hash.update(style.as_str());
+                hash.update(seed);
             }
         }
         hash.finalize().into()
@@ -131,9 +183,7 @@ impl Resolver {
             logo_token: logo_dev_token.filter(|s| !s.trim().is_empty()),
             gravatar: Provider::new("https://gravatar.com/avatar"),
             favicon: Some(Provider::new("https://t1.gstatic.com/faviconV2")),
-            dicebear: Some(Provider::new(
-                "https://api.dicebear.com/9.x/notionists-neutral/png",
-            )),
+            dicebear: Some(Provider::new("https://api.dicebear.com/9.x")),
             locks: std::array::from_fn(|_| Mutex::new(())),
             workers: Arc::new(Semaphore::new(4)),
             contacts_retry_at: Arc::new(AtomicI64::new(0)),
@@ -186,12 +236,13 @@ impl Resolver {
         {
             return Ok(Some(photo));
         }
-        if policy.gravatar && self.dicebear.is_some() {
+        if let Some(style) = policy.faces.filter(|_| self.dicebear.is_some()) {
             let mut seed = Sha256::new();
             seed.update(self.salt);
             seed.update(email.to_lowercase());
             let seed = hex::encode(seed.finalize());
-            if let Some(photo) = self.lookup(Source::Dicebear(&seed), policy.offline).await? {
+            let face = Source::Dicebear { style, seed: &seed };
+            if let Some(photo) = self.lookup(face, policy.offline).await? {
                 return Ok(Some(photo));
             }
         }
@@ -249,8 +300,8 @@ impl Resolver {
                 Some(favicon) => favicon.favicon(&self.client, site, permit).await,
                 None => Ok(None),
             },
-            Source::Dicebear(seed) => match &self.dicebear {
-                Some(dicebear) => dicebear.dicebear(&self.client, seed, permit).await,
+            Source::Dicebear { style, seed } => match &self.dicebear {
+                Some(dicebear) => dicebear.dicebear(&self.client, style, seed, permit).await,
                 None => Ok(None),
             },
         };
@@ -262,7 +313,7 @@ impl Resolver {
             (Source::Contact { .. }, Some(_)) => 3600,
             (_, None) => 12 * 3600,
             (Source::Logo(_) | Source::Favicon(_), Some(_)) => 24 * 3600,
-            (Source::Gravatar(_) | Source::Dicebear(_), Some(_)) => 7 * 24 * 3600,
+            (Source::Gravatar(_) | Source::Dicebear { .. }, Some(_)) => 7 * 24 * 3600,
         };
         self.cache.put(key, image.clone(), ttl).await?;
         Ok(image)

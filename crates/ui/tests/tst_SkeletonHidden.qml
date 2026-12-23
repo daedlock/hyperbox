@@ -1,3 +1,4 @@
+// motion: a hidden part runs no animation (the idle CPU bug); it needs motion on to see one run
 import QtQuick
 import Hyperbox.Ui
 import "support"

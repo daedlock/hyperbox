@@ -138,7 +138,6 @@ Item {
     }
 
     Component.onCompleted: {
-        Theme.motionScale = 1
         stack.messages = [
             message(1, "Small HTML message"),
             message(2, "Large HTML message"),

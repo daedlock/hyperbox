@@ -6,7 +6,6 @@ import "support"
 Item {
     id: test
     readonly property bool busy: driver.busy
-    Component.onCompleted: Theme.motionScale = 1
     TestEvent { id: input }
     Button { id: search; x: 24; y: 20; text: "Search" }
     SyncActivity {
@@ -37,7 +36,6 @@ Item {
                 point(status)
             }},
             { what: "hover opens the panel", until: () => status.panel.opened, then: () => {
-                check(find(status, c => c instanceof Spinner)?.visible, "the syncing label has a moving spinner")
                 check(search.activeFocus, "hover preserves the current keyboard focus")
                 check(shows("Personal") && shows("Checking for new mail"), "shows the provider activity")
                 check(status.panel.y + status.panel.height < 0, "panel sits above the footer")
@@ -55,14 +53,12 @@ Item {
                 input.keyClick(Qt.Key_Space, Qt.NoModifier, -1)
             }},
             { what: "Space opens the panel", until: () => status.panel.opened, then: () => {
-                Theme.motionScale = 0
                 check(!find(status, c => c instanceof Spinner).visible, "reduced motion removes the decorative animation")
                 check(status.text === "Syncing…", "activity text remains available")
                 status.activities = []
             }},
             { what: "idle closes the panel", until: () => !status.panel.visible, then: () => {
                 check(!status.enabled && status.text === "Synced just now", "idle status has no active popup or tab stop")
-                Theme.motionScale = 1
             }}
         ]
     }

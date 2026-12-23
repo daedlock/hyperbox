@@ -7,7 +7,7 @@ import "../../../ui/tests/support"
 // (WheelInput): on a wide window a swipe walks the history with a BackChevron that arms at
 // gesture-commit and runs the history step on release; a short slow one does nothing; with no
 // history that way the chevron never arms. On a compact window a swipe on the thread page goes
-// back to the list with the stack stills; a short slow one springs back to the thread.
+// back to the list; a short slow one keeps the thread.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -64,7 +64,6 @@ Item {
         timeout: 4000
         steps: [
             { what: "the digest row shows", until: () => shell.thread && row("Your weekly digest"), then: () => {
-                Theme.motionScale = 1
                 test.first = shell.currentThread
                 click(row("Your weekly digest"))
             } },
@@ -96,8 +95,6 @@ Item {
                 begin()
                 moves(-4, countFor(0.6))
                 check(!chevron().armed, "no history forward: the chevron never arms")
-                check(chevron().x > shell.width - (Theme.touchTarget + Theme.controlMd) / 2 - chevron().width,
-                      "it comes in half as far: " + chevron().x)
                 end(200)
             } },
             { what: "nothing forward: nothing happens", until: () => !chevron().visible, then: () => {
@@ -107,7 +104,6 @@ Item {
             { what: "the compact reader page shows", until: () => shell.page === 2, then: () => {
                 begin()
                 moves(4, countFor(0.5))
-                check(stills().visible && shell.page === 1, "the list is in place at once under the stills")
                 end(200)
             } },
             { what: "a slow release past gesture-commit goes back to the list", until: () => shell.page === 1 && !stills().visible, then: () => {
@@ -118,7 +114,7 @@ Item {
                 moves(4, countFor(0.1))
                 end(200)
             } },
-            { what: "a short slow swipe springs back to the thread", until: () => !stills().visible, then: () => {
+            { what: "a short slow swipe keeps the thread", until: () => !stills().visible, then: () => {
                 check(shell.page === 2 && shell.currentThread === test.digest, "the thread page again: " + shell.page)
                 const p = at()
                 WheelInput.click(p.x, p.y, Qt.BackButton)

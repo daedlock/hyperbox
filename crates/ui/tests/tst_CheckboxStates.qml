@@ -6,7 +6,7 @@ import "support"
 // Run by crates/app/tests/qml.rs. Checkbox states for select-all and locked boxes (Hyperbox UI,
 // Checkbox README): mixed draws the on fill with a 7 × 2 dash; locked draws control-locked on
 // control-locked-fill, never toggles on a click or Space, stays in the keyboard path and shows
-// its reason; an animated box shows a change only after its delay.
+// its reason; an animated box ends checked.
 Item {
     id: test
     width: 400
@@ -45,8 +45,6 @@ Item {
     }
 
     Component.onCompleted: {
-        // Tests run with reduced motion, where every delay is 0.
-        Theme.motionScale = 1
         check(same(mixed.background.color, Theme.primary) && marks(mixed)[1].opacity === 1 && marks(mixed)[0].opacity === 0,
               "mixed: the on fill with the dash, no check")
         check(mixed.Accessible.checkStateMixed, "mixed is announced as mixed")
@@ -69,16 +67,13 @@ Item {
         id: driver
         timeout: 6000
         steps: [
-            { what: "an animated check comes in; one with a longer delay waits", until: () => marks(animated)[0].opacity === 1,
-              then: () => {
-                  check(same(animated.background.color, Theme.primary), "its fill is on")
-                  check(marks(later)[0].opacity === 0 && !same(later.background.color, Theme.primary), "the delayed box has not changed yet: " + marks(later)[0].opacity + " " + later.background.color + " scale " + Theme.motionScale)
-              } },
+            { what: "an animated check comes in", until: () => marks(animated)[0].opacity === 1,
+              then: () => check(same(animated.background.color, Theme.primary), "its fill is on") },
             { what: "the locked box's tooltip gives the reason", layout: false,
               until: () => locked.data.some(c => c.item && c.item.visible && c.item.text === locked.reason),
               then: () => events.mouseMove(test, 380, 180, -1, Qt.NoButton, Qt.NoModifier) },
             { what: "the tooltip closes", until: () => !locked.tooltipWanted, then: () => {} },
-            { what: "the delayed check comes in", until: () => marks(later)[0].opacity === 1, then: () => {} },
+            { what: "the box with a delay is checked too", until: () => marks(later)[0].opacity === 1, then: () => {} },
         ]
     }
 }

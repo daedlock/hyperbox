@@ -26,6 +26,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio::time::{Instant, sleep_until, timeout};
 
 use crate::backend::AiBackend;
+use crate::command::Program;
 use crate::env::Env;
 use crate::error::{AiError, FailKind, classify_text};
 use crate::run::{
@@ -72,11 +73,14 @@ pub(crate) async fn status(
     probe_args: &[OsString],
     extra_vars: Vec<(OsString, OsString)>,
 ) -> StatusProbe {
-    let Some(program) = env.find(backend) else {
-        return StatusProbe {
-            status: BackendStatus::not_installed(backend),
-            initialized: false,
-        };
+    let program = match env.program(backend) {
+        Ok(program) => program,
+        Err(missing) => {
+            return StatusProbe {
+                status: BackendStatus::not_installed(backend, missing),
+                initialized: false,
+            };
+        }
     };
     let mut vars = env.vars_for(&program);
     vars.extend(extra_vars);
@@ -103,16 +107,21 @@ pub(crate) async fn status(
         Ok(probe) => {
             let version = version_from_cli.or(probe.version);
             StatusProbe {
-                status: BackendStatus::installed(backend, program, version, SignIn::Unknown),
+                status: BackendStatus::installed(backend, program.path, version, SignIn::Unknown),
                 initialized: true,
             }
         }
         Err(AiError::NotSignedIn) => StatusProbe {
-            status: BackendStatus::installed(backend, program, version_from_cli, SignIn::No),
+            status: BackendStatus::installed(backend, program.path, version_from_cli, SignIn::No),
             initialized: false,
         },
         Err(_) => StatusProbe {
-            status: BackendStatus::installed(backend, program, version_from_cli, SignIn::Unknown),
+            status: BackendStatus::installed(
+                backend,
+                program.path,
+                version_from_cli,
+                SignIn::Unknown,
+            ),
             initialized: false,
         },
     }
@@ -123,14 +132,13 @@ pub(crate) async fn status(
 ///
 /// Callers should invoke this lazily when the model picker needs choices for the selected backend
 /// and cache the result so repeated refreshes do not create extra sessions.
-#[allow(dead_code)] // Used by ACP backends that read models over ACP instead of a session-free CLI.
 pub(crate) async fn models(
     env: &Env,
     backend: AiBackend,
     probe_args: &[OsString],
     extra_vars: Vec<(OsString, OsString)>,
 ) -> Vec<ModelOption> {
-    let Some(program) = env.find(backend) else {
+    let Ok(program) = env.program(backend) else {
         return Vec::new();
     };
     let mut vars = env.vars_for(&program);
@@ -149,7 +157,7 @@ pub(crate) async fn models(
 /// closes it before returning.
 pub(crate) async fn probe(
     backend: AiBackend,
-    program: &Path,
+    program: &Program,
     args: &[OsString],
     cwd: &Path,
     vars: &[(OsString, OsString)],
@@ -157,7 +165,7 @@ pub(crate) async fn probe(
 ) -> Result<AcpProbe, AiError> {
     let launch = Launch {
         backend,
-        program: program.to_path_buf(),
+        program: program.clone(),
         args: args.to_vec(),
         stdin: Vec::new(),
         cwd: cwd.to_path_buf(),

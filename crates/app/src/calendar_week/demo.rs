@@ -22,7 +22,9 @@ use std::{
 pub(super) fn fixture(accounts: &[Account]) -> Result<SqliteStore> {
     let mut store = SqliteStore::in_memory()?;
     let mut by_name = HashMap::new();
-    for account in accounts {
+    let mut ordered = accounts.to_vec();
+    ordered.sort_by_key(|a| a.id);
+    for account in &ordered {
         let id = store.add_account(account)?;
         // The server colors of the CalendarWeek artboard: Google, Fastmail and a
         // Nextcloud blue near Personal; On call has none.
@@ -326,6 +328,20 @@ fn conflict(store: &mut SqliteStore, calendar: i64, case: &str) -> Result<()> {
     Ok(())
 }
 
+fn sync_accounts(store: &mut SqliteStore, accounts: &[Account]) -> Result<bool> {
+    let existing: HashMap<_, _> = store.accounts()?.into_iter().map(|a| (a.id, a)).collect();
+    let updates: Vec<Account> = accounts
+        .iter()
+        .filter(|a| existing.get(&a.id).is_some_and(|current| current != *a))
+        .cloned()
+        .collect();
+    if updates.is_empty() {
+        return Ok(false);
+    }
+    store.update_accounts(&updates)?;
+    Ok(true)
+}
+
 pub(crate) fn read<R>(
     accounts: &[Account],
     f: impl FnOnce(&mut SqliteStore) -> Result<R>,
@@ -338,7 +354,11 @@ pub(crate) fn read<R>(
     if cache.is_none() {
         *cache = Some(fixture(accounts)?);
     }
-    f(cache.as_mut().expect("calendar fixture initialized"))
+    let store = cache.as_mut().expect("calendar fixture initialized");
+    // Keep account metadata (names, colors, sort order) in sync with the live demo Service
+    // without rewriting SQLite when nothing changed.
+    sync_accounts(store, accounts)?;
+    f(store)
 }
 
 // Monday first, local minutes from midnight. Matches the approved CalendarWeek artboard.
@@ -396,3 +416,39 @@ const TIMED: &[(i32, i16, i16, &str, &str, &str)] = &[
     (10, 600, 660, "Release review", "Releases", ""),
     (11, 600, 660, "Ship notes", "Projects", ""),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn demo_sync_skips_unchanged_accounts_and_writes_changes() {
+        let mut first = crate::service::gmail_api_account("first@example.com", "First", 1);
+        first.id = hyperbox_core::contract::model::AccountId(1);
+        let mut second = crate::service::gmail_api_account("second@example.com", "Second", 2);
+        second.id = hyperbox_core::contract::model::AccountId(2);
+        let mut accounts = vec![first, second];
+        let mut store = fixture(&accounts).unwrap();
+
+        assert!(
+            !sync_accounts(&mut store, &accounts).unwrap(),
+            "unchanged demo accounts skip update_accounts"
+        );
+
+        accounts[0].settings = crate::account_order::with_position(&accounts[0].settings, 1);
+        accounts[1].settings = crate::account_order::with_position(&accounts[1].settings, 0);
+        assert!(
+            sync_accounts(&mut store, &accounts).unwrap(),
+            "changed demo accounts sync into the fixture"
+        );
+        assert!(
+            !sync_accounts(&mut store, &accounts).unwrap(),
+            "subsequent reads with the same order skip update_accounts"
+        );
+
+        let mut stored = store.accounts().unwrap();
+        crate::account_order::sort(&mut stored);
+        assert_eq!(stored[0].id, accounts[1].id);
+        assert_eq!(stored[1].id, accounts[0].id);
+    }
+}

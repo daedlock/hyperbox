@@ -27,6 +27,7 @@ pub(crate) fn apps_json(apps: &[FoundApp], home: Option<&Path>, accounts: &[Acco
                         Install::Native => "",
                         Install::Flatpak(_) => "flatpak",
                         Install::Snap(_) => "snap",
+                        Install::Store(_) => "store",
                     },
                     "place": place(&app.profile, home),
                     "profile_name": app.profile_name,
@@ -44,7 +45,7 @@ pub(crate) fn apps_json(apps: &[FoundApp], home: Option<&Path>, accounts: &[Acco
 /// Where a profile is, for a person: from `~` when it is in the home folder.
 fn place(profile: &Path, home: Option<&Path>) -> String {
     match home.and_then(|home| profile.strip_prefix(home).ok()) {
-        Some(inside) => format!("~/{}", inside.display()),
+        Some(inside) => format!("~{}{}", std::path::MAIN_SEPARATOR, inside.display()),
         None => profile.display().to_string(),
     }
 }

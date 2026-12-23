@@ -181,6 +181,7 @@ Item {
             email: root.view ? root.stack.photoEmail(root.view) : ""
             gravatar: root.stack.gravatar
             companyLogos: root.stack.companyLogos
+            faces: root.stack.senderFaces
         }
         email: root.view?.to_line ?? ""
         time: root.view ? Format.displayTime(root.view.date) : ""

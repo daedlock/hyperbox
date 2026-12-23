@@ -1,3 +1,4 @@
+// motion: it checks Theme.fade at full motion, a token function
 import QtQuick
 import Hyperbox.Ui
 

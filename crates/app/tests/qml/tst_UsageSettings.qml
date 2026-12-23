@@ -34,6 +34,9 @@ Item {
                   check(s.density === "compact" && s.layout === "classic" && s.mode === "system", "the look's defaults")
                   check(s.undo_send === Theme.timing.durationUndoSend / 1000 && s.default_reply === "reply" && s.plain_text === false, "compose's defaults")
                   check(s.remote_images === false && s.check_updates === true && s.prepared_pages === 2, "the other defaults")
+                  check(s.search_on_server === true, "server search defaults on")
+                  usage.advanced.setValue("searchOnServer", false)
+                  check(usage.read().search_on_server === false, "server search is off")
                   check(s.ai === false && s.ai_backend === "auto", "AI is off by default, got " + s.ai + " " + s.ai_backend)
                   check(s.ai_model === "default", "the backend's own model by default, got " + s.ai_model)
                   // A switch is a bool and a count a number: never a stored string.
@@ -48,6 +51,7 @@ Item {
                   appearance.setValue("theme", "custom:3f2a")
                   appearance.setValue("density", "comfortable")
                   privacy.setValue("blockRemoteImages", false)
+                  privacy.setValue("senderFaces", "pixel-art-neutral")
                   ai.setValue("model", "claude-opus-5-5")
               } },
             { what: "a change reaches the next reading, as a choice, a switch or a count", then: () => {
@@ -63,10 +67,12 @@ Item {
                   check(s.spelling === "chosen", "a chosen language, never its code, got " + s.spelling)
                   check(s.theme === "custom", "the theme's kind, never its id, got " + s.theme)
                   check(s.density === "comfortable" && s.remote_images === true, "the look and privacy changes")
+                  check(s.sender_faces === "pixel_art", "the face style, got " + s.sender_faces)
                   for (const key of ["internalDomains", "undoSend", "defaultReply", "snippets", "spelling"]) compose.setValue(key, undefined)
                   appearance.setValue("theme", undefined)
                   appearance.setValue("density", undefined)
                   privacy.setValue("blockRemoteImages", undefined)
+                  privacy.setValue("senderFaces", undefined)
                   ai.setValue("model", undefined)
               } }
         ]

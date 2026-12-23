@@ -155,7 +155,7 @@ What one Agent may do in each Account: separate actions for mail (search and rea
 _Avoid_: Permissions, scopes, grants
 
 **AI backend**:
-The AI agent program on this computer that Hyperbox runs for an AI task (Claude Code or Codex), with its own sign-in and the model chosen in Settings › AI; each task sends only what it needs (docs/adr/0024). In code `AiBackend`, driven by a `Driver`. An Agent uses Hyperbox; Hyperbox uses an AI backend.
+The AI agent program on this computer that Hyperbox runs for an AI task (Claude Code, Codex or OpenCode), with its own sign-in and the model chosen in Settings › AI; each task sends only what it needs (docs/adr/0024). In code `AiBackend`, driven by a `Driver`. An Agent uses Hyperbox; Hyperbox uses an AI backend.
 _Avoid_: AI tool, AI provider, assistant, LLM
 
 **Tool**:
@@ -187,8 +187,16 @@ Every action with its keys, the built-in ones and the person's own.
 _Avoid_: keybindings, hotkeys
 
 **Built-in key**:
-A key an action has in every Hyperbox. It always stays; the person adds keys beside it.
+A key an action has from the preset. It always stays; the person adds keys beside it.
 _Avoid_: default key (it is not replaced)
+
+**Preset**:
+A set of built-in keys the person chooses: Hyperbox, Superhuman, Gmail or Thunderbird.
+_Avoid_: layout (that is the keyboard's), scheme, profile
+
+**Set aside**:
+A key of the person's own that stays saved but does not work, because a built-in key of the preset needs it.
+_Avoid_: disabled, removed
 
 **Clash**:
 Two keys that would answer the same press where both actions work: a conflict (refused), or a shadow (the narrower place takes the key there).

@@ -144,8 +144,8 @@ pub enum MailBackend {
     Jmap {
         session: String,
     },
-    /// Proton Mail's native encrypted API (contract v18): SRP sign-in, OpenPGP bodies, and
-    /// the Proton event stream. Its credential is the Proton session in the keyring.
+    /// Proton Mail's native encrypted API (contract v19 note): SRP sign-in, OpenPGP bodies,
+    /// and the Proton event stream. Its credential is the Proton session in the keyring.
     Proton,
 }
 
@@ -161,8 +161,8 @@ pub enum SubmitBackend {
     /// JMAP `EmailSubmission` on the session of `MailBackend::Jmap` (contract v17). The server
     /// keeps the Sent copy. An Account sends over JMAP only when it reads over JMAP.
     Jmap,
-    /// Proton's encrypted send API (contract v18). Proton keeps the Sent copy; an Account
-    /// sends over Proton only when it reads over Proton.
+    /// Proton's encrypted send API (contract v19 note). Proton keeps the Sent copy; an
+    /// Account sends over Proton only when it reads over Proton.
     Proton,
 }
 
@@ -192,7 +192,7 @@ pub enum CalendarBackend {
     CalDav {
         home_set: String,
     },
-    /// Proton Calendar (contract v19d): the encrypted calendars of a native Proton Account.
+    /// Proton Calendar (contract v19 note): the encrypted calendars of a native Proton Account.
     /// Its credential is the same Proton session as the mail (`CredentialRef::Proton`).
     Proton,
 }

@@ -18,7 +18,7 @@ This ADR was made from three proposals, two judge verdicts, one critic round (re
 |---|---|---|
 | Contracts (traits, values, errors) | `hyperbox-core::contract` | Thunderbird `IExchangeClient` (cursor in, cursor out; the client never stores) |
 | Engine: cursors, paging, retry, backoff, queue, push supervision, conflict state | `hyperbox-sync` | EDS `ECalMetaBackend` (the base class owns the loop; a backend is thin) |
-| Backends: one crate per protocol | `hyperbox-imap` (IMAP + SMTP), `hyperbox-gmail` (legacy REST + Google Calendar), `hyperbox-caldav`, `hyperbox-graph`, later `hyperbox-jmap` | Thunderbird `ews_xpcom` / `graph_xpcom` |
+| Backends: one crate per protocol | `hyperbox-imap` (IMAP + SMTP), `hyperbox-gmail` (legacy REST + Google Calendar), `hyperbox-caldav`, `hyperbox-graph`, `hyperbox-jmap`, `hyperbox-proton` (Proton Mail + Calendar) | Thunderbird `ews_xpcom` / `graph_xpcom` |
 | Provider data and discovery | `hyperbox-providers` | Thunderbird ISPDB + `OAuth2Providers`; EDS collection modules |
 | Composition root | `hyperbox-backends` (`build(account, secrets) -> Session`) | Thunderbird `protocol_client_service` |
 | Shared transport | `hyperbox-net` (`Http`, `Limiter`, `Backoff`, `Gate`) | EDS `ESoupSession` back-off; Thunderbird "line" |
@@ -50,6 +50,8 @@ pub struct ServiceConfig<B> {
 }
 // v13. Later slices add: MailBackend::Jmap, SubmitBackend::GraphSendMail and ::Jmap,
 // CalendarBackend::CalDav { home_set } and ::Graph (plan: P-10b, P-17b, P-20c, P-23).
+// The v19 note adds MailBackend::Proton, SubmitBackend::Proton, CalendarBackend::Proton and
+// CredentialRef::Proton (ADR 0006 v19 note).
 pub enum MailBackend { Imap(Endpoint), GmailRest }
 pub enum SubmitBackend { Smtp(Smtp), GmailRest }
 /// `saves_sent`: the SMTP server keeps the Sent copy itself (Gmail and others), so the app
@@ -283,6 +285,7 @@ Ranked, parallel, cancelled by a winner (Thunderbird `parallelAutoDiscovery`): p
 | Fastmail | IMAP (Cyrus, OBJECTID) | SMTP 465 | CalDAV `caldav.fastmail.com` | Password (app password, scoped: `CalendarPassword`); OAuth dynamic later; JMAP later | IDLE many (no NOTIFY) | multiget omits missing hrefs (caldav); Basic plan → card on `Auth`; custom domains by MX |
 | iCloud | IMAP `imap.mail.me.com` | SMTP `smtp.mail.me.com:587` | CalDAV `caldav.icloud.com` → partition host in `discovered` | app password | IDLE many | lenient `ENABLED`; one GET at a time; auth error for a missing object → NotFound |
 | Yahoo / AOL | IMAP (CONDSTORE, OBJECTID) | SMTP 465 | CalDAV `caldav.calendar.yahoo.com` | app password (OAuth needs vendor review) | IDLE | `$Junk` keyword; Cyrus multiget |
+| Proton (native) | Proton encrypted API: SRP sign-in, OpenPGP bodies, event stream | Proton encrypted send API; Proton keeps Sent | Proton Calendar, encrypted event cards | Proton session in the keyring (`proton-session`); no account password kept | poll event stream | calendar queries in 44-day chunks; validates own signed cards; no invitations or RSVP yet; Bridge stays an alternative |
 | Proton (Bridge) | IMAP `127.0.0.1:1143` STARTTLS | SMTP `127.0.0.1:1025` | none | Password (Bridge) | IDLE | per-install certificate: trust-on-first-use fingerprint in `discovered`, loopback only (the one rustls exception); a changed fingerprint is a `Blocked::TrustChanged` card with "Trust the new certificate", never an endless `Offline` (P-24) |
 | Zoho, GMX/Web.de, Yandex | IMAP from profile or ISPDB | SMTP | CalDAV hint (Zoho, Yandex) | Password or app password; Yandex OAuth later | IDLE | none known |
 | Self-hosted (Dovecot, Stalwart, Nextcloud, Radicale) | IMAP by discovery | SMTP by discovery | CalDAV by RFC 6764 | Password | NOTIFY where offered, else IDLE many | old Nextcloud misses deletions in sync-collection → periodic `Collection` listing |
@@ -308,6 +311,10 @@ Ranked, parallel, cancelled by a winner (Thunderbird `parallelAutoDiscovery`): p
 - CalDAV (CTO, after HB-179/180): `hyperbox-caldav` reports removals explicitly in every mode (sync-collection 404s, multiget omissions, and a full listing compared with the caller's known set); only the server's own answers remove an object, and the cursor comes only with the last page. The adapter (P-14c/P-17d) sends every CalDAV page as `Delta` with these removals, not as a `Collection` snapshot with a generation sweep. CalDAV syncs the whole collection with no time window, like Evolution and Thunderbird; the time-range `calendar-query` is only a fallback for a very large calendar. iCalendar text may use LF line ends; `hyperbox-ical` accepts both.
 - Calendar colors (HB-201 design, approved): the calendar keeps its server hue; the fill uses the palette's fixed lightness; the edge bar shows the server color at 3:1 on the grid; text is 7:1 on the fill; grays become neutral; no or bad color falls back to the account shades. Two near-identical colors: the later calendar turns its hue by the smallest step (up to 30°), earlier calendars and picked colors never move. A picked color stays on this computer only (not written to the server). In Unified Calendar the account shows in the tooltip, the event card and the sidebar, not as a dot on every event.
 - Microsoft Entra app registered (client id in `~/.hyperbox/microsoft.env`). Publisher verification (MPN ID) is needed before people in other organizations can approve Hyperbox themselves.
+
+## Owner decisions (2026-12-23)
+
+- **Native Proton Mail and Calendar (issue #611).** Proton Accounts can sign in directly to Proton's encrypted API and use Proton Calendar. Proton Mail Bridge stays an alternative for accounts that want it: a typed Proton address signs in directly, the setup page links to Bridge, and imported Proton accounts keep Bridge's local settings. The contract gets `MailBackend::Proton`, `SubmitBackend::Proton`, `CalendarBackend::Proton`, `CredentialRef::Proton` and `SecretKind::ProtonSession` (ADR 0006 v19 note); no schema change. Mail search and drafts stay local, updates poll the event stream, and invitations, RSVP and guest invitation delivery are not implemented yet.
 
 ## Owner decisions (2026-11-19)
 
@@ -362,8 +369,8 @@ Ranked, parallel, cancelled by a winner (Thunderbird `parallelAutoDiscovery`): p
 ## Consequences
 
 - Contract bumps, one slice each, in order: v12 (`Store` calendar sync methods, P-02a), v12b (`Store` calendar queue methods, P-02b), v13 (typed `Account`, `GrantId`, `MailSemantics`, `Applied`, P-05a; the `apply` signature follows in P-05b and `Provider` leaves in P-05c under the same version), v14b (`connect`, `MailCapabilities`, P-07b), v14a (`MailSubmission`, `SentCopy`, P-08a), v14d (`Blocked`, P-08b), v14c (`watch(folders)`, P-13), v15 (calendar read model, P-14c), v16 (calendar writes, `Conflict` removed, P-16b), v17 (JMAP, P-23). Variant-only additions (P-10b, P-17b, P-18b, P-20c, P-20d, P-21, P-24) are notes under the version they extend. Each bump gets a note under ADR 0006 or 0011 and a slice that merges alone; `Store` method additions are bumps, as v8, v9 and v11 were.
-- New crates: `hyperbox-net`, `hyperbox-providers`, `hyperbox-backends`, `hyperbox-ical`, `hyperbox-caldav`, `hyperbox-graph`, `hyperbox-conformance` (dev). Later `hyperbox-jmap`.
-- New keyring name: `calendar-password`. Old names unchanged.
+- New crates: `hyperbox-net`, `hyperbox-providers`, `hyperbox-backends`, `hyperbox-ical`, `hyperbox-caldav`, `hyperbox-graph`, `hyperbox-conformance` (dev). Later `hyperbox-jmap`; the v19 note adds `hyperbox-proton`.
+- New keyring name: `calendar-password`; the v19 note adds `proton-session`. Old names unchanged.
 - Artboards before build: provider chooser; Microsoft sign-in, its `Auth` card (IMAP switch + sign in again) and its Blocked cards with "Try again"; app-password help (Fastmail, iCloud, Yahoo); calendar connection K1–K3 and K6; the conflict state; the Proton trust card.
 - Owner actions: an Entra app registration (publisher verification); Google app verification for the calendar scopes in the one consent;  one capture each of the real Outlook.com "IMAP off" and Fastmail "Basic plan" replies.
 - Risks: Microsoft admin consent blocks most work tenants for a new client id; Graph per-calendar delta is unconfirmed on v1.0; local RRULE expansion must match Google's expanded list (parity test before P-15 merges); `rrule` has had no release for 19 months and libdav says its errors will change (both are wrapped).

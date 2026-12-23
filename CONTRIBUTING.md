@@ -27,6 +27,7 @@ Every pull request starts from an **accepted issue**: an issue with the `accepte
 | `crates/store/` | The local store: SQLite with FTS5 search. |
 | `crates/sync/` | The sync engine: cursors, paging, retry, backoff, the action queue. |
 | `crates/imap/`, `crates/gmail/`, `crates/graph/`, `crates/caldav/`, `crates/jmap/` | One backend per protocol: IMAP and SMTP, the Gmail API and Google Calendar, Microsoft Graph, CalDAV, JMAP. |
+| `crates/proton/` | Proton Mail and Proton Calendar over Proton's native encrypted API: SRP sign-in, OpenPGP, and the event stream. No Qt. |
 | `crates/backends/` | The composition root: builds the session of one account from its record and secrets ([ADR 0016](docs/adr/0016-provider-architecture.md)). |
 | `crates/providers/` | Provider profiles (servers, sign-in, limits) and account discovery. |
 | `crates/auth/` | OAuth sign-in and the secrets in the system keyring. |

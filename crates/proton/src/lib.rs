@@ -1,4 +1,4 @@
-//! Hyperbox mail backend for Proton Mail's native API (docs/adr/0016, contract v18).
+//! Hyperbox mail backend for Proton Mail's native API (docs/adr/0016, contract v19 note).
 //!
 //! - [`sign_in`]: SRP, TOTP, key unlock, and the keyring session document.
 //! - [`MailSource`]: folders from labels, the first sync and Proton's event stream, lazy

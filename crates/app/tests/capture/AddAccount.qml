@@ -8,7 +8,7 @@ import Hyperbox.Ui
 // The artboard's screens: welcome, address, checking, password, wrong, manual, proton, confirm,
 // calendar. The states with no screen of their own: adding (another account), invalid, looking,
 // typed, icloud, gmail, google, microsoft, unverified, notFound, settings, failed, done, limits,
-// bridgeLooking, bridgeOff, trust, calendarNotFound, calendarChecking, calendarNotCalendar,
+// bridgeLooking, bridgeOff, bridgePassword, trust, calendarNotFound, calendarChecking, calendarNotCalendar,
 // calendarPassword, waiting, blocked, browserError, syncing, finished. The demo service: no
 // network; lookup, check and calendar answers are sent as AccountSetup's signals.
 // Gmail (artboards GmailConnect, GmailConnectThemes), named as the board's states: google,
@@ -64,9 +64,9 @@ Item {
         }))
     }
     function proton() {
-        other("lina@pm.me")
-        AccountSetup.found(found("lina@pm.me", { known: "proton", name: "Proton Mail", source: "preset", from: "profile", verified: true, profile: "proton",
-            settings: { imap: { host: "127.0.0.1", port: 1143, security: "starttls" }, smtp: { host: "127.0.0.1", port: 1025, security: "starttls" }, user: "lina@pm.me", sent_copy: false } }))
+        other("lina@example.com")
+        AccountSetup.found(found("lina@example.com", { known: "proton", name: "Proton Mail", source: "preset", from: "profile", verified: true, profile: "proton",
+            settings: { imap: { host: "127.0.0.1", port: 1143, security: "starttls" }, smtp: { host: "127.0.0.1", port: 1025, security: "starttls" }, user: "lina@example.com", sent_copy: false } }))
     }
     // The mail check passed: the calendar check starts.
     function mailChecked() {
@@ -234,11 +234,15 @@ Item {
             AccountSetup.checked(JSON.stringify({ ok: true, can_move: false, has_archive: true, settings: flow.settings() }))
             break
         case "proton":
+            proton()
+            flow.primary() // Direct Proton sign-in
+            break
         case "bridgeLooking":
         case "bridgeOff":
+        case "bridgePassword":
         case "trust":
             proton()
-            flow.primary() // Set up Bridge
+            flow.setUpBridge()
             break
         case "calendar":
             north()
@@ -319,7 +323,7 @@ Item {
         case "bridgeOff":
             AccountSetup.bridgeFound(JSON.stringify({ ok: false }))
             break
-        case "proton":
+        case "bridgePassword":
         case "trust":
             AccountSetup.bridgeFound(JSON.stringify({ ok: true, fingerprint: "B42E917C0A5FD3681EC24B9077AF13E56D08F13A9C52BE0427D96A81F03CE722", valid_from: "2026-11-01T09:00:00Z" }))
             break

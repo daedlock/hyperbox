@@ -123,6 +123,10 @@ Rectangle {
     property var protonChallenge: null
     // The last token and method handed back to AccountSetup (for tests).
     property var protonLastVerification: null
+    // The last native sign-in request sent to AccountSetup (for tests).
+    property var protonLastSignIn: null
+    // The last save request and password sent to AccountSetup (for tests).
+    property var protonLastSave: null
     // The re-check of a Bridge that is not running.
     property int bridgeRetryAfter: 5000
     // A browser sign-in waits or ended badly (Connecting, SetupMicrosoft waiting).
@@ -377,10 +381,11 @@ Rectangle {
         // checks Gmail's servers, never the previous account's.
         fill(account.found)
         profile = account.kind === "google" ? "google" : account.kind === "microsoft" ? "microsoft" : ""
-        // Proton Mail signs in directly, as for a typed address.
+        // A Proton account imported from another app has Bridge's local settings: use Bridge's
+        // steps here. A typed Proton address signs in directly (setUpProton).
         if (account.found.profile === "proton") {
             Qt.callLater(focusStep)
-            return setUpProton()
+            return setUpBridge()
         }
         // Servers that need a check open the server form first, with its reason.
         step = account.needs_check ? "manual"
@@ -1011,21 +1016,47 @@ Rectangle {
         protonMailbox = ""
         protonChallenge = null
         protonLastVerification = null
+        protonLastSignIn = null
+        protonLastSave = null
+        protonNativePending = false
+        protonPrimary = ""
         bridgeCertificate = null
         bridge = "native"
         step = "proton"
+        Qt.callLater(focusStep)
+    }
+    // SetupProton: Bridge on this computer, then its password, then its certificate. Bridge stays
+    // an alternative for accounts that want it (direct sign-in is the default for typed addresses).
+    function setUpBridge() {
+        bridgeMissingTold = false
+        problem = null
+        password = ""
+        protonTotp = ""
+        protonMailbox = ""
+        protonChallenge = null
+        protonLastVerification = null
+        protonLastSignIn = null
+        protonLastSave = null
+        protonNativePending = false
+        protonPrimary = ""
+        bridgeCertificate = null
+        bridge = "looking"
+        step = "proton"
+        findBridge()
         Qt.callLater(focusStep)
     }
     function protonSignIn() {
         problem = null
         protonChallenge = null
         protonLastVerification = null
-        busy = "proton"
-        AccountSetup.protonSignIn(JSON.stringify({
+        const request = {
             address: address.trim(),
             totp: protonTotp,
             mailboxPassword: protonMailbox
-        }), password)
+        }
+        protonLastSignIn = request
+        busy = "proton"
+        AccountSetup.protonSignIn(JSON.stringify(request), password)
     }
     function protonVerified(token, kind) {
         protonLastVerification = { token: token, kind: kind }
@@ -1078,8 +1109,10 @@ Rectangle {
     function save() {
         problem = null
         busy = "saving"
-        AccountSetup.save(JSON.stringify(saveRequest()), protonNativePending ? "" : sentPassword(),
-                          calendar && calendar.own ? calendarPassword : "")
+        const request = saveRequest()
+        const password = protonNativePending ? "" : sentPassword()
+        protonLastSave = { request: request, password: password }
+        AccountSetup.save(JSON.stringify(request), password, calendar && calendar.own ? calendarPassword : "")
     }
 
     // The mail check passed: the calendar next (in place, with the checks), then the save.
@@ -1922,7 +1955,7 @@ Rectangle {
     // A change of this key cross-fades the words and the slot. Everything else (a banner, a field
     // error, a check that ends, Bridge found not running again) changes in place.
     readonly property string viewKey: view + "/" + (view === "found" ? result
-        : view === "proton" ? (bridge === "password" ? "password" : "setup")
+        : view === "proton" ? (bridge === "password" ? "password" : bridge === "native" ? "native" : "setup")
         : view === "calendar" ? (calendarAddressCard ? "address" : calendarKind)
         : view === "browserError" && googleRefusal ? googleState : "")
         + (importing ? "/" + importIndex : "")
@@ -2085,6 +2118,11 @@ Rectangle {
         // It adds only the calendar to this account; Google's limit is no wall for a gmail.com
         // address with its own app, a Workspace admin's block is.
         case "gmailCalendar": return refusedBy === "limit" && !workspace && calendarSignIn !== "connected" ? [own] : []
+        case "proton":
+            if (importing || working) return []
+            if (bridge === "native") return [{ key: "bridge", label: qsTr("Use Proton Mail Bridge instead") }]
+            if (["looking", "notRunning", "password"].includes(bridge)) return [{ key: "native", label: qsTr("Sign in directly instead") }]
+            return []
         default: return []
         }
     }
@@ -2903,8 +2941,13 @@ Rectangle {
                         Layout.alignment: Qt.AlignHCenter
                         Layout.topMargin: -2
                         links: root.shownLinks
-                        onPicked: key => key === "password" ? root.useAppPassword()
-                            : key === "ownapp" ? root.useOwnApp() : root.openGmail(root.gmailFrom)
+                        onPicked: key => {
+                            if (key === "password") root.useAppPassword()
+                            else if (key === "ownapp") root.useOwnApp()
+                            else if (key === "bridge") { AccountSetup.cancel(); root.setUpBridge() }
+                            else if (key === "native") { AccountSetup.cancel(); root.setUpProton() }
+                            else root.openGmail(root.gmailFrom)
+                        }
                     }
                     // The Gmail page: the two other paths.
                     ProviderList {

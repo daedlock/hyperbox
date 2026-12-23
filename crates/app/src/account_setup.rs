@@ -83,7 +83,7 @@ pub mod qobject {
         fn check_keyring(self: &AccountSetup);
 
         /// Signs in to Proton's native API with SRP and unlocks the account keys. `request` is
-        /// `{address, totp, mailbox_password}`; `password` is the account password. Answers
+        /// `{address, totp, mailboxPassword}`; `password` is the account password. Answers
         /// with `protonChecked`.
         #[qinvokable]
         #[cxx_name = "protonSignIn"]

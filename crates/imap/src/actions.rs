@@ -207,8 +207,16 @@ async fn move_message(
     }
     if let Some(id) = &message_id {
         for path in leaving.iter().filter(|p| ***p != home) {
-            if let Copies::Found(found) = copies_in(session, path, &[id.as_str()]).await? {
-                copies.extend(found.into_iter().map(|c| ((*path).clone(), c.uid)));
+            match copies_in(session, path, &[id.as_str()]).await? {
+                Copies::Found(found) => {
+                    copies.extend(found.into_iter().map(|c| ((*path).clone(), c.uid)));
+                }
+                Copies::Unopened => {}
+                Copies::Refused => {
+                    return Err(Error::Rejected(
+                        "the server cannot search for copies in a mailbox being left".into(),
+                    ));
+                }
             }
         }
     }

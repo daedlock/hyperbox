@@ -730,31 +730,59 @@ impl Session {
             .unwrap_or_default())
     }
 
-    /// Runs a search made with [`Command::search`]. Returns `Ok(None)` when the server answers
-    /// `BAD` on a usable connection (the server does not accept this search form). A `NO` is
-    /// returned as [`Error::Rejected`] so a passing operational refusal never turns search off.
+    /// Runs a search made with [`Command::search`]. Returns `Ok(None)` only when the server
+    /// answers `BAD` on a usable connection and a basic `UID SEARCH UNSEEN` probe on the same
+    /// mailbox still succeeds, confirming this search form is unsupported. A `NO`, or a `BAD`
+    /// where basic search also fails (such as Exchange's `BAD User is authenticated but not
+    /// connected.`), returns an error so passing session failures never turn search off.
     pub(crate) async fn try_uid_search(&mut self, search: Command) -> Result<Option<Vec<u32>>> {
         match self.search_lines(search).await {
             Ok(uids) => Ok(Some(uids.unwrap_or_default())),
-            Err(ReplyError::Bad(_)) if self.usable() => Ok(None),
+            Err(ReplyError::Bad(message)) if self.usable() => {
+                if self.simple_search_works().await? {
+                    Ok(None)
+                } else {
+                    Err(Error::Server {
+                        message,
+                        retry_after: None,
+                    })
+                }
+            }
+            Err(e) => Err(e.into_error()),
+        }
+    }
+
+    /// Probes whether a simple `UID SEARCH UNSEEN` works on the selected mailbox.
+    async fn simple_search_works(&mut self) -> Result<bool> {
+        match self.search_lines(Command::search().raw("UNSEEN")).await {
+            Ok(_) => Ok(true),
+            Err(ReplyError::Bad(_)) if self.usable() => Ok(false),
+            Err(ReplyError::Other(Error::Rejected(_))) if self.usable() => Ok(false),
             Err(e) => Err(e.into_error()),
         }
     }
 
     /// The UIDs of `set` that still exist. A search without its result line, or a server that
-    /// refuses `UID SEARCH UID` with `BAD`, falls back to a FETCH, whose answer names each
-    /// message, so a lost line never reads as an expunge.
+    /// refuses `UID SEARCH UID` with `BAD` while basic search works, falls back to a FETCH,
+    /// whose answer names each message, so a lost line never reads as an expunge.
     pub(crate) async fn uid_present(&mut self, set: &str) -> Result<BTreeSet<u32>> {
         if !self.limits.search_refused(SearchForm::Uid) {
             let search = Command::search().raw(format!("UID {set}"));
             match self.search_lines(search).await {
                 Ok(Some(uids)) => return Ok(uids.into_iter().collect()),
                 Ok(None) => {}
-                Err(ReplyError::Bad(_)) if self.usable() => {
-                    log::info!(
-                        "IMAP: the server refused UID SEARCH UID; falling back to UID FETCH"
-                    );
-                    self.limits.set_search_refused(SearchForm::Uid);
+                Err(ReplyError::Bad(message)) if self.usable() => {
+                    if self.simple_search_works().await? {
+                        log::info!(
+                            "IMAP: the server refused UID SEARCH UID; falling back to UID FETCH"
+                        );
+                        self.limits.set_search_refused(SearchForm::Uid);
+                    } else {
+                        return Err(Error::Server {
+                            message,
+                            retry_after: None,
+                        });
+                    }
                 }
                 Err(e) => return Err(e.into_error()),
             }

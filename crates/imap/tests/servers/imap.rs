@@ -3013,3 +3013,236 @@ async fn unopenable_folder_does_not_turn_archive_move_into_unknown() {
         .unwrap();
     assert_eq!(applied, Applied::Renamed("Archive/102:1".into()));
 }
+
+#[tokio::test]
+async fn temporary_bad_on_uid_search_never_disables_search_forms() {
+    use hyperbox_core::contract::source::DraftMirror;
+
+    const EXCHANGE_BAD: &str = "BAD User is authenticated but not connected.";
+
+    // 1. copies_selected: Exchange's passing session BAD fails both the HEADER search and the
+    //    UID SEARCH UNSEEN probe, so sync retries instead of disabling copy search.
+    let world = World::new(PLAIN).await;
+    {
+        let mut s = world.imap.lock();
+        s.append(
+            "INBOX",
+            &message("one@example.com", "one"),
+            "01-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+        s.append(
+            "INBOX",
+            &message("two@example.com", "two"),
+            "02-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+    }
+    let source = world.source();
+    let (_, cursor) = sync_all(&source, None, 10).await;
+
+    {
+        let mut s = world.imap.lock();
+        s.copy("INBOX", 1, "Archive");
+        s.fail_next("UID SEARCH HEADER", EXCHANGE_BAD);
+        s.fail_next("UID SEARCH UNSEEN", EXCHANGE_BAD);
+    }
+    assert!(matches!(
+        source.sync(Some(&cursor), 10).await,
+        Err(Error::Server { .. })
+    ));
+
+    let retry = source.sync(Some(&cursor), 10).await.unwrap();
+    assert!(
+        new_messages(&retry.changes).is_empty(),
+        "copy must join instead of creating a duplicate: {:?}",
+        retry.changes
+    );
+    assert!(retry.changes.iter().any(|c| matches!(
+        c,
+        Change::Folders { remote_id, folders }
+            if remote_id == "INBOX/101:1" && folders == &["INBOX", "Archive"]
+    )));
+
+    world.imap.lock().copy("INBOX", 2, "Archive");
+    let later = source.sync(Some(&retry.cursor), 10).await.unwrap();
+    assert!(new_messages(&later.changes).is_empty());
+    assert!(later.changes.iter().any(|c| matches!(
+        c,
+        Change::Folders { remote_id, folders }
+            if remote_id == "INBOX/101:2" && folders == &["INBOX", "Archive"]
+    )));
+
+    // 2. uid_present: a session BAD fails CONDSTORE sync without disabling UID SEARCH UID.
+    let world = World::new(CONDSTORE).await;
+    {
+        let mut s = world.imap.lock();
+        s.append(
+            "INBOX",
+            &message("u1@example.com", "u1"),
+            "01-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+        s.append(
+            "INBOX",
+            &message("u2@example.com", "u2"),
+            "02-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+    }
+    let source = world.source();
+    let (_, cursor) = sync_all(&source, None, 10).await;
+    {
+        let mut s = world.imap.lock();
+        s.expunge("INBOX", 1);
+        s.fail_next("UID SEARCH UID", EXCHANGE_BAD);
+        s.fail_next("UID SEARCH UNSEEN", EXCHANGE_BAD);
+    }
+    assert!(matches!(
+        source.sync(Some(&cursor), 10).await,
+        Err(Error::Server { .. })
+    ));
+    let before = world.imap.lock().log.len();
+    let retry = source.sync(Some(&cursor), 10).await.unwrap();
+    assert!(retry.changes.contains(&Change::Deleted {
+        remote_id: "INBOX/101:1".into()
+    }));
+    assert!(
+        world.imap.lock().log[before..]
+            .iter()
+            .any(|l| l.starts_with("UID SEARCH UID ")),
+        "UID SEARCH UID stayed enabled after a temporary BAD"
+    );
+
+    // 3. window_search: a session BAD fails windowed sync without disabling UID or SINCE.
+    let world = World::new(CONDSTORE).await;
+    {
+        let mut s = world.imap.lock();
+        s.append(
+            "INBOX",
+            &message("recent@example.com", "recent"),
+            "01-Jan-2090 10:00:00 +0000",
+            &[],
+        );
+        s.fail_next("UID SEARCH UID", EXCHANGE_BAD);
+        s.fail_next("UID SEARCH UNSEEN", EXCHANGE_BAD);
+    }
+    let source = world.source().with_window(14);
+    assert!(matches!(
+        source.sync(None, 10).await,
+        Err(Error::Server { .. })
+    ));
+    let before = world.imap.lock().log.len();
+    let (calls, _) = sync_all(&source, None, 10).await;
+    assert_eq!(
+        calls
+            .iter()
+            .flatten()
+            .filter_map(|c| match c {
+                Change::Summary(m) => Some(subject(m)),
+                _ => None,
+            })
+            .collect::<Vec<_>>(),
+        ["recent"]
+    );
+    assert!(
+        world.imap.lock().log[before..]
+            .iter()
+            .any(|l| l.starts_with("UID SEARCH UID ") && l.contains("SINCE")),
+        "window search stayed enabled after a temporary BAD"
+    );
+
+    // 4. find_draft_uids: a session BAD fails mirror_draft as a retryable Server error
+    //    without disabling HEADER search.
+    let world = World::new(PLAIN).await;
+    let draft = DraftMirror::new("11111111-1234-4123-8123-111111111111", 1, [3; 32]).unwrap();
+    let raw = draft.sign(
+        format!(
+            "Message-ID: <{}>\r\n{}: 1\r\n\r\nDraft body\r\n",
+            draft.message_id(),
+            DraftMirror::REVISION_HEADER
+        )
+        .as_bytes(),
+    );
+    {
+        let mut s = world.imap.lock();
+        s.add_mailbox("Drafts", &["\\Drafts"], 105);
+        s.fail_next("UID SEARCH HEADER", EXCHANGE_BAD);
+        s.fail_next("UID SEARCH UNSEEN", EXCHANGE_BAD);
+    }
+    let source = world.source();
+    assert!(matches!(
+        source.mirror_draft(&draft, Some(&raw)).await,
+        Err(Error::Server { .. })
+    ));
+    let before = world.imap.lock().log.len();
+    assert!(
+        source
+            .mirror_draft(&draft, Some(&raw))
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        world.imap.lock().log[before..]
+            .iter()
+            .any(|l| l.starts_with("UID SEARCH HEADER ")),
+        "Drafts HEADER search stayed enabled after a temporary BAD"
+    );
+}
+
+#[tokio::test]
+async fn removing_folder_when_header_search_refused_is_rejected() {
+    let world = World::new(PLAIN).await;
+    {
+        let mut s = world.imap.lock();
+        s.reject_search_keys = vec!["HEADER".into()];
+        let uid = s.append(
+            "INBOX",
+            &message("one@example.com", "one"),
+            "01-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+        s.copy("INBOX", uid, "Archive");
+    }
+    let source = world.source();
+    let result = source
+        .apply(&Action::Move {
+            remote_id: "INBOX/101:1".into(),
+            add: vec![],
+            remove: vec!["Archive".into()],
+        })
+        .await;
+    assert!(
+        matches!(result, Err(Error::Rejected(_))),
+        "expected Rejected when Archive cannot be searched, got {result:?}"
+    );
+    assert_eq!(world.imap.lock().uids("INBOX"), [1]);
+    assert_eq!(world.imap.lock().uids("Archive"), [1]);
+}
+
+#[tokio::test]
+async fn excluded_folder_search_when_header_search_refused_is_rejected() {
+    use hyperbox_core::contract::query::parse;
+    use std::collections::HashSet;
+
+    let world = World::new(PLAIN).await;
+    {
+        let mut s = world.imap.lock();
+        s.reject_search_keys = vec!["HEADER".into()];
+        s.append(
+            "INBOX",
+            &message("one@example.com", "one"),
+            "01-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+    }
+    let source = world.source();
+    let result = source
+        .search(&parse("-in:Archive").unwrap(), 10, None, &HashSet::new())
+        .await;
+    assert!(
+        matches!(result, Err(Error::Rejected(_))),
+        "expected Rejected when excluded folder cannot be searched by Message-ID, got {result:?}"
+    );
+}

@@ -348,13 +348,18 @@ pub(crate) async fn run(
             let ids: Vec<_> = ids.iter().map(String::as_str).collect();
             let mut excluded = BTreeSet::new();
             for f in excluded_folders {
-                let super::Copies::Found(copies) =
-                    super::copies_in(session, &f.remote_id, &ids).await?
-                else {
-                    return Err(mailbox_unavailable());
-                };
-                for copy in copies {
-                    excluded.insert(copy.message_id);
+                match super::copies_in(session, &f.remote_id, &ids).await? {
+                    super::Copies::Found(copies) => {
+                        for copy in copies {
+                            excluded.insert(copy.message_id);
+                        }
+                    }
+                    super::Copies::Unopened => return Err(mailbox_unavailable()),
+                    super::Copies::Refused => {
+                        return Err(Error::Rejected(
+                            "This IMAP server cannot exclude folders by Message-ID.".into(),
+                        ));
+                    }
                 }
             }
             headers.retain(|_, h| {

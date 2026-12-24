@@ -1039,7 +1039,7 @@ fn uses_rejected_in_key(keys: &[Tok], i: &mut usize, rejected: &[String]) -> boo
                 return true;
             }
             match name.as_str() {
-                "ALL" | "UNDELETED" => false,
+                "ALL" | "UNDELETED" | "UNSEEN" => false,
                 "TEXT" | "X-GM-RAW" | "X-GM-MSGID" | "UID" | "SINCE" => {
                     *i += 1;
                     false
@@ -1079,6 +1079,7 @@ fn search_key(keys: &[Tok], i: &mut usize, m: &Message, max: u32) -> bool {
         t => match t.text().to_uppercase().as_str() {
             "ALL" => true,
             "UNDELETED" => !m.flags.contains("\\Deleted"),
+            "UNSEEN" => !m.flags.contains("\\Seen"),
             "TEXT" => {
                 let needle = keys[*i].text().to_lowercase();
                 *i += 1;

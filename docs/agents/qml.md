@@ -41,6 +41,8 @@ Each lesson cost an agent time once. The rule comes first, then the reason.
 - Never bind a ListView's `section.property` to state that changes with the mailbox: Qt 6.12 walks freed rows and crashes. `ListPane` keeps `"group"`, and the model gives every row an empty group when the view has none.
 - Lists set `reuseItems: true`. Text is `Text.NativeRendering` (through `Label`); `CurveRendering` costs 4 to 6 ms per frame in moving lists.
 - The kit `Select` makes its list on the first open: `select.list` is null until then.
+- A window that unloads its content with a list on show sets the list's `model` to null first (`OriginalWindow.unload`). The list goes a turn later, and with rows still to make it warns "Cannot create delegate" now and then.
+- Rich text with a fixed `line-height` puts the glyphs at the foot of the line; `Label` puts them in its middle, as CSS does. Text beside a `Label` moves up by half of the free space (`SourceView.lift`).
 
 ## Animations
 - An animation in a hidden part still runs and makes the render loop sync on every vsync (the app idled at 24% CPU). Every animation's `running` includes the part's `visible` (as `Spinner` and `ProgressLine` do). Count running animations through each object's `data` (`tst_SkeletonHidden`).
@@ -50,8 +52,11 @@ Each lesson cost an agent time once. The rule comes first, then the reason.
 - Never give a Behavior an `OpacityAnimator` with a zero duration: it never writes its end value back. Use a `NumberAnimation` for a fade that can be instant, and test the drawn `opacity` (`tst_ScrollBarReach`).
 - A Shape whose dash pattern or offset changes re-strokes on the CPU and polishes on every frame.
 - Never gate Send, Undo or archive on an animation: motion plays alongside. Use the app motion tokens.
-- To animate a change of layout, change the layout once and move pictures of the old and new pages with transforms and opacity (`PaneMotion`): a layout pass in each frame does not fit 4.17 ms.
-- A `ShaderEffectSource` in an item with opacity 0 takes no picture, because Qt skips the item. Keep it at 0.004 until it shows. After `scheduleUpdate()`, wait for one frame that the window drew (`Window.afterAnimating`) before the source changes: a `FrameAnimation` tick can come before the picture.
+- To animate a change of layout, change the layout once and move pictures of the old and new pages with transforms and opacity (`PaneMotion`): a layout pass in each frame does not fit 4.17 ms. An element that shows before and after goes from its old place to its new one: the pane tells its parts with `places()`, and `ListMorph` and `ReaderMorph` cut them out of the pictures. Two whole pictures that fade over each other look like a mistake.
+- A pane that opens or closes uses the sidebar's motion: `Theme.duration.slow` with `Theme.easing.standard`. A motion that ends in a picture must have the same pixels as the real page: compare its last frame with the page at rest, because a line 1 px off shows as a jump.
+- A `ShaderEffectSource` whose combined opacity is under 0.001 takes no picture, because Qt skips the item. Keep it at 0.004 until it shows, and do not nest two of these. With `live: false` its picture can come a frame late: wait for `scheduledUpdateCompleted` before the source changes, do not count frames.
+- Opacity applies to each node of an item, so a ground and a picture that fade together dim what is under them. Give the item `layer.enabled` for the fade.
+- A `Popup` goes to its new place after its parent changes. Calculate a correction from the parent, not from where the popup is on the screen.
 
 ## Scrolling and input
 - Qt's Flickable turns each wheel notch into a kinetic flick. Use `WheelScroller` (Hyperbox.Ui foundation). Its WheelHandler needs `acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad` (Wayland touchpad events are synthesized-by-system).

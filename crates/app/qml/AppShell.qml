@@ -21,7 +21,7 @@ AppFrame {
     signal readingPaneRequested(string value)
     // The pane is open or closed as the person left it, the same for right and bottom.
     property bool paneOpen: true
-    // Full view, a toggle in the pane (PaneButtons) for either layout: the list has the window,
+    // Full view, a toggle in the pane (ReaderToolbar) for either layout: the list has the window,
     // and each thread opens in its place, as in a compact window.
     property bool fullView: false
 
@@ -464,7 +464,7 @@ AppFrame {
     property var readerWindows: []
     // Windows beside the main one that show mail: while one is open, closing the main window only
     // hides it (Main.qml).
-    readonly property int secondaryWindows: compose.windows.length + readerWindows.length
+    readonly property int secondaryWindows: compose.windows.length + readerWindows.length + originalWindows.length
     signal readerWindowClosed()
     // A thread's window asks for something that the main window shows.
     signal windowRequested()
@@ -482,6 +482,32 @@ AppFrame {
     function closeThreadWindow(win) {
         if (!readerWindows.includes(win)) return
         readerWindows = readerWindows.filter(w => w !== win)
+        win.release()
+        readerWindowClosed()
+    }
+    // "View original": a window for each message, raised when the same message opens again.
+    property var originalWindows: []
+    Component { id: originalWindowComponent; OriginalWindow { quitting: root.compose.quitting } }
+    function openOriginal(message, thread) {
+        let win = originalWindows.find(w => w.messageId === message)
+        if (!win) {
+            win = originalWindowComponent.createObject(root, { messageId: message, threadId: thread })
+            win.closeRequested.connect(() => closeOriginal(win))
+            win.spamRequested.connect(() => {
+                actions.runOpen(win.threadId, "spam")
+                closeOriginal(win)
+            })
+            win.accountsRequested.connect(account => {
+                root.windowRequested()
+                root.openAccountSettings(account)
+            })
+            originalWindows = originalWindows.concat([win])
+        }
+        compose.raiseWindow(win)
+    }
+    function closeOriginal(win) {
+        if (!originalWindows.includes(win)) return
+        originalWindows = originalWindows.filter(w => w !== win)
         win.release()
         readerWindowClosed()
     }
@@ -1132,13 +1158,15 @@ AppFrame {
         focusPage(reason)
     }
     // Shows the reader: its page, or the pane.
-    function openReader(moving = true) {
+    // `then`: what the open pane shows; a list that scrolls to it does so in the motion.
+    function openReader(moving = true, then = () => {}) {
         paneMotion.settle()
+        if (!paged && !paneOpen) return paneMotion.run(() => { paneOpen = true; then() }, moving)
         if (paged) showPage(2)
-        else if (!paneOpen) paneMotion.run(true, () => paneOpen = true, moving)
+        then()
     }
     function closePane() {
-        paneMotion.run(false, () => {
+        paneMotion.run(() => {
             // A thread opened from a selection closes with it: the selection stays.
             openedThread = -1
             navigation.hasPage = false
@@ -1160,15 +1188,11 @@ AppFrame {
         paneMotion.settle()
         if (!paged) {
             if (paneOpen) closePane()
-            else {
-                openReader()
-                readCursor()
-            }
+            else openReader(true, readCursor)
         } else if (page === 2) navigation.back()
         else if (page === 1 && (currentThread >= 0 || outboxMessage !== null)) {
             navigation.leaving(currentThread)
-            openReader()
-            readCursor()
+            openReader(true, readCursor)
         }
     }
     // The pane's Full view button, Shift F8. A thread in the pane takes the list's place, and goes
@@ -1178,7 +1202,7 @@ AppFrame {
         if (!fullViewAvailable) return
         if (fullView) {
             const threadShows = page === 2
-            paneMotion.run(false, () => {
+            paneMotion.run(() => {
                 if (threadShows) paneOpen = true
                 navigation.hasPage = false
                 fullView = false
@@ -1186,7 +1210,7 @@ AppFrame {
             return
         }
         const threadShows = paneOpen && !showSummary && !addedWanted && (currentThread >= 0 || outboxMessage !== null)
-        paneMotion.run(threadShows, () => {
+        paneMotion.run(() => {
             navigation.hasPage = true
             page = threadShows ? 2 : 1
             fullView = true
@@ -1232,6 +1256,7 @@ AppFrame {
         able: root.visible && root.mailContentActive && !root.compact
         islands: root.islands
         gap: root.islandGap
+        onPhaseChanged: phase === "layout" ? actionBar.hold() : phase !== "stills" ? actionBar.glide() : undefined
     }
     MailNavigation {
         id: navigation
@@ -2317,6 +2342,22 @@ AppFrame {
         }
     }
 
+    // The pane's own buttons where no thread is open, at the same place as in the reader.
+    Component {
+        id: paneToolbar
+        ReaderToolbar {
+            ready: false
+            readerPad: Math.max(root.tight ? 24 : 40, Math.floor((width - Theme.readerColumnMax) / 2))
+            buttonsRoom: root.below ? 0 : WindowFrame.buttonsRoom
+            back: root.paged
+            closable: !root.paged
+            fullViewAvailable: root.fullViewAvailable
+            fullView: root.fullView
+            onBackClicked: root.leaveReader()
+            onFullViewClicked: root.toggleFullView()
+        }
+    }
+
     // F15 and F18: after an account is added, until a thread is picked (artboards ImapFirstSync,
     // ImapDone); in a first load. It takes the reader's place, with the reader's width
     // rule. Also with no thread while an account cannot sync.
@@ -2335,15 +2376,10 @@ AppFrame {
         Layout.fillHeight: true
         Layout.minimumWidth: root.readerMinimumWidth
         Layout.preferredWidth: root.readerMinimumWidth
-        PaneButtons {
-            anchors { left: parent.left; top: parent.top; margins: 8 }
-            height: 32
-            back: root.paged
-            closable: !root.paged
-            fullViewAvailable: root.fullViewAvailable
-            fullView: root.fullView
-            onLeaveClicked: root.leaveReader()
-            onFullViewToggled: root.toggleFullView()
+        Loader {
+            anchors { left: parent.left; right: parent.right; top: parent.top }
+            active: parent.visible
+            sourceComponent: paneToolbar
         }
         EmptyState {
             anchors.centerIn: parent
@@ -2405,15 +2441,10 @@ AppFrame {
         Layout.preferredWidth: root.readerMinimumWidth
         // Islands: the frame draws the island ground under it.
         color: root.islands ? "transparent" : Theme.canvas
-        PaneButtons {
-            anchors { left: parent.left; top: parent.top; margins: 8 }
-            height: 32
-            back: root.paged
-            closable: !root.paged
-            fullViewAvailable: root.fullViewAvailable
-            fullView: root.fullView
-            onLeaveClicked: root.leaveReader()
-            onFullViewToggled: root.toggleFullView()
+        Loader {
+            anchors { left: parent.left; right: parent.right; top: parent.top }
+            active: parent.visible
+            sourceComponent: paneToolbar
         }
         SelectionSummary {
             anchors.centerIn: parent
@@ -2545,6 +2576,7 @@ AppFrame {
             function onSendRetryRequested(outbox) { compose.retrySend(outbox) }
             function onSendEditRequested(outbox) { compose.undo(outbox, compose, "card") }
             function onAccountRequested(account) { root.openAccountSettings(account) }
+            function onOriginalRequested(message) { root.openOriginal(message, root.currentThread) }
             function onCopied(text) { compose.showToast({ message: text }) }
             function onNotice(text) { compose.notify(text) }
             function onToast(options, action) { compose.showToast(options, action) }
@@ -2556,6 +2588,7 @@ AppFrame {
         // reply has left.
         Item {
             id: replyBarSlot
+            function trails() { return bar.trails() }
             readonly property bool wanted: root.thread !== null && !compose.replying && compose.replyLine === null
                 && !messageStack.messages.some(m => m.draft) && !compose.sends.holdsReplyBar(root.currentThread)
             // The bar answers your own message on its way when it is the thread's newest, else the

@@ -2466,3 +2466,79 @@ async fn draft_cleanup_without_uidplus_marks_the_verified_uid_and_expunges_draft
     assert_eq!(server.logged("EXPUNGE").len(), 1);
     assert!(server.logged("UID EXPUNGE").is_empty());
 }
+
+#[tokio::test]
+async fn id_is_sent_before_examine_when_the_server_advertises_it() {
+    let world = World::new(&["ID"]).await;
+    world.imap.lock().require_id = true;
+    {
+        let mut s = world.imap.lock();
+        s.append(
+            "INBOX",
+            &message("1@example.com", "one"),
+            "01-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+    }
+    let source = world.source();
+    sync_all(&source, None, 10).await;
+    let log = world.imap.lock().log.clone();
+    let id_at = log
+        .iter()
+        .position(|line| line.starts_with("ID ("))
+        .expect("the server gets ID");
+    let examine_at = log
+        .iter()
+        .position(|line| line.starts_with("EXAMINE "))
+        .expect("the server gets EXAMINE");
+    assert!(id_at < examine_at, "ID comes before EXAMINE: {log:?}");
+    let id = &log[id_at];
+    assert!(id.starts_with("ID (name Hyperbox version "), "{id}");
+    assert!(
+        id.contains(&format!(
+            " version {} vendor Hyperbox os ",
+            hyperbox_core::version()
+        )),
+        "{id}"
+    );
+    assert!(id.ends_with(')'), "{id}");
+}
+
+#[tokio::test]
+async fn no_id_command_when_the_server_does_not_advertise_it() {
+    let world = World::new(PLAIN).await;
+    let source = world.source();
+    sync_all(&source, None, 10).await;
+    let log = world.imap.lock().log.clone();
+    assert!(log.iter().all(|line| !line.starts_with("ID")), "{log:?}");
+}
+
+#[tokio::test]
+async fn id_nil_answer_is_consumed() {
+    let world = World::new(&["ID"]).await;
+    {
+        let mut s = world.imap.lock();
+        s.require_id = true;
+        s.id_reply = Some("* ID NIL".into());
+    }
+    let source = world.source();
+    sync_all(&source, None, 10).await;
+    let log = world.imap.lock().log.clone();
+    assert!(log.iter().any(|line| line.starts_with("ID (")));
+    assert!(log.iter().any(|line| line.starts_with("EXAMINE ")));
+}
+
+#[tokio::test]
+async fn a_refused_id_does_not_block_the_connection() {
+    let world = World::new(&["ID"]).await;
+    world
+        .imap
+        .lock()
+        .failures
+        .push(("ID".into(), 0, "NO id refused".into()));
+    let source = world.source();
+    sync_all(&source, None, 10).await;
+    let log = world.imap.lock().log.clone();
+    assert!(log.iter().any(|line| line.starts_with("ID (")));
+    assert!(log.iter().any(|line| line.starts_with("EXAMINE ")));
+}

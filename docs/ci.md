@@ -13,12 +13,18 @@ A pull request merges only when CI's `ci-ok` passes, and each night CI runs ever
 | fmt | `cargo fmt --all --check` | always |
 | clippy | `cargo clippy -p … --all-targets -- -D warnings` | a crate changed |
 | test | `cargo nextest run --profile ci -p …` | a crate changed |
+| mailbox | the mailbox Worker: its tests (`node --test`), that its built file is not old (`node services/mailbox/build.ts --check`), and `crates/jmap`, `crates/caldav` and the engine (`crates/conformance`: reminders, the calendar, invitations) against it on a local server | the Worker, the crates that talk to it (`crates/cloudflare`, `jmap`, `caldav`, `sync`, `backends`), its rule in `crates/providers`, or these tests changed (`MAILBOX` in `tools/ci.py`) |
 | qml | `hb.py qmltest --retry --changed`: the QML tests that use what changed (see below), 8 at a time; with `--full`, all of them | QML, the kit, the app or the demo data changed |
 
 - A change to the build setup (`Cargo.toml`, `Cargo.lock`, `.cargo/`, `ci.yml`, `tools/ci.py`,
   `tools/hb.py`, `packaging/ci/`) checks everything, as `--full` does. The other workflows
-  (`release.yml`) do not. A change outside the crates (docs, packaging) checks only fmt. A
-  `.qml` change compiles nothing: the QML tests read QML from the source folders.
+  (`release.yml`) do not. A change outside the crates (docs, packaging) checks only fmt; one
+  in `services/mailbox/` runs the mailbox step too. A `.qml` change compiles nothing: the QML tests read QML from the source folders.
+- The mailbox step needs Node 24 or later. When it is not there, the run stops at the start and says
+  so. A change that checks everything runs this step too.
+- **The built Worker** (`crates/cloudflare/data/mailbox-worker.json`) is made from
+  `services/mailbox/`. After a change there, run `node services/mailbox/build.ts` and commit the
+  file. The mailbox step fails when it is old, or when a module imports one that it does not have.
 - `--plan` prints what would run; `--step qml` runs one step.
 - With a warm cache, a full gate takes about 5 minutes on a 16-core machine (fmt 2 s, clippy 30 s,
   3,069 Rust tests in 55 s, 339 QML tests in 3 minutes).
@@ -70,7 +76,7 @@ QML tests take these marks in their first lines:
 | --- | --- | --- |
 | pull request from a branch of this repo | ours (`hyperbox-ci`) | the gate on the pull request merged onto `main`; the QML tests that use what changed |
 | the same, when the change needs no Qt (docs, packaging) | GitHub's `ubuntu-24.04` | the same as for a fork |
-| pull request from a fork | GitHub's `ubuntu-24.04` | `ci.py --no-qt`: fmt, clippy and tests of the plain Rust crates |
+| pull request from a fork | GitHub's `ubuntu-24.04` | `ci.py --no-qt`: fmt, clippy and tests of the plain Rust crates, and the mailbox step |
 | each night (02:30 UTC), or by hand | ours | the whole gate (`--full`) on `main`: every QML test |
 
 The job `plan` picks the runner (`ci.py --plan`). There is one runner of ours, and a docs change
@@ -112,7 +118,7 @@ outside the app crate has its own tests and picks no QML test.
   on its Ubuntu the unwinder in the signal handlers (libgcc's `_Unwind_Backtrace`, which is not
   safe in a signal handler) wrote no report, or crashed the process. They pass on Arch, where the
   gate runs them. This is a bug in the crash reporter to fix, not in the tests.
-- **The image** is `packaging/ci/Dockerfile` (Arch Linux, Qt, Rust 1.95.0, nextest, sccache). The
+- **The image** is `packaging/ci/Dockerfile` (Arch Linux, Qt, Rust 1.95.0, nextest, sccache, Node). The
   runner builds it once for each version of the file (about 80 s). The volume `hyperbox-ci-cache`
   keeps the cargo registry, sccache and `target/` warm between runs; each image has its own
   `target/` (a build script's choices, such as the linker qt-build-utils finds, stay in it), and

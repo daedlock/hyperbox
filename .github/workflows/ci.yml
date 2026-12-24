@@ -3,10 +3,11 @@
 # touched and the crates that use them.
 #
 #   pull_request  From a branch of this repo: the gate on our runner, on the pull request merged
-#                 onto main (clippy, tests, the QML tests that use what changed), in a container
-#                 with a warm cache. A change that needs no Qt (docs, packaging) runs on GitHub's
-#                 own runner, so it does not wait for ours. From a fork: always GitHub's runner,
-#                 formatting and the plain Rust crates (no Qt); fork code never runs on our machines.
+#                 onto main (clippy, tests, the mailbox Worker, the QML tests that use what changed),
+#                 in a container with a warm cache. A change that needs no Qt (docs, packaging) runs
+#                 on GitHub's own runner, so it does not wait for ours. From a fork: always GitHub's
+#                 runner, formatting, the plain Rust crates (no Qt) and the mailbox Worker; fork code
+#                 never runs on our machines.
 #   each night    The whole gate on main, every QML test too: it shows a break between two pull
 #                 requests that passed alone. A push to main runs nothing: its pull request ran
 #                 the gate on the same merge.
@@ -68,10 +69,14 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
+      # For the mailbox Worker; the image has its own (packaging/ci/Dockerfile).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - name: Plan
         run: python3 tools/ci.py --plan --base origin/${{ github.base_ref }} --no-qt
       - name: Checks
-        run: python3 tools/ci.py --base origin/${{ github.base_ref }} --no-qt --step fmt --step clippy --step test
+        run: python3 tools/ci.py --base origin/${{ github.base_ref }} --no-qt --step fmt --step clippy --step test --step mailbox
 
   # Pull requests from our own branches that need Qt, and main: the gate on our runner.
   gate:

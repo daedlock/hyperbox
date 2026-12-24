@@ -34,6 +34,7 @@ Every pull request starts from an **accepted issue**: an issue with the `accepte
 | `crates/mime/`, `crates/ical/` | Mail parsing and iCalendar (recurrence, time zones, invitations). |
 | `crates/avatars/` | Sender photos and their offline cache. |
 | `crates/booking/` | The client of the booking service, with a local copy and a queue of edits. |
+| `crates/cloudflare/` | Sets up a mailbox in the person's own Cloudflare account, with the built Worker of `services/mailbox/` ([ADR 0031](docs/adr/0031-cloudflare-mailbox.md)). No Qt. |
 | `crates/mcp/` | Agent access over MCP: keys, the access table, Recent activity, the tools, and the `hyperbox mcp` relay (docs/adr/0023). No Qt. |
 | `crates/desktop/` | Reads the desktop's look (XDG portal, `kdeglobals`, matugen). Also the desktop entry, D-Bus service and icons (`data/`). |
 | `crates/tokens/` | Design tokens: reads `tokens.json`, converts OKLCH to sRGB, writes `Theme.qml` and `Icons.qml`, and checks color contrast. |
@@ -41,6 +42,7 @@ Every pull request starts from an **accepted issue**: an issue with the `accepte
 | `crates/app/` | The app: QML screens, the cxx-qt bridge, and the dev tools `hyperbox-capture` and `hyperbox-bench`. |
 | `crates/demo/`, `crates/conformance/` | Demo data, and the test suite and fakes that every backend passes. |
 | `services/booking/` | The booking web service (Cloudflare Workers, D1). See `services/booking/API.md`. |
+| `services/mailbox/` | The mailbox Worker: one mailbox on the person's own domain, over JMAP. See `services/mailbox/README.md`. |
 | `docs/adr/` | Architecture decisions. |
 | `tools/` | Dev tools: `hb.py` (fast build, check, QML tests, captures), `bench.py` (frame times). |
 

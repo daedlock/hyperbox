@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The checks a change needs, the same on this machine and in CI (.github/workflows/ci.yml).
 
-    ci.py [--full] [--base REF] [--plan] [--step fmt|clippy|test|qml ...]
+    ci.py [--full] [--base REF] [--plan] [--step fmt|clippy|test|mailbox|qml ...]
 
 Finds the files the branch changed against `--base` (default: its merge base with origin/main,
 with the uncommitted and new files), and from them the crates to check: the changed crates and
@@ -10,6 +10,9 @@ every crate that depends on one. Then it runs, in this order, and stops at the f
   fmt     cargo fmt --all --check
   clippy  cargo clippy on those crates, all targets, -D warnings
   test    their tests: cargo nextest (profile ci: one retry, a pass on it is reported as flaky)
+  mailbox the mailbox Worker: its tests, that its built file (crates/cloudflare/data) is not old,
+          and our JMAP and CalDAV clients and the engine against it, when one of them changed
+          (MAILBOX below); needs Node 24 or later
   qml     the QML tests that use what changed (hb.py qmltest --changed), 8 at a time, when QML,
           the kit, the app or the demo data changed; every QML test with --full (nightly)
 
@@ -36,7 +39,17 @@ ROOT = Path(__file__).resolve().parent.parent
 QML = {"hyperbox", "hyperbox-ui", "hyperbox-demo"}
 EVERYTHING = ("Cargo.toml", "Cargo.lock", ".cargo/", ".config/nextest.toml", "rust-toolchain.toml",
               ".github/workflows/ci.yml", "tools/ci.py", "tools/hb.py", "packaging/ci/")
-STEPS = ("fmt", "clippy", "test", "qml")
+STEPS = ("fmt", "clippy", "test", "mailbox", "qml")
+MAILBOX = ("services/mailbox/", "crates/cloudflare/", "crates/jmap/", "crates/caldav/", "crates/sync/", "crates/backends/",
+           "crates/providers/src/cloudflare.rs", "crates/conformance/src/calendar_suite.rs", "crates/conformance/tests/cloudflare_")
+# The client's tests do nothing without the server, so a server that does not start fails the step.
+MAILBOX_CHECKS = """node --test 'services/mailbox/test/*.test.ts'
+node services/mailbox/build.ts --check
+env=$(node services/mailbox/test/serve.ts up)
+eval "$env"
+trap "kill $HYPERBOX_MAILBOX_PID" EXIT
+cargo test -p hyperbox-conformance --test cloudflare_reminders --test cloudflare_calendar --test cloudflare_invitations
+cargo test -p hyperbox-jmap --test cloudflare"""
 
 
 def git(*args):
@@ -94,7 +107,8 @@ def plan(files, full, no_qt=False):
     changed = set(dirs) if full else {o for f, o in owned.items() if not is_qml(f)}
     crates = closure(changed, users) - (qt if no_qt else set())
     qml = not no_qt and bool((closure(changed, users) | qml_only) & QML)
-    return {"full": full, "crates": sorted(crates), "qml": qml, "qt": qml or bool(crates & qt)}
+    mailbox = full or any(f.startswith(MAILBOX) for f in files)
+    return {"full": full, "crates": sorted(crates), "mailbox": mailbox, "qml": qml, "qt": qml or bool(crates & qt)}
 
 
 def run(step, cmd, env=None):
@@ -103,6 +117,13 @@ def run(step, cmd, env=None):
     code = subprocess.run(cmd, cwd=ROOT, env={**os.environ, **(env or {})}).returncode
     print(f"ci: {step}: {'passed' if code == 0 else f'FAILED (exit {code})'} in {time.monotonic() - start:.0f} s", flush=True)
     return code == 0
+
+
+def need_node():
+    """Stops when there is no Node that runs TypeScript and can take its types out."""
+    found = shutil.which("node") and subprocess.run(["node", "--version"], capture_output=True, text=True, check=True).stdout.strip()
+    if not found or int(found.lstrip("v").split(".")[0]) < 24:
+        sys.exit(f"ci: mailbox needs Node 24 or later (found: {found or 'none'}); install it, then run again")
 
 
 def packages(crates):
@@ -121,13 +142,16 @@ def main():
     p = plan(files, args.full, args.no_qt)
     steps = args.step or STEPS
     print(f"ci: {len(files)} changed files; {'everything' if p['full'] else f'{len(p['crates'])} crates'}:"
-          f" {' '.join(p['crates']) or '(none)'}; QML tests: {'yes' if p['qml'] else 'no'}", flush=True)
+          f" {' '.join(p['crates']) or '(none)'};"
+          f" mailbox: {'yes' if p['mailbox'] else 'no'}; QML tests: {'yes' if p['qml'] else 'no'}", flush=True)
     if args.plan:
         # The workflow picks the runner from it: only ours has Qt.
         if output := os.environ.get("GITHUB_OUTPUT"):
             with open(output, "a") as f:
                 f.write(f"qt={'true' if p['qt'] else 'false'}\n")
         return
+    if p["mailbox"] and "mailbox" in steps:
+        need_node()
     # The QML tests are the qml step's (hb.py: 8 at a time, each on its own bus), not cargo's.
     nextest = shutil.which("cargo-nextest")
     # GitHub's runner (`--no-qt`) leaves out the Rust tests of speed (`…_within_N_ms`,
@@ -152,6 +176,7 @@ def main():
         "fmt": ["cargo", "fmt", "--all", "--check"],
         "clippy": p["crates"] and ["cargo", "clippy", *packages(p["crates"]), "--all-targets", "--", "-D", "warnings"],
         "test": p["crates"] and test,
+        "mailbox": p["mailbox"] and ["bash", "-euc", MAILBOX_CHECKS],
         "qml": p["qml"] and qml,
     }
     for step in steps:

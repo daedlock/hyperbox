@@ -10,6 +10,10 @@ A local-first desktop email client for Linux, macOS and Windows that brings many
 One connection to a mail provider (e.g. a Gmail address or an IMAP login) that owns its own mail.
 _Avoid_: Mailbox, profile, inbox
 
+**Mailbox**:
+The mail of one address in the person's own Cloudflare account, with the Worker and the bucket that Hyperbox sets up there (docs/adr/0031). Hyperbox reads it and sends from it through an Account, as with any JMAP server.
+_Avoid_: for an Account or a Folder (JMAP and IMAP call a Folder a mailbox)
+
 **Unified Inbox**:
 The built-in View that merges the inbox of every Account into one list, newest first.
 _Avoid_: All inboxes, combined inbox, multi-inbox

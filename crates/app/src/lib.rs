@@ -26,6 +26,7 @@ mod file_url;
 pub mod fold_rule;
 pub mod graphics;
 pub mod html;
+pub mod hyperbox_file;
 pub mod install;
 pub mod instance;
 mod invitation_card;
@@ -125,6 +126,9 @@ pub fn exec(
     engine: cxx::UniquePtr<cxx_qt_lib::QQmlApplicationEngine>,
 ) -> i32 {
     let code = app.as_mut().map_or(1, |app| app.exec());
+    if let Some(service) = service::started() {
+        service.finish_changes(std::time::Duration::from_secs(3));
+    }
     drop(engine);
     notifications::finish();
     drop(app);

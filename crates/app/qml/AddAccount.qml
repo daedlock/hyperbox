@@ -265,6 +265,9 @@ Rectangle {
                 rows.push({ key: g + "/" + i, app: apps[g], account: apps[g].accounts[i] })
         return rows
     }
+    // Opened for the other mail apps (Settings › Import and export): their accounts show first, and
+    // Back closes the page.
+    property bool fromApps: false
     // The other apps by name (two Thunderbird profiles are one app).
     readonly property var importAppNames: (mailApps ?? []).map(a => a.name).filter((name, i, all) => all.indexOf(name) === i)
     // The addresses Hyperbox can add: the same address in two apps is one account.
@@ -422,6 +425,18 @@ Rectangle {
         added(done[0].name, done.reduce((all, r) => all.concat(r.calendars ?? []), []))
     }
 
+    // "Import a Hyperbox file" on the first page (docs/adr/0030): FileImport over this page.
+    property bool importingFile: false
+    // Every setting now, as JSON (MovedSettings.all).
+    property var everySetting: () => "{}"
+    // A seam for tests: the dialog that picks the file.
+    property var openFileDialog: d => d.open()
+    function fileIn(name) {
+        if (handedOff) return
+        handedOff = true
+        added(name, [])
+    }
+
     // Back at the first step of a flow opened from the app, or "Open it" for an added address.
     signal closed()
     // The account is saved and syncs; `calendars` ([{ name, color }]) are the ones it connected.
@@ -432,6 +447,8 @@ Rectangle {
     readonly property Item microsoftButton: chooser.microsoft
     readonly property Item otherButton: chooser.other
     readonly property alias cancelButton: sceneCancel
+    readonly property alias fileButton: fileButton
+    readonly property alias fileImport: fileImport
     readonly property alias scenePage: scenePage
     readonly property Item sceneItem: sceneLoader.item
     readonly property Item sceneAppPasswordButton: blockedBanner.actionItem
@@ -827,7 +844,10 @@ Rectangle {
         case "importSignIn":
         case "importSummary":
             break
-        case "importChoose": step = "welcome"; break
+        case "importChoose":
+            if (fromApps) return closed()
+            step = "welcome"
+            break
         case "proton":
             // In the queue, Bridge's steps go on only by Continue or Skip.
             if (importing) break
@@ -1381,7 +1401,7 @@ Rectangle {
     // turns false when the account is saved, before the flow here ends.
     readonly property bool keepOpen: connected || hold !== "" || inBrowser || step === "microsoftConfirm"
         || step === "gmailCalendar" || step === "ownAppTesting" || (step === "ownApp" && ownForCalendar)
-        || importing || step === "importSummary"
+        || importing || step === "importSummary" || !!fileImport.item?.busy
 
     function holdFirstSync(name, address) {
         addedName = name
@@ -2076,7 +2096,10 @@ Rectangle {
         restHeight = scenePage.column.implicitHeight
             + ((importOffered ? 1 : 0) - importReveal) * (importCard.implicitHeight + 12)
     }
-    onImportOfferedChanged: keepRest()
+    onImportOfferedChanged: {
+        keepRest()
+        if (fromApps && importOffered && step === "welcome") chooseImports()
+    }
     // The column's height with the scene at its target size, so the column aims at its end place
     // while the scene resizes, instead of chasing its height on every frame.
     readonly property real settledHeight: scenePage.column.implicitHeight
@@ -2156,9 +2179,29 @@ Rectangle {
         onAccepted: root.readClientFile(String(selectedFile))
     }
 
+    Loader {
+        id: fileImport
+        z: 1
+        anchors.fill: parent
+        active: root.importingFile
+        sourceComponent: FileImport {
+            firstRun: true
+            settings: root.everySetting
+            openDialog: root.openFileDialog
+            onClosed: {
+                root.importingFile = false
+                // An import that did not finish can have brought the first account.
+                AccountSetup.refresh()
+                root.forceActiveFocus()
+            }
+            onFinished: name => root.fileIn(name)
+        }
+    }
+
     OnboardPage {
         id: scenePage
         anchors.fill: parent
+        visible: !fileImport.item?.shown
         columnTop: root.columnY
         // The import's list is wider than the column (.ob-form--wide).
         columnWidth: root.shownView === "importChoose" ? 440 : 380
@@ -2239,6 +2282,18 @@ Rectangle {
                 working: root.working
                 googleSignIn: root.googleSignIn
                 onPicked: key => root.pick(key)
+            }
+            // MoveIn welcome-file: a quiet way in for a Hyperbox from another computer.
+            Button {
+                id: fileButton
+                visible: root.shownView === "welcome" && root.firstRun
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 12
+                variant: "ghost"
+                icon.name: "download"
+                enabled: !root.working
+                text: qsTr("Import a Hyperbox file")
+                onClicked: root.importingFile = true
             }
             // Google's warning steps, as a reminder while the person is on Google's pages.
             HelpCard {

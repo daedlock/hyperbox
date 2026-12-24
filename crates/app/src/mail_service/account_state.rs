@@ -37,7 +37,8 @@ pub(super) fn accounts_text(s: &Service) -> String {
 /// `calendar`: it has a calendar. `help`: the profile's
 /// pages (`settings`, `plans`), each a URL or null. `addresses`: the addresses it sends from,
 /// its own first, with their names and signatures (`compose::sender::view`). `archivePicker`:
-/// Settings offers the "Archive folder" choice.
+/// Settings offers the "Archive folder" choice. `mailbox`: it is a mailbox in the person's own
+/// Cloudflare account (docs/adr/0031); `mailboxEnding`: that mailbox is being deleted.
 #[cfg(test)]
 fn account_info(a: &Account) -> Value {
     account_info_in(a, None)
@@ -107,6 +108,8 @@ fn account_info_in(a: &Account, avatar_dir: Option<&std::path::Path>) -> Value {
         "syncWindow": SyncWindow::of(a).text(),
         "unified": crate::mailbox::in_unified(a),
         "archivePicker": archive_picker(a),
+        "mailbox": crate::mailbox_updates::session(a).is_some(),
+        "mailboxEnding": crate::mailbox_updates::is_ending(a),
         "addresses": sender::view(a),
     })
 }
@@ -456,6 +459,18 @@ mod tests {
             ..generic.clone()
         };
         assert_eq!(account_info(&jmap)["archivePicker"], true);
+        assert_eq!(account_info(&jmap)["mailbox"], false);
+        let mailbox = Account {
+            mail: hyperbox_core::contract::model::ServiceConfig::new(
+                MailBackend::Jmap {
+                    session: "https://hyperbox-mail-0123456789ab.lina.workers.dev/.well-known/jmap"
+                        .into(),
+                },
+                CredentialRef::Password,
+            ),
+            ..generic.clone()
+        };
+        assert_eq!(account_info(&mailbox)["mailbox"], true);
         let graph = Account {
             mail: hyperbox_core::contract::model::ServiceConfig::new(
                 MailBackend::Graph,

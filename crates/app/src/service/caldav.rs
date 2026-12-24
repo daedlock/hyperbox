@@ -2,13 +2,17 @@
 //! page's "Connect calendar"). The mail password from the keyring opens it, as setup does
 //! (`account_setup::find_calendar`); when the server refuses that password for the calendar
 //! (a Fastmail app password made for mail only), the person gives a calendar password.
-use super::Service;
+//!
+//! An Account of a mailbox on Cloudflare gets the calendar of its mailbox without a question
+//! ([`Service::connect_mailbox_calendar`]).
+use super::{NewCalendar, Service};
 use crate::account_setup::{caldav_discovered, caldav_host, find_home};
+use crate::mailbox_updates;
 use hyperbox_auth::SecretKind;
 use hyperbox_caldav::{CalDav, Credentials, Found};
 use hyperbox_core::contract::{
     Error, Result,
-    model::{Account, AccountId, CalendarBackend, CredentialRef, MailBackend, ServiceConfig},
+    model::{Account, AccountId, CredentialRef, MailBackend},
 };
 
 /// An IMAP Account with a password and no calendar can turn its CalDAV calendar on: its
@@ -99,17 +103,43 @@ impl Service {
                 .store(id, SecretKind::CalendarPassword, password)
                 .await?;
         }
-        account.calendar = Some(ServiceConfig {
-            backend: CalendarBackend::CalDav {
-                home_set: service.home.to_string(),
-            },
-            credential: if calendar_password.is_some() {
-                CredentialRef::CalendarPassword
-            } else {
-                CredentialRef::SameAsMail
-            },
+        let calendar = NewCalendar {
+            home_set: service.home.to_string(),
             discovered: caldav_discovered(&service.quirks),
-        });
+            password: calendar_password,
+        };
+        account.calendar = Some(calendar.service());
+        self.start_calendar(account).await
+    }
+
+    /// Gives the Account the calendar of its mailbox on Cloudflare, which said that it has this
+    /// version. Only once: an Account that has a calendar then keeps it, and a calendar that the
+    /// person took away does not come back.
+    pub(crate) async fn connect_mailbox_calendar(&self, id: AccountId, version: u32) -> Result<()> {
+        if self.is_demo() {
+            return Ok(());
+        }
+        let _change = self.account_changes.lock().await;
+        // The person can have removed it since the question.
+        let Some(mut account) = self.account(id) else {
+            return Ok(());
+        };
+        let calendar = mailbox_updates::session(&account)
+            .and_then(|session| mailbox_updates::calendar(session, version));
+        let Some(calendar) = calendar.filter(|_| !mailbox_updates::gave_calendar(&account)) else {
+            return Ok(());
+        };
+        account.settings = mailbox_updates::with_calendar_given(&account.settings);
+        if account.calendar.is_some() {
+            return self.save_accounts(vec![account]).await;
+        }
+        account.calendar = Some(calendar.service());
+        self.start_calendar(account).await
+    }
+
+    /// Saves the Account with its new calendar and starts the sync of it; mail keeps running.
+    async fn start_calendar(&self, account: Account) -> Result<()> {
+        let id = account.id;
         let source = self.backends.calendar(&account);
         self.save_accounts(vec![account]).await?;
         if let Err(e) = self.engine.set_calendar_source(id, source) {

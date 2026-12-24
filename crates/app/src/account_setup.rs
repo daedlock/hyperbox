@@ -104,9 +104,11 @@ pub mod qobject {
         fn cancel(self: Pin<&mut AccountSetup>);
 
         /// Finds the calendar of the Account being added with CalDAV discovery (docs/adr/0016
-        /// D8), off the GUI thread. `request` is `{address, user, profile, url}`: `url` is a
-        /// calendar address the person typed or a host they said yes to, else the address and
-        /// then the profile's CalDAV host are tried. `password` is the mail password, or the
+        /// D8), off the GUI thread. `request` is `{address, user, profile, url, jmap}`: `url` is a
+        /// calendar address the person typed or a host they said yes to. Without it, `jmap` (the
+        /// session of a JMAP account, else empty) is asked first: a mailbox of Hyperbox on
+        /// Cloudflare has its own calendar (docs/adr/0031). Then the address and the profile's
+        /// CalDAV host are tried. `password` is the mail password, or the
         /// calendar's own. Answers with `calendarFound`.
         #[qinvokable]
         #[cxx_name = "findCalendar"]
@@ -191,6 +193,7 @@ use std::sync::Arc;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use hyperbox_caldav::{CalDav, Candidate, Credentials, Found as DavFound, Net, Quirks, SystemNet};
+use hyperbox_cloudflare::{calendar_home, installed_version};
 use hyperbox_core::contract::BoxFuture;
 use hyperbox_core::contract::Error;
 use hyperbox_core::contract::model::{AccountId, FolderRole, ProfileId};
@@ -298,6 +301,9 @@ struct CalendarRequest {
     profile: Option<ProfileId>,
     #[serde(default)]
     url: Option<String>,
+    /// The JMAP session that `checked` passed: a mailbox on Cloudflare has its own calendar.
+    #[serde(default)]
+    jmap: Option<String>,
 }
 
 impl cxx_qt::Initialize for qobject::AccountSetup {
@@ -563,7 +569,8 @@ impl qobject::AccountSetup {
         let password = secret(password);
         let qt = self.qt_thread();
         s.spawn(async move {
-            let json = find_calendar(Arc::new(SystemNet::new()), &answer, &password).await;
+            let own = mailbox_calendar(&answer, &password).await;
+            let json = find_calendar(Arc::new(SystemNet::new()), &answer, own, &password).await;
             let _ = qt.queue(move |setup| {
                 if setup.run == run {
                     setup.calendar_found(QString::from(json.to_string().as_str()));
@@ -830,29 +837,32 @@ fn bridge_json(found: Result<setup::BridgeCertificate, ProblemKind>) -> Value {
     }
 }
 
-/// The `calendarFound` answer (module doc). A typed address (`url`) is tried alone. Else the
-/// address's own discovery runs first; when it finds no home, the profile's CalDAV host is
-/// tried: the person picked that provider, or setup found it and the mail already uses it. A
-/// found home is listed once, so the calendar names show before the first sync.
-async fn find_calendar(net: Arc<dyn Net>, request: &CalendarRequest, password: &str) -> Value {
+/// The calendar home of the mailbox on Cloudflare that the mail check passed, when its version has
+/// one. No DNS record leads to it.
+async fn mailbox_calendar(request: &CalendarRequest, password: &str) -> Option<String> {
+    let session = request.jmap.as_deref()?;
+    let said = installed_version(session, &request.user, password).await?;
+    said.works
+        .then(|| calendar_home(session, said.version))
+        .flatten()
+}
+
+/// The `calendarFound` answer (module doc). A typed address (`url`) is tried alone. Else `own`, the
+/// home that the mail server has. Else the address's own discovery runs first; when it finds no
+/// home, the profile's CalDAV host is tried: the person picked that provider, or setup found it and
+/// the mail already uses it. A found home is listed once, so the calendar names show before the
+/// first sync.
+async fn find_calendar(
+    net: Arc<dyn Net>,
+    request: &CalendarRequest,
+    own: Option<String>,
+    password: &str,
+) -> Value {
     let credentials = || Credentials::new(request.user.as_str(), password);
     let Ok(discovery) = hyperbox_caldav::Discovery::new(Arc::clone(&net), credentials()) else {
         return json!({ "ok": false, "kind": "not_found" });
     };
     let typed = request.url.as_deref();
-    let found = match typed {
-        Some(url) => match Candidate::typed(url) {
-            Some(confirmed) => discovery.connect(confirmed).await,
-            None => return json!({ "ok": false, "kind": "invalid" }),
-        },
-        None => {
-            let host = request
-                .profile
-                .map(|id| calendar_profile(id, &request.address))
-                .and_then(caldav_host);
-            find_home(&discovery, &request.address, host).await
-        }
-    };
     let typed_host = || {
         typed
             .and_then(|u| url::Url::parse(u.trim()).ok())
@@ -867,17 +877,35 @@ async fn find_calendar(net: Arc<dyn Net>, request: &CalendarRequest, password: &
         Error::Offline(_) => json!({ "ok": false, "kind": "offline" }),
         _ => not_found(),
     };
-    let service = match found {
-        Ok(DavFound::Service(service)) => service,
-        Ok(DavFound::Unverified(candidate)) => {
-            return json!({
-                "ok": false, "kind": "other_host",
-                "host": candidate.url().host_str(), "url": candidate.url().as_str(),
-            });
+    let own = own.filter(|_| typed.is_none());
+    let (home, quirks) = if let Some(home) = own.and_then(|home| url::Url::parse(&home).ok()) {
+        (home, Quirks::default())
+    } else {
+        let found = match typed {
+            Some(url) => match Candidate::typed(url) {
+                Some(confirmed) => discovery.connect(confirmed).await,
+                None => return json!({ "ok": false, "kind": "invalid" }),
+            },
+            None => {
+                let host = request
+                    .profile
+                    .map(|id| calendar_profile(id, &request.address))
+                    .and_then(caldav_host);
+                find_home(&discovery, &request.address, host).await
+            }
+        };
+        match found {
+            Ok(DavFound::Service(service)) => (service.home, service.quirks),
+            Ok(DavFound::Unverified(candidate)) => {
+                return json!({
+                    "ok": false, "kind": "other_host",
+                    "host": candidate.url().host_str(), "url": candidate.url().as_str(),
+                });
+            }
+            Err(e) => return failure(&e),
         }
-        Err(e) => return failure(&e),
     };
-    let listed = match CalDav::new(net, credentials(), service.home.clone(), service.quirks) {
+    let listed = match CalDav::new(net, credentials(), home.clone(), quirks) {
         Ok(caldav) => caldav.calendars().await,
         Err(e) => Err(e),
     };
@@ -894,9 +922,9 @@ async fn find_calendar(net: Arc<dyn Net>, request: &CalendarRequest, password: &
         .collect();
     json!({
         "ok": true,
-        "home_set": service.home.as_str(),
-        "host": service.home.host_str(),
-        "discovered": caldav_discovered(&service.quirks),
+        "home_set": home.as_str(),
+        "host": home.host_str(),
+        "discovered": caldav_discovered(&quirks),
         "calendars": calendars,
     })
 }
@@ -1039,15 +1067,19 @@ pub(crate) fn found_json(address: &str, found: Option<Found>) -> Value {
 /// Signs in to the JMAP session at `session` and lists its folders. `Ok` with whether it has
 /// an Archive folder; the problem to show when the server is not one Hyperbox can use: it
 /// cannot send, refuses the password or cannot be reached.
-async fn check_jmap(session: &str, user: &str, password: &str) -> Result<bool, ProblemKind> {
+pub(crate) async fn check_jmap(
+    session: &str,
+    user: &str,
+    password: &str,
+) -> Result<bool, ProblemKind> {
     let sign_in = hyperbox_jmap::SignIn::Password {
         user: user.to_owned(),
         password: Arc::new(Typed(password.to_owned())),
     };
-    // Setup tries IMAP next, so the log keeps why JMAP did not pass (the error text names no
-    // URL, user or token).
+    // The person sees a kind, or setup tries IMAP next, so the log keeps why JMAP did not pass
+    // (the error text names no URL, user or token).
     let kind = |e: Error| {
-        log::warn!("the JMAP check failed, setup tries IMAP next: {e}");
+        log::warn!("the JMAP check failed: {e}");
         match e {
             Error::Auth(_) => ProblemKind::WrongPassword,
             Error::Offline(_) => ProblemKind::Offline,
@@ -1057,7 +1089,7 @@ async fn check_jmap(session: &str, user: &str, password: &str) -> Result<bool, P
     let jmap = hyperbox_jmap::Jmap::new(sign_in, session, &[]).map_err(kind)?;
     let check = async {
         if !jmap.connect().await.map_err(kind)?.submission {
-            log::warn!("the JMAP account cannot send, setup tries IMAP next");
+            log::warn!("the JMAP account cannot send");
             return Err(ProblemKind::CannotConnect);
         }
         let folders = jmap.folders().await.map_err(kind)?;
@@ -1066,7 +1098,7 @@ async fn check_jmap(session: &str, user: &str, password: &str) -> Result<bool, P
     tokio::time::timeout(setup::CHECK_TIMEOUT, check)
         .await
         .unwrap_or_else(|_| {
-            log::warn!("the JMAP check timed out, setup tries IMAP next");
+            log::warn!("the JMAP check timed out");
             Err(ProblemKind::CannotConnect)
         })
 }
@@ -1458,7 +1490,7 @@ mod tests {
         use std::sync::Arc;
 
         use hyperbox_caldav::Net;
-        use hyperbox_conformance::caldav::{DavState, FakeCalDav, PASSWORD};
+        use hyperbox_conformance::caldav::{Collection, DavState, FakeCalDav, PASSWORD};
         use hyperbox_core::contract::model::ProfileId;
         use serde_json::{Value, json};
 
@@ -1477,8 +1509,9 @@ mod tests {
                 user: address.into(),
                 profile: Some(profile),
                 url: url.map(str::to_owned),
+                jmap: None,
             };
-            find_calendar(net, &request, password).await
+            find_calendar(net, &request, None, password).await
         }
 
         fn names(json: &Value) -> Vec<&str> {
@@ -1589,8 +1622,9 @@ mod tests {
                 user: "lina@north.example".into(),
                 profile: Some(ProfileId::Generic),
                 url: None,
+                jmap: None,
             };
-            let json = find_calendar(fake.clone(), &request, PASSWORD).await;
+            let json = find_calendar(fake.clone(), &request, None, PASSWORD).await;
             assert_eq!(json, json!({ "ok": false, "kind": "not_found" }));
             assert_eq!(fake.requests("caldav.aol.com").await, Vec::<String>::new());
 
@@ -1602,9 +1636,54 @@ mod tests {
                 user: "lina@aol.com".into(),
                 profile: Some(ProfileId::Generic),
                 url: None,
+                jmap: None,
             };
-            find_calendar(fake.clone(), &request, PASSWORD).await;
+            find_calendar(fake.clone(), &request, None, PASSWORD).await;
             assert!(!fake.requests("caldav.aol.com").await.is_empty());
+        }
+
+        /// A mailbox on Cloudflare has its own calendar: no record of its domain leads there, and
+        /// Hyperbox does not look for another one. A typed address goes first.
+        #[tokio::test]
+        async fn the_calendar_of_a_mailbox_needs_no_discovery() {
+            let host = "hyperbox-mail-0123456789ab.lina.workers.dev";
+            let home = format!("https://{host}/dav/calendars/");
+            let address = "me@example.com";
+            let mut fake = FakeCalDav::nextcloud(address).await;
+            fake.host(
+                host,
+                DavState {
+                    user: address.into(),
+                    home: Some("/dav/calendars/".into()),
+                    collections: [("calendar/".into(), Collection::events("Calendar"))].into(),
+                    ..DavState::default()
+                },
+            )
+            .await;
+            let fake = Arc::new(fake);
+            let ask = async |url: Option<&str>, password| {
+                let request = CalendarRequest {
+                    address: address.into(),
+                    user: address.into(),
+                    profile: Some(ProfileId::Generic),
+                    url: url.map(str::to_owned),
+                    jmap: Some(format!("https://{host}/.well-known/jmap")),
+                };
+                find_calendar(fake.clone(), &request, Some(home.clone()), password).await
+            };
+            let found = ask(None, PASSWORD).await;
+            assert_eq!(
+                (&found["ok"], &found["home_set"], names(&found)),
+                (&json!(true), &json!(home), vec!["Calendar"])
+            );
+            assert_eq!(
+                found["discovered"]["quirks"]["multiget_omits_missing"],
+                false
+            );
+            let refused = ask(None, "another-password").await;
+            assert_eq!(refused, json!({ "ok": false, "kind": "password" }));
+            let typed = ask(Some("http://example.com/"), PASSWORD).await;
+            assert_eq!(typed, json!({ "ok": false, "kind": "invalid" }));
         }
 
         /// The states the cards show: a refused password, nothing found, an unverified host, a

@@ -80,11 +80,15 @@ Item {
                   check(flow.statusCard.detail === "mail.self.example · smtp.self.example",
                         "the passed servers, got " + flow.statusCard.detail)
                   check(flow.saveRequest().jmap === null, "the save makes an IMAP account")
+                  check(flow.findRequest(null).jmap === null, "no calendar of a JMAP server")
                   // The same server again, this time JMAP passed.
                   test.checked(test.session)
               } },
             { what: "JMAP passed: the limits page names JMAP", until: () => flow.statusCard.detail === "mail.self.example · JMAP",
-              then: () => check(flow.saveRequest().jmap === test.session, "the save makes a JMAP account") }
+              then: () => {
+                  check(flow.saveRequest().jmap === test.session, "the save makes a JMAP account")
+                  check(flow.findRequest(null).jmap === test.session, "the calendar of this server is asked for first")
+              } }
         ]
     }
 }

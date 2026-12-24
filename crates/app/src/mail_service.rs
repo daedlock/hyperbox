@@ -20,8 +20,8 @@ pub mod qobject {
         // `[{ id, tone, name, address, provider, server, syncWindow }]`, for the account dots and
         // Settings. `provider`: `gmail` for Google sign-in, `imap` for a password account;
         // `server`: "imap host · smtp host" for a password account,
-        // else empty; `syncWindow`: days as text, or `all`. It changes when an Account is added,
-        // changed or removed.
+        // else empty; `syncWindow`: days as text, or `all`; `mailbox`: a mailbox in the person's own
+        // Cloudflare account; `mailboxEnding`: that mailbox is being deleted. It changes when an Account is added, changed or removed.
         #[qproperty(QString, accounts_json, READ, NOTIFY, cxx_name = "accountsJson")]
         // The demo's fixed "now" in ms for `Format.now`; 0 for real mail.
         #[qproperty(f64, now_ms, READ, CONSTANT, cxx_name = "nowMs")]

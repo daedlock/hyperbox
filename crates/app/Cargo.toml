@@ -27,6 +27,8 @@ hyperbox-auth = { path = "../auth" }
 hyperbox-backends = { path = "../backends" }
 hyperbox-booking = { path = "../booking" }
 hyperbox-caldav = { path = "../caldav" }
+# Makes a mailbox in the person's own Cloudflare account (docs/adr/0031).
+hyperbox-cloudflare = { path = "../cloudflare" }
 hyperbox-core.workspace = true
 hyperbox-mcp.workspace = true
 hyperbox-ai = { path = "../ai" }
@@ -83,11 +85,13 @@ rustix = { version = "1", features = ["fs"] }
 [dev-dependencies]
 # Graph on FakeGraph (`Backends::with_graph_origin`).
 hyperbox-backends = { path = "../backends", features = ["fake"] }
+# Cloudflare on its fake account (`Cloudflare::routed`).
+hyperbox-cloudflare = { path = "../cloudflare", features = ["fake"] }
 hyperbox-conformance = { path = "../conformance" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 wiremock = "0.6"
 tempfile = "3"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread", "test-util", "time"] }
 x11rb = "0.13.2"
 
 [build-dependencies]

@@ -68,6 +68,8 @@ pub(crate) use microsoft::microsoft_account;
 pub use microsoft::{MICROSOFT_BROWSER_TEXT, MICROSOFT_WAITING_TEXT, SignedInSummary};
 pub use opening::{OpenFailure, Problem};
 pub use sign_in::{SIGN_IN_TIMEOUT, SignInError, browser_issuer, done_text};
+#[cfg(test)]
+pub(crate) use tests::{quiet_jmap_account, real_service};
 
 use crate::keyring::Keyring;
 
@@ -386,7 +388,8 @@ impl Service {
         let store = SqliteStore::open(&path)?;
         let engine = Engine::open(Box::new(store), queue, DEFAULT_UNDO_WINDOW).await?;
         let saved = engine.read(|store| store.accounts()).await?;
-        let mut backends = Backends::new(Some(Arc::clone(&secrets)), google);
+        let mut backends = Backends::new(Some(Arc::clone(&secrets)), google)
+            .with_calendar_later(hyperbox_cloudflare::is_mailbox);
         if let Some(microsoft) = microsoft {
             backends = backends.with_microsoft(microsoft);
         }
@@ -576,6 +579,39 @@ impl Service {
         }
         self.engine.wake(id);
         Ok(())
+    }
+
+    /// The saved password of a password Account. `None` when the keyring has none, and in the demo.
+    pub(crate) async fn password(&self, id: AccountId) -> Result<Option<String>> {
+        match &self.secrets {
+            Some(secrets) => secrets.load(id, SecretKind::Password).await,
+            None => Ok(None),
+        }
+    }
+
+    /// Stops an Account's sync until [`Service::resume_sync`]. False when it did not run.
+    pub(crate) async fn pause_sync(&self, id: AccountId) -> bool {
+        self.engine.stop(id).await
+    }
+
+    pub(crate) fn resume_sync(&self, id: AccountId) {
+        let Some(account) = self.account(id) else {
+            return;
+        };
+        let session = self.backends.build(&account);
+        if let Err(e) = session.and_then(|s| self.engine.start(id, s, DEFAULT_POLL)) {
+            log::warn!("account {} does not sync again: {e}", id.0);
+        }
+    }
+
+    /// Saves that the mailbox of the Account on Cloudflare is being deleted, or that it is a new one.
+    pub(crate) async fn set_mailbox_ending(&self, id: AccountId, ending: bool) -> Result<()> {
+        let _changing = self.account_changes.lock().await;
+        let mut account = self
+            .account(id)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        account.settings = crate::mailbox_updates::with_ending(&account.settings, ending);
+        self.save_accounts(vec![account]).await
     }
 
     /// Removes an Account: its Google grants at Google (in the background), its sync loop, its
@@ -1202,6 +1238,23 @@ pub struct NewCalendar {
     pub password: Option<String>,
 }
 
+impl NewCalendar {
+    /// The Account's record of it. The password goes to the keyring.
+    fn service(&self) -> ServiceConfig<CalendarBackend> {
+        ServiceConfig {
+            backend: CalendarBackend::CalDav {
+                home_set: self.home_set.clone(),
+            },
+            credential: if self.password.is_some() {
+                CredentialRef::CalendarPassword
+            } else {
+                CredentialRef::SameAsMail
+            },
+            discovered: self.discovered.clone(),
+        }
+    }
+}
+
 fn password_account(
     address: String,
     name: String,
@@ -1239,17 +1292,7 @@ fn new_account(
         identities: Vec::new(),
         mail,
         submit,
-        calendar: calendar.map(|c| ServiceConfig {
-            backend: CalendarBackend::CalDav {
-                home_set: c.home_set.clone(),
-            },
-            credential: if c.password.is_some() {
-                CredentialRef::CalendarPassword
-            } else {
-                CredentialRef::SameAsMail
-            },
-            discovered: c.discovered.clone(),
-        }),
+        calendar: calendar.map(NewCalendar::service),
         semantics: MailSemantics::folders(),
         settings: serde_json::json!({}),
     }
@@ -1259,6 +1302,7 @@ fn new_account(
 pub(crate) mod tests {
     use super::*;
     use hyperbox_auth::MemorySecrets;
+    use hyperbox_conformance::caldav::FakeCalDav;
     use hyperbox_core::contract::BoxFuture;
     use hyperbox_imap::{Security, Server};
 
@@ -1575,10 +1619,37 @@ pub(crate) mod tests {
             secrets: parts.secrets,
             keyring: None,
             sign_in: sign_in::BrowserSignIn::system(),
-            backends: parts.backends,
+            // The calendar of an account that a test adds reaches no server.
+            backends: parts.backends.with_caldav_net(Arc::new(FakeCalDav::new())),
             calendar_epoch: Default::default(),
             now: None,
         }
+    }
+
+    /// An Account of a JMAP server that does not sync: a test reaches no server with it.
+    pub(crate) async fn quiet_jmap_account(
+        service: &Service,
+        address: &str,
+        session: &str,
+        password: &str,
+    ) -> AccountId {
+        let mail = MailBackend::Jmap {
+            session: session.into(),
+        };
+        let account = Account {
+            address: address.into(),
+            mail: ServiceConfig::new(mail, CredentialRef::Password),
+            submit: ServiceConfig::new(SubmitBackend::Jmap, CredentialRef::Password),
+            ..imap_account()
+        };
+        let id = service.engine.add_account(account.clone()).await.unwrap();
+        let secrets = service.secrets.as_ref().unwrap();
+        let stored = secrets.store(id, SecretKind::Password, password).await;
+        stored.unwrap();
+        service
+            .accounts
+            .send_modify(|map| drop(map.insert(id, Account { id, ..account })));
+        id
     }
 
     /// The worst stop while adding: the Account is saved but its password never reached the

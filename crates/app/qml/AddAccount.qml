@@ -38,6 +38,9 @@ import Hyperbox.Ui
 // the server form first; Google and Microsoft sign in in the browser), and a summary ends the
 // queue (importSummary). Skip moves on to the next account; an account that is already in
 // Hyperbox is skipped with its reason. Hyperbox never reads the other app's passwords.
+// A domain on Cloudflare (docs/adr/0031): the step `cloudflare` shows CloudflareSteps, which has its
+// own pages, words and buttons; the page here goes on when its account is saved. An account's page in
+// Settings opens the same steps to update or to delete its mailbox (`mailbox`).
 // The capture driver and the tests set the state properties directly.
 Rectangle {
     id: root
@@ -52,8 +55,11 @@ Rectangle {
     // microsoft | microsoftConfirm | gmail (the Gmail page) | gmailPassword | gmailHelp (Google
     // shows no App passwords page) | ownApp (your own Google app) | gmailCalendar (after an app
     // password connects) | ownAppTesting (Google ends the own app's sign-in in 7 days) |
-    // importChoose | importSignIn | importSummary (accounts from other mail apps)
-    property string step: "welcome"
+    // importChoose | importSignIn | importSummary (accounts from other mail apps) | cloudflare
+    property string step: mailbox ? "cloudflare" : "welcome"
+    // The mailbox on Cloudflare to update or to delete ({ address, purpose: update | remove }), or
+    // null to add an account.
+    property var mailbox: null
     // "" | finding | imap | smtp | calendar | saving | keyring | cancelling (Google)
     property string busy: ""
     // What went wrong, or null. From the test: { kind: offline | password | not_found |
@@ -424,6 +430,8 @@ Rectangle {
 
     // Back at the first step of a flow opened from the app, or "Open it" for an added address.
     signal closed()
+    // The mailbox is gone from Cloudflare: the person removes its account from this computer.
+    signal removeAccountRequested()
     // The account is saved and syncs; `calendars` ([{ name, color }]) are the ones it connected.
     signal added(string name, var calendars)
 
@@ -431,6 +439,8 @@ Rectangle {
     readonly property Item googleButton: chooser.google
     readonly property Item microsoftButton: chooser.microsoft
     readonly property Item otherButton: chooser.other
+    readonly property Item cloudflareButton: chooser.cloudflare
+    readonly property alias cloudflare: cloudflare
     readonly property alias cancelButton: sceneCancel
     readonly property alias fileButton: fileButton
     readonly property alias fileImport: fileImport
@@ -775,12 +785,13 @@ Rectangle {
     // asks for the address. What was typed and found before stays.
     function pick(key) {
         if (firstRun) Analytics.step("provider_chosen", ({google: "gmail", microsoft: "microsoft"})[key] ?? "imap")
-        profile = key === "other" ? "" : key
+        profile = key === "google" || key === "microsoft" ? key : ""
         problem = null
         switch (key) {
         case "google": openGmail("welcome"); break
         case "microsoft": continueWithMicrosoft(); break
         case "other": step = "address"; break
+        case "cloudflare": step = "cloudflare"; break
         }
     }
 
@@ -788,6 +799,7 @@ Rectangle {
         // A save cannot be stopped half-way; a Google cancel waits for its answer; "Connected"
         // and the first sync close by themselves.
         if (busy === "cancelling" || busy === "saving" || connected || hold !== "") return
+        if (step === "cloudflare") return cloudflare.back()
         if (step === "calendar") {
             // Skip: the account is saved without a calendar.
             skipCalendar()
@@ -871,6 +883,7 @@ Rectangle {
     }
 
     function primary() {
+        if (step === "cloudflare") return cloudflare.primary()
         if (step === "gmailPassword" && !primaryEnabled && password !== "") passwordTried = true
         if (!primaryEnabled || connected || hold !== "") return
         switch (step) {
@@ -1066,13 +1079,16 @@ Rectangle {
         findCalendar(null, false)
     }
 
-    // A calendar check: from the address (url null), a typed address or a host the person said
-    // yes to; with the mail password, or the calendar's own (`own`).
+    // A calendar check: from the address (url null) or the JMAP server of the mail, a typed address or
+    // a host the person said yes to; with the mail password, or the calendar's own (`own`).
     function findCalendar(url, own) {
         calendarRequest = { url: url, own: own }
         busy = "calendar"
-        const request = { address: address.trim(), user: checked.settings.user, profile: found.profile, url: url }
-        AccountSetup.findCalendar(JSON.stringify(request), own ? calendarPassword : password)
+        AccountSetup.findCalendar(JSON.stringify(findRequest(url)), own ? calendarPassword : password)
+    }
+    // What AccountSetup.findCalendar gets.
+    function findRequest(url) {
+        return { address: address.trim(), user: checked.settings.user, profile: found.profile, url: url, jmap: checked.jmap ?? null }
     }
 
     // Skip: the account without a calendar.
@@ -1321,7 +1337,7 @@ Rectangle {
     // turns false when the account is saved, before the flow here ends.
     readonly property bool keepOpen: connected || hold !== "" || inBrowser || step === "microsoftConfirm"
         || step === "gmailCalendar" || step === "ownAppTesting" || (step === "ownApp" && ownForCalendar)
-        || importing || step === "importSummary" || !!fileImport.item?.busy
+        || importing || step === "importSummary" || (step === "cloudflare" && cloudflare.ready) || !!fileImport.item?.busy
 
     function holdFirstSync(name, address) {
         addedName = name
@@ -1633,8 +1649,11 @@ Rectangle {
     }
     // While Hyperbox connects, every field is read-only: focus leaves the field, so none looks
     // editable (Esc still cancels, a refused password focuses its field again).
-    readonly property bool locked: connecting || connected
-    onLockedChanged: if (locked) forceActiveFocus()
+    readonly property bool locked: connecting || connected || cloudflare.working
+    onLockedChanged: {
+        if (locked) forceActiveFocus()
+        else if (step === "cloudflare") Qt.callLater(() => { if (settled) focusStep() })
+    }
     onImapSecurityChanged: if (!imapPortField.typed) imapPort = imapSecurity === "tls" ? 993 : 143
     onSmtpSecurityChanged: if (!smtpPortField.typed) smtpPort = smtpSecurity === "tls" ? 465 : 587
     // Each step shows with focus on its first field, or on its primary action; a refused
@@ -1642,6 +1661,7 @@ Rectangle {
     function focusStep() {
         if (locked) return
         const reason = keyArrival ? Qt.TabFocusReason : Qt.OtherFocusReason
+        if (cloudflare.shownPage !== "") return cloudflare.focusPage(reason)
         switch (shownView) {
         case "welcome": root.googleButton.forceActiveFocus(); break
         case "waiting": sceneCancel.forceActiveFocus(reason); break
@@ -1709,9 +1729,11 @@ Rectangle {
         function onScanned(json) { root.mailApps = JSON.parse(json) }
     }
     Component.onCompleted: {
-        Migrate.scan()
-        if (firstRun) Analytics.step("started", "")
-        Analytics.setupPage(step, usageProvider, firstRun)
+        if (!mailbox) {
+            Migrate.scan()
+            if (firstRun) Analytics.step("started", "")
+            Analytics.setupPage(step, usageProvider, firstRun)
+        }
         onboarding = firstRun
         resizing.start()
         show()
@@ -1727,6 +1749,7 @@ Rectangle {
     function enter() {
         if (step === "welcome") return
         keyArrival = true
+        if (step === "cloudflare") return cloudflare.enter(Window.activeFocusItem)
         // The step toggle and the quiet links run their own action.
         if (Window.activeFocusItem && Window.activeFocusItem.ownEnter) return Window.activeFocusItem.clicked()
         primary()
@@ -1845,9 +1868,10 @@ Rectangle {
     // address | looking (the lookup's checks) | found | password | checking (the mail check, the
     // calendar check and the save) | manual | proton | trust | limits | confirm | calendar |
     // syncing | done | gmail | gmailPassword | gmailHelp | ownApp | gmailCalendar | ownAppTesting |
-    // importChoose | importSignIn | importSummary.
+    // importChoose | importSignIn | importSummary | cloudflare/<a page of CloudflareSteps>.
     readonly property string view: {
         if (hold !== "") return hold
+        if (step === "cloudflare") return "cloudflare/" + cloudflare.view
         if (step === "welcome") return "welcome"
         if (step === "importChoose" || step === "importSummary") return step
         if (inBrowser) return googleError ? "browserError" : "waiting"
@@ -1879,6 +1903,7 @@ Rectangle {
         ? qsTr("Sign in to Microsoft, then come back.") : qsTr("Sign in to Google, then come back.")
     // The title and the line under the scene.
     readonly property var words: {
+        if (view.startsWith("cloudflare/")) return cloudflare.words
         switch (view) {
         case "welcome": return [firstRun ? qsTr("Add your first account") : qsTr("Add another account"), chooserBody]
         case "waiting": return [qsTr("Continue in your browser"), browserBody]
@@ -1955,14 +1980,14 @@ Rectangle {
     // the first mail comes in; then done.
     readonly property string sceneMode: hold !== "" ? hold
         : view === "welcome" ? "idle"
-        : view === "waiting" || view === "looking" || view === "checking" || working
+        : view === "waiting" || view === "looking" || view === "checking" || working || cloudflare.working
           || (step === "proton" && bridge === "looking") ? "waiting" : "rest"
     // A tall step (server settings, Proton Mail Bridge) makes the scene compact, so the column fits.
     // It follows the step on show, not the live one: the scene resizes at the swap, with the new
     // step and the column's move, as one motion. Keyed to the live step, Back from server settings
     // grew the scene under the old form, the column slid up, then down again with the new step.
     // The checks that start from such a step keep it compact: the form comes back if they fail.
-    readonly property bool compactScene: hold === "" && (["manual", "proton", "trust", "gmailPassword", "gmailHelp", "ownApp", "gmailCalendar", "ownAppTesting", "importChoose"].includes(shownView)
+    readonly property bool compactScene: hold === "" && (cloudflare.shownPage !== "" || ["manual", "proton", "trust", "gmailPassword", "gmailHelp", "ownApp", "gmailCalendar", "ownAppTesting", "importChoose"].includes(shownView)
         || shownView === "checking" && (step === "manual" || step === "proton" || step === "gmailPassword"))
     property real sceneSize: compactScene ? 120 : 200
     Behavior on sceneSize {
@@ -1995,9 +2020,10 @@ Rectangle {
         - Math.round(sceneSize * 182 / 160) + Math.round((compactScene ? 120 : 200) * 182 / 160)
     readonly property real columnTop: {
         const rest = 0.4 * (scenePage.height - (restHeight > 0 ? restHeight : settledHeight))
-        // The own app's guide grows down in place ("Show all steps"): the page scrolls instead.
+        // The own app's guide ("Show all steps") and the DNS records of a plan on Cloudflare grow
+        // down in place: the page scrolls instead.
         if (shownView === "ownApp") return Math.max(Theme.space6, rest)
-        return Math.max(Theme.space6, Math.min(rest, scenePage.height - 2 * Theme.space6 - settledHeight))
+        return Math.max(Theme.space6, Math.min(rest, scenePage.height - 2 * Theme.space6 - (settledHeight - cloudflare.recordsHeight)))
     }
     property real columnY: columnTop
     Behavior on columnY {
@@ -2034,7 +2060,7 @@ Rectangle {
         }
     }
     // The steps that hold a form in the slot, and those that show a problem banner there.
-    readonly property bool formView: !["welcome", "waiting", "syncing", "done"].includes(shownView)
+    readonly property bool formView: !["welcome", "waiting", "syncing", "done"].includes(shownView) && !cloudflare.visible
     readonly property bool bannerView: ["address", "found", "password", "manual", "limits", "proton", "trust", "gmailPassword", "importSignIn"].includes(shownView)
     // The provider's app-password page, as a link under the password field.
     readonly property string settingsText: !["password", "importSignIn"].includes(shownView) || helpPage("app_password") === "" ? ""
@@ -2044,6 +2070,18 @@ Rectangle {
     readonly property Item focusItem: Window.activeFocusItem
     onFocusItemChanged: Qt.callLater(ensureVisible, focusItem)
     onBannerChanged: Qt.callLater(() => ensureVisible(problemBanner))
+    // What CloudflareSteps wants in view, after its layout. A `callLater` can still come when Settings
+    // closed the page just before; a timer goes with it.
+    function showSoon(item) {
+        showing.item = item
+        showing.restart()
+    }
+    Timer {
+        id: showing
+        property Item item: null
+        interval: 0
+        onTriggered: root.ensureVisible(item)
+    }
     function ensureVisible(item) {
         if (!item || item === root || !item.visible || scenePage.contentHeight <= scenePage.height) return
         const top = item.mapToItem(scenePage.contentItem, 0, 0).y
@@ -2230,6 +2268,46 @@ Rectangle {
                 text: qsTr("If Google shows “Access blocked”, Google does not let Hyperbox sign in to this account.")
                 action: qsTr("Use an app password")
                 onActionClicked: root.useAppPassword()
+            }
+
+            CloudflareSteps {
+                id: cloudflare
+                shownPage: root.shownView.startsWith("cloudflare/") ? root.shownView.slice("cloudflare/".length) : ""
+                settled: root.settled
+                connected: root.connected
+                keyringText: root.keyringText
+                openUrl: url => root.openUrl(url)
+                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: false
+                Layout.preferredWidth: 320
+                Layout.topMargin: 24
+                mailbox: root.mailbox
+                onChooserRequested: {
+                    if (root.mailbox) root.closed()
+                    else root.step = "welcome"
+                }
+                onRemoveAccountRequested: root.removeAccountRequested()
+                onOpenRequested: root.closed()
+                onAdded: name => {
+                    root.address = cloudflare.address
+                    root.addedName = name
+                    root.calendar = null
+                    root.connected = true
+                    connectedHold.restart()
+                }
+                // What scrolls into view once the layout has made its place, as no focus moves the
+                // page then: the primary action with the banner that came above it (a set-up can
+                // stop while the window is behind another one), and Stop with the steps above it.
+                property Item coming: null
+                onBannerChanged: coming = banner !== null ? cloudflare.primaryButton : null
+                onShownPageChanged: if (["setUp", "updating", "removing"].includes(shownPage)) coming = cloudflare.backButton
+                onAtChanged: if (at !== "") root.showSoon(cloudflare.backButton)
+                onHeightChanged: {
+                    if (coming === null) return
+                    const item = coming
+                    coming = null
+                    root.showSoon(item)
+                }
             }
 
             // The slot (.ob-form): every other step, 320 px wide. In order: the checks,
@@ -3001,14 +3079,15 @@ Rectangle {
         onCard: true
     }
 
-    // The chooser's three choices (artboard MailOnboard welcome): Google first and filled, then
-    // Microsoft, then Other provider as a ghost.
+    // The chooser's choices (artboard MailOnboard welcome): Google first and filled, then
+    // Microsoft, then Other provider and a domain on Cloudflare as ghosts.
     component ProviderButtons: ColumnLayout {
         property bool working: false
         property bool googleSignIn: true
         readonly property alias google: google
         readonly property alias microsoft: microsoft
         readonly property alias other: other
+        readonly property alias cloudflare: cloudflareDomain
         signal picked(string key)
         spacing: 8
         Button {
@@ -3043,6 +3122,16 @@ Rectangle {
             text: qsTr("Other provider")
             enabled: !parent.working
             onClicked: parent.picked("other")
+        }
+        Button {
+            id: cloudflareDomain
+            Layout.fillWidth: true
+            variant: "ghost"
+            size: "lg"
+            icon.name: "globe"
+            text: qsTr("Your domain on Cloudflare")
+            enabled: !parent.working
+            onClicked: parent.picked("cloudflare")
         }
     }
 

@@ -540,6 +540,8 @@ Window {
         property real offerDismissed: 0
         // The desktop notification showed for this version and step ("0.3.0:update").
         property string notifiedOffer: ""
+        // The updates of mailboxes on Cloudflare that a toast named ("7:2,9:2": account, version).
+        property string mailboxesTold: ""
     }
     readonly property alias updates: updateFlow
     UpdateFlow {
@@ -608,6 +610,44 @@ Window {
             compose.showToast({ message: updateFlow.offerTitle, icon: "download", action: updateFlow.offerAction,
                                 tone: "inverse", onDismiss: () => updateFlow.dismissOffer() },
                               () => updateFlow.takeOffer())
+        }
+    }
+    // A mailbox on Cloudflare has an update (docs/adr/0031): one toast for each version of each
+    // mailbox. After it, only the account's page says so.
+    readonly property var mailboxUpdates: {
+        if (!mailOpen || !JSON.parse(MailService.accountsJson).some(a => a.mailbox)) return []
+        const told = updatePrefs.mailboxesTold.split(",")
+        const ending = JSON.parse(MailService.accountsJson).filter(a => a.mailboxEnding).map(a => a.id)
+        return JSON.parse(MailboxUpdates.mailboxesJson).filter(m => m.update && !ending.includes(m.account))
+            .map(m => ({ account: m.account, key: m.account + ":" + MailboxUpdates.version })).filter(m => !told.includes(m.key))
+    }
+    Timer {
+        interval: 1200
+        repeat: true
+        running: window.mailboxUpdates.length > 0 && updateFlow.startToast === "" && !!shell.item && window.visible
+            && window.lookingAtMail && !window.settingsOpen
+        onTriggered: {
+            const compose = shell.item.compose
+            if (compose.sheet.visible || compose.toast.visible) return
+            const due = window.mailboxUpdates
+            const name = JSON.parse(MailService.accountsJson).find(a => a.id === due[0].account)?.name ?? ""
+            compose.showToast({ message: due.length === 1 ? qsTr("The mailbox %1 has an update").arg(name) : qsTr("%1 mailboxes on Cloudflare have an update").arg(due.length),
+                                icon: "download", action: qsTr("Show") }, () => window.showMailbox(due[0].account))
+            updatePrefs.mailboxesTold = updatePrefs.mailboxesTold.split(",").filter(k => k !== "").concat(due.map(m => m.key)).join(",")
+        }
+    }
+    function showMailbox(account) {
+        settingsAccount = account
+        mailboxFromNotice = true
+        settingsOpen = true
+        routeSettingsAccount()
+    }
+    property bool mailboxFromNotice: false
+    // A removal that went on without its page took the last account: first-run setup starts.
+    Connections {
+        target: window.mailOpen ? MailService : null
+        function onAccountsJsonChanged() {
+            if (MailService.accountsJson === "[]" && !(window.settingsOpen && settingsView.item?.pages.busy)) AccountSetup.refresh()
         }
     }
     // The desktop notification: once for each version and step.
@@ -756,6 +796,8 @@ Window {
         pages.focusFix()
         if (reconnectFromNotification) pages.reconnect()
         reconnectFromNotification = false
+        if (mailboxFromNotice) pages.focusMailbox("update")
+        mailboxFromNotice = false
         settingsAccount = -1
     }
 

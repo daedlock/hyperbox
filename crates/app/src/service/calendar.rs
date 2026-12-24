@@ -96,11 +96,13 @@ pub(crate) fn connected(account: &Account) -> bool {
 
 /// The Account cannot have a calendar in Hyperbox: its provider does not share one with mail
 /// apps (Proton). A Microsoft Account is never one: the Microsoft sign-in brings its calendar
-/// (Graph), and one from before that has no calendar that a step here could turn on.
+/// (Graph), and one from before that has no calendar that a step here could turn on. A mailbox on
+/// Cloudflare is never one: an older one gets its calendar with an update.
 pub(crate) fn calendarless(account: &Account) -> bool {
     !connected(account)
         && !supports_google(account)
         && !super::caldav::can_connect(account)
+        && crate::mailbox_updates::session(account).is_none()
         && hyperbox_providers::of_account(account).calendar.is_none()
 }
 

@@ -2,12 +2,15 @@
 //! refused mail password and then a calendar password, offline, no calendar, and a stop at any
 //! point (the calendar is fully on or fully off).
 use super::*;
+use crate::service::calendar::calendarless;
 use crate::service::sign_in;
 use hyperbox_auth::{MemorySecrets, Secrets};
 use hyperbox_backends::Backends;
-use hyperbox_conformance::caldav::{DavState, FakeCalDav, PASSWORD};
+use hyperbox_conformance::caldav::{Collection, DavState, FakeCalDav, PASSWORD};
 use hyperbox_core::contract::BoxFuture;
-use hyperbox_core::contract::model::{Endpoint, ProfileId, Security};
+use hyperbox_core::contract::model::{
+    CalendarBackend, Endpoint, ProfileId, Security, ServiceConfig, SubmitBackend,
+};
 use hyperbox_core::contract::store::Store;
 use hyperbox_store::SqliteStore;
 use std::path::Path;
@@ -111,6 +114,104 @@ fn clean(error: &Error) {
     let text = error.to_string();
     for secret in [PASSWORD, MAIL_ONLY, "lina@", "north.example"] {
         assert!(!text.contains(secret), "{text}");
+    }
+}
+
+const MAILBOX: &str = "hyperbox-mail-0123456789ab.lina.workers.dev";
+
+fn mailbox(session: &str) -> Account {
+    let mut account = imap("me@example.com", "127.0.0.1", ProfileId::Generic);
+    account.mail.backend = MailBackend::Jmap {
+        session: session.into(),
+    };
+    account.submit.backend = SubmitBackend::Jmap;
+    account.settings = serde_json::json!({ "sync_days": 30 });
+    account
+}
+
+/// The calendar of a mailbox on Cloudflare comes by itself, with the password of the mail, and only
+/// from a version that has one. When the person took it away, no later look brings it back.
+#[test]
+fn a_mailbox_gives_its_calendar_to_the_account_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = Arc::new(MemorySecrets::new());
+    let session = format!("https://{MAILBOX}/.well-known/jmap");
+    let id = save(dir.path(), &mailbox(&session), &secrets, PASSWORD);
+    let mut fake = FakeCalDav::new();
+    let server = DavState {
+        user: "me@example.com".into(),
+        home: Some("/dav/calendars/".into()),
+        collections: [("calendar/".into(), Collection::events("Calendar"))].into(),
+        ..DavState::default()
+    };
+    block_on(fake.host(MAILBOX, server));
+    let service = open(dir.path(), secrets.clone(), Arc::new(fake));
+    let looks = |version| {
+        let look = service.connect_mailbox_calendar(id, version);
+        service.runtime.block_on(look).unwrap();
+        saved_calendar(&service, id)
+    };
+    for old in [1, 2] {
+        assert_eq!(looks(old), None);
+    }
+    assert!(
+        !calendarless(&service.account(id).unwrap()),
+        "an update brings it"
+    );
+    let calendar = looks(3).expect("the calendar is on");
+    let home_set = format!("https://{MAILBOX}/dav/calendars/");
+    assert_eq!(calendar.backend, CalendarBackend::CalDav { home_set });
+    assert_eq!(calendar.credential, CredentialRef::SameAsMail);
+    let account = service.account(id).unwrap();
+    assert_eq!(account.settings["sync_days"], 30);
+    let source = service.backends.calendar(&account).unwrap();
+    let listed = service.runtime.block_on(source.calendars()).unwrap();
+    assert_eq!((listed.len(), &listed[0].name[..]), (1, "Calendar"));
+
+    let without = Account {
+        calendar: None,
+        ..account
+    };
+    let taken = service.save_accounts(vec![without]);
+    service.runtime.block_on(taken).unwrap();
+    assert_eq!(looks(3), None);
+    assert_eq!(looks(4), None);
+}
+
+#[test]
+fn an_account_with_another_calendar_or_another_server_keeps_what_it_has() {
+    let own = ServiceConfig {
+        backend: CalendarBackend::CalDav {
+            home_set: HOME.into(),
+        },
+        credential: CredentialRef::CalendarPassword,
+        discovered: serde_json::Value::Null,
+    };
+    let with_own = Account {
+        calendar: Some(own.clone()),
+        ..mailbox(&format!("https://{MAILBOX}/.well-known/jmap"))
+    };
+    let elsewhere = mailbox("https://jmap.example.net/.well-known/jmap");
+    for (account, expected) in [(with_own, Some(own)), (elsewhere, None)] {
+        let dir = tempfile::tempdir().unwrap();
+        let secrets = Arc::new(MemorySecrets::new());
+        let id = save(dir.path(), &account, &secrets, PASSWORD);
+        let service = open(dir.path(), secrets, Arc::new(FakeCalDav::new()));
+        for _ in 0..2 {
+            let look = service.connect_mailbox_calendar(id, 3);
+            service.runtime.block_on(look).unwrap();
+            assert_eq!(saved_calendar(&service, id), expected);
+        }
+        // Also when the person takes the other calendar away.
+        let without = Account {
+            calendar: None,
+            ..service.account(id).unwrap()
+        };
+        let taken = service.save_accounts(vec![without]);
+        service.runtime.block_on(taken).unwrap();
+        let look = service.connect_mailbox_calendar(id, 3);
+        service.runtime.block_on(look).unwrap();
+        assert_eq!(saved_calendar(&service, id), None);
     }
 }
 

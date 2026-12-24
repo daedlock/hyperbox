@@ -78,7 +78,29 @@ Item {
     // "Add account" runs in place of the section; `addingFromApps`: at the accounts of other mail apps.
     property bool adding: false
     property bool addingFromApps: false
-    onAddingChanged: if (!adding) addingFromApps = false
+    // It updates or deletes the mailbox of an account in place of adding one: { address, purpose:
+    // update | remove } (docs/adr/0031).
+    property var mailbox: null
+    onAddingChanged: {
+        if (adding) return
+        addingFromApps = false
+        const purpose = mailbox?.purpose ?? ""
+        mailbox = null
+        if (purpose === "") return
+        // The mailbox of the last account is gone, and its account too.
+        if (accounts.length === 0) AccountSetup.refresh()
+        else focusMailbox(purpose)
+    }
+    // The way to update or to delete the mailbox, once the account's page is laid out.
+    function focusMailbox(purpose) {
+        Qt.callLater(() => { if (accountPage.visible) accountPage.focusMailbox(purpose) })
+    }
+    function changeMailbox(purpose) {
+        mailbox = { address: account.address, purpose: purpose }
+        adding = true
+    }
+    // The versions of the mailboxes on Cloudflare; read only when there is one.
+    readonly property var mailboxVersions: accounts.some(a => a.mailbox) ? JSON.parse(MailboxUpdates.mailboxesJson) : []
     // A Hyperbox file comes in, in place of the section (it stays until a file is chosen).
     property bool importingFile: false
     readonly property bool fileShown: importingFile && !!fileImport.item?.shown
@@ -226,6 +248,8 @@ Item {
         accountId = id
         MailService.requestServices(id)
         requestBridge()
+        const mailbox = mailboxVersions.find(m => m.account === id)
+        if (mailbox && mailbox.version === null && !mailbox.asking) MailboxUpdates.look(id)
     }
 
     // From the More menu, the palette and the toasts (updates.md, focus): "updateNow" starts the
@@ -346,8 +370,9 @@ Item {
     // The names of the notification choices.
     readonly property var scopeNames: ({ all: qsTr("All new mail"), people: qsTr("Mail from people"), nothing: qsTr("Nothing") })
 
-    function askRemove(account) {
-        removing = account
+    // `mailboxGone`: Cloudflare has no mailbox for the account any more.
+    function askRemove(account, mailboxGone) {
+        removing = Object.assign({ mailboxGone: mailboxGone === true }, account)
         MailService.countUnsent(account.id)
     }
     // A seam for tests: the dialog that picks a Hyperbox file.
@@ -435,8 +460,13 @@ Item {
         active: root.adding
         sourceComponent: AddAccount {
             firstRun: false
+            mailbox: root.mailbox
             fromApps: root.addingFromApps
             onClosed: root.adding = false
+            onRemoveAccountRequested: {
+                root.adding = false
+                if (root.account !== null) root.askRemove(root.account, true)
+            }
             onAdded: (name, calendars) => {
                 root.adding = false
                 root.added(name, calendars)
@@ -1489,6 +1519,11 @@ Item {
         onOpenBridge: root.openBridge()
         onFixChanged: if (fix === "bridgeCert" && root.accountId >= 0) MailService.bridgeCertificates(root.accountId)
         onRemoveClicked: root.askRemove(root.account)
+        mailboxVersion: root.mailboxVersions.find(m => m.account === root.accountId) ?? null
+        newMailboxVersion: account.mailbox ? MailboxUpdates.version : 0
+        onMailboxUpdateClicked: root.changeMailbox("update")
+        onMailboxDeleteClicked: root.changeMailbox("remove")
+        onMailboxLookClicked: MailboxUpdates.look(root.account.id)
         onOpenNotifications: root.openSection(qsTr("Notifications"))
     }
 
@@ -2093,7 +2128,13 @@ Item {
         property int localDrafts: 0
         readonly property string name: root.removing ? root.removing.name : ""
         title: qsTr("Remove %1?").arg(name)
-        body: qsTr("Hyperbox deletes %1’s mail from this computer and its sign-in details from the keyring. Mail on the server stays.").arg(name)
+        body: (root.removing?.mailboxGone
+            ? qsTr("Hyperbox deletes %1’s mail from this computer and its password from the keyring. Cloudflare has no mailbox for this account, so this can be the last copy of the mail.")
+            : root.removing?.mailboxEnding
+            ? qsTr("Hyperbox deletes %1’s mail from this computer and its password from the keyring. The mailbox on Cloudflare is being deleted, so this can be the last copy of the mail.")
+            : root.removing?.mailbox
+            ? qsTr("Hyperbox deletes %1’s mail from this computer and its password from the keyring. The mailbox and its mail stay on Cloudflare: to open it again, add it with Your domain on Cloudflare.")
+            : qsTr("Hyperbox deletes %1’s mail from this computer and its sign-in details from the keyring. Mail on the server stays.")).arg(name)
         details: [
             ...(unsent === 1 ? [qsTr("1 unsent message in the Outbox will be deleted.")]
                 : unsent > 1 ? [qsTr("%1 unsent messages in the Outbox will be deleted.").arg(unsent)] : []),

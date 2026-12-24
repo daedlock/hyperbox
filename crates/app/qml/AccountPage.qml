@@ -6,7 +6,8 @@ import Hyperbox.Ui
 // FixOutlookImap, FixFastmailPlan, FixAdminConsent and FixBridgeCert): "‹ Accounts", the avatar,
 // name and address, then the groups Account (name, color), Sign-in (the provider's rows, a fix
 // card, the paused services), the sending groups (AccountSending: your name, aliases,
-// signatures), Notifications (a link to the account's choice) and Remove. The owner saves:
+// signatures), Notifications (a link to the account's choice), Mailbox on Cloudflare (docs/adr/0031:
+// its version, and the way to delete it) and Remove. The owner saves:
 //     AccountPage { account: …; accounts: …; onRenamed: name => …; onColorChosen: tone => … }
 // Name: Enter or leaving the field saves; Enter on an empty field says "Enter a name." and keeps
 // the focus; leaving it empty, or Esc, puts the saved name back with no error.
@@ -15,7 +16,7 @@ SettingsPage {
 
     // { id, tone, name, address, provider: google | microsoft | fastmail | icloud | yahoo |
     // proton | generic, providerName, signIn: google | microsoft | password, server, mailHost,
-    // sendHost, mailPort, sendPort, calendar, help: { settings, plans } } (MailService.accountsJson).
+    // sendHost, mailPort, sendPort, calendar, mailbox, mailboxEnding, help: { settings, plans } } (MailService.accountsJson).
     required property var account
     // Every account, for the marks in use.
     required property var accounts
@@ -33,6 +34,10 @@ SettingsPage {
     property string notifyText
     // The account's calendars, for the Services row.
     property int calendars: 0
+    // The version of an account's mailbox on Cloudflare, { version, works, asking, update }, or null
+    // (MailboxUpdates.mailboxesJson), and the version of this Hyperbox.
+    property var mailboxVersion: null
+    property int newMailboxVersion: 0
 
     // The card for what the account needs: outlookImap | fastmailPlan |
     // adminConsent | bridgeCert, else "". A fix that runs keeps its card: the account syncs (no card)
@@ -90,6 +95,13 @@ SettingsPage {
         : root.microsoft ? microsoftSignIn : signIn
     readonly property alias microsoftSignInRow: microsoftSignInRow
     readonly property alias removeButton: remove
+    readonly property alias removeRow: removeRow
+    readonly property alias mailboxGroup: mailboxGroup
+    readonly property alias versionRow: versionRow
+    readonly property alias deleteRow: deleteRow
+    readonly property alias mailboxUpdateButton: mailboxUpdate
+    readonly property alias mailboxLookButton: mailboxLook
+    readonly property alias mailboxDeleteButton: mailboxDelete
     readonly property alias fixCard: fixCard
     readonly property alias bridgeCard: bridgeCard
     readonly property alias passwordField: passwordField
@@ -153,6 +165,10 @@ SettingsPage {
     property bool importing: false
     signal signInAgain()
     signal removeClicked()
+    // The mailbox on Cloudflare: "Update", "Check again", "Delete mailbox".
+    signal mailboxUpdateClicked()
+    signal mailboxLookClicked()
+    signal mailboxDeleteClicked()
     signal openNotifications()
     // The card's actions: a page of the provider; Cancel while the browser waits; a new app
     // password; "Try again" on the blocked services.
@@ -174,6 +190,13 @@ SettingsPage {
         if (fix !== "" && card.actionButton(0)) card.actionButton(0).forceActiveFocus(Qt.TabFocusReason)
     }
     onBridgeFactsChanged: if (focusWaits && bridgeFacts !== null) Qt.callLater(focusFix)
+    // Focus on the way that `purpose` (update | remove) opens; the page scrolls there.
+    function focusMailbox(purpose) {
+        const button = purpose === "update" && mailboxUpdate.visible ? mailboxUpdate : mailboxDelete
+        const top = mailboxGroup.mapToItem(flickable.contentItem, 0, 0).y
+        flickable.contentY = Math.max(0, Math.min(flickable.contentHeight - flickable.height, top - 24))
+        button.forceActiveFocus(Qt.TabFocusReason)
+    }
     // The answer to changePassword, retryBlocked or the sign-in again of a card.
     function fixAnswered(state) {
         checkedAt = new Date().toLocaleTimeString(Format.locale, Locale.ShortFormat)
@@ -707,11 +730,69 @@ SettingsPage {
     }
 
     SettingGroup {
+        id: mailboxGroup
+        visible: root.account.mailbox === true
+        title: qsTr("Mailbox on Cloudflare")
+        SettingCard {
+            SettingRow {
+                id: versionRow
+                readonly property var installed: root.mailboxVersion?.version ?? null
+                readonly property bool update: root.mailboxVersion?.update === true
+                // Its version does not open the mail: an update repairs it, or goes back.
+                readonly property bool broken: installed !== null && root.mailboxVersion.works === false && installed <= root.newMailboxVersion
+                readonly property bool offline: installed === null && root.syncState?.state === "offline"
+                readonly property bool asking: installed === null && (root.mailboxVersion === null || root.mailboxVersion.asking)
+                visible: !root.account.mailboxEnding
+                title: broken ? qsTr("The mailbox does not work") : update ? qsTr("Update available") : qsTr("Version")
+                description: broken ? qsTr("Version %1 cannot open your mail. An update can repair it.").arg(installed)
+                    : update ? qsTr("Version %1 is ready. The mailbox has version %2.").arg(root.newMailboxVersion).arg(installed)
+                    : installed !== null ? qsTr("Up to date, with version %1.").arg(installed)
+                    : asking ? qsTr("Hyperbox asks the mailbox for its version…")
+                    : offline ? qsTr("You are offline. Connect to the internet, then check again.")
+                    : qsTr("The mailbox did not say its version. If an update stopped part-way, select Update to go on with it.")
+                Spinner {
+                    visible: versionRow.asking
+                    size: 14
+                    decorative: true
+                }
+                Button {
+                    id: mailboxLook
+                    visible: versionRow.installed === null && !versionRow.asking
+                    text: qsTr("Check again")
+                    onClicked: root.mailboxLookClicked()
+                }
+                Button {
+                    id: mailboxUpdate
+                    visible: versionRow.update || versionRow.broken || mailboxLook.visible && !versionRow.offline
+                    variant: versionRow.installed === null ? "secondary" : "primary"
+                    text: qsTr("Update")
+                    Accessible.name: qsTr("Update the mailbox")
+                    onClicked: root.mailboxUpdateClicked()
+                }
+            }
+            SettingRow {
+                id: deleteRow
+                title: root.account.mailboxEnding ? qsTr("The mailbox is being deleted") : qsTr("Delete the mailbox")
+                description: root.account.mailboxEnding ? qsTr("You cannot keep it any more, and new mail can go back to its sender. If the removal stopped, finish it.")
+                    : qsTr("Hyperbox deletes the mailbox and all its mail on Cloudflare, then the account and its mail on this computer. You see what goes first.")
+                Button {
+                    id: mailboxDelete
+                    variant: "danger"
+                    text: root.account.mailboxEnding ? qsTr("Finish the removal") : qsTr("Delete mailbox")
+                    onClicked: root.mailboxDeleteClicked()
+                }
+            }
+        }
+    }
+
+    SettingGroup {
         title: qsTr("Remove")
         SettingCard {
             SettingRow {
+                id: removeRow
                 title: qsTr("Remove from this computer")
-                description: qsTr("The mail stays on the server.")
+                description: root.account.mailboxEnding ? qsTr("What is left of the mailbox stays on Cloudflare.")
+                    : root.account.mailbox ? qsTr("The mailbox and its mail stay on Cloudflare.") : qsTr("The mail stays on the server.")
                 Button {
                     id: remove
                     variant: "danger"

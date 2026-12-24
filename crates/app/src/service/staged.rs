@@ -19,6 +19,7 @@
 //! | `older-offline`, `older-busy`, `older-signin` | as `older`, but every older page fails: no network, a server that asks to wait 60 s, a sign-in that expired |
 //! | `fix-outlook`, `fix-fastmail`, `fix-consent`, `fix-bridge` | one Account needs the person (see [`Fix`]); the others sync as the demo |
 //! | `fix-smtp` | the Work Account is Microsoft 365 on IMAP and SMTP, and sends through Graph: its tenant turned SMTP AUTH off. Every Account syncs |
+//! | `cloudflare-mailbox` | the second Account is a mailbox in the person's own Cloudflare account (docs/adr/0031), with the version before the one of this Hyperbox. Every Account syncs |
 //! | `send-slow` | as the demo; the server takes each send after [`SLOW_SEND`] |
 //! | `send-reject`, `send-signin`, `send-blocked` | as the demo; every send is refused for good (a recipient the server does not know), needs a new sign-in, or meets a submission that waits for an admin's approval (the mail still syncs) |
 //! | `send-offline` | as the demo; every send fails with no network, until a person refreshes (`MailService.retry()`) after the first such failure |
@@ -33,7 +34,8 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use hyperbox_core::contract::model::{
-    Account, AccountId, CredentialRef, Flags, GrantId, ProfileId,
+    Account, AccountId, CredentialRef, Flags, GrantId, MailBackend, ProfileId, ServiceConfig,
+    SubmitBackend,
 };
 use hyperbox_core::contract::source::{
     Action, Applied, Change, Changes, MailCapabilities, MailSource, MailSubmission, Priority,
@@ -78,6 +80,7 @@ pub enum Stage {
     Fix(Fix),
     Send(SendEnd),
     Copy(ServerCopy),
+    Mailbox,
 }
 
 /// What the server does with a send in the `send-` stages.
@@ -339,6 +342,7 @@ impl Stage {
             "fix-consent" => Some(Stage::Fix(Fix::Consent)),
             "fix-bridge" => Some(Stage::Fix(Fix::Bridge)),
             "fix-smtp" => Some(Stage::Fix(Fix::Smtp)),
+            "cloudflare-mailbox" => Some(Stage::Mailbox),
             "send-slow" => Some(Stage::Send(SendEnd::Slow)),
             "send-reject" => Some(Stage::Send(SendEnd::Reject)),
             "send-signin" => Some(Stage::Send(SendEnd::SignIn)),
@@ -364,8 +368,25 @@ impl Stage {
                 settings: demo.settings,
                 ..super::microsoft::microsoft_account(demo.address, demo.name, demo.tone)
             },
+            Stage::Mailbox if demo.tone == 2 => cloudflare_mailbox(demo),
             _ => demo,
         }
+    }
+}
+
+fn cloudflare_mailbox(demo: Account) -> Account {
+    let session = "https://hyperbox-mail-0123456789ab.example-studio.workers.dev/.well-known/jmap";
+    let mail = MailBackend::Jmap {
+        session: session.into(),
+    };
+    Account {
+        address: "ada@example.com".into(),
+        name: "example.com".into(),
+        profile: ProfileId::Generic,
+        mail: ServiceConfig::new(mail, CredentialRef::Password),
+        submit: ServiceConfig::new(SubmitBackend::Jmap, CredentialRef::Password),
+        calendar: None,
+        ..demo
     }
 }
 
@@ -553,7 +574,8 @@ impl MailSource for Staged {
                 | Stage::SlowFiles
                 | Stage::Fix(_)
                 | Stage::Send(_)
-                | Stage::Copy(_) => {}
+                | Stage::Copy(_)
+                | Stage::Mailbox => {}
             }
             let mut page = self.demo.sync(since, limit).await?;
             if self.stage == Stage::Search {
@@ -893,9 +915,7 @@ fn gmail_snippet(raw: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use hyperbox_core::contract::model::{
-        Address, Draft, DraftAttachment, MailBackend, SubmitBackend,
-    };
+    use hyperbox_core::contract::model::{Address, Draft, DraftAttachment};
     use hyperbox_core::contract::source::DraftMirror;
     use hyperbox_demo::demo_accounts;
     use tokio::time::Instant;
@@ -909,6 +929,7 @@ mod tests {
         assert_eq!(Stage::parse("Busy"), None);
         assert_eq!(Stage::parse(""), None);
         for (value, stage) in [
+            ("cloudflare-mailbox", Stage::Mailbox),
             ("send-slow", Stage::Send(SendEnd::Slow)),
             ("send-reject", Stage::Send(SendEnd::Reject)),
             ("send-signin", Stage::Send(SendEnd::SignIn)),

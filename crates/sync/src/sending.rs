@@ -269,7 +269,8 @@ impl Worker {
     /// In one queue transaction: the Message leaves the Outbox, its Sent copy is queued when the
     /// submission says no server keeps one ([`SentCopy::AppendNeeded`]; contract v5: a failed
     /// append is retried alone and never sends again), and so is the answered flag of the
-    /// Message it replies to. Then the store marks that Message answered. A store failure here
+    /// Message it replies to. A copy that the server named is known by its `remote_id` from then
+    /// on. Then the store marks the replied Message answered. A store failure here
     /// does not stop the completion. `date` is the Date header it left with.
     async fn after_send(
         &self,
@@ -280,10 +281,11 @@ impl Worker {
     ) -> Result<()> {
         let (account, id, reply) = (self.account, claimed.id, claimed.reply);
         let now = self.clock.now_ms();
+        let message_id = claimed.message_id.clone();
         let ending = Ending {
             id,
             account,
-            message_id: claimed.message_id.clone(),
+            message_id: message_id.clone(),
             replied_message_id: claimed.draft.in_reply_to.clone(),
         };
         let answered = self
@@ -292,15 +294,18 @@ impl Worker {
                 // First: a store failure below leaves the row, and the Message left all the
                 // same.
                 s.queue.outcomes.sent(ending, date);
-                let append = match sent {
-                    SentCopy::ServerKept(_) => None,
-                    SentCopy::AppendNeeded => sent_folder(s, account).map(|folder| Job::Append {
-                        folder,
-                        flags: Flags {
-                            seen: true,
-                            ..Flags::default()
-                        },
-                    }),
+                let (append, copy) = match sent {
+                    SentCopy::ServerKept(copy) => (None, copy),
+                    SentCopy::AppendNeeded => {
+                        let append = sent_folder(s, account).map(|folder| Job::Append {
+                            folder,
+                            flags: Flags {
+                                seen: true,
+                                ..Flags::default()
+                            },
+                        });
+                        (append, None)
+                    }
                 };
                 let changes = FlagChanges {
                     answered: Some(true),
@@ -341,8 +346,23 @@ impl Worker {
                     ),
                     None => (Vec::new(), None),
                 };
-                s.queue
-                    .complete_send(id, account, append, raw, job, now, &known)?;
+                s.queue.complete_send(
+                    id,
+                    account,
+                    append,
+                    raw,
+                    job,
+                    now,
+                    &known,
+                    copy.as_deref(),
+                )?;
+                let filled = copy.is_some_and(|copy| {
+                    crate::sent_bodies::name_copy(s, account, &copy, &message_id, now)
+                        .unwrap_or_else(|e| {
+                            log::warn!("account {}: the sent copy: {e}", account.0);
+                            false
+                        })
+                });
                 let reminded = match dismissed.map(|thread| crate::replies::dismiss(s, thread)) {
                     Some(Ok(changed)) => !changed.is_empty(),
                     Some(Err(e)) => {
@@ -352,7 +372,8 @@ impl Worker {
                     None => false,
                 };
                 // Sending is already complete. Recovery retries the answered flag alone.
-                let answered = s.queue.recover_edit(s.store.as_mut())?.is_some() || reminded;
+                let answered =
+                    s.queue.recover_edit(s.store.as_mut())?.is_some() || reminded || filled;
                 let trashed = crate::drafts::trash_retired(s).unwrap_or_else(|e| {
                     log::warn!("account {}: the sent draft's server copy: {e}", account.0);
                     Vec::new()

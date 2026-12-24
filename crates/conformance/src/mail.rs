@@ -8,9 +8,9 @@ use std::time::Duration;
 use hyperbox_core::contract::model::{Flags, FolderRole, Timestamp};
 use hyperbox_core::contract::query::Query;
 use hyperbox_core::contract::source::{
-    Action, Applied, Change, Changes, DeltaKind, MailCapabilities, MailSource, MailSubmission,
-    Priority, Progress, PushKind, RemoteFolder, RemoteMessage, RemoteSummary, SearchPage, SentCopy,
-    SyncCursor,
+    Action, Applied, CALENDAR_PUSH, Change, Changes, DeltaKind, MailCapabilities, MailSource,
+    MailSubmission, Priority, Progress, PushKind, RemoteFolder, RemoteMessage, RemoteSummary,
+    SearchPage, SentCopy, SyncCursor,
 };
 use hyperbox_core::contract::{BoxFuture, Error, Result};
 use tokio::time::Instant;
@@ -126,7 +126,8 @@ pub struct Script {
     pub folder_push: HashMap<String, Arc<tokio::sync::Notify>>,
     /// The push watches several Folders at once (`PushKind::Idle { many }`); else the first.
     pub push_many: bool,
-    /// The push is one stream for the account (`PushKind::EventSource`).
+    /// The push is one stream for the account (`PushKind::EventSource`). It says a change of the
+    /// calendar too, when `folder_push` has `CALENDAR_PUSH`.
     pub push_stream: bool,
     /// The Folders of each `watch` call, in order.
     pub watched: Vec<Vec<String>>,
@@ -607,8 +608,10 @@ impl MailSource for Fake {
                 }
                 s.watched.push(folders.to_vec());
                 let room = if s.push_many { folders.len() } else { 1 };
-                (folders.iter().take(room))
-                    .filter_map(|f| s.folder_push.get(f).map(|n| (f.clone(), n.clone())))
+                let calendar = s.push_stream.then_some(CALENDAR_PUSH);
+                (folders.iter().take(room).map(String::as_str))
+                    .chain(calendar)
+                    .filter_map(|f| s.folder_push.get(f).map(|n| (f.to_owned(), n.clone())))
                     .collect()
             };
             loop {

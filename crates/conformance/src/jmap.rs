@@ -780,13 +780,16 @@ fn method(
         }
         "Email/set" => {
             let mut destroyed = Vec::new();
+            let mut not_destroyed = serde_json::Map::new();
             for id in args["destroy"].as_array().cloned().unwrap_or_default() {
                 let before = state.emails.len();
                 state.emails.retain(|e| e["id"] != id);
+                let id = id.as_str().unwrap_or_default().to_owned();
                 if state.emails.len() < before {
-                    let id = id.as_str().unwrap_or_default().to_owned();
                     state.log(EmailKind::Destroyed, &id);
                     destroyed.push(id);
+                } else {
+                    not_destroyed.insert(id, json!({ "type": "notFound" }));
                 }
             }
             let mut updated = serde_json::Map::new();
@@ -814,6 +817,7 @@ fn method(
                 "updated": updated,
                 "notUpdated": not_updated,
                 "destroyed": destroyed,
+                "notDestroyed": not_destroyed,
             }))
         }
         _ => Err("unknownMethod".into()),

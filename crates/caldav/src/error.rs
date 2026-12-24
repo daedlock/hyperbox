@@ -4,7 +4,7 @@
 //! | --- | --- |
 //! | 401 | `Auth`: the app password is wrong or was revoked |
 //! | 403, 409 or 412 with `DAV:valid-sync-token` on a sync | `CursorExpired`: list the calendar again |
-//! | 404, 410 | `NotFound` |
+//! | 404, 410 | `NotFound`; for the calendar of a delete `Server` (`change.rs`) |
 //! | 412 | a write turns it into its own result (`write.rs`); else `Rejected` |
 //! | 403 or 409 to a write, with a CalDAV, scheduling or WebDAV precondition | `Rejected` with a message for people (a create whose UID is at a named href: `write.rs`) |
 //! | 507 or a quota precondition to a write | `Rejected`: the account is full |
@@ -119,6 +119,14 @@ pub(crate) fn cut_short() -> Error {
 /// it again.
 pub(crate) fn bad_etag() -> Error {
     Error::Rejected("the CalDAV server gave an event revision this app cannot send back".into())
+}
+
+/// The calendar of a change is not there now. The next list of the calendars says if it is gone.
+pub(crate) fn no_calendar() -> Error {
+    Error::Server {
+        message: "the CalDAV server does not have this calendar now".into(),
+        retry_after: None,
+    }
 }
 
 /// A write that the account's storage cannot hold. Waiting does not free space.

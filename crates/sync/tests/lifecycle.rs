@@ -305,6 +305,27 @@ async fn a_loop_that_stopped_can_start_again() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_account_that_was_stopped_keeps_its_mail_and_starts_again() {
+    let fake = Fake::new(gmail_folders());
+    fake.page(vec![inbox(1)], "c1", false);
+    let t = setup(gmail_account(), fake.clone()).await;
+    assert!(!t.engine.stop(t.account).await, "no loop ran");
+    t.start();
+    run_for(1).await;
+    assert!(t.engine.stop(t.account).await);
+    fake.script().down = Some(Error::Auth("the password is another one".into()));
+    run_for(600).await;
+    assert_eq!(t.engine.account_state(t.account), None, "nothing asks");
+    assert_eq!(t.threads(Query::default()).await.len(), 1);
+    t.start();
+    run_for(1).await;
+    assert_eq!(
+        t.engine.account_state(t.account),
+        Some(AccountState::SignInNeeded)
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_full_sync_cut_by_a_restart_never_sweeps_from_the_old_cursor() {
     let dir = tempfile::tempdir().unwrap();
     let queue = dir.path().join("queue.sqlite3");

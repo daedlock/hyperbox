@@ -157,3 +157,21 @@ async fn trash_without_a_trash_folder_is_rejected() {
         Err(Error::Rejected(_))
     ));
 }
+
+#[tokio::test]
+async fn destroy_removes_the_named_mail_and_one_that_is_gone_is_a_success() {
+    let fake = fake_with_mail().await;
+    fake.add_email(email("e2", "mb-inbox", "2026-11-20T09:00:00Z"));
+    let jmap = client(&fake);
+    jmap.destroy(&["e1".into(), "e9".into()]).await.unwrap();
+    assert_eq!(fake.state().emails.len(), 1);
+    assert_eq!(stored(&fake, "id"), json!("e2"));
+    jmap.destroy(&["e1".into()]).await.unwrap();
+
+    // Nothing to do, and a bad id, reach no server.
+    let calls = fake.calls().len();
+    jmap.destroy(&[]).await.unwrap();
+    let bad = jmap.destroy(&["e2/x".into()]).await;
+    assert!(matches!(bad, Err(Error::Invalid(_))));
+    assert_eq!(fake.calls().len(), calls);
+}

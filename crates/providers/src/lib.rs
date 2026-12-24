@@ -8,6 +8,7 @@
 
 mod address;
 mod aol;
+pub mod cloudflare;
 pub mod discovery;
 mod fastmail;
 mod generic;

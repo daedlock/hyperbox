@@ -87,6 +87,8 @@ pub struct Backends {
     /// What CalDAV requests go through: the system, or a fake in tests. Made on first use,
     /// because the system resolver reads its configuration from disk.
     caldav_net: OnceLock<Arc<dyn Net>>,
+    /// The JMAP sessions whose server can get a calendar while the mail runs.
+    calendar_later: fn(&str) -> bool,
 }
 
 impl Backends {
@@ -104,6 +106,7 @@ impl Backends {
             #[cfg(any(test, feature = "fake"))]
             graph_origin: None,
             caldav_net: OnceLock::new(),
+            calendar_later: |_| false,
         }
     }
 
@@ -117,6 +120,14 @@ impl Backends {
     /// CalDAV requests go through `net` (the conformance fake).
     pub fn with_caldav_net(self, net: Arc<dyn Net>) -> Self {
         let _ = self.caldav_net.set(net);
+        self
+    }
+
+    /// The push stream of these JMAP sessions says the changes of their calendar from the start. So a
+    /// calendar that is connected later has them without a new start of the mail. Only for servers that
+    /// are known to pass over a type that they do not have.
+    pub fn with_calendar_later(mut self, sessions: fn(&str) -> bool) -> Self {
+        self.calendar_later = sessions;
         self
     }
 
@@ -248,13 +259,7 @@ impl Backends {
                 if let SyncWindow::Days(days) = window {
                     jmap = jmap.with_window(days);
                 }
-                // A CalDAV calendar on the JMAP server: its push stream says the calendar's
-                // changes too, and the calendar needs no timed refresh.
-                let session_host = Url::parse(&session).ok();
-                let session_host = session_host.as_ref().and_then(Url::host_str);
-                if let Some(Calendar::CalDav { home, .. }) = &plan.calendar
-                    && home.host_str() == session_host
-                {
+                if self.pushes_calendar(&session, plan.calendar.as_ref()) {
                     jmap = jmap.with_calendar_push();
                 }
                 let jmap = Arc::new(jmap);
@@ -281,6 +286,19 @@ impl Backends {
                 self.calendar_part(calendar, account, || Some(account_tokens()))
             }),
         })
+    }
+
+    /// A CalDAV calendar on the JMAP server: its push stream says the calendar's changes too, and the
+    /// calendar needs no timed refresh.
+    fn pushes_calendar(&self, session: &str, calendar: Option<&Calendar>) -> bool {
+        match calendar {
+            Some(Calendar::CalDav { home, .. }) => {
+                let session = Url::parse(session).ok();
+                home.host_str() == session.as_ref().and_then(Url::host_str)
+            }
+            Some(_) => false,
+            None => (self.calendar_later)(session),
+        }
     }
 
     /// SMTP, then Graph's `sendMail` when the tenant turned SMTP AUTH off. The Graph token

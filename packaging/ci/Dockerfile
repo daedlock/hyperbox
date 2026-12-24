@@ -16,7 +16,8 @@ RUN echo "Server = https://archive.archlinux.org/repos/$ARCH_SNAPSHOT/\$repo/os/
 # xorg-server-xvfb and mesa: the QML tests draw with OpenGL in software; xkeyboard-config: Qt reads
 # the keyboard map from it (without it, Ctrl Alt Enter was not that key). The fonts are the dev
 # machines': mail pages fall back to Liberation (Arial, Times New Roman) and Noto.
-RUN pacman -Syyuu --noconfirm --needed base-devel git clang lld rustup sccache cargo-nextest python \
+# nodejs (24 or later): the tests and the build of the mailbox Worker (services/mailbox).
+RUN pacman -Syyuu --noconfirm --needed base-devel git clang lld rustup sccache cargo-nextest python nodejs \
       qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-multimedia qt6-wayland qt6-webengine \
       xorg-server-xvfb xorg-xauth xkeyboard-config mesa sqlite dbus \
       ttf-dejavu ttf-liberation noto-fonts \

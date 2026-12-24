@@ -1006,6 +1006,83 @@ async fn the_sent_copy_keeps_the_attachment_list() {
     }
 }
 
+/// A server that gives each Message a Message-ID of its own (the Cloudflare mailbox) names the
+/// copy in its answer to the send: the copy reads as the bytes that left all the same. So does
+/// one that synced before the server named it (a send whose end was not known, sent again). The
+/// `remote_id` of the copy decides: another Message with that Message-ID keeps its own.
+#[tokio::test(start_paused = true)]
+async fn a_copy_with_another_message_id_reads_as_the_bytes_that_left() {
+    for synced_first in [false, true] {
+        for files in [false, true] {
+            let case = format!("synced first: {synced_first}, files: {files}");
+            let mut t = online(gmail_account()).await;
+            reader_only(&t.fake);
+            let mut message = quoted();
+            if !files {
+                message.attachments.clear();
+            }
+            if synced_first {
+                let answer = Err(Error::SendUnconfirmed);
+                t.fake.script().send_answers.push_back(answer);
+            }
+            let id = (t.engine)
+                .send(t.account, message, None, None)
+                .await
+                .unwrap();
+            run_for(11).await;
+            let row = t.engine.outbox().await.unwrap();
+            assert_eq!(row.len(), usize::from(synced_first), "{case}");
+            let raw = match row.first() {
+                Some(row) => {
+                    let draft = t.engine.outbox_draft(id).await.unwrap();
+                    hyperbox_mime::build(&draft, unix_now(), &row.message_id).unwrap()
+                }
+                None => t.fake.script().sent[0].0.clone(),
+            };
+            let (left, left_body) =
+                hyperbox_mime::parse(&raw, t.account, "sent-copy", None).unwrap();
+            let written = left.message_id.unwrap();
+            let raw = String::from_utf8(raw).unwrap();
+            assert!(raw.contains(&written));
+            let raw = raw.replace(&written, "given@mail.example.org");
+            let page = vec![
+                copy_without_body(&t.fake, "sent-copy", raw.as_bytes(), "SENT"),
+                copy_without_body(&t.fake, "back", raw.as_bytes(), "INBOX"),
+            ];
+            t.fake.page(page, "c2", false);
+            run_for(120).await;
+            if synced_first {
+                let (_, meta) = row_of(&t, "sent-copy").await;
+                assert_eq!(
+                    meta.snippet, "Line one Line two",
+                    "{case}: the server's own"
+                );
+                t.events();
+                t.engine.send_now(id).await.unwrap();
+                run_for(11).await;
+                let told = t.events();
+                let changed = |e: &Event| matches!(e, Event::ThreadsChanged { .. });
+                assert!(told.iter().any(changed), "{case}: the lists read it again");
+            }
+            assert_eq!(t.fake.script().sent.len(), 1, "{case}");
+
+            let (_, meta) = row_of(&t, "sent-copy").await;
+            assert_eq!(meta.message_id.as_deref(), Some("given@mail.example.org"));
+            assert_eq!(meta.snippet, left.snippet, "{case}");
+            assert_eq!(meta.attachments, left.attachments, "{case}");
+            assert_eq!(meta.attachments.len(), usize::from(files), "{case}");
+            let (_, body) = stored_body(&t, "sent-copy").await;
+            assert_eq!(body.missing, files, "{case}");
+            if !files {
+                assert_eq!(body, left_body, "{case}");
+            }
+            let (_, back) = t.find_remote("back").await;
+            assert_eq!(back.snippet, "Line one Line two", "{case}: not the copy");
+            t.engine.shutdown().await;
+        }
+    }
+}
+
 /// A page that stops after it saved the copy (a later change in it does not save) keeps its
 /// cursor, and the sync reads the page again. Each save gives the copy the preview and the files
 /// of the bytes that left, and so does a copy that the server sends again: what a save takes

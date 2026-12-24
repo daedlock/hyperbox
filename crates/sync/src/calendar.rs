@@ -26,7 +26,8 @@
 //! rows of the covered set that the generation did not see. Nothing is published before the
 //! last page, so a cut snapshot leaves the old cursor and the old rows. A temporary fault in
 //! the middle of a page set stops the refresh and keeps the staged pages: the next refresh
-//! resumes at the saved page. A `more` page whose cursor repeats is `Server`: the calendar
+//! resumes at the saved page. It comes after a back-off, also while the account's push stream is
+//! open. A `more` page whose cursor repeats is `Server`: the calendar
 //! keeps its rows and cursor and is read again at the next refresh. A refresh in which a
 //! calendar failed reports the fault for the account, also when the other calendars saved.
 pub(crate) mod imip;
@@ -35,7 +36,7 @@ mod received;
 pub use hyperbox_core::contract::calendar::CalendarObject;
 pub use object::{Write, build, edit, object};
 
-use crate::{AccountState, CalendarOutcome, Event, Service, account::Worker};
+use crate::{AccountState, CalendarOutcome, Event, Service, account::Worker, clock::Backoff};
 use hyperbox_core::contract::{Error, Result, calendar::*, store::ObjectCopy};
 use hyperbox_ical::scope::Action;
 use std::collections::HashSet;
@@ -82,14 +83,21 @@ pub(crate) async fn run(worker: &Worker, source: Arc<dyn CalendarSource>, mut he
     let mut writes = true;
     // The requests the app heard wait on this computer (a source that cannot write yet).
     let mut told = HashSet::new();
+    let mut backoff = Backoff::default();
+    // The last refresh failed: its next try does not show as syncing, so the state does not flicker.
+    let mut failed = false;
+    // When the next queued change goes. A refresh that fails keeps the time.
+    let mut send_at = None;
     loop {
         let mut synced = true;
         // Metering and power-saver hold the background reads only; queued changes still go.
         if Instant::now() >= sync_at && !held.now(asked) {
-            let _ = worker.events.send(Event::CalendarState {
-                account: worker.account,
-                state: AccountState::Syncing,
-            });
+            if asked || !failed {
+                let _ = worker.events.send(Event::CalendarState {
+                    account: worker.account,
+                    state: AccountState::Syncing,
+                });
+            }
             let refresh = refresh(worker, source.as_ref());
             tokio::pin!(refresh);
             let result = loop {
@@ -109,7 +117,6 @@ pub(crate) async fn run(worker: &Worker, source: Arc<dyn CalendarSource>, mut he
                 continue;
             };
             asked = false;
-            sync_at = Instant::now() + worker.calendar_poll(poll);
             // A calendar that failed keeps the account from showing as synced; the changes of
             // the others are saved, and the queued changes still go.
             synced = result.is_ok();
@@ -121,6 +128,28 @@ pub(crate) async fn run(worker: &Worker, source: Arc<dyn CalendarSource>, mut he
                 log::warn!("A calendar refresh failed: {error}");
             }
             let result = result.and_then(|failure| failure.map_or(Ok(()), Err));
+            failed = result.is_err();
+            if synced {
+                let whole = !failed;
+                let (account, now) = (worker.account, worker.clock.now_ms());
+                let placed = (worker.db)
+                    .call(move |s| crate::invitations::place_waiting(s, account, now, whole))
+                    .await;
+                if let Err(error) = placed {
+                    log::warn!("The changes from mail wait for the next refresh: {error}");
+                }
+            }
+            let wait = match &result {
+                Ok(()) => {
+                    backoff.reset();
+                    worker.calendar_poll(poll)
+                }
+                Err(Error::Server { retry_after, .. }) => backoff.next(*retry_after),
+                Err(Error::Offline(_)) => backoff.next(None),
+                // Not `calendar_poll`: the stream says a change once, and this refresh missed it.
+                Err(_) => poll,
+            };
+            sync_at = Instant::now() + wait;
             if let Err(error) = &result {
                 worker.block(Service::Calendar, error);
             }
@@ -139,12 +168,13 @@ pub(crate) async fn run(worker: &Worker, source: Arc<dyn CalendarSource>, mut he
                 continue;
             }
         }
-        let mut send_at = None;
-        if synced && writes && !worker.is_blocked(Service::Calendar) {
+        if !writes || worker.is_blocked(Service::Calendar) {
+            send_at = None;
+        } else if synced {
             match drain(worker, source.as_ref(), &mut told).await {
                 Ok(drained) => {
-                    send_at = drained.wait.map(|at| worker.clock.instant(at));
                     writes = !drained.held;
+                    send_at = (drained.wait.filter(|_| writes)).map(|at| worker.clock.instant(at));
                     // Google makes the video room after it saves the event: read it again soon.
                     if drained.meet_pending {
                         sync_at = sync_at.min(Instant::now() + MEET_REFRESH);

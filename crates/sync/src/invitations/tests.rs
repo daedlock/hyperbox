@@ -1,6 +1,7 @@
 use super::answer::reply;
 use super::*;
 use hyperbox_core::contract::calendar::{NextAction, Rsvp};
+use hyperbox_core::contract::model::ProfileId;
 
 const A: AccountId = AccountId(1);
 const OWN: &str = "omar@example.org";
@@ -624,6 +625,41 @@ fn a_strangers_reused_uid_never_answers_a_google_event() {
     assert!(matches!(action.action.change, Change::Answer(Rsvp::Yes)));
 }
 
+/// A cancellation of an event that no calendar has waits for it, for a day. A calendar that takes
+/// its mail itself (Google) has nothing to wait for.
+#[test]
+fn a_change_waits_a_day_for_its_event() {
+    let (_dir, queue) = open();
+    let mut s = State {
+        store: google_calendar(),
+        queue,
+    };
+    let boss = event(1, ":mailto:boss@example.com", &[OWN]);
+    let held = crafted("boss@example.com", true, "c1", "CANCEL", &boss);
+    let other = String::from_utf8(crafted("boss@example.com", true, "c2", "CANCEL", &boss));
+    let other = other.unwrap().replace("plan@example.com", "x@example.com");
+    for raw in [held, other.into_bytes()] {
+        let mail = mail(&raw);
+        assert!(!receive(&mut s, A, OWN, Some("mx.example.org"), &mail, NOW).unwrap());
+    }
+    let waits = |s: &State| -> Vec<String> {
+        let waits = s.queue.waits(A).unwrap();
+        waits.into_iter().map(|(_, asked, _)| asked.uid).collect()
+    };
+    assert_eq!(waits(&s), ["x@example.com"]);
+    // The second time is over the day, but one calendar did not answer: it can have the event.
+    for (at, whole) in [(NOW + DAY - 1, true), (NOW + DAY, false)] {
+        place_waiting(&mut s, A, at, whole).unwrap();
+        assert_eq!(waits(&s), ["x@example.com"]);
+    }
+    place_waiting(&mut s, A, NOW + DAY, true).unwrap();
+    assert!(waits(&s).is_empty());
+    assert!(matches!(
+        s.store.next_calendar_action(A, NOW).unwrap(),
+        NextAction::Idle
+    ));
+}
+
 /// The answer by mail: one REPLY to the organizer per request, and the copy keeps the
 /// answer. A cancelled copy takes no answer.
 #[test]
@@ -826,4 +862,44 @@ fn untrusted_invitations_never_panic_and_never_reach_sql() {
             }
         }
     }
+}
+
+/// Email Routing writes its results on each mail of a mailbox on Cloudflare. Another server on a generic
+/// profile can get mail from anywhere, so what a mail says of itself there proves nothing.
+#[test]
+fn only_a_documented_receiving_server_is_trusted() {
+    let mut account = hyperbox_conformance::engine::imap_account();
+    let mut trusted = |profile, session: Option<&str>| {
+        account.profile = profile;
+        if let Some(session) = session {
+            let session = session.to_owned();
+            account.mail.backend = MailBackend::Jmap { session };
+        }
+        trusted_server(&account)
+    };
+    assert_eq!(trusted(ProfileId::Google, None), Some("mx.google.com"));
+    assert_eq!(trusted(ProfileId::Generic, None), None);
+    let mailbox = "https://hyperbox-mail-0123456789ab.lina.workers.dev/.well-known/jmap";
+    let other = "https://jmap.example.com/.well-known/jmap";
+    let generic = ProfileId::Generic;
+    assert_eq!(trusted(generic, Some(mailbox)), Some("mx.cloudflare.net"));
+    assert_eq!(trusted(generic, Some(other)), None);
+}
+
+/// Email Routing writes the first Authentication-Results header. When another one is there, its own is
+/// missing, and the one below with its id is what the sender wrote.
+#[test]
+fn a_result_of_email_routing_counts_only_as_the_first_header() {
+    let raw = crafted("boss@example.com", true, "c1", "CANCEL", "");
+    let text = String::from_utf8(raw).unwrap();
+    let routed = text.replace("mx.example.org", "mx.cloudflare.net");
+    let below = format!("Authentication-Results: mx.example.org; spf=pass\r\n{routed}");
+    let sender = |raw: &str| {
+        let mail = mail(raw.as_bytes());
+        let (sender, checked) = mail.sender(Some("mx.cloudflare.net"));
+        assert!(checked);
+        sender.map(str::to_owned)
+    };
+    assert_eq!(sender(&routed).as_deref(), Some("boss@example.com"));
+    assert_eq!(sender(&below), None);
 }

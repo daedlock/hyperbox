@@ -108,6 +108,15 @@ impl Authentication {
             (self.headers.iter()).find(|(id, _)| id.as_deref() == Some(authserv.as_str()))?;
         self.from.as_deref().filter(|_| *vouches)
     }
+
+    /// As [`vouched`](Self::vouched), for a server that writes its header on top of each mail: only
+    /// the first header counts. With another id there, the server's own is missing, and each
+    /// lower one is the sender's.
+    pub fn vouched_first(&self, authserv: &str) -> Option<&str> {
+        let (id, _) = self.headers.first()?;
+        let is_own = (id.as_deref()).is_some_and(|id| id.eq_ignore_ascii_case(authserv.trim()));
+        self.vouched(authserv).filter(|_| is_own)
+    }
 }
 
 /// Relaxed alignment: the From domain is the signing domain or one of its subdomains.
@@ -376,6 +385,23 @@ mod tests {
             PLAIN,
         );
         assert_eq!(vouched(&comment, "mx.example.net"), None);
+    }
+
+    /// A server that always writes the first header: when another one is there, its own is missing.
+    #[test]
+    fn only_the_first_header_counts_when_the_server_writes_it() {
+        let own = "Authentication-Results: mx.example.net; dmarc=pass header.from=example.com\r\n";
+        let other =
+            "Authentication-Results: mx.example.org; dmarc=pass header.from=example.com\r\n";
+        for (headers, vouches) in [
+            (format!("{own}{other}"), true),
+            (format!("{other}{own}"), false),
+        ] {
+            let raw = mail(&format!("{headers}From: a@example.com\r\n"), PLAIN);
+            let found = authentication(&raw);
+            assert_eq!(found.vouched_first("mx.example.net").is_some(), vouches);
+            assert!(found.vouched("mx.example.net").is_some());
+        }
     }
 
     #[test]

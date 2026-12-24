@@ -51,6 +51,8 @@ struct Server {
     read_only: AtomicBool,
     /// Items have no `instance`, as CalDAV reads them.
     caldav: AtomicBool,
+    /// Each window read fails.
+    unread: AtomicBool,
 }
 
 impl Server {
@@ -68,6 +70,7 @@ impl Server {
             overlapped: AtomicBool::new(false),
             read_only: AtomicBool::new(false),
             caldav: AtomicBool::new(false),
+            unread: AtomicBool::new(false),
         })
     }
 
@@ -250,6 +253,9 @@ impl CalendarSource for Google {
     ) -> BoxFuture<'a, Result<CalendarPage>> {
         Box::pin(async move {
             *self.0.reads.lock().unwrap() += 1;
+            if self.0.unread.load(Ordering::SeqCst) {
+                return Err(Error::Storage("the test fails this read".into()));
+            }
             if self.0.sending.load(Ordering::SeqCst) {
                 self.0.overlapped.store(true, Ordering::SeqCst);
             }
@@ -499,6 +505,34 @@ async fn outcome(events: &mut broadcast::Receiver<Event>) -> CalendarOutcome {
         }
     })
     .await
+}
+
+/// A refresh that fails while a change waits for its next try does not hold the change: it goes at
+/// its own time, not after the next refresh.
+#[tokio::test(start_paused = true)]
+async fn a_failed_refresh_keeps_the_time_of_a_waiting_change() {
+    let profile = Profile::new().await;
+    let server = Server::new(Writes::Down);
+    let (engine, mut events) = profile.start(&server).await;
+    refreshed(&mut events).await;
+    profile.create("create-1", "planning", "Planning");
+    engine.send_calendar_actions(profile.account);
+    while server.sent("create-1") == 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    server.unread.store(true, Ordering::SeqCst);
+    let reads = *server.reads.lock().unwrap();
+    engine.network_available();
+    while *server.reads.lock().unwrap() == reads {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(server.sent("create-1"), 1);
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    assert!(
+        server.sent("create-1") > 1,
+        "the change waits for a refresh"
+    );
+    engine.shutdown().await;
 }
 
 #[tokio::test(start_paused = true)]

@@ -1494,6 +1494,34 @@ fn jmap_with_a_password_reads_and_sends_on_its_session() {
     );
 }
 
+/// The push stream of the mail has the changes of a calendar on the same server, and is open before
+/// a calendar that comes later.
+#[test]
+fn the_jmap_push_has_the_calendar_of_its_own_server() {
+    let on = |home: &str| Calendar::CalDav {
+        home: Url::parse(home).unwrap(),
+        user: "me@example.com".into(),
+        secret: CalDavSecret::Keyring(SecretKind::Password),
+        quirks: Quirks::default(),
+    };
+    let own = on("https://mail.example.com/dav/calendars/");
+    let other = on("https://dav.example.net/calendars/");
+    let plain = backends(MemorySecrets::new());
+    let later = backends(MemorySecrets::new()).with_calendar_later(|s| s == JMAP_SESSION);
+    for (backends, calendar, expected) in [
+        (&plain, Some(&own), true),
+        (&plain, Some(&other), false),
+        (&plain, Some(&Calendar::Google), false),
+        (&plain, None, false),
+        (&later, None, true),
+        (&later, Some(&other), false),
+    ] {
+        let pushes = backends.pushes_calendar(JMAP_SESSION, calendar);
+        assert_eq!(pushes, expected, "{calendar:?}");
+    }
+    assert!(!later.pushes_calendar("https://jmap.example.net/", None));
+}
+
 #[test]
 fn a_jmap_record_that_does_not_fit_builds_nothing() {
     // A token from an issuer goes only to that issuer's servers, never to a session URL.

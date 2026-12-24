@@ -28,6 +28,7 @@ wiremock = "0.6"
 
 [dev-dependencies]
 hyperbox-ical = { path = "../ical" }
+hyperbox-jmap = { path = "../jmap", features = ["fake"] }
 hyperbox-mime = { path = "../mime" }
 rusqlite = { version = "0.40", features = ["bundled"] }
 tokio = { version = "1", features = ["macros", "rt"] }

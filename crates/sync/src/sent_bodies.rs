@@ -11,6 +11,10 @@
 //!   gets them parsed as a download would parse them, so the message reads the same before and
 //!   after the server answers. A Message with files downloads its body as before: some servers
 //!   write their own MIME of a sent Message (Graph), and a body names its files by part path.
+//!
+//! Both are kept by the Message-ID that Hyperbox wrote. A server can give its copy another one
+//! (the Cloudflare mailbox): when the submission names the copy, `sent_copies` says whose copy it
+//! is ([`name_copy`]).
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -20,6 +24,7 @@ use hyperbox_core::contract::model::{
     SubmitBackend,
 };
 
+use crate::db::State;
 use crate::queue::{Db, json};
 
 /// Made at each open of the queue file (`Queue::open`).
@@ -41,6 +46,14 @@ CREATE TABLE IF NOT EXISTS sent_parts (
     exact_parts INTEGER NOT NULL,
     at INTEGER NOT NULL,
     PRIMARY KEY (account, message_id)
+) WITHOUT ROWID;
+-- The copies that a submission named, with the Message-ID that Hyperbox wrote.
+CREATE TABLE IF NOT EXISTS sent_copies (
+    account INTEGER NOT NULL,
+    remote_id TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (account, remote_id)
 ) WITHOUT ROWID;
 ";
 
@@ -149,19 +162,92 @@ pub(crate) fn renew_parts(
     Ok(renewed > 0)
 }
 
-/// The body of a Message that the sync saves without one: the sent bytes with its Message-ID,
-/// when it is in the Account's `sent` Folder. Else `body` as it is. Only the Sent copy takes
-/// them: another Message with the same Message-ID (a copy someone sent back) keeps its own.
-pub(crate) fn fill(
+/// The submission named `remote_id` as the server's copy of the Message that left with
+/// `message_id`. A sync can have saved that copy already (a send whose end was not known, sent
+/// again): it gets the sent bytes and parts now. Returns whether the store changed.
+pub(crate) fn name_copy(
+    s: &mut State,
+    account: AccountId,
+    remote_id: &str,
+    message_id: &str,
+    now_ms: i64,
+) -> Result<bool> {
+    let db = &s.queue.conn;
+    db.execute(
+        "DELETE FROM sent_copies WHERE at < ?",
+        [now_ms.saturating_sub(KEEP_MS)],
+    )
+    .db()?;
+    db.execute(
+        "INSERT OR REPLACE INTO sent_copies (account, remote_id, message_id, at)
+         VALUES (?, ?, ?, ?)",
+        params![account.0, remote_id, message_id, now_ms],
+    )
+    .db()?;
+    let Some((_, stored, body)) = crate::local::by_remote(s.store.as_ref(), account, remote_id)?
+    else {
+        return Ok(false);
+    };
+    let (mut meta, missing) = (stored.clone(), body.missing);
+    let body = as_sent(db, account, None, &mut meta, body)?;
+    if meta == stored && body.missing == missing {
+        return Ok(false);
+    }
+    s.store.upsert_message(&meta, &body)?;
+    Ok(true)
+}
+
+/// Gives the Sent copy among the Messages that the sync saves what was kept of the bytes that
+/// left: its body ([`fill`]), then its preview and attachment list ([`apply_parts`]). Only the
+/// copy takes them: another Message with the same Message-ID (one that someone sent back) keeps
+/// its own.
+pub(crate) fn as_sent(
     db: &Connection,
     account: AccountId,
     sent: Option<FolderId>,
     meta: &mut MessageMeta,
     body: MessageBody,
 ) -> Result<MessageBody> {
-    let Some(message_id) = sent_copy(meta, sent).filter(|_| body.missing) else {
+    let Some(message_id) = written_id(db, account, sent, meta)? else {
         return Ok(body);
     };
+    let body = fill(db, account, &message_id, meta, body)?;
+    apply_parts(db, account, &message_id, meta, &body)?;
+    Ok(body)
+}
+
+/// The Message-ID that Hyperbox wrote in the Message that `meta` is the Sent copy of: the
+/// submission named this copy, or it is in the Account's `sent` Folder and has its own.
+fn written_id(
+    db: &Connection,
+    account: AccountId,
+    sent: Option<FolderId>,
+    meta: &MessageMeta,
+) -> Result<Option<String>> {
+    // Every Message of a sync asks: a first sync brings thousands.
+    let named = db
+        .prepare_cached("SELECT message_id FROM sent_copies WHERE account = ? AND remote_id = ?")
+        .db()?
+        .query_row(params![account.0, meta.remote_id], |r| r.get(0))
+        .optional()
+        .db()?;
+    Ok(named.or_else(|| {
+        sent.filter(|folder| meta.folders.contains(folder))
+            .and_then(|_| meta.message_id.clone())
+    }))
+}
+
+/// The body of a copy without one: the bytes that left with `message_id`. Else `body` as it is.
+fn fill(
+    db: &Connection,
+    account: AccountId,
+    message_id: &str,
+    meta: &mut MessageMeta,
+    body: MessageBody,
+) -> Result<MessageBody> {
+    if !body.missing {
+        return Ok(body);
+    }
     let raw: Option<Vec<u8>> = db
         .query_row(
             "SELECT raw FROM sent_bodies WHERE account = ? AND message_id = ?",
@@ -185,20 +271,16 @@ pub(crate) fn fill(
     }
 }
 
-/// Gives the Sent copy that the sync saves the preview of the bytes that left, and their
-/// attachment list while the copy has no body and lists no files of its own, when it is those
-/// bytes. A body that downloads brings its own list. As in [`fill`], another Message with the
-/// same Message-ID keeps its own.
-pub(crate) fn apply_parts(
+/// Gives a copy the preview of the bytes that left with `message_id`, and their attachment list
+/// while the copy has no body and lists no files of its own, when it is those bytes. A body that
+/// downloads brings its own list.
+fn apply_parts(
     db: &Connection,
     account: AccountId,
-    sent: Option<FolderId>,
+    message_id: &str,
     meta: &mut MessageMeta,
     body: &MessageBody,
 ) -> Result<()> {
-    let Some(message_id) = sent_copy(meta, sent) else {
-        return Ok(());
-    };
     // Every Sent Message of a sync asks: a first sync brings thousands.
     let kept: Option<(String, String, bool)> = db
         .prepare_cached(
@@ -226,12 +308,6 @@ pub(crate) fn apply_parts(
         }
     }
     Ok(())
-}
-
-/// The Message-ID of `meta` when it is in the Account's `sent` Folder.
-fn sent_copy(meta: &MessageMeta, sent: Option<FolderId>) -> Option<&str> {
-    sent.filter(|folder| meta.folders.contains(folder))
-        .and(meta.message_id.as_deref())
 }
 
 #[cfg(test)]
@@ -324,7 +400,7 @@ mod tests {
             };
             keep_parts(&db, &account, &message_id, &parts, 1_000).unwrap();
             let mut meta = copy(&message_id, SENT);
-            apply_parts(&db, account.id, Some(SENT), &mut meta, &missing()).unwrap();
+            as_sent(&db, account.id, Some(SENT), &mut meta, missing()).unwrap();
             assert_eq!(Parts::of(&meta), parts, "{text:?}");
         }
     }
@@ -340,7 +416,7 @@ mod tests {
         )
         .unwrap();
         let mut meta = copy("a@example.org", SENT);
-        apply_parts(&db, account().id, Some(SENT), &mut meta, &missing()).unwrap();
+        as_sent(&db, account().id, Some(SENT), &mut meta, missing()).unwrap();
         assert_eq!((meta.snippet.as_str(), meta.attachments.len()), ("Ours", 0));
     }
 

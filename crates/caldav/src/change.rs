@@ -15,6 +15,7 @@
 //! | | gone | `NotFound` |
 //! | delete | done, or gone | `Applied` with no revision, or `NotFound` |
 //! | | a newer copy | `Conflict` with the server's copy |
+//! | | the calendar itself is not there | `Server`: the delete waits. `NotFound` would end it, and the event would stay in a calendar that comes back |
 //!
 //! Two copies have the same events when their events read the same (`read.rs`): the line ends,
 //! the order of lines and the properties a server adds (DTSTAMP, its own) do not count. The
@@ -83,7 +84,11 @@ impl CalDav {
         revision: &str,
     ) -> Result<WriteResult> {
         let target = collection(calendar);
-        let href = self.find(&target, uid).await?.ok_or_else(gone)?.href;
+        let found = self.find(&target, uid).await.map_err(|e| match e {
+            Error::NotFound(_) => error::no_calendar(),
+            e => e,
+        })?;
+        let href = found.ok_or_else(gone)?.href;
         match self.delete(&target, &href, revision).await? {
             Deleted::Done => Ok(WriteResult::Applied(Applied {
                 revision: None,

@@ -3,7 +3,7 @@
 use hyperbox_core::archive;
 use hyperbox_core::contract::model::{
     Account, AccountId, ArchiveMode, FlagChanges, Folder, FolderId, FolderRole, MailBackend,
-    MessageId, MessageMeta, ThreadId,
+    MessageBody, MessageId, MessageMeta, ThreadId,
 };
 use hyperbox_core::contract::source::Action;
 use hyperbox_core::contract::store::Store;
@@ -262,6 +262,21 @@ pub fn account(store: &dyn Store, id: AccountId) -> Result<Account> {
         .into_iter()
         .find(|a| a.id == id)
         .ok_or_else(|| Error::NotFound(format!("account {}", id.0)))
+}
+
+/// The Account's Message with this `remote_id`, with its Thread.
+pub fn by_remote(
+    store: &dyn Store,
+    account: AccountId,
+    remote_id: &str,
+) -> Result<Option<(ThreadId, MessageMeta, MessageBody)>> {
+    for thread in store.threads_for_remote(account, &[remote_id.to_owned()])? {
+        let mut messages = store.thread(thread)?.into_iter();
+        if let Some((meta, body)) = messages.find(|(m, _)| m.remote_id == remote_id) {
+            return Ok(Some((thread, meta, body)));
+        }
+    }
+    Ok(None)
 }
 
 pub fn message(store: &dyn Store, id: MessageId) -> Result<MessageMeta> {

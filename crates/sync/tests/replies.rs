@@ -10,7 +10,7 @@ use hyperbox_core::contract::model::{
     Account, Address, Draft, Flags, Identity, MessageId, ThreadId,
 };
 use hyperbox_core::contract::session::Session;
-use hyperbox_core::contract::source::{Change, RemoteMessage};
+use hyperbox_core::contract::source::{Change, RemoteMessage, SentCopy};
 use hyperbox_sync::{DEFAULT_POLL, DEFAULT_UNDO_WINDOW, Engine, Event, Watch};
 
 const HOUR: i64 = 3600;
@@ -442,6 +442,334 @@ async fn offline_at_its_time_it_waits_for_a_sync() {
     t.engine.wake(t.account);
     run_for(120).await;
     assert_eq!(no_reply(&t.events()), vec![thread]);
+}
+
+/// The Message-ID that the server gives a Message in place of the one that Hyperbox wrote.
+const GIVEN: &str = "given@mail.example.org";
+
+/// The Sent copy of the last sent Message as a server keeps it that gives each Message a
+/// Message-ID of its own (the Cloudflare mailbox).
+fn renamed_copy(fake: &Fake, remote: &str, thread: &str) -> Change {
+    let (copy, written) = sent_copy(fake, thread);
+    let Change::New(copy) = copy else {
+        unreachable!()
+    };
+    let raw = String::from_utf8(copy.raw).unwrap();
+    assert!(raw.contains(&written));
+    Change::New(RemoteMessage {
+        remote_id: remote.into(),
+        raw: raw.replace(&written, GIVEN).into_bytes(),
+        ..copy
+    })
+}
+
+/// A new Message with "Remind me in 1 hour" leaves; nothing of it has synced. Returns the
+/// test's start time.
+async fn reminder_leaves(t: &Setup) -> i64 {
+    let start = unix_now();
+    let watch = Watch {
+        remind_at: Some(start + HOUR),
+        ..Watch::default()
+    };
+    t.engine
+        .send_watched(t.account, draft("Gate"), None, None, watch, None)
+        .await
+        .unwrap();
+    run_for(11).await;
+    assert_eq!(t.fake.script().sent.len(), 1);
+    start
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_copy_with_another_message_id_brings_the_thread_back() {
+    let mut t = online(gmail_account()).await;
+    let start = reminder_leaves(&t).await;
+    let copy = renamed_copy(&t.fake, "sent-copy", "t-9");
+    t.fake.page(vec![copy], "c2", false);
+    run_for(60).await;
+    let thread = t.find_remote("sent-copy").await.0;
+    // The person writes a second mail in the thread: no reply.
+    let second = message(
+        "second",
+        "SENT",
+        "t-9",
+        "Omar Nasser <omar@example.org>",
+        "second@mail.example.org",
+        GIVEN,
+        start + 300,
+        "",
+    );
+    t.fake.page(vec![second], "c3", false);
+    run_for(3000).await;
+    assert!(no_reply(&t.events()).is_empty(), "not before its time");
+    run_for(700).await;
+    assert_eq!(no_reply(&t.events()), vec![thread]);
+    assert_eq!(t.engine.reminders().await.unwrap()[0].thread, thread);
+
+    // A reply after it fired ends it.
+    let reply = lina_reply("r1", "t-9", GIVEN, start + 2 * HOUR);
+    t.fake.page(vec![reply], "c4", false);
+    run_for(70).await;
+    assert!(t.engine.reminders().await.unwrap().is_empty());
+}
+
+/// The reply can sync before the copy, on a page of its own.
+#[tokio::test(start_paused = true)]
+async fn a_reply_to_a_copy_with_another_message_id_ends_the_reminder() {
+    for reply_first in [false, true] {
+        let mut t = online(gmail_account()).await;
+        let start = reminder_leaves(&t).await;
+        let copy = renamed_copy(&t.fake, "sent-copy", "t-9");
+        let reply = lina_reply("r1", "t-9", GIVEN, start + 60);
+        let (first, then) = if reply_first {
+            (reply, copy)
+        } else {
+            (copy, reply)
+        };
+        t.fake.page(vec![first], "c2", false);
+        run_for(120).await;
+        t.fake.page(vec![then], "c3", false);
+        run_for(3800).await;
+        t.find_remote("sent-copy").await;
+        assert!(no_reply(&t.events()).is_empty(), "first: {reply_first}");
+        // Ended, and not only without a Thread to fire on.
+        let queue = rusqlite::Connection::open(t.dir.path().join("queue.sqlite3")).unwrap();
+        let watches: i64 = queue
+            .query_row("SELECT count(*) FROM reply_watch", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(watches, 0, "first: {reply_first}");
+    }
+}
+
+/// The person's own Message as a mailing list sends it back: from the list's address, with the
+/// Message-ID that it left with.
+fn list_echo(thread: &str, id: &str, received: i64) -> Change {
+    message(
+        "echo",
+        "INBOX",
+        thread,
+        "'Omar' via Team <team@lists.example.com>",
+        id,
+        "",
+        received,
+        "List-Id: <team.lists.example.com>\r\n\
+         List-Post: <mailto:team@lists.example.com>\r\n",
+    )
+}
+
+/// The person writes to a list that they are on, in a new Thread and as an answer.
+#[tokio::test(start_paused = true)]
+async fn the_own_message_back_from_a_list_is_no_reply() {
+    for answers in [false, true] {
+        let mut t = online(gmail_account()).await;
+        let start = unix_now();
+        let watch = Watch {
+            remind_at: Some(start + HOUR),
+            ..Watch::default()
+        };
+        let reply = if answers {
+            Some(t.find_remote("m1").await.1.id)
+        } else {
+            None
+        };
+        t.engine
+            .send_watched(t.account, draft("Gate"), reply, None, watch, None)
+            .await
+            .unwrap();
+        run_for(11).await;
+        let provider = if answers { "t-1" } else { "t-9" };
+        let copy = renamed_copy(&t.fake, "sent-copy", provider);
+        let echo = list_echo(provider, GIVEN, start + 20);
+        t.fake.page(vec![copy, echo], "c2", false);
+        run_for(3800).await;
+        let (thread, echo) = t.find_remote("echo").await;
+        assert!(!echo.automated, "a person wrote it");
+        assert_eq!(t.find_remote("sent-copy").await.0, thread);
+        assert_eq!(no_reply(&t.events()), vec![thread], "answers: {answers}");
+
+        let reply = lina_reply("r1", provider, GIVEN, start + 2 * HOUR);
+        t.fake.page(vec![reply], "c3", false);
+        run_for(70).await;
+        assert!(t.engine.reminders().await.unwrap().is_empty());
+    }
+}
+
+/// The end of a send is not known, and the sync brings its copy. The person sends the Message
+/// again, and the server names the copy that is in the store since: no change of the store
+/// tells of it.
+#[tokio::test(start_paused = true)]
+async fn a_copy_that_synced_before_the_server_named_it_is_found() {
+    let mut t = online(gmail_account()).await;
+    let start = unix_now();
+    t.fake
+        .script()
+        .send_answers
+        .push_back(Err(Error::SendUnconfirmed));
+    let watch = Watch {
+        remind_at: Some(start + HOUR),
+        ..Watch::default()
+    };
+    let id = t
+        .engine
+        .send_watched(t.account, draft("Gate"), None, None, watch, None)
+        .await
+        .unwrap();
+    run_for(11).await;
+    assert!(t.fake.script().sent.is_empty(), "its end is not known");
+    let copy = message(
+        "sent-copy",
+        "SENT",
+        "t-9",
+        "Omar Nasser <omar@example.org>",
+        GIVEN,
+        "",
+        start + 10,
+        "",
+    );
+    t.fake.page(vec![copy], "c2", false);
+    run_for(120).await;
+    let thread = t.find_remote("sent-copy").await.0;
+    t.engine.send_now(id).await.unwrap();
+    run_for(3800).await;
+    assert_eq!(t.fake.script().sent.len(), 1);
+    assert_eq!(no_reply(&t.events()), vec![thread]);
+}
+
+/// The server puts another Message in the place of the copy and destroys the old one, before
+/// the reminder fires or after, and in either order. The reminder goes on, and a reply ends it.
+#[tokio::test(start_paused = true)]
+async fn a_reminder_outlives_its_sent_copy() {
+    for (fired, gone_first) in [(false, false), (false, true), (true, false), (true, true)] {
+        let case = format!("fired: {fired}, gone first: {gone_first}");
+        let mut t = online(gmail_account()).await;
+        let start = reminder_leaves(&t).await;
+        // At first the copy has the Message-ID that left.
+        let (copy, _) = sent_copy(&t.fake, "t-9");
+        t.fake.page(vec![copy], "c2", false);
+        run_for(if fired { 3800 } else { 120 }).await;
+        let old = t.find_remote("sent-copy").await.0;
+        assert_eq!(
+            no_reply(&t.events()),
+            if fired { vec![old] } else { vec![] }
+        );
+
+        let gone = Change::Deleted {
+            remote_id: "sent-copy".into(),
+        };
+        let made = renamed_copy(&t.fake, "sent-copy-2", "t-9");
+        let page = if gone_first {
+            vec![gone, made]
+        } else {
+            vec![made, gone]
+        };
+        t.fake.page(page, "c3", false);
+        run_for(3800).await;
+        let thread = t.find_remote("sent-copy-2").await.0;
+        let again = no_reply(&t.events());
+        assert_eq!(again, if fired { vec![] } else { vec![thread] }, "{case}");
+        let reminders = t.engine.reminders().await.unwrap();
+        assert_eq!(reminders.len(), 1, "{case}");
+        assert_eq!(reminders[0].thread, thread, "{case}");
+
+        let reply = lina_reply("r1", "t-9", GIVEN, start + 3 * HOUR);
+        t.fake.page(vec![reply], "c4", false);
+        run_for(70).await;
+        assert!(t.engine.reminders().await.unwrap().is_empty(), "{case}");
+    }
+}
+
+/// The submission names no copy (SMTP, Graph), or one that never comes: the Message-ID finds it.
+#[tokio::test(start_paused = true)]
+async fn a_copy_that_is_not_named_is_found_by_its_message_id() {
+    for named in [None, Some("another".to_owned())] {
+        let mut t = online(gmail_account()).await;
+        t.fake
+            .script()
+            .send_answers
+            .push_back(Ok(SentCopy::ServerKept(named.clone())));
+        reminder_leaves(&t).await;
+        let (copy, _) = sent_copy(&t.fake, "t-9");
+        t.fake.page(vec![copy], "c2", false);
+        run_for(3800).await;
+        let thread = t.find_remote("sent-copy").await.0;
+        assert_eq!(no_reply(&t.events()), vec![thread], "{named:?}");
+    }
+}
+
+/// A queue file from before the reminders knew the `remote_id` of their copy: a Message that
+/// left is still found by its Message-ID, and one that waits in the Outbox leaves with its
+/// reminder.
+#[tokio::test(start_paused = true)]
+async fn reminders_of_an_older_queue_file_still_fire() {
+    let fake = Fake::new(gmail_folders());
+    fake.script().send_keeps_copy = true;
+    let dir = tempfile::tempdir().unwrap();
+    let queue = dir.path().join("queue.sqlite3");
+    let start = unix_now();
+    let watch = Watch {
+        remind_at: Some(start + HOUR),
+        ..Watch::default()
+    };
+    let account = {
+        let engine = Engine::open(file_store(&dir), &queue, DEFAULT_UNDO_WINDOW)
+            .await
+            .unwrap();
+        let account = engine.add_account(gmail_account()).await.unwrap();
+        engine
+            .start(account, Session::single(fake.clone()), DEFAULT_POLL)
+            .unwrap();
+        run_for(1).await;
+        let answer = Ok(SentCopy::ServerKept(None));
+        fake.script().send_answers.push_back(answer);
+        engine
+            .send_watched(account, draft("Left"), None, None, watch, None)
+            .await
+            .unwrap();
+        run_for(11).await;
+        let later = Some(start + 600);
+        engine
+            .send_watched(account, draft("Waits"), None, later, watch, None)
+            .await
+            .unwrap();
+        engine.shutdown().await;
+        account
+    };
+    let old = rusqlite::Connection::open(&queue).unwrap();
+    old.execute_batch(
+        "ALTER TABLE reply_watch DROP COLUMN remote_id;
+         ALTER TABLE reply_watch DROP COLUMN provider_thread;
+         DROP TABLE sent_copies;
+         PRAGMA user_version = 16;",
+    )
+    .unwrap();
+    drop(old);
+
+    let Change::New(left) = sent_copy(&fake, "t-8").0 else {
+        unreachable!()
+    };
+    let left = Change::New(RemoteMessage {
+        remote_id: "left".into(),
+        ..left
+    });
+    fake.page(vec![left], "c2", false);
+    let engine = Engine::open(file_store(&dir), &queue, DEFAULT_UNDO_WINDOW)
+        .await
+        .unwrap();
+    let mut events = engine.events();
+    engine
+        .start(account, Session::single(fake.clone()), DEFAULT_POLL)
+        .unwrap();
+    run_for(700).await;
+    assert_eq!(fake.script().sent.len(), 2);
+    fake.page(vec![renamed_copy(&fake, "sent-copy", "t-9")], "c3", false);
+    run_for(3800).await;
+    let mut fired = Vec::new();
+    while let Ok(e) = events.try_recv() {
+        if let Event::NoReply { subject, .. } = e {
+            fired.push(subject);
+        }
+    }
+    assert_eq!(fired, ["Left", "Waits"]);
 }
 
 /// Message 1 is Lina's in thread t-1; a reply to it is scheduled in 10 minutes and cancels

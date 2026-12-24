@@ -20,7 +20,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 
 use hyperbox_core::contract::model::{
-    AccountId, Address, FolderRole, MessageId, ThreadId, Timestamp,
+    AccountId, Address, FolderRole, MessageId, MessageMeta, ThreadId, Timestamp,
 };
 use hyperbox_core::contract::query::{FolderRef, Query, Term};
 use hyperbox_core::contract::store::{Page, Store};
@@ -63,6 +63,34 @@ CREATE TABLE IF NOT EXISTS reply_watch (
 );
 CREATE INDEX IF NOT EXISTS reply_watch_by_outbox ON reply_watch (outbox);
 ";
+
+/// Version 17: what finds the Sent copy of a `remind` watch when its Message-ID does not.
+/// - `remote_id`: the copy's `remote_id`, when the submission named one
+///   ([`SentCopy::ServerKept`]): a server can give the copy a Message-ID of its own.
+/// - `provider_thread`: the provider thread of the anchor: a server can put another Message in
+///   the place of the copy, and the anchor is then gone.
+///
+/// [`SentCopy::ServerKept`]: hyperbox_core::contract::source::SentCopy::ServerKept
+const SCHEMA_17: &str = "
+ALTER TABLE reply_watch ADD COLUMN remote_id TEXT;
+ALTER TABLE reply_watch ADD COLUMN provider_thread TEXT;
+";
+
+/// Adds the columns of [`SCHEMA_17`] once: a file can say an older version than its tables.
+pub(crate) fn migrate_17(db: &Connection) -> Result<()> {
+    let done: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('reply_watch')
+             WHERE name = 'remote_id')",
+            [],
+            |r| r.get(0),
+        )
+        .db()?;
+    if !done {
+        db.execute_batch(SCHEMA_17).db()?;
+    }
+    Ok(())
+}
 
 /// A Message dated this much before `since` still counts: the other side's clock or its
 /// server's receipt time can be a little behind ours.
@@ -207,13 +235,20 @@ pub(crate) fn insert(
     Ok(())
 }
 
-/// The Message `outbox` left at `now`: its reminder starts (with the Thread's Message-IDs then),
-/// and a cancel watch has nothing more to do.
-pub(crate) fn sent(tx: &Connection, outbox: OutboxId, now: i64, known: &[String]) -> Result<()> {
+/// The Message `outbox` left at `now`: its reminder starts (with the Thread's Message-IDs then,
+/// and the `remote_id` of the Sent copy when the server named it), and a cancel watch has
+/// nothing more to do.
+pub(crate) fn sent(
+    tx: &Connection,
+    outbox: OutboxId,
+    now: i64,
+    known: &[String],
+    copy: Option<&str>,
+) -> Result<()> {
     tx.execute(
-        "UPDATE reply_watch SET outbox = NULL, since = ?, known = ?
+        "UPDATE reply_watch SET outbox = NULL, since = ?, known = ?, remote_id = ?
          WHERE outbox = ? AND kind = 'remind'",
-        params![now, json(&known)?, outbox.0],
+        params![now, json(&known)?, copy, outbox.0],
     )
     .db()?;
     tx.execute(
@@ -260,10 +295,12 @@ struct Row {
     due: Option<i64>,
     fired: Option<i64>,
     replied: Option<String>,
+    remote_id: Option<String>,
+    provider_thread: Option<String>,
 }
 
 const COLUMNS: &str = "id, account, kind, outbox, message_id, subject, reply, anchor, since, \
-                       known, due, fired, replied";
+                       known, due, fired, replied, remote_id, provider_thread";
 
 fn rows(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<Vec<Row>> {
     let raw = conn
@@ -287,6 +324,8 @@ fn rows(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<
                     due: r.get(10)?,
                     fired: r.get(11)?,
                     replied: r.get(12)?,
+                    remote_id: r.get(13)?,
+                    provider_thread: r.get(14)?,
                 },
                 r.get::<_, String>(9)?,
             ))
@@ -320,11 +359,8 @@ fn own_addresses(store: &dyn Store) -> Result<HashSet<String>> {
 fn thread_of(s: &mut State, row: &mut Row) -> Result<Option<ThreadId>> {
     for anchor in [row.anchor, row.reply].into_iter().flatten() {
         match s.store.message(MessageId(anchor)) {
-            Ok((thread, _, _)) => {
-                if row.anchor != Some(anchor) {
-                    set_anchor(&s.queue, row.id, anchor)?;
-                    row.anchor = Some(anchor);
-                }
+            Ok((thread, meta, _)) => {
+                set_anchor(&s.queue, row, &meta)?;
                 return Ok(Some(thread));
             }
             Err(Error::NotFound(_)) => {}
@@ -334,7 +370,15 @@ fn thread_of(s: &mut State, row: &mut Row) -> Result<Option<ThreadId>> {
     let Some(since) = row.since else {
         return Ok(None);
     };
-    // A new Message: its Sent copy, by its Message-ID.
+    // A new Message: its Sent copy, by the `remote_id` that the server named.
+    if let Some(remote) = &row.remote_id
+        && let Some((thread, meta, _)) =
+            crate::local::by_remote(s.store.as_ref(), row.account, remote)?
+    {
+        set_anchor(&s.queue, row, &meta)?;
+        return Ok(Some(thread));
+    }
+    // Else by its Message-ID; or, when the anchor is gone, what is in its provider thread now.
     let query = Query::default()
         .and(Term::Account(row.account))
         .and(Term::In(FolderRef::Role(FolderRole::Sent)))
@@ -344,33 +388,41 @@ fn thread_of(s: &mut State, row: &mut Row) -> Result<Option<ThreadId>> {
         limit: SENT_THREADS,
     };
     for thread in s.store.threads(&query, page)? {
-        let found = s
-            .store
-            .thread(thread.id)?
-            .into_iter()
-            .find(|(m, _)| m.message_id.as_deref() == Some(row.message_id.as_str()));
+        let found = s.store.thread(thread.id)?.into_iter().find(|(m, _)| {
+            m.message_id.as_deref() == Some(row.message_id.as_str())
+                || row.provider_thread.is_some() && m.provider_thread == row.provider_thread
+        });
         if let Some((m, _)) = found {
-            set_anchor(&s.queue, row.id, m.id.0)?;
-            row.anchor = Some(m.id.0);
+            set_anchor(&s.queue, row, &m)?;
             return Ok(Some(thread.id));
         }
     }
     Ok(None)
 }
 
-fn set_anchor(queue: &Queue, id: i64, anchor: i64) -> Result<()> {
+/// Notes `found` as the anchor. A reminder keeps its provider thread too; a cancel watch ends
+/// with the Message it answers.
+fn set_anchor(queue: &Queue, row: &mut Row, found: &MessageMeta) -> Result<()> {
+    let provider_thread = (found.provider_thread.clone()).filter(|_| row.kind == "remind");
+    if row.anchor == Some(found.id.0) && row.provider_thread == provider_thread {
+        return Ok(());
+    }
     queue
         .conn
         .execute(
-            "UPDATE reply_watch SET anchor = ? WHERE id = ?",
-            params![anchor, id],
+            "UPDATE reply_watch SET anchor = ?, provider_thread = ? WHERE id = ?",
+            params![found.id.0, provider_thread, row.id],
         )
-        .db()
-        .map(drop)
+        .db()?;
+    row.anchor = Some(found.id.0);
+    row.provider_thread = provider_thread;
+    Ok(())
 }
 
 /// The first Message in `thread` that answers the watch: from someone else, not automated, not
-/// a draft, not there when the watch started, and not dated before it.
+/// a draft, not there when the watch started, and not dated before it. For a reminder, a mailing
+/// list that sends the person's own Message back as from itself gives no answer: the Message-ID
+/// is that of the person's copy, which a server can have changed since Hyperbox wrote it.
 fn reply_in(
     store: &dyn Store,
     thread: ThreadId,
@@ -380,20 +432,25 @@ fn reply_in(
     let Some(since) = row.since else {
         return Ok(None);
     };
-    let known: HashSet<&str> = row.known.iter().map(String::as_str).collect();
-    Ok(store
-        .thread(thread)?
-        .into_iter()
+    let is_own = |m: &MessageMeta| own.contains(&m.from.email.to_lowercase());
+    let messages = store.thread(thread)?;
+    let mut known: HashSet<&str> = row.known.iter().map(String::as_str).collect();
+    if row.kind == "remind" {
+        let written = messages.iter().map(|(m, _)| m).filter(|m| is_own(m));
+        known.extend(written.filter_map(|m| m.message_id.as_deref()));
+    }
+    Ok(messages
+        .iter()
         .map(|(m, _)| m)
         .find(|m| {
-            !own.contains(&m.from.email.to_lowercase())
+            !is_own(m)
                 && !m.automated
                 && !m.flags.draft
                 && m.message_id.as_deref() != Some(row.message_id.as_str())
                 && m.message_id.as_deref().is_none_or(|id| !known.contains(id))
                 && m.date.saturating_mul(1000) >= since - SKEW_MS
         })
-        .map(|m| m.from))
+        .map(|m| m.from.clone()))
 }
 
 fn delete(queue: &Queue, id: i64) -> Result<()> {

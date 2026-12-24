@@ -101,6 +101,16 @@ impl Api {
         pinned: &[&str],
         route: Option<Url>,
     ) -> Result<Self> {
+        Self::with_budget(sign_in, session, pinned, route, BUDGET)
+    }
+
+    pub(crate) fn with_budget(
+        sign_in: SignIn,
+        session: &str,
+        pinned: &[&str],
+        route: Option<Url>,
+        budget: Budget,
+    ) -> Result<Self> {
         let bad = || Error::Invalid("the JMAP session address is not a pinned HTTPS URL".into());
         let session_url = Url::parse(session).map_err(|_| bad())?;
         let hosts = Hosts::new(&session_url, pinned);
@@ -110,7 +120,7 @@ impl Api {
         // A fake's local server has no TLS.
         let http = Http::builder()
             .https_only(route.is_none())
-            .build(Arc::new(Limiter::new(BUDGET)), ErrorStatusHook(error::busy))
+            .build(Arc::new(Limiter::new(budget)), ErrorStatusHook(error::busy))
             .map_err(error::from_transport)?;
         Ok(Self {
             http,

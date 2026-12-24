@@ -8,7 +8,7 @@
 //!   the open folder and a recheck of single Emails (`sync.rs`, `email.rs`), and bodies and
 //!   attachments from the raw message (`body.rs`).
 //! - [`MailSource::apply`]: flags, moves and trash, each one `Email/set`, and
-//!   [`MailSource::append`] (`actions.rs`).
+//!   [`MailSource::append`]; and [`Jmap::destroy`] (`actions.rs`).
 //! - [`MailSubmission`]: upload, then `Email/import` and `EmailSubmission/set` in one request
 //!   (`submit.rs`).
 //! - [`MailSource::watch`]: the EventSource push, one stream for the account (`push.rs`).
@@ -91,6 +91,21 @@ impl Jmap {
         )?))
     }
 
+    /// As [`routed`](Self::routed), without the limit on requests per second: for a test of
+    /// hundreds of whole runs.
+    #[cfg(feature = "fake")]
+    pub fn unlimited(sign_in: SignIn, session: &str, hosts: &[&str], origin: &str) -> Result<Self> {
+        let origin = reqwest::Url::parse(origin)
+            .map_err(|_| hyperbox_core::contract::Error::Invalid("bad fake JMAP address".into()))?;
+        let no_limit = hyperbox_net::Budget {
+            rate: 1e6,
+            min_rate: 1e6,
+            burst: 1e6,
+        };
+        let api = api::Api::with_budget(sign_in, session, hosts, Some(origin), no_limit)?;
+        Ok(Self::with_api(api))
+    }
+
     fn with_api(api: api::Api) -> Self {
         Self {
             api,
@@ -122,6 +137,13 @@ impl Jmap {
     /// Reads the session again. The engine calls it at the start of each sync round.
     pub async fn connect(&self) -> Result<Arc<Session>> {
         self.api.fetch_session().await
+    }
+
+    /// Removes Emails for good, also those that are not in Trash. The app itself only moves mail
+    /// to Trash; this is for a message that Hyperbox made and that is not for the person, such as
+    /// the test of a new mailbox.
+    pub async fn destroy(&self, ids: &[String]) -> Result<()> {
+        actions::destroy(&self.api, ids).await
     }
 
     /// The mailboxes, each with its role. Reads the session first when none is known.

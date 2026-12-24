@@ -13,6 +13,7 @@ use calcard::{Entry, Parser};
 use chrono::Datelike;
 use hyperbox_core::contract::calendar::When;
 use jiff::tz::TimeZone;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 /// Everything with one UID: the series master (or the single event) and the overrides of its
@@ -410,8 +411,27 @@ impl Object {
         }
         let mut text = String::new();
         write_component(&out, 0, &mut text);
-        Some(text)
+        Some(printable(&text).into_owned())
     }
+}
+
+/// The text without control characters: RFC 5545 has none, XML 1.0 cannot carry them, and a
+/// CalDAV server refuses the whole event for one. The vertical tab and the form feed, a soft
+/// line break in a text from a word processor, become a space. Read this way too, so that each
+/// check of a message sees the lines that Hyperbox then writes.
+fn printable(text: &str) -> Cow<'_, str> {
+    let refused = |c: char| {
+        c.is_ascii_control() && !matches!(c, '\r' | '\n' | '\t')
+            || matches!(c, '\u{fffe}' | '\u{ffff}')
+    };
+    if !text.contains(refused) {
+        return Cow::Borrowed(text);
+    }
+    let kept = text.chars().filter_map(|c| match c {
+        '\x0b' | '\x0c' => Some(' '),
+        c => (!refused(c)).then_some(c),
+    });
+    Cow::Owned(kept.collect())
 }
 
 /// Removes the entries and the parameters that `private` names.
@@ -500,6 +520,7 @@ fn fold(line: &str, out: &mut String) {
 
 /// Every VCALENDAR in the text. calcard reads CRLF and LF line ends and unfolds lines.
 pub(crate) fn documents(text: &str) -> Vec<ICalendar> {
+    let text = &printable(text);
     let mut parser = Parser::new(text);
     let mut documents = Vec::new();
     // Each entry consumes input; the bound only guards against a parser that would not.
@@ -1085,5 +1106,26 @@ mod tests {
                 end: "2026-12-02".into()
             }
         );
+    }
+
+    /// A text from a word processor or an Outlook invitation can hold a vertical tab. A server
+    /// refuses a whole event for one control character.
+    #[test]
+    fn no_control_character_is_written() {
+        let text = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:20261210T090000Z\r\n\
+             DESCRIPTION:Agenda\x0bfirst\x07 item\u{ffff}\r\nX-NOTE:a\x0cb\tc\r\n\
+             END:VEVENT\r\nEND:VCALENDAR\r\n";
+        let mut object = parse(text.as_bytes(), "UTC").unwrap().objects.remove(0);
+        let event = object.master.as_ref().unwrap();
+        assert_eq!(event.notes, "Agenda first item");
+        object.master.as_mut().unwrap().title = "Plan\x0bB \u{1b}\u{11f}".into();
+        let written = object.to_ics().unwrap();
+        for line in [
+            "DESCRIPTION:Agenda first item\r\n",
+            "SUMMARY:Plan B \u{11f}\r\n",
+            "X-NOTE:a b\tc\r\n",
+        ] {
+            assert!(written.contains(line), "{written:?}");
+        }
     }
 }

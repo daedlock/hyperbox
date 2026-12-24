@@ -19,7 +19,7 @@ impl Backoff {
         self.failures = 0;
     }
 
-    /// The wait before the next try: the server's `retry_after` when it gave one, else 5 s
+    /// The wait before the next try: the server's `retry_after` when it gave one above 0, else 5 s
     /// doubled per failure up to 5 min. Half of the wait is random, so many clients that lost
     /// the network together do not come back together.
     pub fn next(&mut self, retry_after: Option<u64>) -> Duration {
@@ -27,7 +27,7 @@ impl Backoff {
             .saturating_mul(1 << self.failures.min(16))
             .min(MAX_WAIT);
         self.failures = self.failures.saturating_add(1);
-        match retry_after {
+        match retry_after.filter(|secs| *secs > 0) {
             Some(secs) => Duration::from_secs(secs.min(MAX_RETRY_AFTER)),
             None => {
                 let half = wait.as_millis() as u64 / 2;
@@ -61,5 +61,12 @@ mod tests {
             b.next(Some(1_000_000)),
             Duration::from_secs(MAX_RETRY_AFTER)
         );
+    }
+
+    #[test]
+    fn a_retry_after_of_zero_is_no_wait_to_obey() {
+        let mut b = Backoff::default();
+        assert!(b.next(Some(0)) >= FIRST_WAIT / 2);
+        assert!(b.next(Some(0)) >= FIRST_WAIT);
     }
 }

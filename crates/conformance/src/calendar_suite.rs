@@ -484,7 +484,30 @@ impl<'f, F: CalendarFixture> Run<'f, F> {
                 )
             })
             .collect();
-        self.mail.page(changes, &cursor, false);
+        self.mail_page(changes, &cursor);
+    }
+
+    /// The mail `raw` arrives as its headers, as from a JMAP server: the engine downloads it.
+    pub fn deliver_headers(&self, remote_id: &str, raw: Vec<u8>) {
+        let end = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        let summary = hyperbox_core::contract::source::RemoteSummary {
+            arrived: true,
+            remote_id: remote_id.to_owned(),
+            provider_thread: None,
+            folders: vec!["INBOX".into()],
+            flags: Default::default(),
+            received: None,
+            headers: raw[..end].to_vec(),
+            snippet: String::new(),
+            size: raw.len() as u64,
+        };
+        self.mail.script().bodies.insert(remote_id.to_owned(), raw);
+        let change = hyperbox_core::contract::source::Change::Summary(summary);
+        self.mail_page(vec![change], remote_id);
+    }
+
+    fn mail_page(&self, changes: Vec<hyperbox_core::contract::source::Change>, cursor: &str) {
+        self.mail.page(changes, cursor, false);
         self.engine()
             .retry_service(self.account, hyperbox_sync::Service::Mail);
     }

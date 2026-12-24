@@ -745,10 +745,11 @@ impl Engine {
                 let Some(remote_id) = missing.next() else {
                     break;
                 };
-                let (db, source, in_flight) = (
+                let (db, source, in_flight, signals) = (
                     self.inner.db.clone(),
                     Arc::clone(&source),
                     self.inner.in_flight.clone(),
+                    Arc::clone(&signals),
                 );
                 let slots = Arc::clone(&self.inner.reader_slots);
                 tasks.spawn(async move {
@@ -763,6 +764,7 @@ impl Engine {
                         &db,
                         source.as_ref(),
                         &in_flight,
+                        &signals,
                         account,
                         remote_id,
                         bodies::Priority::Reader,
@@ -1428,6 +1430,12 @@ impl Engine {
     /// window: claimed for sending, made due, scheduled, or gone.
     pub async fn outbox_deadline(&self, id: OutboxId) -> Result<Option<(i64, Option<i64>)>> {
         self.inner.db.call(move |s| s.queue.deadline(id)).await
+    }
+
+    /// Stops the Account's loop and keeps everything of the Account; [`Engine::start`] runs it
+    /// again. False when no loop ran.
+    pub async fn stop(&self, account: AccountId) -> bool {
+        self.stop_loop(account).await.is_some()
     }
 
     /// Stops the Account's loop, drops its queued actions and its Outbox Messages, and removes

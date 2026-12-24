@@ -11,7 +11,7 @@ use hyperbox_core::contract::model::{AccountId, MessageBody};
 use hyperbox_core::contract::source::MailSource;
 use hyperbox_core::contract::{Error, Result};
 
-use crate::account::Worker;
+use crate::account::{Signals, Worker};
 use crate::db::Db;
 use crate::invitations::Mail;
 use crate::{AccountState, Event};
@@ -92,11 +92,13 @@ pub enum Priority {
 }
 
 /// Downloads one body, parses it and saves it with its attachments. A body that does not parse
-/// is saved empty, so it is not downloaded again (the reader shows "cannot show").
+/// is saved empty, so it is not downloaded again (the reader shows "cannot show"). An invitation in
+/// it can change the calendar: `signals` says so to the calendar loop.
 pub async fn fetch(
     db: &Db,
     source: &dyn MailSource,
     in_flight: &InFlight,
+    signals: &Signals,
     account: AccountId,
     remote_id: String,
     priority: Priority,
@@ -170,25 +172,33 @@ pub async fn fetch(
             let _claim = claim;
             s.store.set_body(account, &remote_id, &attachments, &body)?;
             // The body is saved: an invitation that cannot be stored does not undo it.
+            let mut calendar = false;
             if let Some(mail) = invitation {
-                // A calendar change it queues goes with the next send of the calendar loop.
                 let taken = crate::local::account(s.store.as_ref(), account).and_then(|a| {
                     let trusted = crate::invitations::trusted_server(&a);
                     let now = crate::invitations::wall_ms();
                     crate::invitations::receive(s, account, &a.address, trusted, &mail, now)
                 });
-                if let Err(e) = taken {
-                    log::warn!("account {}: an invitation was not stored: {e}", account.0);
+                match taken {
+                    Ok(queued) => calendar = queued,
+                    Err(e) => {
+                        log::warn!("account {}: an invitation was not stored: {e}", account.0);
+                    }
                 }
             }
-            Ok(())
+            Ok(calendar)
         })
         .await;
     if reader {
         debug_fetch::stage(tag, "engine: parse and store write", Some(parsed.elapsed()));
     }
     match saved {
-        Ok(()) => Ok(Fetched::Saved),
+        Ok(calendar) => {
+            if calendar {
+                signals.calendar_kick.notify_one();
+            }
+            Ok(Fetched::Saved)
+        }
         Err(Error::NotFound(_)) => Ok(Fetched::Gone),
         Err(e) => Err(e),
     }
@@ -277,6 +287,7 @@ impl Worker {
                     &self.db,
                     source,
                     &self.in_flight,
+                    &self.signals,
                     account,
                     remote_id,
                     Priority::Reader,
@@ -352,6 +363,7 @@ impl Worker {
                     &self.db,
                     self.source.as_ref(),
                     &self.in_flight,
+                    &self.signals,
                     account,
                     id.clone(),
                     Priority::Background,

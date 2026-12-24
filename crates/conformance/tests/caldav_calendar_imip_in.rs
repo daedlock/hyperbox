@@ -294,6 +294,78 @@ async fn a_reply_updates_the_organizers_copy_only_without_server_scheduling() {
     }
 }
 
+/// The mail comes as its headers, and its body later: the answer is on the calendar at once, not with
+/// the next timed refresh.
+#[tokio::test]
+async fn a_reply_that_the_engine_downloads_updates_the_copy_at_once() {
+    let f = google(CalDavFixture::nextcloud().await.writing());
+    let start = tomorrow();
+    organized(&f, start, "Planning");
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    run.deliver_headers("m1", mail("reply-1", DALIA, true, &reply(start)));
+    let ends = outcomes(&mut run, 1).await;
+    assert!(is_sent(&ends[0]), "{ends:?}");
+    assert_eq!(partstat(&f, "org.ics", DALIA), Some(PartStat::Accepted));
+    run.stop().await;
+}
+
+/// The mail is here before the calendar has the event: another computer made it, and power-saver
+/// holds the refresh, also over a restart. The refresh that brings the event brings the answer, and
+/// the cancellation takes the event away.
+#[tokio::test]
+async fn a_mail_that_comes_before_its_event_changes_it_after_the_refresh() {
+    let f = google(CalDavFixture::nextcloud().await.writing());
+    let start = tomorrow();
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    run.engine().set_power_saver(true);
+    organized(&f, start, "Planning");
+    invited(&f, start);
+    run.deliver_all(vec![
+        ("m1".into(), mail("reply-1", DALIA, true, &reply(start))),
+        ("m2".into(), mail("cancel-1", BOSS, true, &cancel(start))),
+    ]);
+    for mail in ["m1", "m2"] {
+        taken(&run, mail).await;
+    }
+    assert!(!run.queued() && writes(&f).await.is_empty());
+    run.stop().await;
+
+    run.open().await;
+    let ends = outcomes(&mut run, 2).await;
+    assert!(ends.iter().all(is_sent), "{ends:?}");
+    assert_eq!(partstat(&f, "org.ics", DALIA), Some(PartStat::Accepted));
+    assert_eq!(object(&f, "inv.ics"), None);
+    run.refresh().await;
+    assert_eq!(writes(&f).await.len(), 2, "each mail is written once");
+    run.stop().await;
+}
+
+/// Another calendar of the account does not answer. The refresh brought the event all the same, so
+/// the answer that waited for it goes.
+#[tokio::test]
+async fn a_mail_that_waits_for_its_event_does_not_wait_for_another_calendar() {
+    let f = google(CalDavFixture::nextcloud().await.writing());
+    let start = tomorrow();
+    let mut run = Run::start(&f).await;
+    run.refreshed().await;
+    run.engine().set_power_saver(true);
+    organized(&f, start, "Planning");
+    run.deliver("m1", mail("reply-1", DALIA, true, &reply(start)));
+    taken(&run, "m1").await;
+    run.stop().await;
+
+    f.fake.edit("cloud.example.com", "shared/", |c| {
+        c.fail = Some((0, usize::MAX))
+    });
+    run.open().await;
+    let ends = outcomes(&mut run, 1).await;
+    assert!(is_sent(&ends[0]), "{ends:?}");
+    assert_eq!(partstat(&f, "org.ics", DALIA), Some(PartStat::Accepted));
+    run.stop().await;
+}
+
 /// The organizer's copy names a delegate (SENT-BY). The engine leaves it out for the check
 /// only: the written copy with the guest's answer keeps it.
 #[tokio::test]

@@ -6,8 +6,9 @@
 //!   refuse `false` as an invalid property.
 //! - A move patches only the mailboxes added and removed (`mailboxIds/<id>`). An Email can be
 //!   in several mailboxes, so labels work too. Archive is such a move.
-//! - Trash sets the Email's mailboxes to the Trash mailbox alone, found by its role. Nothing is
-//!   destroyed: the server decides when trashed mail goes.
+//! - Trash sets the Email's mailboxes to the Trash mailbox alone, found by its role. No action
+//!   destroys mail: the server decides when trashed mail goes. [`destroy`] is no action of the
+//!   app.
 //! - Every change is safe to send again after a lost answer: the same patch gives the same
 //!   Email. JMAP ids survive a move, so the id never changes (`Applied::Unchanged`).
 //! - An Email that the server has no more (`notFound`) is a success: the change has nothing
@@ -56,6 +57,35 @@ pub(crate) async fn apply(api: &Api, action: &Action) -> Result<Applied> {
         Some(refusal) => Err(set_error(refusal)),
         None => Err(error::unreadable()),
     }
+}
+
+/// Destroys the Emails `ids`. One that is gone already is a success.
+pub(crate) async fn destroy(api: &Api, ids: &[String]) -> Result<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    if ids.iter().any(|id| !is_id(id)) {
+        return Err(Error::Invalid("not a JMAP message id".into()));
+    }
+    let session = api.session_in(Lane::Now).await?;
+    let call = Call {
+        name: "Email/set",
+        args: json!({ "accountId": session.account, "destroy": ids }),
+    };
+    let answer = api.call_in(&[call], Lane::Now).await?.remove(0);
+    let gone = |id: &String| {
+        answer["destroyed"]
+            .as_array()
+            .is_some_and(|d| d.iter().any(|d| d == id))
+    };
+    for id in ids.iter().filter(|id| !gone(id)) {
+        match answer["notDestroyed"].get(id) {
+            Some(refusal) if refusal["type"] == "notFound" => {}
+            Some(refusal) => return Err(set_error(refusal)),
+            None => return Err(error::unreadable()),
+        }
+    }
+    Ok(())
 }
 
 /// Stores `raw` in the mailbox `folder` with `flags` (`Email/import`).

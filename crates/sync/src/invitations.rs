@@ -17,8 +17,9 @@
 //! - A REPLY is recorded with its answers for the reader.
 //!
 //! The account's receiving server: only the topmost Authentication-Results
-//! header whose authserv-id is exactly the server's counts (`hyperbox_mime::Authentication`).
-//! The id comes only from the provider profile, when the provider documents it (an id learned from the mails, which senders write, can be taught by a burst
+//! header whose authserv-id is exactly the server's counts (`hyperbox_mime::Authentication`), and
+//! for Email Routing only when it is the first one of all.
+//! The id comes only from the provider ([`trusted_server`]), when it documents it (an id learned from the mails, which senders write, can be taught by a burst
 //! of mails). Without it the engine fails closed: the From address names the sender of the
 //! copy for the reader (`Invitation::verified` is false), and no mail changes the account's
 //! calendar; the person acts on the invitation.
@@ -27,6 +28,9 @@
 //! CANCEL from a vouched sender, for an event that one of the account's calendars holds with
 //! its iCalendar text (CalDAV), queue a [`Change::Itip`] there, before the mail is recorded,
 //! once per mail. The drain applies it only on a server without scheduling (`received.rs`).
+//! The mail can be here before the calendar has its event (another computer made it, and the
+//! refresh waits for the end of power-saver). The change then waits for the refresh that brings
+//! the event ([`place_waiting`]).
 //!
 //! The answer ([`Engine::answer_invitation`](crate::Engine::answer_invitation)) picks its path:
 //! an event that Hyperbox wrote to a calendar on an earlier Yes takes the copy with the new
@@ -40,11 +44,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use hyperbox_core::contract::calendar::{
     Change, EventAction, GuestStatus, ItemKind, ItipMethod, LocalChange, Scope,
 };
-use hyperbox_core::contract::model::{AccountId, Draft};
+use hyperbox_core::contract::model::{AccountId, Draft, MailBackend};
 use hyperbox_core::contract::store::{ObjectCopy, Store};
 use hyperbox_core::contract::{Error, Result};
 use hyperbox_ical::itip::{self, Holder, Ignored, Method, Receipt, Received, Version};
 use hyperbox_ical::{Object, PartStat};
+use hyperbox_providers::cloudflare;
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 
@@ -103,8 +108,27 @@ ALTER TABLE invitation_mails ADD COLUMN event TEXT;
 ALTER TABLE invitations ADD COLUMN replies TEXT;
 ";
 
+/// Version 18 of the queue file.
+pub(crate) const SCHEMA_18: &str = "
+-- What a mail (a REPLY, a CANCEL) asks of an event that no calendar of the account has yet.
+CREATE TABLE IF NOT EXISTS invitation_waits (
+    id INTEGER PRIMARY KEY,
+    account INTEGER NOT NULL,
+    mail TEXT NOT NULL,
+    uid TEXT NOT NULL,
+    -- A calendar `Change` as JSON.
+    change TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    UNIQUE (account, mail)
+);
+";
+
 /// How long a removed copy stays a tombstone.
 const TOMBSTONE_DAYS: i64 = 90;
+
+/// A change waits this long for an event that the refreshes do not bring: a refresh that began
+/// before the mail came can miss it, and a later one does not.
+const WAIT_MS: i64 = 86_400_000;
 
 /// Floating times of an invitation are read in UTC: the copy is parsed the same way each time.
 const FLOATING: &str = "UTC";
@@ -192,6 +216,7 @@ impl Mail {
     /// server `trusted` vouches for; while that server is unknown, the From address.
     fn sender(&self, trusted: Option<&str>) -> (Option<&str>, bool) {
         match trusted {
+            Some(id @ cloudflare::AUTHSERV_ID) => (self.auth.vouched_first(id), true),
             Some(id) => (self.auth.vouched(id), true),
             None => (self.auth.from(), false),
         }
@@ -200,11 +225,17 @@ impl Mail {
 
 /// The authserv-id of the account's receiving server, when its provider documents it. By the
 /// profile id only: a generic account's mail can reach it through any server, so no provider's
-/// authserv-id is trusted for it by its address or host.
+/// authserv-id is trusted for it by its address or host. A mailbox on Cloudflare is known by its
+/// session, and gets mail from one server only (docs/adr/0031).
 pub(crate) fn trusted_server(
     account: &hyperbox_core::contract::model::Account,
 ) -> Option<&'static str> {
-    hyperbox_providers::by_id(account.profile).authserv_id
+    match &account.mail.backend {
+        MailBackend::Jmap { session } if cloudflare::mailbox_host(session).is_some() => {
+            Some(cloudflare::AUTHSERV_ID)
+        }
+        _ => hyperbox_providers::by_id(account.profile).authserv_id,
+    }
 }
 
 /// How the queue file names a mail: by its Message-ID, so one mail in two folders is one.
@@ -426,6 +457,69 @@ impl Queue {
             .db()
     }
 
+    /// Keeps what the mail `key` asks until a calendar has the event.
+    fn wait_for_event(
+        &mut self,
+        account: AccountId,
+        key: &str,
+        asked: &Asked,
+        now_ms: i64,
+    ) -> Result<()> {
+        // An account without a calendar has no refresh that ends the wait.
+        self.conn
+            .execute(
+                "DELETE FROM invitation_waits WHERE at < ?",
+                [now_ms - TOMBSTONE_DAYS * 86_400_000],
+            )
+            .db()?;
+        self.conn
+            .execute(
+                "INSERT OR IGNORE INTO invitation_waits (account, mail, uid, change, at)
+                 VALUES (?, ?, ?, ?, ?)",
+                params![account.0, key, asked.uid, json(&asked.change)?, now_ms],
+            )
+            .db()
+            .map(drop)
+    }
+
+    /// What the account's mails ask of events that no calendar had: the mail, the change, and
+    /// when it came.
+    fn waits(&self, account: AccountId) -> Result<Vec<(String, Asked, i64)>> {
+        let mut found = self
+            .conn
+            .prepare(
+                "SELECT mail, uid, change, at FROM invitation_waits WHERE account = ? ORDER BY id",
+            )
+            .db()?;
+        let rows = found
+            .query_map([account.0], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, i64>(3)?,
+                ))
+            })
+            .db()?;
+        rows.map(|row| {
+            let (mail, uid, change, at) = row.db()?;
+            let change = parse(&change)?;
+            Ok((mail, Asked { uid, change }, at))
+        })
+        .collect()
+    }
+
+    /// The change of the mail `key` waits no longer.
+    fn end_wait(&mut self, account: AccountId, key: &str) -> Result<()> {
+        self.conn
+            .execute(
+                "DELETE FROM invitation_waits WHERE account = ? AND mail = ?",
+                params![account.0, key],
+            )
+            .db()
+            .map(drop)
+    }
+
     /// The account's copy `id`.
     fn invitation_copy(&self, account: AccountId, id: i64) -> Result<Stored> {
         let found = self
@@ -615,8 +709,9 @@ struct Stored {
 }
 
 /// Takes the invitation of one received mail (`Queue::take_invitation`), and first queues the
-/// write it asks of the account's calendar ([`calendar_action`]): a cut between the two
-/// queues nothing twice (the request is the mail's), and the mail is recorded only after.
+/// write it asks of the account's calendar ([`asked`]), or lets it wait for its event: a cut
+/// between the two queues nothing twice (the request is the mail's), and the mail is recorded
+/// only after.
 /// `true` when it queued a calendar write.
 /// `trusted`: the authserv-id of the account's receiving server ([`trusted_server`]); while
 /// it is unknown, no mail changes the calendar.
@@ -628,36 +723,58 @@ pub(crate) fn receive(
     mail: &Mail,
     now_ms: i64,
 ) -> Result<bool> {
-    let invitation = &mail.invitation;
     if s.queue.invitation_seen(account, &mail.key)? {
         return Ok(false);
     }
-    let action = match mail.sender(trusted) {
-        (Some(sender), true) => {
-            calendar_action(s.store.as_ref(), account, own, mail, invitation, sender)
-        }
+    let asked = match mail.sender(trusted) {
+        (Some(sender), true) => asked(own, mail, sender),
         _ => None,
     };
-    if let Some((calendar, action)) = &action {
-        (s.store).queue_calendar_action(*calendar, action, LocalChange::Save(&[]))?;
+    let mut queued = false;
+    if let Some(asked) = asked {
+        match holder(s.store.as_ref(), account, &asked.uid) {
+            Some(held) => queued = place(s, account, &mail.key, asked, held)?,
+            None => (s.queue).wait_for_event(account, &mail.key, &asked, now_ms)?,
+        }
     }
     s.queue
         .take_invitation(account, own, mail, trusted, now_ms)?;
-    Ok(action.is_some())
+    Ok(queued)
 }
 
-/// The write that a received REPLY (from the vouched attendee it names) or CANCEL (from a
-/// vouched sender; the drain checks it is the organizer) asks of the account's calendar that
-/// holds its event with iCalendar text (CalDAV). A REQUEST is written only when the person
-/// answers it.
-fn calendar_action(
-    store: &dyn Store,
+/// After a refresh of the account's calendars: queues the changes that waited for an event that
+/// a calendar has now. A change whose event did not come within [`WAIT_MS`] ends, but only when the
+/// refresh was `whole`: a calendar that did not answer can have the event.
+pub(crate) fn place_waiting(
+    s: &mut State,
     account: AccountId,
-    own: &str,
-    mail: &Mail,
-    invitation: &hyperbox_mime::Invitation,
-    sender: &str,
-) -> Option<(i64, EventAction)> {
+    now_ms: i64,
+    whole: bool,
+) -> Result<()> {
+    for (mail, asked, at) in s.queue.waits(account)? {
+        match holder(s.store.as_ref(), account, &asked.uid) {
+            Some(held) => {
+                place(s, account, &mail, asked, held)?;
+            }
+            None if !whole || now_ms - at < WAIT_MS => continue,
+            None => {}
+        }
+        s.queue.end_wait(account, &mail)?;
+    }
+    Ok(())
+}
+
+/// What a mail asks of the event `uid` in the account's calendar.
+struct Asked {
+    uid: String,
+    change: Change,
+}
+
+/// What a received REPLY (from the vouched attendee it names) or CANCEL (from a vouched
+/// sender; the drain checks it is the organizer) asks. A REQUEST is written only when the
+/// person answers it.
+fn asked(own: &str, mail: &Mail, sender: &str) -> Option<Asked> {
+    let invitation = &mail.invitation;
     if mail.from == own.trim().to_lowercase() {
         return None;
     }
@@ -682,21 +799,39 @@ fn calendar_action(
         Method::Cancel => ItipMethod::Cancel,
         Method::Request => return None,
     };
-    let held = holder(store, account, &object.uid).filter(|h| h.text)?;
-    let action = EventAction {
-        request: format!("imip-in:{}:{}", account.0, mail.key),
-        calendar: held.remote,
+    Some(Asked {
         uid: object.uid.clone(),
-        etag: held.revision,
-        series: None,
-        scope: Scope::All,
         change: Change::Itip {
             method,
             ics: String::from_utf8_lossy(&invitation.ics).into_owned(),
             sender: sender.to_owned(),
         },
+    })
+}
+
+/// Queues what the mail `key` asks of the calendar that holds the event. `false` when that
+/// calendar keeps no iCalendar text: its provider applies the mail itself.
+fn place(
+    s: &mut State,
+    account: AccountId,
+    key: &str,
+    asked: Asked,
+    held: Holding,
+) -> Result<bool> {
+    if !held.text {
+        return Ok(false);
+    }
+    let action = EventAction {
+        request: format!("imip-in:{}:{key}", account.0),
+        calendar: held.remote,
+        uid: asked.uid,
+        etag: held.revision,
+        series: None,
+        scope: Scope::All,
+        change: asked.change,
     };
-    Some((held.calendar, action))
+    (s.store).queue_calendar_action(held.calendar, &action, LocalChange::Save(&[]))?;
+    Ok(true)
 }
 
 /// The account's calendar that holds an event.

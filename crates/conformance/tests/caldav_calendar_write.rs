@@ -286,6 +286,25 @@ async fn a_delete_of_an_already_deleted_object_is_done() {
     }
 }
 
+/// The whole calendar is away for a moment (404), as a mailbox on Cloudflare that runs an older
+/// version. That says nothing about the event: the delete waits, and goes when the calendar is back.
+#[tokio::test]
+async fn a_delete_waits_while_the_calendar_is_away() {
+    for icloud in [false, true] {
+        let f = layout(icloud).await;
+        f.put("a", "A", tomorrow());
+        let mut run = Run::start(&f).await;
+        run.refreshed().await;
+        f.state().faults.push_back((404, None));
+        run.delete_as("a", Scope::This, E1);
+        sent_now(&run);
+        let (ends, raised) = outcomes(&mut run, 1).await;
+        assert!(is_sent(&ends[0]) && !raised, "{icloud}: {ends:?}");
+        assert_eq!(server(&f, "a.ics"), None, "{icloud}");
+        run.stop().await;
+    }
+}
+
 /// A delete on iCloud, which answers a UID `text-match` with 412, of an event stored under a
 /// name that is not its UID (iCloud changes some UIDs to name a file): the delete finds it in
 /// the calendar's listing and deletes that object.

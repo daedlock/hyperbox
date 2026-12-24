@@ -18,7 +18,7 @@ use crate::{OutboxId, OutboxItem, OutboxState};
 use hyperbox_core::contract::source::SyncCursor;
 
 /// The newest schema of the queue file that this build reads and writes.
-pub const VERSION: u32 = 16;
+pub const VERSION: u32 = 18;
 
 const SCHEMA: &str = "
 CREATE TABLE actions (
@@ -290,6 +290,12 @@ impl Queue {
             }
             if version < 16 {
                 tx.execute_batch(crate::replies::SCHEMA).db()?;
+            }
+            if version < 17 {
+                crate::replies::migrate_17(&tx)?;
+            }
+            if version < 18 {
+                tx.execute_batch(crate::invitations::SCHEMA_18).db()?;
             }
             if tx
                 .prepare("PRAGMA foreign_key_check")
@@ -817,7 +823,8 @@ impl Queue {
     /// After a send, in one transaction: removes the Message from the Outbox, queues its Sent
     /// copy (`append`: the Sent Folder and the bytes) and the answered flag of the Message it
     /// replies to.
-    /// Its reminder starts at `now`, with the Message-IDs of the Thread then (`known`).
+    /// Its reminder starts at `now`, with the Message-IDs of the Thread then (`known`) and the
+    /// `remote_id` of the copy that the server keeps, when it named one (`copy`).
     #[allow(clippy::too_many_arguments)]
     pub fn complete_send(
         &mut self,
@@ -828,10 +835,11 @@ impl Queue {
         answered: Option<(String, crate::edits::Edit)>,
         now: i64,
         known: &[String],
+        copy: Option<&str>,
     ) -> Result<()> {
         let tx = self.conn.transaction().db()?;
         crate::drafts::sent(&tx, id)?;
-        crate::replies::sent(&tx, id, now, known)?;
+        crate::replies::sent(&tx, id, now, known, copy)?;
         tx.execute("DELETE FROM outbox WHERE id = ?", [id.0]).db()?;
         if let Some(job) = append {
             jobs::insert(&tx, account, None, &job, &raw, "queued")?;
@@ -929,12 +937,14 @@ impl Queue {
             "action_bases",
             "action_reconcile",
             "invitation_mails",
+            "invitation_waits",
             "invitations",
             "moves",
             "move_keys",
             "move_plan",
             "sent_bodies",
             "sent_parts",
+            "sent_copies",
             "reply_watch",
         ] {
             tx.execute(
@@ -1233,7 +1243,7 @@ mod tests {
         q.claim_due(AccountId(1), 1_000).unwrap().unwrap();
         q.mark_submitting(id).unwrap();
         let lock = hold_write_lock(&path);
-        q.complete_send(id, AccountId(1), None, vec![], None, 0, &[])
+        q.complete_send(id, AccountId(1), None, vec![], None, 0, &[], None)
             .unwrap();
         lock.join().unwrap();
         assert!(q.outbox(0).unwrap().is_empty());
@@ -1427,7 +1437,7 @@ mod tests {
         assert_eq!(claimed.reply, Some(MessageId(9)));
         assert_eq!(claimed.draft.attachments, original.draft.attachments);
         queue
-            .complete_send(claimed.id, AccountId(1), None, vec![], None, 0, &[])
+            .complete_send(claimed.id, AccountId(1), None, vec![], None, 0, &[], None)
             .unwrap();
         assert!(
             !queue

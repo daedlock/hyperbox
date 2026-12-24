@@ -1173,7 +1173,7 @@ mod tests {
         );
         // SMTP success and the remote deletion tombstone survive as one commit.
         let id = q.add_from_editor(enter(), Some(("a", 1)), None).unwrap();
-        q.complete_send(id, AccountId(1), None, vec![], None, 0, &[])
+        q.complete_send(id, AccountId(1), None, vec![], None, 0, &[], None)
             .unwrap();
         drop(q);
         let q = Queue::open(&file).unwrap();

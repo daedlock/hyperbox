@@ -4,7 +4,7 @@ use hyperbox_conformance::{
     mail::{Fake, gmail_folders},
     store::file_store,
 };
-use hyperbox_core::contract::{BoxFuture, Error, Result, calendar::*};
+use hyperbox_core::contract::{BoxFuture, Error, Result, calendar::*, source::CALENDAR_PUSH};
 use hyperbox_store::SqliteStore;
 use hyperbox_sync::{AccountState, DEFAULT_POLL, DEFAULT_UNDO_WINDOW, Engine, Event};
 use std::sync::{Arc, Mutex};
@@ -413,6 +413,52 @@ async fn going_online_retries_an_offline_calendar_before_the_next_poll() {
     t.engine.network_available();
     hyperbox_conformance::engine::run_for(1).await;
     assert_eq!(source.requests.lock().unwrap().len(), 3);
+}
+
+/// While the push stream says the calendar's changes there is no timed refresh. A refresh that
+/// fails for a moment is tried again all the same: the stream says each change once. Another failure
+/// is tried again at the source's own poll.
+#[tokio::test(start_paused = true)]
+async fn a_failed_refresh_is_tried_again_while_the_stream_is_open() {
+    let mail = Fake::new(gmail_folders());
+    let calendar = Arc::new(Notify::new());
+    mail.script().folder_push = [
+        ("INBOX".to_owned(), Arc::new(Notify::new())),
+        (CALENDAR_PUSH.to_owned(), calendar.clone()),
+    ]
+    .into();
+    mail.script().push_stream = true;
+    let t = setup(gmail_account(), mail.clone()).await;
+    let source = Arc::new(Calendar::default());
+    t.engine
+        .start(
+            t.account,
+            with_calendar(mail, Some(source.clone())),
+            DEFAULT_POLL,
+        )
+        .unwrap();
+    let requests = || source.requests.lock().unwrap().len();
+    let fail = |error| *source.failure.lock().unwrap() = error;
+    hyperbox_conformance::engine::run_for(1).await;
+    calendar.notify_one();
+    hyperbox_conformance::engine::run_for(1).await;
+    let pushed = requests();
+    hyperbox_conformance::engine::run_for(1000).await;
+    assert_eq!(requests(), pushed, "the stream replaces the timed refresh");
+
+    let busy = Error::Server {
+        message: "busy".into(),
+        retry_after: None,
+    };
+    for (error, wait) in [(busy, 6), (Error::Storage("disk".into()), 121)] {
+        fail(Some(error.clone()));
+        calendar.notify_one();
+        hyperbox_conformance::engine::run_for(1).await;
+        let failed = requests();
+        fail(None);
+        hyperbox_conformance::engine::run_for(wait).await;
+        assert!(requests() > failed, "{error}: no refresh after {wait} s");
+    }
 }
 
 /// A refresh that fails as a whole says so in the log. An offline one does not: it comes and goes,

@@ -47,6 +47,8 @@ pub(crate) mod booking;
 pub mod bridge;
 pub(crate) mod caldav;
 pub(crate) mod calendar;
+mod changes;
+mod file;
 mod gmail;
 mod graph_move;
 mod microsoft;
@@ -55,6 +57,7 @@ mod private;
 mod senders;
 mod sign_in;
 pub mod staged;
+pub(crate) use file::Joined;
 pub use gmail::{BROWSER_TEXT, WAITING_TEXT};
 #[cfg(test)]
 pub(crate) use gmail::{gmail_api_account, google_account};
@@ -109,6 +112,8 @@ impl Mode {
 pub struct Service {
     runtime: Runtime,
     pub engine: Engine,
+    /// The person's changes on their way to the store.
+    changes: Arc<changes::Changes>,
     /// The app's read connections (real mode); `None` in the demo, whose store is in memory.
     reads: Option<Arc<Reads>>,
     accounts: tokio::sync::watch::Sender<HashMap<AccountId, Account>>,
@@ -205,6 +210,7 @@ fn start_once() -> std::result::Result<&'static Service, OpenFailure> {
     service.save_first_certificates();
     if moves_run() {
         service.start_moves();
+        crate::migrate::file::Working::clean();
     }
     let waiting = std::mem::take(&mut *WHEN_STARTED.lock().unwrap_or_else(PoisonError::into_inner));
     for work in waiting {
@@ -294,6 +300,7 @@ impl Service {
         let service = Self {
             runtime,
             engine: parts.engine,
+            changes: Default::default(),
             reads: parts.reads,
             accounts: tokio::sync::watch::Sender::new(parts.accounts),
             account_changes: Default::default(),
@@ -387,14 +394,7 @@ impl Service {
         for account in saved {
             if adding::is_pending(&account) {
                 engine.remove_account(account.id).await?;
-                for kind in [
-                    SecretKind::Password,
-                    SecretKind::RefreshToken,
-                    SecretKind::CalendarRefreshToken,
-                    SecretKind::CalendarWriteRefreshToken,
-                    SecretKind::CalendarRefreshTokenClient,
-                    SecretKind::CalendarWriteRefreshTokenClient,
-                ] {
+                for kind in SecretKind::OF_ACCOUNT {
                     let _ = secrets.delete(account.id, kind).await;
                 }
                 continue;
@@ -593,15 +593,7 @@ impl Service {
         });
         self.backends.forget(id).await;
         if let Some(secrets) = &self.secrets {
-            for kind in [
-                SecretKind::Password,
-                SecretKind::CalendarPassword,
-                SecretKind::RefreshToken,
-                SecretKind::CalendarRefreshToken,
-                SecretKind::CalendarWriteRefreshToken,
-                SecretKind::CalendarRefreshTokenClient,
-                SecretKind::CalendarWriteRefreshTokenClient,
-            ] {
+            for kind in SecretKind::OF_ACCOUNT {
                 if let Err(e) = secrets.delete(id, kind).await {
                     log::warn!("a removed account's secret stays in the keyring: {e}");
                 }
@@ -896,6 +888,23 @@ impl Service {
         self.runtime.spawn(work).abort_handle()
     }
 
+    /// Runs a change that the person made: a quit waits for it ([`Service::finish_changes`]).
+    pub fn spawn_change(&self, work: impl Future<Output = ()> + Send + 'static) {
+        let running = self.changes.start();
+        self.spawn(async move {
+            work.await;
+            drop(running);
+        });
+    }
+
+    /// Waits until the store has every change that the person made, at the end of the app. A
+    /// store that hangs does not keep the app: after `limit` it goes.
+    pub fn finish_changes(&self, limit: std::time::Duration) {
+        if !self.changes.wait(limit) {
+            log::warn!("the app ended before the store had every change");
+        }
+    }
+
     /// Reads the store on a blocking thread, for the app's lists and the reader: on the app's
     /// read connections in real mode (never behind a sync write), else through the engine.
     pub async fn read<R: Send + 'static>(
@@ -1068,7 +1077,7 @@ fn file_options(dir: PathBuf) -> hyperbox_sync::FileOptions {
 }
 
 /// The Account colors, `acct-1` … `acct-12` (AccountMark README).
-const MARKS: u8 = 12;
+pub(crate) const MARKS: u8 = 12;
 
 /// The order new Accounts take colors in, the colors that stay apart in every color vision first
 /// (AccountMark README): Blue, Orange, Magenta, Green, Brown, Violet, Pink, Yellow, Teal, Red,
@@ -1247,13 +1256,13 @@ fn new_account(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use hyperbox_auth::MemorySecrets;
     use hyperbox_core::contract::BoxFuture;
     use hyperbox_imap::{Security, Server};
 
-    pub(super) fn imap_account() -> Account {
+    pub(crate) fn imap_account() -> Account {
         let settings = ImapSettings {
             imap: Server {
                 host: "127.0.0.1".into(),
@@ -1553,12 +1562,13 @@ mod tests {
     }
 
     /// A real-mode service on a store in `dir` with these secrets.
-    pub(super) fn real_service(dir: &Path, secrets: Arc<dyn Secrets>) -> Service {
+    pub(crate) fn real_service(dir: &Path, secrets: Arc<dyn Secrets>) -> Service {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let parts = runtime.block_on(Service::open_real(dir, secrets)).unwrap();
         Service {
             runtime,
             engine: parts.engine,
+            changes: Default::default(),
             reads: parts.reads,
             accounts: tokio::sync::watch::Sender::new(parts.accounts),
             account_changes: Default::default(),

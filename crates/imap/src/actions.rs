@@ -35,7 +35,9 @@ pub(crate) async fn apply(session: &mut Session, action: &Action) -> Result<Appl
             Some(id) if session.gmail() => gmail::move_labels(session, id, add, remove)
                 .await
                 .map(|()| Applied::Unchanged),
-            _ => already_moved(move_message(session, remote_id, add, remove).await),
+            _ => already_moved(
+                move_message(session, remote_id, add, remove, Unsearchable::Reject).await,
+            ),
         },
         Action::Trash { remote_id } => {
             let folders = session.list().await?;
@@ -63,7 +65,7 @@ pub(crate) async fn apply(session: &mut Session, action: &Action) -> Result<Appl
                 .map(|f| f.remote_id.clone())
                 .collect();
             let add = [trash.remote_id.clone()];
-            already_moved(move_message(session, remote_id, &add, &remove).await)
+            already_moved(move_message(session, remote_id, &add, &remove, Unsearchable::Skip).await)
         }
     }
 }
@@ -176,6 +178,15 @@ async fn set_flags(session: &mut Session, remote_id: &str, changes: &FlagChanges
     Ok(())
 }
 
+/// What `move_message` does when a mailbox in `remove` refuses `UID SEARCH HEADER Message-ID`.
+#[derive(Clone, Copy)]
+enum Unsearchable {
+    /// Reject the action (`Action::Move`): the caller explicitly named the folder to leave.
+    Reject,
+    /// Skip unsearchable folders and still move the Message's own copy (`Action::Trash`).
+    Skip,
+}
+
 /// Puts the Message in the `add` mailboxes and takes its copies out of the `remove` ones. A
 /// copy that leaves a mailbox moves to a new one when it can (UID MOVE), so the server keeps
 /// one copy; other new mailboxes get a UID COPY of the Message's own copy.
@@ -192,6 +203,7 @@ async fn move_message(
     remote_id: &str,
     add: &[String],
     remove: &[String],
+    unsearchable: Unsearchable,
 ) -> Result<Applied> {
     let (home, uid) = open(session, remote_id, true).await?;
     let targets = unique(add.iter().filter(|p| **p != home && !remove.contains(p)));
@@ -202,6 +214,7 @@ async fn move_message(
 
     let message_id = message_id_of(session, uid).await?;
     let mut copies: Vec<(String, u32)> = Vec::new();
+    let mut leaving_refused = false;
     if leaving.contains(&&home) {
         copies.push((home.clone(), uid));
     }
@@ -212,11 +225,17 @@ async fn move_message(
                     copies.extend(found.into_iter().map(|c| ((*path).clone(), c.uid)));
                 }
                 Copies::Unopened => {}
-                Copies::Refused => {
-                    return Err(Error::Rejected(
-                        "the server cannot search for copies in a mailbox being left".into(),
-                    ));
-                }
+                Copies::Refused => match unsearchable {
+                    Unsearchable::Reject => {
+                        return Err(Error::Rejected(
+                            "the server cannot search for copies in a mailbox being left".into(),
+                        ));
+                    }
+                    Unsearchable::Skip => {
+                        leaving_refused = true;
+                        break;
+                    }
+                },
             }
         }
     }
@@ -277,6 +296,9 @@ async fn move_message(
     let Some((target, uidvalidity, new)) = moved_home.filter(|_| targets.len() == 1) else {
         return Ok(Applied::Unknown);
     };
+    if leaving_refused {
+        return Ok(Applied::Unknown);
+    }
     if let Some(id) = &message_id
         && copy_outside(session, id, &leaving, Some((target, new)), true)
             .await?

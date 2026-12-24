@@ -3222,6 +3222,33 @@ async fn removing_folder_when_header_search_refused_is_rejected() {
 }
 
 #[tokio::test]
+async fn trashing_when_header_search_refused_moves_own_copy() {
+    let world = World::new(PLAIN).await;
+    {
+        let mut s = world.imap.lock();
+        s.reject_search_keys = vec!["HEADER".into()];
+        s.append(
+            "INBOX",
+            &message("one@example.com", "one"),
+            "01-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+    }
+    let source = world.source();
+    let result = source
+        .apply(&Action::Trash {
+            remote_id: "INBOX/101:1".into(),
+        })
+        .await;
+    assert_eq!(
+        result.expect("trash must move INBOX copy even when HEADER search is refused"),
+        Applied::Unknown
+    );
+    assert!(world.imap.lock().uids("INBOX").is_empty());
+    assert_eq!(world.imap.lock().uids("Trash"), [1]);
+}
+
+#[tokio::test]
 async fn excluded_folder_search_when_header_search_refused_is_rejected() {
     use hyperbox_core::contract::query::parse;
     use std::collections::HashSet;

@@ -131,6 +131,8 @@ impl ProfileScope {
         }
     }
 
+    // Called only by `keychain.rs` on macOS; this module also builds for Unix tests on Linux.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn current() -> Self {
         let home = hyperbox_core::profile::home();
         let default_home = default_home_in(std::env::home_dir(), std::env::temp_dir());

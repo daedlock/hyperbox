@@ -1,0 +1,24 @@
+{
+  "name": "hyperbox-mailbox",
+  "main": "src/index.ts",
+  // No account_id: this Worker runs in the account of the person whose mailbox it is.
+  "compatibility_date": "2026-10-18",
+  "observability": { "enabled": true },
+  "workers_dev": true,
+
+  // The raw messages, one object for each, never changed after the write.
+  "r2_buckets": [{ "binding": "MAIL", "bucket_name": "hyperbox-mailbox" }],
+
+  // Everything that changes: folders, keywords, header sections, the change sequence.
+  "durable_objects": {
+    "bindings": [{ "name": "BOX", "class_name": "Mailbox" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Mailbox"] }],
+
+  "send_email": [{ "name": "EMAIL" }],
+
+  // The mailbox's own address: set it at the deploy.
+  "vars": { "MAILBOX_ADDRESS": "me@example.com" }
+  // Secret (wrangler secret put): MAILBOX_PASSWORD.
+  // MAILBOX_REMOVAL is never here: it makes the Worker delete all the mail (src/removal.ts).
+}

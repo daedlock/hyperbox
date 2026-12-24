@@ -1,0 +1,96 @@
+{
+ "alarm": 1797930000000,
+ "schema": [
+  "CREATE TABLE migrations (version INTEGER PRIMARY KEY)",
+  "CREATE TABLE state (epoch TEXT NOT NULL, seq INTEGER NOT NULL)",
+  "CREATE TABLE mailboxes (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT, place INTEGER NOT NULL) WITHOUT ROWID",
+  "CREATE TABLE emails (\n     num INTEGER PRIMARY KEY,\n     updated INTEGER,\n     blob TEXT NOT NULL,\n     thread INTEGER NOT NULL,\n     received INTEGER NOT NULL,\n     size INTEGER NOT NULL,\n     headers TEXT NOT NULL,\n     preview TEXT NOT NULL,\n     sender TEXT,\n     recipient TEXT,\n     authentication TEXT,\n     delivery_key TEXT,\n     -- The Message-ID of a draft that a client imported: a try to send it that ended early left it.\n     draft_id TEXT\n   )",
+  "CREATE INDEX emails_updated ON emails (updated) WHERE updated IS NOT NULL",
+  "CREATE INDEX emails_received ON emails (received, num)",
+  "CREATE INDEX emails_blob ON emails (blob)",
+  "CREATE INDEX emails_thread ON emails (thread)",
+  "CREATE UNIQUE INDEX emails_delivery ON emails (delivery_key) WHERE delivery_key IS NOT NULL",
+  "CREATE INDEX emails_draft ON emails (draft_id) WHERE draft_id IS NOT NULL",
+  "CREATE TABLE email_mailboxes (mailbox TEXT NOT NULL, received INTEGER NOT NULL, num INTEGER NOT NULL, PRIMARY KEY (mailbox, received, num)) WITHOUT ROWID",
+  "CREATE INDEX email_mailboxes_num ON email_mailboxes (num)",
+  "CREATE TABLE email_keywords (num INTEGER NOT NULL, keyword TEXT NOT NULL, PRIMARY KEY (num, keyword)) WITHOUT ROWID",
+  "CREATE TABLE tombstones (seq INTEGER PRIMARY KEY, num INTEGER NOT NULL)",
+  "CREATE TABLE thread_ids (message_id TEXT NOT NULL, thread INTEGER NOT NULL, PRIMARY KEY (message_id, thread)) WITHOUT ROWID",
+  "CREATE INDEX thread_ids_thread ON thread_ids (thread)",
+  "CREATE TABLE deliveries (blob TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, size INTEGER NOT NULL, received INTEGER NOT NULL, tries INTEGER NOT NULL, due INTEGER NOT NULL) WITHOUT ROWID",
+  "CREATE TABLE uploads (blob TEXT PRIMARY KEY, size INTEGER NOT NULL, whole INTEGER NOT NULL, due INTEGER NOT NULL) WITHOUT ROWID",
+  "CREATE TABLE garbage (blob TEXT PRIMARY KEY, tries INTEGER NOT NULL, due INTEGER NOT NULL) WITHOUT ROWID",
+  "CREATE TABLE sends (message_id TEXT PRIMARY KEY, email INTEGER NOT NULL, state TEXT NOT NULL, started INTEGER NOT NULL, sent_id TEXT, copy_tries INTEGER NOT NULL, copy_due INTEGER) WITHOUT ROWID",
+  "CREATE INDEX sends_email ON sends (email)",
+  "CREATE INDEX sends_copy ON sends (copy_due) WHERE copy_due IS NOT NULL",
+  "CREATE TABLE fanouts (message_id TEXT PRIMARY KEY, blob TEXT NOT NULL, subject TEXT NOT NULL, until INTEGER NOT NULL, tries INTEGER NOT NULL, due INTEGER NOT NULL) WITHOUT ROWID",
+  "CREATE TABLE recipients (message_id TEXT NOT NULL, place INTEGER NOT NULL, address TEXT NOT NULL, state TEXT NOT NULL, started INTEGER, PRIMARY KEY (message_id, place)) WITHOUT ROWID",
+  "CREATE INDEX emails_size ON emails (size)",
+  "CREATE TABLE removal (objects INTEGER NOT NULL)"
+ ],
+ "rows": {
+  "migrations": [
+   {"version":0},
+   {"version":1},
+   {"version":2}
+  ],
+  "state": [
+   {"epoch":"3947075f","seq":7}
+  ],
+  "mailboxes": [
+   {"id":"archive","name":"Archive","role":"archive","place":4},
+   {"id":"drafts","name":"Drafts","role":"drafts","place":2},
+   {"id":"inbox","name":"Inbox","role":"inbox","place":1},
+   {"id":"junk","name":"Spam","role":"junk","place":5},
+   {"id":"sent","name":"Sent","role":"sent","place":3},
+   {"id":"trash","name":"Trash","role":"trash","place":6}
+  ],
+  "emails": [
+   {"num":1,"updated":null,"blob":"284b1a47-dbe4-493e-98fb-b2f220463ff2","thread":1,"received":1797930000,"size":162,"headers":"From: Sam <sam@example.com>\r\nTo: Ada <ada@example.com>\r\nSubject: Hello\r\nDate: Tue, 22 Dec 2026 09:00:00 +0000\r\nMessage-ID: <Hello@example.com>","preview":"Text of Hello.","sender":"sam@example.com","recipient":"ada@example.com","authentication":null,"delivery_key":"5286543e778365134f11b41f85cc115552e3c583bf511020fcd62c432015dabe","draft_id":null},
+   {"num":2,"updated":4,"blob":"b0769813-25a3-40f7-a155-f261b3c07a34","thread":2,"received":1797930000,"size":176,"headers":"From: Ada <ada@example.com>\r\nTo: lina@example.com\r\nSubject: Lunch\r\nDate: Tue, 22 Dec 2026 09:00:00 +0000\r\nMessage-ID: <cf1.xxxxxxxxxxxxxxxxxxxx@example.com>","preview":"Text of Lunch.","sender":null,"recipient":null,"authentication":null,"delivery_key":null,"draft_id":"<Lunch@example.com>"},
+   {"num":5,"updated":7,"blob":"c052025f-cff4-47dd-a7fc-3d7f8ff3ef24","thread":5,"received":1797930000,"size":240,"headers":"From: Ada <ada@example.com>\r\nTo: lina@example.com\r\nSubject: Review\r\nDate: Tue, 22 Dec 2026 09:00:00 +0000\r\nMessage-ID: <cf2.xxxxxxxxxxxxxxxxxxxx@example.com>\r\nContent-Type: text/calendar; method=REQUEST","preview":"","sender":null,"recipient":null,"authentication":null,"delivery_key":null,"draft_id":"<Review@example.com>"}
+  ],
+  "email_mailboxes": [
+   {"mailbox":"inbox","received":1797930000,"num":1},
+   {"mailbox":"sent","received":1797930000,"num":2},
+   {"mailbox":"sent","received":1797930000,"num":5}
+  ],
+  "email_keywords": [
+   {"num":2,"keyword":"$seen"},
+   {"num":5,"keyword":"$seen"}
+  ],
+  "tombstones": [],
+  "thread_ids": [
+   {"message_id":"<Hello@example.com>","thread":1},
+   {"message_id":"<Lunch@example.com>","thread":2},
+   {"message_id":"<cf1.xxxxxxxxxxxxxxxxxxxx@example.com>","thread":2},
+   {"message_id":"<Review@example.com>","thread":5},
+   {"message_id":"<cf2.xxxxxxxxxxxxxxxxxxxx@example.com>","thread":5}
+  ],
+  "deliveries": [],
+  "uploads": [],
+  "garbage": [
+   {"blob":"f1664aca-8522-478a-8880-b9b93fbcc01c","tries":0,"due":1797930000000}
+  ],
+  "sends": [
+   {"message_id":"<Lunch@example.com>","email":2,"state":"sent","started":1797930000000,"sent_id":"<cf1.xxxxxxxxxxxxxxxxxxxx@example.com>","copy_tries":0,"copy_due":null},
+   {"message_id":"<Review@example.com>","email":5,"state":"sent","started":1797930000000,"sent_id":"<cf2.xxxxxxxxxxxxxxxxxxxx@example.com>","copy_tries":0,"copy_due":null}
+  ],
+  "fanouts": [
+   {"message_id":"<Review@example.com>","blob":"e0f499f5-ab00-4f2a-aafe-8dd83fe56b56","subject":"Review","until":1798016400000,"tries":0,"due":1797930000000}
+  ],
+  "recipients": [
+   {"message_id":"<Review@example.com>","place":0,"address":"lina@example.com","state":"sent","started":1797930000000},
+   {"message_id":"<Review@example.com>","place":1,"address":"omar@example.com","state":"waiting","started":null},
+   {"message_id":"<Review@example.com>","place":2,"address":"sam@example.com","state":"waiting","started":null}
+  ],
+  "removal": []
+ },
+ "objects": {
+  "mail/284b1a47-dbe4-493e-98fb-b2f220463ff2": "From: Sam <sam@example.com>\r\nTo: Ada <ada@example.com>\r\nSubject: Hello\r\nDate: Tue, 22 Dec 2026 09:00:00 +0000\r\nMessage-ID: <Hello@example.com>\r\n\r\nText of Hello.\r\n",
+  "mail/f1664aca-8522-478a-8880-b9b93fbcc01c": "From: Ada <ada@example.com>\r\nTo: lina@example.com\r\nSubject: Lunch\r\nDate: Tue, 22 Dec 2026 09:00:00 +0000\r\nMessage-ID: <Lunch@example.com>\r\n\r\nText of Lunch.\r\n",
+  "mail/b0769813-25a3-40f7-a155-f261b3c07a34": "From: Ada <ada@example.com>\r\nTo: lina@example.com\r\nSubject: Lunch\r\nDate: Tue, 22 Dec 2026 09:00:00 +0000\r\nMessage-ID: <cf1.xxxxxxxxxxxxxxxxxxxx@example.com>\r\n\r\nText of Lunch.\r\n",
+  "mail/e0f499f5-ab00-4f2a-aafe-8dd83fe56b56": "From: Ada <ada@example.com>\r\nTo: lina@example.com\r\nSubject: Review\r\nDate: Tue, 22 Dec 2026 09:00:00 +0000\r\nMessage-ID: <Review@example.com>\r\nContent-Type: text/calendar; method=REQUEST\r\n\r\nBEGIN:VCALENDAR\r\nText of Review.\r\n",
+  "mail/c052025f-cff4-47dd-a7fc-3d7f8ff3ef24": "From: Ada <ada@example.com>\r\nTo: lina@example.com\r\nSubject: Review\r\nDate: Tue, 22 Dec 2026 09:00:00 +0000\r\nMessage-ID: <cf2.xxxxxxxxxxxxxxxxxxxx@example.com>\r\nContent-Type: text/calendar; method=REQUEST\r\n\r\nBEGIN:VCALENDAR\r\nText of Review.\r\n"
+ }
+}

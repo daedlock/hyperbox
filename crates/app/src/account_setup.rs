@@ -27,6 +27,8 @@
 //! - `googleClientRead` and `googleClientSaved`: `{ok: true, file, project}` or
 //!   `{ok: false, file, kind}`; `kind` is `notClient`, `web` (a Web application client) or
 //!   `unreadable`. The client's secret never reaches QML.
+//! - `protonChecked` and `protonReconnected`: the native Proton sign-in answers; the latter
+//!   `{ok: true, id, name}` or `{ok: false, kind, text}`.
 //! - `calendarSignIn`: `state` `browser` (open `url`), `connected`, `cancelled`, `wrongAccount`
 //!   or `failed`, and the copy.
 //! - `syncing`: `[{name, tone, messages, total}]`, the Accounts in a first (or full) sync;
@@ -88,6 +90,18 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "protonSignIn"]
         fn proton_sign_in(self: Pin<&mut AccountSetup>, request: &QString, password: &QString);
+
+        /// Signs an existing native Proton Account in again. `request` is
+        /// `{address, totp, mailboxPassword}`; `password` is the account password. Answers
+        /// with `protonReconnected`.
+        #[qinvokable]
+        #[cxx_name = "protonReconnect"]
+        fn proton_reconnect(
+            self: Pin<&mut AccountSetup>,
+            account: f64,
+            request: &QString,
+            password: &QString,
+        );
 
         /// Hands the verification token captured from Proton's verification page to the
         /// sign-in that waits for it.
@@ -158,6 +172,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "protonVerification"]
         fn proton_verification(self: Pin<&mut AccountSetup>, json: QString);
+        /// The result of `protonReconnect`: `{ok: true, id, name}` or
+        /// `{ok: false, kind, text}`.
+        #[qsignal]
+        #[cxx_name = "protonReconnected"]
+        fn proton_reconnected(self: Pin<&mut AccountSetup>, account: f64, json: QString);
         #[qsignal]
         fn saved(self: Pin<&mut AccountSetup>, json: QString);
         #[qsignal]
@@ -655,21 +674,106 @@ impl qobject::AccountSetup {
                         }
                     });
                 }
-                Err(error) => {
-                    let (kind, text) = match error {
-                        Error::Auth(text) => ("auth", text),
-                        Error::Offline(_) => {
-                            ("offline", "Hyperbox cannot reach Proton now.".to_owned())
-                        }
-                        Error::Server { .. } => (
-                            "server",
-                            "Proton asked Hyperbox to wait. Try again.".to_owned(),
-                        ),
-                        _ => ("failed", "Hyperbox could not sign in to Proton.".to_owned()),
-                    };
-                    answer(json!({ "ok": false, "kind": kind, "text": text }));
-                }
+                Err(error) => answer(proton_failure_json(error)),
             }
+        });
+    }
+
+    fn proton_reconnect(
+        mut self: Pin<&mut Self>,
+        account: f64,
+        request: &QString,
+        password: &QString,
+    ) {
+        let run = self.as_mut().next_run();
+        let request: ProtonRequest = match serde_json::from_str(&request.to_string()) {
+            Ok(request) => request,
+            Err(_) => {
+                let text = json!({
+                    "ok": false,
+                    "kind": "failed",
+                    "text": "Hyperbox could not sign in to Proton."
+                })
+                .to_string();
+                self.proton_reconnected(account, QString::from(text.as_str()));
+                return;
+            }
+        };
+        let password = secret(password);
+        let qt = self.qt_thread();
+        let solver_qt = self.qt_thread();
+        let solver: hyperbox_proton::HvSolver = Arc::new(move |challenge| {
+            let qt = solver_qt.clone();
+            Box::pin(async move {
+                let url = challenge.verification_url().ok_or_else(|| {
+                    Error::Auth(
+                        "Proton asked for human verification but sent no verification page.".into(),
+                    )
+                })?;
+                let payload = json!({
+                    "url": url,
+                    "methods": challenge.methods,
+                });
+                let text = payload.to_string();
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                let _ = qt.queue(move |mut setup| {
+                    if setup.run == run {
+                        setup.as_mut().rust_mut().proton_hv = Some(tx);
+                        setup.proton_verification(QString::from(text.as_str()));
+                    }
+                });
+                match rx.await {
+                    Ok(Some(solution)) => Ok(solution),
+                    _ => Err(Error::Auth(
+                        "Proton's human verification was cancelled.".into(),
+                    )),
+                }
+            })
+        });
+        let s = service();
+        if s.is_demo() {
+            return;
+        }
+        s.spawn(async move {
+            let answer = |json: Value| {
+                let text = json.to_string();
+                let _ = qt.queue(move |mut setup| {
+                    if setup.run == run {
+                        setup.as_mut().rust_mut().proton_hv = None;
+                        setup.proton_reconnected(account, QString::from(text.as_str()));
+                    }
+                });
+            };
+            if s.keyring_ready().await.is_err() {
+                answer(json!({ "ok": false, "kind": "keyring" }));
+                return;
+            }
+            let totp = (!request.totp.trim().is_empty()).then(|| request.totp.trim().to_owned());
+            let mailbox =
+                (!request.mailbox_password.is_empty()).then(|| request.mailbox_password.clone());
+            let result = hyperbox_proton::sign_in(
+                request.address.trim(),
+                &password,
+                totp.as_deref(),
+                mailbox.as_deref(),
+                Some(solver),
+            )
+            .await;
+            let answer_json = match result {
+                Ok(sign_in) => match s
+                    .reconnect_proton_account(AccountId(account as i64), sign_in)
+                    .await
+                {
+                    Ok(account) => json!({
+                        "ok": true,
+                        "id": account.id.0,
+                        "name": account.name,
+                    }),
+                    Err(error) => proton_failure_json(error),
+                },
+                Err(error) => proton_failure_json(error),
+            };
+            answer(answer_json);
         });
     }
 
@@ -969,6 +1073,21 @@ fn side_name(side: Side) -> &'static str {
 
 /// A typed password without the spaces and line breaks at its ends: a copy from a web page
 /// often brings one, and the server then refuses a correct password.
+/// The QML answer of a failed Proton sign-in or reconnect.
+fn proton_failure_json(error: Error) -> Value {
+    let (kind, text) = match error {
+        Error::Auth(text) => ("auth", text),
+        Error::Offline(_) => ("offline", "Hyperbox cannot reach Proton now.".to_owned()),
+        Error::Server { .. } => (
+            "server",
+            "Proton asked Hyperbox to wait. Try again.".to_owned(),
+        ),
+        Error::Rejected(text) => ("failed", text),
+        _ => ("failed", "Hyperbox could not sign in to Proton.".to_owned()),
+    };
+    json!({ "ok": false, "kind": kind, "text": text })
+}
+
 pub(crate) fn secret(text: &QString) -> String {
     text.to_string().trim().to_owned()
 }

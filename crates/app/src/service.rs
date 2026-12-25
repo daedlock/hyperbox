@@ -583,6 +583,86 @@ impl Service {
         Ok(account)
     }
 
+    /// Saves a new native Proton sign-in for an existing Account, stops the old session, and
+    /// starts the Account again with the new tokens and keys.
+    pub async fn reconnect_proton_account(
+        &self,
+        id: AccountId,
+        sign_in: hyperbox_proton::ProtonSignIn,
+    ) -> Result<Account> {
+        let _changing = self.account_changes.lock().await;
+        let secrets = self
+            .secrets
+            .clone()
+            .ok_or_else(|| Error::Invalid("The demo cannot sign in to accounts.".into()))?;
+        let account = self
+            .account(id)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        if !matches!(account.mail.backend, MailBackend::Proton) {
+            return Err(Error::Invalid(
+                "This account does not sign in to Proton directly.".into(),
+            ));
+        }
+        if !account
+            .address
+            .eq_ignore_ascii_case(sign_in.primary_email.trim())
+        {
+            return Err(Error::Auth(format!(
+                "You signed in as {}. Sign in with {} to fix this account.",
+                sign_in.primary_email.trim(),
+                account.address
+            )));
+        }
+        let text = serde_json::to_string(&sign_in.secret)
+            .map_err(|_| Error::Storage("The Proton sign-in cannot be saved.".into()))?;
+        let old_secret = secrets
+            .load(id, SecretKind::ProtonSession)
+            .await
+            .ok()
+            .flatten();
+        let previous = self.engine.stop_account(id).await;
+        if let Err(e) = secrets.store(id, SecretKind::ProtonSession, &text).await {
+            self.restore_proton_session(id, &secrets, old_secret.as_deref(), previous)
+                .await;
+            return Err(e);
+        }
+        self.backends.forget(id).await;
+        let session = match self.backends.build(&account) {
+            Ok(session) => session,
+            Err(e) => {
+                self.restore_proton_session(id, &secrets, old_secret.as_deref(), previous)
+                    .await;
+                return Err(e);
+            }
+        };
+        let poll = previous.as_ref().map_or(DEFAULT_POLL, |(_, poll)| *poll);
+        if let Err(e) = self.engine.start(id, session, poll) {
+            self.restore_proton_session(id, &secrets, old_secret.as_deref(), previous)
+                .await;
+            return Err(e);
+        }
+        for service in self.engine.blocked(id).into_keys() {
+            self.engine.retry_service(id, service);
+        }
+        Ok(account)
+    }
+
+    /// Puts an old Proton session back after a failed reconnect and starts its loop again.
+    async fn restore_proton_session(
+        &self,
+        id: AccountId,
+        secrets: &Arc<dyn Secrets>,
+        old_secret: Option<&str>,
+        previous: Option<(Session, Duration)>,
+    ) {
+        if let Some(old) = old_secret {
+            let _ = secrets.store(id, SecretKind::ProtonSession, old).await;
+        }
+        if let Some((session, poll)) = previous {
+            let _ = self.engine.start(id, session, poll);
+        }
+    }
+
     /// Adds the Account that `make` builds with a free tone and the sync window of the other
     /// Accounts, stores its passwords and starts it. A password the keyring refuses takes the Account back out.
     async fn add_password_account(

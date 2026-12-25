@@ -1269,7 +1269,10 @@ SUMMARY:{summary}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         assert_eq!(event["IsPersonalSingleEdit"], true);
         assert_eq!(event["Notifications"][0]["Trigger"], "-PT15M");
         assert_eq!(event["Color"], "#123456");
-        assert_eq!(event["VideoConferencingData"]["MeetEncryptedTitle"], "secret");
+        assert_eq!(
+            event["VideoConferencingData"]["MeetEncryptedTitle"],
+            "secret"
+        );
     }
 
     #[tokio::test]

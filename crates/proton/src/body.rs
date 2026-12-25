@@ -79,7 +79,9 @@ pub(crate) async fn raw_message(
             )
             .await?;
         let bytes = crate::crypto::decrypt_attachment(&provider, addr, key_packets, &data_packet)
-            .map_err(|_| Error::Invalid("A Proton attachment could not be decrypted.".into()))?;
+            .map_err(|_| {
+            Error::Invalid("A Proton attachment could not be decrypted.".into())
+        })?;
         attachments.push((attachment, bytes));
     }
 
@@ -385,7 +387,9 @@ mod tests {
 
         let err = raw_message(&account, "bad", Lane::Now).await.unwrap_err();
         assert!(matches!(err, Error::Invalid(_)), "{err:?}");
-        let err = raw_message(&account, "badatt", Lane::Now).await.unwrap_err();
+        let err = raw_message(&account, "badatt", Lane::Now)
+            .await
+            .unwrap_err();
         assert!(
             matches!(err, Error::Invalid(ref text) if text.contains("attachment")),
             "{err:?}"

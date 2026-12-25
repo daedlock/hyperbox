@@ -84,7 +84,8 @@ pub(crate) async fn sync(
                 .filter(|id| !id.is_empty())
                 .ok_or_else(error::unreadable)?
                 .to_owned();
-            let begin = days.map(|days| Utc::now().timestamp().saturating_sub(i64::from(days) * DAY));
+            let begin =
+                days.map(|days| Utc::now().timestamp().saturating_sub(i64::from(days) * DAY));
             State {
                 tag: CURSOR_TAG.into(),
                 event,
@@ -108,9 +109,9 @@ async fn initial_page(
 ) -> Result<Changes> {
     let size = u32::try_from(limit.clamp(1, MAX_PAGE as usize)).unwrap_or(MAX_PAGE);
     let begin = state.days.map(|days| {
-        state.begin.unwrap_or_else(|| {
-            Utc::now().timestamp().saturating_sub(i64::from(days) * DAY)
-        })
+        state
+            .begin
+            .unwrap_or_else(|| Utc::now().timestamp().saturating_sub(i64::from(days) * DAY))
     });
     let (total, messages) = list(
         &account.api,

@@ -114,7 +114,10 @@ mod tests {
         meta.sender.name = "Doe, John".into();
         meta.sender.address = "john@example.com".into();
         let text = headers(&meta, &[]);
-        assert!(text.contains("From: \"Doe, John\" <john@example.com>\r\n"), "{text}");
+        assert!(
+            text.contains("From: \"Doe, John\" <john@example.com>\r\n"),
+            "{text}"
+        );
 
         meta.sender.name = "Zoë".into();
         let text = headers(&meta, &[]);

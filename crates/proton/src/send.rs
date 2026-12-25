@@ -285,10 +285,7 @@ async fn parent_message_id(
     } else {
         format!("<{parent}>")
     };
-    let mut query = vec![
-        ("ExternalID", external_id),
-        ("PageSize", "1".to_owned()),
-    ];
+    let mut query = vec![("ExternalID", external_id), ("PageSize", "1".to_owned())];
     if let Some(thread) = thread.map(str::trim).filter(|t| !t.is_empty()) {
         query.push(("ConversationID", thread.to_owned()));
     }

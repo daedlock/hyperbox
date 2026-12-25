@@ -297,8 +297,9 @@ pub struct SignatureEditorRust {
     /// Stop pressed while the sent-mail search runs: the search then starts no suggestion.
     held: bool,
     upload_generation: u64,
-    /// The AI run on show.
+    /// The AI run on show, and the backend it runs.
     ai: Runs,
+    ai_backend: AiBackend,
     /// The kind and the marks of the change the next render shows.
     pending_kind: &'static str,
     pending_marks: String,
@@ -360,6 +361,7 @@ impl Default for SignatureEditorRust {
             held: false,
             upload_generation: 0,
             ai: Runs::default(),
+            ai_backend: AiBackend::ClaudeCode,
             pending_kind: "fresh",
             pending_marks: String::new(),
             found: None,
@@ -1208,6 +1210,7 @@ impl qobject::SignatureEditor {
             .set_ai_asked(QString::from(words.as_deref().unwrap_or_default()));
         let env = self.ai_env();
         let backend = ai_run::pick_backend(&self.backend().to_string(), &env);
+        self.as_mut().rust_mut().ai_backend = backend;
         self.as_mut()
             .set_backend_name(QString::from(backend.name()));
         hyperbox_analytics::record(hyperbox_analytics::Event::FeatureUsed {
@@ -1259,7 +1262,7 @@ impl qobject::SignatureEditor {
             .start(qt, spec, Self::ai_update, Self::ai_done);
         if let Err(error) = started {
             self.as_mut().set_ai_phase(QString::from("error"));
-            let text = ai_run::error_text(backend.name(), &error, "signature");
+            let text = ai_run::error_text(backend, &error, "signature");
             self.set_ai_error(QString::from(text.as_str()));
         }
     }
@@ -1354,8 +1357,7 @@ impl qobject::SignatureEditor {
             }
             Err(error) => {
                 log::info!("signature: the AI run ended: {error}");
-                let text =
-                    ai_run::error_text(&self.backend_name().to_string(), &error, "signature");
+                let text = ai_run::error_text(self.rust().ai_backend, &error, "signature");
                 self.as_mut().set_ai_error(QString::from(text.as_str()));
                 self.set_ai_phase(QString::from("error"));
             }

@@ -307,7 +307,7 @@ impl qobject::Agents {
     }
 }
 
-/// The command for `claude`, `codex` and `opencode`; the MCP settings JSON for another agent.
+/// The command for `claude`, `codex`, `opencode` and `agy`; the MCP settings JSON for another agent.
 fn command_text(kind: &str, executable: &str, key: &str) -> String {
     let quoted = if executable.contains(|c: char| c.is_whitespace() || "'\"\\$`".contains(c)) {
         format!("'{}'", executable.replace('\'', r"'\''"))
@@ -315,7 +315,7 @@ fn command_text(kind: &str, executable: &str, key: &str) -> String {
         executable.to_owned()
     };
     match kind {
-        "claude" | "codex" | "opencode" => {
+        "claude" | "codex" | "opencode" | "agy" => {
             format!("{kind} mcp add hyperbox -- {quoted} mcp --key {key}")
         }
         // As the board shows it: the arguments on one line.
@@ -351,6 +351,10 @@ mod tests {
         assert_eq!(
             command_text("opencode", "/usr/bin/hyperbox", "hbk_a"),
             "opencode mcp add hyperbox -- /usr/bin/hyperbox mcp --key hbk_a"
+        );
+        assert_eq!(
+            command_text("agy", "/usr/bin/hyperbox", "hbk_a"),
+            "agy mcp add hyperbox -- /usr/bin/hyperbox mcp --key hbk_a"
         );
         assert_eq!(
             command_text("claude", "/home/me/Apps/Hyperbox x86_64.AppImage", "hbk_a"),

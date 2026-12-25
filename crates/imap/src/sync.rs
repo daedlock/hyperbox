@@ -29,12 +29,14 @@ use hyperbox_core::contract::{Error, Result};
 
 use crate::cursor::{FolderState, Loc, State};
 use crate::gmail;
+use crate::limits::SearchForm;
 use crate::session::{Budget, Command, Fetched, Mailbox, Session};
 use crate::uidset::UidSet;
 use hyperbox_mime::headers;
 
-/// Message-IDs per UID SEARCH, to keep each command short.
-const SEARCH_BATCH: usize = 25;
+/// Message-IDs per UID SEARCH. Chaining `n` HEADER terms with `n - 1` ORs sends `2n - 1`
+/// sub-queries; 16 stays at 31, under GoDaddy/Titan IMAP's limit of 32.
+const SEARCH_BATCH: usize = 16;
 /// Without CONDSTORE, a mailbox whose STATUS did not change is still opened after this many
 /// seconds: a server can answer STATUS from a stale cache, and a flag changed elsewhere
 /// shows in no STATUS item.
@@ -77,19 +79,28 @@ async fn run_sync(
         }
     }
     state.window_days = window_days;
-    let since_date = window_days.map(|days| {
+    let window_since = window_days.map(|days| {
         let day = i64::try_from(now)
             .ok()
             .and_then(|secs| time::OffsetDateTime::from_unix_timestamp(secs).ok())
             .unwrap_or(time::OffsetDateTime::UNIX_EPOCH)
             .date()
             .saturating_sub(time::Duration::days(i64::from(days)));
-        format!(
-            "{}-{}-{}",
-            day.day(),
-            &day.month().to_string()[..3],
-            day.year().max(1)
-        )
+        Since {
+            date: format!(
+                "{}-{}-{}",
+                day.day(),
+                &day.month().to_string()[..3],
+                day.year().max(1)
+            ),
+            // Allow up to UTC+14 so a fallback INTERNALDATE check never drops mail on the
+            // cutoff day in a positive timezone.
+            min_date: day
+                .midnight()
+                .assume_utc()
+                .unix_timestamp()
+                .saturating_sub(14 * 3600),
+        }
     });
     let limit = limit.max(1);
     let mut run = Run::default();
@@ -133,7 +144,7 @@ async fn run_sync(
             &mut run,
             path,
             limit,
-            since_date.as_deref(),
+            window_since.as_ref(),
             now,
             full,
         )
@@ -283,9 +294,11 @@ pub(crate) async fn folder_page(
     let mut next = Vec::new();
     while high > 0 && mailbox.exists > 0 && next.len() <= limit {
         let low = high.saturating_sub(span - 1).max(1);
-        let mut found = session
-            .uid_search(Command::search().raw(format!("UID {low}:{high}")))
-            .await?;
+        let mut found: Vec<u32> = session
+            .uid_present(&format!("{low}:{high}"))
+            .await?
+            .into_iter()
+            .collect();
         found.retain(|uid| {
             (low..=high).contains(uid)
                 && (from.is_none()
@@ -584,6 +597,11 @@ struct Candidate {
     date: i64,
 }
 
+struct Since {
+    date: String,
+    min_date: i64,
+}
+
 // One scan step of one folder: grouping these into a struct would only rename them.
 #[allow(clippy::too_many_arguments)]
 async fn scan(
@@ -592,7 +610,7 @@ async fn scan(
     run: &mut Run,
     path: &str,
     limit: usize,
-    since_date: Option<&str>,
+    since: Option<&Since>,
     now: u64,
     full: bool,
 ) -> Result<Option<Scan>> {
@@ -627,7 +645,7 @@ async fn scan(
     let id = match state.by_path(path) {
         // Windowed full syncs cannot sweep stale generations outside the date window.
         // Retire their known UIDs explicitly and scan the replacement as a new mailbox.
-        Some(f) if f.uidvalidity != mailbox.uidvalidity && since_date.is_some() => {
+        Some(f) if f.uidvalidity != mailbox.uidvalidity && since.is_some() => {
             run.vanished
                 .extend(f.known.keys().map(|&uid| Loc { folder: f.id, uid }));
             state.add_folder(
@@ -684,7 +702,7 @@ async fn scan(
 
     // At or above `below`: changed flags, gone UIDs and new UIDs.
     let known: Vec<u32> = folder.known.keys().copied().collect();
-    let lower = if since_date.is_some() && below == 1 {
+    let lower = if since.is_some() && below == 1 {
         folder.uidnext.max(1)
     } else {
         below
@@ -709,7 +727,12 @@ async fn scan(
                 .await?;
             run.vanished
                 .extend(answer.vanished.iter().map(|&uid| loc(uid)));
-            (answer.messages, None)
+            // The line that could not be read can name a new message or gone ones.
+            let present = match answer.incomplete {
+                true => Some(session.uid_present(&region).await?),
+                false => None,
+            };
+            (answer.messages, present)
         }
         Some(_) if modseq > 0 => {
             let modifiers = format!("(CHANGEDSINCE {modseq})");
@@ -720,9 +743,7 @@ async fn scan(
             (answer.messages, Some(present))
         }
         _ => {
-            let answer = session
-                .uid_fetch(&region, "(UID FLAGS)", None, Budget::Listing)
-                .await?;
+            let answer = session.uid_list(&region, "(UID FLAGS)").await?;
             let present = answer.messages.iter().map(|f| f.uid).collect();
             (answer.messages, Some(present))
         }
@@ -735,7 +756,13 @@ async fn scan(
     }
     for fetched in &changed {
         let here = loc(fetched.uid);
-        let Some(flags) = fetched.flags else { continue };
+        let Some(flags) = fetched.flags else {
+            // The parser took the line without its flags: it still names a new message.
+            if !state.is_known(here) {
+                new_above.insert(fetched.uid);
+            }
+            continue;
+        };
         match state.flags(here) {
             Some(old) if old != flags => {
                 state.set_flags(here, flags);
@@ -756,62 +783,68 @@ async fn scan(
 
     // Under `below`: the newest waiting UIDs, at least `limit` of them when there are.
     let mut window_low = None;
-    if below > 1
-        && let Some(since_date) = since_date
-    {
+    if below > 1 {
         let high = below - 1;
-        let search = Command::search().raw(format!("UID 1:{high} SINCE {since_date}"));
-        let mut waiting = session.uid_search(search).await?;
-        waiting.retain(|&uid| uid <= high && !state.is_known(loc(uid)));
-        waiting.sort_unstable_by(|a, b| b.cmp(a));
-        waiting.dedup();
-        window_low = Some(if waiting.len() > limit {
-            waiting[limit - 1]
+        let searched = match since {
+            Some(since) => window_search(session, high, &since.date).await?,
+            None => None,
+        };
+        if let Some(mut waiting) = searched {
+            waiting.retain(|&uid| uid <= high && !state.is_known(loc(uid)));
+            waiting.sort_unstable_by(|a, b| b.cmp(a));
+            waiting.dedup();
+            window_low = Some(if waiting.len() > limit {
+                waiting[limit - 1]
+            } else {
+                1
+            });
+            waiting.truncate(limit);
+            candidates.extend(dated(session, &waiting.into_iter().collect()).await?);
         } else {
-            1
-        });
-        waiting.truncate(limit);
-        candidates.extend(dated(session, &waiting.into_iter().collect()).await?);
-    } else if below > 1 {
-        let mut hi = below - 1;
-        let mut span = u32::try_from(limit.saturating_mul(2))
-            .unwrap_or(u32::MAX)
-            .max(64);
-        let mut waiting = Vec::new();
-        loop {
-            let lo = hi.saturating_sub(span - 1).max(1);
-            let answer = session
-                .uid_fetch(
-                    &format!("{lo}:{hi}"),
-                    "(UID INTERNALDATE RFC822.SIZE)",
-                    None,
-                    Budget::Listing,
-                )
-                .await?;
-            let present: HashSet<u32> = answer.messages.iter().map(|f| f.uid).collect();
-            let folder = state.folder(id).expect("added above");
-            // Copies under `below` are known only as aliases found by Message-ID.
-            let gone = folder
-                .known
-                .range(lo..=hi)
-                .filter(|(uid, _)| !present.contains(uid));
-            run.vanished.extend(gone.map(|(&uid, _)| loc(uid)));
-            waiting.extend(
-                answer
-                    .messages
-                    .iter()
-                    .filter(|f| !folder.known.contains_key(&f.uid))
-                    .map(candidate),
-            );
-            window_low = Some(lo);
-            if waiting.len() >= limit || lo == 1 {
-                break;
+            // When `window_days` is set and the server refused `UID SEARCH SINCE` with `BAD`,
+            // this fallback reads INTERNALDATE across the folder until `limit` messages within
+            // the cutoff are found or UID 1 is reached.
+            let min_date = since.map(|s| s.min_date);
+            let mut hi = high;
+            let mut span = u32::try_from(limit.saturating_mul(2))
+                .unwrap_or(u32::MAX)
+                .max(64);
+            let mut waiting = Vec::new();
+            loop {
+                let lo = hi.saturating_sub(span - 1).max(1);
+                let answer = session
+                    .uid_list(&format!("{lo}:{hi}"), "(UID INTERNALDATE RFC822.SIZE)")
+                    .await?;
+                let present: HashSet<u32> = answer.messages.iter().map(|f| f.uid).collect();
+                let folder = state.folder(id).expect("added above");
+                // Copies under `below` are known only as aliases found by Message-ID.
+                let gone = folder
+                    .known
+                    .range(lo..=hi)
+                    .filter(|(uid, _)| !present.contains(uid));
+                run.vanished.extend(gone.map(|(&uid, _)| loc(uid)));
+                waiting.extend(
+                    answer
+                        .messages
+                        .iter()
+                        .filter(|f| {
+                            !folder.known.contains_key(&f.uid)
+                                && min_date.is_none_or(|cutoff| {
+                                    f.internal_date.is_none_or(|d| d >= cutoff)
+                                })
+                        })
+                        .map(candidate),
+                );
+                window_low = Some(lo);
+                if waiting.len() >= limit || lo == 1 {
+                    break;
+                }
+                hi = lo - 1;
+                span = span.saturating_mul(2);
             }
-            hi = lo - 1;
-            span = span.saturating_mul(2);
+            waiting.sort_by_key(|c| std::cmp::Reverse(c.uid));
+            candidates.extend(waiting);
         }
-        waiting.sort_by_key(|c| std::cmp::Reverse(c.uid));
-        candidates.extend(waiting);
     }
 
     Ok(Some(Scan {
@@ -822,6 +855,44 @@ async fn scan(
         window_low,
         checked,
     }))
+}
+
+/// A window search under `high`: tries `UID 1:high SINCE <date>`, falls back to `SINCE <date>`
+/// alone when the server refuses the `UID` key with `BAD`, and returns `None` when the server
+/// refuses `SINCE` with `BAD` too so the caller falls back to `UID FETCH`.
+async fn window_search(
+    session: &mut Session,
+    high: u32,
+    since_date: &str,
+) -> Result<Option<Vec<u32>>> {
+    if session.search_refused(SearchForm::Since) {
+        return Ok(None);
+    }
+    let mut tried_uid = false;
+    if !session.search_refused(SearchForm::Uid) {
+        tried_uid = true;
+        let search = Command::search().raw(format!("UID 1:{high} SINCE {since_date}"));
+        if let Some(uids) = session.try_uid_search(search).await? {
+            return Ok(Some(uids));
+        }
+    }
+    let search = Command::search().raw(format!("SINCE {since_date}"));
+    match session.try_uid_search(search).await? {
+        Some(uids) => {
+            if tried_uid {
+                log::info!(
+                    "IMAP: the server refused UID SEARCH UID ... SINCE; searching with SINCE alone"
+                );
+                session.set_search_refused(SearchForm::Uid);
+            }
+            Ok(Some(uids))
+        }
+        None => {
+            log::info!("IMAP: the server refused UID SEARCH SINCE; falling back to UID FETCH");
+            session.set_search_refused(SearchForm::Since);
+            Ok(None)
+        }
+    }
 }
 
 /// A skip without a diff when `now` (STATUS or EXAMINE) shows the same UIDVALIDITY, UIDNEXT
@@ -869,12 +940,7 @@ async fn dated(session: &mut Session, uids: &UidSet) -> Result<Vec<Candidate>> {
         return Ok(Vec::new());
     }
     let answer = session
-        .uid_fetch(
-            &uids.to_string(),
-            "(UID INTERNALDATE RFC822.SIZE)",
-            None,
-            Budget::Listing,
-        )
+        .uid_list(&uids.to_string(), "(UID INTERNALDATE RFC822.SIZE)")
         .await?;
     let mut candidates: Vec<Candidate> = answer.messages.iter().map(candidate).collect();
     candidates.sort_by_key(|c| std::cmp::Reverse(c.uid));
@@ -984,14 +1050,17 @@ async fn selected_headers(session: &mut Session, set: &UidSet) -> Result<Vec<Fet
     } else {
         "(UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER])"
     };
-    let answer = session
-        .uid_fetch(&set.to_string(), items, None, Budget::Listing)
-        .await?;
-    let headers: Vec<_> = answer
-        .messages
-        .into_iter()
-        .filter(|m| m.header.is_some())
-        .collect();
+    let answer = session.uid_list(&set.to_string(), items).await?;
+    let mut headers = Vec::with_capacity(answer.messages.len());
+    for message in answer.messages {
+        let message = match message.header {
+            None if answer.incomplete => item_by_item(session, message.uid, gmail).await?,
+            _ => message,
+        };
+        if message.header.is_some() {
+            headers.push(message);
+        }
+    }
     if gmail
         && headers
             .iter()
@@ -1000,6 +1069,37 @@ async fn selected_headers(session: &mut Session, set: &UidSet) -> Result<Vec<Fet
         return Err(gmail::incomplete());
     }
     Ok(headers)
+}
+
+/// The metadata of a message whose line could not be read: only the item that the parser does
+/// not take stays unknown.
+async fn item_by_item(session: &mut Session, uid: u32, gmail: bool) -> Result<Fetched> {
+    let mut message = Fetched {
+        uid,
+        ..Fetched::default()
+    };
+    let all = [
+        "(UID BODY.PEEK[HEADER])",
+        "(UID FLAGS)",
+        "(UID INTERNALDATE)",
+        "(UID RFC822.SIZE)",
+        "(UID X-GM-MSGID X-GM-THRID X-GM-LABELS)",
+    ];
+    for items in &all[..if gmail { 5 } else { 4 }] {
+        let answer = session
+            .uid_fetch(&uid.to_string(), items, None, Budget::Listing)
+            .await?;
+        for part in answer.messages {
+            message.header = message.header.or(part.header);
+            message.flags = message.flags.or(part.flags);
+            message.internal_date = message.internal_date.or(part.internal_date);
+            message.size = message.size.or(part.size);
+            message.gmail_id = message.gmail_id.or(part.gmail_id);
+            message.gmail_thread = message.gmail_thread.or(part.gmail_thread);
+            message.gmail_labels = message.gmail_labels.or(part.gmail_labels);
+        }
+    }
+    Ok(message)
 }
 
 /// An expunged canonical copy can have several aliases. Try each surviving copy
@@ -1107,6 +1207,9 @@ async fn find_known_copies(
     ids: &[&str],
 ) -> Result<BTreeMap<String, Loc>> {
     let mut found: BTreeMap<String, Loc> = BTreeMap::new();
+    if session.search_refused(SearchForm::Header) {
+        return Ok(found);
+    }
     for path in listed {
         let wanted: Vec<&str> = ids
             .iter()
@@ -1128,7 +1231,10 @@ async fn find_known_copies(
                 "the mailbox changed during copy lookup".into(),
             ));
         }
-        for copy in copies_selected(session, &wanted).await? {
+        let Some(copies) = copies_selected(session, &wanted).await? else {
+            return Ok(found);
+        };
+        for copy in copies {
             let loc = Loc {
                 folder: id,
                 uid: copy.uid,
@@ -1147,31 +1253,71 @@ pub(crate) struct Copy {
     pub(crate) message_id: String,
 }
 
-/// The messages in `path` with one of the Message-IDs. `None` when the server refuses to open
-/// the mailbox. A Message-ID that is not printable ASCII is not searched: its copies stay apart.
-pub(crate) async fn copies_in(
-    session: &mut Session,
-    path: &str,
-    ids: &[&str],
-) -> Result<Option<Vec<Copy>>> {
-    if examine(session, path).await?.is_none() {
-        return Ok(None);
-    }
-    Ok(Some(copies_selected(session, ids).await?))
+/// Outcome of searching one mailbox for Message-ID copies.
+pub(crate) enum Copies {
+    /// The mailbox opened and the search finished.
+    Found(Vec<Copy>),
+    /// The server refused `EXAMINE` on this mailbox.
+    Unopened,
+    /// The server refused `UID SEARCH HEADER Message-ID` with `BAD`.
+    Refused,
 }
 
-async fn copies_selected(session: &mut Session, ids: &[&str]) -> Result<Vec<Copy>> {
+/// The messages in `path` with one of the Message-IDs. Keeps an unopenable mailbox apart from
+/// a refused `UID SEARCH HEADER Message-ID`. A Message-ID that is not printable ASCII is not
+/// searched: its copies stay apart.
+pub(crate) async fn copies_in(session: &mut Session, path: &str, ids: &[&str]) -> Result<Copies> {
+    if session.search_refused(SearchForm::Header) {
+        return Ok(Copies::Refused);
+    }
+    if examine(session, path).await?.is_none() {
+        return Ok(Copies::Unopened);
+    }
+    match copies_selected(session, ids).await? {
+        Some(copies) => Ok(Copies::Found(copies)),
+        None => Ok(Copies::Refused),
+    }
+}
+
+async fn copies_selected(session: &mut Session, ids: &[&str]) -> Result<Option<Vec<Copy>>> {
     let ids: Vec<&str> = ids
         .iter()
         .copied()
         .filter(|id| id.bytes().all(|b| (0x20..0x7f).contains(&b)))
         .collect();
+    if ids.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    if session.search_refused(SearchForm::Header) {
+        return Ok(None);
+    }
     let mut hits: Vec<u32> = Vec::new();
     for batch in ids.chunks(SEARCH_BATCH) {
-        hits.extend(session.uid_search(message_id_search(batch)).await?);
+        if batch.len() > 1 && !session.search_refused(SearchForm::Or) {
+            if let Some(uids) = session.try_uid_search(message_id_search(batch)).await? {
+                hits.extend(uids);
+                continue;
+            }
+            log::info!(
+                "IMAP: the server refused compound OR UID SEARCH; searching one Message-ID at a time"
+            );
+            session.set_search_refused(SearchForm::Or);
+        }
+        for &id in batch {
+            match session.try_uid_search(message_id_search(&[id])).await? {
+                Some(uids) => hits.extend(uids),
+                None => {
+                    log::info!(
+                        "IMAP: the server refused UID SEARCH HEADER Message-ID; skipping cross-folder copy search"
+                    );
+                    session.set_search_refused(SearchForm::Header);
+                    return Ok(None);
+                }
+            }
+        }
     }
     if hits.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Some(Vec::new()));
     }
     let set: UidSet = hits.into_iter().collect();
     let answer = session
@@ -1194,7 +1340,7 @@ async fn copies_selected(session: &mut Session, ids: &[&str]) -> Result<Vec<Copy
             })
         })
         .collect();
-    Ok(copies)
+    Ok(Some(copies))
 }
 
 /// `UID SEARCH OR OR HEADER Message-ID "a" HEADER Message-ID "b" HEADER Message-ID "c"`.

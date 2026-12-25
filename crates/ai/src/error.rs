@@ -37,6 +37,8 @@ pub enum FailKind {
     /// The backend does not know a flag that Hyperbox needs: it is too old. Hyperbox never runs it
     /// with fewer isolation flags.
     Outdated,
+    /// The backend has user hooks or plugins enabled that Hyperbox cannot disable.
+    PluginsEnabled,
     /// The backend ended with an error of its own, or a non-zero exit, and no better kind applied.
     ToolError,
     /// The backend's output was not the JSON lines that Hyperbox expects.
@@ -85,6 +87,7 @@ impl fmt::Display for FailKind {
         f.write_str(match self {
             FailKind::CouldNotStart => "the tool did not start",
             FailKind::Outdated => "the tool is too old",
+            FailKind::PluginsEnabled => "the tool has hooks or plugins turned on",
             FailKind::ToolError => "the tool reported an error",
             FailKind::BadOutput => "the tool's output is not valid",
             FailKind::OutputTooLarge => "the tool's output is too large",

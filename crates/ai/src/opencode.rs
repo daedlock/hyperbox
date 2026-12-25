@@ -51,7 +51,9 @@ impl Driver for OpenCode {
             models_vars.push((OsString::from(CONFIG_CONTENT_VAR), OsString::from(config)));
             let args = acp_args();
 
-            let mut status = acp::status(&self.env, AiBackend::OpenCode, &args, extra_vars).await;
+            let mut status = acp::status(&self.env, AiBackend::OpenCode, &args, extra_vars)
+                .await
+                .status;
             if status.install.is_none() || status.signed_in == SignIn::No {
                 return status;
             }
@@ -104,17 +106,21 @@ impl Driver for OpenCode {
     fn run(&self, task: Task) -> Run {
         let env = self.env.clone();
         acp::run(AiBackend::OpenCode, env, task, |task, prepared| {
-            let config = build_config_content(
-                |name| var_from_slice(&prepared.vars, name),
-                task.workspace.as_deref(),
-            );
-            let mut vars = prepared.vars.clone();
-            vars.retain(|(k, _)| k != CONFIG_CONTENT_VAR);
-            vars.push((OsString::from(CONFIG_CONTENT_VAR), OsString::from(config)));
-            Ok(AcpSpec {
-                args: acp_args(),
-                vars,
-                cwd: prepared.cwd.clone(),
+            Box::pin(async move {
+                let config = build_config_content(
+                    |name| var_from_slice(&prepared.vars, name),
+                    task.workspace.as_deref(),
+                );
+                let mut vars = prepared.vars.clone();
+                vars.retain(|(k, _)| k != CONFIG_CONTENT_VAR);
+                vars.push((OsString::from(CONFIG_CONTENT_VAR), OsString::from(config)));
+                Ok(AcpSpec {
+                    args: acp_args(),
+                    vars,
+                    cwd: prepared.cwd.clone(),
+                    keep_dir: None,
+                    cleanup_session: None,
+                })
             })
         })
     }
@@ -535,7 +541,7 @@ mod tests {
             &script.clone().into(),
             dir.path(),
             &vars,
-            Duration::from_millis(300),
+            Duration::from_secs(1),
             Duration::from_millis(10),
         )
         .await;

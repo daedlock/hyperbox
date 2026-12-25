@@ -19,6 +19,7 @@ SettingsPage {
         { value: "claude", label: qsTr("Claude Code") },
         { value: "codex", label: qsTr("Codex") },
         { value: "opencode", label: qsTr("OpenCode") },
+        { value: "agy", label: qsTr("Antigravity") },
         { value: "other", label: qsTr("Other") },
     ]
     readonly property string name: {

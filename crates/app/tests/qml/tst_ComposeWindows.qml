@@ -73,7 +73,9 @@ Item {
                 check(win.title === "Window plan", "the title is the subject: " + win.title)
                 check(win.width === 720 && win.height === 640 && win.transientParent === null, "720 × 640, a top-level window")
                 check(!win.form.canPopOut, "a window has no pop-out button")
+                win.width = 1200
             } },
+            { what: "the text uses the full width of a wide window", until: () => test.first.form.bodyEditor.width === test.first.form.width - 32 && test.first.form.width === 1200, then: () => test.first.width = 720 },
             { what: "the window is active", until: () => test.first.active, then: () => {
                 const more = find(test.first.form, i => i.objectName === "composeMore")
                 events.mouseClick(more, more.width / 2, more.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
@@ -126,6 +128,7 @@ Item {
             { what: "the main window is active again", until: () => test.Window.window.active, then: () => compose.reply(false) },
             { what: "R opens the reply", until: () => compose.replying && reply.editor.activeFocus, then: () => {
                 test.replyId = compose.replyState.draftId
+                check(reply.editor.width === reply.width && reply.width > 560, "the reply's text uses the full width of its box: " + reply.editor.width + " of " + reply.width)
                 type(reply.editor, "reply text")
                 key(Qt.Key_Return, Qt.ControlModifier | Qt.ShiftModifier)
             } },

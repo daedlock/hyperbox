@@ -13,7 +13,7 @@ SettingsPage {
     id: root
 
     property string name
-    // claude | codex | opencode | other
+    // claude | codex | opencode | agy | other
     property string kind: "claude"
     // The command with the key, and for another agent the JSON and the bare command.
     property string command

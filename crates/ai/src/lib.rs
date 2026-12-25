@@ -17,6 +17,7 @@
 //! plugins, no saved session, and an empty working folder of Hyperbox's.
 
 mod acp;
+mod antigravity;
 mod backend;
 mod claude;
 mod codex;
@@ -74,5 +75,6 @@ pub fn driver(backend: AiBackend, env: Env) -> Box<dyn Driver> {
         AiBackend::ClaudeCode => Box::new(claude::Claude { env }),
         AiBackend::Codex => Box::new(codex::Codex { env }),
         AiBackend::OpenCode => Box::new(opencode::OpenCode { env }),
+        AiBackend::Antigravity => Box::new(antigravity::Antigravity { env }),
     }
 }

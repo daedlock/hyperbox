@@ -4,6 +4,7 @@ use hyperbox_core::contract::model::{Flags, FolderRole};
 use hyperbox_core::contract::source::DraftMirror;
 use hyperbox_core::contract::{Error, Result};
 
+use crate::limits::SearchForm;
 use crate::session::{Budget, Command, Session};
 use crate::uidset::UidSet;
 use hyperbox_mime::headers;
@@ -19,9 +20,10 @@ pub(crate) async fn mirror(
         .into_iter()
         .find(|folder| folder.role == Some(FolderRole::Drafts))
         .ok_or_else(|| Error::Rejected("The account has no Drafts folder.".into()))?;
-    let epoch = session.select(&folder.remote_id).await?.uidvalidity;
+    let mailbox = session.select(&folder.remote_id).await?;
+    let epoch = mailbox.uidvalidity;
     let mut accepted = None;
-    let (hits, copies) = owned(session, draft, &folder.remote_id, epoch).await?;
+    let (hits, copies) = owned(session, draft, &folder.remote_id, epoch, mailbox.exists).await?;
     let mut superseded = Vec::new();
     let mut present = false;
     for (uid, rev, location) in copies {
@@ -72,14 +74,14 @@ pub(crate) async fn mirror(
         } else {
             // APPENDUID is optional. Discover only new UIDs in this same selection and
             // verify the signed contents before using one as the immutable location.
-            let search = Command::new("UID SEARCH")
-                .raw("HEADER Message-ID")
-                .string(draft.message_id());
-            for uid in session
-                .uid_search(search)
-                .await?
-                .into_iter()
-                .filter(|id| !hits.contains(*id))
+            for uid in find_draft_uids(
+                session,
+                mailbox.exists.saturating_add(1),
+                draft.message_id(),
+            )
+            .await?
+            .into_iter()
+            .filter(|id| !hits.contains(*id))
             {
                 let fields = if session.gmail() {
                     "(UID X-GM-MSGID BODY.PEEK[])"
@@ -127,11 +129,12 @@ async fn owned(
     draft: &DraftMirror,
     folder: &str,
     epoch: u32,
+    exists: u32,
 ) -> Result<(UidSet, Vec<(u32, i64, String)>)> {
-    let search = Command::new("UID SEARCH")
-        .raw("HEADER Message-ID")
-        .string(draft.message_id());
-    let hits: UidSet = session.uid_search(search).await?.into_iter().collect();
+    let hits: UidSet = find_draft_uids(session, exists, draft.message_id())
+        .await?
+        .into_iter()
+        .collect();
     let mut copies = Vec::new();
     if hits.is_empty() {
         return Ok((hits, copies));
@@ -201,4 +204,45 @@ async fn owned(
         copies.push((row.uid, rev, location));
     }
     Ok((hits, copies))
+}
+
+/// Finds UIDs in the selected Drafts folder whose Message-ID contains `message_id`. Falls back
+/// to scanning Drafts headers with `UID FETCH 1:*` when the server refuses `UID SEARCH HEADER`
+/// with `BAD`.
+async fn find_draft_uids(session: &mut Session, exists: u32, message_id: &str) -> Result<Vec<u32>> {
+    if !session.search_refused(SearchForm::Header) {
+        let search = Command::search()
+            .raw("HEADER Message-ID")
+            .string(message_id);
+        if let Some(uids) = session.try_uid_search(search).await? {
+            return Ok(uids);
+        }
+        log::info!(
+            "IMAP: the server refused UID SEARCH HEADER Message-ID; falling back to UID FETCH in Drafts"
+        );
+        session.set_search_refused(SearchForm::Header);
+    }
+    if exists == 0 {
+        return Ok(Vec::new());
+    }
+    let answer = session
+        .uid_fetch(
+            "1:*",
+            "(UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])",
+            None,
+            Budget::Listing,
+        )
+        .await?;
+    Ok(answer
+        .messages
+        .into_iter()
+        .filter(|row| {
+            row.header.as_deref().is_some_and(|header| {
+                headers::values(header, "Message-ID")
+                    .iter()
+                    .any(|id| id.contains(message_id))
+            })
+        })
+        .map(|row| row.uid)
+        .collect())
 }

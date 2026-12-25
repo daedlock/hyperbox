@@ -9,6 +9,8 @@ use std::path::Path;
 use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
 
 use super::registry::{self, set_string};
+use super::shortcut;
+use super::toast_activator::activator_clsid_string;
 use crate::notifications::BACKGROUND_FLAG;
 use hyperbox_core::profile::{APP_ID, FOLDER, URL_SCHEME};
 
@@ -38,8 +40,9 @@ fn open_command(exe: &Path) -> String {
 const ICON_PNG: &[u8] = include_bytes!("../../../ui/images/hyperbox-icon@2x.png");
 
 /// Writes every registration for the executable `exe`; call at each start, so a moved or
-/// updated install points to its new path. Returns the first failure.
-pub fn register(exe: &Path) -> Result<(), String> {
+/// updated install points to its new path. `create_shortcut` is true for a Setup install only.
+/// Returns the first failure.
+pub fn register(exe: &Path, create_shortcut: bool) -> Result<(), String> {
     let hkcu = HKEY_CURRENT_USER;
     let icon_png = hyperbox_core::profile::home().join("app-icon.png");
     if std::fs::read(&icon_png).ok().as_deref() != Some(ICON_PNG) {
@@ -53,6 +56,20 @@ pub fn register(exe: &Path) -> Result<(), String> {
     let identity = format!(r"{CLASSES}\AppUserModelId\{APP_ID}");
     set_string(hkcu, &identity, "DisplayName", FOLDER)?;
     set_string(hkcu, &identity, "IconUri", &icon_png.display().to_string())?;
+    set_string(
+        hkcu,
+        &identity,
+        "CustomActivator",
+        &activator_clsid_string(),
+    )?;
+    // The COM toast activator: Windows starts this executable to deliver a notification click.
+    let toast_class = format!(r"{CLASSES}\CLSID\{}", activator_clsid_string());
+    set_string(
+        hkcu,
+        &format!(r"{toast_class}\LocalServer32"),
+        "",
+        &format!("\"{}\" -ToastActivated", exe.display()),
+    )?;
     // The `mailto:` handler.
     let class = format!(r"{CLASSES}\{}", mailto_class());
     set_string(hkcu, &class, "", &format!("{FOLDER} mail link"))?;
@@ -82,6 +99,7 @@ pub fn register(exe: &Path) -> Result<(), String> {
     if starts_at_login() {
         set_login(exe, true)?;
     }
+    shortcut::ensure(exe, create_shortcut)?;
     Ok(())
 }
 
@@ -96,7 +114,12 @@ pub fn unregister() -> Result<(), String> {
         hkcu,
         &format!(r"{CLASSES}\{}", URL_SCHEME.trim_end_matches(':')),
     )?;
-    registry::delete_key(hkcu, &format!(r"{CLASSES}\AppUserModelId\{APP_ID}"))
+    registry::delete_key(hkcu, &format!(r"{CLASSES}\AppUserModelId\{APP_ID}"))?;
+    registry::delete_key(
+        hkcu,
+        &format!(r"{CLASSES}\CLSID\{}", activator_clsid_string()),
+    )?;
+    shortcut::remove()
 }
 
 /// Whether the person chose this profile for `mailto:` links in Default apps.

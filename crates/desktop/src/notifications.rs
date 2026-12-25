@@ -27,13 +27,15 @@ pub use freedesktop::Freedesktop;
 #[cfg(target_os = "linux")]
 pub(crate) use linux::in_flatpak;
 #[cfg(target_os = "linux")]
-pub use linux::{System, allowed, connect, read_background, request_background};
+pub use linux::{System, connect, permission, read_background, request_background};
 #[cfg(target_os = "macos")]
-pub use macos::{Mac, System, allowed, connect, read_background, request_background};
+pub use macos::{Mac, System, connect, permission, read_background, request_background};
 #[cfg(target_os = "linux")]
 pub use portal::Portal;
 #[cfg(windows)]
-pub use windows::{System, allowed, connect, read_background, request_background};
+pub use windows::{
+    System, connect, permission, read_background, request_background, state, toast_activated,
+};
 
 /// The app ID: the desktop entry, the D-Bus name and the Wayland app ID. A dev profile has its
 /// own (`hyperbox_core::profile`), so it runs beside an installed Hyperbox.
@@ -147,6 +149,33 @@ impl std::error::Error for Error {}
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// Whether the system allows Hyperbox to show notifications, as far as Hyperbox can tell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Permission {
+    /// The system reports that Hyperbox may show notifications.
+    Allowed,
+    /// The system reports that Hyperbox may not show notifications.
+    Denied,
+    /// Hyperbox could not get an answer from the system.
+    Unknown,
+}
+
+impl Permission {
+    /// Why `--test-notification` fails after the notifier accepted the request, if it must.
+    pub fn test_notification_failure(self) -> Option<&'static str> {
+        match self {
+            Permission::Allowed => None,
+            Permission::Denied => Some(
+                "the system does not show Hyperbox's notifications: allow them for Hyperbox in the \
+                 system's notification settings",
+            ),
+            Permission::Unknown => {
+                Some("Hyperbox could not read the notification setting: check System Settings")
+            }
+        }
+    }
+}
+
 /// What the desktop allows: running on with no window, and a start at login.
 pub struct BackgroundPermission {
     pub background: bool,
@@ -185,5 +214,25 @@ pub fn debug_enabled() -> bool {
 pub fn debug(message: impl FnOnce() -> String) {
     if debug_enabled() {
         log::info!("{}", message());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_notification_separates_allowed_denied_and_unknown_permissions() {
+        assert_eq!(Permission::Allowed.test_notification_failure(), None);
+        assert!(
+            Permission::Denied
+                .test_notification_failure()
+                .is_some_and(|reason| reason.contains("does not show"))
+        );
+        assert!(
+            Permission::Unknown
+                .test_notification_failure()
+                .is_some_and(|reason| reason.contains("could not read"))
+        );
     }
 }

@@ -196,12 +196,26 @@ Item {
     function discardDraftMessage(m) {
         const saved = savedDraft(m.draft_key)
         if (saved) {
-            awaiting = { draftId: saved.id, kind: saved.kind, discard: true }
-            resumeDraft(saved.id)
-        } else {
-            awaiting = { serverMessage: m.id, discard: true }
+            discardSaved(saved.id)
+        } else if (!discarding.includes(String(m.id))) {
+            // Once: the answer to a second press would open the discarded draft again.
+            discarding = discarding.concat([String(m.id)])
             Composer.openServerDraft(m.id)
         }
+    }
+    // The drafts asked for only to be discarded: a draft's id, or a server draft's message id, as
+    // Composer answers it (`asked`). Another draft or a new message can open before they come.
+    property var discarding: []
+    function discardSaved(id) {
+        if (discarding.includes(id)) return
+        if (!windowOf(id)) discarding = discarding.concat([id])
+        resumeDraft(id)
+    }
+    // Whether `asked` came to be discarded; it is not expected any more.
+    function takeDiscarding(asked) {
+        if (!discarding.includes(asked)) return false
+        discarding = discarding.filter(x => x !== asked)
+        return true
     }
     function openLine() {
         if (closedReply && inThread(closedReply.message)) show(closedReply)
@@ -213,8 +227,7 @@ Item {
             closedReply = null
             discard(state)
         } else if (storedReply) {
-            awaiting = { draftId: storedReply.id, kind: storedReply.kind, discard: true }
-            resumeDraft(storedReply.id)
+            discardSaved(storedReply.id)
         }
     }
     readonly property bool inlineEditing: replying && (replyEditor.editor.activeFocus
@@ -392,6 +405,8 @@ Item {
     }
     // The composition that waits for `started`.
     property var awaiting: null
+    // Whether the draft that `asked` names (Composer.draftOpened) is the one that `awaiting` waits for.
+    function awaits(asked) { return !!awaiting && asked === String(awaiting.serverMessage ?? awaiting.draftId) }
     property int nextKey: 1
     // A toast's "slot": the flow for the app's toast, or a compose window for its own. Each has
     // these properties.
@@ -468,6 +483,8 @@ Item {
     property bool quitAfterDialog: false
     // The app must end: Main.qml quits; a test counts it.
     signal quitRequested()
+    // The app is about to end: the host ends what still waits for a motion.
+    signal leaving()
     // The quit did not happen: the person kept working at the question, or a draft could not be
     // saved. Main tells the platform, so a quit the system waits for gets its answer.
     signal quitCancelled()
@@ -485,6 +502,8 @@ Item {
         property string spelling
     }
     Binding { target: Spelling; property: "choice"; value: settings.spelling }
+    // An import changed one of them (Main.qml).
+    function showSetting(name, value) { if (name in settings) settings[name] = value }
 
     // `via`: the path the person took (docs/adr/0026: a shortcut, the sidebar, the tray…).
     function newMessage(via = "button") { open("new", -1, "", null, "", via) }
@@ -814,6 +833,7 @@ Item {
             restoreInputs(replyEditor.recipientEditor, state)
             restoreChoices(replyEditor.sendButton, state)
             loadQuote(state)
+            loadOriginal(state)
             hydrating = false
             replyWriter.reset(revision(state) > 0)
             if (!revision(state) && !empty(state)) replyWriter.edit()
@@ -851,6 +871,7 @@ Item {
         restoreInputs(form.recipientEditor, state)
         restoreChoices(form.sendButton, state)
         loadQuote(state)
+        loadOriginal(state)
         return state
     }
     // The composer's title: its mode, or "New message".
@@ -911,6 +932,13 @@ Item {
             .concat((state.inlineFiles ?? []).filter(f => !f.original).map(f => f.fileId))
         return ids.reduce((n, id) => Math.max(n, Number(String(id).slice(7)) + 1), state.nextFilePos ?? 0)
     }
+    // The first free position for the images of an original, apart from the files above. A reply
+    // that moved never uses a position again: the draft's store may still hold the image of the
+    // message it left there, and would send that one.
+    function nextOriginalPosition(state) {
+        return (state.inlineFiles ?? []).filter(f => f.original)
+            .reduce((n, f) => Math.max(n, Number(String(f.fileId).slice(7)) + 1), state.nextOriginalPos ?? 1000000)
+    }
     // The images of `state` into `editor`: from their file, else from the draft's store.
     function showInline(editor, state) {
         for (const f of state.inlineFiles ?? []) {
@@ -964,6 +992,44 @@ Item {
     function loadQuote(state) {
         if (canUnfold(state) && !quotes[quoteKind(state) + ":" + state.message])
             Composer.loadQuote(quoteKind(state), state.message)
+    }
+    // The original's body and files. `loading` says what a composition waits for (compose::Loading:
+    // body, files or nothing), "failed" (it tries again) or "gone", and `originalFiles` holds the
+    // files once they are known ([] for none). They come after the composer opens; the draft keeps
+    // both, so one that closed in that time asks again when it opens. A forward from before
+    // `loading`, or one that an agent wrote, asks too: it never leaves without them (originalStatus).
+    function needsOriginal(state) {
+        return !!state && state.kind !== "new" && state.message !== -1 && state.loading !== "nothing" && !state.originalFiles
+            && (state.kind === "forward" || ["body", "files", "failed"].includes(state.loading))
+    }
+    // The Messages whose original is on its way: each has one download at a time, and its answer is
+    // for every composition of that Message.
+    property var originalsAsked: ({})
+    function loadOriginal(state) {
+        if (!needsOriginal(state) || originalsAsked[state.message]) return
+        originalsAsked[state.message] = true
+        Composer.loadOriginal(state.message)
+    }
+    // What Send and Send later wait for, or "": both build the mail with the original in it. A
+    // reply waits for the text it quotes while that downloads, never for the files, and leaves
+    // without the text when it could not come.
+    function originalStatus(state) {
+        if (!needsOriginal(state)) return ""
+        if (state.loading === "body") return qsTr("Downloading the original message…")
+        if (state.kind !== "forward") return ""
+        return state.originalError || qsTr("Adding files…")
+    }
+    // The tooltip of a Send that waits: the footer can be too narrow for all of `originalStatus`.
+    function sendReason(state) { return textEditor.sendReason(state) || originalStatus(state) }
+    // The network or the server can come back while the composer is open.
+    Timer {
+        interval: 15000
+        repeat: true
+        running: flow.hosts().some(h => flow.needsOriginal(flow.stateOf(h)) && flow.stateOf(h).loading === "failed")
+        onTriggered: {
+            for (const host of flow.hosts())
+                if (flow.stateOf(host)?.loading === "failed") flow.loadOriginal(flow.stateOf(host))
+        }
     }
     function openQuote(x) {
         const host = hostOf(x)
@@ -1131,7 +1197,11 @@ Item {
         const edited = state.editedEmails ?? []
         const automatic = (kind === "forward" ? [] : state.replies?.[kind] ?? []).filter(r => !edited.includes(r.email.toLowerCase()))
         const manual = state.recipients.filter(r => edited.includes(r.email.toLowerCase()))
-        return withForwardedFiles(Object.assign({}, state, { kind, recipients: automatic.concat(manual), subject: modeSubject(state, kind) }))
+        // An original that did not come is asked for again, and the new mode says what that means
+        // for it: a reply waits for that answer, then leaves without its quote.
+        const loading = ["failed", "gone"].includes(state.loading) ? "body" : state.loading
+        return withForwardedFiles(Object.assign({}, state, { kind, recipients: automatic.concat(manual), subject: modeSubject(state, kind),
+            loading, originalError: "" }))
     }
     // The subject in mode `kind`: the mode's own while the person left it, else their subject
     // with "Re:" or "Fwd:" in place of the prefix it has.
@@ -1161,6 +1231,7 @@ Item {
             form.subject = next.subject
         }
         loadQuote(next)
+        loadOriginal(next)
     }
     // An unfolded quote follows the mode: a reply's quote and a forward's message take each
     // other's place while the text ends with it as Hyperbox put it there (`quotePlaced`). Once
@@ -1213,7 +1284,7 @@ Item {
             subject: state.kind === "forward" ? s.forwardSubject : s.replySubject,
             recipients: automatic.concat(manual), inBcc: s.inBcc,
             // The new Message's files follow with `originalFiles`.
-            originalFiles: undefined, inlineFiles: [],
+            loading: s.loading, originalError: "", originalFiles: undefined, inlineFiles: [], nextOriginalPos: nextOriginalPosition(state),
             attachments: (state.attachments ?? []).filter(f => !f.forwarded)
         })
     }
@@ -1223,6 +1294,7 @@ Item {
         const caret = replyEditor.editor.cursorPosition
         replyWriter.stop()
         replyState = next
+        loadOriginal(next)
         replyWriter.edit()
         focusReply(caret)
         const name = senderName(next.message)
@@ -1230,9 +1302,15 @@ Item {
                     icon: "reply", action: qsTr("Undo"), kbd: Keymap.hint("app.undo"), undo: true }, () => {
             if (replyState?.draftId !== from.draftId || !inThread(from.message)) return
             const now = replyFields(false)
+            // The original's files go back with its message; the files added since then stay.
+            const files = (from.attachments ?? []).filter(f => f.forwarded).concat((now.attachments ?? []).filter(f => !f.forwarded))
+            const images = (from.inlineFiles ?? []).filter(f => f.original).concat((now.inlineFiles ?? []).filter(f => !f.original))
             moveReply(Object.assign({}, now, {
                 message: from.message, kind: from.kind, recipients: from.recipients, editedEmails: from.editedEmails,
-                replies: from.replies, subjects: from.subjects, subject: from.subject, account: from.account
+                replies: from.replies, subjects: from.subjects, subject: from.subject, account: from.account,
+                // Files that did not come before the move are asked for again (loadOriginal).
+                loading: from.loading, originalError: from.originalError,
+                originalFiles: from.originalFiles, attachments: files, inlineFiles: images, nextOriginalPos: nextOriginalPosition(now)
             }), now)
         })
     }
@@ -1328,7 +1406,7 @@ Item {
             subject: state.subject, text: state.text, html: state.html ?? "", plain: !!state.plain, message: state.message,
             from: senderOf(state)?.address ?? "",
             signature: flow.signatureUse(state),
-            quoteInText: !!state.quoteInText, inlineFiles: inlineIds(state),
+            quoteInText: !!state.quoteInText, inlineFiles: inlineIds(state), filesAdded: !needsOriginal(state),
             at: options.at ? Math.floor(options.at.getTime() / 1000) : null,
             remindAt: watch.remindAt, cancelOnReply: watch.cancelOnReply, undoMs
         }))
@@ -1669,6 +1747,8 @@ Item {
         if (unreadable?.reason) return qsTr("Remove %1 to send.").arg(unreadable.name)
         if (unreadable) return qsTr("Remove or replace the unreadable file to send.")
         if (parts.some(f => f.state === "adding")) return qsTr("Adding files…")
+        const original = originalStatus(state)
+        if (original) return original
         const sender = state ? account(state.account) : null
         if (!sender || !parts.length) return ""
         const server = sender.server ?? ""
@@ -1953,6 +2033,8 @@ Item {
     // ack has not come counts too: the flush ran every Send asked before it.
     function mayQuit() {
         if (quitting) return true
+        // Here too: a close of the main window can end the app with no quit flow after this.
+        leaving()
         if (!flushDrafts()) {
             quitCancelled()
             return false
@@ -1963,6 +2045,7 @@ Item {
         return false
     }
     function quit() {
+        leaving()
         // Before the flush: its wait for the engine also runs the releases.
         sends.releaseQuitHolds()
         if (!flushDrafts()) return
@@ -2078,22 +2161,23 @@ Item {
     Connections {
         target: Composer
 
-        function onDraftOpened(json) {
+        function onDraftOpened(json, asked) {
             let state = JSON.parse(json)
-            // A server draft's card, or a saved draft's line or card.
-            const asked = flow.awaiting?.serverMessage !== undefined || flow.awaiting?.draftId === state.draftId ? flow.awaiting : null
-            if (asked) {
-                flow.awaiting = null
-                if (asked.kind) state = flow.withReplyMode(state, asked.kind)
-                if (asked.discard) {
-                    flow.discard(state)
-                    return
-                }
+            // Discard on a draft's card or line.
+            if (flow.takeDiscarding(asked)) {
+                flow.discard(state)
+                return
             }
-            flow.openSaved(state, asked?.inWindow === true)
+            // A server draft's card, or a saved draft's line or card.
+            const wanted = flow.awaits(asked) ? flow.awaiting : null
+            if (wanted) {
+                flow.awaiting = null
+                if (wanted.kind) state = flow.withReplyMode(state, wanted.kind)
+            }
+            flow.openSaved(state, wanted?.inWindow === true)
         }
-        function onDraftOpenFailed(text) {
-            if (flow.awaiting?.serverMessage !== undefined || flow.awaiting?.discard || flow.awaiting?.inWindow) flow.awaiting = null
+        function onDraftOpenFailed(text, asked) {
+            if (!flow.takeDiscarding(asked) && flow.awaits(asked)) flow.awaiting = null
             flow.notify(text)
         }
         // A stored image of a composition, as a file the editor shows (showInline).
@@ -2177,23 +2261,53 @@ Item {
                 })
             }
         }
-        // The original's files arrive after `started`. The images its HTML shows go
-        // with the quoted HTML and have no chip; a forward gets the others as chips.
-        function onOriginalFiles(message, json, error) {
-            const files = JSON.parse(json)
-            const inlineFiles = files.filter(f => f.contentId).map((f, i) =>
-                Object.assign({}, f, {fileId: "stored:" + (1000000 + i), original: true}))
+        // The original's text is here, and its files are on their way: a reply can leave.
+        function onOriginalText(message) {
             for (const host of flow.hosts()) {
                 const state = flow.stateOf(host)
-                if (!state || state.kind === "new" || state.message !== message || state.originalFiles) continue
-                if (error) flow.notify(error, flow.slotOf(host))
-                if (!files.length) continue
-                // The pasted images stay; the original's own come with its files.
-                const pasted = (state.inlineFiles ?? []).filter(f => !f.original)
-                const next = flow.withForwardedFiles(Object.assign({}, state, {originalFiles: files, inlineFiles: pasted.concat(inlineFiles)}))
+                if (state?.message !== message || !flow.needsOriginal(state)) continue
+                const next = Object.assign({}, state, {loading: "files", originalError: state.kind === "forward" ? "" : state.originalError})
                 flow.hydrating = true
                 flow.setState(host, next)
                 flow.hydrating = false
+                flow.loadQuote(next)
+            }
+        }
+        // The original's files arrive after the composer opens (loadOriginal). The images its HTML
+        // shows go with the quoted HTML and have no chip; a forward gets the others as chips.
+        function onOriginalFiles(message, json, forwardError, replyError) {
+            delete flow.originalsAsked[message]
+            const files = json ? JSON.parse(json) : null
+            for (const host of flow.hosts()) {
+                const state = flow.stateOf(host)
+                if (!state || state.kind === "new" || state.message !== message || state.originalFiles) continue
+                if (!files) {
+                    // The footer of a forward says why it waits (originalStatus). A reply does not
+                    // wait: a toast says it once, and each later try is quiet. The reader's reply
+                    // box has a note for it while the account is offline.
+                    const error = state.kind === "forward" ? forwardError : replyError
+                    const noted = host === replyEditor && replyEditor.quoteMissing
+                    if (error && state.kind !== "forward" && state.originalError !== error && !noted) flow.notify(error, flow.slotOf(host))
+                    flow.hydrating = true
+                    flow.setState(host, Object.assign({}, state, {loading: json ? "gone" : "failed", originalError: error}))
+                    flow.hydrating = false
+                    continue
+                }
+                const first = flow.nextOriginalPosition(state)
+                const inlineFiles = files.filter(f => f.contentId).map((f, i) =>
+                    Object.assign({}, f, {fileId: "stored:" + (first + i), original: true}))
+                // The pasted images stay; the original's own come with its files.
+                const pasted = (state.inlineFiles ?? []).filter(f => !f.original)
+                const next = flow.withForwardedFiles(Object.assign({}, state, {loading: "nothing", originalError: "", originalFiles: files, inlineFiles: pasted.concat(inlineFiles)}))
+                flow.hydrating = true
+                flow.setState(host, next)
+                flow.hydrating = false
+                flow.loadQuote(next)
+                // The saved draft has the original's text from now on.
+                if (!files.length) {
+                    if (flow.revision(next) > 0) flow.writerOf(host).edit()
+                    continue
+                }
                 // An unfolded quote shows the images now.
                 flow.showInline(flow.editorOf(host), next)
                 flow.changeFiles(next, next.attachments ?? [], next.nextFilePos ?? 0)
@@ -2248,7 +2362,7 @@ Item {
                     : s.kind === "replyList" ? s.replyList : s.kind === "forward" ? [] : s.reply).concat(link ? flow.linkRecipients(link) : []),
                 ccShown: !!link?.cc, bccShown: !!link?.bcc,
                 subject: link?.subject || s.subject, text: link?.body ?? "", plain: flow.plainByDefault(),
-                inBcc: s.inBcc, inWindow: origin !== null
+                inBcc: s.inBcc, inWindow: origin !== null, loading: s.loading
             })
             // Text selected in the reader: the reply quotes only it, in its text.
             if (selection && flow.isReply(s.kind)) {
@@ -2458,7 +2572,7 @@ Item {
     // The text in the person's own editor (TextEditorFlow).
     Binding { target: flow.replyEditor; property: "canUseEditor"; value: textEditor.on }
     Binding { target: flow.replyEditor; property: "bodyLocked"; value: textEditor.locked(flow.replyState) }
-    Binding { target: flow.replyEditor; property: "sendReason"; value: textEditor.sendReason(flow.replyState) }
+    Binding { target: flow.replyEditor; property: "sendReason"; value: flow.sendReason(flow.replyState) }
     Binding { target: flow.replyEditor; property: "notice"; value: textEditor.notice(flow.replyState) }
     Binding { target: flow.replyEditor; property: "noticeTone"; value: textEditor.noticeTone(flow.replyState) }
     Binding { target: flow.replyEditor; property: "noticeIcon"; value: textEditor.noticeIcon(flow.replyState) }
@@ -2565,7 +2679,7 @@ Item {
         canUseEditor: textEditor.on
         onEditorRequested: textEditor.requestIn(false)
         bodyLocked: textEditor.locked(flow.sheetState)
-        sendReason: textEditor.sendReason(flow.sheetState)
+        sendReason: flow.sendReason(flow.sheetState)
         notice: textEditor.notice(flow.sheetState)
         noticeTone: textEditor.noticeTone(flow.sheetState)
         noticeIcon: textEditor.noticeIcon(flow.sheetState)
@@ -2816,7 +2930,7 @@ Item {
             form.canUseEditor: textEditor.on
             form.onEditorRequested: textEditor.requestIn(w)
             form.bodyLocked: textEditor.locked(w.state)
-            form.sendReason: textEditor.sendReason(w.state)
+            form.sendReason: flow.sendReason(w.state)
             form.notice: textEditor.notice(w.state)
             form.noticeTone: textEditor.noticeTone(w.state)
             form.noticeIcon: textEditor.noticeIcon(w.state)

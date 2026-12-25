@@ -33,8 +33,9 @@ use crate::session::{Budget, Command, Fetched, Mailbox, Session};
 use crate::uidset::UidSet;
 use hyperbox_mime::headers;
 
-/// Message-IDs per UID SEARCH, to keep each command short.
-const SEARCH_BATCH: usize = 25;
+/// Message-IDs per UID SEARCH. Chaining `n` HEADER terms with `n - 1` ORs sends `2n - 1`
+/// sub-queries; 16 stays at 31, under GoDaddy/Titan IMAP's limit of 32.
+const SEARCH_BATCH: usize = 16;
 /// Without CONDSTORE, a mailbox whose STATUS did not change is still opened after this many
 /// seconds: a server can answer STATUS from a stale cache, and a flag changed elsewhere
 /// shows in no STATUS item.

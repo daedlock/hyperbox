@@ -2,8 +2,7 @@ import QtQuick
 import Hyperbox.Ui
 
 // Native wheel and touchpad scrolling for a Flickable (docs/adr/0008):
-// - a touchpad moves the content with the fingers, 2.5 px per pixel of finger travel (GTK 4's
-//   factor, so it keeps pace with GTK apps on the same desktop), and glides on when they lift
+// - a touchpad moves the content with the fingers and glides on when they lift
 //   fast (exponential friction, as GTK); a new swipe during a glide adds to its speed, as in GTK;
 //   fingers that stop before they lift do not glide;
 // - a mouse wheel moves one step per notch (GTK's step: the view height to the power 2/3, scaled
@@ -36,9 +35,9 @@ Item {
 
     required property Flickable flickable
     property bool overscroll: false
-    // Content pixels per pixel of finger travel (GTK 4: MAGIC_SCROLL_FACTOR). At 1:1 the owner
-    // found the app slow next to GTK and browser windows.
-    readonly property real touchpadFactor: 2.5
+    // On macOS, Qt's Cocoa plugin gives us the system's scroll distance in pixelDelta.
+    // Elsewhere use GTK 4's MAGIC_SCROLL_FACTOR to keep pace with GTK apps.
+    readonly property real touchpadFactor: Qt.platform.os === "osx" ? 1 : 2.5
     // Friction of the glide, per second (GTK: 4): the speed falls to 1/e in 250 ms.
     readonly property real friction: 4
     // Below this speed (px/s) a glide stops, and a lift does not start one.

@@ -33,13 +33,17 @@ Item {
         return find(shell.readerPane, c => c.pageHeight !== undefined && c.ready !== undefined)
     }
 
-    // A touchpad swipe as Wayland sends it: ScrollBegin without a delta, `count` updates of `dy`
-    // pixels each (angle 12 × pixels), then ScrollEnd without a delta. dy < 0 scrolls down.
+    // Cocoa sends the system's scroll distance. On Wayland the app uses GTK's factor of 2.5.
+    readonly property bool mac: Qt.platform.os === "osx"
+    readonly property real swipeDistance: mac ? 32 : 80
+
+    // A touchpad swipe: ScrollBegin, `count` updates of `dy` pixels each, then ScrollEnd.
+    // The angle is 2 × pixels on Cocoa and 12 × pixels on Wayland. dy < 0 scrolls down.
     function swipe(item, dy, count) {
         const p = item.mapToItem(null, item.width / 2, Math.min(item.height / 2, 200))
         WheelInput.send(p.x, p.y, 0, 0, Qt.ScrollBegin, true)
         for (let i = 0; i < count; i++)
-            WheelInput.send(p.x, p.y, dy, 12 * dy, Qt.ScrollUpdate, true)
+            WheelInput.send(p.x, p.y, dy, (mac ? 2 : 12) * dy, Qt.ScrollUpdate, true)
         WheelInput.send(p.x, p.y, 0, 0, Qt.ScrollEnd, true)
     }
     // Mouse wheel notches: angle 120 each, no pixel delta, no phase. notches < 0 scrolls down.
@@ -71,15 +75,17 @@ Item {
                   test.before = list.contentY
                   swipe(list, -4, 8)
               } },
-            { what: "a touchpad swipe over the list moves it (2.5 px per finger pixel, as GTK 4)", until: () => list.contentY !== test.before,
+            { what: "a touchpad swipe over the list moves it by the platform's distance", until: () => list.contentY !== test.before,
               then: () => {
-                  check(Math.abs(list.contentY - test.before - 80) < 1, "8 × 4 finger px move the list 80 px, got " + (list.contentY - test.before))
+                  check(Math.abs(list.contentY - test.before - swipeDistance) < 1,
+                        `32 px of input move the list ${swipeDistance} px, got ${list.contentY - test.before}`)
                   test.before = list.contentY
                   swipe(list, 4, 8)
               } },
             { what: "a touchpad swipe up moves the list back", until: () => list.contentY < test.before,
               then: () => {
-                  check(Math.abs(test.before - list.contentY - 80) < 1, "back by 80 px, got " + (test.before - list.contentY))
+                  check(Math.abs(test.before - list.contentY - swipeDistance) < 1,
+                        `back by ${swipeDistance} px, got ${test.before - list.contentY}`)
                   test.before = list.contentY
                   notches(list, -1)
               } },
@@ -97,7 +103,8 @@ Item {
               } },
             { what: "a touchpad swipe over the HTML mail scrolls the reader", until: () => reader.contentY !== test.before,
               then: () => {
-                  check(Math.abs(reader.contentY - test.before - 80) < 1, "8 × 4 finger px move the reader 80 px, got " + (reader.contentY - test.before))
+                  check(Math.abs(reader.contentY - test.before - swipeDistance) < 1,
+                        `32 px of input move the reader ${swipeDistance} px, got ${reader.contentY - test.before}`)
                   test.before = reader.contentY
                   notches(htmlBody(), -1)
               } },
@@ -111,9 +118,10 @@ Item {
                   swipe(htmlBody(), -6, 6)
                   test.lifted = reader.contentY
               } },
-            { what: "a fast swipe over the HTML mail glides on after the lift", until: () => reader.contentY > test.lifted + 100,
+            { what: "a fast swipe over the HTML mail glides on after the lift", until: () => reader.contentY > test.lifted + (mac ? 40 : 100),
               then: () => {
-                  check(test.lifted === 90, "6 × 6 finger px move the reader 90 px before the lift, got " + test.lifted)
+                  const expected = mac ? 36 : 90
+                  check(test.lifted === expected, `36 px of input move the reader ${expected} px before the lift, got ${test.lifted}`)
                   Theme.motionScale = 0
               } },
         ]

@@ -6,6 +6,7 @@ mod hardening;
 mod imap;
 mod kept;
 mod limits;
+mod message_id_index;
 mod moves;
 mod notify;
 mod pin;

@@ -299,7 +299,11 @@ impl Api {
         let bytes = self
             .send_bytes(method, path, query, body, lane, purpose)
             .await?;
-        let value: Value = serde_json::from_slice(&bytes).map_err(|_| error::unreadable())?;
+        let value: Value = match serde_json::from_slice(&bytes) {
+            Ok(value) => value,
+            Err(_) if purpose == Purpose::Send => return Err(Error::SendUnconfirmed),
+            Err(_) => return Err(error::unreadable()),
+        };
         self.envelope_value(value, purpose)
     }
 
@@ -739,6 +743,23 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err, Error::SendUnconfirmed);
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_send_answer_is_unconfirmed() {
+        for body in ["not json", ""] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/mail/v4/messages/m1"))
+                .respond_with(ResponseTemplate::new(200).set_body_string(body))
+                .mount(&server)
+                .await;
+            let err = api(&server, None)
+                .post_send("/mail/v4/messages/m1", serde_json::json!({}))
+                .await
+                .unwrap_err();
+            assert_eq!(err, Error::SendUnconfirmed);
+        }
     }
 
     #[tokio::test]

@@ -5,10 +5,8 @@ import Hyperbox.Ui
 
 // The native menu bar on macOS (Main.qml makes it there only): the app menu (About, Settings,
 // Quit, which Cocoa places by their roles), File, Edit, View, Window and Help. The items call the
-// window's own entry points, so a menu, the keyboard and the palette do the same thing. Edit's
-// items forward to the focused text or web view of the window in front: a menu key equivalent fires
-// before the key reaches the window, so without the forward Cmd+C would copy nothing. Menu titles
-// follow the macOS convention of title case.
+// window's own entry points, so a menu, the keyboard and the palette do the same thing.
+// Menu titles follow the macOS convention of title case.
 Native.MenuBar {
     id: bar
     required property var host
@@ -17,9 +15,17 @@ Native.MenuBar {
     function firstKey(action) {
         return Keymap.sequences(action)[0] ?? ""
     }
-    function editFocused(method) {
-        const item = host.frontWindow().activeFocusItem
-        if (item && typeof item[method] === "function") item[method]()
+    // Cocoa takes a menu key before Qt sees it. Keep it only when Edit can run the action.
+    // Otherwise the list, the preview or the signature sheet needs the key itself.
+    readonly property Item focused: host.frontWindow().activeFocusItem
+    component EditItem: Native.MenuItem {
+        required property string method
+        required property int key
+        shortcut: typeof bar.focused?.[method] === "function" ? key : ""
+        onTriggered: {
+            const item = bar.focused
+            if (item && typeof item[method] === "function") item[method]()
+        }
     }
 
     Native.Menu {
@@ -31,13 +37,13 @@ Native.MenuBar {
     }
     Native.Menu {
         title: qsTr("Edit")
-        Native.MenuItem { text: qsTr("Undo"); shortcut: StandardKey.Undo; onTriggered: bar.editFocused("undo") }
-        Native.MenuItem { text: qsTr("Redo"); shortcut: StandardKey.Redo; onTriggered: bar.editFocused("redo") }
+        EditItem { text: qsTr("Undo"); key: StandardKey.Undo; method: "undo" }
+        EditItem { text: qsTr("Redo"); key: StandardKey.Redo; method: "redo" }
         Native.MenuSeparator {}
-        Native.MenuItem { text: qsTr("Cut"); shortcut: StandardKey.Cut; onTriggered: bar.editFocused("cut") }
-        Native.MenuItem { text: qsTr("Copy"); shortcut: StandardKey.Copy; onTriggered: bar.editFocused("copy") }
-        Native.MenuItem { text: qsTr("Paste"); shortcut: StandardKey.Paste; onTriggered: bar.editFocused("paste") }
-        Native.MenuItem { text: qsTr("Select All"); shortcut: StandardKey.SelectAll; onTriggered: bar.editFocused("selectAll") }
+        EditItem { text: qsTr("Cut"); key: StandardKey.Cut; method: "cut" }
+        EditItem { text: qsTr("Copy"); key: StandardKey.Copy; method: "copy" }
+        EditItem { text: qsTr("Paste"); key: StandardKey.Paste; method: "paste" }
+        EditItem { text: qsTr("Select All"); key: StandardKey.SelectAll; method: "selectAll" }
     }
     Native.Menu {
         title: qsTr("View")

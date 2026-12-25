@@ -118,6 +118,8 @@ impl Driver for OpenCode {
                     args: acp_args(),
                     vars,
                     cwd: prepared.cwd.clone(),
+                    keep_dir: None,
+                    cleanup_session: None,
                 })
             })
         })

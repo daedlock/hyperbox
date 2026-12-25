@@ -462,6 +462,65 @@ pub(crate) async fn run_short(
     }
 }
 
+async fn read_capped<R: AsyncRead + Unpin>(mut reader: R, max: usize) -> Option<String> {
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let n = reader.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            break;
+        }
+        if out.len() < max {
+            out.extend_from_slice(&chunk[..n.min(max - out.len())]);
+        }
+    }
+    Some(String::from_utf8_lossy(&out).into_owned())
+}
+
+/// Runs a short command in its own process group and returns its exit code, stdout and stderr.
+/// `None` when it did not start or did not end in time.
+pub(crate) async fn run_short_with_stderr(
+    backend: AiBackend,
+    program: &Program,
+    args: &[&str],
+    cwd: &std::path::Path,
+    vars: &[(OsString, OsString)],
+    limit: Duration,
+) -> Option<(Option<i32>, String, String)> {
+    const MAX: usize = 64 * 1024;
+    let mut command = Command::new(&program.path);
+    command
+        .args(&program.args)
+        .args(args)
+        .current_dir(cwd)
+        .env_clear()
+        .envs(vars.iter().map(|(k, v)| (k, v)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    own_group(&mut command);
+    let mut child = spawn_command(&mut command, backend).await.ok()?;
+    let mut group = Group::new(&child);
+    let stdout = child.stdout.take()?;
+    let stderr = child.stderr.take()?;
+    let work = async {
+        let (out, err) = tokio::join!(read_capped(stdout, MAX), read_capped(stderr, MAX));
+        let status = child.wait().await.ok()?;
+        Some((status.code(), out?, err?))
+    };
+    match timeout(limit, work).await {
+        Ok(result) => {
+            group.kill_rest();
+            result
+        }
+        Err(_) => {
+            group.stop(&mut child, Duration::from_millis(500)).await;
+            None
+        }
+    }
+}
+
 /// The error of a program file that is still open for writing.
 #[cfg(unix)]
 const BUSY: i32 = libc::ETXTBSY;
@@ -765,5 +824,49 @@ mod tests {
             all(Lines::new(pieces(&parts), 64, 100)).await,
             Err(LineError::TooLong)
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn run_short_with_stderr_kills_child_process_group_on_timeout() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("child.pid");
+        let script = dir.path().join("wrap");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nsleep 30 &\necho $! > '{}'\nsleep 30\n",
+                pid_file.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let vars = vec![(OsString::from("PATH"), OsString::from("/usr/bin:/bin"))];
+        let res = run_short_with_stderr(
+            AiBackend::Antigravity,
+            &script.into(),
+            &[],
+            dir.path(),
+            &vars,
+            Duration::from_millis(300),
+        )
+        .await;
+        assert!(res.is_none());
+
+        let pid_text = std::fs::read_to_string(&pid_file).expect("grandchild pid written");
+        let pid: libc::pid_t = pid_text.trim().parse().expect("valid pid");
+        let mut dead = false;
+        for _ in 0..100 {
+            // SAFETY: signal 0 only checks whether the process exists.
+            if unsafe { libc::kill(pid, 0) } != 0 {
+                dead = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(dead, "grandchild process {pid} should be killed on timeout");
     }
 }

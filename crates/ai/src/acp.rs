@@ -39,11 +39,17 @@ use crate::task::{Answer, Limits, Task, check_answer};
 const STATUS_PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 const CANCEL_FLUSH_WAIT: Duration = Duration::from_millis(250);
 
+/// Optional cleanup callback invoked after an ACP session finishes (or is stopped/times out),
+/// before `AcpSpec::keep_dir` is dropped.
+pub(crate) type SessionCleanup = Box<dyn FnOnce(String) -> crate::BoxFuture<'static, ()> + Send>;
+
 /// Backend-specific launch details for one ACP agent process.
 pub(crate) struct AcpSpec {
     pub args: Vec<OsString>,
     pub vars: Vec<(OsString, OsString)>,
     pub cwd: PathBuf,
+    pub keep_dir: Option<tempfile::TempDir>,
+    pub cleanup_session: Option<SessionCleanup>,
 }
 
 /// Information learned by probing an ACP agent's `initialize` (and optionally `session/new`).
@@ -51,6 +57,15 @@ pub(crate) struct AcpSpec {
 pub(crate) struct AcpProbe {
     pub version: Option<String>,
     pub models: Vec<ModelOption>,
+    pub session_id: Option<String>,
+}
+
+/// Result of [`models`]: dynamic model choices plus the session id opened for the probe (when
+/// one was created), so backends can clean up saved session files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ModelsProbe {
+    pub models: Vec<ModelOption>,
+    pub session_id: Option<String>,
 }
 
 /// Result of [`status`]: the [`BackendStatus`] plus whether ACP `initialize` succeeded.
@@ -137,9 +152,12 @@ pub(crate) async fn models(
     backend: AiBackend,
     probe_args: &[OsString],
     extra_vars: Vec<(OsString, OsString)>,
-) -> Vec<ModelOption> {
+) -> ModelsProbe {
     let Ok(program) = env.program(backend) else {
-        return Vec::new();
+        return ModelsProbe {
+            models: Vec::new(),
+            session_id: None,
+        };
     };
     let mut vars = env.vars_for(&program);
     vars.extend(extra_vars);
@@ -148,8 +166,14 @@ pub(crate) async fn models(
         .unwrap_or_else(|_| std::env::temp_dir());
 
     match probe(backend, &program, probe_args, &cwd, &vars, true).await {
-        Ok(probe) => probe.models,
-        Err(_) => Vec::new(),
+        Ok(probe) => ModelsProbe {
+            models: probe.models,
+            session_id: probe.session_id,
+        },
+        Err(_) => ModelsProbe {
+            models: Vec::new(),
+            session_id: None,
+        },
     }
 }
 
@@ -205,16 +229,23 @@ pub(crate) async fn probe(
             parse_version(&info.version)
                 .or_else(|| (!info.version.is_empty()).then_some(info.version))
         });
-        let models = if open_session {
+        let (models, session_id) = if open_session {
             let session = cx
                 .send_request(NewSessionRequest::new(cwd_owned).mcp_servers(vec![]))
                 .block_task()
                 .await?;
-            models_from_config_options(session.config_options.as_deref().unwrap_or(&[]))
+            (
+                models_from_config_options(session.config_options.as_deref().unwrap_or(&[])),
+                Some(session.session_id.0.to_string()),
+            )
         } else {
-            Vec::new()
+            (Vec::new(), None)
         };
-        Ok(AcpProbe { version, models })
+        Ok(AcpProbe {
+            version,
+            models,
+            session_id,
+        })
     });
 
     let outcome = timeout(STATUS_PROBE_TIMEOUT, session_fut).await;
@@ -256,152 +287,168 @@ where
     Run::start(move |stop, events| async move {
         let prepared = prepare(&env, backend, &task)?;
         let spec = build_spec(&task, &prepared).await?;
+        let AcpSpec {
+            args,
+            vars,
+            cwd,
+            keep_dir,
+            cleanup_session,
+        } = spec;
         let deadline = Instant::now() + task.limits.total;
         progress(&events, Event::Started);
 
+        let session_slot: Arc<Mutex<Option<SessionId>>> = Arc::new(Mutex::new(None));
         let launch = Launch {
             backend,
             program: prepared.program,
-            args: spec.args,
+            args,
             stdin: Vec::new(),
-            cwd: spec.cwd.clone(),
-            vars: spec.vars,
+            cwd: cwd.clone(),
+            vars,
         };
-        let mut child = spawn(&launch).await?;
-        let mut group = Group::new(&child);
-        let stderr_task = child
-            .stderr
-            .take()
-            .map(|err| tokio::spawn(read_tail(err, STDERR_TAIL)));
+        let result: Result<Answer, AiError> = async {
+            let mut child = spawn(&launch).await?;
+            let mut group = Group::new(&child);
+            let stderr_task = child
+                .stderr
+                .take()
+                .map(|err| tokio::spawn(read_tail(err, STDERR_TAIL)));
 
-        let transport = match build_transport(&mut child, &task.limits) {
-            Some(t) => t,
-            None => {
-                group.stop(&mut child, task.limits.stop_grace).await;
-                return Err(AiError::Failed(FailKind::CouldNotStart));
-            }
-        };
-
-        let answer_buf = Arc::new(Mutex::new(String::new()));
-        let active_model = Arc::new(Mutex::new(None));
-        let session_slot: Arc<Mutex<Option<SessionId>>> = Arc::new(Mutex::new(None));
-        let too_long = Arc::clone(&transport.too_long);
-        let bad_utf8 = Arc::clone(&transport.bad_utf8);
-        let activity = Arc::clone(&transport.activity);
-
-        let allow_tools = task.workspace.is_some();
-        let client = Client
-            .v1()
-            .name("hyperbox")
-            .on_receive_notification(
-                {
-                    let events = events.clone();
-                    let answer_buf = Arc::clone(&answer_buf);
-                    let active_model = Arc::clone(&active_model);
-                    async move |notif: SessionNotification, _cx| {
-                        handle_notification(notif, &answer_buf, &active_model, &events);
-                        Ok(())
-                    }
-                },
-                agent_client_protocol::on_receive_notification!(),
-            )
-            .on_receive_request(
-                async move |req: RequestPermissionRequest, responder, _cx| {
-                    responder.respond(permission_response(&req.options, allow_tools))
-                },
-                agent_client_protocol::on_receive_request!(),
-            );
-
-        let cwd = spec.cwd;
-        let prompt_blocks = build_prompt_blocks(&task, &prepared.schema);
-        let requested_model = task.model.clone();
-        let stop_inner = stop.clone();
-        let activity_inner = Arc::clone(&activity);
-        let idle_limit = task.limits.idle;
-        let session_slot_inner = Arc::clone(&session_slot);
-        let active_model_inner = Arc::clone(&active_model);
-
-        let session_fut = client.connect_with(transport.lines, async move |cx| {
-            let prompt_work = run_session(
-                &cx,
-                cwd,
-                prompt_blocks,
-                requested_model,
-                &session_slot_inner,
-                &active_model_inner,
-            );
-            tokio::pin!(prompt_work);
-            let mut idle_deadline = Instant::now() + idle_limit;
-            loop {
-                tokio::select! {
-                    biased;
-                    _ = stop_inner.cancelled() => {
-                        let sid = session_slot_inner.lock().unwrap().clone();
-                        if let Some(session_id) = sid {
-                            let _ = cx.send_notification(CancelNotification::new(session_id));
-                            tokio::time::sleep(CANCEL_FLUSH_WAIT).await;
-                        }
-                        return Ok(Err(AiError::Cancelled));
-                    }
-                    _ = sleep_until(deadline) => return Ok(Err(AiError::Timeout { idle: false })),
-                    _ = sleep_until(idle_deadline) => return Ok(Err(AiError::Timeout { idle: true })),
-                    _ = activity_inner.notified() => {
-                        idle_deadline = Instant::now() + idle_limit;
-                    }
-                    result = &mut prompt_work => return result.map(Ok),
+            let transport = match build_transport(&mut child, &task.limits) {
+                Some(t) => t,
+                None => {
+                    group.stop(&mut child, task.limits.stop_grace).await;
+                    return Err(AiError::Failed(FailKind::CouldNotStart));
                 }
+            };
+
+            let answer_buf = Arc::new(Mutex::new(String::new()));
+            let active_model = Arc::new(Mutex::new(None));
+            let too_long = Arc::clone(&transport.too_long);
+            let bad_utf8 = Arc::clone(&transport.bad_utf8);
+            let activity = Arc::clone(&transport.activity);
+
+            let allow_tools = task.workspace.is_some();
+            let client = Client
+                .v1()
+                .name("hyperbox")
+                .on_receive_notification(
+                    {
+                        let events = events.clone();
+                        let answer_buf = Arc::clone(&answer_buf);
+                        let active_model = Arc::clone(&active_model);
+                        async move |notif: SessionNotification, _cx| {
+                            handle_notification(notif, &answer_buf, &active_model, &events);
+                            Ok(())
+                        }
+                    },
+                    agent_client_protocol::on_receive_notification!(),
+                )
+                .on_receive_request(
+                    async move |req: RequestPermissionRequest, responder, _cx| {
+                        responder.respond(permission_response(&req.options, allow_tools))
+                    },
+                    agent_client_protocol::on_receive_request!(),
+                );
+
+            let prompt_blocks = build_prompt_blocks(&task, &prepared.schema);
+            let requested_model = task.model.clone();
+            let stop_inner = stop.clone();
+            let activity_inner = Arc::clone(&activity);
+            let idle_limit = task.limits.idle;
+            let session_slot_inner = Arc::clone(&session_slot);
+            let active_model_inner = Arc::clone(&active_model);
+
+            let session_fut = client.connect_with(transport.lines, async move |cx| {
+                let prompt_work = run_session(
+                    &cx,
+                    cwd,
+                    prompt_blocks,
+                    requested_model,
+                    &session_slot_inner,
+                    &active_model_inner,
+                );
+                tokio::pin!(prompt_work);
+                let mut idle_deadline = Instant::now() + idle_limit;
+                loop {
+                    tokio::select! {
+                        biased;
+                        _ = stop_inner.cancelled() => {
+                            let sid = session_slot_inner.lock().unwrap().clone();
+                            if let Some(session_id) = sid {
+                                let _ = cx.send_notification(CancelNotification::new(session_id));
+                                tokio::time::sleep(CANCEL_FLUSH_WAIT).await;
+                            }
+                            return Ok(Err(AiError::Cancelled));
+                        }
+                        _ = sleep_until(deadline) => return Ok(Err(AiError::Timeout { idle: false })),
+                        _ = sleep_until(idle_deadline) => return Ok(Err(AiError::Timeout { idle: true })),
+                        _ = activity_inner.notified() => {
+                            idle_deadline = Instant::now() + idle_limit;
+                        }
+                        result = &mut prompt_work => return result.map(Ok),
+                    }
+                }
+            });
+
+            // Guard connect_with shutdown so an agent that holds pipes open cannot hang past deadline.
+            let outcome = tokio::select! {
+                biased;
+                res = session_fut => Some(res),
+                _ = sleep_until(deadline + Duration::from_secs(2)) => None,
+            };
+
+            let run_err = match &outcome {
+                Some(Ok(Err(err))) => Some(err.clone()),
+                None => Some(AiError::Timeout { idle: false }),
+                _ => None,
+            };
+
+            let exit = if let Some(err) = run_err {
+                group.stop(&mut child, task.limits.stop_grace).await;
+                log_stderr(backend, stderr_task).await;
+                return Err(err);
+            } else if too_long.load(Ordering::Acquire) {
+                group.stop(&mut child, task.limits.stop_grace).await;
+                log_stderr(backend, stderr_task).await;
+                return Err(AiError::Failed(FailKind::OutputTooLarge));
+            } else if bad_utf8.load(Ordering::Acquire) {
+                group.stop(&mut child, task.limits.stop_grace).await;
+                log_stderr(backend, stderr_task).await;
+                return Err(AiError::Failed(FailKind::BadOutput));
+            } else {
+                finish_child(&mut child, &mut group, deadline, task.limits.stop_grace).await
+            };
+            let stderr = log_stderr(backend, stderr_task).await;
+
+            let stop_reason = match outcome {
+                Some(Ok(Ok(reason))) => reason,
+                Some(Err(err)) => return Err(classify_acp_error(&err, &stderr, exit)),
+                None | Some(Ok(Err(_))) => unreachable!("handled above"),
+            };
+
+            if stop_reason == StopReason::Refusal {
+                return Err(AiError::NoAnswer);
             }
-        });
-
-        // Guard connect_with shutdown so an agent that holds pipes open cannot hang past deadline.
-        let outcome = tokio::select! {
-            biased;
-            res = session_fut => Some(res),
-            _ = sleep_until(deadline + Duration::from_secs(2)) => None,
-        };
-
-        let run_err = match &outcome {
-            Some(Ok(Err(err))) => Some(err.clone()),
-            None => Some(AiError::Timeout { idle: false }),
-            _ => None,
-        };
-
-        let exit = if let Some(err) = run_err {
-            group.stop(&mut child, task.limits.stop_grace).await;
-            log_stderr(backend, stderr_task).await;
-            return Err(err);
-        } else if too_long.load(Ordering::Acquire) {
-            group.stop(&mut child, task.limits.stop_grace).await;
-            log_stderr(backend, stderr_task).await;
-            return Err(AiError::Failed(FailKind::OutputTooLarge));
-        } else if bad_utf8.load(Ordering::Acquire) {
-            group.stop(&mut child, task.limits.stop_grace).await;
-            log_stderr(backend, stderr_task).await;
-            return Err(AiError::Failed(FailKind::BadOutput));
-        } else {
-            finish_child(&mut child, &mut group, deadline, task.limits.stop_grace).await
-        };
-        let stderr = log_stderr(backend, stderr_task).await;
-
-        let stop_reason = match outcome {
-            Some(Ok(Ok(reason))) => reason,
-            Some(Err(err)) => return Err(classify_acp_error(&err, &stderr, exit)),
-            None | Some(Ok(Err(_))) => unreachable!("handled above"),
-        };
-
-        if stop_reason == StopReason::Refusal {
-            return Err(AiError::NoAnswer);
+            let raw = answer_buf.lock().unwrap().clone();
+            let Some(value) = parse_json_answer(&raw) else {
+                if let Some(classified) = classify_text(&raw).or_else(|| classify_text(&stderr)) {
+                    return Err(classified);
+                }
+                return Err(AiError::NoAnswer);
+            };
+            check_answer(&task.schema, &value).map_err(AiError::InvalidAnswer)?;
+            let model = active_model.lock().unwrap().clone();
+            Ok(Answer { value, model })
         }
-        let raw = answer_buf.lock().unwrap().clone();
-        let Some(value) = parse_json_answer(&raw) else {
-            if let Some(classified) = classify_text(&raw).or_else(|| classify_text(&stderr)) {
-                return Err(classified);
-            }
-            return Err(AiError::NoAnswer);
-        };
-        check_answer(&task.schema, &value).map_err(AiError::InvalidAnswer)?;
-        let model = active_model.lock().unwrap().clone();
-        Ok(Answer { value, model })
+        .await;
+
+        let sid = session_slot.lock().unwrap().clone();
+        if let (Some(cleanup), Some(session_id)) = (cleanup_session, sid) {
+            cleanup(session_id.0.to_string()).await;
+        }
+        drop(keep_dir);
+        result
     })
 }
 
@@ -1037,6 +1084,8 @@ done
                     args: vec![OsString::from("acp"), OsString::from("--pure")],
                     vars: prep.vars.clone(),
                     cwd: prep.cwd.clone(),
+                    keep_dir: None,
+                    cleanup_session: None,
                 })
             })
         });
@@ -1128,6 +1177,8 @@ done
                     args: vec![OsString::from("acp")],
                     vars: prep.vars.clone(),
                     cwd: prep.cwd.clone(),
+                    keep_dir: None,
+                    cleanup_session: None,
                 })
             })
         })
@@ -1146,6 +1197,8 @@ done
                     args: vec![OsString::from("acp")],
                     vars: prep.vars.clone(),
                     cwd: prep.cwd.clone(),
+                    keep_dir: None,
+                    cleanup_session: None,
                 })
             })
         })
@@ -1214,8 +1267,9 @@ done
             vec![],
         )
         .await;
+        assert_eq!(dynamic.session_id.as_deref(), Some("s-1"));
         assert_eq!(
-            dynamic,
+            dynamic.models,
             vec![
                 ModelOption {
                     id: None,
@@ -1266,6 +1320,8 @@ done
                     args: vec![OsString::from("acp")],
                     vars: prep.vars.clone(),
                     cwd: prep.cwd.clone(),
+                    keep_dir: None,
+                    cleanup_session: None,
                 })
             })
         })
@@ -1342,6 +1398,8 @@ done
                     args: vec![OsString::from("acp")],
                     vars: prep.vars.clone(),
                     cwd: prep.cwd.clone(),
+                    keep_dir: None,
+                    cleanup_session: None,
                 })
             })
         });
@@ -1418,6 +1476,8 @@ done
                     args: vec![OsString::from("acp")],
                     vars: prep.vars.clone(),
                     cwd: prep.cwd.clone(),
+                    keep_dir: None,
+                    cleanup_session: None,
                 })
             })
         })
@@ -1452,6 +1512,8 @@ done
                     args: vec![OsString::from("acp")],
                     vars: prep.vars.clone(),
                     cwd: prep.cwd.clone(),
+                    keep_dir: None,
+                    cleanup_session: None,
                 })
             })
         })
@@ -1496,6 +1558,8 @@ done
                     args: vec![OsString::from("acp")],
                     vars: prep.vars.clone(),
                     cwd: prep.cwd.clone(),
+                    keep_dir: None,
+                    cleanup_session: None,
                 })
             })
         })
@@ -1530,6 +1594,8 @@ done
                     args: vec![OsString::from("acp")],
                     vars: prep.vars.clone(),
                     cwd: prep.cwd.clone(),
+                    keep_dir: None,
+                    cleanup_session: None,
                 })
             })
         })

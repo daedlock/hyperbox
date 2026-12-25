@@ -25,8 +25,15 @@ if [ "$1" = "models" ]; then
   printf 'gemini-4-neon-high\tGemini Neon (High)\ngemini-4-carbon-medium\tGemini Carbon (Medium)\n'
   exit 0
 fi
+if [ "$1" = "conversations" ] && [ "$2" = "clean" ]; then
+  printf '%s\n' "$@" >> "$FAKE_LOG/cleaned"
+  exit 0
+fi
 printf '%s\n' "$@" > "$FAKE_LOG/args"
 pwd > "$FAKE_LOG/cwd"
+if [ -f .agents/agents/hyperbox-text.md ]; then
+  cp .agents/agents/hyperbox-text.md "$FAKE_LOG/agent_md"
+fi
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "$FAKE_LOG/rpc"
   id=$(printf '%s\n' "$line" | sed -n -E 's/.*"id":("[^"]*"|[0-9]+).*/\1/p')
@@ -50,6 +57,9 @@ async fn status_uses_initialize_and_models_cli_without_writing_home() {
       printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{},"agentInfo":{"name":"Antigravity ACP Server","version":"1.6.1"}}}\n' "$id"
       ;;
     *'"method":"session/new"'*)
+      mkdir -p "$HOME/.gemini/antigravity-cli/brain/ses_1" "$HOME/.gemini/antigravity-cli/conversations"
+      printf '{}\n' > "$HOME/.gemini/antigravity-cli/brain/ses_1/transcript.jsonl"
+      printf 'db' > "$HOME/.gemini/antigravity-cli/conversations/ses_1.db"
       printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"ses_1","configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"gemini-4-neon","options":[{"value":"gemini-4-neon","name":"Gemini Neon"},{"value":"gemini-4-carbon","name":"Gemini Carbon"}]}]}}\n' "$id"
       ;;"#,
         ),
@@ -100,6 +110,13 @@ async fn status_uses_initialize_and_models_cli_without_writing_home() {
         ]
     );
     assert!(settings_path.exists());
+    assert!(fake.read("cleaned").contains("ses_1"));
+    assert!(!home.join(".gemini/antigravity-cli/brain/ses_1").exists());
+    assert!(
+        !home
+            .join(".gemini/antigravity-cli/conversations/ses_1.db")
+            .exists()
+    );
 }
 
 #[tokio::test]
@@ -219,6 +236,9 @@ async fn run_without_workspace_writes_isolated_profile_agent_and_refuses_permiss
       printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{}}}\n' "$id"
       ;;
     *'"method":"session/new"'*)
+      mkdir -p "$HOME/.gemini/antigravity-cli/brain/ses_1/.system_generated/logs" "$HOME/.gemini/antigravity-cli/conversations"
+      printf '{}\n' > "$HOME/.gemini/antigravity-cli/brain/ses_1/.system_generated/logs/transcript.jsonl"
+      printf 'db' > "$HOME/.gemini/antigravity-cli/conversations/ses_1.db"
       printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"ses_1","configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"gemini-4-neon","options":[{"value":"gemini-4-neon","name":"Gemini Neon"},{"value":"gemini-4-carbon","name":"Gemini Carbon"}]}]}}\n' "$id"
       ;;
     *'"method":"session/set_config_option"'*)
@@ -257,11 +277,20 @@ async fn run_without_workspace_writes_isolated_profile_agent_and_refuses_permiss
     );
     let cwd = fake.read("cwd");
     let cwd = cwd.trim();
-    assert!(cwd.ends_with("work/agy"));
-    let agent_md =
-        std::fs::read_to_string(std::path::Path::new(cwd).join(".agents/agents/hyperbox-text.md"))
-            .unwrap();
+    assert!(cwd.contains("work/files/agy-run-"), "{cwd}");
+    assert!(
+        !std::path::Path::new(cwd).exists(),
+        "run dir cleaned: {cwd}"
+    );
+    let agent_md = fake.read("agent_md");
     assert!(agent_md.contains("tools: []"), "{agent_md}");
+    assert!(fake.read("cleaned").contains("ses_1"));
+    assert!(!home.join(".gemini/antigravity-cli/brain/ses_1").exists());
+    assert!(
+        !home
+            .join(".gemini/antigravity-cli/conversations/ses_1.db")
+            .exists()
+    );
 
     let settings_path = home.join(".gemini/antigravity-cli/hyperbox-isolated/settings.json");
     let settings: Value =
@@ -309,11 +338,15 @@ async fn run_refuses_when_plugins_hooks_outdated_or_profile_write_fails() {
     assert!(!err.retryable());
     assert!(fake.read("rpc").is_empty());
 
-    // Global ~/.gemini/config/hooks.json -> refuses run with PluginsEnabled before spawning ACP.
+    // Global ~/.gemini/config/hooks.json with active entries -> refuses run with PluginsEnabled before spawning ACP.
     fake.backend("agy", &fake_agy_acp(""));
     let hooks_dir = home.join(".gemini/config");
     std::fs::create_dir_all(&hooks_dir).unwrap();
-    std::fs::write(hooks_dir.join("hooks.json"), "{}").unwrap();
+    std::fs::write(
+        hooks_dir.join("hooks.json"),
+        r#"{"rtk-rewrite":{"PreToolUse":[{"matcher":"run_command"}]}}"#,
+    )
+    .unwrap();
     let err = driver(AiBackend::Antigravity, fake.env().set_var("HOME", &home))
         .run(task())
         .finish()
@@ -473,4 +506,272 @@ async fn custom_wrapper_command_runs_status_and_preflight_checks() {
     assert!(status.ready(), "{status:?}");
     let answer = drv.run(task()).finish().await.expect("wrapped run");
     assert_eq!(answer.value, json!({"name": "Lina", "html": "<p>Lina</p>"}));
+}
+
+#[tokio::test]
+async fn concurrent_status_and_models_do_not_delete_running_agent_file() {
+    let fake = Fake::new();
+    let home = fake.root.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let go_file = fake.root.path().join("go");
+    fake.backend(
+        "agy",
+        &format!(
+            r#"if [ "$1" = "--version" ]; then
+  printf '1.6.1\n'
+  exit 0
+fi
+if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
+  printf '[]\n'
+  exit 0
+fi
+if [ "$1" = "models" ]; then
+  printf 'gemini-4-neon-high\tGemini Neon (High)\n'
+  exit 0
+fi
+if [ "$1" = "conversations" ] && [ "$2" = "clean" ]; then
+  printf '%s\n' "$@" >> "$FAKE_LOG/cleaned"
+  exit 0
+fi
+is_run=0
+for arg in "$@"; do
+  if [ "$arg" = "--agent" ]; then
+    is_run=1
+  fi
+done
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n -E 's/.*"id":("[^"]*"|[0-9]+).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{{"jsonrpc":"2.0","id":%s,"result":{{"protocolVersion":1,"agentCapabilities":{{}}}}}}\n' "$id"
+      ;;
+    *'"method":"session/new"'*)
+      if [ "$is_run" = "1" ]; then
+        printf 'ready\n' > "$FAKE_LOG/run_ready"
+        while [ ! -f '{}' ]; do
+          sleep 0.02
+        done
+        if [ -f .agents/agents/hyperbox-text.md ]; then
+          cp .agents/agents/hyperbox-text.md "$FAKE_LOG/run_agent_md"
+        fi
+        pwd > "$FAKE_LOG/run_cwd"
+      fi
+      printf '{{"jsonrpc":"2.0","id":%s,"result":{{"sessionId":"ses_race","configOptions":[{{"id":"model","name":"Model","category":"model","type":"select","currentValue":"gemini-4-neon","options":[{{"value":"gemini-4-neon","name":"Gemini Neon"}}]}}]}}}}\n' "$id"
+      ;;
+    *'"method":"session/prompt"'*)
+      printf '{{"jsonrpc":"2.0","method":"session/update","params":{{"sessionId":"ses_race","update":{{"sessionUpdate":"agent_message_chunk","content":{{"type":"text","text":"{{\\"name\\":\\"Lina\\",\\"html\\":\\"<p>Lina</p>\\"}}"}}}}}}}}\n'
+      printf '{{"jsonrpc":"2.0","id":%s,"result":{{"stopReason":"end_turn"}}}}\n' "$id"
+      ;;
+  esac
+done
+"#,
+            go_file.display()
+        ),
+    );
+
+    let env = fake.env().set_var("HOME", &home);
+    let drv = driver(AiBackend::Antigravity, env);
+    let run = drv.run(task());
+    fake.wait_for("run_ready").await;
+
+    // Leave a marker in `work/agy` so we confirm `status()` and `models()` really emptied it.
+    let shared_marker = fake.work.join("agy").join("stale-marker");
+    std::fs::write(&shared_marker, "x").unwrap();
+    assert!(drv.status().await.ready());
+    assert!(!shared_marker.exists());
+
+    std::fs::write(&shared_marker, "x").unwrap();
+    assert!(!drv.models().await.is_empty());
+    assert!(!shared_marker.exists());
+
+    std::fs::write(&go_file, "go").unwrap();
+    let answer = run.finish().await.expect("run completes");
+    assert_eq!(answer.value, json!({"name": "Lina", "html": "<p>Lina</p>"}));
+
+    let agent_md = fake.read("run_agent_md");
+    assert!(agent_md.contains("tools: []"), "{agent_md}");
+    let run_cwd = fake.read("run_cwd");
+    let run_cwd = run_cwd.trim();
+    assert!(run_cwd.contains("work/files/agy-run-"), "{run_cwd}");
+    assert!(!std::path::Path::new(run_cwd).exists());
+}
+
+#[tokio::test]
+async fn status_and_models_block_on_enabled_plugins_or_active_hooks_and_allow_empty_hooks_json() {
+    let fake = Fake::new();
+    let home = fake.root.path().join("home");
+    let hooks_dir = home.join(".gemini/config");
+    std::fs::create_dir_all(&hooks_dir).unwrap();
+    let hooks_path = hooks_dir.join("hooks.json");
+    let env = fake.env().set_var("HOME", &home);
+    let drv = driver(AiBackend::Antigravity, env);
+
+    let session_rpc = r#"    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{}}}\n' "$id"
+      ;;
+    *'"method":"session/new"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"ses_1","configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"gemini-4-neon","options":[{"value":"gemini-4-neon","name":"Gemini Neon"}]}]}}\n' "$id"
+      ;;
+    *'"method":"session/prompt"'*)
+      printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses_1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"{\\"name\\":\\"Lina\\",\\"html\\":\\"<p>Lina</p>\\"}"}}}}\n'
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
+      ;;"#;
+
+    // Enabled plugin -> status not Ready, models() empty without session/new.
+    fake.backend(
+        "agy",
+        &fake_agy_acp_with(
+            "1.6.1",
+            r#"[{"name":"personal","enabled":true,"hooks":["rtk-rewrite"]}]"#,
+            session_rpc,
+        ),
+    );
+    let status = drv.status().await;
+    assert_eq!(status.signed_in, SignIn::Unknown);
+    assert!(!status.ready());
+    let _ = std::fs::remove_file(fake.log.join("rpc"));
+    assert!(drv.models().await.is_empty());
+    assert!(!fake.read("rpc").contains("\"method\":\"session/new\""));
+
+    // Active hooks.json -> status not Ready, models() empty without session/new, run refused.
+    fake.backend("agy", &fake_agy_acp(session_rpc));
+    std::fs::write(
+        &hooks_path,
+        r#"{"rtk-rewrite":{"PreToolUse":[{"matcher":"run_command"}]}}"#,
+    )
+    .unwrap();
+    let status = drv.status().await;
+    assert_eq!(status.signed_in, SignIn::Unknown);
+    assert!(!status.ready());
+    let _ = std::fs::remove_file(fake.log.join("rpc"));
+    assert!(drv.models().await.is_empty());
+    assert!(!fake.read("rpc").contains("\"method\":\"session/new\""));
+    assert_eq!(
+        drv.run(task()).finish().await.unwrap_err(),
+        AiError::Failed(FailKind::PluginsEnabled)
+    );
+
+    // Invalid JSON in hooks.json -> fails closed.
+    std::fs::write(&hooks_path, "{invalid").unwrap();
+    assert!(!drv.status().await.ready());
+    assert_eq!(
+        drv.run(task()).finish().await.unwrap_err(),
+        AiError::Failed(FailKind::PluginsEnabled)
+    );
+
+    // Empty hooks.json objects/arrays -> allowed for status, models, and run.
+    for empty in ["{}", r#"{"hooks":{"PreToolUse":[]}}"#] {
+        std::fs::write(&hooks_path, empty).unwrap();
+        let status = drv.status().await;
+        assert!(status.ready(), "{empty}: {status:?}");
+        assert!(!drv.models().await.is_empty(), "{empty}");
+        assert!(drv.run(task()).finish().await.is_ok(), "{empty}");
+    }
+    std::fs::remove_file(&hooks_path).unwrap();
+
+    // `agy plugin list --json` exits non-zero -> status not Ready, models() empty.
+    fake.backend(
+        "agy",
+        r#"if [ "$1" = "--version" ]; then
+  printf '1.6.1\n'
+  exit 0
+fi
+if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
+  exit 1
+fi
+if [ "$1" = "models" ]; then
+  printf 'gemini-4-neon-high\tGemini Neon (High)\n'
+  exit 0
+fi
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n -E 's/.*"id":("[^"]*"|[0-9]+).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{}}}\n' "$id"
+      ;;
+  esac
+done
+"#,
+    );
+    assert!(!drv.status().await.ready());
+    assert!(drv.models().await.is_empty());
+}
+
+#[tokio::test]
+async fn version_1_6_0_is_refused_as_outdated() {
+    let fake = Fake::new();
+    let home = fake.root.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    fake.backend(
+        "agy",
+        &fake_agy_acp_with(
+            "1.6.0",
+            "[]",
+            r#"    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{}}}\n' "$id"
+      ;;
+    *'"method":"session/new"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"ses_old","configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"gemini-4-neon","options":[{"value":"gemini-4-neon","name":"Gemini Neon"}]}]}}\n' "$id"
+      ;;"#,
+        ),
+    );
+    let drv = driver(AiBackend::Antigravity, fake.env().set_var("HOME", &home));
+    let status = drv.status().await;
+    assert_eq!(status.signed_in, SignIn::Unknown);
+    assert!(!status.ready());
+    assert!(drv.models().await.is_empty());
+    assert_eq!(
+        drv.run(task()).finish().await.unwrap_err(),
+        AiError::Failed(FailKind::Outdated)
+    );
+}
+
+#[tokio::test]
+async fn cancelled_run_cleans_up_session_artifacts_and_run_dir() {
+    let fake = Fake::new();
+    let home = fake.root.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    fake.backend(
+        "agy",
+        &fake_agy_acp(
+            r#"    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{}}}\n' "$id"
+      ;;
+    *'"method":"session/new"'*)
+      mkdir -p "$HOME/.gemini/antigravity-cli/brain/ses_cancel" "$HOME/.gemini/antigravity-cli/conversations"
+      printf '{}\n' > "$HOME/.gemini/antigravity-cli/brain/ses_cancel/transcript.jsonl"
+      printf 'db' > "$HOME/.gemini/antigravity-cli/conversations/ses_cancel.db"
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"ses_cancel"}}\n' "$id"
+      printf 'started\n' > "$FAKE_LOG/session_started"
+      ;;
+    *'"method":"session/prompt"'*)
+      sleep 10
+      ;;"#,
+        ),
+    );
+    let drv = driver(AiBackend::Antigravity, fake.env().set_var("HOME", &home));
+    let run = drv.run(task());
+    let stop = run.stop_handle();
+    fake.wait_for("session_started").await;
+    stop.stop();
+
+    assert_eq!(run.finish().await.unwrap_err(), AiError::Cancelled);
+    let cwd = fake.read("cwd");
+    let cwd = cwd.trim();
+    assert!(cwd.contains("work/files/agy-run-"), "{cwd}");
+    assert!(
+        !std::path::Path::new(cwd).exists(),
+        "run dir cleaned: {cwd}"
+    );
+    assert!(fake.read("cleaned").contains("ses_cancel"));
+    assert!(
+        !home
+            .join(".gemini/antigravity-cli/brain/ses_cancel")
+            .exists()
+    );
+    assert!(
+        !home
+            .join(".gemini/antigravity-cli/conversations/ses_cancel.db")
+            .exists()
+    );
 }

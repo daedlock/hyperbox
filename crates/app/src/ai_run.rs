@@ -296,7 +296,7 @@ pub fn error_text(backend: AiBackend, error: &AiError, thing: &str) -> String {
         }
         AiError::Failed(FailKind::PluginsEnabled) => match backend {
             AiBackend::Antigravity => format!(
-                "{name} has hooks or plugins turned on. Hyperbox does not run them. Turn them off with `agy plugin disable`, then try again."
+                "{name} has hooks or plugins turned on. Hyperbox does not run them. Disable plugins with `agy plugin disable` and remove hooks from `hooks.json`, then try again."
             ),
             _ => format!(
                 "{name} has hooks or plugins turned on. Hyperbox does not run them. Turn them off, then try again."
@@ -397,7 +397,7 @@ mod tests {
                 &AiError::Failed(FailKind::PluginsEnabled),
                 "signature"
             ),
-            "Antigravity has hooks or plugins turned on. Hyperbox does not run them. Turn them off with `agy plugin disable`, then try again."
+            "Antigravity has hooks or plugins turned on. Hyperbox does not run them. Disable plugins with `agy plugin disable` and remove hooks from `hooks.json`, then try again."
         );
         for e in [
             AiError::NotInstalled,

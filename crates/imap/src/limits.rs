@@ -25,7 +25,11 @@ pub(crate) const THROTTLE_SECS: u64 = 60;
 /// A budget that no account reaches: units per second and burst.
 const UNLIMITED: f64 = 1e12;
 
-/// `UID SEARCH` forms that a server can reject with `BAD` (unknown key or parameter).
+/// How many times in a row a server answers "try again later" to `UID SEARCH HEADER Message-ID`,
+/// while its other searches work, before the search counts as refused.
+const BUSY_MESSAGE_ID_SEARCHES: u8 = 3;
+
+/// `UID SEARCH` forms that a server can refuse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum SearchForm {
@@ -46,8 +50,10 @@ pub(crate) struct Limits {
     /// The server refused this password as SASL PLAIN and took it with LOGIN: the next
     /// connections start with LOGIN, so a server never counts a refused sign-in for each one.
     login_only: AtomicBool,
-    /// Bitmask of [`SearchForm`] values this server rejected with `BAD`.
+    /// Bitmask of [`SearchForm`] values this server refused.
     refused_search: AtomicU8,
+    /// "Try again later" answers to `UID SEARCH HEADER Message-ID` since the last one that worked.
+    busy_message_id_searches: AtomicU8,
 }
 
 impl Limits {
@@ -58,6 +64,7 @@ impl Limits {
             bytes: Limiter::new(budget(limits.bytes)),
             login_only: AtomicBool::new(false),
             refused_search: AtomicU8::new(0),
+            busy_message_id_searches: AtomicU8::new(0),
         }
     }
 
@@ -82,6 +89,18 @@ impl Limits {
 
     pub(crate) fn set_search_refused(&self, form: SearchForm) {
         self.refused_search.fetch_or(form as u8, Ordering::Relaxed);
+    }
+
+    /// Counts one more busy answer; true when there were enough in a row to stop asking.
+    pub(crate) fn message_id_search_busy(&self) -> bool {
+        self.busy_message_id_searches
+            .fetch_add(1, Ordering::Relaxed)
+            .saturating_add(1)
+            >= BUSY_MESSAGE_ID_SEARCHES
+    }
+
+    pub(crate) fn message_id_search_worked(&self) {
+        self.busy_message_id_searches.store(0, Ordering::Relaxed);
     }
 
     /// Before a command: waits while a throttle holds the account, then for one command unit

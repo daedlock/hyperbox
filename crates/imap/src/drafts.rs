@@ -207,14 +207,13 @@ async fn owned(
 }
 
 /// Finds UIDs in the selected Drafts folder whose Message-ID contains `message_id`. Falls back
-/// to scanning Drafts headers with `UID FETCH 1:*` when the server refuses `UID SEARCH HEADER`
-/// with `BAD`.
+/// to scanning Drafts headers with `UID FETCH 1:*` when the server refuses `UID SEARCH HEADER`.
 async fn find_draft_uids(session: &mut Session, exists: u32, message_id: &str) -> Result<Vec<u32>> {
     if !session.search_refused(SearchForm::Header) {
         let search = Command::search()
             .raw("HEADER Message-ID")
             .string(message_id);
-        if let Some(uids) = session.try_uid_search(search).await? {
+        if let Some(uids) = session.try_message_id_search(search).await? {
             return Ok(uids);
         }
         log::info!(

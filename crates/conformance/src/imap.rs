@@ -82,8 +82,10 @@ pub struct Server {
     /// (iCloud).
     pub search_omits_empty: bool,
     /// Uppercase search keys (e.g. `"OR"`, `"HEADER"`, `"UID"`, `"SINCE"`) that `UID SEARCH`
-    /// refuses with `BAD invalid command or parameters`.
+    /// refuses with `search_refusal`.
     pub reject_search_keys: Vec<String>,
+    /// The answer to a search with one of `reject_search_keys`.
+    pub search_refusal: String,
     /// Sent right after the STARTTLS answer, before the TLS handshake.
     pub inject_after_starttls: Option<String>,
     /// Untagged lines sent before every tagged answer (unsolicited EXISTS, FETCH…).
@@ -246,6 +248,7 @@ impl FakeImap {
             offer_starttls: true,
             search_omits_empty: false,
             reject_search_keys: Vec::new(),
+            search_refusal: "BAD invalid command or parameters".into(),
             inject_after_starttls: None,
             noise: Vec::new(),
             idle_noise: Vec::new(),
@@ -734,7 +737,7 @@ fn handle(server: &mut Server, conn: &mut Conn, tag: &str, args: &[Tok]) -> (Str
         "UID FETCH" => out += &fetch(server, conn, tag, rest),
         "UID SEARCH" => {
             if uses_rejected_key(rest, &server.reject_search_keys) {
-                out += &format!("{tag} BAD invalid command or parameters\r\n");
+                out += &format!("{tag} {}\r\n", server.search_refusal);
             } else {
                 let path = conn.selected.clone().unwrap();
                 let mailbox = server.mailbox(&path);

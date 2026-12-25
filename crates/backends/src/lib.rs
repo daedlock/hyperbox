@@ -42,7 +42,7 @@ use hyperbox_graph::{ConsentPage, Graph, GraphMail, MailboxLimit};
 use hyperbox_imap::setup::gmail_settings;
 use hyperbox_imap::{Credentials, ImapSettings, ImapSource, Sasl, SmtpSubmission};
 use hyperbox_jmap::Jmap;
-use hyperbox_proton::{ProtonCalendar, ProtonMail};
+use hyperbox_proton::{ProtonCalendar, ProtonClient, ProtonMail};
 use url::Url;
 
 use alias_relay::AliasRelaySubmission;
@@ -81,6 +81,8 @@ pub struct Backends {
     pins: Mutex<HashMap<AccountId, Arc<AccountPins>>>,
     /// Microsoft's limits of each Account's mailbox, shared by every Graph client of it.
     graph_limits: Mutex<HashMap<AccountId, MailboxLimit>>,
+    /// One Proton session per Account, shared by mail, sending, calendar and week reads.
+    proton: Mutex<HashMap<AccountId, Arc<ProtonClient>>>,
     /// Where Graph requests go instead of Graph: a test fake's origin.
     #[cfg(any(test, feature = "fake"))]
     graph_origin: Option<String>,
@@ -102,6 +104,7 @@ impl Backends {
             smtp_off: Mutex::default(),
             pins: Mutex::default(),
             graph_limits: Mutex::default(),
+            proton: Mutex::default(),
             #[cfg(any(test, feature = "fake"))]
             graph_origin: None,
             caldav_net: OnceLock::new(),
@@ -262,7 +265,8 @@ impl Backends {
                 (jmap.clone(), jmap)
             }
             Mail::Proton { window } => {
-                let mut proton = ProtonMail::new(Arc::clone(&secrets), account.id);
+                let client = self.proton_client(account, &secrets);
+                let mut proton = ProtonMail::with_client(client);
                 if let SyncWindow::Days(days) = window {
                     proton = proton.with_window(days);
                 }
@@ -418,7 +422,8 @@ impl Backends {
             Calendar::Google => self.calendars.source(account.id, &account.address),
             Calendar::Proton => {
                 let secrets = self.secrets.clone()?;
-                Some(Arc::new(ProtonCalendar::new(secrets, account.id)))
+                let client = self.proton_client(account, &secrets);
+                Some(Arc::new(ProtonCalendar::with_client(client)))
             }
             Calendar::Graph => match self.graph(account, tokens()?) {
                 Ok(source) => Some(Arc::new(source)),
@@ -554,7 +559,20 @@ impl Backends {
         lock(&self.smtp_off).remove(&id);
         lock(&self.pins).remove(&id);
         lock(&self.graph_limits).remove(&id);
+        lock(&self.proton).remove(&id);
         self.calendars.forget(id).await;
+    }
+
+    /// The Account's one Proton client, kept while the process runs so mail and calendar
+    /// share the session tokens and refresh gate.
+    fn proton_client(&self, account: &Account, secrets: &Arc<dyn Secrets>) -> Arc<ProtonClient> {
+        let mut clients = lock(&self.proton);
+        if let Some(client) = clients.get(&account.id) {
+            return Arc::clone(client);
+        }
+        let client = Arc::new(ProtonClient::new(Arc::clone(secrets), account.id));
+        clients.insert(account.id, Arc::clone(&client));
+        client
     }
 
     /// The token source of the Account's running loop, else a new one that the next loop

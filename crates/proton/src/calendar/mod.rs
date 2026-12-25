@@ -21,8 +21,7 @@ use hyperbox_core::contract::{BoxFuture, Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::auth;
-use crate::auth::ProtonAccount;
+use crate::auth::{ProtonAccount, ProtonClient};
 use crypto::CalendarKeys;
 
 const PREFIX: &str = "proton-cal1:";
@@ -32,49 +31,32 @@ const POLL: Duration = Duration::from_secs(300);
 
 /// One Proton Account's calendars.
 pub struct ProtonCalendar {
-    account: AccountId,
-    secrets: Arc<dyn Secrets>,
-    route: Option<reqwest::Url>,
-    inner: tokio::sync::OnceCell<Arc<ProtonAccount>>,
+    client: Arc<ProtonClient>,
     keys: Mutex<HashMap<String, Arc<CalendarKeys>>>,
 }
 
 impl ProtonCalendar {
     pub fn new(secrets: Arc<dyn Secrets>, account: AccountId) -> Self {
-        Self::with_route(secrets, account, None)
+        Self::with_client(Arc::new(ProtonClient::new(secrets, account)))
     }
 
-    #[cfg(any(test, feature = "fake"))]
-    pub fn routed(secrets: Arc<dyn Secrets>, account: AccountId, origin: &str) -> Result<Self> {
-        let route = reqwest::Url::parse(origin)
-            .map_err(|_| Error::Invalid("bad fake Proton address".into()))?;
-        Ok(Self::with_route(secrets, account, Some(route)))
-    }
-
-    fn with_route(
-        secrets: Arc<dyn Secrets>,
-        account: AccountId,
-        route: Option<reqwest::Url>,
-    ) -> Self {
+    /// A calendar on a shared Proton session (the account's mail uses the same one).
+    pub fn with_client(client: Arc<ProtonClient>) -> Self {
         Self {
-            account,
-            secrets,
-            route,
-            inner: tokio::sync::OnceCell::new(),
+            client,
             keys: Mutex::new(HashMap::new()),
         }
     }
 
+    #[cfg(any(test, feature = "fake"))]
+    pub fn routed(secrets: Arc<dyn Secrets>, account: AccountId, origin: &str) -> Result<Self> {
+        Ok(Self::with_client(Arc::new(ProtonClient::routed(
+            secrets, account, origin,
+        )?)))
+    }
+
     async fn client(&self) -> Result<Arc<ProtonAccount>> {
-        let account = self
-            .inner
-            .get_or_try_init(|| async {
-                auth::resume(Arc::clone(&self.secrets), self.account, self.route.clone())
-                    .await
-                    .map(Arc::new)
-            })
-            .await?;
-        Ok(Arc::clone(account))
+        self.client.account().await
     }
 
     async fn calendar_keys(

@@ -39,7 +39,7 @@ use hyperbox_core::contract::{BoxFuture, Error, Result};
 use hyperbox_net::Lane;
 
 pub use api::DEFAULT_BASE_URL;
-pub use auth::{ProtonSecret, ProtonSignIn, sign_in, sign_in_at};
+pub use auth::{ProtonClient, ProtonSecret, ProtonSignIn, sign_in, sign_in_at};
 pub use calendar::ProtonCalendar;
 pub use hv::{HumanVerification, HvSolution, HvSolver};
 pub use labels::ids;
@@ -51,11 +51,8 @@ const KEEP: Duration = Duration::from_secs(60);
 
 /// One Proton Mail account.
 pub struct ProtonMail {
-    account: AccountId,
-    secrets: Arc<dyn Secrets>,
-    route: Option<reqwest::Url>,
+    client: Arc<ProtonClient>,
     window: Option<u32>,
-    inner: tokio::sync::OnceCell<Arc<ProtonAccount>>,
     last: Mutex<Option<Kept>>,
 }
 
@@ -64,30 +61,24 @@ type Kept = (String, Instant, Arc<Vec<u8>>);
 
 impl ProtonMail {
     pub fn new(secrets: Arc<dyn Secrets>, account: AccountId) -> Self {
-        Self::with_route(secrets, account, None)
+        Self::with_client(Arc::new(ProtonClient::new(secrets, account)))
+    }
+
+    /// A mail source on a shared Proton session (the account's calendar uses the same one).
+    pub fn with_client(client: Arc<ProtonClient>) -> Self {
+        Self {
+            client,
+            window: None,
+            last: Mutex::new(None),
+        }
     }
 
     /// For a test fake: every request goes to `origin`, also over plain HTTP.
     #[cfg(any(test, feature = "fake"))]
     pub fn routed(secrets: Arc<dyn Secrets>, account: AccountId, origin: &str) -> Result<Self> {
-        let route = reqwest::Url::parse(origin)
-            .map_err(|_| Error::Invalid("bad fake Proton address".into()))?;
-        Ok(Self::with_route(secrets, account, Some(route)))
-    }
-
-    fn with_route(
-        secrets: Arc<dyn Secrets>,
-        account: AccountId,
-        route: Option<reqwest::Url>,
-    ) -> Self {
-        Self {
-            account,
-            secrets,
-            route,
-            window: None,
-            inner: tokio::sync::OnceCell::new(),
-            last: Mutex::new(None),
-        }
+        Ok(Self::with_client(Arc::new(ProtonClient::routed(
+            secrets, account, origin,
+        )?)))
     }
 
     /// A first sync brings only the mail of the last `days` days (at least 1); older mail
@@ -100,15 +91,7 @@ impl ProtonMail {
     }
 
     async fn client(&self) -> Result<Arc<ProtonAccount>> {
-        let account = self
-            .inner
-            .get_or_try_init(|| async {
-                auth::resume(Arc::clone(&self.secrets), self.account, self.route.clone())
-                    .await
-                    .map(Arc::new)
-            })
-            .await?;
-        Ok(Arc::clone(account))
+        self.client.account().await
     }
 
     /// The addresses of this Proton account, in sending order.
@@ -296,5 +279,184 @@ impl MailSubmission for ProtonMail {
             let client = self.client().await?;
             send::send(&client, raw, thread).await
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::crypto::keys::{AddressKeys, StoredKey};
+    use hyperbox_auth::{MemorySecrets, SecretKind, Secrets};
+    use hyperbox_core::contract::calendar::CalendarSource;
+    use hyperbox_core::contract::source::MailSource;
+    use proton_crypto::crypto::{
+        DataEncoding, KeyGenerator, KeyGeneratorAlgorithm, KeyGeneratorSync, PGPProviderSync,
+    };
+    use secrecy::SecretString;
+    use serde_json::json;
+    use wiremock::matchers::{body_json, header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn key<P: PGPProviderSync>(provider: &P, email: &str, pass: &str) -> String {
+        let key = provider
+            .new_key_generator()
+            .with_user_id("Test", email)
+            .with_algorithm(KeyGeneratorAlgorithm::ECC)
+            .generate()
+            .unwrap();
+        String::from_utf8(
+            provider
+                .private_key_export(&key, pass, DataEncoding::Armor)
+                .unwrap()
+                .as_ref()
+                .to_vec(),
+        )
+        .unwrap()
+    }
+
+    fn address_keys<P: PGPProviderSync>(provider: &P, email: &str, pass: &str) -> AddressKeys {
+        let armored = key(provider, email, pass);
+        AddressKeys {
+            address_id: "addr1".into(),
+            email: email.into(),
+            keys: vec![StoredKey {
+                armored,
+                passphrase: SecretString::from(pass.to_string()),
+            }],
+        }
+    }
+
+    #[tokio::test]
+    async fn mail_and_calendar_share_one_proton_session_refresh() {
+        let server = MockServer::start().await;
+        let provider = crate::crypto::provider();
+        let skp = "skp-pass";
+        let user_priv = key(&provider, "me@example.com", skp);
+        let addr = address_keys(&provider, "me@example.com", skp);
+        Mock::given(method("GET"))
+            .and(path("/core/v4/users"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000,
+                "User": { "Keys": [{ "ID": "uk1", "PrivateKey": user_priv, "Active": 1 }] }
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/core/v4/addresses"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000,
+                "Addresses": [{
+                    "ID": "addr1", "Email": "me@example.com", "Order": 1,
+                    "Keys": [{ "ID": "ak1", "PrivateKey": addr.keys[0].armored, "Active": 1 }]
+                }]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/core/v4/labels"))
+            .and(header("authorization", "Bearer old-access"))
+            .respond_with(ResponseTemplate::new(401).set_body_json(json!({ "Code": 401 })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/core/v4/labels"))
+            .and(header("authorization", "Bearer new-access"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000,
+                "Labels": [{ "ID": "0", "Name": "Inbox", "Type": 4 }]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/auth/v4/refresh"))
+            .and(body_json(json!({
+                "UID": "uid",
+                "RefreshToken": "old-refresh",
+                "ResponseType": "token",
+                "GrantType": "refresh_token",
+                "RedirectURI": "https://protonmail.ch",
+                "State": "0"
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000,
+                "AccessToken": "new-access",
+                "RefreshToken": "new-refresh"
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/calendar/v1"))
+            .and(header("authorization", "Bearer old-access"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000, "Calendars": []
+            })))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/calendar/v1"))
+            .and(header("authorization", "Bearer new-access"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000, "Calendars": []
+            })))
+            .mount(&server)
+            .await;
+
+        let secrets: Arc<dyn Secrets> = Arc::new(MemorySecrets::new());
+        let secret = ProtonSecret::new(
+            DEFAULT_BASE_URL,
+            "uid".into(),
+            "old-access".into(),
+            "old-refresh".into(),
+            skp.into(),
+        );
+        secrets
+            .store(
+                AccountId(1),
+                SecretKind::ProtonSession,
+                &serde_json::to_string(&secret).unwrap(),
+            )
+            .await
+            .unwrap();
+        let client = Arc::new(
+            ProtonClient::routed(Arc::clone(&secrets), AccountId(1), &server.uri()).unwrap(),
+        );
+        let mail = ProtonMail::with_client(Arc::clone(&client));
+        let calendar = ProtonCalendar::with_client(client);
+
+        // Both sources start on the old tokens before the refresh.
+        assert_eq!(
+            mail.addresses().await.unwrap(),
+            ["me@example.com".to_string()]
+        );
+        assert!(calendar.calendars().await.unwrap().is_empty());
+
+        // Mail refreshes the rotated tokens once; calendar then uses the new access token.
+        assert_eq!(mail.folders().await.unwrap().len(), 1);
+        assert!(calendar.calendars().await.unwrap().is_empty());
+
+        let requests = server.received_requests().await.unwrap();
+        let refreshes = requests
+            .iter()
+            .filter(|r| r.url.path() == "/auth/v4/refresh")
+            .count();
+        assert_eq!(refreshes, 1, "one refresh for the shared session");
+        let calendar_auth: Vec<String> = requests
+            .iter()
+            .filter(|r| r.url.path() == "/calendar/v1")
+            .map(|r| {
+                r.headers
+                    .get("authorization")
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(
+            calendar_auth,
+            ["Bearer old-access", "Bearer new-access"],
+            "calendar follows the shared refresh"
+        );
     }
 }

@@ -4,6 +4,8 @@
 //! and refresh tokens, and the key passphrase (`skp`) that unlocks the user keys. The account
 //! password is never kept.
 
+use std::sync::Arc;
+
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -53,6 +55,53 @@ pub struct ProtonAccount {
     pub keys: crate::crypto::keys::KeyStore,
     pub email: String,
     pub addresses: Vec<String>,
+}
+
+/// One account's resumed Proton session. Mail and calendar share one client so a token refresh
+/// writes one session and both see the new tokens.
+pub struct ProtonClient {
+    secrets: Arc<dyn Secrets>,
+    account: AccountId,
+    route: Option<reqwest::Url>,
+    inner: tokio::sync::OnceCell<Arc<ProtonAccount>>,
+}
+
+impl ProtonClient {
+    pub fn new(secrets: Arc<dyn Secrets>, account: AccountId) -> Self {
+        Self::with_route(secrets, account, None)
+    }
+
+    #[cfg(any(test, feature = "fake"))]
+    pub fn routed(secrets: Arc<dyn Secrets>, account: AccountId, origin: &str) -> Result<Self> {
+        let route = reqwest::Url::parse(origin)
+            .map_err(|_| Error::Invalid("bad fake Proton address".into()))?;
+        Ok(Self::with_route(secrets, account, Some(route)))
+    }
+
+    fn with_route(
+        secrets: Arc<dyn Secrets>,
+        account: AccountId,
+        route: Option<reqwest::Url>,
+    ) -> Self {
+        Self {
+            secrets,
+            account,
+            route,
+            inner: tokio::sync::OnceCell::new(),
+        }
+    }
+
+    pub(crate) async fn account(&self) -> Result<Arc<ProtonAccount>> {
+        let account = self
+            .inner
+            .get_or_try_init(|| async {
+                resume(Arc::clone(&self.secrets), self.account, self.route.clone())
+                    .await
+                    .map(Arc::new)
+            })
+            .await?;
+        Ok(Arc::clone(account))
+    }
 }
 
 /// Fetch the session secret from the keyring.

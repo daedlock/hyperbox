@@ -30,14 +30,27 @@ T.Control {
     function escaped(text) {
         return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
     }
-    // A value as StyledText: each person is the name in fg and the address in fg-muted, one
-    // unbreakable unit (no-break spaces); people are joined by commas, where lines break. Between
-    // name and address: a three-per-em space (4 px at 12 px, the CSS margin) held by word joiners.
-    function valueText(value) {
+    // A value as the parts that its line shows: each alias of the person is one, with its mark and
+    // the real address in a tooltip; the text between them is one part.
+    function parts(value) {
         const list = typeof value === "string" || value.length === undefined ? [value] : Array.from(value)
+        const parts = []
+        list.forEach((v, i) => {
+            const alias = AliasBook.find(v.email)
+            const text = valueText(v) + (i < list.length - 1 ? "," : "")
+            const last = parts[parts.length - 1]
+            if (last && !last.alias && !alias) last.text += " " + text
+            else parts.push({ alias, text })
+        })
+        return parts
+    }
+    // One part as StyledText: each person is the name in fg and the address in fg-muted, one
+    // unbreakable unit (no-break spaces); lines break after the commas. Only
+    // characters that the font has: one from another font moves the line 1 px down.
+    function valueText(v) {
         const unit = text => escaped(text).replace(/ /g, "&nbsp;")
-        return list.map(v => typeof v === "string" ? escaped(v)
-            : (v.name ? unit(v.name) : "") + (v.email ? `${v.name ? "\u2060\u2004\u2060" : ""}<font color="${Theme.fgMuted}">${unit(v.email)}</font>` : "")).join(", ")
+        return typeof v === "string" ? escaped(v)
+            : (v.name ? unit(v.name) : "") + (v.email ? `${v.name ? "&nbsp;" : ""}<font color="${Theme.fgMuted}">${unit(v.email)}</font>` : "")
     }
 
     implicitWidth: Math.round(Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding))
@@ -122,14 +135,40 @@ T.Control {
 
                     HoverHandler { id: hover }
 
-                    Label {
-                        // A long list wraps at the column edge (a content rule: the text's own width).
-                        width: Math.min(implicitWidth, value.width)
-                        rightPadding: value.gap
-                        style: Theme.text.caption
-                        textFormat: Text.StyledText
-                        wrapMode: Text.Wrap
-                        text: root.valueText(value.modelData.value)
+                    Repeater {
+                        id: people
+                        model: root.parts(value.modelData.value)
+                        delegate: Row {
+                            id: part
+                            required property var modelData
+                            required property int index
+                            spacing: 4
+                            // A word space to the next person, the gap to what follows the last one.
+                            rightPadding: index < people.count - 1 ? 1 : value.gap
+                            HoverHandler { id: partHover; enabled: part.modelData.alias !== null }
+                            Icon {
+                                id: mark
+                                visible: part.modelData.alias !== null
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "alias"
+                                size: 14
+                                color: Theme.fgSubtle
+                            }
+                            Label {
+                                // A long list wraps at the column edge (a content rule: the text's own width).
+                                width: Math.min(implicitWidth, value.width - part.rightPadding - (mark.visible ? mark.width + part.spacing : 0))
+                                style: Theme.text.caption
+                                textFormat: Text.StyledText
+                                wrapMode: Text.Wrap
+                                text: part.modelData.text
+                                Accessible.description: tip.text
+                            }
+                            Tooltip {
+                                id: tip
+                                visible: text !== "" && partHover.hovered
+                                text: AliasBook.about(part.modelData.alias)
+                            }
+                        }
                     }
                     // .hb-details__more: 500 12px/16px, fg-muted, underlined.
                     T.AbstractButton {

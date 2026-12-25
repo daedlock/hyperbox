@@ -945,6 +945,8 @@ ColumnLayout {
                 faces: root.senderFaces
             }
             email: message ? message.to_line : ""
+            fromAlias: AliasBook.find(message?.sender?.email)
+            toAlias: AliasBook.among([...(message?.to ?? []), ...(message?.cc ?? [])])
             draft: message?.draft === true
             time: !message ? "" : draft ? qsTr("Saved %1").arg(Format.displayTime(message.date)) : Format.displayTime(message.date)
             exactTime: message ? Format.exactTime(message.date) : ""

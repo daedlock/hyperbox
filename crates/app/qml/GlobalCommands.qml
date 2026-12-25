@@ -60,8 +60,8 @@ Item {
         const aliases = senders.filter(s => s.hosted && !s.hosted.pending)
         const realOf = alias => accounts.find(a => a.account === alias.account)?.address ?? ""
         return aliases.filter(s => s.hosted.enabled).map(s => ({
-            id: "copyAlias:" + s.address, label: qsTr("Copy alias: %1").arg(s.hosted.note || s.address), icon: "alias",
-            hint: qsTr("%1 to %2").arg(s.address).arg(realOf(s)),
+            id: "copyAlias:" + s.address, label: qsTr("Copy alias: %1").arg(s.address), icon: "alias",
+            hint: s.hosted.note ? qsTr("for %1 · to %2").arg(s.hosted.note).arg(realOf(s)) : qsTr("to %1").arg(realOf(s)),
             run: () => { BookingKit.copy(s.address); commands.say(qsTr("Copied %1").arg(s.address), "alias") }
         })).concat(accounts.map(a => ({
             id: "makeAlias:" + a.account, label: qsTr("Make an alias"), icon: "alias", hint: qsTr("for %1").arg(a.address),

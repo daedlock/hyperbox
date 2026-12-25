@@ -79,7 +79,7 @@ Item {
               } },
             { what: "Enter saves the note", until: () => hosted(test.made)?.note === "Book shop" && !row(test.made).noted,
               then: () => {
-                  check(row(test.made).row.title === "Book shop" && row(test.made).row.description === test.made, "the row has both")
+                  check(row(test.made).row.title === test.made && row(test.made).row.description === "For Book shop", "the address, then who it is for")
                   click(row(test.made).renameButton)
               } },
             { what: "the pencil opens the name", until: () => row(test.made)?.editor.item?.field.input.activeFocus,
@@ -103,7 +103,7 @@ Item {
               } },
             { what: "the switch stops its mail", until: () => hosted(test.made).enabled === false && last().message.includes("no longer"),
               then: () => {
-                  check(last().message === "Mail to Book shop no longer reaches you" && !!last().undo, last().message)
+                  check(last().message === "Mail to taken.books no longer reaches you" && !!last().undo, last().message)
                   check(row(test.made).row.paused, "the row is dim")
                   last().undo()
               } },

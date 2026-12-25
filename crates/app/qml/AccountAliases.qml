@@ -103,7 +103,7 @@ SettingGroup {
     }
     function turn(alias, on) {
         const id = account.id
-        const name = alias.note || nameOf(alias.address)
+        const name = nameOf(alias.address)
         const change = to => calls.run("switch", { account: id, id: alias.aliasId, on: to }, error => {
             if (error !== "") return fail(error)
             toasted((to ? qsTr("Mail to %1 reaches you again") : qsTr("Mail to %1 no longer reaches you")).arg(name), to === on ? () => change(!to) : null)
@@ -210,8 +210,8 @@ SettingGroup {
                         size: 18
                         color: entry.model.on ? Theme.fgMuted : Theme.fgSubtle
                     }
-                    title: entry.model.note || entry.model.address
-                    description: entry.model.note ? entry.model.address : ""
+                    title: entry.model.address
+                    description: entry.model.note ? qsTr("For %1").arg(entry.model.note) : ""
 
                     TextField {
                         id: noteField
@@ -282,7 +282,7 @@ SettingGroup {
                         id: onSwitch
                         visible: !entry.model.pending
                         enabled: !root.offline
-                        text: qsTr("Get mail from %1").arg(entry.model.note || root.nameOf(entry.model.address))
+                        text: qsTr("Get mail from %1").arg(root.nameOf(entry.model.address))
                         hideLabel: true
                         checked: entry.model.on
                         // The switch answers at once; a change that fails puts it back.

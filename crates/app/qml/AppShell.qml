@@ -2622,6 +2622,8 @@ AppFrame {
                 const who = m.from !== "You" ? m.from : to ? (to.name || to.email.split("@")[0]) : ""
                 return who.split(" ")[0]
             }
+            readonly property var alias: replyTargetView
+                ? AliasBook.find((replyTargetView.from !== "You" ? replyTargetView.sender : replyTargetView.to?.[0])?.email) : null
             Layout.fillWidth: true
             Layout.topMargin: 6
             implicitHeight: bar.implicitHeight
@@ -2703,6 +2705,7 @@ AppFrame {
                 width: parent.width
                 enabled: replyBarSlot.wanted
                 name: replyBarSlot.name
+                alias: replyBarSlot.alias
                 canReplyAll: replyBarSlot.replyTargetView?.can_reply_all === true
                 replyAllFirst: root.defaultReplyAll
                 forwardOffline: replyBarSlot.replyTargetView !== null && messageStack.forwardBlocked(replyBarSlot.replyTargetView.id) !== ""

@@ -80,6 +80,7 @@ Item {
     // { account, tone, address, name, own, hosted, signature } (`addresses` in accountsJson).
     readonly property var senders: accounts.reduce((all, a) => all.concat((a.addresses ?? [{ address: a.address, name: "", own: true, signature: null }])
         .map(s => Object.assign({}, s, { account: a.id, accountName: a.name, tone: a.tone }))), [])
+    Binding { target: AliasBook; property: "senders"; value: flow.senders }
     function sameAddress(a, b) { return String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase() }
     // The sender of `state`: its chosen address in its account, else that account's own address.
     function senderOf(state) {

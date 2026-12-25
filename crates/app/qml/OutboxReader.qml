@@ -153,6 +153,8 @@ ReaderPane {
         visible: root.body !== null
         Layout.fillWidth: true
         from: qsTr("You")
+        // The body has "Name <address>", or the address alone.
+        fromAlias: AliasBook.find((root.body?.from ?? "").replace(/^.*<(.*)>$/, "$1"))
         email: root.body?.to.length ? qsTr("to %1").arg(root.body.to.join(", ")) : ""
         time: !root.message ? "" : root.scheduled ? Format.sendTime(root.message.sendAt, true) : Format.mailTime(root.message.sendAt)
         readOnly: true

@@ -122,8 +122,9 @@ ColumnLayout {
                     readonly property var person: fields.recipients[modelData]
                     width: Math.min(implicitWidth, line.width)
                     name: person?.name || person?.email || ""
+                    email: person?.email ?? ""
                     invalid: person?.invalid ?? false
-                    external: !invalid && fields.externalEmails.includes((person?.email ?? "").toLowerCase())
+                    external: !invalid && !alias && fields.externalEmails.includes((person?.email ?? "").toLowerCase())
                     selected: modelData === fields.selectedRecipient
                     onRemoveClicked: fields.remove(modelData)
                 }

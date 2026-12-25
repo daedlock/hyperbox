@@ -184,6 +184,8 @@ Item {
             faces: root.stack.senderFaces
         }
         email: root.view?.to_line ?? ""
+        fromAlias: AliasBook.find(root.view?.sender?.email)
+        toAlias: AliasBook.among([...(root.view?.to ?? []), ...(root.view?.cc ?? [])])
         time: root.view ? Format.displayTime(root.view.date) : ""
         exactTime: root.view ? Format.exactTime(root.view.date) : ""
         sendStatus: root.status

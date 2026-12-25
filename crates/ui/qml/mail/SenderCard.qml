@@ -14,6 +14,8 @@ T.Control {
     property string email
     // "In Gmail · 23 threads · last on Tue", or "First message from this sender".
     property string meta
+    // The person's own alias (AliasBook.find), or null.
+    readonly property var alias: AliasBook.find(email)
     // The meta line is still loading: a skeleton bar shows instead.
     property bool loading: false
     property bool unknown: false
@@ -104,6 +106,22 @@ T.Control {
                     }
                     Item { Layout.fillWidth: true }
                 }
+            }
+        }
+
+        RowLayout {
+            visible: root.alias !== null
+            Layout.fillWidth: true
+            Layout.fillHeight: false
+            spacing: 6
+            Icon { name: "alias"; size: 14; color: Theme.fgSubtle }
+            Label {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                style: Theme.text.caption
+                color: Theme.fgMuted
+                wrapMode: Text.Wrap
+                text: AliasBook.about(root.alias)
             }
         }
 

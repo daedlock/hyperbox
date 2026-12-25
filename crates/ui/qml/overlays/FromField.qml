@@ -24,7 +24,6 @@ ColumnLayout {
     property int rightPadding: 16
     readonly property alias select: select
     readonly property alias hideButton: hide
-    readonly property alias arrives: arrives
     readonly property alias notice: notice
 
     signal chosen(string address)
@@ -36,9 +35,6 @@ ColumnLayout {
     readonly property bool busy: offer?.busy ?? false
     // The setup stopped, or cannot go on: the line under From says so, and gives the ways out.
     readonly property bool stopped: pending && !offer?.setupOpen && ["lost", "offline", "problem"].includes(step)
-    // The account's own address, where the mail of an alias arrives.
-    readonly property var real: current?.hosted ? senders.find(s => s.account === current.account && s.own) ?? null : null
-    readonly property bool manyAccounts: senders.filter(s => s.own).length > 1
 
     // The From key: the list, or the button where there is nothing to choose.
     function open() {
@@ -64,8 +60,9 @@ ColumnLayout {
                 rows.push({ value: s.address, label: named ? s.name : s.address, hint: named ? s.address : "", shown: s.address, account: s.tone })
             }
             for (const s of mine.filter(s => s.hosted)) {
+                // The address first: a note is often the address of the person it was made for.
                 rows.push({
-                    value: s.address, label: s.hosted.note || s.address, hint: s.hosted.note ? s.address : "", shown: s.address, nested: true,
+                    value: s.address, label: s.address, hint: s.hosted.note ? qsTr("for %1").arg(s.hosted.note) : "", shown: s.address, nested: true,
                     icon: s.hosted.enabled ? "alias" : "alias-off", disabled: !s.hosted.enabled, reason: qsTr("This alias is off")
                 })
             }
@@ -85,7 +82,6 @@ ColumnLayout {
         rightPadding: root.rightPadding
 
         RowLayout {
-            id: value
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             spacing: 2
@@ -109,6 +105,11 @@ ColumnLayout {
                 options: root.options
                 value: root.address
                 onActivated: v => { if (v !== root.address) root.chosen(v) }
+                Tooltip {
+                    parent: select.trigger
+                    visible: text !== "" && select.trigger.hovered && !select.open
+                    text: AliasBook.about(AliasBook.find(root.address))
+                }
             }
             IconButton {
                 id: hide
@@ -142,24 +143,6 @@ ColumnLayout {
                     text: qsTr("Making your alias")
                     Accessible.role: Accessible.StatusBar
                     Accessible.name: text
-                }
-            }
-            // Which account gets the answers, where there is more than one and room for it.
-            RowLayout {
-                id: arrives
-                visible: root.manyAccounts && root.real !== null && !root.pending && value.width >= Theme.px(430)
-                Layout.leftMargin: 14
-                spacing: 6
-                Label {
-                    style: Theme.text.caption
-                    color: Theme.fgSubtle
-                    text: qsTr("Mail arrives at")
-                }
-                AccountMark { tone: root.real?.tone ?? 1 }
-                Label {
-                    style: Theme.text.caption
-                    color: Theme.fgSubtle
-                    text: root.real?.address ?? ""
                 }
             }
         }

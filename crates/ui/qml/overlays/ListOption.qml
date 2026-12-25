@@ -39,7 +39,7 @@ T.ItemDelegate {
     property string forceState: ""
 
     // An address after a name reads as the name does, and keeps its domain when it is cut.
-    readonly property bool hintIsAddress: hint.includes("@")
+    readonly property bool hintIsAddress: /^\S+@/.test(hint)
     readonly property bool person: address !== ""
     readonly property bool showHover: !disabled && (hovered || forceState === "hover")
     readonly property color foreground: disabled ? Theme.fgDisabled : Theme.fg
@@ -134,7 +134,8 @@ T.ItemDelegate {
             Label {
                 visible: !marked.active
                 Layout.fillWidth: true
-                Layout.minimumWidth: 0
+                // An alias stays whole; its hint is cut first.
+                Layout.minimumWidth: control.nested ? Math.min(Math.ceil(implicitWidth), parent.width) : 0
                 Layout.maximumWidth: control.hint !== "" ? Math.ceil(implicitWidth) : Number.POSITIVE_INFINITY
                 style: control.labelStyle
                 color: control.foreground

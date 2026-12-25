@@ -102,6 +102,7 @@ ColumnLayout {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width
                     name: slot.modelData.name || slot.modelData.email
+                    email: slot.modelData.email ?? ""
                     // While a save runs the x stays, disabled: chips that lost it would reflow the rows.
                     removable: field.removable(slot.modelData)
                     enabled: !field.readOnly

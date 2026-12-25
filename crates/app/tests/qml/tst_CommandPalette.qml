@@ -195,8 +195,8 @@ Item {
                 item("Aliases").run()
             } },
             { what: "it finds the aliases of every account", until: () => box.visible && box.query === "alias", then: () => {
-                check(labels("Aliases").join() === "Copy alias: Shoe shop,Make an alias,Make an alias,Show aliases", "got " + labels("Aliases"))
-                check(box.items[0].hint === "blue.fern@alias.example to sam@example.com" && box.items.every(i => i.icon === "alias"), "the alias names its account: " + box.items[0].hint)
+                check(labels("Aliases").join() === "Copy alias: blue.fern@alias.example,Make an alias,Make an alias,Show aliases", "got " + labels("Aliases"))
+                check(box.items[0].hint === "for Shoe shop · to sam@example.com" && box.items.every(i => i.icon === "alias"), "the alias names its account: " + box.items[0].hint)
                 check(box.items[2].hint === "for sam@example.org", "an alias for the second account: " + box.items[2].hint)
                 box.items[2].run()
                 box.items[3].run()

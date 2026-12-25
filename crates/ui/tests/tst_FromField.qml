@@ -96,7 +96,8 @@ Item {
             { what: "each account has its aliases under it", until: () => field.select.list.opened && row("lucky.maple31@alias.example"),
               then: () => {
                   check(field.select.options.map(o => o.separator ? "-" : (o.nested ? ">" : "") + o.label).join()
-                        === "Work,>City Flats,-,Home,>lucky.maple31@alias.example", "the rows: " + JSON.stringify(field.select.options))
+                        === "Work,>brave.lynx17@alias.example,-,Home,>lucky.maple31@alias.example", "the rows: " + JSON.stringify(field.select.options))
+                  check(row("brave.lynx17@alias.example").hint === "for City Flats", "then who it is for: " + row("brave.lynx17@alias.example").hint)
                   check(row("brave.lynx17@alias.example").leftPadding > row("sam@example.com").leftPadding, "an alias is indented")
                   // The keys go over the line between the accounts.
                   key(Qt.Key_Home); key(Qt.Key_Down); key(Qt.Key_Down); key(Qt.Key_Return)
@@ -104,19 +105,9 @@ Item {
             { what: "a choice is an address", until: () => !field.select.list.visible,
               then: () => {
                   check(test.chosen.join() === "sam@example.org", "chosen: " + test.chosen)
-                  check(!field.arrives.visible, "a real address says nothing more")
                   field.address = "brave.lynx17@alias.example"
               } },
-            { what: "an alias says where its mail arrives", until: () => field.arrives.visible,
-              then: () => {
-                  check(field.real.address === "sam@example.com", "its account: " + JSON.stringify(field.real))
-                  check(!field.hideButton.visible, "nothing to hide")
-                  field.width = 420
-              } },
-            { what: "not without room", until: () => !field.arrives.visible, then: () => { field.width = 640 } },
-            { what: "again with room", until: () => field.arrives.visible,
-              then: () => { field.senders = [test.sam, test.hosted("brave.lynx17@alias.example")] } },
-            { what: "one account needs no word about it", until: () => !field.arrives.visible,
+            { what: "an alias has nothing to hide", until: () => !field.hideButton.visible,
               then: () => {
                   field.senders = [test.sam, test.hosted("old.fox11@alias.example", { id: 2, note: "Old shop", enabled: false })]
                   field.address = "old.fox11@alias.example"

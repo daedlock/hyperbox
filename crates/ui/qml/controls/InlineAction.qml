@@ -12,6 +12,9 @@ T.AbstractButton {
     property int weight: style.font.weight
     property color restColor: Theme.fg
     property color hoverColor: Theme.fg
+    // An icon before the text, such as the mark of an alias, and what the text stands for.
+    property string leadingIcon: ""
+    property string tooltip
     // An icon after the text, such as the chevron that opens the message details.
     property string trailingIcon: ""
     property bool trailingIconFlipped: false
@@ -35,6 +38,12 @@ T.AbstractButton {
 
     contentItem: RowLayout {
         spacing: 4
+        Icon {
+            visible: control.leadingIcon !== ""
+            name: control.leadingIcon
+            size: 14
+            color: Theme.fgSubtle
+        }
         Label {
             id: label
             Layout.fillWidth: true
@@ -61,5 +70,17 @@ T.AbstractButton {
             visible: control.visualFocus
             radius: Theme.radiusXs
         }
+    }
+
+    // A press opens something under the text: the tooltip goes, until the pointer or the keyboard
+    // comes back.
+    property bool pressedOnce: false
+    onPressed: pressedOnce = true
+    onHoveredChanged: if (!hovered) pressedOnce = false
+    onActiveFocusChanged: if (!activeFocus) pressedOnce = false
+
+    Tooltip {
+        visible: control.tooltip !== "" && !control.pressedOnce && (control.hovered || control.visualFocus)
+        text: control.tooltip
     }
 }

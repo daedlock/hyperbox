@@ -312,7 +312,7 @@ Ranked, parallel, cancelled by a winner (Thunderbird `parallelAutoDiscovery`): p
 - Calendar colors (HB-201 design, approved): the calendar keeps its server hue; the fill uses the palette's fixed lightness; the edge bar shows the server color at 3:1 on the grid; text is 7:1 on the fill; grays become neutral; no or bad color falls back to the account shades. Two near-identical colors: the later calendar turns its hue by the smallest step (up to 30°), earlier calendars and picked colors never move. A picked color stays on this computer only (not written to the server). In Unified Calendar the account shows in the tooltip, the event card and the sidebar, not as a dot on every event.
 - Microsoft Entra app registered (client id in `~/.hyperbox/microsoft.env`). Publisher verification (MPN ID) is needed before people in other organizations can approve Hyperbox themselves.
 
-## Owner decisions (2026-12-23)
+## Proton native (2026-12-23, accepted issue [#611](https://github.com/daedlock/hyperbox/issues/611))
 
 - **Native Proton Mail and Calendar (issue #611).** Proton Accounts can sign in directly to Proton's encrypted API and use Proton Calendar. Proton Mail Bridge stays an alternative for accounts that want it: a typed Proton address signs in directly, the setup page links to Bridge, and imported Proton accounts keep Bridge's local settings. The contract gets `MailBackend::Proton`, `SubmitBackend::Proton`, `CalendarBackend::Proton`, `CredentialRef::Proton` and `SecretKind::ProtonSession` (ADR 0006 v19 note); no schema change. Mail search and drafts stay local, updates poll the event stream, and invitations, RSVP and guest invitation delivery are not implemented yet.
 

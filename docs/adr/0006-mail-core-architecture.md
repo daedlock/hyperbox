@@ -249,7 +249,7 @@ All-day events can be created. `NewEvent` takes `when: When` in place of `start_
 - Sources do not change: every `put` (Google, Graph, CalDAV through `hyperbox-ical`) already writes an all-day event, as edits of all-day events use it. `sync::calendar::object::created` takes the value as it is.
 - The app: the quick create popover has an "All day" box at the end of the date row (artboard EventCreate). When it is on, the times go, and the save sends the day (`CalendarWeekModel.createAllDayEvent`). An all-day series repeats by date; a series shows its occurrences until the provider expands it, as a timed one does.
 
-### v19 note: native Proton Mail and Calendar (2026-12-23, closes #611, owner-approved)
+### v19 note: native Proton Mail and Calendar (2026-12-23, accepted issue [#611](https://github.com/daedlock/hyperbox/issues/611))
 Variant-only additions to v13's Account record and v13's `SecretKind` (ADR 0016 D2, D9). No schema change: the services are JSON and the profile word stays `proton`.
 - `MailBackend::Proton` (JSON and store word `proton`): Proton Mail's native encrypted API. Its credential is `CredentialRef::Proton`.
 - `SubmitBackend::Proton`: Proton's encrypted send API. Proton keeps the Sent copy. Only the pair (Proton, Proton) is valid, as (Graph, Graph) and (Jmap, Jmap) are.

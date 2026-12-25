@@ -13,20 +13,20 @@ pub(crate) fn headers(meta: &MessageMetadata, reply_to: &[Recipient]) -> String 
     if let Some(from) = recipient(&meta.sender) {
         out.push_str(&format!("From: {from}\r\n"));
     }
-    if !meta.to_list.is_empty() {
-        if let Some(to) = list(&meta.to_list) {
-            out.push_str(&format!("To: {to}\r\n"));
-        }
+    if !meta.to_list.is_empty()
+        && let Some(to) = list(&meta.to_list)
+    {
+        out.push_str(&format!("To: {to}\r\n"));
     }
-    if !meta.cc_list.is_empty() {
-        if let Some(cc) = list(&meta.cc_list) {
-            out.push_str(&format!("Cc: {cc}\r\n"));
-        }
+    if !meta.cc_list.is_empty()
+        && let Some(cc) = list(&meta.cc_list)
+    {
+        out.push_str(&format!("Cc: {cc}\r\n"));
     }
-    if !reply_to.is_empty() {
-        if let Some(reply) = list(reply_to) {
-            out.push_str(&format!("Reply-To: {reply}\r\n"));
-        }
+    if !reply_to.is_empty()
+        && let Some(reply) = list(reply_to)
+    {
+        out.push_str(&format!("Reply-To: {reply}\r\n"));
     }
     out.push_str(&format!("Subject: {}\r\n", header_value(&meta.subject)));
     if meta.time > 0 {

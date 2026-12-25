@@ -32,6 +32,9 @@ struct State {
     event: String,
     days: Option<u32>,
     page: Option<u32>,
+    /// The start of the initial window, fixed for every page of one first sync.
+    #[serde(default)]
+    begin: Option<i64>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -81,11 +84,13 @@ pub(crate) async fn sync(
                 .filter(|id| !id.is_empty())
                 .ok_or_else(error::unreadable)?
                 .to_owned();
+            let begin = days.map(|days| Utc::now().timestamp().saturating_sub(i64::from(days) * DAY));
             State {
                 tag: CURSOR_TAG.into(),
                 event,
                 days,
                 page: Some(0),
+                begin,
             }
         }
     };
@@ -102,9 +107,11 @@ async fn initial_page(
     limit: usize,
 ) -> Result<Changes> {
     let size = u32::try_from(limit.clamp(1, MAX_PAGE as usize)).unwrap_or(MAX_PAGE);
-    let begin = state
-        .days
-        .map(|days| Utc::now().timestamp().saturating_sub(i64::from(days) * DAY));
+    let begin = state.days.map(|days| {
+        state.begin.unwrap_or_else(|| {
+            Utc::now().timestamp().saturating_sub(i64::from(days) * DAY)
+        })
+    });
     let (total, messages) = list(
         &account.api,
         Some(crate::labels::ids::ALL_MAIL),
@@ -165,11 +172,10 @@ async fn events(account: &ProtonAccount, mut state: State) -> Result<Changes> {
                 continue;
             }
             let Some(message) = event.get("Message").cloned() else {
-                continue;
+                return Err(error::unreadable());
             };
-            let Ok(meta) = serde_json::from_value::<MessageMetadata>(message) else {
-                continue;
-            };
+            let meta: MessageMetadata =
+                serde_json::from_value(message).map_err(|_| error::unreadable())?;
             match action {
                 1 => {
                     let arrived = meta
@@ -257,11 +263,10 @@ pub(crate) async fn older(
             more: false,
         });
     };
-    let edge = Utc::now().timestamp().saturating_sub(i64::from(days) * DAY);
     let mut state = match from {
         Some(cursor) => {
             let state: Older = serde_json::from_str(&cursor.0).map_err(|_| expired())?;
-            if state.tag != OLDER_TAG || state.before != edge {
+            if state.tag != OLDER_TAG {
                 return Err(expired());
             }
             state
@@ -269,9 +274,10 @@ pub(crate) async fn older(
         None => Older {
             tag: OLDER_TAG.into(),
             page: 0,
-            before: edge,
+            before: Utc::now().timestamp().saturating_sub(i64::from(days) * DAY),
         },
     };
+    let edge = state.before;
     let size = u32::try_from(limit.clamp(1, MAX_PAGE as usize)).unwrap_or(MAX_PAGE);
     let (total, messages) = list(
         &account.api,
@@ -556,5 +562,90 @@ mod tests {
         let account = account(&server).await;
         let err = sync(&account, None, None, 50).await.unwrap_err();
         assert!(matches!(err, Error::Rejected(_)), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn older_mail_keeps_the_first_page_cutoff() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/mail/v4/messages"))
+            .and(query_param("LabelID", "5"))
+            .and(query_param("Page", "1"))
+            .and(query_param("End", "1600000000"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "Code": 1000,
+                "Total": 3,
+                "Messages": [meta("older1")]
+            })))
+            .mount(&server)
+            .await;
+        let account = account(&server).await;
+        let cursor = SyncCursor(
+            serde_json::json!({
+                "tag": OLDER_TAG, "page": 1, "before": 1_600_000_000i64
+            })
+            .to_string(),
+        );
+        let page = older(&account, Some(7), Some(&cursor), 1).await.unwrap();
+        assert_eq!(page.changes.len(), 1);
+        let next: Value = serde_json::from_str(&page.cursor.0).unwrap();
+        assert_eq!(next["before"], 1_600_000_000i64);
+    }
+
+    #[tokio::test]
+    async fn initial_sync_keeps_the_first_page_begin() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/mail/v4/messages"))
+            .and(query_param("LabelID", "5"))
+            .and(query_param("Page", "1"))
+            .and(query_param("Begin", "1600000000"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "Code": 1000,
+                "Total": 1,
+                "Messages": [meta("m1")]
+            })))
+            .mount(&server)
+            .await;
+        let account = account(&server).await;
+        let cursor = SyncCursor(
+            serde_json::json!({
+                "tag": CURSOR_TAG, "event": "evt1", "days": 7, "page": 1,
+                "begin": 1_600_000_000i64
+            })
+            .to_string(),
+        );
+        let page = sync(&account, Some(7), Some(&cursor), 50).await.unwrap();
+        assert_eq!(page.changes.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_event_does_not_return_a_new_cursor() {
+        for event in [
+            serde_json::json!({"ID": "m1", "Action": 1, "Message": "not an object"}),
+            serde_json::json!({"ID": "m1", "Action": 1}),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/core/v4/events/evt1"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "Code": 1000,
+                    "EventID": "evt2",
+                    "More": 0,
+                    "Refresh": 0,
+                    "Messages": [event]
+                })))
+                .mount(&server)
+                .await;
+            let account = account(&server).await;
+            let cursor = SyncCursor(
+                serde_json::json!({
+                    "tag": CURSOR_TAG, "event": "evt1", "days": null, "page": null
+                })
+                .to_string(),
+            );
+            let err = sync(&account, None, Some(&cursor), 50).await.unwrap_err();
+            assert!(matches!(err, Error::Server { .. }), "{err:?}");
+        }
     }
 }

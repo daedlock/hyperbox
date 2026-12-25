@@ -7,10 +7,11 @@ import "../../../ui/tests/support"
 
 // Aliases in the real window, in the demo mail. One state per run:
 //   HYPERBOX_DEMO_ALIASES=on hyperbox-capture file://$PWD/crates/app/tests/capture/AliasesApp.qml <dir>/<state>-dark-1440x900.png 1440 900
-// Before the first alias (no HYPERBOX_DEMO_ALIASES): menu, menuNoTo, intro, introNoTo, introReply,
+// Before the first alias (no HYPERBOX_DEMO_ALIASES): rest, hover, menu, one, oneHover, intro, introNoTo, introReply,
 // check, yours, slow, lost, offline, problem, ready, readyReply, pending, stopped, stoppedOffline,
 // replyMenu, account (Settings), accountIntro.
-// With aliases: list, failed, off, chosen, accountList, new, rename, down, palette (G L), paletteMake,
+// With aliases: hover, busy, list, off (its alias is chosen), chosen, one (account), oneList,
+// oneChosen, replyChosen, accountList, new, rename, down, palette (G L), paletteMake,
 // paletteShow.
 Item {
     id: test
@@ -51,12 +52,14 @@ Item {
         const page = state.replace(/NoTo|Reply|^account/g, "").toLowerCase()
         setup = settings ? pages().accountPage.aliases.setup : null
         if (settings) { pages().accountPage.aliases.setUp(); setup = setup.item }
-        else { form().aliasAsked("open", ""); form().aliasAsked("setup", ""); setup = flow.aliasSetup() }
+        else { form().aliasAsked("near"); form().aliasAsked("hide"); setup = flow.aliasSetup() }
         if (page === "intro") return
         const next = setup.view.next?.address ?? "sleepy.otter42@alias.example"
         setup.planned = true
         setup.view = { ready: false, step: page, address: next, next: null }
     }
+    TestEvent { id: events }
+    function hover(f) { events.mouseMove(f.fromField.hideButton, 14, 14, -1, Qt.NoButton, Qt.NoModifier) }
     function act() {
         const f = settings ? null : form()
         const aliases = settings ? pages().accountPage.aliases : null
@@ -69,16 +72,26 @@ Item {
         case "new": return aliases.make()
         case "rename": aliases.make(); return
         case "down": Aliases.useDemo("offline"); aliases.refresh(); return pages().accountPage.clearToast(aliases)
-        case "chosen": return f.fromChanged("lucky.maple31@alias.example")
-        case "failed": case "off":
-            f.aliasOffer = Object.assign({}, f.aliasOffer, { error: state === "off" ? "offline" : "server" })
+        case "chosen": case "replyChosen": return f.fromChanged("lucky.maple31@alias.example")
+        case "rest": return
+        case "hover": return hover(f)
+        case "busy": f.aliasOffer = Object.assign({}, f.aliasOffer, { busy: true }); return
+        case "off":
+            f.accounts = f.accounts.map(s => s.address === "lucky.maple31@alias.example" ? Object.assign({}, s, { hosted: Object.assign({}, s.hosted, { enabled: false }) }) : s)
+            f.fromAddress = "lucky.maple31@alias.example"
             return f.fromSelect.openList()
+        case "one": case "oneHover": case "oneList": case "oneChosen":
+            f.accounts = f.accounts.filter(s => s.account === gmail().id)
+            if (state === "oneHover") hover(f)
+            if (state === "oneList") f.fromSelect.openList()
+            if (state === "oneChosen") f.fromAddress = "lucky.maple31@alias.example"
+            return
         case "pending": case "stopped": case "stoppedOffline": {
             const own = f.fromAddress
-            f.accounts = [{ address: own, name: "", tone: 1, hosted: null },
-                { address: "sleepy.otter42@alias.example", name: "", tone: 1, hosted: { id: 0, note: "City Flats", enabled: true, used: false, pending: true } }]
+            f.accounts = [{ account: 1, own: true, address: own, name: "", tone: 1, hosted: null },
+                { account: 1, own: false, address: "sleepy.otter42@alias.example", name: "", tone: 1, hosted: { id: 0, note: "City Flats", enabled: true, used: false, pending: true } }]
             f.fromAddress = "sleepy.otter42@alias.example"
-            f.aliasOffer = { ready: false, reply: false, known: true, next: null, error: "", step: { pending: "check", stopped: "lost", stoppedOffline: "offline" }[state] }
+            f.aliasOffer = { busy: false, setupOpen: false, step: { pending: "check", stopped: "lost", stoppedOffline: "offline" }[state] }
             return
         }
         default: f.fromSelect.openList()

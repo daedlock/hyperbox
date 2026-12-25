@@ -2,10 +2,10 @@ import QtQuick
 import Hyperbox
 import Hyperbox.Ui
 
-// Aliases in a composition (docs/adr/0031): what its From list offers, and what a choice there
-// does. An alias takes one click; the first one opens the setup (AliasSetup). The message never
-// leaves from the real address by itself: mail from an alias that is not made yet waits in the
-// Outbox, and a setup that stopped keeps it here until the person chooses.
+// Aliases in a composition (docs/adr/0031): "Hide my address" in From. An alias takes one click;
+// an account's first one opens the setup (AliasSetup). The message never leaves from the real
+// address by itself: mail from an alias that is not made yet waits in the Outbox, and a setup that
+// stopped keeps it here until the person chooses.
 Item {
     id: root
 
@@ -13,11 +13,9 @@ Item {
 
     AliasCalls { id: calls }
 
-    // What runs in each draft's list: draftId → { busy, error }.
-    property var work: ({})
-    function note(draftId, change) {
-        work = Object.assign({}, work, { [draftId]: Object.assign({}, work[draftId], change) })
-    }
+    // The drafts that wait for their alias: draftId → true.
+    property var making: ({})
+    function wait(draftId, on) { making = Object.assign({}, making, { [draftId]: on }) }
 
     // The person that the mail is for: the first one in To.
     function person(state) {
@@ -26,21 +24,8 @@ Item {
     }
     // FromField's `offer` for a composition.
     function offerFor(state, setupOpen) {
-        if (!state || state.account < 0) return null
-        const account = compose.account(state.account)
-        if (!account) return null
-        const view = calls.view(account.id)
-        const who = person(state)
-        const sender = compose.senderOf(state)
-        const has = who !== "" && compose.senders.some(s => s.account === account.id && s.hosted?.enabled
-            && s.hosted.note.toLowerCase() === who.toLowerCase())
-        const now = work[state.draftId] ?? {}
-        return {
-            ready: view.ready, step: view.step, next: view.next, person: who, real: account.address,
-            reply: compose.isReply(state.kind) && who !== "", known: !!sender?.hosted || has,
-            busy: !!now.busy, error: now.error ?? (calls.offline && view.ready && !view.next ? "offline" : ""),
-            setupOpen: setupOpen
-        }
+        if (!state || state.account < 0 || !compose.account(state.account)) return null
+        return { step: calls.view(state.account).step, busy: !!making[state.draftId], setupOpen: setupOpen }
     }
 
     // A setup that stopped keeps the message here: Send goes to its "Try again".
@@ -57,22 +42,18 @@ Item {
             calls.run("note", { account: sender.account, id: sender.hosted.id, note: person(state) })
     }
 
-    // A choice in the From list of `host` (as ComposeFlow.chooseFrom).
-    function ask(host, what, value) {
+    // What FromField asks for the composition of `host` (as ComposeFlow.chooseFrom).
+    function ask(host, what) {
         const state = compose.stateOf(host)
         if (!state || state.account < 0) return
         const account = state.account
-        const draftId = state.draftId
-        const view = calls.view(account)
+        const ready = calls.view(account).ready
         switch (what) {
-        case "open":
-            note(draftId, { busy: false, error: undefined })
-            calls.run("suggest", { account })
-            // Made while the person reads the list, so the click opens it at once.
-            if (!view.ready) compose.popupsOf(host).prepareAliasSetup()
+        case "near":
+            // Made before the click, so the setup opens at once.
+            if (!ready) compose.popupsOf(host).prepareAliasSetup()
             return
-        case "setup": return setUp(host, state)
-        case "make": return make(draftId, account, value, host)
+        case "hide": return ready ? hide(host, state) : setUp(host, state)
         case "retry": return calls.run("retry", { account })
         case "real": return useReal(account)
         }
@@ -87,16 +68,27 @@ Item {
         })
     }
 
-    function make(draftId, account, name, host) {
-        const who = person(compose.stateOf(host))
-        const before = compose.stateOf(host).from
-        note(draftId, { busy: true, error: undefined })
-        calls.run("make", { account, name, note: who }, (error, alias) => {
-            note(draftId, { busy: false, error: error || undefined })
-            if (error !== "") return
+    // The alias this person knows already, else a new one.
+    function hide(host, state) {
+        const { draftId, account } = state
+        if (making[draftId]) return
+        const who = person(state)
+        const has = who === "" ? null : compose.senders.find(s => s.account === account && s.hosted?.enabled
+            && s.hosted.note.toLowerCase() === who.toLowerCase())
+        if (has) return compose.chooseFrom(host, has.address)
+        const before = compose.senderOf(state).address
+        wait(draftId, true)
+        calls.run("make", { account, name: "", note: who }, (error, alias) => {
+            wait(draftId, false)
+            if (error !== "") {
+                return compose.notify(error === "offline" ? qsTr("You are offline. Try again later")
+                    : error === "full" ? qsTr("You have as many aliases as an inbox can have")
+                    : error === "many" ? qsTr("You made many aliases today. Make more tomorrow")
+                    : qsTr("Hyperbox could not make the alias. Try again"), compose.slotOf(host))
+            }
             choose(draftId, alias.address)
-            compose.showToast({ message: who ? qsTr("Made an alias for %1").arg(who) : qsTr("Made an alias"), action: qsTr("Undo"), undo: true }, () => {
-                choose(draftId, before || compose.account(account)?.address)
+            compose.showToast({ icon: "alias", message: who ? qsTr("Made an alias for %1").arg(who) : qsTr("Made an alias"), action: qsTr("Undo"), undo: true }, () => {
+                choose(draftId, before)
                 calls.run("remove", { account, id: alias.id })
             }, compose.slotOf(host))
         })

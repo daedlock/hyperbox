@@ -33,7 +33,7 @@ Item {
         }],
         ["From opens", 700, () => test.flow.sheet.fromSelect.openList()],
         ["From closes", 500, () => test.flow.sheet.fromSelect.list.close()],
-        ["the setup opens", 2600, () => test.flow.sheet.aliasAsked("setup", "")],
+        ["the setup opens", 2600, () => test.flow.sheet.aliasAsked("hide")],
         ["the check", 1800, () => { Aliases.useDemo("slow"); test.flow.aliasSetup().act() }],
         ["a letter falls", 4500, () => Aliases.useDemo("fast")],
         ["the inbox is yours, the alias comes out", 4000, () => {}],
@@ -42,10 +42,9 @@ Item {
         ["From opens again", 700, () => test.flow.sheet.fromSelect.openList()],
         ["one more alias", 1200, () => {
             test.flow.editRecipients(false, [{ name: "Shop", email: "shop@example.org", invalid: false }], "to")
-            test.flow.sheet.aliasAsked("make", "")
+            test.flow.sheet.aliasAsked("hide")
         }],
         ["the list again", 700, () => test.flow.sheet.fromSelect.openList()],
-        ["its name opens", 500, () => test.flow.sheet.fromField.edit("make")],
         ["the sheet closes", 700, () => { test.flow.sheet.fromSelect.list.close(); test.flow.sheet.closeRequested?.() }]
     ]
     FrameAnimation {

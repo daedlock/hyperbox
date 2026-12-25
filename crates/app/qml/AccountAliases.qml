@@ -154,6 +154,7 @@ SettingGroup {
         }
         SettingRow {
             visible: root.aliases.length === 0
+            leading: Icon { anchors.centerIn: parent; name: "alias"; size: 18; color: Theme.fgMuted }
             title: qsTr("No aliases yet")
             description: qsTr("Give a shop its own address. Too much mail? Turn it off.")
             Button {

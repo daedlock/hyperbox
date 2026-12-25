@@ -93,7 +93,7 @@ T.Popup {
     signal attachClicked()
     signal popOutClicked()
     signal fromChanged(string address)
-    signal aliasAsked(string what, string value)
+    signal aliasAsked(string what)
     signal ccClicked()
     signal bccClicked()
     signal recipientRemoved(int index)

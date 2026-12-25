@@ -20,9 +20,9 @@ Item {
     readonly property bool onCalendar: !host.settingsOpen && host.calendarOpen
 
     // The toast where the person looks: Calendar has its own, the mail shell's shows elsewhere.
-    function say(message) {
-        if (onCalendar && calendarPage) calendarPage.say(message)
-        else mailShell?.compose.showToast({ message })
+    function say(message, icon = "check") {
+        if (onCalendar && calendarPage) calendarPage.say(message, icon)
+        else mailShell?.compose.showToast({ message, icon })
     }
     // updates.md, the palette: one of "Restart to update", "Update now", "Check for updates".
     function updateItems() {
@@ -60,14 +60,14 @@ Item {
         const aliases = senders.filter(s => s.hosted && !s.hosted.pending)
         const realOf = alias => accounts.find(a => a.account === alias.account)?.address ?? ""
         return aliases.filter(s => s.hosted.enabled).map(s => ({
-            id: "copyAlias:" + s.address, label: qsTr("Copy alias: %1").arg(s.hosted.note || s.address), account: s.tone,
+            id: "copyAlias:" + s.address, label: qsTr("Copy alias: %1").arg(s.hosted.note || s.address), icon: "alias",
             hint: qsTr("%1 to %2").arg(s.address).arg(realOf(s)),
-            run: () => { BookingKit.copy(s.address); commands.say(qsTr("Copied %1").arg(s.address)) }
+            run: () => { BookingKit.copy(s.address); commands.say(qsTr("Copied %1").arg(s.address), "alias") }
         })).concat(accounts.map(a => ({
-            id: "makeAlias:" + a.account, label: qsTr("Make an alias"), account: a.tone, hint: qsTr("for %1").arg(a.address),
+            id: "makeAlias:" + a.account, label: qsTr("Make an alias"), icon: "alias", hint: qsTr("for %1").arg(a.address),
             run: () => commands.host.openAliases(a.account, true)
         })), accounts.filter(a => aliases.some(s => s.account === a.account)).map(a => ({
-            id: "showAliases:" + a.account, label: qsTr("Show aliases"), account: a.tone, hint: qsTr("of %1").arg(a.address), keywords: aliasWord,
+            id: "showAliases:" + a.account, label: qsTr("Show aliases"), icon: "alias", hint: qsTr("of %1").arg(a.address), keywords: aliasWord,
             run: () => commands.host.openAliases(a.account, false)
         })))
     }

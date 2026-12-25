@@ -229,9 +229,8 @@ FocusScope {
     function bookingNotice(text, open) {
         conflictToastFor(text, { icon: "calendar", action: qsTr("Show"), onAct: open })
     }
-    function say(message) {
-        actionToast.message = message
-        actionToast.show()
+    function say(message, icon) {
+        conflictToastFor(message, { icon })
     }
     function closeBooking() {
         bookingView = ""

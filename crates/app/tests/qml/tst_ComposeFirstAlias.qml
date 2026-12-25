@@ -6,7 +6,7 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. Aliases in a composition (docs/adr/0031), on the demo's alias
-// service with real clicks and keys. The first alias: From › "Hide my address", Next, Esc while
+// service with real clicks and keys. The first alias: the "Hide my address" icon in From, Next, Esc while
 // Hyperbox still waits for the code; the message goes to the Outbox and says that it waits for the
 // alias, and leaves through it when the code comes. After that, a message to the same person is from
 // the alias by itself.
@@ -29,10 +29,6 @@ Item {
     }
     function key(k, modifiers) { events.keyClick(k, modifiers ?? Qt.NoModifier, -1) }
     function click(item) { events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1) }
-    function row(value) {
-        const item = from.select.list?.contentItem.itemAtIndex(from.select.options.findIndex(o => o.value === value))
-        return item?.actionClicked !== undefined ? item : null
-    }
     // A new message to `person`, with its body.
     function write(person, subject) {
         sheet.recipientText = person
@@ -70,9 +66,9 @@ Item {
             { what: "a new message", until: () => sheet.opened,
               then: () => {
                   compose.chooseFrom(false, "sam@example.com")
-                  click(from.select.trigger)
+                  check(!from.select.options.some(o => o.nested), "no aliases in From yet")
               } },
-            { what: "From offers to hide the address", until: () => from.select.list?.opened && row("hide"), then: () => click(row("hide")) },
+            { what: "From can hide the address", until: () => from.hideButton.visible, then: () => click(from.hideButton) },
             { what: "the setup says what an alias is", until: () => setup.opened && setup.page === "intro" && setup.action.activeFocus,
               then: () => {
                   check(setup.titleLabel.text === "Hide your address", setup.titleLabel.text)

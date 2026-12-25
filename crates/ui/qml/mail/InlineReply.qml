@@ -23,7 +23,7 @@ T.Control {
     readonly property alias fromSelect: fromField.select
     // As ComposeForm's.
     property var aliasOffer: null
-    signal aliasAsked(string what, string value)
+    signal aliasAsked(string what)
     readonly property bool showFrom: senders.length > 1
     signal fromChanged(string address)
     // The recipients' names, shown as chips.
@@ -250,7 +250,7 @@ T.Control {
             if (i === root) return true
         return false
     }
-    KeyAction { action: "compose.from"; enabled: root.keysOn && root.showFrom; onActivated: fromField.select.openList() }
+    KeyAction { action: "compose.from"; enabled: root.keysOn && root.showFrom; onActivated: fromField.open() }
     KeyAction { action: "compose.attach"; enabled: root.keysOn && root.canAttach; onActivated: root.attachClicked() }
     KeyAction { action: "compose.externalEditor"; enabled: root.keysOn && root.canUseEditor; onActivated: root.editorRequested() }
     KeyAction { action: "compose.sendLater"; enabled: root.keysOn && root.canSendLater; onActivated: root.openSendMenu() }
@@ -273,7 +273,7 @@ T.Control {
             address: root.fromAddress
             offer: root.aliasOffer
             onChosen: address => root.fromChanged(address)
-            onAliasAsked: (what, value) => root.aliasAsked(what, value)
+            onAliasAsked: what => root.aliasAsked(what)
         }
         RecipientFields {
             id: fields

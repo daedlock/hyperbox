@@ -15,8 +15,7 @@ import Hyperbox.Ui
 // An option is a string or { value, label, hint, detail, icon, account, color, disabled, reason }
 // (Listbox): `color` is the account mark's own color, as a calendar's; `detail` is a second line in
 // the list only (the trigger shows the label).
-// An option's `shown` is what the trigger shows in place of its label and hint. A list with parts
-// (Listbox) also has `picked(value)` and `acted(value)`, with the list still open.
+// An option's `shown` is what the trigger shows in place of its label and hint.
 // `activated(value)` fires on a choice; the owner sets `value`. Click, Space, Enter, Alt Down, Up or
 // Down open the list with the keyboard on the value; a choice or Esc gives focus back here.
 T.Control {
@@ -33,6 +32,8 @@ T.Control {
     property string placeholder: qsTr("Choose")
     property string hint
     property string error
+    // There is nothing else to choose: the value shows as text, with no chevron, list or focus.
+    property bool fixed: false
     // Why the Select is disabled, shown in its tooltip.
     property string tooltip
     // The list's width at the default text size (it follows the text size), at least the trigger's.
@@ -55,19 +56,17 @@ T.Control {
     readonly property var items: options.map(o => typeof o === "string" ? { value: o, label: o } : o)
 
     signal activated(var value)
-    signal picked(var value)
-    signal acted(var value)
 
     readonly property var current: items.find(o => o.value === value) ?? null
     readonly property string currentHint: current?.shown ? "" : current?.hint ?? ""
     readonly property bool inline: variant === "inline"
-    readonly property bool showHover: enabled && (trigger.hovered || forceState === "hover")
-    readonly property bool showActive: enabled && (trigger.down || forceState === "active")
+    readonly property bool showHover: enabled && !fixed && (trigger.hovered || forceState === "hover")
+    readonly property bool showActive: enabled && !fixed && (trigger.down || forceState === "active")
     readonly property bool showFocus: enabled && (trigger.visualFocus || forceState === "focus")
     readonly property string message: error !== "" ? error : hint
 
     function openList() {
-        if (!enabled || list?.visible) return
+        if (!enabled || fixed || list?.visible) return
         listLoader.active = true
         list.open()
     }
@@ -101,13 +100,14 @@ T.Control {
             // margin-left −8px, so its text lines up with the text around it: the fill reaches left.
             leftInset: root.inline ? -8 : 0
             leftPadding: root.inline ? 0 : 12
-            rightPadding: root.inline ? 8 : 10
+            rightPadding: root.fixed ? 0 : root.inline ? 8 : 10
             topPadding: 0
             bottomPadding: 0
             spacing: 8
             hoverEnabled: true
-            focusPolicy: Qt.StrongFocus
-            Accessible.role: Accessible.ComboBox
+            // Focus that is here stays until the person moves it.
+            focusPolicy: root.fixed && !activeFocus ? Qt.NoFocus : Qt.StrongFocus
+            Accessible.role: root.fixed ? Accessible.StaticText : Accessible.ComboBox
             Accessible.name: root.label
             Accessible.description: root.constrainInlineWidth
                 ? [root.current?.label, root.current?.hint, root.message].filter(Boolean).join(" · ")
@@ -149,7 +149,8 @@ T.Control {
                         Layout.maximumWidth: root.inline || root.currentHint !== "" ? Math.ceil(implicitWidth) : Number.POSITIVE_INFINITY
                         style: root.valueStyle ?? (root.inline ? Theme.text.control : root.fieldText)
                         color: !root.enabled ? Theme.fgDisabled : root.current ? Theme.fg : Theme.fgSubtle
-                        elide: Text.ElideRight
+                        // An address keeps its domain.
+                        elide: root.current?.shown ? Text.ElideMiddle : Text.ElideRight
                         text: root.current ? root.current.shown ?? root.current.label : root.placeholder
                     }
                     Label {
@@ -164,6 +165,7 @@ T.Control {
                 }
                 // .hb-select__chevron: turns up while the list is open.
                 Icon {
+                    visible: !root.fixed
                     name: "chevron-down"
                     size: 14
                     color: root.enabled ? Theme.fgSubtle : Theme.fgDisabled
@@ -240,8 +242,6 @@ T.Control {
                 trigger.forceActiveFocus(Qt.PopupFocusReason)
                 root.activated(v)
             }
-            onPicked: v => root.picked(v)
-            onActed: v => root.acted(v)
             onDismissed: move => {
                 trigger.forceActiveFocus(Qt.PopupFocusReason)
                 if (move !== 0) trigger.nextItemInFocusChain(move > 0).forceActiveFocus(move > 0 ? Qt.TabFocusReason : Qt.BacktabFocusReason)

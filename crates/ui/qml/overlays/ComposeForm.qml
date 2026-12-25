@@ -36,7 +36,7 @@ T.Control {
     property string fromAddress
     // What From offers about aliases (FromField's `offer`), and the person's choice there.
     property var aliasOffer: null
-    signal aliasAsked(string what, string value)
+    signal aliasAsked(string what)
     readonly property alias recipientEditor: fields
     property alias recipients: fields.recipients
     property alias selectedRecipient: fields.selectedRecipient
@@ -216,7 +216,7 @@ T.Control {
             if (i === control) return true
         return false
     }
-    KeyAction { action: "compose.from"; enabled: control.keysOn; onActivated: fromField.select.openList() }
+    KeyAction { action: "compose.from"; enabled: control.keysOn; onActivated: fromField.open() }
     KeyAction { action: "compose.attach"; enabled: control.keysOn && control.canAttach; onActivated: control.attachClicked() }
     KeyAction { action: "compose.externalEditor"; enabled: control.keysOn && control.canUseEditor; onActivated: control.editorRequested() }
     KeyAction { action: "compose.sendLater"; enabled: control.keysOn && control.canSendLater; onActivated: control.openSendMenu() }
@@ -319,7 +319,7 @@ T.Control {
             address: control.fromAddress
             offer: control.aliasOffer
             onChosen: address => control.fromChanged(address)
-            onAliasAsked: (what, value) => control.aliasAsked(what, value)
+            onAliasAsked: what => control.aliasAsked(what)
         }
 
         RecipientFields {

@@ -79,7 +79,7 @@ Item {
     // Every address to send from: each account's own address, then its aliases, as
     // { account, tone, address, name, own, hosted, signature } (`addresses` in accountsJson).
     readonly property var senders: accounts.reduce((all, a) => all.concat((a.addresses ?? [{ address: a.address, name: "", own: true, signature: null }])
-        .map(s => Object.assign({}, s, { account: a.id, tone: a.tone }))), [])
+        .map(s => Object.assign({}, s, { account: a.id, accountName: a.name, tone: a.tone }))), [])
     function sameAddress(a, b) { return String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase() }
     // The sender of `state`: its chosen address in its account, else that account's own address.
     function senderOf(state) {
@@ -1632,8 +1632,8 @@ Item {
                 }
             }
         }
-        // The first alias's setup, made on first use and kept: between the frames while the From
-        // list opens (`prepareAliasSetup`), so that neither the list nor the dialog waits for it.
+        // The first alias's setup, made on first use and kept: between the frames when the
+        // pointer or the keyboard comes to From (`prepareAliasSetup`), so that the dialog opens at once.
         readonly property bool aliasSetupOpen: aliasSetupLoader.item?.visible ?? false
         Loader {
             id: aliasSetupLoader
@@ -1981,7 +1981,7 @@ Item {
         switch (target) {
         case "queued":
             return { message: sends.waitsForAlias(r) ? qsTr("Hyperbox sends “%1” when the alias is ready").arg(subject)
-                         : qsTr("Queued “%1” until you are back online").arg(subject), icon: "clock",
+                         : qsTr("Queued “%1” until you are back online").arg(subject), icon: sends.waitsForAlias(r) ? "alias" : "clock",
                      action: qsTr("Undo"), kbd: Keymap.hint("app.undo"), tone: "", undo: true, act: undo }
         case "failed":
             // The main window's pill opens the Outbox, where the send waits; a compose window's
@@ -2659,7 +2659,7 @@ Item {
         target: flow.replyEditor
         function onMoreClicked(anchor) { flow.openBookingMenu(anchor, flow.replyEditor) }
         function onFromChanged(address) { flow.chooseFrom(true, address) }
-        function onAliasAsked(what, value) { aliasFlow.ask(true, what, value) }
+        function onAliasAsked(what) { aliasFlow.ask(true, what) }
         function onAttachClicked() { flow.chooseFiles(flow.replyState) }
         function onFilesDropped(urls) { if (flow.replyState) flow.addFiles(flow.replyState.draftId, urls) }
         function onAttachmentOpened(i) { flow.previewFile(flow.replyState, flow.replyEditor, i) }
@@ -2734,7 +2734,7 @@ Item {
         accounts: flow.senders
         fromAddress: flow.senderOf(flow.sheetState)?.address ?? ""
         aliasOffer: aliasFlow.offerFor(flow.sheetState, popups.aliasSetupOpen)
-        onAliasAsked: (what, value) => aliasFlow.ask(false, what, value)
+        onAliasAsked: what => aliasFlow.ask(false, what)
         recipients: flow.sheetState ? flow.sheetState.recipients : []
         inert: flow.sheetState !== null && flow.sends.submitting(flow.sheetState.key)
         sendButton.submitting: inert
@@ -2992,7 +2992,7 @@ Item {
             form.accounts: flow.senders
             form.fromAddress: flow.senderOf(w.state)?.address ?? ""
             form.aliasOffer: aliasFlow.offerFor(w.state, windowPopups.aliasSetupOpen)
-            form.onAliasAsked: (what, value) => aliasFlow.ask(w, what, value)
+            form.onAliasAsked: what => aliasFlow.ask(w, what)
             form.recipients: w.state ? w.state.recipients : []
             form.inert: w.state !== null && flow.sends.submitting(w.state.key)
             form.sendButton.submitting: w.form.inert

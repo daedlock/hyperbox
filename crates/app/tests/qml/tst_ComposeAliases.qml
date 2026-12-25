@@ -6,7 +6,7 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. An account that has aliases (docs/adr/0031), on the demo's alias
-// service with real clicks and keys: the next alias is one click in From, with Undo. A setup
+// service with real clicks and keys: the next alias is one click on the icon in From, with Undo. A setup
 // that fails keeps the message: Send goes to "Try again", and only "Use my real address" shows the
 // real one.
 Item {
@@ -30,10 +30,6 @@ Item {
     }
     function key(k, modifiers) { events.keyClick(k, modifiers ?? Qt.NoModifier, -1) }
     function click(item) { events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1) }
-    function row(value) {
-        const item = from.select.list?.contentItem.itemAtIndex(from.select.options.findIndex(o => o.value === value))
-        return item?.actionClicked !== undefined ? item : null
-    }
     // A new message to `person`, with its body.
     function write(person, subject) {
         sheet.recipientText = person
@@ -73,15 +69,15 @@ Item {
                   sheet.bodyEditor.forceActiveFocus()
                   key(Qt.Key_F, Qt.ControlModifier | Qt.ShiftModifier)
               } },
-            { what: "now From offers an alias by name", until: () => from.select.list.opened && row("make")?.detail.endsWith("@alias.example"),
+            { what: "the aliases are in the list", until: () => from.select.list?.opened && from.select.options.some(o => o.nested),
+              then: () => key(Qt.Key_Escape) },
+            { what: "it closes", until: () => !from.select.list.visible, then: () => click(from.hideButton) },
+            { what: "one click made it", until: () => sheet.fromAddress.endsWith("@alias.example"),
               then: () => {
-                  test.alias = row("make").detail
-                  click(row("make"))
-              } },
-            { what: "one click made it", until: () => sheet.fromAddress === test.alias && !from.select.list.visible,
-              then: () => {
+                  test.alias = sheet.fromAddress
+                  check(test.aliases(test.gmail).length === test.had + 1, "one alias more")
                   check(!setup.visible, "no setup again")
-                  check(toast.visible && toast.message === "Made an alias for shop@example.org" && toast.action === "Undo", "the toast: " + toast.message)
+                  check(toast.visible && toast.message === "Made an alias for shop@example.org" && toast.action === "Undo" && toast.icon === "alias", "the toast: " + toast.message)
                   toast.actionClicked()
               } },
             { what: "Undo takes it back", until: () => sheet.fromAddress === "sam@example.com" && test.aliases(test.gmail).length === test.had,
@@ -89,12 +85,12 @@ Item {
                   // Another account's first alias, and a service that stops half-way.
                   Aliases.useDemo("slow")
                   compose.chooseFrom(false, "sam@example.net")
-                  sheet.fromField.aliasAsked("setup", "")
+                  from.aliasAsked("hide")
               } },
             { what: "the person knows aliases: the setup starts with the check", until: () => setup.opened && setup.page === "check" && from.pending,
               then: () => {
                   Aliases.useDemo("broken")
-                  from.aliasAsked("retry", "")
+                  from.aliasAsked("retry")
               } },
             { what: "it fails", until: () => setup.page === "problem",
               then: () => {

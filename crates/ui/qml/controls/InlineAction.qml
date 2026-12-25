@@ -12,6 +12,14 @@ T.AbstractButton {
     property int weight: style.font.weight
     property color restColor: Theme.fg
     property color hoverColor: Theme.fg
+    // A quieter text after it, such as the address after a name.
+    property string note
+    property color restFill: "transparent"
+    property color hoverFill: Theme.surfaceCardHover
+    property color pressedFill: Theme.surfaceCardPressed
+    property real radius: Theme.radiusXs
+    // The line is too narrow for the text or the note.
+    readonly property bool cut: label.truncated || noteLabel.truncated
     // An icon before the text, such as the mark of an alias, and what the text stands for.
     property string leadingIcon: ""
     property string tooltip
@@ -54,6 +62,16 @@ T.AbstractButton {
             elide: Text.ElideRight
             text: control.text
         }
+        Label {
+            id: noteLabel
+            visible: control.note !== ""
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            style: control.style
+            color: Theme.fgMuted
+            elide: Text.ElideRight
+            text: control.note
+        }
         Icon {
             visible: control.trailingIcon !== ""
             name: control.trailingIcon
@@ -64,11 +82,11 @@ T.AbstractButton {
     }
 
     background: Rectangle {
-        radius: Theme.radiusXs
-        color: control.showActive ? Theme.surfaceCardPressed : control.showHover ? Theme.surfaceCardHover : "transparent"
+        radius: control.radius
+        color: control.showActive ? control.pressedFill : control.showHover ? control.hoverFill : control.restFill
         FocusRing {
             visible: control.visualFocus
-            radius: Theme.radiusXs
+            radius: control.radius
         }
     }
 

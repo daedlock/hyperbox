@@ -345,6 +345,7 @@ Item {
                 if (msg.account_name) output.push({ label: qsTr("In"), value: [msg.account_name, (msg.folders ?? []).join(", ")].filter(Boolean).join(" · ") })
                 return output
             }
+            onPersonClicked: (anchor, person) => root.stack.showPerson(anchor, person, msg)
             onCopyClicked: label => root.stack.copyText(rows.find(row => row.label === label)?.full)
             onMoreClicked: label => expanded = root.stack.copyWith(expanded, label, true)
             onCopyIdClicked: root.stack.copyMessageId(root.target)

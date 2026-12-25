@@ -40,6 +40,7 @@ Item {
     function button(item, text) { return find(item, c => c.clicked !== undefined && c.text === text) }
     function card(id) { return find(stack, c => c.messageId === id) }
     function details() { return find(stack, c => c.rows !== undefined && c.copiedRow !== undefined) }
+    function pill(email) { return find(details(), c => c.person?.email === email) }
     function sender() { return find(test.Window.window.contentItem, c => c.firstAction !== undefined && c.copyAddress === undefined) }
     function click(item, which) {
         if (!item) return console.error("FAIL: missing control")
@@ -98,7 +99,20 @@ Item {
                 check(pasted() === "<demo-23@example.com>", "copies RFC message ID")
                 events.keyClick(Qt.Key_I, Qt.NoModifier, -1)
             } },
-            { what: "I closes the details", until: () => !details(), then: () => click(button(card(23), "Lina Haddad")) },
+            { what: "I closes the details", until: () => !details(), then: () => click(button(card(23), "to you, Omar")) },
+            { what: "the details open again", until: () => details() && pill("liam@example.com"), then: () => click(pill("liam@example.com")) },
+            { what: "a click on an address opens its person card", until: () => sender(), then: () => {
+                check(sender().email === "liam@example.com", "the card shows the clicked person, not the sender")
+                click(button(sender(), "Copy address"))
+                check(pasted() === "liam@example.com", "copies the clicked address")
+                click(button(sender(), "New message"))
+            } },
+            { what: "New message writes to the clicked person", until: () => !sender() && test.requested === "new liam@example.com",
+              then: () => click(pill("omar@example.com")) },
+            { what: "the card opens for the next person", until: () => sender()?.email === "omar@example.com",
+              then: () => click(button(sender(), "All mail from Omar")) },
+            { what: "All mail from searches the clicked person", until: () => !sender() && test.requested === "search omar@example.com",
+              then: () => click(button(card(23), "Lina Haddad")) },
             { what: "the sender popover opens", until: () => sender(), then: () => {
                 check(sender().email === from.email, "the sender popover uses the message address")
                 click(button(sender(), "Copy address"))

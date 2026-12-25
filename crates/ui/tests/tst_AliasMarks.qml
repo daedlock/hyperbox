@@ -54,9 +54,8 @@ Item {
         FromField { id: from; width: 600; senders: test.senders; address: "lucky@alias.example" }
     }
 
-    readonly property var parts: details.parts(details.rows[1].value)
     readonly property Item replyTo: find(bar, i => i.text === "Reply to lucky" && i.clicked !== undefined)
-    function part(email) { return find(details, i => i.modelData?.alias?.address === email) }
+    function part(email) { return find(details, i => i.person?.email.toLowerCase() === email) }
 
     StepDriver {
         id: driver
@@ -64,10 +63,10 @@ Item {
         steps: [
             { what: "the marks show", until: () => !!test.part("lucky@alias.example"),
               then: () => {
-                  check(parts.length === 3 && /Omar.*, Nadia.*,$/.test(parts[0].text), "the people that are no alias are one part: " + JSON.stringify(parts))
+                  check(!mark(part("omar@example.com")) && part("omar@example.com").tooltip === "", "a person that is no alias has no mark")
                   check(AliasBook.find("lina@example.com") === null && AliasBook.find("sam@example.com") === null && AliasBook.find(undefined) === null, "a real address is no alias")
-                  check(AliasBook.about(parts[1].alias) === "Alias of sam@example.com", AliasBook.about(parts[1].alias))
-                  check(AliasBook.about(parts[2].alias) === "Alias of sam@example.com, turned off", AliasBook.about(parts[2].alias))
+                  check(AliasBook.about(AliasBook.find("lucky@alias.example")) === "Alias of sam@example.com", AliasBook.about(AliasBook.find("lucky@alias.example")))
+                  check(AliasBook.about(AliasBook.find("quiet@alias.example")) === "Alias of sam@example.com, turned off", AliasBook.about(AliasBook.find("quiet@alias.example")))
                   check(AliasBook.among([{ email: "lina@example.com" }, { email: "lucky@alias.example" }])?.address === "lucky@alias.example", "the first alias of a list")
                   check(!!mark(part("lucky@alias.example")) && !!mark(chip) && !mark(other) && !!mark(header), "only an alias has the mark")
                   check(chip.Accessible.name === "Shop, lucky@alias.example, alias of sam@example.com", chip.Accessible.name)
@@ -75,7 +74,8 @@ Item {
                   // The accounts come again with each sync: the parts stay the same items.
                   const kept = part("lucky@alias.example")
                   AliasBook.senders = JSON.parse(JSON.stringify(test.senders))
-                  check(part("lucky@alias.example") === kept, "the parts are not made again")
+                  details.rows = JSON.parse(JSON.stringify(details.rows))
+                  check(part("lucky@alias.example") === kept, "the pills are not made again")
                   over(kept)
               } },
             { what: "the pointer on an address in the details", until: () => tooltip(part("lucky@alias.example")).opened,

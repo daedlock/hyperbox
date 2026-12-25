@@ -33,7 +33,7 @@ A person gives their real address to each shop and each site, and cannot take it
 - The first alias of the first account opens a dialog: what an alias is, the check, the alias. It shows once. The dialog is the only place with a picture (`AliasScene`). Esc leaves it at any time and the check goes on.
 - In From, a small icon next to a real address hides it. It shows only while the pointer is on the line or the keyboard is on the icon: most people have no alias, so From looks the same for them.
 - The list in From shows each account with its aliases under it. An alias shows as its address everywhere, and then who it is for: the note alone, often the address of the other person, looks like the alias.
-- Every place that shows an alias (the message header and details, the sender card, a recipient, the reply bar, From) shows the icon, and names the real address in a tooltip ("Alias of sam@example.com"). `AliasBook` answers for one address.
+- Every place that shows an alias (the message header and details, the sender card, a recipient, the reply bar, From) shows the icon, and names the real address in a tooltip ("Alias of sam@example.com"). `AliasBook` answers for one address. In the message details each person is a pill, and a click on it opens the person card.
 - Later aliases are one click, with a name that Hyperbox picks. The person can type one in Settings, not in a composition.
 - One icon (`alias`, a hat and glasses) stands for an alias everywhere. The picture of the dialog is the one exception.
 - Undo after "Make an alias" takes the alias back.

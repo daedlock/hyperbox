@@ -13,7 +13,7 @@ import "../../../ui/tests/support"
 // With aliases: hover, busy, list, off (its alias is chosen), chosen, one (account), oneList,
 // oneChosen, replyChosen, accountList, new, rename, down, palette (G L), paletteMake,
 // paletteShow, chosenTip, chip, mail (the header of mail to an alias), mailFrom (sent from one),
-// mailDetails, mailSender.
+// mailDetails, mailSender, mailPerson.
 Item {
     id: test
     readonly property bool busy: true
@@ -74,7 +74,7 @@ Item {
         case "new": return aliases.make()
         case "rename": aliases.make(); return
         case "down": Aliases.useDemo("offline"); aliases.refresh(); return pages().accountPage.clearToast(aliases)
-        case "mail": case "mailFrom": case "mailDetails": case "mailSender": return readAlias()
+        case "mail": case "mailFrom": case "mailDetails": case "mailSender": case "mailPerson": return readAlias()
         case "chip": return flow.editRecipients(false, [{ name: "City Flats", email: "rentals@cityflats.example", invalid: false }, { name: "Sam", email: "sam.travel@alias.example", invalid: false }], "to")
         case "chosenTip": case "chosen": case "replyChosen": return f.fromChanged("lucky.maple31@alias.example")
         case "rest": return
@@ -109,7 +109,7 @@ Item {
         if (state === "mailFrom" || state === "mailSender") Object.assign(last, { from: "You", sender: Object.assign({}, alias, { name: "Sam Rivera" }) })
         else Object.assign(last, { to: [alias, { name: "Lina Haddad", email: "lina@example.com" }], cc: [], to_line: "to you, Lina" })
         stack.messages = messages
-        if (state === "mailDetails") stack.toggleDetails(last.id)
+        if (state === "mailDetails" || state === "mailPerson") stack.toggleDetails(last.id)
     }
     function over(match) {
         const item = find(main.contentItem, match)
@@ -121,7 +121,11 @@ Item {
         if (state === "chip") over(i => i.name === "Sam" && i.removeClicked !== undefined)
         if (state === "mail") over(i => i.text === "to you, Lina" && i.leadingIcon === "alias")
         if (state === "mailFrom") over(i => i.text === "You" && i.leadingIcon === "alias")
-        if (state === "mailDetails") over(i => i.modelData?.alias?.on === true)
+        if (state === "mailDetails") over(i => i.person !== undefined && i.alias?.on === true)
+        if (state === "mailPerson") {
+            const pill = over(i => i.person !== undefined && i.alias?.on === true)
+            events.mouseClick(pill, pill.width / 2, pill.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+        }
         if (state === "mailSender") {
             const name = over(i => i.text === "You" && i.leadingIcon === "alias")
             events.mouseClick(name, name.width / 2, name.height / 2, Qt.LeftButton, Qt.NoModifier, -1)

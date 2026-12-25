@@ -55,6 +55,10 @@ ColumnLayout {
         return id === card.messageId ? card.view : card.copy ?? card.view
     }
     function showSender(anchor, message) { senderPopup.show(anchor, message) }
+    // The same card for any person in the message's details.
+    function showPerson(anchor, person, message) {
+        senderPopup.show(anchor, { sender: person, from: "", account_name: message.account_name })
+    }
     // Cards and HTML show without motion (a compact window: the page push is the motion).
     property bool instantMotion: false
     // One file tile per row: a compact window, or a reader window (ReaderWindow) as narrow.
@@ -1034,6 +1038,7 @@ ColumnLayout {
                         if (msg.account_name) output.push({ label: qsTr("In"), value: [msg.account_name, (msg.folders ?? []).join(", ")].filter(Boolean).join(" · ") })
                         return output
                     }
+                    onPersonClicked: (anchor, person) => root.showPerson(anchor, person, msg)
                     onCopyClicked: label => root.copyText(rows.find(row => row.label === label)?.full)
                     onMoreClicked: label => expanded = root.copyWith(expanded, label, true)
                     onCopyIdClicked: root.copyMessageId(card.messageId)

@@ -96,11 +96,7 @@ pub(crate) fn from_service(
 }
 
 /// The service writes `Lina Khan - lina at example.com`, or only `lina at example.com`.
-fn real_name(shown: &str) -> Option<String> {
-    let is_address = |s: &str| {
-        s.rsplit_once(" at ")
-            .is_some_and(|(local, domain)| !local.contains(' ') && domain.contains('.'))
-    };
+pub(crate) fn real_name(shown: &str) -> Option<String> {
     if is_address(shown) {
         return None;
     }
@@ -110,6 +106,21 @@ fn real_name(shown: &str) -> Option<String> {
     };
     let name = name.trim();
     (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// Whether the service wrote this name: it ends in the address it stands for.
+pub(crate) fn is_services_name(shown: &str) -> bool {
+    is_address(
+        shown
+            .rsplit_once(" - ")
+            .map_or(shown, |(_, address)| address),
+    )
+}
+
+fn is_address(shown: &str) -> bool {
+    shown
+        .rsplit_once(" at ")
+        .is_some_and(|(local, domain)| !local.contains(' ') && domain.contains('.'))
 }
 
 #[cfg(test)]

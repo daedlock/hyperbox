@@ -773,7 +773,7 @@ impl Host for AppHost {
                 Ok(hyperbox_store::correspondents_in(&messages, &own_copy, now))
             })
             .await?;
-        let contacts = Contacts::new(&mail, &[], &own);
+        let contacts = Contacts::new(&self.s().real_people(mail), &[], &own);
         let people: Vec<Value> = contacts
             .suggest(&text, &[], limit as usize)
             .into_iter()

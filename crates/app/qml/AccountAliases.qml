@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import Hyperbox
 import Hyperbox.Ui
 
-// The account page's Aliases group (docs/adr/0030): the second addresses that hide the account's
+// The account page's Aliases group (docs/adr/0031): the second addresses that hide the account's
 // own. "Make an alias" makes one and copies it; the first one opens the setup (AliasSetup). Each
 // row copies, turns off, and (before anybody used it) renames its alias:
 //     AccountAliases { account: …; onToasted: (message, undo) => …; onFailed: message => … }

@@ -72,6 +72,8 @@ fn the_first_alias_checks_the_inbox_and_then_sends_the_mail_that_waited() {
     let s = service();
     s.runtime.block_on(async {
         let id = s.accounts().iter().map(|a| a.id).max().unwrap();
+        // The code mail waits until the test saw the check: a slow machine would miss it.
+        s.aliases.use_demo("slow");
         s.begin_alias(id, "City Flats").await.unwrap();
         let account = s.account(id).unwrap();
         let (address, note) = planned(&account).expect("the account has it at once");
@@ -101,6 +103,7 @@ fn the_first_alias_checks_the_inbox_and_then_sends_the_mail_that_waited() {
         let row = sent.await.unwrap();
 
         reaches(s, id, Step::Check).await;
+        s.aliases.use_demo("fast");
         let view = reaches(s, id, Step::Ready).await;
         assert!(view.ready);
         let made = s.account(id).unwrap();
@@ -132,5 +135,83 @@ fn the_first_alias_checks_the_inbox_and_then_sends_the_mail_that_waited() {
         assert_eq!(refused.unwrap_err(), Failure::Refused(Refusal::AliasUsed));
         let off = s.switch_alias(id, first, false).await.unwrap();
         assert!(!off.enabled);
+    });
+}
+
+/// An account from a Hyperbox file sends through the service at once, not only after the next
+/// start: its mail would show the real address to the other person.
+#[test]
+fn an_imported_account_sends_from_an_alias_through_the_service() {
+    use hyperbox_conformance::imap::{FakeImap, PASSWORD, USER};
+    use hyperbox_conformance::servers::Mode;
+    use hyperbox_conformance::smtp::FakeSmtp;
+    use hyperbox_core::contract::model::{Endpoint, MailBackend, Security, Smtp, SubmitBackend};
+    use hyperbox_migrate::file::{Holder, SignIn};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = crate::service::tests::real_service(
+        dir.path(),
+        Arc::new(hyperbox_auth::MemorySecrets::new()),
+    );
+    let demo = Arc::new(DemoService::with_aliases(vec![alias(1, "city.flats")]));
+    s.aliases = Aliases::with(demo, None);
+    s.runtime.block_on(async {
+        let tls = hyperbox_conformance::tls::localhost();
+        let imap = FakeImap::start(Mode::StartTls, &tls, &[]).await;
+        imap.lock().add_mailbox("INBOX", &[], 101);
+        let smtp = FakeSmtp::start(Mode::StartTls, &tls).await;
+        let endpoint = |port| Endpoint {
+            host: "127.0.0.1".into(),
+            port,
+            security: Security::StartTls,
+            user: USER.into(),
+        };
+        let mut imported = crate::service::tests::imap_account();
+        imported.mail.backend = MailBackend::Imap(endpoint(imap.address.port()));
+        imported.submit.backend = SubmitBackend::Smtp(Smtp {
+            endpoint: endpoint(smtp.address.port()),
+            saves_sent: true,
+        });
+        let row = crate::migrate::file::accounts::row(&imported, true);
+        let sign_in = SignIn {
+            holder: Holder::Account(row.key),
+            kind: "password".into(),
+            secret: PASSWORD.into(),
+        };
+        let id = s.join_account(&row, &[sign_in]).await.unwrap().id();
+        s.aliases
+            .set_key(id, hyperbox_aliases::demo::KEY.to_owned());
+        s.change_aliases(id, |a| put_all(a, &[alias(1, "city.flats")]))
+            .await
+            .unwrap();
+        let person = |email: &str| Address {
+            name: None,
+            email: email.into(),
+        };
+        let draft = Draft {
+            from: Some(person("city.flats@alias.example")),
+            to: vec![person("rentals@example.com")],
+            subject: "The flat".into(),
+            text: "Is it free?".into(),
+            ..Draft::default()
+        };
+        let queued = s.engine.send(id, draft, None, None).await.unwrap();
+        s.engine.send_now(queued).await.unwrap();
+        let left = async {
+            loop {
+                if let Some(mail) = smtp.lock().delivered.first() {
+                    return mail.clone();
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let mail = tokio::time::timeout(Duration::from_secs(20), left)
+            .await
+            .expect("the mail leaves");
+        assert_eq!(mail.to.len(), 1);
+        assert!(mail.to[0].ends_with("@alias.example"), "{:?}", mail.to);
+        let text = String::from_utf8_lossy(&mail.data);
+        assert!(!text.contains("rentals@example.com"), "{text}");
+        s.engine.shutdown().await;
     });
 }

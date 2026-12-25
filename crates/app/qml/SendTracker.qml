@@ -584,7 +584,7 @@ Item {
     }
     function schedule() { Qt.callLater(tracker.sync) }
 
-    // The engine keeps mail from an alias that is not made yet (docs/adr/0030).
+    // The engine keeps mail from an alias that is not made yet (docs/adr/0031).
     function waitsForAlias(r) {
         const from = String(r.state?.from ?? "").toLowerCase()
         const sender = from && accounts.find(a => a.id === r.account)?.addresses?.find(a => a.address.toLowerCase() === from)

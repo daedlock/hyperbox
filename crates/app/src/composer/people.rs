@@ -99,7 +99,7 @@ async fn load(s: &'static Service, book: &mut Book) -> Result<Contacts> {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as Timestamp)
     });
-    let mail = read_mail(s, own.clone(), now).await?;
+    let mail = s.real_people(read_mail(s, own.clone(), now).await?);
     if book.read.is_none_or(|at| at.elapsed() > BOOK_LIFE) {
         // No Evolution Data Server (or a build without it) is an empty book, not an error.
         let addresses =

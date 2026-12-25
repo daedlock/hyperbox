@@ -1,4 +1,4 @@
-//! `Aliases`, the QML singleton of the aliases that hide an address (docs/adr/0030). The aliases
+//! `Aliases`, the QML singleton of the aliases that hide an address (docs/adr/0031). The aliases
 //! themselves are in each Account's `addresses` (`hosted`); `snapshotJson` holds what is not in
 //! the Account: whether its inbox is checked, where its setup is, and the next name. Every change
 //! is `call(op, args)`, which answers with `answered(request, …)`.

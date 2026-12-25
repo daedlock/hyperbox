@@ -2,7 +2,7 @@ import QtQuick
 import Hyperbox
 import Hyperbox.Ui
 
-// Aliases in a composition (docs/adr/0030): what its From list offers, and what a choice there
+// Aliases in a composition (docs/adr/0031): what its From list offers, and what a choice there
 // does. An alias takes one click; the first one opens the setup (AliasSetup). The message never
 // leaves from the real address by itself: mail from an alias that is not made yet waits in the
 // Outbox, and a setup that stopped keeps it here until the person chooses.

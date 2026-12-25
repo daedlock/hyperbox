@@ -1,4 +1,4 @@
-//! Aliases that hide an Account's address (docs/adr/0030). The aliases live in the Account record
+//! Aliases that hide an Account's address (docs/adr/0031). The aliases live in the Account record
 //! (`Identity::hosted`), the device key in the keyring, and the people behind the service's reply
 //! addresses in the [`Directory`]. This module makes and changes aliases, and runs the one-time
 //! inbox check: the service sends a code to the Account's own inbox, and Hyperbox reads it there.
@@ -22,6 +22,7 @@ use hyperbox_core::contract::model::{
 use hyperbox_core::contract::query::{Query, Term};
 use hyperbox_core::contract::session::Session;
 use hyperbox_core::contract::{BoxFuture, Error};
+use hyperbox_store::Correspondent;
 use hyperbox_sync::{AccountState, Event, MailNames};
 use serde::Serialize;
 use tokio::sync::watch;
@@ -440,6 +441,24 @@ impl Service {
                 log::warn!("account {}: the people behind an alias: {e}", id.0);
             }
         }
+    }
+
+    /// The people in the mail, to offer as recipients: never an address of the alias service
+    /// that stands for one of them ([`Directory::real_person`]).
+    pub(crate) fn real_people(&self, mail: Vec<Correspondent>) -> Vec<Correspondent> {
+        let real = |c: Correspondent| {
+            let shown = Address {
+                name: Some(c.name.clone()),
+                email: c.email.clone(),
+            };
+            let person = self.aliases.directory.real_person(shown)?;
+            Some(Correspondent {
+                email: person.email,
+                name: person.name.unwrap_or_default(),
+                ..c
+            })
+        };
+        mail.into_iter().filter_map(real).collect()
     }
 
     /// Changes the Account's aliases, for the store, the screens and the mail.

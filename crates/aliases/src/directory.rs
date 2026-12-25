@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use hyperbox_core::contract::model::{Account, AccountId, MessageMeta};
+use hyperbox_core::contract::model::{Account, AccountId, Address, MessageMeta};
 use hyperbox_core::contract::source::{MailSubmission, SentCopy};
 use hyperbox_core::contract::{BoxFuture, Error, Result};
 use tokio::sync::oneshot;
@@ -195,6 +195,25 @@ impl Directory {
         for meta in &mut mails {
             mail::from_service(meta, &known.own, &known.people, alias);
         }
+    }
+
+    /// The person to offer as a recipient for an address in the mail: the real one for a reply
+    /// address, `None` when nobody here knows whom it stands for (the alias of another key), and
+    /// any other address as it is. A reply address works only from its own alias, so it is never
+    /// offered.
+    pub fn real_person(&self, shown: Address) -> Option<Address> {
+        let email = shown.email.trim().to_ascii_lowercase();
+        let accounts = self.accounts();
+        if let Some(person) = accounts.values().find_map(|k| k.people.get(&email)) {
+            return Some(Address {
+                name: shown.name.as_deref().and_then(mail::real_name),
+                email: person.address.clone(),
+            });
+        }
+        let domain = mail::domain(&email);
+        let hidden = accounts.values().any(|k| k.domains.contains(&domain))
+            && shown.name.as_deref().is_some_and(mail::is_services_name);
+        (!hidden).then_some(shown)
     }
 
     /// [`Directory::learn`] for mail that must not wait long, nor fail.

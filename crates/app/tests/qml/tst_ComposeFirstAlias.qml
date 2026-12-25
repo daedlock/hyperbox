@@ -4,7 +4,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. Aliases in a composition (docs/adr/0030), on the demo's alias
+// Run by crates/app/tests/qml.rs. Aliases in a composition (docs/adr/0031), on the demo's alias
 // service with real clicks and keys. The first alias: From › "Hide my address", Next, Esc while
 // Hyperbox still waits for the code; the message goes to the Outbox and says that it waits for the
 // alias, and leaves through it when the code comes.

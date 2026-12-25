@@ -6,7 +6,7 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 import "../../../ui/tests/support/reveal.js" as Scroll
 
-// Run by crates/app/tests/qml.rs. Settings › Accounts › an account, "Aliases" (docs/adr/0030), on
+// Run by crates/app/tests/qml.rs. Settings › Accounts › an account, "Aliases" (docs/adr/0031), on
 // the demo's alias service with real clicks and keys: "Make an alias" makes one, copies it and asks
 // for a note; the pencil changes its name until somebody uses it; the switch stops its mail, with
 // Undo, and goes back when the service fails; copy; offline, what needs the service is off.

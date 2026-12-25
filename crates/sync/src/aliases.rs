@@ -1,4 +1,4 @@
-//! Aliases that hide the Account's address (docs/adr/0030), as the engine sees them: the hook
+//! Aliases that hide the Account's address (docs/adr/0031), as the engine sees them: the hook
 //! that puts the real people back in new mail, and the rule for the From of what leaves.
 
 use hyperbox_core::contract::model::{

@@ -109,10 +109,8 @@ impl Service {
             Ok(()) => self.engine.update_account(account.clone()).await,
             Err(e) => Err(e),
         };
-        let started = saved.and_then(|()| {
-            let session = self.backends.build(&account)?;
-            self.engine.start(id, session, DEFAULT_POLL)
-        });
+        let started =
+            saved.and_then(|()| self.engine.start(id, self.session(&account)?, DEFAULT_POLL));
         if let Err(e) = started {
             for (kind, _) in &own {
                 if let Err(gone) = secrets.delete(id, *kind).await {

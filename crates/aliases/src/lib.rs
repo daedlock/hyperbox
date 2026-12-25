@@ -1,4 +1,4 @@
-//! Aliases that hide an Account's address (docs/adr/0030). Hyperbox's alias service receives the
+//! Aliases that hide an Account's address (docs/adr/0031). Hyperbox's alias service receives the
 //! mail of an alias and passes it on to the person's own inbox; an answer goes back through the
 //! service, which puts the alias in the From. The service is a separate program. No Qt.
 //!

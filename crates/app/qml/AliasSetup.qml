@@ -4,7 +4,7 @@ import QtQuick.Templates as T
 import Hyperbox
 import Hyperbox.Ui
 
-// The setup of an inbox's first alias (docs/adr/0030): one page that says what an alias is, then
+// The setup of an inbox's first alias (docs/adr/0031): one page that says what an alias is, then
 // Hyperbox checks the inbox by itself (it sends a code there and reads it), then the alias. The
 // person sees it once. It never asks for the code.
 //     AliasSetup { id: setup; onBegan: address => …; onDone: address => … }

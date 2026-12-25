@@ -246,3 +246,36 @@ async fn a_stranger_with_an_alias_of_their_own_is_asked_about_once() {
     w.read(raw).await;
     assert_eq!(w.service.log().len(), asked);
 }
+
+#[tokio::test]
+async fn a_reply_address_is_never_offered_as_a_recipient() {
+    let w = world().await;
+    let shown = |name: Option<&str>, email: &str| Address {
+        name: name.map(str::to_owned),
+        email: email.into(),
+    };
+    let reply = w.service.mail_from(1, "lina@example.com");
+    w.read(&format!("From: x <{reply}>\r\n\r\nHi")).await;
+    let person = |a| w.directory.real_person(a);
+    assert_eq!(
+        person(shown(Some("Lina - lina at example.com"), &reply)),
+        Some(shown(Some("Lina"), "lina@example.com"))
+    );
+    assert_eq!(
+        person(shown(None, &reply)),
+        Some(shown(None, "lina@example.com"))
+    );
+
+    // Of an alias that another key made: nobody here can say who it is.
+    for name in ["Omar - omar at example.org", "omar at example.org"] {
+        assert_eq!(person(shown(Some(name), "zz@alias.example")), None);
+    }
+    // A friend with an alias of their own, and the same name at another domain.
+    for real in [
+        shown(Some("Omar"), "omar.shop@alias.example"),
+        shown(None, "omar.shop@alias.example"),
+        shown(Some("Omar - omar at example.org"), "omar@example.org"),
+    ] {
+        assert_eq!(person(real.clone()), Some(real));
+    }
+}

@@ -86,7 +86,7 @@ pub enum Issuer {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Identity {
     pub address: Address,
-    /// Set when Hyperbox's alias service gives this address (docs/adr/0030); `None` for an alias
+    /// Set when Hyperbox's alias service gives this address (docs/adr/0031); `None` for an alias
     /// of the provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hosted: Option<HostedAlias>,

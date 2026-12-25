@@ -5,7 +5,7 @@ import Hyperbox
 import Hyperbox.Ui
 import "../../../ui/tests/support"
 
-// Run by crates/app/tests/qml.rs. An account that has aliases (docs/adr/0030), on the demo's alias
+// Run by crates/app/tests/qml.rs. An account that has aliases (docs/adr/0031), on the demo's alias
 // service with real clicks and keys: the next alias is one click in From, with Undo. A name of the
 // person's own; a name that is taken. A setup that fails keeps the message: Send goes to "Try
 // again", and only "Use my real address" shows the real one.

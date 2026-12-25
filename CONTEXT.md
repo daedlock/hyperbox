@@ -65,7 +65,7 @@ An address an Account sends from: its own address, or an alias the provider lets
 _Avoid_: Persona, send-as (Gmail's word)
 
 **Alias**:
-A second address that hides an Account's own: mail to it arrives in the Account's inbox, and an answer leaves from it (docs/adr/0030). Hyperbox's alias service makes it, and it is an Identity of the Account (in code `Identity::hosted`). An address the provider lets an Account send from is an Identity, not an Alias, on screen.
+A second address that hides an Account's own: mail to it arrives in the Account's inbox, and an answer leaves from it (docs/adr/0031). Hyperbox's alias service makes it, and it is an Identity of the Account (in code `Identity::hosted`). An address the provider lets an Account send from is an Identity, not an Alias, on screen.
 _Avoid_: Masked address, burner, relay, anonymous address
 
 **Inbox check**:

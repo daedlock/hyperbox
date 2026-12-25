@@ -32,7 +32,7 @@ pub enum SecretKind {
     /// This install's key for the signature image host. It belongs to the install: the app
     /// keeps it under [`INSTALL_SECRETS`].
     ImageHostKey,
-    /// The key of the alias service for this Account's inbox (docs/adr/0030).
+    /// The key of the alias service for this Account's inbox (docs/adr/0031).
     AliasKey,
 }
 

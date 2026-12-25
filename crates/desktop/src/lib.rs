@@ -21,6 +21,8 @@ pub mod windows;
 // `self::`: the `windows` crate (WinRT, for toasts) has the same name.
 #[cfg(windows)]
 use self::windows as platform;
+#[cfg(any(windows, test))]
+pub(crate) mod windows_open;
 
 pub use platform::appearance::{read, watch, watched_files};
 pub(crate) use platform::system as system_impl;

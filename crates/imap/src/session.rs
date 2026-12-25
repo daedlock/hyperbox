@@ -27,7 +27,7 @@ use imap_proto::{
 };
 use rustls::ClientConfig;
 
-use crate::limits::{Limits, THROTTLE_SECS};
+use crate::limits::{Limits, SearchForm, THROTTLE_SECS};
 use crate::net::Conn;
 use crate::settings::{Secret, Security, Server, bearer_failure, plain};
 use crate::uidset::UidSet;
@@ -308,6 +308,14 @@ impl Session {
         self.qresync || self.has("CONDSTORE")
     }
 
+    pub(crate) fn search_refused(&self, form: SearchForm) -> bool {
+        self.limits.search_refused(form)
+    }
+
+    pub(crate) fn set_search_refused(&self, form: SearchForm) {
+        self.limits.set_search_refused(form);
+    }
+
     /// What this signed-in connection offers (contract v14b). Without CONDSTORE the source can
     /// only diff each mailbox, and it checks STATUS first (`sync::scan`).
     pub(crate) fn mail_capabilities(&self) -> MailCapabilities {
@@ -479,12 +487,12 @@ impl Session {
                     if is_throttled(info(&outcome)) {
                         self.limits.throttled(pass).await;
                     }
-                    return check("AUTHENTICATE", status, &outcome, true).map_err(|e| {
-                        match (e, failure) {
+                    return check("AUTHENTICATE", status, &outcome, true)
+                        .map_err(ReplyError::into_error)
+                        .map_err(|e| match (e, failure) {
                             (Error::Auth(m), Some(f)) => Error::Auth(format!("{m} ({f})")),
                             (e, _) => e,
-                        }
-                    });
+                        });
                 }
                 Ok(_) => {}
                 Err(_) if line.starts_with(tag.as_bytes()) => return Err(unexpected(&line)),
@@ -715,24 +723,81 @@ impl Session {
     /// Runs a search made with [`Command::search`] and returns the UIDs. A completed search
     /// without a `* SEARCH` line found nothing: iCloud leaves the empty line out.
     pub(crate) async fn uid_search(&mut self, search: Command) -> Result<Vec<u32>> {
-        Ok(self.search_lines(search).await?.unwrap_or_default())
+        Ok(self
+            .search_lines(search)
+            .await
+            .map_err(ReplyError::into_error)?
+            .unwrap_or_default())
     }
 
-    /// The UIDs of `set` that still exist. A search without its result line is checked with a
-    /// FETCH, whose answer names each message, so a lost line never reads as an expunge.
+    /// Runs a search made with [`Command::search`]. Returns `Ok(None)` only when the server
+    /// answers `BAD` on a usable connection and a basic `UID SEARCH UNSEEN` probe on the same
+    /// mailbox still succeeds, confirming this search form is unsupported. A `NO`, or a `BAD`
+    /// where basic search also fails (such as Exchange's `BAD User is authenticated but not
+    /// connected.`), returns an error so passing session failures never turn search off.
+    pub(crate) async fn try_uid_search(&mut self, search: Command) -> Result<Option<Vec<u32>>> {
+        match self.search_lines(search).await {
+            Ok(uids) => Ok(Some(uids.unwrap_or_default())),
+            Err(ReplyError::Bad(message)) if self.usable() => {
+                if self.simple_search_works().await? {
+                    Ok(None)
+                } else {
+                    Err(Error::Server {
+                        message,
+                        retry_after: None,
+                    })
+                }
+            }
+            Err(e) => Err(e.into_error()),
+        }
+    }
+
+    /// Probes whether a simple `UID SEARCH UNSEEN` works on the selected mailbox.
+    async fn simple_search_works(&mut self) -> Result<bool> {
+        match self.search_lines(Command::search().raw("UNSEEN")).await {
+            Ok(_) => Ok(true),
+            Err(ReplyError::Bad(_)) if self.usable() => Ok(false),
+            Err(ReplyError::Other(Error::Rejected(_))) if self.usable() => Ok(false),
+            Err(e) => Err(e.into_error()),
+        }
+    }
+
+    /// The UIDs of `set` that still exist. A search without its result line, or a server that
+    /// refuses `UID SEARCH UID` with `BAD` while basic search works, falls back to a FETCH,
+    /// whose answer names each message, so a lost line never reads as an expunge.
     pub(crate) async fn uid_present(&mut self, set: &str) -> Result<BTreeSet<u32>> {
-        let search = Command::search().raw(format!("UID {set}"));
-        if let Some(uids) = self.search_lines(search).await? {
-            return Ok(uids.into_iter().collect());
+        if !self.limits.search_refused(SearchForm::Uid) {
+            let search = Command::search().raw(format!("UID {set}"));
+            match self.search_lines(search).await {
+                Ok(Some(uids)) => return Ok(uids.into_iter().collect()),
+                Ok(None) => {}
+                Err(ReplyError::Bad(message)) if self.usable() => {
+                    if self.simple_search_works().await? {
+                        log::info!(
+                            "IMAP: the server refused UID SEARCH UID; falling back to UID FETCH"
+                        );
+                        self.limits.set_search_refused(SearchForm::Uid);
+                    } else {
+                        return Err(Error::Server {
+                            message,
+                            retry_after: None,
+                        });
+                    }
+                }
+                Err(e) => return Err(e.into_error()),
+            }
         }
         let answer = self.uid_fetch(set, "(UID)", None, Budget::Listing).await?;
         Ok(answer.messages.iter().map(|f| f.uid).collect())
     }
 
     /// The UIDs of the `* SEARCH` lines, or `None` when the server sent none.
-    async fn search_lines(&mut self, search: Command) -> Result<Option<Vec<u32>>> {
+    async fn search_lines(
+        &mut self,
+        search: Command,
+    ) -> std::result::Result<Option<Vec<u32>>, ReplyError> {
         let answer = self
-            .run(search, |r| {
+            .run_checked(search, |r| {
                 matches!(r, Response::MailboxData(MailboxDatum::Search(_)))
             })
             .await?;
@@ -939,7 +1004,9 @@ impl Session {
         let tag = self.tag();
         self.conn.set_budget(Budget::Small as usize);
         self.limits.admit(self.lane).await;
-        self.send(&tag, Command::new("IDLE")).await?;
+        self.send(&tag, Command::new("IDLE"))
+            .await
+            .map_err(ReplyError::into_error)?;
         let renewal = tokio::time::Instant::now() + std::time::Duration::from_secs(25 * 60);
         let mut active = false;
         let mut ending = false;
@@ -990,7 +1057,7 @@ impl Session {
                         outcome,
                     },
                 )) if t.0 == tag => {
-                    check("IDLE", status, &outcome, false)?;
+                    check("IDLE", status, &outcome, false).map_err(ReplyError::into_error)?;
                     if !ending {
                         return Err(Error::Offline(
                             "The server ended folder notifications.".into(),
@@ -1025,6 +1092,16 @@ impl Session {
         command: Command,
         keep: impl Fn(&Response<'_>) -> bool,
     ) -> Result<Vec<Response<'static>>> {
+        self.run_checked(command, keep)
+            .await
+            .map_err(ReplyError::into_error)
+    }
+
+    async fn run_checked(
+        &mut self,
+        command: Command,
+        keep: impl Fn(&Response<'_>) -> bool,
+    ) -> std::result::Result<Vec<Response<'static>>, ReplyError> {
         let tag = self.tag();
         let (name, sign_in) = (command.name, command.sign_in);
         self.unreadable = false;
@@ -1059,7 +1136,7 @@ impl Session {
                     }
                     return Ok(answer);
                 }
-                Ok((_, Response::Continue(_))) => return Err(unexpected(&line)),
+                Ok((_, Response::Continue(_))) => return Err(unexpected(&line).into()),
                 Ok((
                     _,
                     Response::Data {
@@ -1073,11 +1150,13 @@ impl Session {
                         return Err(Error::Server {
                             message: format!("{name}: the server closed the connection: {text}"),
                             retry_after: Some(THROTTLE_SECS),
-                        });
+                        }
+                        .into());
                     }
                     return Err(Error::Offline(format!(
                         "the server closed the connection: {text}"
-                    )));
+                    ))
+                    .into());
                 }
                 Ok((_, response)) if keep(&response) => answer.push(response.into_owned()),
                 Ok(_) => {}
@@ -1089,12 +1168,12 @@ impl Session {
                         self.unreadable = true;
                     }
                 }
-                Err(_) => return Err(unexpected(&line)),
+                Err(_) => return Err(unexpected(&line).into()),
             }
         }
     }
 
-    async fn send(&mut self, tag: &str, command: Command) -> Result<()> {
+    async fn send(&mut self, tag: &str, command: Command) -> std::result::Result<(), ReplyError> {
         let mut line = format!("{tag} ").into_bytes();
         for part in command.parts {
             match part {
@@ -1108,10 +1187,14 @@ impl Session {
             }
         }
         line.extend_from_slice(b"\r\n");
-        self.conn.write(&line).await
+        self.conn.write(&line).await.map_err(Into::into)
     }
 
-    async fn wait_for_continue(&mut self, tag: &str, name: &str) -> Result<()> {
+    async fn wait_for_continue(
+        &mut self,
+        tag: &str,
+        name: &str,
+    ) -> std::result::Result<(), ReplyError> {
         loop {
             let line = self.read().await?;
             match Response::parse(&line) {
@@ -1125,7 +1208,7 @@ impl Session {
                     },
                 )) if t.0 == tag => {
                     check(name, status, &outcome, false)?;
-                    return Err(unexpected(&line));
+                    return Err(unexpected(&line).into());
                 }
                 _ => {}
             }
@@ -1325,23 +1408,51 @@ fn info<'a>(outcome: &'a Outcome<'_>) -> &'a str {
     outcome.information.as_deref().unwrap_or("")
 }
 
+/// Keeps a tagged `BAD` apart from `NO` inside `session` so callers that learn unsupported
+/// command forms (`UID SEARCH`) never turn search off on a passing operational `NO`.
+enum ReplyError {
+    Bad(String),
+    Other(Error),
+}
+
+impl From<Error> for ReplyError {
+    fn from(error: Error) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl ReplyError {
+    fn into_error(self) -> Error {
+        match self {
+            Self::Bad(message) => Error::Rejected(message),
+            Self::Other(error) => error,
+        }
+    }
+}
+
 /// A tagged end: OK, or the error for NO and BAD. A NO to a sign-in is [`Error::Auth`] (a
 /// wrong or expired credential); a BAD never is.
-fn check(name: &str, status: Status, outcome: &Outcome<'_>, sign_in: bool) -> Result<()> {
+fn check(
+    name: &str,
+    status: Status,
+    outcome: &Outcome<'_>,
+    sign_in: bool,
+) -> std::result::Result<(), ReplyError> {
     let text = info(outcome);
     let message = format!("{name}: {text}");
     match status {
         Status::Ok => Ok(()),
-        _ if is_throttled(text) => Err(Error::Server {
+        _ if is_throttled(text) => Err(ReplyError::Other(Error::Server {
             message,
             retry_after: Some(THROTTLE_SECS),
-        }),
-        _ if is_busy(text) => Err(Error::Server {
+        })),
+        _ if is_busy(text) => Err(ReplyError::Other(Error::Server {
             message,
             retry_after: None,
-        }),
-        Status::No if sign_in => Err(Error::Auth(message)),
-        _ => Err(Error::Rejected(message)),
+        })),
+        Status::No if sign_in => Err(ReplyError::Other(Error::Auth(message))),
+        Status::Bad => Err(ReplyError::Bad(message)),
+        _ => Err(ReplyError::Other(Error::Rejected(message))),
     }
 }
 

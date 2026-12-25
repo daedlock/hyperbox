@@ -305,17 +305,15 @@ T.Control {
             action: root.noticeAction
             onActionClicked: root.noticeActionClicked()
         }
-        // .hb-reply__body: padding 12px 18px, at most 52ch + 36px wide, at least 72px high, 14px/22px.
+        // .hb-reply__body: padding 12px 18px, the box's full width, at least 72px high, 14px/22px.
         Item {
             Layout.fillWidth: true
             implicitHeight: body.implicitHeight
             RichTextArea {
                 id: body
-                anchors { left: parent.left; top: parent.top }
-                height: parent.height
-                width: Math.min(parent.width, Math.round(52 * bodyMetrics.ch + leftPadding + rightPadding))
+                anchors.fill: parent
                 pasteAttachment: root.canAttach ? root.pasteAttachment : null
-                // Fills the card up to its maximum: a wrapped text's own width follows the width it is
+                // Fills the card: a wrapped text's own width follows the width it is
                 // given, so it cannot also set the implicit width. The height follows contentHeight, as
                 // the Qt styles do; implicitContentHeight gave a polish loop.
                 implicitWidth: leftPadding + rightPadding
@@ -378,10 +376,6 @@ T.Control {
                     }
                 }
 
-                StyleMetrics {
-                    id: bodyMetrics
-                    style: Theme.text.body
-                }
                 FontMetrics {
                     id: bodyFont
                     font: body.font

@@ -81,6 +81,9 @@ pub struct Server {
     /// A SEARCH that finds nothing answers only its tagged OK, with no `* SEARCH` line
     /// (iCloud).
     pub search_omits_empty: bool,
+    /// Uppercase search keys (e.g. `"OR"`, `"HEADER"`, `"UID"`, `"SINCE"`) that `UID SEARCH`
+    /// refuses with `BAD invalid command or parameters`.
+    pub reject_search_keys: Vec<String>,
     /// Sent right after the STARTTLS answer, before the TLS handshake.
     pub inject_after_starttls: Option<String>,
     /// Untagged lines sent before every tagged answer (unsolicited EXISTS, FETCH…).
@@ -242,6 +245,7 @@ impl FakeImap {
             pause: None,
             offer_starttls: true,
             search_omits_empty: false,
+            reject_search_keys: Vec::new(),
             inject_after_starttls: None,
             noise: Vec::new(),
             idle_noise: Vec::new(),
@@ -729,20 +733,24 @@ fn handle(server: &mut Server, conn: &mut Conn, tag: &str, args: &[Tok]) -> (Str
         _ if conn.selected.is_none() => out += &format!("{tag} BAD select a mailbox first\r\n"),
         "UID FETCH" => out += &fetch(server, conn, tag, rest),
         "UID SEARCH" => {
-            let path = conn.selected.clone().unwrap();
-            let mailbox = server.mailbox(&path);
-            let max = mailbox.messages.iter().map(|m| m.uid).max().unwrap_or(0);
-            let uids: Vec<String> = mailbox
-                .messages
-                .iter()
-                .filter(|m| search_all(rest, m, max))
-                .map(|m| m.uid.to_string())
-                .collect();
-            if !(uids.is_empty() && server.search_omits_empty) {
-                out += &format!("* SEARCH {}\r\n", uids.join(" "))
-                    .replace("SEARCH \r\n", "SEARCH\r\n");
+            if uses_rejected_key(rest, &server.reject_search_keys) {
+                out += &format!("{tag} BAD invalid command or parameters\r\n");
+            } else {
+                let path = conn.selected.clone().unwrap();
+                let mailbox = server.mailbox(&path);
+                let max = mailbox.messages.iter().map(|m| m.uid).max().unwrap_or(0);
+                let uids: Vec<String> = mailbox
+                    .messages
+                    .iter()
+                    .filter(|m| search_all(rest, m, max))
+                    .map(|m| m.uid.to_string())
+                    .collect();
+                if !(uids.is_empty() && server.search_omits_empty) {
+                    out += &format!("* SEARCH {}\r\n", uids.join(" "))
+                        .replace("SEARCH \r\n", "SEARCH\r\n");
+                }
+                out += &ok("searched");
             }
-            out += &ok("searched");
         }
         "UID STORE" => {
             let path = conn.selected.clone().unwrap();
@@ -1006,6 +1014,52 @@ fn header_field(raw: &[u8], name: &str) -> Vec<u8> {
     out.into_bytes()
 }
 
+/// True when `keys` contains any search keyword listed in `rejected` (uppercase).
+fn uses_rejected_key(keys: &[Tok], rejected: &[String]) -> bool {
+    if rejected.is_empty() {
+        return false;
+    }
+    let mut i = 0;
+    while i < keys.len() {
+        if uses_rejected_in_key(keys, &mut i, rejected) {
+            return true;
+        }
+    }
+    false
+}
+
+fn uses_rejected_in_key(keys: &[Tok], i: &mut usize, rejected: &[String]) -> bool {
+    let key = keys[*i].clone();
+    *i += 1;
+    match key {
+        Tok::List(list) => uses_rejected_key(&list, rejected),
+        t => {
+            let name = t.text().to_uppercase();
+            if rejected.iter().any(|r| r.eq_ignore_ascii_case(&name)) {
+                return true;
+            }
+            match name.as_str() {
+                "ALL" | "UNDELETED" | "UNSEEN" => false,
+                "TEXT" | "X-GM-RAW" | "X-GM-MSGID" | "UID" | "SINCE" => {
+                    *i += 1;
+                    false
+                }
+                "HEADER" => {
+                    *i += 2;
+                    false
+                }
+                "OR" => {
+                    let a = uses_rejected_in_key(keys, i, rejected);
+                    let b = uses_rejected_in_key(keys, i, rejected);
+                    a || b
+                }
+                "NOT" => uses_rejected_in_key(keys, i, rejected),
+                _ => false,
+            }
+        }
+    }
+}
+
 /// Search keys, all of which must hold: ALL, UID <set>, HEADER <field> <text>, OR, NOT.
 fn search_all(keys: &[Tok], m: &Message, max: u32) -> bool {
     let mut i = 0;
@@ -1025,6 +1079,7 @@ fn search_key(keys: &[Tok], i: &mut usize, m: &Message, max: u32) -> bool {
         t => match t.text().to_uppercase().as_str() {
             "ALL" => true,
             "UNDELETED" => !m.flags.contains("\\Deleted"),
+            "UNSEEN" => !m.flags.contains("\\Seen"),
             "TEXT" => {
                 let needle = keys[*i].text().to_lowercase();
                 *i += 1;

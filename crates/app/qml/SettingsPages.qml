@@ -1505,13 +1505,15 @@ Item {
             SettingCard {
                 SettingRow {
                     id: systemNotifyRow
+                    objectName: "systemNotifyRow"
                     readonly property string state: root.system.notifications
                     title: qsTr("Notifications")
-                    status: state === "needsYou" ? "warning" : ""
+                    status: state === "needsYou" || state === "unknown" ? "warning" : ""
                     description: state === "unasked" ? qsTr("Your system asks you once. Until then, new mail shows no banner.")
                         : state === "ok" ? qsTr("Your system shows Hyperbox banners and plays their sound.")
                         : state === "needsYou" && root.system.bannersOff ? qsTr("Allowed, but your system shows no banners for Hyperbox.")
                         : state === "needsYou" ? qsTr("Turned off in System Settings. New mail shows no banner.")
+                        : state === "unknown" ? qsTr("Hyperbox could not read the notification setting. Check System Settings.")
                         : ""
                     Button {
                         objectName: "systemAllowNotifications"

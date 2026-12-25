@@ -70,7 +70,7 @@ Item {
               then: () => {
                   const backend = app.named("aiBackendSelect")
                   check(backend.value === "claude", "the signed-in backend shows: " + backend.value)
-                  check(backend.items.map(o => o.hint).join(",") === "Signed in,Not signed in,Not found", "the hints: " + backend.items.map(o => o.hint))
+                  check(backend.items.map(o => o.hint).join(",") === "Signed in,Not signed in,Not found,Not found", "the hints: " + backend.items.map(o => o.hint))
                   check(app.named("aiBackendRow").description === qsTr("It uses your own sign-in. Hyperbox has no AI account of its own."), "the ready line")
                   const model = app.named("aiModelSelect")
                   check(model.value === "" && model.items[0].label === "Default" && model.items.length === 4, "Claude Code's models, Default first")
@@ -156,7 +156,7 @@ Item {
               then: () => {
                   check(!!app.named("aiBackendSelect") && !!app.named("aiAdvancedToggle"), "a tool can still be chosen and its command set")
                   check(!app.named("aiModelSelect") && !app.named("aiCommandField"), "no model; Advanced stays closed")
-                  check(text(qsTr("Install Claude Code, Codex or OpenCode and sign in to it. Hyperbox finds it on its own.")), "what to do")
+                  check(text(qsTr("Install Claude Code, Codex, OpenCode or Antigravity and sign in to it. Hyperbox finds it on its own.")), "what to do")
                   app.click(app.named("aiInstallButton"))
               } },
             { what: "the install page opens", until: () => test.opened !== "",

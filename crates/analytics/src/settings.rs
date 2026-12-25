@@ -106,7 +106,7 @@ settings! {
     ]),
     // AI
     Ai = "ai": Bool,
-    AiBackend = "ai_backend": Choice(&["auto", "claude", "codex", "opencode"]),
+    AiBackend = "ai_backend": Choice(&["auto", "claude", "codex", "opencode", "agy"]),
     // The models of `hyperbox_ai::AiBackend::models` (a test in the app checks them); a model
     // this list does not name, never its id, goes as `other`.
     AiModel = "ai_model": Choice(&[

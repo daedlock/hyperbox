@@ -12,6 +12,8 @@ pub enum AiBackend {
     Codex,
     /// OpenCode (`opencode`) over ACP.
     OpenCode,
+    /// Google's Antigravity CLI (`agy`) over ACP.
+    Antigravity,
 }
 
 /// One model the person can pick in Settings › AI.
@@ -24,7 +26,12 @@ pub struct ModelChoice {
 }
 
 impl AiBackend {
-    pub const ALL: [AiBackend; 3] = [AiBackend::ClaudeCode, AiBackend::Codex, AiBackend::OpenCode];
+    pub const ALL: [AiBackend; 4] = [
+        AiBackend::ClaudeCode,
+        AiBackend::Codex,
+        AiBackend::OpenCode,
+        AiBackend::Antigravity,
+    ];
 
     /// The stable id for settings and logs.
     pub fn id(self) -> &'static str {
@@ -32,6 +39,7 @@ impl AiBackend {
             AiBackend::ClaudeCode => "claude",
             AiBackend::Codex => "codex",
             AiBackend::OpenCode => "opencode",
+            AiBackend::Antigravity => "agy",
         }
     }
 
@@ -47,6 +55,7 @@ impl AiBackend {
             AiBackend::ClaudeCode => "Claude Code",
             AiBackend::Codex => "Codex",
             AiBackend::OpenCode => "OpenCode",
+            AiBackend::Antigravity => "Antigravity",
         }
     }
 
@@ -56,6 +65,7 @@ impl AiBackend {
             AiBackend::ClaudeCode => "claude",
             AiBackend::Codex => "codex",
             AiBackend::OpenCode => "opencode",
+            AiBackend::Antigravity => "agy",
         }
     }
 
@@ -63,9 +73,9 @@ impl AiBackend {
     ///
     /// Claude takes aliases, which follow the newest model of each family and work with a
     /// subscription, Bedrock and Vertex alike. Codex's list changes with each release and
-    /// each account; these are the current ones, and the default is always safe. OpenCode
-    /// reports its configured models dynamically over ACP, falling back to Default before the
-    /// first probe.
+    /// each account; these are the current ones, and the default is always safe. OpenCode and
+    /// Antigravity report their configured models dynamically over ACP, falling back to Default
+    /// before the first probe.
     pub fn models(self) -> &'static [ModelChoice] {
         match self {
             AiBackend::ClaudeCode => &[
@@ -108,7 +118,7 @@ impl AiBackend {
                     name: "GPT-5.4 Mini",
                 },
             ],
-            AiBackend::OpenCode => &[ModelChoice {
+            AiBackend::OpenCode | AiBackend::Antigravity => &[ModelChoice {
                 id: None,
                 name: "Default",
             }],

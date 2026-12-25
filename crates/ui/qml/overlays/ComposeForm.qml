@@ -410,11 +410,10 @@ T.Control {
                     enabled: !bodyEdit.activeFocus
                     onTapped: bodyEdit.forceActiveFocus(Qt.MouseFocusReason)
                 }
-                StyleMetrics { id: bodyMetrics; style: Theme.text.body }
                 RichTextArea {
                     id: bodyEdit
                     x: 16; y: 16
-                    width: Math.min(parent.width - 32, 52 * bodyMetrics.ch)
+                    width: parent.width - 32
                     height: parent.height - 32
                     implicitHeight: contentHeight
                     onCursorRectangleChanged: draftScroll.showCaret()

@@ -177,7 +177,7 @@ SettingsPage {
                 objectName: "aiMissingRow"
                 visible: root.prefs.enabled && root.noBackend
                 title: qsTr("No AI tool on this computer")
-                description: qsTr("Install Claude Code, Codex or OpenCode and sign in to it. Hyperbox finds it on its own.")
+                description: qsTr("Install Claude Code, Codex, OpenCode or Antigravity and sign in to it. Hyperbox finds it on its own.")
                 leadingSize: 15
                 leading: Icon {
                     anchors.centerIn: parent
@@ -369,7 +369,7 @@ SettingsPage {
             SettingRow {
                 visible: root.agents.length === 0
                 title: qsTr("No agents yet")
-                description: qsTr("Connect Claude Code, Codex, OpenCode or another agent that uses MCP.")
+                description: qsTr("Connect Claude Code, Codex, OpenCode, Antigravity or another agent that uses MCP.")
                 leading: AgentTile { anchors.fill: parent }
                 Button {
                     objectName: "connectFirstAgent"

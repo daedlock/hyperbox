@@ -56,6 +56,8 @@ pub enum Kind {
     Claude,
     Codex,
     OpenCode,
+    #[serde(rename = "agy")]
+    Antigravity,
     Other,
 }
 
@@ -69,6 +71,7 @@ impl Kind {
             Kind::Claude => "claude",
             Kind::Codex => "codex",
             Kind::OpenCode => "opencode",
+            Kind::Antigravity => "agy",
             Kind::Other => "other",
         }
     }

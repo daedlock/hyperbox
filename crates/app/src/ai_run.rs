@@ -273,30 +273,39 @@ impl<T: Threading> Clone for Tell<T> {
     }
 }
 
-/// What a window says after a failed run, by the backend's name; `thing` is what the run
+/// What a window says after a failed run, for the backend that ran; `thing` is what the run
 /// makes ("signature": "Codex gave no signature Hyperbox can use").
-pub fn error_text(backend: &str, error: &AiError, thing: &str) -> String {
+pub fn error_text(backend: AiBackend, error: &AiError, thing: &str) -> String {
+    let name = backend.name();
     match error {
         AiError::NotInstalled => {
             format!(
-                "Hyperbox cannot start {backend}. Install it, or correct its command in Settings › AI."
+                "Hyperbox cannot start {name}. Install it, or correct its command in Settings › AI."
             )
         }
         AiError::NotSignedIn => {
-            format!("{backend} is not signed in. Sign in to it in a terminal, then try again.")
+            format!("{name} is not signed in. Sign in to it in a terminal, then try again.")
         }
         AiError::RateLimited { .. } => {
-            format!("{backend} reached its usage limit. Try again later.")
+            format!("{name} reached its usage limit. Try again later.")
         }
         AiError::Overloaded { .. } => "The AI service is busy. Try again in a minute.".into(),
-        AiError::Timeout { .. } => format!("{backend} took too long to answer. Try again."),
+        AiError::Timeout { .. } => format!("{name} took too long to answer. Try again."),
         AiError::Failed(FailKind::Outdated) => {
-            format!("{backend} is too old for Hyperbox. Update it, then try again.")
+            format!("{name} is too old for Hyperbox. Update it, then try again.")
         }
+        AiError::Failed(FailKind::PluginsEnabled) => match backend {
+            AiBackend::Antigravity => format!(
+                "{name} has hooks or plugins turned on. Hyperbox does not run them. Disable plugins with `agy plugin disable` and remove hooks from `hooks.json`, then try again."
+            ),
+            _ => format!(
+                "{name} has hooks or plugins turned on. Hyperbox does not run them. Turn them off, then try again."
+            ),
+        },
         AiError::NoAnswer | AiError::InvalidAnswer(_) | AiError::Failed(FailKind::BadOutput) => {
-            format!("{backend} gave no {thing} Hyperbox can use. Try again.")
+            format!("{name} gave no {thing} Hyperbox can use. Try again.")
         }
-        _ => format!("{backend} stopped with an error. Try again."),
+        _ => format!("{name} stopped with an error. Try again."),
     }
 }
 
@@ -375,20 +384,29 @@ mod tests {
     #[test]
     fn error_texts_name_the_backend_and_the_next_step() {
         assert_eq!(
-            error_text("Claude Code", &AiError::NotSignedIn, "signature"),
+            error_text(AiBackend::ClaudeCode, &AiError::NotSignedIn, "signature"),
             "Claude Code is not signed in. Sign in to it in a terminal, then try again."
         );
         assert_eq!(
-            error_text("Codex", &AiError::NoAnswer, "reply"),
+            error_text(AiBackend::Codex, &AiError::NoAnswer, "reply"),
             "Codex gave no reply Hyperbox can use. Try again."
+        );
+        assert_eq!(
+            error_text(
+                AiBackend::Antigravity,
+                &AiError::Failed(FailKind::PluginsEnabled),
+                "signature"
+            ),
+            "Antigravity has hooks or plugins turned on. Hyperbox does not run them. Disable plugins with `agy plugin disable` and remove hooks from `hooks.json`, then try again."
         );
         for e in [
             AiError::NotInstalled,
             AiError::InvalidAnswer("x".into()),
             AiError::Timeout { idle: true },
             AiError::Failed(FailKind::ToolError),
+            AiError::Failed(FailKind::PluginsEnabled),
         ] {
-            let text = error_text("Codex", &e, "signature");
+            let text = error_text(AiBackend::Codex, &e, "signature");
             assert!(text.ends_with('.') && !text.contains("we "), "{text}");
             assert!(!text.contains('\''), "no contractions: {text}");
         }

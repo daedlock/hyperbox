@@ -8,7 +8,7 @@ use hyperbox_core::contract::source::RemoteSummary;
 use crate::labels;
 
 /// The headers of a Proton Message as RFC 5322, ending with the empty line.
-pub(crate) fn headers(meta: &MessageMetadata, reply_to: &[Recipient]) -> String {
+pub(crate) fn headers(meta: &MessageMetadata) -> String {
     let mut out = String::new();
     if let Some(from) = recipient(&meta.sender) {
         out.push_str(&format!("From: {from}\r\n"));
@@ -23,9 +23,7 @@ pub(crate) fn headers(meta: &MessageMetadata, reply_to: &[Recipient]) -> String 
     {
         out.push_str(&format!("Cc: {cc}\r\n"));
     }
-    if !reply_to.is_empty()
-        && let Some(reply) = list(reply_to)
-    {
+    if let Some(reply) = reply_to(meta) {
         out.push_str(&format!("Reply-To: {reply}\r\n"));
     }
     out.push_str(&format!("Subject: {}\r\n", header_value(&meta.subject)));
@@ -55,9 +53,18 @@ pub(crate) fn summary(meta: &MessageMetadata, arrived: bool) -> RemoteSummary {
         folders: labels::folders(&meta.label_ids),
         flags: labels::flags(meta),
         received: (meta.time > 0).then_some(meta.time),
-        headers: format!("{}\r\n", headers(meta, &[])).into_bytes(),
+        headers: format!("{}\r\n", headers(meta)).into_bytes(),
         snippet: String::new(),
         size: meta.size,
+    }
+}
+
+/// The `Reply-To` addresses: Proton's `ReplyTos` list, or its older single `ReplyTo` field.
+fn reply_to(meta: &MessageMetadata) -> Option<String> {
+    if meta.reply_tos.is_empty() {
+        list(meta.reply_to.as_slice())
+    } else {
+        list(&meta.reply_tos)
     }
 }
 
@@ -105,7 +112,7 @@ mod tests {
             address: "real@example.com".into(),
             ..Default::default()
         };
-        let text = headers(&meta, &[]);
+        let text = headers(&meta);
         assert!(
             text.contains("From: \"CEO <ceo@corp.com>, x\" <real@example.com>\r\n"),
             "{text}"
@@ -113,14 +120,14 @@ mod tests {
 
         meta.sender.name = "Doe, John".into();
         meta.sender.address = "john@example.com".into();
-        let text = headers(&meta, &[]);
+        let text = headers(&meta);
         assert!(
             text.contains("From: \"Doe, John\" <john@example.com>\r\n"),
             "{text}"
         );
 
         meta.sender.name = "Zoë".into();
-        let text = headers(&meta, &[]);
+        let text = headers(&meta);
         assert!(text.contains("From: =?utf-8?B?"), "{text}");
     }
 
@@ -129,23 +136,36 @@ mod tests {
         let mut meta = meta();
         meta.sender.name = "Ada\r\nBcc: attacker@example.com".into();
         meta.sender.address = "ada@example.com\r\nBcc: attacker@example.com".into();
-        let text = headers(&meta, &[]);
+        let text = headers(&meta);
         assert!(!text.contains("Bcc:"), "{text}");
         assert!(!text.contains("attacker@example.com>"), "{text}");
     }
 
     #[test]
-    fn reply_to_is_written() {
-        let meta = meta();
-        let reply_to = vec![Recipient {
+    fn reply_to_is_written_in_summaries_and_full_messages() {
+        let mut meta = meta();
+        meta.reply_tos = vec![Recipient {
             name: "List, Team".into(),
             address: "list@example.com".into(),
             ..Default::default()
         }];
-        let text = headers(&meta, &reply_to);
+        let text = headers(&meta);
         assert!(
             text.contains("Reply-To: \"List, Team\" <list@example.com>\r\n"),
             "{text}"
         );
+        let summary = String::from_utf8(summary(&meta, true).headers).unwrap();
+        assert!(
+            summary.contains("Reply-To: \"List, Team\" <list@example.com>\r\n"),
+            "{summary}"
+        );
+
+        meta.reply_tos.clear();
+        meta.reply_to = Some(Recipient {
+            address: "single@example.com".into(),
+            ..Default::default()
+        });
+        let text = headers(&meta);
+        assert!(text.contains("Reply-To: single@example.com\r\n"), "{text}");
     }
 }

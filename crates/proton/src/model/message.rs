@@ -111,6 +111,12 @@ pub struct MessageMetadata {
     /// Blind carbon-copy (BCC) recipients.
     #[serde(rename = "BCCList", default)]
     pub bcc_list: Vec<Recipient>,
+    /// Reply-To address, if set.
+    #[serde(default)]
+    pub reply_to: Option<Recipient>,
+    /// Reply-To addresses.
+    #[serde(default)]
+    pub reply_tos: Vec<Recipient>,
     /// Unix timestamp the message was received.
     #[serde(default)]
     pub time: i64,
@@ -156,12 +162,6 @@ pub struct Message {
     /// Attachments.
     #[serde(default)]
     pub attachments: Vec<Attachment>,
-    /// Reply-To address, if set.
-    #[serde(default)]
-    pub reply_to: Option<Recipient>,
-    /// Reply-To addresses.
-    #[serde(default)]
-    pub reply_tos: Vec<Recipient>,
     /// Encrypted-outside password, for password-protected messages.
     #[serde(default)]
     pub password: Option<String>,
@@ -184,6 +184,7 @@ mod tests {
             "Unread": 1,
             "Sender": {"Name": "A", "Address": "a@example.com"},
             "ToList": [{"Name":"B","Address":"b@x.com"}],
+            "ReplyTos": [{"Name":"List","Address":"list@example.com"}],
             "Time": 1700000000,
             "Flags": 34359738372i64, // 2^35 + 2^2
             "MIMEType": "text/html",
@@ -196,6 +197,7 @@ mod tests {
         assert_eq!(m.meta.flags, (1u64 << 35) | (1u64 << 2));
         assert_eq!(m.mime_type, "text/html");
         assert_eq!(m.meta.to_list.len(), 1);
+        assert_eq!(m.meta.reply_tos[0].address, "list@example.com");
         assert_eq!(m.attachments.len(), 1);
         assert_eq!(m.attachments[0].key_packets.as_deref(), Some("KP"));
         assert_eq!(m.attachments[0].id, "att1");

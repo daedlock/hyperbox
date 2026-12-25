@@ -30,12 +30,7 @@ pub(crate) async fn raw_message(
             .ok_or_else(error::unreadable)?,
     )
     .map_err(|_| error::unreadable())?;
-    let reply_to = if msg.reply_tos.is_empty() {
-        msg.reply_to.clone().into_iter().collect()
-    } else {
-        msg.reply_tos.clone()
-    };
-    let headers = raw::headers(&msg.meta, &reply_to);
+    let headers = raw::headers(&msg.meta);
 
     let addr = account
         .keys

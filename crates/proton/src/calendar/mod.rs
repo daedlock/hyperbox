@@ -645,14 +645,24 @@ impl CalendarSource for ProtonCalendar {
                     cards,
                     current_event.as_ref(),
                 )?;
-                let mut event_json = json!({
-                    "Permissions": 1u32,
-                    "IsPersonalSingleEdit": false,
-                    "Notifications": serde_json::Value::Null,
-                    "Color": serde_json::Value::Null,
-                    "VideoConferencingData": serde_json::Value::Null,
-                    "SharedEventContent": encrypted.shared_events,
-                });
+                let mut event_json = match &current_event {
+                    Some(event) => json!({
+                        "Permissions": event.permissions.unwrap_or(1),
+                        "IsPersonalSingleEdit": event.is_personal_single_edit.unwrap_or(false),
+                        "Notifications": event.notifications,
+                        "Color": event.color,
+                        "VideoConferencingData": event.video_conferencing_data,
+                        "SharedEventContent": encrypted.shared_events,
+                    }),
+                    None => json!({
+                        "Permissions": 1u32,
+                        "IsPersonalSingleEdit": false,
+                        "Notifications": serde_json::Value::Null,
+                        "Color": serde_json::Value::Null,
+                        "VideoConferencingData": serde_json::Value::Null,
+                        "SharedEventContent": encrypted.shared_events,
+                    }),
+                };
                 if existing_id.is_some() {
                     event_json["IsOrganizer"] = json!(1u32);
                     event_json["IsBreakingChange"] = json!(0u32);
@@ -1201,6 +1211,83 @@ SUMMARY:{summary}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         assert_eq!(written.revision.as_deref(), Some("50"));
         assert_eq!(written.handle, "e1");
         assert!(written.items.iter().any(|(_, rev)| rev == "50"));
+    }
+
+    #[tokio::test]
+    async fn a_calendar_edit_keeps_reminders_colour_and_video_metadata() {
+        let fixture = Fixture::new().await;
+        let uid = "ev1";
+        let mut existing = fixture.event("e1", uid, "Existing", None, false, 10);
+        existing["Permissions"] = json!(3);
+        existing["IsPersonalSingleEdit"] = json!(true);
+        existing["Notifications"] = json!([{ "Type": 1, "Trigger": "-PT15M" }]);
+        existing["Color"] = json!("#123456");
+        existing["VideoConferencingData"] = json!({ "MeetEncryptedTitle": "secret" });
+        let raw = simple_ics(uid, "Renamed");
+        let previous = {
+            let (info, items) = convert::convert_event(
+                &simple_ics(uid, "Existing"),
+                "UTC",
+                "e1",
+                "10",
+                &["me@example.com"],
+                Some(1),
+            )
+            .remove(0);
+            CalendarObject {
+                uid: uid.into(),
+                revision: info.revision,
+                handle: info.handle,
+                raw: info.raw,
+                master: items.into_iter().next(),
+                overrides: Vec::new(),
+            }
+        };
+        Mock::given(method("GET"))
+            .and(path("/calendar/v1/cal1/events/e1"))
+            .respond_with(ok_json(json!({ "Code": 1000, "Event": existing })))
+            .mount(&fixture.server)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/calendar/v1/cal1/events/sync"))
+            .respond_with(ok_json(json!({
+                "Code": 1000,
+                "Responses": [{
+                    "Index": 0,
+                    "Response": {
+                        "Code": 1000,
+                        "Event": { "ID": "e1", "UID": uid, "LastEditTime": 11 }
+                    }
+                }]
+            })))
+            .mount(&fixture.server)
+            .await;
+        let object = CalendarObject {
+            uid: uid.into(),
+            revision: previous.revision.clone(),
+            handle: previous.handle.clone(),
+            raw: Some(raw),
+            master: previous.master.clone(),
+            overrides: Vec::new(),
+        };
+        let result = fixture
+            .calendar
+            .put("cal1", &object, Some(&previous), "request-1")
+            .await
+            .unwrap();
+        assert!(matches!(result, WriteResult::Applied(_)));
+        let requests = fixture.server.received_requests().await.unwrap();
+        let sync = requests
+            .iter()
+            .find(|r| r.url.path() == "/calendar/v1/cal1/events/sync")
+            .unwrap();
+        let body: Value = serde_json::from_slice(&sync.body).unwrap();
+        let event = &body["Events"][0]["Event"];
+        assert_eq!(event["Permissions"], 3);
+        assert_eq!(event["IsPersonalSingleEdit"], true);
+        assert_eq!(event["Notifications"][0]["Trigger"], "-PT15M");
+        assert_eq!(event["Color"], "#123456");
+        assert_eq!(event["VideoConferencingData"]["MeetEncryptedTitle"], "secret");
     }
 
     #[tokio::test]

@@ -107,6 +107,18 @@ pub(crate) struct ApiEvent {
     #[serde(default)]
     pub is_organizer: Option<i64>,
     #[serde(default)]
+    pub permissions: Option<u32>,
+    #[serde(default)]
+    pub is_personal_single_edit: Option<bool>,
+    /// Reminders, colour and video-room metadata are opaque to Hyperbox: keep what Proton sent
+    /// when an edit writes the event again.
+    #[serde(default)]
+    pub notifications: Value,
+    #[serde(default)]
+    pub color: Value,
+    #[serde(default)]
+    pub video_conferencing_data: Value,
+    #[serde(default)]
     pub shared_key_packet: Option<String>,
     #[serde(default)]
     pub calendar_key_packet: Option<String>,

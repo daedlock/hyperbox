@@ -14,7 +14,8 @@ import Hyperbox.Ui
 // - `overscroll`, on a platform whose scroll views are `elastic` (macOS; GNOME and KDE stop at the
 //   edge): a touchpad past the start or the end moves the content on with resistance, as AppKit's
 //   NSScrollView (`stiffness`: 1 px per 20 px of finger travel), and it springs back when the
-//   fingers lift, as AppKit's rebound; a glide that runs into an end bounces there. A transform
+//   fingers lift, as AppKit's rebound. System momentum releases the stretch and can scroll
+//   up to an end, but cannot pull past it. A glide that runs into an end bounces there. A transform
 //   moves the content: contentY stays at the end, so the view lays out nothing. A view that
 //   opts in keeps such a scroll (the item below no longer gets it), so only outer views set it.
 //   Not under reduced motion. A mouse never stretches and never scrolls past an end, as on macOS, where only a trackpad or a
@@ -161,7 +162,14 @@ Item {
 
     // Overscroll: the fingers move past an end, or back from it. True when it took `dy`.
     function overStretch(dy, wheel) {
-        if (!overscroll || !elastic || Theme.motionScale === 0 || dy === 0) return false
+        if (!overscroll || !elastic || Theme.motionScale === 0) return false
+        // Cocoa sends ScrollEnd after momentum. Start the rebound once, and let later packets
+        // scroll within the bounds without taking hold of the rebound again.
+        if (wheel.phase === Qt.ScrollMomentum) {
+            springBack()
+            return false
+        }
+        if (dy === 0) return false
         if (bounce.running) {
             bounce.stop()
             stretch = shift.y * stiffness * touchpadFactor

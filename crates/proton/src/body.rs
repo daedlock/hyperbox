@@ -48,21 +48,26 @@ pub(crate) async fn raw_message(
         sender_keys(account, &msg.meta.sender.address, lane).await
     };
     let provider = crate::crypto::provider();
-    let (decrypted, _verdict) = if msg.body.is_empty() {
+    let (decrypted, verdict) = if msg.body.is_empty() {
         (String::new(), crate::crypto::Verdict::Unsigned)
     } else {
         crate::crypto::decrypt_body(&provider, addr, &sender_pubs, &msg.body)
             .map_err(|_| Error::Invalid("The Proton message body could not be decrypted.".into()))?
     };
+    check_signature(verdict)?;
     let (content_type, body) = body_content(&msg.mime_type, &decrypted);
 
     let mut attachments: Vec<(&Attachment, Vec<u8>)> = Vec::new();
     for attachment in &msg.attachments {
-        let Some(key_packets) = attachment.key_packets.as_deref() else {
-            continue;
-        };
+        let key_packets = attachment
+            .key_packets
+            .as_deref()
+            .filter(|k| !k.trim().is_empty())
+            .ok_or_else(|| Error::Invalid("A Proton attachment has no decryption key.".into()))?;
         if attachment.id.is_empty() {
-            continue;
+            return Err(Error::Invalid(
+                "A Proton attachment has no server id.".into(),
+            ));
         }
         let data_packet = account
             .api
@@ -73,11 +78,9 @@ pub(crate) async fn raw_message(
                 lane,
             )
             .await?;
-        if let Ok(bytes) =
-            crate::crypto::decrypt_attachment(&provider, addr, key_packets, &data_packet)
-        {
-            attachments.push((attachment, bytes));
-        }
+        let bytes = crate::crypto::decrypt_attachment(&provider, addr, key_packets, &data_packet)
+            .map_err(|_| Error::Invalid("A Proton attachment could not be decrypted.".into()))?;
+        attachments.push((attachment, bytes));
     }
 
     let mut out = headers;
@@ -126,6 +129,15 @@ pub(crate) async fn raw_message(
         out.push_str(&format!("--{boundary}--\r\n"));
     }
     Ok(out.into_bytes())
+}
+
+fn check_signature(verdict: crate::crypto::Verdict) -> Result<()> {
+    if verdict == crate::crypto::Verdict::Invalid {
+        return Err(Error::Invalid(
+            "The Proton message signature is not valid.".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn body_content(mime_type: &str, body: &str) -> (&'static str, String) {
@@ -266,7 +278,6 @@ mod tests {
             crate::crypto::encrypt_self_draft(&provider, &addr, "Hello from Proton").unwrap();
         let attachment =
             crate::crypto::encrypt_attachment(&provider, &addr, b"attachment bytes").unwrap();
-
         Mock::given(method("GET"))
             .and(path("/core/v4/keys/all"))
             .and(query_param("Email", "me@example.com"))
@@ -279,6 +290,13 @@ mod tests {
         Mock::given(method("GET"))
             .and(path("/mail/v4/attachments/att1"))
             .respond_with(ResponseTemplate::new(200).set_body_bytes(attachment.data_packet.clone()))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/mail/v4/attachments/att2"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_bytes(b"not the encrypted packet".to_vec()),
+            )
             .mount(&server)
             .await;
         Mock::given(method("GET"))
@@ -296,6 +314,7 @@ mod tests {
                     "Size": 128,
                     "AddressID": "addr1",
                     "LabelIDs": ["0"],
+                    "ReplyTo": { "Name": "Doe, John", "Address": "reply@example.com" },
                     "MIMEType": "text/plain",
                     "Body": body,
                     "Attachments": [{
@@ -323,11 +342,35 @@ mod tests {
             })))
             .mount(&server)
             .await;
+        Mock::given(method("GET"))
+            .and(path("/mail/v4/messages/badatt"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000,
+                "Message": {
+                    "ID": "badatt",
+                    "AddressID": "addr1",
+                    "Sender": { "Name": "Me", "Address": "me@example.com" },
+                    "MIMEType": "text/plain",
+                    "Body": body,
+                    "Attachments": [{
+                        "ID": "att2",
+                        "Name": "broken.txt",
+                        "KeyPackets": STANDARD.encode(&attachment.key_packet),
+                        "MIMEType": "text/plain"
+                    }]
+                }
+            })))
+            .mount(&server)
+            .await;
 
         let account = account(&server, addr).await;
         let raw = raw_message(&account, "m1", Lane::Now).await.unwrap();
         let text = String::from_utf8_lossy(&raw);
         assert!(text.contains("From: Me <me@example.com>"), "{text}");
+        assert!(
+            text.contains("Reply-To: \"Doe, John\" <reply@example.com>\r\n"),
+            "{text}"
+        );
         assert!(text.contains("Subject: Hello"), "{text}");
         assert!(text.contains("Hello from Proton"), "{text}");
         assert!(text.contains("filename=\"note.txt\""), "{text}");
@@ -342,5 +385,26 @@ mod tests {
 
         let err = raw_message(&account, "bad", Lane::Now).await.unwrap_err();
         assert!(matches!(err, Error::Invalid(_)), "{err:?}");
+        let err = raw_message(&account, "badatt", Lane::Now).await.unwrap_err();
+        assert!(
+            matches!(err, Error::Invalid(ref text) if text.contains("attachment")),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn an_invalid_signature_stops_the_message() {
+        for verdict in [
+            crate::crypto::Verdict::Verified,
+            crate::crypto::Verdict::Unsigned,
+            crate::crypto::Verdict::Unverified,
+        ] {
+            assert!(check_signature(verdict).is_ok(), "{verdict:?}");
+        }
+        let err = check_signature(crate::crypto::Verdict::Invalid).unwrap_err();
+        assert!(
+            matches!(err, Error::Invalid(ref text) if text.contains("signature")),
+            "{err:?}"
+        );
     }
 }

@@ -258,6 +258,11 @@ pub mod qobject {
         /// JSON, best first.
         #[qinvokable]
         fn suggest(self: &Composer, text: &QString, exclude: &QString) -> QString;
+        /// The aliases by which the person at `email` knows the user, the newest first, when they
+        /// know no other address of the user: a JSON list.
+        #[qinvokable]
+        #[cxx_name = "aliasesKnownTo"]
+        fn aliases_known_to(self: &Composer, email: &QString) -> QString;
         /// Reads a change to the people for `suggest` that waits, without a composition: the
         /// search field's From and To pickers.
         #[qinvokable]
@@ -949,6 +954,10 @@ impl qobject::Composer {
             .contacts
             .suggest(&text.to_string(), &exclude, SUGGESTIONS);
         QString::from(to_json(&people).as_str())
+    }
+
+    fn aliases_known_to(&self, email: &QString) -> QString {
+        QString::from(to_json(&self.contacts.aliases_of(&email.to_string())).as_str())
     }
 
     fn clean_html(&self, html: &QString) -> QString {

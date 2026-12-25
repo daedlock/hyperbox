@@ -14,8 +14,7 @@ import Hyperbox.Ui
 // A list with parts (the composer's From) has rows that are no choice: { heading: "…" } and
 // { separator: true }. An option with `keepsOpen` works in the open list: it emits `picked(value)`
 // and shows its own `busy`. An option with `action` { icon, text } has a small button at its end
-// (Right on the keyboard): `acted(value)`. { value, part: component } shows the component in place
-// of the row, such as a name field; the keys are then its own.
+// (Right on the keyboard): `acted(value)`.
 T.Popup {
     id: control
 
@@ -28,9 +27,9 @@ T.Popup {
     // Taller lists scroll (.hb-listbox: 320 px; the time list of the booking hours: 244 px).
     property real maximumHeight: 320
 
-    // `row` is what the list draws: "option", "heading", "separator" or "part".
+    // `row` is what the list draws: "option", "heading" or "separator".
     readonly property var items: options.map(o => typeof o === "string" ? { row: "option", value: o, label: o }
-        : Object.assign({ row: o.heading !== undefined ? "heading" : o.separator ? "separator" : o.part ? "part" : "option" }, o))
+        : Object.assign({ row: o.heading !== undefined ? "heading" : o.separator ? "separator" : "option" }, o))
 
     // The rows on show. A closed list keeps its last ones: new options make no rows that nobody
     // sees, and a list that closes on a choice does not make them again.
@@ -84,7 +83,7 @@ T.Popup {
         }
     }
 
-    // New rows in the open list: the keyboard stays on its option. A part takes the keys itself.
+    // New rows in the open list: the keyboard stays on its option.
     property var currentValue
     function go(i) {
         list.currentIndex = i
@@ -94,7 +93,7 @@ T.Popup {
         if (!visible) return
         const at = currentValue === undefined ? -1 : items.findIndex(o => o.value === currentValue)
         go(at >= 0 ? at : step(-1, 1))
-        if (!items.some(o => o.row === "part")) list.forceActiveFocus()
+        list.forceActiveFocus()
     }
 
     // On open, the keyboard is on the chosen value, else on the first option it can choose.
@@ -143,7 +142,6 @@ T.Popup {
             DelegateChoice { roleValue: "option"; delegate: optionRow }
             DelegateChoice { roleValue: "heading"; delegate: headingRow }
             DelegateChoice { roleValue: "separator"; delegate: separatorRow }
-            DelegateChoice { roleValue: "part"; delegate: partRow }
         }
         Keys.onPressed: event => {
             const last = control.items.length - 1
@@ -217,17 +215,6 @@ T.Popup {
         id: separatorRow
         MenuSeparator { width: ListView.view.width }
     }
-    Component {
-        id: partRow
-        Loader {
-            required property var modelData
-            width: ListView.view.width
-            sourceComponent: modelData.part
-            // A key that its field did not take is not for the list.
-            Keys.onPressed: event => event.accepted = true
-        }
-    }
-
     background: Surface {
         level: Theme.shadow.popover
         radius: Theme.radiusLg

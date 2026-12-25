@@ -10,7 +10,8 @@ import "../../../ui/tests/support"
 // Before the first alias (no HYPERBOX_DEMO_ALIASES): menu, menuNoTo, intro, introNoTo, introReply,
 // check, yours, slow, lost, offline, problem, ready, readyReply, pending, stopped, stoppedOffline,
 // replyMenu, account (Settings), accountIntro.
-// With aliases: list, name, taken, short, failed, off, chosen, accountList, new, rename, down.
+// With aliases: list, failed, off, chosen, accountList, new, rename, down, palette (G L), paletteMake,
+// paletteShow.
 Item {
     id: test
     readonly property bool busy: true
@@ -18,6 +19,7 @@ Item {
     readonly property var parts: String(args[2]).split("/").pop().replace(/\.png$/, "").match(/^(\w+)-(dark|light)-(\d+)x(\d+)$/)
     readonly property string state: parts[1]
     readonly property bool settings: /^(account|new|rename|down)/.test(state)
+    readonly property bool byPalette: state.startsWith("palette")
     readonly property bool reply: /[rR]eply/.test(state)
     readonly property bool inSetup: /^(intro|check|yours|slow|lost|offline|problem|ready|accountIntro)/.test(state)
     Settings { id: look; location: AppInfo.settingsFile; category: "appearance" }
@@ -60,6 +62,8 @@ Item {
         const aliases = settings ? pages().accountPage.aliases : null
         if (inSetup) return openSetup()
         switch (state) {
+        case "palette": return main.showAliases()
+        case "paletteMake": case "paletteShow": return main.openAliases(gmail().id, state === "paletteMake")
         case "accountList": return pages().accountPage.clearToast(aliases)
         case "account": return
         case "new": return aliases.make()
@@ -82,10 +86,6 @@ Item {
     }
     function after() {
         if (state === "rename") pages().accountPage.aliases.edit(pages().accountPage.aliases.aliases[0].address)
-        if (!["name", "taken", "short"].includes(state)) return
-        form().fromField.edit("new")
-        if (state === "name") return
-        form().aliasOffer = Object.assign({}, form().aliasOffer, { nameError: state })
     }
     property double mark: 0
     function since(ms) { return Date.now() - mark > ms }
@@ -106,12 +106,12 @@ Item {
                       test.main.openSettingsSection(qsTr("Accounts"))
                       Qt.callLater(() => test.pages().openAccount(test.gmail().id))
                   } else if (test.reply) test.flow.reply(false)
-                  else test.flow.newMessage()
+                  else if (!test.byPalette) test.flow.newMessage()
               } },
-            { what: "the page is open", until: () => test.since(600) && (test.settings ? !!test.pages()?.accountPage.visible : test.reply ? test.flow.replying : test.flow.sheet.opened),
+            { what: "the page is open", until: () => test.since(600) && (test.byPalette ? true : test.settings ? !!test.pages()?.accountPage.visible : test.reply ? test.flow.replying : test.flow.sheet.opened),
               then: () => {
                   test.mark = Date.now()
-                  if (test.settings) return
+                  if (test.settings || test.byPalette) return
                   if (test.reply) return test.flow.replyEditor.editor.insert(0, "Yes, the address is correct. Thank you!")
                   if (!test.state.includes("NoTo")) test.flow.editRecipients(false, [{ name: "City Flats", email: "rentals@cityflats.example", invalid: false }], "to")
                   test.flow.sheet.subject = "Two-room flat on Mill Street"

@@ -1,3 +1,4 @@
+// env: HYPERBOX_DEMO_STATE=send-copy
 import QtQuick
 import QtTest
 import Hyperbox
@@ -7,7 +8,8 @@ import "../../../ui/tests/support"
 // Run by crates/app/tests/qml.rs. Aliases in a composition (docs/adr/0031), on the demo's alias
 // service with real clicks and keys. The first alias: From › "Hide my address", Next, Esc while
 // Hyperbox still waits for the code; the message goes to the Outbox and says that it waits for the
-// alias, and leaves through it when the code comes.
+// alias, and leaves through it when the code comes. After that, a message to the same person is from
+// the alias by itself.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -103,7 +105,30 @@ Item {
                   const mine = test.aliases(test.gmail)
                   check(mine.length === 1 && mine[0].address === test.alias && !mine[0].hosted.pending, "the alias is made: " + JSON.stringify(mine))
                   check(mine[0].hosted.note === "rentals@cityflats.example", "it has the person's name: " + mine[0].hosted.note)
-              } }
+                  key(Qt.Key_C)
+              } },
+            { what: "the next message is from the real address", until: () => sheet.opened,
+              then: () => {
+                  check(sheet.fromAddress === "sam@example.com", "an alias is for one person: " + sheet.fromAddress)
+                  // The server's copy of the sent mail says who knows the alias.
+                  MailService.retry()
+              } },
+            { what: "Hyperbox knows who has the alias", until: () => { Composer.loadPeople(); return JSON.parse(Composer.aliasesKnownTo("rentals@cityflats.example")).length > 0 },
+              then: () => write("friend@example.org", "Hello") },
+            { what: "somebody else gets the real address", until: () => sheet.recipients.length === 1,
+              then: () => {
+                  check(sheet.fromAddress === "sam@example.com", "got " + sheet.fromAddress)
+                  write("rentals@cityflats.example", "The flat")
+              } },
+            { what: "the person who knows the alias gets the alias", until: () => sheet.fromAddress === test.alias,
+              then: () => sheet.recipientRemoved(1) },
+            { what: "without that person, the usual address is back", until: () => sheet.fromAddress === "sam@example.com",
+              then: () => {
+                  compose.chooseFrom(false, "sam@example.net")
+                  write("rentals@cityflats.example", "The flat")
+              } },
+            { what: "an address that the person chose stays", until: () => sheet.recipients.length === 2,
+              then: () => check(sheet.fromAddress === "sam@example.net", "got " + sheet.fromAddress) }
         ]
     }
 }

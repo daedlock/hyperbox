@@ -1,5 +1,7 @@
 //! The people in the mail, for the composer's recipient suggestions.
 
+use std::collections::HashMap;
+
 use super::*;
 use crate::Correspondent;
 
@@ -182,4 +184,71 @@ fn the_reading_from_messages_matches_the_store_query() {
         assert!((a.sent_weight - b.sent_weight).abs() < 1e-9);
         assert!((a.received_weight - b.received_weight).abs() < 1e-9);
     }
+}
+
+/// Who knows the user only by an alias, with an own address `sam@example.com` and two aliases.
+#[test]
+fn only_people_who_never_saw_a_real_address_are_known_by_an_alias() {
+    let own = ["Sam@example.com".to_owned()];
+    let aliases = ["flat@alias.example", "Shop@alias.example"].map(str::to_owned);
+    let at = |email: &str| Address {
+        name: None,
+        email: email.into(),
+    };
+    let mut f = fixture();
+    let account = f.account;
+    let mut n = 0;
+    let mut mail = |from: &str, to: &[&str], date: i64| {
+        n += 1;
+        let meta = MessageMeta {
+            from: at(from),
+            to: to.iter().map(|a| at(a)).collect(),
+            date,
+            ..message(account, &format!("k{n}"))
+        };
+        f.add(&meta);
+        meta
+    };
+    let messages = [
+        // The landlord: mail in both directions, and the older alias.
+        mail("Flat@alias.example", &["Landlord@example.org"], 30),
+        mail("landlord@example.org", &["shop@alias.example"], 20),
+        // A friend who wrote to an alias, and knows the real address.
+        mail("friend@example.org", &["flat@alias.example"], 10),
+        mail("sam@example.com", &["friend@example.org"], 40),
+        // One mail to both addresses.
+        mail(
+            "both@example.org",
+            &["flat@alias.example", "sam@example.com"],
+            10,
+        ),
+        // Mail that names no address of the user came to the real one.
+        mail("shop@alias.example", &["list@example.org"], 10),
+        mail("list@example.org", &["everyone@example.org"], 20),
+        // Stored before Hyperbox knew the person behind the service's address.
+        mail("r1@alias.example", &["flat@alias.example"], 10),
+        mail("sam@example.com", &["r1@alias.example"], 20),
+        mail("r2@alias.example", &["flat@alias.example"], 10),
+    ];
+    let real =
+        |a: &Address| (a.email == "r1@alias.example").then(|| "Agent@example.net".to_owned());
+    let expected = HashMap::from([
+        (
+            "landlord@example.org".to_owned(),
+            vec![
+                "flat@alias.example".to_owned(),
+                "shop@alias.example".to_owned(),
+            ],
+        ),
+        (
+            "agent@example.net".to_owned(),
+            vec!["flat@alias.example".to_owned()],
+        ),
+    ]);
+    assert_eq!(f.store.known_by(&own, &aliases, real).unwrap(), expected);
+    assert_eq!(
+        crate::known_by_in(&messages, &own, &aliases, real),
+        expected
+    );
+    assert!(f.store.known_by(&own, &[], real).unwrap().is_empty());
 }

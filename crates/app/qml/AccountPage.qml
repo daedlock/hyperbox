@@ -178,6 +178,14 @@ SettingsPage {
         if (fix !== "" && card.actionButton(0)) card.actionButton(0).forceActiveFocus(Qt.TabFocusReason)
     }
     onBridgeFactsChanged: if (focusWaits && bridgeFacts !== null) Qt.callLater(focusFix)
+    // The palette's "Show aliases" and "Make an alias".
+    function showAliases(make) {
+        Qt.callLater(() => {
+            scrollTo(aliases)
+            if (make) aliases.make()
+            else aliases.focusMake()
+        })
+    }
     // The answer to changePassword, retryBlocked or the sign-in again of a card.
     function fixAnswered(state) {
         checkedAt = new Date().toLocaleTimeString(Format.locale, Locale.ShortFormat)

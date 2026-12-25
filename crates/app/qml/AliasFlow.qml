@@ -13,7 +13,7 @@ Item {
 
     AliasCalls { id: calls }
 
-    // What runs in each draft's list: draftId → { busy, error, naming, nameError, renamed }.
+    // What runs in each draft's list: draftId → { busy, error }.
     property var work: ({})
     function note(draftId, change) {
         work = Object.assign({}, work, { [draftId]: Object.assign({}, work[draftId], change) })
@@ -39,7 +39,7 @@ Item {
             ready: view.ready, step: view.step, next: view.next, person: who, real: account.address,
             reply: compose.isReply(state.kind) && who !== "", known: !!sender?.hosted || has,
             busy: !!now.busy, error: now.error ?? (calls.offline && view.ready && !view.next ? "offline" : ""),
-            naming: !!now.naming, nameError: now.nameError ?? "", renamed: !!now.renamed, setupOpen: setupOpen
+            setupOpen: setupOpen
         }
     }
 
@@ -66,26 +66,13 @@ Item {
         const view = calls.view(account)
         switch (what) {
         case "open":
-            note(draftId, { busy: false, error: undefined, naming: false, nameError: "", renamed: false })
+            note(draftId, { busy: false, error: undefined })
             calls.run("suggest", { account })
             // Made while the person reads the list, so the click opens it at once.
             if (!view.ready) compose.popupsOf(host).prepareAliasSetup()
             return
-        case "edited": return note(draftId, { nameError: "", renamed: false })
-        case "another":
-            return calls.run("suggest", { account, another: true }, error =>
-                note(draftId, { nameError: error, renamed: error === "" }))
         case "setup": return setUp(host, state)
         case "make": return make(draftId, account, value, host)
-        case "rename": {
-            const alias = compose.senderOf(state)?.hosted
-            if (!alias) return
-            note(draftId, { naming: true, nameError: "" })
-            return calls.run("rename", { account, id: alias.id, name: value }, error => {
-                note(draftId, { naming: false, nameError: error })
-                if (error === "") compose.showToast({ message: qsTr("Saved the name") }, null, compose.slotOf(host))
-            })
-        }
         case "retry": return calls.run("retry", { account })
         case "real": return useReal(account)
         }
@@ -103,10 +90,9 @@ Item {
     function make(draftId, account, name, host) {
         const who = person(compose.stateOf(host))
         const before = compose.stateOf(host).from
-        const typed = name !== "" && name !== calls.view(account).next?.name
-        note(draftId, typed ? { naming: true, nameError: "" } : { busy: true, error: undefined })
+        note(draftId, { busy: true, error: undefined })
         calls.run("make", { account, name, note: who }, (error, alias) => {
-            note(draftId, typed ? { naming: false, nameError: error } : { busy: false, error: error || undefined })
+            note(draftId, { busy: false, error: error || undefined })
             if (error !== "") return
             choose(draftId, alias.address)
             compose.showToast({ message: who ? qsTr("Made an alias for %1").arg(who) : qsTr("Made an alias"), action: qsTr("Undo"), undo: true }, () => {

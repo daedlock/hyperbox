@@ -72,6 +72,9 @@ enum Match {
 #[derive(Debug, Default)]
 pub struct Contacts {
     people: Vec<Person>,
+    /// Person → the aliases they know the user by, the newest first; only people who know no
+    /// other address of the user. All in lower case.
+    aliases: HashMap<String, Vec<String>>,
 }
 
 impl Contacts {
@@ -162,7 +165,22 @@ impl Contacts {
                 .then_with(|| a.label.cmp(&b.label))
                 .then_with(|| a.email.cmp(&b.email))
         });
-        Self { people }
+        Self {
+            people,
+            aliases: HashMap::new(),
+        }
+    }
+
+    pub fn with_aliases(self, aliases: HashMap<String, Vec<String>>) -> Self {
+        Self { aliases, ..self }
+    }
+
+    /// The aliases that the person at `email` knows the user by; empty when they know a real
+    /// address, or nothing.
+    pub fn aliases_of(&self, email: &str) -> &[String] {
+        self.aliases
+            .get(&email.trim().to_lowercase())
+            .map_or(&[], Vec::as_slice)
     }
 
     /// The first `limit` people in rank order.

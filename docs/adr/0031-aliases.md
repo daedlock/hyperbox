@@ -25,12 +25,13 @@ A person gives their real address to each shop and each site, and cannot take it
 - **In:** the service puts an address of its own in place of the sender, so that an answer goes back through it. `MailNames` puts the real person back before the engine saves the mail: the list, the search and the avatars know no difference.
 - **Out:** mail from an alias goes to the service's addresses for these people (`Directory::submission`), through the account's own server. The name of the person, the real address and the account's domain are not in the mail (From, Message-ID, Reply-To).
 - **Recipients:** the people that a composition offers are the real ones (`Directory::real_person`). An address of the service that nobody here can translate is not offered.
+- **From:** a new message or a forward to a person who knows the user only by an alias is from that alias, without a question. From shows it. When that recipient goes, the usual address comes back. An address that the person chose in From stays. Who knows which address comes from the stored mail (`SqliteStore::known_by`), not from the service.
 - **The real address never leaves by itself.** Mail from an alias that is not made yet waits in the Outbox. Mail whose alias is gone fails with a reason. No failure falls back to the account's address: only the person chooses that ("Use my real address").
 
 ### 5. The screens
-- Two ways in, and no others: From in a composition, and the account's page in Settings. Hyperbox never offers an alias by itself.
+- Two places make an alias: From in a composition, and the account's page in Settings. The command palette (and its shortcut) finds and copies the aliases of every account, and opens that page. Hyperbox never offers an alias by itself.
 - The first alias of the first account opens a dialog: what an alias is, the check, the alias. It shows once. The dialog is the only place with a picture (`AliasScene`). Esc leaves it at any time and the check goes on.
-- Later aliases are one click, with a name that Hyperbox picks. The person can type one.
+- Later aliases are one click, with a name that Hyperbox picks. The person can type one in Settings.
 - Undo after "Make an alias" takes the alias back.
 
 ## Consequences

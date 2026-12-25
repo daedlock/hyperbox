@@ -76,7 +76,7 @@ Item {
                     [qsTr("Month"), Keymap.hint("calendar.monthView")], [qsTr("Toggle sidebar"), Keymap.hint("workspace.toggleSidebar")]]},
                 {title: qsTr("Booking"), rows: [[qsTr("Save event type"), Keymap.hint("booking.save")], [qsTr("Back to the calendar"), "Esc"]]},
                 {title: qsTr("Workspace"), rows: [[qsTr("Mail"), Keymap.hint("app.goMail")], [qsTr("Calendar"), Keymap.hint("app.goCalendar")],
-                    [qsTr("Command palette"), Keymap.hint("app.commandPalette")], [qsTr("Settings"), Keymap.hint("app.settings")]]}
+                    [qsTr("Command palette"), Keymap.hint("app.commandPalette")], [qsTr("Aliases"), Keymap.hint("app.aliases")], [qsTr("Settings"), Keymap.hint("app.settings")]]}
             ]
         }
     }

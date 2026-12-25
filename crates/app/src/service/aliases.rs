@@ -443,6 +443,11 @@ impl Service {
         }
     }
 
+    /// [`Directory::real_person`].
+    pub(crate) fn real_person(&self, shown: Address) -> Option<Address> {
+        self.aliases.directory.real_person(shown)
+    }
+
     /// The people in the mail, to offer as recipients: never an address of the alias service
     /// that stands for one of them ([`Directory::real_person`]).
     pub(crate) fn real_people(&self, mail: Vec<Correspondent>) -> Vec<Correspondent> {
@@ -451,7 +456,7 @@ impl Service {
                 name: Some(c.name.clone()),
                 email: c.email.clone(),
             };
-            let person = self.aliases.directory.real_person(shown)?;
+            let person = self.real_person(shown)?;
             Some(Correspondent {
                 email: person.email,
                 name: person.name.unwrap_or_default(),

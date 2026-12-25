@@ -250,6 +250,7 @@ T.Control {
             if (i === root) return true
         return false
     }
+    KeyAction { action: "compose.from"; enabled: root.keysOn && root.showFrom; onActivated: fromField.select.openList() }
     KeyAction { action: "compose.attach"; enabled: root.keysOn && root.canAttach; onActivated: root.attachClicked() }
     KeyAction { action: "compose.externalEditor"; enabled: root.keysOn && root.canUseEditor; onActivated: root.editorRequested() }
     KeyAction { action: "compose.sendLater"; enabled: root.keysOn && root.canSendLater; onActivated: root.openSendMenu() }

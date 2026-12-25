@@ -690,17 +690,37 @@ Item {
     // The block a composer shows for `state`.
     function blockOf(state) { return state?.signature?.block && !state.signatureOff ? state.signature : null }
     // The person picked `address` in a From picker of `host` (`true`: the reply, `false`: the
-    // sheet, or a window).
+    // sheet, or a window). Hyperbox does not change it after that.
     function chooseFrom(host, address) {
         const sender = senderAt(address)
-        const state = stateOf(host)
-        if (!sender || !state) return
+        if (sender) takeFrom(host, sender, null)
+    }
+    function takeFrom(host, sender, autoFrom) {
+        if (!stateOf(host)) return
         const fields = fieldsOf(host, false)
         const editor = editorOf(host)
         const caret = editor.cursorPosition
-        const next = swapSignature(editor, Object.assign({}, fields, { account: sender.account, from: sender.address }))
+        const next = swapSignature(editor, Object.assign({}, fields, { account: sender.account, from: sender.address, autoFrom }))
         editor.cursorPosition = Math.min(caret, editor.length)
         setState(host, next)
+    }
+    // Mail to a person who knows the user only by an alias is from that alias, so it does not
+    // show them the real address. `autoFrom` is { by, account, from }: the recipient whose alias
+    // From shows ("" for none), and the sender without one. It is null once the person chose
+    // From. A reply has the address that its original came to.
+    function followAlias(host) {
+        const state = stateOf(host)
+        const auto = state?.autoFrom
+        if (!auto) return
+        const people = isReply(state.kind) ? [] : state.recipients.map(r => r.email.toLowerCase())
+        if (auto.by && people.includes(auto.by)) return
+        for (const by of people) {
+            const alias = JSON.parse(Composer.aliasesKnownTo(by)).map(a => senders.find(s =>
+                s.hosted?.enabled && !s.hosted.pending && [s.address].concat(s.hosted.former).some(f => sameAddress(f, a)))).find(s => s)
+            if (alias) return takeFrom(host, alias, Object.assign({}, auto, { by }))
+        }
+        const usual = auto.by ? senderOf(auto) : null
+        if (usual) takeFrom(host, usual, Object.assign({}, auto, { by: "" }))
     }
 
     // A reply or a forward of a message starts.
@@ -1230,6 +1250,7 @@ Item {
             form.title = titleOf(next)
             form.subject = next.subject
         }
+        followAlias(host)
         loadQuote(next)
         loadOriginal(next)
     }
@@ -1343,6 +1364,7 @@ Item {
             else recipients[existing] = recipient
         }
         setState(host, Object.assign({}, state, { recipients, editedEmails: Array.from(edited) }))
+        followAlias(host)
     }
 
     function suggest(text, state) {
@@ -2326,6 +2348,7 @@ Item {
             flow.show({
                 key: flow.nextKey++, draftId: Composer.newDraftId(), thread: -1, kind: "new", message: -1,
                 account: a.account, from: a.from, forwardedMessage: message,
+                autoFrom: { by: "", account: a.account, from: a.from },
                 replies: { reply: [], replyAll: [] }, recipients: [], subject: a.subject, text: "",
                 plain: flow.plainByDefault(), attachments: [file], nextFilePos: 1, inWindow
             })
@@ -2351,11 +2374,12 @@ Item {
                 : flow.accountAt(origin ? origin.account : flow.threadAccount)
             const accountId = s.account >= 0 ? s.account : from ? (from.account ?? from.id) : -1
             const original = flow.senders.find(x => x.account === accountId && flow.sameAddress(x.address, s.from))
+            const fromAddress = s.kind === "new" ? (from?.address ?? "") : (original?.address ?? "")
             const draftId = Composer.newDraftId()
             flow.show({
                 key: flow.nextKey++, draftId, thread: s.kind === "new" ? -1 : origin ? origin.thread : flow.threadId, kind: s.kind, message: s.message, address: address,
                 account: accountId,
-                from: s.kind === "new" ? (from?.address ?? "") : (original?.address ?? ""),
+                from: fromAddress, autoFrom: { by: "", account: accountId, from: fromAddress },
                 replies: { reply: s.reply, replyAll: s.replyAll, replyList: s.replyList },
                 subjects: { reply: s.replySubject, forward: s.forwardSubject },
                 recipients: (address ? JSON.parse(Composer.recipients(address)) : s.kind === "replyAll" ? s.replyAll
@@ -2364,6 +2388,9 @@ Item {
                 subject: link?.subject || s.subject, text: link?.body ?? "", plain: flow.plainByDefault(),
                 inBcc: s.inBcc, inWindow: origin !== null, loading: s.loading
             })
+            // A new message can start with its recipients (Compose to a person, a mailto: link).
+            const host = flow.hostWhere(x => x.draftId === draftId)
+            if (host) flow.followAlias(host)
             // Text selected in the reader: the reply quotes only it, in its text.
             if (selection && flow.isReply(s.kind)) {
                 flow.quoteWaiting = { draftId, kind: "selection" }
@@ -2381,8 +2408,9 @@ Item {
             // A failure that came before the ack shows through the send, once.
             flow.pendingFailures = flow.pendingFailures.filter(m => m.id !== outbox)
             const from = flow.senderOf(r.state)
-            if (from)
-                settings.lastFrom = from.address
+            // An alias is for that person: the next message starts from its account's own address.
+            if (from && !r.state.autoFrom?.by)
+                settings.lastFrom = from.hosted ? flow.account(from.account).address : from.address
             // Undo was asked before the ack: the composer keeps the composition until it is back.
             if (r.undoing)
                 return

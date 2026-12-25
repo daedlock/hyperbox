@@ -747,13 +747,24 @@ Window {
     }
 
     property bool reconnectFromNotification: false
+    // What the account page does with its aliases as it opens: "", show or make.
+    property string aliasTask: ""
+    function openAliases(account, make) {
+        aliasTask = make ? "make" : "show"
+        settingsAccount = account
+        settingsOpen = true
+        routeSettingsAccount()
+    }
+    function showAliases() { commandCenter.open("shortcut", globalCommands.aliasWord) }
     function routeSettingsAccount() {
         if (!settingsView.item || settingsAccount < 0) return
         const pages = settingsView.item.pages
         pages.openSection(qsTr("Accounts"))
         pages.openAccount(settingsAccount)
+        if (aliasTask !== "") pages.accountPage.showAliases(aliasTask === "make")
         // The banner's and the account row's "Fix": the card's first action.
-        pages.focusFix()
+        else pages.focusFix()
+        aliasTask = ""
         if (reconnectFromNotification) pages.reconnect()
         reconnectFromNotification = false
         settingsAccount = -1
@@ -1331,6 +1342,7 @@ Window {
         && (calendarPending || ((displayingCalendar ? calendar.item?.calendarKeys : shell.item?.mailKeys) ?? false))
     KeyAction { action: "app.goCalendar"; enabled: window.workspaceKeys; onActivated: window.requestWorkspace(true, Qt.TabFocusReason) }
     KeyAction { action: "app.goMail"; enabled: window.workspaceKeys; onActivated: window.requestWorkspace(false, Qt.TabFocusReason) }
+    KeyAction { action: "app.aliases"; enabled: window.workspaceKeys; onActivated: window.showAliases() }
     Shortcut { sequence: "Esc"; enabled: window.calendarPending && !window.settingsOpen; onActivated: window.requestWorkspace(false) }
 
     // Ctrl , opens Settings, and closes it again (design-system page SettingsNav).

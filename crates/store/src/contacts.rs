@@ -1,10 +1,10 @@
 //! The people in the mail: whom the user wrote to and who wrote to them, for the composer's
 //! recipient suggestions. An app read on the store file, not part of the `Store` contract.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use hyperbox_core::contract::Result;
 use hyperbox_core::contract::model::{Address, MessageMeta, Timestamp};
+use hyperbox_core::contract::{Error, Result};
 use rusqlite::params;
 
 use crate::{Db, SqliteStore, codec};
@@ -127,6 +127,165 @@ impl SqliteStore {
         }
         Ok(found.into_values().collect())
     }
+
+    /// The people who know the user only by an alias ([`KnownBy`]), over all the mail. `real`
+    /// gives the real address for one that the alias service made. One scan of the Messages;
+    /// nothing is read when there are no `aliases`.
+    pub fn known_by(
+        &self,
+        own: &[String],
+        aliases: &[String],
+        real: impl Fn(&Address) -> Option<String>,
+    ) -> Result<HashMap<String, Vec<String>>> {
+        if aliases.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut known = KnownBy::new(own, aliases, real);
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT sender, to_list, cc_list, bcc_list, date FROM messages WHERE draft = 0",
+            )
+            .db()?;
+        let mut rows = stmt.query([]).db()?;
+        while let Some(r) = rows.next().db()? {
+            let text = |n| {
+                r.get_ref(n)
+                    .db()?
+                    .as_str()
+                    .map_err(|e| Error::Storage(e.to_string()))
+            };
+            let Ok(sender) = serde_json::from_str::<Address>(text(0)?) else {
+                continue;
+            };
+            let mut people = [Vec::new(), Vec::new(), Vec::new()];
+            for (n, list) in people.iter_mut().enumerate() {
+                *list = serde_json::from_str(text(n + 1)?).unwrap_or_default();
+            }
+            let [to, cc, bcc] = &people;
+            known.message(&sender, [to, cc, bcc], r.get(4).db()?);
+        }
+        Ok(known.only_by_alias())
+    }
+}
+
+/// [`SqliteStore::known_by`] of these Messages, as [`correspondents_in`].
+pub fn known_by_in<'a>(
+    messages: impl IntoIterator<Item = &'a MessageMeta>,
+    own: &[String],
+    aliases: &[String],
+    real: impl Fn(&Address) -> Option<String>,
+) -> HashMap<String, Vec<String>> {
+    let mut known = KnownBy::new(own, aliases, real);
+    for m in messages.into_iter().filter(|m| !m.flags.draft) {
+        known.message(&m.from, [&m.to, &m.cc, &m.bcc], m.date);
+    }
+    known.only_by_alias()
+}
+
+/// By which of the user's addresses each person knows the user: the ones the user wrote to them
+/// from, and the ones they wrote to.
+struct KnownBy<F> {
+    own: HashSet<String>,
+    aliases: HashSet<String>,
+    /// The domains of the aliases. The service's own addresses for people are there too.
+    domains: HashSet<String>,
+    real: F,
+    people: HashMap<String, Met>,
+}
+
+#[derive(Default)]
+struct Met {
+    /// Alias → the newest Message with it.
+    aliases: HashMap<String, Timestamp>,
+    /// There is mail that does not go through an alias.
+    direct: bool,
+}
+
+impl<F: Fn(&Address) -> Option<String>> KnownBy<F> {
+    fn new(own: &[String], aliases: &[String], real: F) -> Self {
+        let lower = |list: &[String]| list.iter().map(|a| key(a)).collect::<HashSet<_>>();
+        let aliases = lower(aliases);
+        Self {
+            own: lower(own),
+            domains: aliases.iter().map(|a| domain(a).to_owned()).collect(),
+            aliases,
+            real,
+            people: HashMap::new(),
+        }
+    }
+
+    fn message(&mut self, from: &Address, people: [&Vec<Address>; 3], date: Timestamp) {
+        let sender = key(&from.email);
+        let sent = self.aliases.contains(&sender) || self.own.contains(&sender);
+        if sent {
+            let alias = self.aliases.contains(&sender).then_some(&sender);
+            for person in people.into_iter().flatten() {
+                self.met(person, alias, date);
+            }
+            return;
+        }
+        let to: Vec<String> = people
+            .into_iter()
+            .flatten()
+            .map(|a| key(&a.email))
+            .collect();
+        let (aliases, others): (Vec<_>, Vec<_>) =
+            to.iter().partition(|a| self.aliases.contains(*a));
+        if aliases.is_empty() || others.iter().any(|a| self.own.contains(*a)) {
+            self.met(from, None, date);
+        }
+        for alias in aliases {
+            self.met(from, Some(alias), date);
+        }
+    }
+
+    fn met(&mut self, person: &Address, alias: Option<&String>, date: Timestamp) {
+        let shown = key(&person.email);
+        if shown.is_empty() || self.own.contains(&shown) || self.aliases.contains(&shown) {
+            return;
+        }
+        // Mail with one of the service's addresses went through some alias.
+        let through = self.domains.contains(domain(&shown));
+        if through && alias.is_none() {
+            return;
+        }
+        let person = if through {
+            (self.real)(person).map(|a| key(&a))
+        } else {
+            Some(shown)
+        };
+        let Some(person) = person else { return };
+        let met = self.people.entry(person).or_default();
+        match alias {
+            Some(alias) => {
+                let last = met.aliases.entry(alias.clone()).or_insert(date);
+                *last = date.max(*last);
+            }
+            None => met.direct = true,
+        }
+    }
+
+    /// Person → the aliases they know, the newest first; both in lower case.
+    fn only_by_alias(self) -> HashMap<String, Vec<String>> {
+        self.people
+            .into_iter()
+            .filter(|(_, met)| !met.direct)
+            .map(|(person, met)| {
+                let mut aliases: Vec<_> = met.aliases.into_iter().collect();
+                aliases.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+                (person, aliases.into_iter().map(|(a, _)| a).collect())
+            })
+            .collect()
+    }
+}
+
+fn key(address: &str) -> String {
+    address.trim().to_lowercase()
+}
+
+fn domain(address: &str) -> &str {
+    address.rsplit_once('@').map_or("", |(_, d)| d)
 }
 
 /// [`SqliteStore::correspondents`] of these Messages, for a store that is not a file (the demo's
@@ -141,7 +300,7 @@ pub fn correspondents_in<'a>(
             .any(|o| o.trim().eq_ignore_ascii_case(a.email.trim()))
     };
     let weight = |date: Timestamp| 1.0 / (1.0 + (now - date).max(0) as f64 / HALF_WEIGHT_AGE);
-    let mut once = std::collections::HashSet::new();
+    let mut once = HashSet::new();
     let mut found = HashMap::new();
     for m in messages {
         if m.flags.draft

@@ -216,6 +216,7 @@ T.Control {
             if (i === control) return true
         return false
     }
+    KeyAction { action: "compose.from"; enabled: control.keysOn; onActivated: fromField.select.openList() }
     KeyAction { action: "compose.attach"; enabled: control.keysOn && control.canAttach; onActivated: control.attachClicked() }
     KeyAction { action: "compose.externalEditor"; enabled: control.keysOn && control.canUseEditor; onActivated: control.editorRequested() }
     KeyAction { action: "compose.sendLater"; enabled: control.keysOn && control.canSendLater; onActivated: control.openSendMenu() }

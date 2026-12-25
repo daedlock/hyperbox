@@ -6,9 +6,9 @@ import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // Run by crates/app/tests/qml.rs. An account that has aliases (docs/adr/0031), on the demo's alias
-// service with real clicks and keys: the next alias is one click in From, with Undo. A name of the
-// person's own; a name that is taken. A setup that fails keeps the message: Send goes to "Try
-// again", and only "Use my real address" shows the real one.
+// service with real clicks and keys: the next alias is one click in From, with Undo. A setup
+// that fails keeps the message: Send goes to "Try again", and only "Use my real address" shows the
+// real one.
 Item {
     id: test
     readonly property bool busy: driver.busy
@@ -29,15 +29,7 @@ Item {
         if (!ok) console.error("FAIL: " + what)
     }
     function key(k, modifiers) { events.keyClick(k, modifiers ?? Qt.NoModifier, -1) }
-    function type(text) { for (const c of text) events.keyClickChar(c, Qt.NoModifier, -1) }
     function click(item) { events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1) }
-    function find(item, match) {
-        if (!item || !item.visible) return null
-        if (match(item)) return item
-        for (const c of item.children ?? []) { const hit = find(c, match); if (hit) return hit }
-        return null
-    }
-    function editor() { return find(from.select.list?.contentItem, i => i.anotherAsked !== undefined) }
     function row(value) {
         const item = from.select.list?.contentItem.itemAtIndex(from.select.options.findIndex(o => o.value === value))
         return item?.actionClicked !== undefined ? item : null
@@ -77,7 +69,9 @@ Item {
               then: () => {
                   compose.chooseFrom(false, "sam@example.com")
                   write("shop@example.org", "An order")
-                  click(from.select.trigger)
+                  // The key opens the list from the text.
+                  sheet.bodyEditor.forceActiveFocus()
+                  key(Qt.Key_F, Qt.ControlModifier | Qt.ShiftModifier)
               } },
             { what: "now From offers an alias by name", until: () => from.select.list.opened && row("make")?.detail.endsWith("@alias.example"),
               then: () => {
@@ -91,20 +85,6 @@ Item {
                   toast.actionClicked()
               } },
             { what: "Undo takes it back", until: () => sheet.fromAddress === "sam@example.com" && test.aliases(test.gmail).length === test.had,
-              then: () => click(from.select.trigger) },
-            { what: "the pencil opens the name", until: () => from.select.list.opened && row("make")?.actionButton, then: () => click(row("make").actionButton) },
-            { what: "a name of the person's own", until: () => editor()?.field.input.activeFocus,
-              then: () => {
-                  type("taken")
-                  key(Qt.Key_Return)
-              } },
-            { what: "a name that is taken says so", until: () => editor()?.field.error === "Someone else has this name.",
-              then: () => {
-                  check(sheet.fromAddress === "sam@example.com", "nothing is made")
-                  type(".by.sam")
-                  key(Qt.Key_Return)
-              } },
-            { what: "another one is made", until: () => sheet.fromAddress === "taken.by.sam@alias.example",
               then: () => {
                   // Another account's first alias, and a service that stops half-way.
                   Aliases.useDemo("slow")

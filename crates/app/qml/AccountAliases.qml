@@ -95,6 +95,7 @@ SettingGroup {
             })
         })
     }
+    function focusMake() { (aliases.length ? makeRow : firstButton).forceActiveFocus(Qt.TabFocusReason) }
     function setUp() {
         setupLoader.asynchronous = false
         setupLoader.wanted = true

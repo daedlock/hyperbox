@@ -26,7 +26,11 @@ struct Uploaded {
     material: SessionKeyMaterial,
 }
 
-pub(crate) async fn send(account: &ProtonAccount, raw: &[u8]) -> Result<SentCopy> {
+pub(crate) async fn send(
+    account: &ProtonAccount,
+    raw: &[u8],
+    thread: Option<&str>,
+) -> Result<SentCopy> {
     let draft = parse_draft(raw)?;
     if draft.to.is_empty() && draft.cc.is_empty() && draft.bcc.is_empty() {
         return Err(Error::Rejected("The message has no recipients.".into()));
@@ -65,6 +69,15 @@ pub(crate) async fn send(account: &ProtonAccount, raw: &[u8]) -> Result<SentCopy
             "MIMEType": mime_type,
         }
     });
+    let mut create = create;
+    if let Some(parent) = parent_message_id(account, &draft, thread).await? {
+        create["ParentID"] = json!(parent);
+        create["Action"] = json!(if draft.cc.is_empty() && draft.bcc.is_empty() {
+            0u32
+        } else {
+            1u32
+        });
+    }
     let created = account
         .api
         .post_json("/mail/v4/messages", create, Lane::Now)
@@ -197,7 +210,7 @@ async fn finish<P: PGPProviderSync>(
             .map_err(|_| Error::Rejected("Hyperbox could not encrypt this message.".into()))?;
         packages.push(json!({
             "Addresses": Value::Object(pgp_addrs),
-            "MIMEType": "text/plain",
+            "MIMEType": mime_type,
             "Type": 8,
             "Body": STANDARD.encode(&data_packet),
             "BodyKeyPacket": STANDARD.encode(&body_kp),
@@ -241,6 +254,53 @@ async fn finish<P: PGPProviderSync>(
         .post_send(&format!("/mail/v4/messages/{message_id}"), send)
         .await?;
     Ok(())
+}
+
+/// The Proton message id that a reply or forward answers: `In-Reply-To` (or the newest
+/// `References` id) is an RFC Message-ID (`ExternalID` in Proton), while Proton's draft API
+/// wants its own message id for `ParentID` and `Action`.
+async fn parent_message_id(
+    account: &ProtonAccount,
+    draft: &hyperbox_core::contract::model::Draft,
+    thread: Option<&str>,
+) -> Result<Option<String>> {
+    let Some(parent) = draft
+        .in_reply_to
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .or_else(|| {
+            draft
+                .references
+                .last()
+                .map(String::as_str)
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+        })
+    else {
+        return Ok(None);
+    };
+    let external_id = if parent.starts_with('<') {
+        parent.to_owned()
+    } else {
+        format!("<{parent}>")
+    };
+    let mut query = vec![
+        ("ExternalID", external_id),
+        ("PageSize", "1".to_owned()),
+    ];
+    if let Some(thread) = thread.map(str::trim).filter(|t| !t.is_empty()) {
+        query.push(("ConversationID", thread.to_owned()));
+    }
+    let value = account
+        .api
+        .get_json("/mail/v4/messages", &query, Lane::Now)
+        .await?;
+    Ok(value
+        .pointer("/Messages/0/ID")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned))
 }
 
 fn recipients(list: &[hyperbox_core::contract::model::Address]) -> Value {
@@ -536,7 +596,7 @@ aGVsbG8=\r\n\
             .mount(&server)
             .await;
 
-        let sent = send(&account, &raw).await.unwrap();
+        let sent = send(&account, &raw, None).await.unwrap();
         assert_eq!(sent, SentCopy::ServerKept(Some("draft1".into())));
         let requests = server.received_requests().await.unwrap();
         assert!(
@@ -636,7 +696,7 @@ aGVsbG8=\r\n\
             .mount(&server)
             .await;
 
-        let err = send(&account, &raw).await.unwrap_err();
+        let err = send(&account, &raw, None).await.unwrap_err();
         assert!(matches!(err, Error::Rejected(_)), "{err:?}");
         let requests = server.received_requests().await.unwrap();
         let delete = requests
@@ -668,7 +728,7 @@ aGVsbG8=\r\n\
             .mount(&server)
             .await;
 
-        let err = send(&account, &raw).await.unwrap_err();
+        let err = send(&account, &raw, None).await.unwrap_err();
         assert_eq!(err, Error::SendUnconfirmed);
         let requests = server.received_requests().await.unwrap();
         assert!(
@@ -691,8 +751,107 @@ aGVsbG8=\r\n\
     async fn a_draft_without_recipients_is_refused_before_any_request() {
         let server = MockServer::start().await;
         let account = account(&server).await;
-        let err = send(&account, &draft("")).await.unwrap_err();
+        let err = send(&account, &draft(""), None).await.unwrap_err();
         assert!(matches!(err, Error::Rejected(_)), "{err:?}");
         assert!(server.received_requests().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_reply_threads_through_the_parent_message() {
+        let server = MockServer::start().await;
+        let account = account(&server).await;
+        let provider = crate::crypto::provider();
+        let (_ada_priv, ada_pub) = generate(&provider, "ada@example.com", "ada-pass");
+        let raw = b"From: Me <me@example.com>\r\n\
+To: Ada <ada@example.com>\r\n\
+Subject: Re: Hello\r\n\
+In-Reply-To: <parent@example.com>\r\n\
+References: <first@example.com> <parent@example.com>\r\n\
+MIME-Version: 1.0\r\n\
+Content-Type: text/plain; charset=utf-8\r\n\
+\r\n\
+Reply text\r\n"
+            .to_vec();
+        Mock::given(method("GET"))
+            .and(path("/mail/v4/messages"))
+            .and(query_param("ExternalID", "<parent@example.com>"))
+            .and(query_param("ConversationID", "conv1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000, "Total": 1, "Messages": [{ "ID": "parent-internal" }]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/mail/v4/messages"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000, "Message": { "ID": "draft1" }
+            })))
+            .mount(&server)
+            .await;
+        mount_direct_recipient(&server, "ada@example.com", &ada_pub).await;
+        Mock::given(method("POST"))
+            .and(path("/mail/v4/messages/draft1"))
+            .respond_with(ok())
+            .mount(&server)
+            .await;
+
+        let sent = send(&account, &raw, Some("conv1")).await.unwrap();
+        assert_eq!(sent, SentCopy::ServerKept(Some("draft1".into())));
+        let requests = server.received_requests().await.unwrap();
+        let created = requests
+            .iter()
+            .find(|r| r.method == reqwest::Method::POST && r.url.path() == "/mail/v4/messages")
+            .unwrap();
+        let created: Value = serde_json::from_slice(&created.body).unwrap();
+        assert_eq!(created["ParentID"], "parent-internal");
+        assert_eq!(created["Action"], 0);
+    }
+
+    #[tokio::test]
+    async fn pgp_recipients_keep_the_html_mime_type() {
+        let server = MockServer::start().await;
+        let account = account(&server).await;
+        let provider = crate::crypto::provider();
+        let (_bob_priv, bob_pub) = generate(&provider, "bob@example.com", "bob-pass");
+        let raw = b"From: Me <me@example.com>\r\n\
+To: Bob <bob@example.com>\r\n\
+Subject: HTML\r\n\
+MIME-Version: 1.0\r\n\
+Content-Type: text/html; charset=utf-8\r\n\
+\r\n\
+<p>Hello</p>\r\n"
+            .to_vec();
+        Mock::given(method("POST"))
+            .and(path("/mail/v4/messages"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000, "Message": { "ID": "draft1" }
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/core/v4/keys/all"))
+            .and(query_param("Email", "bob@example.com"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Code": 1000,
+                "Address": { "Keys": [] },
+                "Unverified": { "Keys": [{ "PublicKey": bob_pub, "Flags": 2, "Primary": 1 }] }
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/mail/v4/messages/draft1"))
+            .respond_with(ok())
+            .mount(&server)
+            .await;
+
+        send(&account, &raw, None).await.unwrap();
+        let requests = server.received_requests().await.unwrap();
+        let submit = requests
+            .iter()
+            .find(|r| r.url.path() == "/mail/v4/messages/draft1")
+            .unwrap();
+        let submit: Value = serde_json::from_slice(&submit.body).unwrap();
+        assert_eq!(submit["Packages"][0]["Type"], 8);
+        assert_eq!(submit["Packages"][0]["MIMEType"], "text/html");
     }
 }

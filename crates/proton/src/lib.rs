@@ -290,11 +290,11 @@ impl MailSubmission for ProtonMail {
     fn send<'a>(
         &'a self,
         raw: &'a [u8],
-        _thread: Option<&'a str>,
+        thread: Option<&'a str>,
     ) -> BoxFuture<'a, Result<SentCopy>> {
         Box::pin(async move {
             let client = self.client().await?;
-            send::send(&client, raw).await
+            send::send(&client, raw, thread).await
         })
     }
 }

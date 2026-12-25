@@ -184,10 +184,10 @@ Item {
                   input.keyClick(Qt.Key_M, Qt.NoModifier, -1)
                   test.check(week.viewMode === "month", "M opens month")
                   test.check(week.week.startDate === "2026-10-26" && side.monthShown.getMonth() === 10 && dayButton(30,10)?.within
-                      && !dayButton(31,9)?.within && dayButton(22,10)?.count === 1 && dayButton(23,10)?.count === 1,
-                      "Month follows November focus with scoped busy marks across the entire grid")
-                  week.chooseScope("c:1")
+                      && !dayButton(31,9)?.within, "Month follows November focus")
               } },
+            { what: "scoped busy marks across the entire month grid", until: () => test.dayButton(22,10)?.count === 1 && test.dayButton(23,10)?.count === 1,
+              then: () => week.chooseScope("c:1") },
             // The mini month reads its marks once after a change (before the next frame).
             { what: "mini month follows scoped event counts",
               until: () => test.dayButton(22, 10)?.count === 0,

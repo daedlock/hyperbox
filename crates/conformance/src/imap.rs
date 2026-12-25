@@ -39,6 +39,10 @@ pub struct Message {
     pub size: Option<u64>,
     /// FETCH BODY.PEEK[] answers without the body, as for a message expunged meanwhile.
     pub hide_body: bool,
+    /// A Message-ID header fetch leaves this message out. Other fetches still return it.
+    pub stuck_message_id: bool,
+    /// A Message-ID header fetch names the UID and no header item.
+    pub bare_message_id: bool,
 }
 
 pub struct Mailbox {
@@ -102,6 +106,11 @@ pub struct Server {
     pub stale_status: Vec<(String, u32, usize)>,
     /// The ALPN protocol of each TLS connection.
     pub alpn: Vec<Option<Vec<u8>>>,
+    /// The next this many FETCH answers are one unreadable line and a tagged OK.
+    /// The client marks the answer incomplete and sees no message.
+    pub garbled_fetches: usize,
+    /// A FETCH of only the Message-ID header answers NO. The connection stays open.
+    pub message_id_fetch_no: bool,
 }
 
 impl Server {
@@ -138,6 +147,8 @@ impl Server {
             parts: Vec::new(),
             size: None,
             hide_body: false,
+            stuck_message_id: false,
+            bare_message_id: false,
         });
         uid
     }
@@ -181,7 +192,9 @@ impl Server {
             structure: source.structure.clone(),
             parts: source.parts.clone(),
             size: source.size,
-            hide_body: false,
+            hide_body: source.hide_body,
+            stuck_message_id: source.stuck_message_id,
+            bare_message_id: source.bare_message_id,
         };
         let target = self.mailbox(to);
         let new = target.uidnext;
@@ -252,6 +265,8 @@ impl FakeImap {
             list_literals: false,
             status_partial: false,
             status_modseq: false,
+            garbled_fetches: 0,
+            message_id_fetch_no: false,
             stale_status: Vec::new(),
             alpn: Vec::new(),
         }));
@@ -867,6 +882,10 @@ fn expunge(server: &mut Server, conn: &Conn, path: &str, uids: &[u32]) -> String
 }
 
 fn fetch(server: &mut Server, conn: &Conn, tag: &str, args: &[Tok]) -> String {
+    if server.garbled_fetches > 0 {
+        server.garbled_fetches -= 1;
+        return format!("* 1 FETCH (UID\r\n{tag} OK fetched\r\n");
+    }
     let path = conn.selected.clone().unwrap();
     let set = args[0].text();
     let items: Vec<String> = match &args[1] {
@@ -883,6 +902,13 @@ fn fetch(server: &mut Server, conn: &Conn, tag: &str, args: &[Tok]) -> String {
                 _ => {}
             }
         }
+    }
+    let id_header_only = items
+        .iter()
+        .any(|item| item.to_uppercase() == "BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)]")
+        && !items.iter().any(|item| item.eq_ignore_ascii_case("FLAGS"));
+    if id_header_only && server.message_id_fetch_no {
+        return format!("{tag} NO message-id\r\n");
     }
     let condstore = server.capabilities.iter().any(|c| c == "CONDSTORE");
     let mailbox = server.mailbox(&path);
@@ -901,6 +927,9 @@ fn fetch(server: &mut Server, conn: &Conn, tag: &str, args: &[Tok]) -> String {
     }
     for (i, m) in mailbox.messages.iter().enumerate() {
         if !in_set(&set, m.uid, max) || changed_since.is_some_and(|s| m.modseq <= s) {
+            continue;
+        }
+        if id_header_only && m.stuck_message_id {
             continue;
         }
         let mut parts = vec![format!("UID {}", m.uid)];
@@ -946,10 +975,11 @@ fn fetch(server: &mut Server, conn: &Conn, tag: &str, args: &[Tok]) -> String {
                     let size = m.size.unwrap_or(m.raw.len() as u64);
                     parts.push(format!("RFC822.SIZE {size}"));
                 }
-                "BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)]" => {
+                "BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)]" if !m.bare_message_id => {
                     let header = header_field(&m.raw, "Message-ID");
                     parts.push(literal("BODY[HEADER.FIELDS (MESSAGE-ID)]", &header));
                 }
+                "BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)]" => {}
                 // A draft mirror's look: the Message-ID and the revision header.
                 _ if upper.starts_with("BODY.PEEK[HEADER.FIELDS (MESSAGE-ID ") => {
                     let name =

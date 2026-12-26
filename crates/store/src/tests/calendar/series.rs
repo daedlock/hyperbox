@@ -480,6 +480,7 @@ fn a_refused_change_of_an_occurrence_leaves_no_copy_of_it() {
     };
     // A "This" edit.
     let (mut store, account, calendar) = filled();
+    let before = rows(&store);
     let mut edited = occurrence(&store, "weekly_20261123T080000Z");
     edited.title = "Planning".into();
     let edit = Change::Edit(EventEdit {
@@ -500,16 +501,22 @@ fn a_refused_change_of_an_occurrence_leaves_no_copy_of_it() {
     store
         .finish_calendar_action(id, ActionEnd::Rejected)
         .unwrap();
+    assert_eq!(rows(&store), before);
     apply(
         &mut store,
         account,
         november(),
-        update(Coverage::Delta, vec![standup("Team standup")], vec![]),
+        update(
+            Coverage::Window,
+            vec![standup("Team standup"), moved()],
+            vec![removed_16th()],
+        ),
     );
     assert_eq!(shown(&store, &november()), renamed());
 
     // An answer for the following occurrences.
     let (mut store, account, calendar) = filled();
+    let before = rows(&store);
     store
         .queue_calendar_action(
             calendar,
@@ -531,11 +538,16 @@ fn a_refused_change_of_an_occurrence_leaves_no_copy_of_it() {
     store
         .finish_calendar_action(id, ActionEnd::Rejected)
         .unwrap();
+    assert_eq!(rows(&store), before);
     apply(
         &mut store,
         account,
         november(),
-        update(Coverage::Delta, vec![standup("Team standup")], vec![]),
+        update(
+            Coverage::Window,
+            vec![standup("Team standup"), moved()],
+            vec![removed_16th()],
+        ),
     );
     assert_eq!(shown(&store, &november()), renamed());
 }
@@ -732,14 +744,11 @@ fn an_answer_for_the_series_and_a_delete_of_the_following_occurrences() {
         .finish_calendar_action(id, ActionEnd::Rejected)
         .unwrap();
     assert_eq!(shown(&store, &november()), november_shown());
-    // The series keeps its rules through the answer and its roll back: a delta that makes its
-    // occurrences again still finds them.
-    apply(
-        &mut store,
-        account,
-        november(),
-        update(Coverage::Delta, vec![], vec![removed_16th()]),
-    );
+    // The series keeps its rules through the answer and its roll back: a week read that makes its
+    // occurrences again, and does not name the series, still finds them.
+    let sync = store.begin_calendar_sync(account, november()).unwrap();
+    let week = update(Coverage::Window, vec![moved()], vec![removed_16th()]);
+    assert!(store.apply_calendar_sync(&sync, &[week]).unwrap());
     assert_eq!(shown(&store, &november()), november_shown());
 
     store
@@ -1245,4 +1254,46 @@ fn a_change_of_one_moved_google_occurrence_is_queued_for_that_occurrence() {
         ),
         other => panic!("{other:?}"),
     }
+}
+
+/// While a change of one occurrence waits, a sync brings a colleague's newer version of it.
+/// The server then refuses the change: the next sync reads the calendar in full, and an edit
+/// before that is based on the version whose values it has, so it cannot overwrite the newer
+/// one unseen.
+#[test]
+fn a_refused_change_does_not_hide_the_version_that_came_meanwhile() {
+    let (mut store, account, calendar) = filled();
+    let uid = "weekly_20261109T080000Z";
+    let queue = |store: &mut SqliteStore, request: &str| {
+        let mut mine = occurrence(store, uid);
+        mine.title = "Mine".into();
+        store
+            .queue_calendar_action(
+                calendar,
+                &action(request, uid, Scope::This, rename("Mine")),
+                LocalChange::Save(&[mine]),
+            )
+            .unwrap();
+    };
+    queue(&mut store, "r1");
+    let mut theirs = moved();
+    theirs.event.title = "Standup (other room)".into();
+    theirs.event.details.etag = "\"e9\"".into();
+    let mut master = standup("Standup");
+    master.event.details.etag = "\"m9\"".into();
+    let newer = update(Coverage::Delta, vec![master, theirs], vec![]);
+    apply(&mut store, account, november(), newer);
+    let id = first_due(&store, account);
+    store
+        .finish_calendar_action(id, ActionEnd::Rejected)
+        .unwrap();
+    let next = store.begin_calendar_sync(account, november()).unwrap();
+    assert!(next.cursor("primary").is_none());
+    assert_eq!(occurrence(&store, uid).title, "Standup (moved)");
+    queue(&mut store, "r2");
+    let based_on: String = store
+        .conn
+        .query_row("SELECT etag FROM calendar_actions", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(based_on, "\"m1\"");
 }

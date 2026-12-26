@@ -255,12 +255,24 @@ impl SqliteStore {
     }
 
     /// Drops the action `id` and every later action on the same object (they build on it), and
-    /// gives the object back as it was before them. Returns the dropped requests.
+    /// gives the object back as it was before them, at the revision they were based on: a write
+    /// that starts from these values must meet a newer version as a conflict. A sync that ran
+    /// meanwhile left that version out, so the next one reads the calendar in full. Returns the
+    /// dropped requests.
     fn drop_actions(&mut self, id: i64) -> Result<Vec<String>> {
         let tx = write(&mut self.conn)?;
         let Some((calendar, uid, _)) = action_row(&tx, id)? else {
             return Ok(Vec::new());
         };
+        // A master or a single event has its revision in its own row; an occurrence has it here.
+        let based_on: String = tx
+            .query_row(
+                "SELECT CASE recurrence_id WHEN '' THEN '' ELSE etag END
+                 FROM calendar_actions WHERE id=?",
+                [id],
+                |r| r.get(0),
+            )
+            .db()?;
         let dropped = later(&tx, calendar, &uid, id)?;
         let mut touched = std::collections::BTreeSet::new();
         // Newest first: the oldest snapshot of each row is restored last.
@@ -292,6 +304,13 @@ impl SqliteStore {
         for row in &touched {
             calendar_items::settle(&tx, calendar, row)?;
         }
+        tx.execute(
+            "UPDATE calendar_objects SET revision=?3 WHERE calendar=?1 AND uid=?2 AND ?3<>''",
+            params![calendar, uid, based_on],
+        )
+        .db()?;
+        tx.execute("DELETE FROM calendar_cursors WHERE calendar=?", [calendar])
+            .db()?;
         invalidate_syncs(&tx, calendar)?;
         tx.commit().db()?;
         Ok(dropped.into_iter().rev().map(|(_, r)| r).collect())

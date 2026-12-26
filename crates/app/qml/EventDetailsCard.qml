@@ -158,6 +158,12 @@ CalendarPopover {
         contentWidth: width
         contentHeight: column.implicitHeight + 30
         boundsBehavior: Flickable.StopAtBounds
+        // As on the event itself. The delete key of a Mac laptop sends Backspace.
+        Keys.onPressed: event => {
+            if (!deleteButton.visible || !card.event?.editable || ![Qt.Key_Delete, Qt.Key_Backspace].includes(event.key)) return
+            event.accepted = true
+            card.actionRequested("delete")
+        }
         ColumnLayout {
             id: column
             anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 22; rightMargin: 22; topMargin: 14 }
@@ -178,6 +184,7 @@ CalendarPopover {
                     onClicked: card.editRequested(card.event)
                 }
                 IconButton {
+                    id: deleteButton
                     visible: (!!card.event?.editable || !!card.event?.canRemove) && !card.cancelled && !card.booking
                     size: "sm"; icon.name: "trash"
                     text: card.event?.editable ? qsTr("Delete event") : qsTr("Remove from my calendar")

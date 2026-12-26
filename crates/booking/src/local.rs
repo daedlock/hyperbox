@@ -55,6 +55,38 @@ impl Edit {
             Edit::PutCalendars { .. } => "calendars",
         }
     }
+
+    /// This edit says everything the older one said.
+    fn replaces(&self, older: &Edit) -> bool {
+        use Edit::*;
+        self.target() == older.target()
+            && matches!(
+                (self, older),
+                (
+                    PutEventType { .. } | DeleteEventType { .. },
+                    PutEventType { .. }
+                ) | (
+                    PutSchedule { .. } | DeleteSchedule { .. },
+                    PutSchedule { .. }
+                ) | (PutCalendars { .. }, PutCalendars { .. })
+            )
+    }
+
+    /// The service may take the two edits in one order only: an event type needs its schedule,
+    /// and a link must be free.
+    fn ordered_with(&self, other: &Edit) -> bool {
+        use Edit::*;
+        let event = |e: &Edit| {
+            matches!(
+                e,
+                PutEventType { .. }
+                    | DeleteEventType { .. }
+                    | PutSchedule { .. }
+                    | DeleteSchedule { .. }
+            )
+        };
+        event(self) && event(other)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,33 +271,24 @@ impl Local {
         self.data.host.is_some() && self.data.setup.is_none()
     }
 
-    /// Applies `edit` to the copy at once and queues it. A newer edit of the same item replaces
-    /// the older one in the queue.
+    /// Applies `edit` to the copy at once and queues it. The queue keeps the order in which the
+    /// person made the edits, since each was right on top of the ones before it. An older edit of
+    /// the same item leaves the queue only when nothing after it can depend on it.
     pub fn edit(&mut self, edit: Edit) {
         apply(&mut self.data, &edit);
         let queue = &mut self.data.queue;
-        match &edit {
-            Edit::PutEventType { event_type } => queue.retain(
-                |e| !matches!(e, Edit::PutEventType { event_type: q } if q.id == event_type.id),
-            ),
-            Edit::DeleteEventType { id } => {
-                queue.retain(|e| !matches!(e, Edit::PutEventType { event_type: q } if q.id == *id))
-            }
-            Edit::PutSchedule { schedule } => queue
-                .retain(|e| !matches!(e, Edit::PutSchedule { schedule: q } if q.id == schedule.id)),
-            Edit::DeleteSchedule { id } => {
-                queue.retain(|e| !matches!(e, Edit::PutSchedule { schedule: q } if q.id == *id))
-            }
-            Edit::PatchHost { patch } => {
-                if let Some(Edit::PatchHost { patch: queued }) = queue
-                    .iter_mut()
-                    .find(|e| matches!(e, Edit::PatchHost { .. }))
-                {
-                    merge_patch(queued, patch);
-                    return;
-                }
-            }
-            Edit::PutCalendars { .. } => queue.retain(|e| !matches!(e, Edit::PutCalendars { .. })),
+        if let Edit::PatchHost { patch } = &edit
+            && let Some(Edit::PatchHost { patch: queued }) = queue
+                .iter_mut()
+                .find(|e| matches!(e, Edit::PatchHost { .. }))
+        {
+            merge_patch(queued, patch);
+            return;
+        }
+        if let Some(i) = queue.iter().rposition(|e| edit.replaces(e))
+            && !queue[i + 1..].iter().any(|e| e.ordered_with(&edit))
+        {
+            queue.remove(i);
         }
         queue.push(edit);
     }
@@ -318,7 +341,10 @@ impl Local {
             }
             Err(failure) => {
                 remove(&mut self.data.queue);
-                drained.refused.push((edit.clone(), failure));
+                // A newer edit of the item has the person's last word: only its answer counts.
+                if !self.data.queue.iter().any(|e| e.replaces(edit)) {
+                    drained.refused.push((edit.clone(), failure));
+                }
                 true
             }
         }

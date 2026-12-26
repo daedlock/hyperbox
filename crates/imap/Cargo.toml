@@ -27,5 +27,6 @@ webpki-roots = "1"
 [dev-dependencies]
 hyperbox-conformance = { path = "../conformance" }
 hyperbox-sync = { path = "../sync" }
+rusqlite = { version = "0.40", features = ["bundled"] }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }

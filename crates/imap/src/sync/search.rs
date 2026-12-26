@@ -276,7 +276,10 @@ pub(crate) async fn run(
             .collect();
         if !candidate_ids.is_empty() {
             let ids: Vec<_> = candidate_ids.iter().map(String::as_str).collect();
-            let copies = super::find_known_copies(session, &state, &listed, &ids).await?;
+            // Search does not scan mailboxes for expunges, so every index hit is checked.
+            let trusted = HashSet::new();
+            let copies =
+                super::find_known_copies(session, &mut state, &listed, &ids, &trusted).await?;
             looked_for_copies = true;
             for (loc, meta, remote_id) in &mut hits {
                 if !state.is_known(*loc)
@@ -380,37 +383,59 @@ pub(crate) async fn run(
         let Some(header) = headers.remove(&loc) else {
             continue;
         };
-        if let Some(canonical) = new_aliases.get(&loc) {
+        if let Some(earlier) = new_aliases.get(&loc).copied() {
             let flags = header.flags.ok_or_else(|| Error::Server {
                 message: "IMAP omitted the flags of a matched copy".into(),
                 retry_after: None,
             })?;
-            state.add(loc, flags, Some(*canonical));
+            // `earlier` was resolved before this call recorded the older Message-ID.
+            // Resolve it again so the third copy joins the older Message, not the
+            // temporary duplicate that copy was merged into.
+            let canonical = state.canonical(earlier);
+            state.add(loc, flags, Some(canonical));
+            super::record_message_id(&mut state, &mut run, loc, header.header.as_deref());
             new_locs.push(loc);
-            run.moved.insert(*canonical);
+            let root = state.canonical(canonical);
+            run.moved.insert(root);
+            state.remember_folders(root);
             continue;
         }
         if let Some((date, id)) = reusable.remove(&loc) {
-            if gmail || matches_folders(query, &folders, &state.paths(state.canonical(loc))) {
-                ranked_ids.push((date, id));
+            if !gmail {
+                super::record_message_id(&mut state, &mut run, loc, header.header.as_deref());
+            }
+            let canonical = state.canonical(loc);
+            let remote_id = if gmail {
+                id
+            } else {
+                state.remote_id(canonical)
+            };
+            if gmail || matches_folders(query, &folders, &state.paths(canonical)) {
+                ranked_ids.push((date, remote_id));
             }
             // Revalidation checks membership only. Leave FLAGS, Gmail labels and
             // UID alias baselines for the account's regular change reconciliation.
             continue;
         }
         if state.is_known(loc) {
+            if !gmail {
+                super::record_message_id(&mut state, &mut run, loc, header.header.as_deref());
+            }
+            let canonical = state.canonical(loc);
             if !state.is_alias(loc)
                 && let Some(flags) = header.flags
             {
-                refreshed_flags.insert(state.remote_id(loc), flags);
+                refreshed_flags.insert(state.remote_id(canonical), flags);
             }
-            run.new.push((state.canonical(loc), header));
+            run.new.push((canonical, header));
         } else {
             new_locs.push(loc);
             new.push((loc, header));
         }
     }
-    join_copies(session, &mut state, &mut run, &listed, new).await?;
+    // No mailbox was scanned for expunges. Index hits are checked inside the join.
+    let trusted = HashSet::new();
+    join_copies(session, &mut state, &mut run, &listed, new, &trusted).await?;
     // A previously unseen alias of a cached message also matches. Return the canonical
     // summary so the row can be opened without creating a second stored message.
     let summarized: BTreeSet<_> = run.new.iter().map(|(loc, _)| *loc).collect();
@@ -463,10 +488,14 @@ pub(crate) async fn run(
     for loc in skipped {
         state.remove(loc);
     }
+    // Search cannot return Deleted or Folders. A merge stays in the cursor until the
+    // next sync or folder open emits it. Save that cursor even when no new row was added.
+    // Pending entries already in the cursor are not a new change: returning them again
+    // would replace the account cursor on a search that only revalidated a known copy.
     Ok(SearchPage {
         remote_ids,
         messages: summaries,
         more,
-        identity_state: added.then(|| state.encode()),
+        identity_state: (added || state.dirty).then(|| state.encode()),
     })
 }

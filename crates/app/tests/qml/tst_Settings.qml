@@ -210,6 +210,13 @@ Item {
               then: () => test.click(test.named("matchHtmlMailSwitch")) },
             { what: "Match HTML mail turns on", until: () => test.settings.appearance.matchHtmlMail === true,
               then: () => {
+                  check(!Composer.signDefault, "S/MIME signing starts off")
+                  test.click(test.named("signDefaultSwitch"))
+              } },
+            { what: "signing is the default", until: () => Composer.signDefault && !Composer.signingBusy && test.named("signDefaultSwitch").checked,
+              then: () => test.click(test.named("signDefaultSwitch")) },
+            { what: "signing turns off again", until: () => !Composer.signDefault && !Composer.signingBusy && !test.named("signDefaultSwitch").checked,
+              then: () => {
                   test.undoSend = test.named("undoSendSelect")
                   check(test.undoSend.value === String(Theme.timing.durationUndoSend / 1000),
                         "Undo send lasts duration-undo-send by default, got " + test.undoSend.value)

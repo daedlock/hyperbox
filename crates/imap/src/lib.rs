@@ -630,7 +630,6 @@ impl MailSource for ImapSource {
                 Err(error) if error.is_transient() => {
                     // Share only when the server refused a connection and no body command
                     // was sent. On normal servers sync keeps its own connection available.
-                    self.readers_share.store(true, Ordering::Relaxed);
                     let waited = Instant::now();
                     let mut commands = self.connection.lock().await;
                     debug_fetch::stage(
@@ -642,7 +641,13 @@ impl MailSource for ImapSource {
                         return Err(error);
                     }
                     reader.share_commands = true;
-                    return self.shared_body(&mut commands, remote_id, tag).await;
+                    let body = self.shared_body(&mut commands, remote_id, tag).await;
+                    // The command connection works, so it was the second one that the server
+                    // did not take. An outage stops both and says nothing about its limit.
+                    if !body.as_ref().is_err_and(Error::is_transient) {
+                        self.readers_share.store(true, Ordering::Relaxed);
+                    }
+                    return body;
                 }
                 Err(error) => return Err(error),
             };

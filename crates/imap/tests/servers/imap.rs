@@ -1651,6 +1651,25 @@ async fn a_server_refusing_a_third_connection_can_still_serve_the_reader() {
     watcher.abort();
 }
 
+/// A body that a person opened while the server did not answer says nothing about how many
+/// connections it allows: when it is back, downloads ahead of need go on.
+#[tokio::test]
+async fn downloads_ahead_go_on_after_an_outage() {
+    let world = World::new(PLAIN).await;
+    let raw = message("1@example.com", "one");
+    let date = "01-Nov-2026 10:00:00 +0000";
+    world.imap.lock().append("INBOX", &raw, date, &[]);
+    let source = world.source();
+    let ready = std::mem::replace(
+        &mut world.imap.lock().greeting,
+        "* BYE down for maintenance".into(),
+    );
+    source.body("INBOX/101:1").await.unwrap_err();
+    world.imap.lock().greeting = ready;
+    let ahead = source.try_prefetch_body("INBOX/101:1").await.unwrap();
+    assert_eq!(ahead.unwrap(), raw.replace('\n', "\r\n").as_bytes());
+}
+
 /// iCloud answers a SEARCH that finds nothing with only its tagged OK: no match, not an error
 /// that keeps the account offline.
 #[tokio::test]

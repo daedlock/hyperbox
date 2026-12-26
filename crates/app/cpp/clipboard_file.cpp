@@ -24,6 +24,8 @@ void hyperbox_app_copy_file(const QString &path, bool image)
         QImage decoded;
         if (image) {
             QImageReader reader(path);
+            // Upright, as the previewer shows it.
+            reader.setAutoTransform(true);
             // The same limit as the previewer (S8): no image over 100 megapixels is decoded.
             const QSize size = reader.size();
             if (size.isValid() && qint64(size.width()) * size.height() <= 100'000'000)

@@ -107,6 +107,8 @@ FocusScope {
             asynchronous: true
             smooth: true
             mipmap: true
+            // A phone writes how it was held beside the pixels: show the photo upright.
+            autoTransform: true
             source: root.source
         }
     }

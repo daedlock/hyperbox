@@ -119,10 +119,7 @@ pub fn reader(
     // The Inbox first, then by name.
     shown.sort_by_key(|f| (f.role != Some(FolderRole::Inbox), f.name.to_lowercase()));
     Reader {
-        subject: thread
-            .first()
-            .map(|(m, _)| m.subject.clone())
-            .unwrap_or_default(),
+        subject: title(thread, folders).unwrap_or_default().to_owned(),
         account: AccountView {
             id: account.id.0,
             name: account.name.clone(),
@@ -136,6 +133,21 @@ pub fn reader(
             .collect(),
         no_reply: false,
     }
+}
+
+/// The title of a thread, as its row in the list has it: the subject of its oldest message that is
+/// not a draft. A thread of drafts has that of the oldest one.
+pub fn title<'a>(thread: &'a [(MessageMeta, MessageBody)], folders: &[Folder]) -> Option<&'a str> {
+    let sent = thread.iter().find(|(m, _)| !is_draft(m, folders));
+    sent.or(thread.first()).map(|(m, _)| m.subject.as_str())
+}
+
+/// The draft flag, or a message in Drafts. `folders` are those of its Account.
+fn is_draft(meta: &MessageMeta, folders: &[Folder]) -> bool {
+    meta.flags.draft
+        || folders
+            .iter()
+            .any(|f| f.role == Some(FolderRole::Drafts) && meta.folders.contains(&f.id))
 }
 
 /// The person's own Message while it leaves, as the reader shows it, from its Outbox preview: under
@@ -160,10 +172,7 @@ pub fn message_view(
 ) -> MessageView {
     let html = crate::html::shows_html(body);
     let plain = !html && crate::html::renders(body);
-    let draft = meta.flags.draft
-        || folders
-            .iter()
-            .any(|f| f.role == Some(FolderRole::Drafts) && meta.folders.contains(&f.id));
+    let draft = is_draft(meta, folders);
     MessageView {
         id: meta.id.0,
         from: if is_own(&meta.from, account) {
@@ -429,6 +438,33 @@ mod tests {
         // A received message with a draft-like Message-ID is no draft; a draft written in
         // another app (in Drafts, its own Message-ID) is a draft of no local draft.
         assert_eq!(marks, [(false, None), (true, Some("k1")), (true, None)]);
+    }
+
+    /// The answer to a message can have an older date than that message while it is a draft.
+    #[test]
+    fn the_title_is_not_that_of_a_draft() {
+        let me = person(None, "me@example.com");
+        let lina = person(Some("Lina"), "lina@example.com");
+        let folders = [
+            folder(1, "Inbox", Some(FolderRole::Inbox)),
+            folder(2, "Drafts", Some(FolderRole::Drafts)),
+        ];
+        let titled = |id, subject: &str, from, to, folder| {
+            let meta = MessageMeta {
+                id: MessageId(id),
+                subject: subject.into(),
+                ..message(from, vec![to], vec![FolderId(folder)])
+            };
+            (meta, MessageBody::default())
+        };
+        let thread = [
+            titled(8, "Re: The plan", me.clone(), lina.clone(), 2),
+            titled(7, "The plan", lina, me, 1),
+        ];
+        let title =
+            |thread: &[_]| reader(thread, &account(), &folders, &[&account().address]).subject;
+        assert_eq!(title(&thread), "The plan");
+        assert_eq!(title(&thread[..1]), "Re: The plan", "a draft alone");
     }
 
     /// A Message's view alone is its card in its thread: the card of a Message that is not stored

@@ -247,3 +247,28 @@ fn a_message_saved_again_with_a_new_parent_merges() {
     assert_eq!(threads(&f), groups(&[&["a", "b"]]));
     assert_eq!(f.thread_count(), 1);
 }
+
+/// The clock of the sender can be ahead: the draft of the answer is then the oldest of the thread.
+#[test]
+fn a_draft_gives_the_thread_no_title() {
+    let mut f = fixture();
+    let mut mail = message(f.account, "a");
+    mail.subject = "Question about the plan".into();
+    mail.date = 2_000;
+    f.add(&mail);
+    let mut draft = reply(f.account, "draft", "a");
+    draft.subject = "Re: Question about the plan".into();
+    draft.date = 1_000;
+    draft.flags.draft = true;
+    f.add(&draft);
+    let title = |f: &Fixture| {
+        let rows = f.rows(&Query::default());
+        assert_eq!(rows.len(), 1);
+        rows[0].subject.clone()
+    };
+    assert_eq!(title(&f), "Question about the plan");
+
+    // Drafts with nothing beside them are all there is.
+    f.store.delete_message(f.account, "a").unwrap();
+    assert_eq!(title(&f), "Re: Question about the plan");
+}

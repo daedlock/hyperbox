@@ -419,7 +419,8 @@ pub struct MessageBody {
 pub struct ThreadRow {
     pub id: ThreadId,
     pub account: AccountId,
-    /// The oldest Message's subject.
+    /// The subject of the oldest Message that is not a draft; of the oldest draft when there are
+    /// only drafts.
     pub subject: String,
     /// The senders, newest first, without repeats.
     pub senders: Vec<Address>,

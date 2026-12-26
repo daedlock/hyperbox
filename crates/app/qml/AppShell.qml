@@ -546,20 +546,23 @@ AppFrame {
     readonly property bool mailKeys: visible && mailContentActive && !overlay.visible && !actions.menusOpen && !globalMenusOpen
         && !compose.sheet.visible && !compose.inlineEditing && !list.search.input.activeFocus
         && !messageStack.senderOpen
-    KeyAction { action: "view.zoomIn"; enabled: root.mailKeys && root.thread !== null; onActivated: pane.zoomTo(messageStack.stepZoom(1)) }
-    KeyAction { action: "view.zoomOut"; enabled: root.mailKeys && root.thread !== null; onActivated: pane.zoomTo(messageStack.stepZoom(-1)) }
-    KeyAction { action: "view.zoomReset"; enabled: root.mailKeys && root.thread !== null; onActivated: pane.zoomTo(1) }
-    KeyAction { action: "mail.archive"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.archive() }
-    KeyAction { action: "mail.delete"; enabled: root.mailKeys && (root.currentThread >= 0 || root.draftRowAimed); onActivated: root.trash() }
-    KeyAction { action: "mail.star"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.toggleStar() }
-    KeyAction { action: "mail.toggleRead"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.markUnread() }
-    KeyAction { action: "mail.move"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: actions.runCurrent("move") }
-    KeyAction { action: "mail.select"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: inbox.toggleChecked(list.currentIndex) }
-    KeyAction { action: "mail.selectDown"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(1) }
-    KeyAction { action: "mail.selectUp"; enabled: root.mailKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(-1) }
+    // The keys that act on a thread or move the list's cursor: not on the Mailboxes page of a narrow
+    // window, where neither the list nor a thread shows. The jumps, search and compose work there.
+    readonly property bool listKeys: mailKeys && !(compact && page === 0)
+    KeyAction { action: "view.zoomIn"; enabled: root.listKeys && root.thread !== null; onActivated: pane.zoomTo(messageStack.stepZoom(1)) }
+    KeyAction { action: "view.zoomOut"; enabled: root.listKeys && root.thread !== null; onActivated: pane.zoomTo(messageStack.stepZoom(-1)) }
+    KeyAction { action: "view.zoomReset"; enabled: root.listKeys && root.thread !== null; onActivated: pane.zoomTo(1) }
+    KeyAction { action: "mail.archive"; enabled: root.listKeys && root.currentThread >= 0; onActivated: root.archive() }
+    KeyAction { action: "mail.delete"; enabled: root.listKeys && (root.currentThread >= 0 || root.draftRowAimed); onActivated: root.trash() }
+    KeyAction { action: "mail.star"; enabled: root.listKeys && root.currentThread >= 0; onActivated: root.toggleStar() }
+    KeyAction { action: "mail.toggleRead"; enabled: root.listKeys && root.currentThread >= 0; onActivated: root.markUnread() }
+    KeyAction { action: "mail.move"; enabled: root.listKeys && root.currentThread >= 0; onActivated: actions.runCurrent("move") }
+    KeyAction { action: "mail.select"; enabled: root.listKeys && !root.draftsView && list.currentIndex >= 0; onActivated: inbox.toggleChecked(list.currentIndex) }
+    KeyAction { action: "mail.selectDown"; enabled: root.listKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(1) }
+    KeyAction { action: "mail.selectUp"; enabled: root.listKeys && !root.draftsView && list.currentIndex >= 0; onActivated: root.extendSelection(-1) }
     // Ctrl A checks every thread only while the list has the focus: in the reader it selects the
     // mail's text, and in an editor it selects the text (a page takes no shortcut override).
-    KeyAction { action: "mail.selectAll"; enabled: root.mailKeys && !root.draftsView && root.inside(root.Window.activeFocusItem, list); onActivated: inbox.checkAll() }
+    KeyAction { action: "mail.selectAll"; enabled: root.listKeys && !root.draftsView && root.inside(root.Window.activeFocusItem, list); onActivated: inbox.checkAll() }
     // Select all and Select unread of the command palette and the selection menu: the loaded
     // threads, wherever the focus is. The list then takes the focus, so the keys act on the
     // selection.
@@ -580,7 +583,7 @@ AppFrame {
     // Enter opens the cursor's thread; the checks and the bar stay.
     KeyAction {
         action: "mail.open"
-        enabled: root.mailKeys && root.showSummary && root.currentThread >= 0
+        enabled: root.listKeys && root.showSummary && root.currentThread >= 0
         onActivated: {
             root.openedThread = root.currentThread
             root.choose(root.currentThread)
@@ -595,8 +598,8 @@ AppFrame {
         list.currentIndex = to
     }
     KeyAction { action: "workspace.search"; enabled: root.mailKeys; onActivated: list.search.input.forceActiveFocus() }
-    KeyAction { action: "workspace.next"; enabled: root.mailKeys; onActivated: root.next() }
-    KeyAction { action: "workspace.previous"; enabled: root.mailKeys; onActivated: root.previous() }
+    KeyAction { action: "workspace.next"; enabled: root.listKeys; onActivated: root.next() }
+    KeyAction { action: "workspace.previous"; enabled: root.listKeys; onActivated: root.previous() }
 
     // A refused action, from the engine: the error toast.
     Connections {
@@ -690,6 +693,7 @@ AppFrame {
         canReplyAllTo: id => root.stackWith(id).messageOf(id)?.can_reply_all === true
         canReplyListTo: id => root.stackWith(id).messageOf(id)?.can_reply_list === true
         workspaceActive: root.mailContentActive
+        threadKeys: !(root.compact && root.page === 0)
         menusOpen: !root.mailContentActive || overlay.visible || actions.menusOpen || root.globalMenusOpen || messageStack.senderOpen
         parent: root
         threadId: root.currentThread

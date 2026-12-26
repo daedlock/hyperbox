@@ -25,6 +25,8 @@ Item {
 
     // The newest Message of the open thread (-1: none) and its Account's address.
     property bool menusOpen: false
+    // The list or a thread is on show: the reply and forward keys act on its thread.
+    property bool threadKeys: true
     property bool workspaceActive: true
     property bool sheetSuspended: false
     property Item suspendedFocus
@@ -2136,10 +2138,10 @@ Item {
     onReplyingChanged: if (!replying && replyEditor.editor.activeFocus) forceActiveFocus()
 
     KeyAction { action: "mail.compose"; enabled: !flow.inlineEditing && !flow.menusOpen && !sheet.visible; onActivated: flow.newMessage("shortcut") }
-    KeyAction { action: "mail.reply"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(false) }
-    KeyAction { action: "mail.replyAll"; enabled: (flow.defaultReplyAll || flow.replyEditor.canReplyAll) && !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(true) }
-    KeyAction { action: "mail.replyList"; enabled: !flow.replyFocused && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.replyToList() }
-    KeyAction { action: "mail.forward"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.message >= 0 && !sheet.visible; onActivated: flow.forward() }
+    KeyAction { action: "mail.reply"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.threadKeys && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(false) }
+    KeyAction { action: "mail.replyAll"; enabled: (flow.defaultReplyAll || flow.replyEditor.canReplyAll) && !flow.inlineEditing && !flow.menusOpen && flow.threadKeys && flow.message >= 0 && !sheet.visible; onActivated: flow.replyByKey(true) }
+    KeyAction { action: "mail.replyList"; enabled: !flow.replyFocused && !flow.menusOpen && flow.threadKeys && flow.message >= 0 && !sheet.visible; onActivated: flow.replyToList() }
+    KeyAction { action: "mail.forward"; enabled: !flow.inlineEditing && !flow.menusOpen && flow.threadKeys && flow.message >= 0 && !sheet.visible; onActivated: flow.forward() }
     // Z: the toast's undo, else a send that counts down or is on its way, also with no toast.
     // Never while a text takes the key (the MessageStack rule).
     KeyAction {

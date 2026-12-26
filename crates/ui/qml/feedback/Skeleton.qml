@@ -21,6 +21,8 @@ ColumnLayout {
     // True after a continuous wait of delay ms.
     property bool shown: false
 
+    // As wide as its place. Without this a layout takes the widest bar, which is a share of this width.
+    Layout.maximumWidth: Number.POSITIVE_INFINITY
     // CSS gap: 10px by default.
     spacing: 10
     opacity: shown ? 1 : 0

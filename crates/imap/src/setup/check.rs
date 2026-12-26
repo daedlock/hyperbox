@@ -19,7 +19,7 @@ use tokio::time::{Instant, timeout_at};
 use crate::limits::Limits;
 use crate::session::Session;
 use crate::settings::{ImapSettings, Secret, Server};
-use crate::smtp;
+use crate::{net, smtp};
 
 /// The longest the whole test takes (journey spec F5); then the server that did not answer
 /// is [`ProblemKind::CannotConnect`].
@@ -80,18 +80,16 @@ pub struct Checked {
     pub has_archive: bool,
 }
 
-/// Tests the settings with the Mozilla root certificates. `fallback_user` is tried when IMAP
-/// refuses `settings.user` (iCloud). `started` is called as the test of each server starts,
-/// so the app can say which one it signs in to.
+/// Tests the settings with the system and Mozilla root certificates. IMAP tries
+/// `fallback_user` if it refuses `settings.user` (iCloud). `started` is called as the test
+/// of each server starts, so the app can say which one it signs in to.
 pub async fn check(
     settings: &ImapSettings,
     fallback_user: Option<&str>,
     password: &str,
     started: impl FnMut(Side),
 ) -> Result<Checked, Problem> {
-    let roots = RootCertStore {
-        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-    };
+    let roots = net::default_roots();
     check_with_roots(settings, fallback_user, password, roots, started).await
 }
 

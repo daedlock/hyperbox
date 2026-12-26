@@ -39,7 +39,7 @@ pub struct SmtpSubmission {
 }
 
 impl SmtpSubmission {
-    /// Trusts the Mozilla root certificates (`webpki-roots`).
+    /// Trusts the system and Mozilla root certificates.
     pub fn new(settings: &ImapSettings, credentials: Credentials) -> Self {
         Self::with_tls(settings, credentials, net::default_tls())
     }

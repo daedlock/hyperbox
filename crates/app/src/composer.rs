@@ -324,7 +324,7 @@ use hyperbox_core::contract::{Error, Result};
 use hyperbox_sync::{AccountState, Engine, Event, OutboxId, OutboxState, RepliedFirst, Watch};
 use serde::Serialize;
 use serde_json::json;
-use tokio::sync::{Notify, broadcast::error::RecvError, mpsc};
+use tokio::sync::{Notify, broadcast::error::RecvError, mpsc, oneshot};
 
 use crate::compose::rich::Rich;
 use crate::compose::{Contacts, Kind, Recipient, Request, Start, sender};
@@ -368,7 +368,7 @@ fn own_addresses(s: &Service) -> Vec<String> {
 }
 
 /// GUI events arrive in order, including Undo immediately followed by a hover release
-/// as its toast closes. Run them in that same order on the engine.
+/// as its toast closes. [`lanes`] keeps that order for the actions that depend on each other.
 enum OutboxAction {
     Hold(OutboxId, bool),
     Undo(OutboxId),
@@ -377,20 +377,88 @@ enum OutboxAction {
     /// Someone replied before a scheduled reply that cancels then: back to the Drafts.
     RepliedFirst(RepliedFirst),
     SendWaiting,
+    /// A mark in the first lane, and the wait for it in the second (see [`lanes`]).
+    Reached(oneshot::Sender<()>),
+    WaitFor(oneshot::Receiver<()>),
     Editor(drafts::Action),
     RefreshDrafts,
     Send(i32, String),
 }
 
+impl OutboxAction {
+    /// The action is about mail that leaves at a set time, so it cannot wait for a draft.
+    fn races_the_clock(&self) -> bool {
+        matches!(
+            self,
+            Self::Hold(..) | Self::Undo(_) | Self::Retry(_) | Self::Reschedule(..)
+        )
+    }
+
+    /// "Send now", or a quit: the mail that an Undo before it takes back must not leave, and the
+    /// app must not end first.
+    fn follows_every_undo(&self) -> bool {
+        matches!(
+            self,
+            Self::SendWaiting | Self::Editor(drafts::Action::Barrier(_))
+        )
+    }
+}
+
+/// The actions of the GUI in two lanes, each in order: the first for what must not wait, the
+/// second for the rest. A draft save can take in files for seconds, and an undo behind it would
+/// come after the mail left. An action that [follows every undo](OutboxAction::follows_every_undo)
+/// waits in the second lane for a mark in the first.
+fn lanes(
+    mut actions: mpsc::UnboundedReceiver<OutboxAction>,
+) -> [mpsc::UnboundedReceiver<OutboxAction>; 2] {
+    let (urgent, quick) = mpsc::unbounded_channel();
+    let (rest, ordered) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Some(action) = actions.recv().await {
+            if action.follows_every_undo() {
+                let (reached, wait) = oneshot::channel();
+                let _ = urgent.send(OutboxAction::Reached(reached));
+                let _ = rest.send(OutboxAction::WaitFor(wait));
+            }
+            let lane = if action.races_the_clock() {
+                &urgent
+            } else {
+                &rest
+            };
+            if lane.send(action).is_err() {
+                return;
+            }
+        }
+    });
+    [quick, ordered]
+}
+
+/// The next action of a lane, after the marks and the waits before it.
+async fn next(lane: &mut mpsc::UnboundedReceiver<OutboxAction>) -> Option<OutboxAction> {
+    loop {
+        match lane.recv().await? {
+            OutboxAction::Reached(mark) => {
+                let _ = mark.send(());
+            }
+            // An error: the first lane is gone, and no Undo waits in it.
+            OutboxAction::WaitFor(mark) => {
+                let _ = mark.await;
+            }
+            action => return Some(action),
+        }
+    }
+}
+
 /// `reread` asks the Outbox loop for a new read after an action that changes the Outbox with no
 /// event.
 async fn run_outbox_actions(
-    s: &Service,
+    s: &'static Service,
     qt: CxxQtThread<qobject::Composer>,
-    mut actions: mpsc::UnboundedReceiver<OutboxAction>,
+    actions: mpsc::UnboundedReceiver<OutboxAction>,
     reread: Arc<Notify>,
 ) {
-    let mut editors = drafts::Worker::default();
+    let [quick, ordered] = lanes(actions);
+    tokio::spawn(run_lane(s, qt.clone(), quick, Arc::clone(&reread)));
     drafts::refresh(s, &qt).await;
     drafts::refresh_owned(s, &qt).await;
     // Held while the app was closed, or before this run took them.
@@ -402,8 +470,21 @@ async fn run_outbox_actions(
         }
         Err(e) => log::warn!("the replied scheduled mail did not load: {e}"),
     }
-    while let Some(action) = actions.recv().await {
+    run_lane(s, qt, ordered, reread).await;
+}
+
+/// Runs the actions of one of the [`lanes`], one after the other.
+async fn run_lane(
+    s: &Service,
+    qt: CxxQtThread<qobject::Composer>,
+    mut actions: mpsc::UnboundedReceiver<OutboxAction>,
+    reread: Arc<Notify>,
+) {
+    let mut editors = drafts::Worker::default();
+    while let Some(action) = next(&mut actions).await {
         let result = match action {
+            // `next` keeps these two.
+            OutboxAction::Reached(_) | OutboxAction::WaitFor(_) => continue,
             OutboxAction::RepliedFirst(replied) => {
                 back_to_drafts(s, &qt, replied).await;
                 continue;
@@ -1102,4 +1183,80 @@ async fn send_composition(s: &Service, json: &str) -> Result<Queued> {
         offline,
         send_at_ms,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A save that takes in a large folder is still at work when the person presses Undo.
+    #[tokio::test]
+    async fn an_undo_does_not_wait_for_a_draft_save() {
+        let (gui, actions) = mpsc::unbounded_channel();
+        let [mut quick, mut ordered] = lanes(actions);
+        let save = drafts::Action::Save("draft".into(), "{}".into(), 1);
+        for action in [
+            OutboxAction::Hold(OutboxId(1), true),
+            OutboxAction::Editor(save),
+            OutboxAction::Undo(OutboxId(1)),
+            OutboxAction::Hold(OutboxId(1), false),
+            OutboxAction::Send(1, "{}".into()),
+        ] {
+            assert!(gui.send(action).is_ok());
+        }
+        drop(gui);
+        // The save has not started: nothing reads the ordered lane.
+        assert!(matches!(
+            quick.recv().await,
+            Some(OutboxAction::Hold(_, true))
+        ));
+        assert!(matches!(quick.recv().await, Some(OutboxAction::Undo(_))));
+        assert!(matches!(
+            quick.recv().await,
+            Some(OutboxAction::Hold(_, false))
+        ));
+        assert!(quick.recv().await.is_none());
+        assert!(matches!(
+            ordered.recv().await,
+            Some(OutboxAction::Editor(_))
+        ));
+        assert!(matches!(ordered.recv().await, Some(OutboxAction::Send(..))));
+    }
+
+    /// Z, and at once "Send now and quit": the mail that Z takes back must not leave.
+    #[tokio::test]
+    async fn send_now_and_the_quit_wait_for_the_undo_before_them() {
+        let (gui, actions) = mpsc::unbounded_channel();
+        let [mut quick, mut ordered] = lanes(actions);
+        let (quit, _answer) = std::sync::mpsc::sync_channel(1);
+        for action in [
+            OutboxAction::Undo(OutboxId(1)),
+            OutboxAction::SendWaiting,
+            OutboxAction::Editor(drafts::Action::Barrier(quit)),
+        ] {
+            assert!(gui.send(action).is_ok());
+        }
+        let second_lane = tokio::spawn(async move {
+            let first = next(&mut ordered).await;
+            (first, next(&mut ordered).await)
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(matches!(
+            next(&mut quick).await,
+            Some(OutboxAction::Undo(_))
+        ));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!second_lane.is_finished(), "the Undo still runs");
+        // The first lane goes on after its Undo, and that lets the second one go on.
+        let first_lane = tokio::spawn(async move { next(&mut quick).await.is_none() });
+        assert!(matches!(
+            second_lane.await.unwrap(),
+            (
+                Some(OutboxAction::SendWaiting),
+                Some(OutboxAction::Editor(drafts::Action::Barrier(_)))
+            )
+        ));
+        drop(gui);
+        assert!(first_lane.await.unwrap());
+    }
 }

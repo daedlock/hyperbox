@@ -182,6 +182,9 @@ pub(super) fn from_mime(account: AccountId, draft: &Draft) -> Result<EditorDraft
 }
 
 pub(super) async fn refresh(s: &Service, qt: &CxxQtThread<qobject::Composer>) {
+    /// One read at a time: of two at once, the older list could reach the GUI last.
+    static READING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _reading = READING.lock().await;
     match s.engine.editor_summaries().await {
         Ok(rows) => {
             let json = format!("[{}]", rows.join(","));

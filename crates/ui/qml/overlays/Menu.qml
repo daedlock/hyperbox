@@ -28,6 +28,9 @@ T.Menu {
     readonly property Item pointerItem: pointer.hovered
         ? list.itemAt(pointer.point.position.x + list.contentX, pointer.point.position.y + list.contentY) : null
 
+    // An item was chosen, or the menu let go: only its picture fades out.
+    property bool leaving: false
+
     // The items that the keys reach, in order (MenuItems, disabled ones too).
     function navigable() {
         const out = []
@@ -69,7 +72,9 @@ T.Menu {
     padding: 4
     margins: Theme.space1
 
+    onAboutToHide: leaving = true
     onAboutToShow: {
+        leaving = false
         keyboardCurrent = false
         list.forceActiveFocus()
     }
@@ -91,6 +96,15 @@ T.Menu {
 
         // Over disabled items too, which get no hover of their own.
         HoverHandler { id: pointer }
+
+        // The second click of a double click does not run the item again.
+        MouseArea {
+            parent: list
+            anchors.fill: parent
+            z: 1
+            visible: control.leaving
+            acceptedButtons: Qt.AllButtons
+        }
 
         Keys.onPressed: event => {
             const current = control.itemAt(control.currentIndex)

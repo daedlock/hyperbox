@@ -216,6 +216,8 @@ ColumnLayout {
 
     component RevealButton: T.Button {
         id: button
+        // On the line of a taller neighbour (the reply's mode switch).
+        anchors.verticalCenter: parent?.verticalCenter
         implicitWidth: Math.ceil(implicitContentWidth + leftPadding + rightPadding)
         implicitHeight: 24
         horizontalPadding: 6

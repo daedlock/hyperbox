@@ -22,7 +22,7 @@ pub enum Refusal {
     NameReserved,
     NameShort,
     NameCharacters,
-    /// Somebody knows the alias: its name stays, and it cannot go away.
+    /// Somebody knows the alias: its name stays.
     AliasUsed,
     AliasOff,
     /// The code is wrong, old or used.

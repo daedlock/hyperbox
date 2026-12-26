@@ -17,6 +17,9 @@ pub const SENDER_NAME: &str = "sender_name";
 /// `settings` key: `{ "<lowercase address>": Signature }`.
 pub const SIGNATURES: &str = "signatures";
 
+/// `settings` key: the lowercase addresses of the aliases that the person deleted.
+const DELETED_ALIASES: &str = "deleted_aliases";
+
 /// A signature of the first stored form: the composer editor's HTML and its switches. The
 /// Gmail import still writes this form (docs/adr/0025: it reads as `Custom` everywhere).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,12 +143,31 @@ pub fn reply_from(account: &Account, original: &MessageMeta) -> String {
         .clone()
 }
 
-/// The person's own addresses: every Account's address and aliases. They are never recipients
-/// of a reply.
+/// The addresses of the aliases that the person deleted. Old mail still names them.
+pub fn deleted_aliases(account: &Account) -> Vec<String> {
+    let stored = account.settings.get(DELETED_ALIASES);
+    let list = stored.and_then(Value::as_array).into_iter().flatten();
+    list.filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+pub fn set_deleted_aliases(account: &mut Account, addresses: Vec<String>) {
+    let settings = settings_object(account);
+    if addresses.is_empty() {
+        settings.remove(DELETED_ALIASES);
+    } else {
+        settings.insert(DELETED_ALIASES.into(), addresses.into());
+    }
+}
+
+/// The person's own addresses: every Account's address and aliases, also the deleted ones. They
+/// are recipients of a reply only when nobody else is left.
 pub fn own_addresses(accounts: &[Account]) -> Vec<String> {
     accounts
         .iter()
-        .flat_map(|a| addresses(a).into_iter().map(|a| a.email))
+        .flat_map(|a| {
+            let now = addresses(a).into_iter().map(|a| a.email);
+            now.chain(deleted_aliases(a))
+        })
         .collect()
 }
 
@@ -535,6 +557,9 @@ mod tests {
     fn own_addresses_hold_every_alias() {
         let own = own_addresses(&[account()]);
         assert_eq!(own, ["me@example.com", "Help@Example.com"]);
+        let mut a = account();
+        set_deleted_aliases(&mut a, vec!["shop@alias.example".into()]);
+        assert_eq!(own_addresses(&[a])[2], "shop@alias.example");
     }
 
     fn first_form(html: &str) -> EditorSignature {

@@ -5,7 +5,8 @@ import Hyperbox.Ui
 
 // The account page's Aliases group (docs/adr/0031): the second addresses that hide the account's
 // own. "Make an alias" makes one and copies it; the first one opens the setup (AliasSetup). Each
-// row copies, turns off, and (before anybody used it) renames its alias:
+// row copies its alias and turns it off; its menu has the note, the name (before anybody used it)
+// and Delete:
 //     AccountAliases { account: …; onToasted: (message, undo) => …; onFailed: message => … }
 // Each change runs at once at the alias service, and the account's `addresses` follow.
 SettingGroup {
@@ -38,6 +39,8 @@ SettingGroup {
     readonly property alias rows: rows
     readonly property alias makeRow: makeRow
     readonly property alias firstButton: firstButton
+    readonly property alias menu: menuLoader.item
+    readonly property alias deleteDialog: deleteLoader.item
 
     title: qsTr("Aliases")
     subtitle: qsTr("Second addresses that hide %1.").arg(account?.address ?? "")
@@ -110,6 +113,28 @@ SettingGroup {
         })
         change(on)
     }
+    function openMenu(button, alias) {
+        menuLoader.active = true
+        menuLoader.item.alias = alias
+        menuLoader.item.popup(button, button.width - menuLoader.item.width, button.height + 4)
+    }
+    // One that nobody knows goes at once; one that somebody can write to asks first.
+    function askRemove(alias) {
+        if (!alias.used) return remove(alias)
+        deleteLoader.active = true
+        deleteLoader.item.alias = alias
+        deleteLoader.item.open()
+    }
+    function remove(alias) {
+        const id = account.id
+        // The row goes, and the focus with it.
+        makeRow.forceActiveFocus(Qt.OtherFocusReason)
+        calls.run("remove", { account: id, id: alias.aliasId }, error => {
+            if (error !== "") return fail(error)
+            toasted(qsTr("Deleted %1").arg(nameOf(alias.address)),
+                () => calls.run("restore", { account: id, id: alias.aliasId }, e => { if (e !== "") fail(e) }))
+        })
+    }
     function saveNote(alias, note) {
         if (noting !== alias.address) return
         noting = ""
@@ -178,13 +203,13 @@ SettingGroup {
             delegate: Item {
                 id: entry
                 required property var model
-                readonly property var alias: ({ aliasId: model.aliasId, address: model.address, note: model.note })
+                readonly property var alias: ({ aliasId: model.aliasId, address: model.address, note: model.note, used: model.used, on: model.on })
                 readonly property bool noted: root.noting === model.address
                 readonly property bool named: root.naming === model.address
                 readonly property alias row: row
                 readonly property alias noteField: noteField
                 readonly property alias copyButton: copyButton
-                readonly property alias renameButton: renameButton
+                readonly property alias moreButton: moreButton
                 readonly property alias onSwitch: onSwitch
                 readonly property alias editor: editorLoader
                 Layout.fillWidth: true
@@ -259,15 +284,6 @@ SettingGroup {
                         visible: !entry.model.pending
                         spacing: 4
                         IconButton {
-                            id: renameButton
-                            visible: !entry.model.used && !entry.noted
-                            onCard: true
-                            enabled: !root.offline
-                            icon.name: "pencil"
-                            text: qsTr("Change the name")
-                            onClicked: root.edit(entry.model.address)
-                        }
-                        IconButton {
                             id: copyButton
                             onCard: true
                             icon.name: "copy"
@@ -276,6 +292,14 @@ SettingGroup {
                                 root.copy(entry.model.address)
                                 root.toasted(qsTr("Copied %1").arg(entry.model.address), null)
                             }
+                        }
+                        IconButton {
+                            id: moreButton
+                            onCard: true
+                            icon.name: "more"
+                            text: qsTr("More for %1").arg(root.nameOf(entry.model.address))
+                            active: (menuLoader.item?.visible ?? false) && menuLoader.item.alias?.address === entry.model.address
+                            onClicked: root.openMenu(moreButton, entry.alias)
                         }
                     }
                     Switch {
@@ -334,6 +358,51 @@ SettingGroup {
         }
     }
 
+    // Made while they show: a popup makes its content when it is made.
+    Loader {
+        id: menuLoader
+        active: false
+        sourceComponent: Menu {
+            property var alias: null
+            MenuItem {
+                visible: !(alias?.used ?? true)
+                height: visible ? implicitHeight : 0
+                enabled: !root.offline
+                icon.name: "pencil"
+                text: qsTr("Change the name")
+                onTriggered: root.edit(alias.address)
+            }
+            MenuItem {
+                enabled: !root.offline
+                icon.name: "notebook"
+                text: alias?.note ? qsTr("Change the note") : qsTr("Add a note")
+                onTriggered: { root.naming = ""; root.noting = alias.address }
+            }
+            MenuSeparator {}
+            MenuItem {
+                enabled: !root.offline
+                icon.name: "trash"
+                danger: true
+                text: qsTr("Delete")
+                onTriggered: root.askRemove(alias)
+            }
+        }
+    }
+    Loader {
+        id: deleteLoader
+        active: false
+        sourceComponent: Dialog {
+            property var alias: null
+            title: qsTr("Delete %1?").arg(root.nameOf(alias?.address ?? ""))
+            body: qsTr("Mail to this address will no longer reach you, and you cannot make the same address again.")
+            details: [qsTr("Replies to its old mail will come from %1.").arg(root.account?.address ?? "")]
+            confirmText: qsTr("Delete")
+            danger: true
+            extraText: alias?.on ? qsTr("Turn off instead") : ""
+            onExtraClicked: root.turn(alias, false)
+            onAccepted: root.remove(alias)
+        }
+    }
     Loader {
         id: setupLoader
         // Made between the frames once the page shows an account with no alias, so the first click

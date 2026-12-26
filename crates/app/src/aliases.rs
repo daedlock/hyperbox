@@ -21,7 +21,8 @@ pub mod qobject {
         /// Starts `op` with `args` (JSON, always with `account`); the request id that `answered`
         /// names. `suggest { another }`, `refresh`, `begin { note }`, `retry`, `cancel`,
         /// `make { name, note }`, `rename { id, name }`, `note { id, note }`,
-        /// `switch { id, on }`, `remove { id }`.
+        /// `switch { id, on }`, `remove { id }`,
+        /// `restore { id }`.
         #[qinvokable]
         fn call(self: Pin<&mut Aliases>, op: &QString, args: &QString) -> QString;
         /// The demo only: "online", "offline", "broken", "slow", "fast".
@@ -142,6 +143,7 @@ async fn dispatch(op: &str, args: &Value) -> Answer<Value> {
             .switch_alias(account, id, args["on"] == true)
             .await
             .map(alias),
+        "restore" => s.restore_alias(account, id).await.map(alias),
         "remove" => s.remove_alias(account, id).await.map(done),
         _ => Err(Failure::Refused(Refusal::Other)),
     }

@@ -28,6 +28,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 use super::{Mode, Service, service};
+use crate::compose::sender;
 
 /// The check says that mail is slow after this, and goes on.
 const SLOW: Duration = Duration::from_secs(30);
@@ -145,7 +146,7 @@ fn is_hosted(identity: &Identity, id: i64) -> bool {
     identity.hosted.as_ref().and_then(|h| h.service_id) == Some(id)
 }
 
-/// Puts the service's version of `alias` in the Account: at the top when it is new.
+/// Puts the service's version of `alias` in the Account, in the service's order.
 fn put(account: &mut Account, alias: &Alias) {
     match account
         .identities
@@ -153,20 +154,24 @@ fn put(account: &mut Account, alias: &Alias) {
         .find(|i| is_hosted(i, alias.id))
     {
         Some(identity) => renew(identity, alias),
-        None => {
-            let at = first_hosted(account);
-            account.identities.insert(
-                at,
-                Identity {
-                    address: Address {
-                        name: None,
-                        email: alias.address.clone(),
-                    },
-                    hosted: Some(hosted(alias)),
-                },
-            );
-        }
+        None => account.identities.push(Identity {
+            address: Address {
+                name: None,
+                email: alias.address.clone(),
+            },
+            hosted: Some(hosted(alias)),
+        }),
     }
+    account.identities.sort_by_key(|i| match &i.hosted {
+        None => (0, 0),
+        Some(HostedAlias {
+            service_id: None, ..
+        }) => (1, 0),
+        Some(HostedAlias {
+            service_id: Some(id),
+            ..
+        }) => (2, -id),
+    });
 }
 
 fn first_hosted(account: &Account) -> usize {
@@ -197,21 +202,35 @@ fn put_all(account: &mut Account, aliases: &[Alias]) {
         let id = i.hosted.as_ref().map(|h| h.service_id);
         !matches!(id, Some(Some(id)) if !aliases.iter().any(|a| a.id == id))
     });
-    for alias in aliases.iter().rev() {
+    for alias in aliases {
         put(account, alias);
     }
-    // `put` keeps the place of one it knows: order them all as the service does.
-    let place = |i: &Identity| match &i.hosted {
-        None => (0, 0),
-        Some(HostedAlias {
-            service_id: None, ..
-        }) => (1, 0),
-        Some(HostedAlias {
-            service_id: Some(id),
-            ..
-        }) => (2, -id),
+}
+
+/// The aliases that the service made and the Account had `before` are the person's own addresses
+/// for good, so a reply to all never goes to one; and one that is back is no longer deleted.
+fn remember_deleted(account: &mut Account, before: &[Identity]) {
+    let made = |identities: &[Identity]| -> Vec<String> {
+        let hosted = identities.iter().filter(|i| {
+            let hosted = i.hosted.as_ref();
+            hosted.is_some_and(|h| h.service_id.is_some())
+        });
+        hosted
+            .map(|i| i.address.email.to_ascii_lowercase())
+            .collect()
     };
-    account.identities.sort_by_key(place);
+    let now = made(&account.identities);
+    let mut deleted = sender::deleted_aliases(account);
+    // Another name is not another alias.
+    let renamed = |address: &String| {
+        let mut hosted = account.identities.iter().filter_map(|i| i.hosted.as_ref());
+        hosted.any(|h| h.former.iter().any(|f| f.eq_ignore_ascii_case(address)))
+    };
+    deleted.extend(made(before).into_iter().filter(|a| !renamed(a)));
+    deleted.retain(|a| !now.contains(a));
+    deleted.sort();
+    deleted.dedup();
+    sender::set_deleted_aliases(account, deleted);
 }
 
 /// The alias that Hyperbox still makes: its planned name and its note.
@@ -474,6 +493,7 @@ impl Service {
             change(account);
             // The mail loop reads the directory as soon as the store has the change.
             if account.identities != before {
+                remember_deleted(account, &before);
                 directory.set_account(account);
             }
             Ok(())
@@ -581,11 +601,17 @@ impl Service {
             .await
     }
 
-    /// Takes back an alias that nobody knows (Undo).
+    /// Deletes an alias. The Account remembers its address ([`sender::deleted_aliases`]).
     pub(crate) async fn remove_alias(&self, id: AccountId, alias: i64) -> Answer<()> {
         let person = self.aliases.directory.person(id)?;
         self.aliases.heard(id, person.remove(alias).await)?;
         self.change_aliases(id, |a| a.identities.retain(|i| !is_hosted(i, alias)))
+            .await
+    }
+
+    /// Undo of [`Service::remove_alias`].
+    pub(crate) async fn restore_alias(&self, id: AccountId, alias: i64) -> Answer<Alias> {
+        self.change_alias(id, async |c| c.restore(alias).await)
             .await
     }
 

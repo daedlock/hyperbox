@@ -11,7 +11,7 @@ import "../../../ui/tests/support"
 // check, yours, slow, lost, offline, problem, ready, readyReply, pending, stopped, stoppedOffline,
 // replyMenu, account (Settings), accountIntro.
 // With aliases: hover, busy, list, off (its alias is chosen), chosen, one (account), oneList,
-// oneChosen, replyChosen, accountList, new, rename, down, palette (G L), paletteMake,
+// oneChosen, replyChosen, accountList, accountMenu, accountMenuNew, accountDelete, new, rename, down, palette (G L), paletteMake,
 // paletteShow, chosenTip, chip, mail (the header of mail to an alias), mailFrom (sent from one),
 // mailDetails, mailSender, mailPerson.
 Item {
@@ -71,6 +71,8 @@ Item {
         case "paletteMake": case "paletteShow": return main.openAliases(gmail().id, state === "paletteMake")
         case "accountList": return pages().accountPage.clearToast(aliases)
         case "account": return
+        case "accountMenu": case "accountDelete": return pages().accountPage.clearToast(aliases)
+        case "accountMenuNew": return aliases.make()
         case "new": return aliases.make()
         case "rename": aliases.make(); return
         case "down": Aliases.useDemo("offline"); aliases.refresh(); return pages().accountPage.clearToast(aliases)
@@ -129,6 +131,11 @@ Item {
         if (state === "mailSender") {
             const name = over(i => i.text === "You" && i.leadingIcon === "alias")
             events.mouseClick(name, name.width / 2, name.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+        }
+        if (state.startsWith("accountMenu") || state === "accountDelete") {
+            const aliases = pages().accountPage.aliases, entry = aliases.rows.itemAt(state === "accountMenuNew" ? 0 : 1)
+            if (state === "accountDelete") aliases.askRemove(entry.alias)
+            else aliases.openMenu(entry.moreButton, entry.alias)
         }
         if (state === "rename") pages().accountPage.aliases.edit(pages().accountPage.aliases.aliases[0].address)
     }

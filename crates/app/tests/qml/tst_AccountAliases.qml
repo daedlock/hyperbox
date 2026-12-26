@@ -8,7 +8,8 @@ import "../../../ui/tests/support/reveal.js" as Scroll
 
 // Run by crates/app/tests/qml.rs. Settings › Accounts › an account, "Aliases" (docs/adr/0031), on
 // the demo's alias service with real clicks and keys: "Make an alias" makes one, copies it and asks
-// for a note; the pencil changes its name until somebody uses it; the switch stops its mail, with
+// for a note; its menu changes the note, the name until somebody uses it, and deletes it, with Undo (a
+// used one asks first); the switch stops its mail, with
 // Undo, and goes back when the service fails; copy; offline, what needs the service is off.
 Item {
     id: test
@@ -35,6 +36,23 @@ Item {
     }
     function hosted(address) { return aliases.find(a => a.address === address)?.hosted ?? null }
     function last() { return toasts.length ? toasts[toasts.length - 1] : null }
+    function item(name) { return menuItems().find(i => i.text === name) ?? null }
+    function menuItems() {
+        const m = group.menu
+        return m ? Array.from({ length: m.count }, (_, i) => m.itemAt(i)).filter(i => i.visible) : []
+    }
+    function names() { return menuItems().map(i => i.text ?? "").filter(t => t !== "").join(", ") }
+    function find(item, match) {
+        if (!item || !item.visible) return null
+        if (match(item)) return item
+        for (const c of item.children ?? []) { const hit = find(c, match); if (hit) return hit }
+        return null
+    }
+    function dialogButton(text) { return find(group.deleteDialog.contentItem, i => i.text === text && i.clicked !== undefined) }
+    function press(item) { events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1) }
+    readonly property bool menuOpen: group.menu?.opened ?? false
+    readonly property bool dialogOpen: group.deleteDialog?.opened ?? false
+    readonly property string old: "lucky.maple31@alias.example"
     function click(item) {
         Scroll.reveal(item)
         events.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
@@ -65,7 +83,17 @@ Item {
             { what: "the aliases show", until: () => test.aliases.length > 3 && test.group.rows.count === test.aliases.length && test.group.view.next,
               then: () => {
                   test.had = test.aliases.length
-                  check(!!row("lucky.maple31@alias.example") && !row("lucky.maple31@alias.example").renameButton.visible, "a used alias keeps its name")
+                  click(row(test.old).moreButton)
+              } },
+            { what: "the menu of a used alias", until: () => test.menuOpen,
+              then: () => {
+                  check(names() === "Change the note, Delete", "a used alias keeps its name: " + names())
+                  check(row(test.old).moreButton.active, "its button stays pressed")
+                  press(item("Change the note"))
+              } },
+            { what: "its note opens, and stays", until: () => !test.group.menu.visible && row(test.old).noteField.input.activeFocus,
+              then: () => {
+                  key(Qt.Key_Escape)
                   test.made = test.group.view.next.address
                   click(test.group.makeRow)
               } },
@@ -80,9 +108,14 @@ Item {
             { what: "Enter saves the note", until: () => hosted(test.made)?.note === "Book shop" && !row(test.made).noted,
               then: () => {
                   check(row(test.made).row.title === test.made && row(test.made).row.description === "For Book shop", "the address, then who it is for")
-                  click(row(test.made).renameButton)
+                  click(row(test.made).moreButton)
               } },
-            { what: "the pencil opens the name", until: () => row(test.made)?.editor.item?.field.input.activeFocus,
+            { what: "the menu of a new alias", until: () => test.menuOpen,
+              then: () => {
+                  check(names() === "Change the name, Change the note, Delete", names())
+                  press(item("Change the name"))
+              } },
+            { what: "it opens the name", until: () => !test.group.menu.visible && row(test.made)?.editor.item?.field.input.activeFocus,
               then: () => {
                   type("taken")
                   key(Qt.Key_Return)
@@ -108,6 +141,41 @@ Item {
                   last().undo()
               } },
             { what: "Undo turns it on", until: () => hosted(test.made).enabled && row(test.made).onSwitch.checked,
+              then: () => click(row(test.made).moreButton) },
+            { what: "the menu again", until: () => test.menuOpen, then: () => press(item("Delete")) },
+            { what: "one that nobody used goes at once", until: () => !hosted(test.made) && last().message === "Deleted taken.books",
+              then: () => {
+                  check(!test.dialogOpen, "no question")
+                  last().undo()
+              } },
+            { what: "Undo brings it back to its place", until: () => test.aliases[0].address === test.made && row(test.made),
+              then: () => {
+                  check(hosted(test.made).note === "Book shop", "with its note")
+                  click(row(test.old).moreButton)
+              } },
+            { what: "the menu of the used one", until: () => test.menuOpen, then: () => press(item("Delete")) },
+            { what: "it asks first", until: () => test.dialogOpen,
+              then: () => {
+                  check(test.group.deleteDialog.title === "Delete lucky.maple31?" && !!hosted(test.old), test.group.deleteDialog.title)
+                  press(dialogButton("Turn off instead"))
+              } },
+            { what: "off instead", until: () => !test.group.deleteDialog.visible && hosted(test.old)?.enabled === false,
+              then: () => click(row(test.old).moreButton) },
+            { what: "the menu when it is off", until: () => test.menuOpen, then: () => press(item("Delete")) },
+            { what: "it asks again", until: () => test.dialogOpen,
+              then: () => {
+                  check(!dialogButton("Turn off instead"), "it is off")
+                  press(dialogButton("Cancel"))
+              } },
+            { what: "Cancel keeps it", until: () => !test.group.deleteDialog.visible,
+              then: () => {
+                  check(!!hosted(test.old), "still there")
+                  click(row(test.old).moreButton)
+              } },
+            { what: "the menu once more", until: () => test.menuOpen, then: () => press(item("Delete")) },
+            { what: "and again", until: () => test.dialogOpen, then: () => press(dialogButton("Delete")) },
+            { what: "it is deleted", until: () => !hosted(test.old) && last().message === "Deleted lucky.maple31", then: () => last().undo() },
+            { what: "and back", until: () => !!hosted(test.old),
               then: () => {
                   Aliases.useDemo("broken")
                   click(row(test.made).onSwitch)
@@ -121,6 +189,12 @@ Item {
             { what: "offline says so", until: () => test.group.offline,
               then: () => {
                   check(!test.group.makeRow.enabled && !row(test.made).onSwitch.enabled && row(test.made).copyButton.enabled, "only copy works")
+                  click(row(test.made).moreButton)
+              } },
+            { what: "the menu offline", until: () => test.menuOpen,
+              then: () => {
+                  check(["Change the name", "Change the note", "Delete"].every(n => !item(n).enabled), "nothing to change")
+                  key(Qt.Key_Escape)
                   Aliases.useDemo("online")
                   test.group.refresh()
               } },

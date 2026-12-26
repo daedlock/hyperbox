@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::error::{Failure, Result};
+use crate::error::{Failure, Refusal, Result};
 use crate::wire::{Request, Wire, segment};
 
 /// A free name, and the address it gives.
@@ -186,11 +186,20 @@ impl Client {
             .await
     }
 
-    /// Takes back an alias that nobody knows.
+    /// Mail to the alias stops, and nobody gets the address again. [`Client::restore`] takes it
+    /// back for some weeks. One that is gone already is a success.
     pub async fn remove(&self, id: i64) -> Result<()> {
-        self.send(Method::DELETE, format!("/v1/aliases/{id}"), None)
+        let removed = self.send(Method::DELETE, format!("/v1/aliases/{id}"), None);
+        match removed.await {
+            Ok(_) | Err(Failure::Refused(Refusal::NotFound)) => Ok(()),
+            Err(failure) => Err(failure),
+        }
+    }
+
+    /// Takes a removed alias back as it was.
+    pub async fn restore(&self, id: i64) -> Result<Alias> {
+        self.call(Method::POST, format!("/v1/aliases/{id}/restore"), None)
             .await
-            .map(drop)
     }
 
     /// The addresses to write to, so `people` see the alias.

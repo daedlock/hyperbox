@@ -34,6 +34,8 @@ struct State {
     /// Check id → its code, until it is used.
     checks: BTreeMap<String, String>,
     aliases: Vec<Alias>,
+    /// The removed ones, which can come back.
+    trash: Vec<Alias>,
     contacts: Vec<Contact>,
     log: Vec<String>,
 }
@@ -122,7 +124,8 @@ impl State {
         if ["support", "billing", "hyperbox"].contains(&name.as_str()) {
             return Err("name_reserved");
         }
-        let taken = self.aliases.iter().any(|a| local(&a.address) == name);
+        let mut all = self.aliases.iter().chain(&self.trash);
+        let taken = all.any(|a| local(&a.address) == name);
         if taken || name == "taken" {
             return Err("name_taken");
         }
@@ -215,6 +218,15 @@ impl State {
                         .collect::<Vec<_>>()
                 ))
             }
+            ("POST", ["aliases", id, "restore"]) => {
+                let is = |a: &Alias| a.id.to_string() == *id;
+                if let Some(at) = self.trash.iter().position(is) {
+                    self.aliases.push(self.trash.remove(at));
+                    self.aliases.sort_by_key(|a| -a.id);
+                }
+                let alias = self.aliases.iter().find(|a| is(a));
+                alias.map(|a| json!(a)).ok_or("not_found")
+            }
             (_, ["aliases", id, rest @ ..]) => {
                 let id: i64 = id.parse().map_err(|_| "not_found")?;
                 let at = self
@@ -256,10 +268,8 @@ impl State {
                 Ok(json!(alias))
             }
             ("DELETE", []) => {
-                if self.aliases[at].used {
-                    return Err("alias_used");
-                }
-                self.aliases.remove(at);
+                let gone = self.aliases.remove(at);
+                self.trash.push(gone);
                 Ok(Value::Null)
             }
             ("POST", ["people"]) => {

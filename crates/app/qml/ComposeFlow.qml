@@ -1336,10 +1336,10 @@ Item {
             }), now)
         })
     }
-    // Focus into the box: the body with the caret at `caret`, or To for a new forward.
+    // Focus into the box: the body with the caret at `caret`, or To when nobody gets the mail yet.
     function focusReply(caret = -1) {
         if (!workspaceActive) return
-        if (replyState?.kind === "forward" && replyState.recipients.length === 0 && replyEditor.editor.length === 0) {
+        if (replyState?.recipients.length === 0 && replyEditor.editor.length === 0) {
             replyEditor.recipientEditor.toInput.forceActiveFocus()
         } else {
             replyEditor.editor.forceActiveFocus()

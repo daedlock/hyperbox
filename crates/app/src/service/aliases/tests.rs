@@ -55,6 +55,27 @@ fn the_services_list_replaces_only_its_own_aliases() {
     assert_eq!(from.email, "one.new@alias.example");
 }
 
+#[test]
+fn a_deleted_alias_stays_an_address_of_the_person_until_it_is_back() {
+    let mut account = hyperbox_demo::demo_accounts().remove(0);
+    let mut change = |aliases: &[Alias]| {
+        let before = account.identities.clone();
+        put_all(&mut account, aliases);
+        remember_deleted(&mut account, &before);
+        sender::deleted_aliases(&account)
+    };
+    let (one, two) = (alias(1, "A.one"), alias(2, "b.two"));
+    assert!(change(&[two.clone(), one.clone()]).is_empty());
+    // Another computer deleted it: the next look at the list shows that.
+    assert_eq!(
+        change(std::slice::from_ref(&two)),
+        ["a.one@alias.example"],
+        "gone"
+    );
+    assert!(change(&[alias(2, "b.three"), one]).is_empty(), "back");
+    assert_eq!(change(&[]).len(), 2, "with the name it had last");
+}
+
 /// Waits for the setup to be at `step`.
 async fn reaches(s: &Service, id: AccountId, step: Step) -> View {
     let mut snapshots = s.aliases.watch();
@@ -129,8 +150,20 @@ fn the_first_alias_checks_the_inbox_and_then_sends_the_mail_that_waited() {
             made.identities.len()
         );
 
-        // The first is used now: its name stays.
+        // The first is used now: it can go too, and Undo brings it back as it was.
         let first = hosted.service_id.unwrap();
+        s.switch_alias(id, first, true).await.unwrap();
+        let before = s.account(id).unwrap();
+        s.remove_alias(id, first).await.unwrap();
+        s.remove_alias(id, first).await.unwrap();
+        let gone = s.account(id).unwrap();
+        assert_eq!(gone.identities.len(), before.identities.len() - 1);
+        let from = sender::sending_from(&gone, Some(&view.address));
+        assert_eq!(from.email, view.address, "never the real address instead");
+        s.restore_alias(id, first).await.unwrap();
+        assert_eq!(s.account(id).unwrap().identities, before.identities);
+
+        // Its name stays.
         let refused = s.rename_alias(id, first, "other.name").await;
         assert_eq!(refused.unwrap_err(), Failure::Refused(Refusal::AliasUsed));
         let off = s.switch_alias(id, first, false).await.unwrap();

@@ -1173,18 +1173,18 @@ AppFrame {
     // F6 and Shift F6 (sidebar.md "Keys"): the focus moves sidebar → list → reader and round.
     function focusRegion(step) {
         const nav = docked && sidebarExpanded ? sidebar : appRail
-        const regions = (nav ? [nav] : []).concat(list.visible ? [list] : []).concat(pane.visible && currentThread >= 0 ? [pane] : [])
+        const regions = (nav ? [nav] : []).concat(list.visible ? [list] : []).concat(pane.visible && currentThread >= 0 ? [pane] : outboxReader.visible && outboxReader.message ? [outboxReader] : [])
         const here = regions.findIndex(r => inside(Window.activeFocusItem, r))
         const next = regions[(here + step + regions.length) % regions.length]
         if (next === list) list.listView.forceActiveFocus(Qt.TabFocusReason)
-        else if (next === pane) pane.flickable.forceActiveFocus(Qt.TabFocusReason)
+        else if (next === pane || next === outboxReader) next.flickable.forceActiveFocus(Qt.TabFocusReason)
         else next.focusCurrent(Qt.TabFocusReason)
     }
     KeyAction { action: "app.focusNext"; enabled: root.mailKeys && !root.compact && !toast.takesF6; onActivated: root.focusRegion(1) }
     KeyAction { action: "app.focusPrevious"; enabled: root.mailKeys && !root.compact; onActivated: root.focusRegion(-1) }
     function focusPage(reason = Qt.TabFocusReason) {
         if (page === 0 && compact) sidebar.focusDestination(reason)
-        else if (readerPaged) pane.flickable.forceActiveFocus(reason)
+        else if (readerPaged) (outboxView ? outboxReader : pane).flickable.forceActiveFocus(reason)
         else list.listView.forceActiveFocus(reason)
     }
     // Push or pop to `to` (while `paged`). The new page shows at once under the motion layer, so input

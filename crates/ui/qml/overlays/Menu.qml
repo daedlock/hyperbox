@@ -22,8 +22,11 @@ import Hyperbox.Ui
 T.Menu {
     id: control
 
-    // The current item came from the keyboard: it shows the tick. A pointer move clears it.
+    // The current item came from the keyboard: it shows the tick. A pointer move clears it; a
+    // pointer that rested where the menu came does not, and its item has no hover look.
     property bool keyboardCurrent: false
+    property int keyboardIndex: -1
+    readonly property bool pointerRests: keyboardCurrent && !pointer.moved
     // The item under the pointer, enabled or not.
     readonly property Item pointerItem: pointer.hovered
         ? list.itemAt(pointer.point.position.x + list.contentX, pointer.point.position.y + list.contentY) : null
@@ -40,12 +43,30 @@ T.Menu {
     }
     function makeCurrent(index) {
         keyboardCurrent = true
+        keyboardIndex = index
         currentIndex = index
         const item = itemAt(index)
         if (item.enabled)
             item.forceActiveFocus(Qt.TabFocusReason)
         else
             list.forceActiveFocus(Qt.TabFocusReason)
+    }
+    // Qt has made the item under the pointer the current one.
+    function pointed() {
+        if (pointerRests) Qt.callLater(keepKeyboard)
+        else keyboardCurrent = false
+    }
+    function keepKeyboard() {
+        if (visible && pointerRests && currentIndex !== keyboardIndex) makeCurrent(keyboardIndex)
+    }
+    // The pointer that rested moves: its item is the current one.
+    function takePointer() {
+        if (!keyboardCurrent || !pointerItem?.enabled) return
+        const at = navigable().find(i => itemAt(i) === pointerItem)
+        if (at === undefined) return
+        keyboardCurrent = false
+        currentIndex = at
+        pointerItem.forceActiveFocus(Qt.OtherFocusReason)
     }
     // From the current item, `by` steps on, wrapping at the ends.
     function moveCurrent(by) {
@@ -90,7 +111,21 @@ T.Menu {
         transformOrigin: Item.TopLeft
 
         // Over disabled items too, which get no hover of their own.
-        HoverHandler { id: pointer }
+        HoverHandler {
+            id: pointer
+            // The pointer moved over the menu, and did not only rest where the menu came.
+            property bool moved: false
+            property point from
+            onHoveredChanged: {
+                moved = false
+                from = point.scenePosition
+            }
+            onPointChanged: {
+                if (!hovered || moved || (point.scenePosition.x === from.x && point.scenePosition.y === from.y)) return
+                moved = true
+                control.takePointer()
+            }
+        }
 
         Keys.onPressed: event => {
             const current = control.itemAt(control.currentIndex)

@@ -78,6 +78,8 @@ Item {
                   const at = move.mapToItem(test, 20, 15)
                   events.mouseClick(test, at.x, at.y, Qt.LeftButton, Qt.NoModifier, -1)
                   check(test.log.length === 0 && menu.visible, "a click on a disabled item does nothing")
+                  // Two moves, as of a real pointer: the first one only brings it over the menu.
+                  events.mouseMove(test, at.x, at.y + 28, -1, Qt.NoButton, Qt.NoModifier)
                   events.mouseMove(test, at.x, at.y + 30, -1, Qt.NoButton, Qt.NoModifier)
               } },
             { what: "a pointer move makes the item under it current", until: () => menu.currentIndex === 3,

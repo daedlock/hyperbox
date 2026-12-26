@@ -126,8 +126,13 @@ T.ItemDelegate {
         RowLayout {
             visible: !control.person && !control.twoLines
             Layout.fillWidth: true
+            // As wide as both ask for: the hint itself asks for nothing, so a short row takes from it
+            // first and the label stays whole while it fits.
+            Layout.preferredWidth: (marked.active ? marked.implicitWidth : label.implicitWidth)
+                + (control.hint !== "" ? spacing + Math.ceil(hintLabel.implicitWidth) : 0)
             spacing: 8
             Label {
+                id: label
                 visible: !marked.active
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
@@ -152,9 +157,12 @@ T.ItemDelegate {
                 }
             }
             Label {
+                id: hintLabel
+                objectName: "optionHint"
                 visible: control.hint !== ""
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
+                Layout.preferredWidth: 0
                 style: Theme.text.caption
                 color: control.disabled ? Theme.fgDisabled : Theme.fgSubtle
                 elide: Text.ElideRight

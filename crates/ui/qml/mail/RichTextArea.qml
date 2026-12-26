@@ -129,6 +129,9 @@ T.TextArea {
     textFormat: TextEdit.RichText
     // The selection stays while a toolbar button or the link popover has the pointer or focus.
     persistentSelection: true
+    // Qt keeps that promise only after a click or a caret set from here: a new TextEdit takes its caret
+    // for a mark of the focus, and drops a selection made with the keys when the focus leaves.
+    Component.onCompleted: deselect()
 
     RichTextFormatter {
         id: formatter

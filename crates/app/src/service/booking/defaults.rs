@@ -229,6 +229,6 @@ pub(super) fn calendar_kind(account: &Account) -> Option<Kind> {
                 secret,
             })
         }
-        CalendarBackend::Graph => None,
+        CalendarBackend::Graph | CalendarBackend::Proton => None,
     }
 }

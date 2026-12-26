@@ -30,14 +30,15 @@ use hyperbox_auth::{Endpoints, MemorySecrets, SecretKind, Secrets};
 use hyperbox_backends::Backends;
 use hyperbox_core::archive;
 use hyperbox_core::contract::model::{
-    Account, AccountId, CalendarBackend, CredentialRef, MailBackend, MailSemantics, ProfileId,
-    ServiceConfig, SubmitBackend, Timestamp,
+    Account, AccountId, Address, ArchiveMode, CalendarBackend, CredentialRef, Identity,
+    MailBackend, MailSemantics, ProfileId, ServiceConfig, SubmitBackend, Timestamp,
 };
 use hyperbox_core::contract::session::Session;
 use hyperbox_core::contract::store::Store;
 use hyperbox_core::contract::{Error, Result};
 use hyperbox_demo::{DEMO_NOW, DemoSource, demo_accounts};
 use hyperbox_imap::ImapSettings;
+use hyperbox_proton::ProtonSecret;
 use hyperbox_store::SqliteStore;
 use hyperbox_sync::{DEFAULT_POLL, DEFAULT_UNDO_WINDOW, Engine};
 use tokio::runtime::Runtime;
@@ -395,13 +396,20 @@ impl Service {
             backends = backends.with_microsoft(microsoft);
         }
         let mut accounts = HashMap::new();
-        for account in saved {
+        for mut account in saved {
             if adding::is_pending(&account) {
                 engine.remove_account(account.id).await?;
                 for kind in SecretKind::OF_ACCOUNT {
                     let _ = secrets.delete(account.id, kind).await;
                 }
                 continue;
+            }
+            if matches!(account.mail.backend, MailBackend::Proton)
+                && matches!(account.submit.backend, SubmitBackend::Proton)
+                && account.calendar.is_none()
+            {
+                account.calendar = Some(ServiceConfig::proton_calendar());
+                engine.update_account(account.clone()).await?;
             }
             if sync {
                 match backends.build(&account) {
@@ -513,6 +521,150 @@ impl Service {
         let calendar_password = calendar.as_ref().and_then(|c| c.password.clone());
         self.add_password_account(make, password, calendar_password)
             .await
+    }
+
+    /// Adds an Account that reads and sends through Proton's native encrypted API. `secret`
+    /// is the signed-in Proton session, saved in the keyring; `addresses` are the account's
+    /// addresses in sending order.
+    pub async fn add_proton_account(
+        &self,
+        address: &str,
+        name: &str,
+        profile: ProfileId,
+        secret: ProtonSecret,
+        addresses: Vec<String>,
+    ) -> Result<Account> {
+        let secrets = self
+            .secrets
+            .clone()
+            .ok_or_else(|| Error::Invalid("The demo cannot add accounts.".into()))?;
+        let _changing = self.account_changes.lock().await;
+        let tones: Vec<u8> = self.accounts_ref().values().map(|a| a.tone).collect();
+        let next_order = crate::account_order::next_position(self.accounts_ref().values());
+        let mut account = new_account(
+            address.trim().to_owned(),
+            name.to_owned(),
+            free_tone(&tones),
+            profile,
+            (
+                ServiceConfig::new(MailBackend::Proton, CredentialRef::Proton),
+                ServiceConfig::new(SubmitBackend::Proton, CredentialRef::Proton),
+            ),
+            None,
+        );
+        account.identities = addresses
+            .into_iter()
+            .filter(|a| !a.eq_ignore_ascii_case(address.trim()))
+            .map(|email| Identity {
+                address: Address { name: None, email },
+            })
+            .collect();
+        account.semantics = MailSemantics {
+            labels: true,
+            archive: ArchiveMode::MoveToArchive,
+            max_connections: 4,
+            poll: Duration::from_secs(60),
+        };
+        account.calendar = Some(ServiceConfig::proton_calendar());
+        self.take_sync_window(&mut account);
+        if let Some(pos) = next_order {
+            account.settings = crate::account_order::with_position(&account.settings, pos);
+        }
+        let id = self.engine.add_account(adding::pending(&account)).await?;
+        let text = serde_json::to_string(&secret)
+            .map_err(|_| Error::Storage("The Proton sign-in cannot be saved.".into()))?;
+        if let Err(e) = secrets.store(id, SecretKind::ProtonSession, &text).await {
+            let _ = self.engine.remove_account(id).await;
+            return Err(e);
+        }
+        let account = Account { id, ..account };
+        self.engine.update_account(account.clone()).await?;
+        self.engine
+            .start(id, self.backends.build(&account)?, DEFAULT_POLL)?;
+        self.accounts.send_modify(|map| {
+            map.insert(id, account.clone());
+        });
+        Ok(account)
+    }
+
+    /// Saves a new native Proton sign-in for an existing Account, stops the old session, and
+    /// starts the Account again with the new tokens and keys.
+    pub async fn reconnect_proton_account(
+        &self,
+        id: AccountId,
+        sign_in: hyperbox_proton::ProtonSignIn,
+    ) -> Result<Account> {
+        let _changing = self.account_changes.lock().await;
+        let secrets = self
+            .secrets
+            .clone()
+            .ok_or_else(|| Error::Invalid("The demo cannot sign in to accounts.".into()))?;
+        let account = self
+            .account(id)
+            .ok_or_else(|| Error::NotFound("This account is removed.".into()))?;
+        if !matches!(account.mail.backend, MailBackend::Proton) {
+            return Err(Error::Invalid(
+                "This account does not sign in to Proton directly.".into(),
+            ));
+        }
+        if !account
+            .address
+            .eq_ignore_ascii_case(sign_in.primary_email.trim())
+        {
+            return Err(Error::Auth(format!(
+                "You signed in as {}. Sign in with {} to fix this account.",
+                sign_in.primary_email.trim(),
+                account.address
+            )));
+        }
+        let text = serde_json::to_string(&sign_in.secret)
+            .map_err(|_| Error::Storage("The Proton sign-in cannot be saved.".into()))?;
+        let old_secret = secrets
+            .load(id, SecretKind::ProtonSession)
+            .await
+            .ok()
+            .flatten();
+        let previous = self.engine.stop_account(id).await;
+        if let Err(e) = secrets.store(id, SecretKind::ProtonSession, &text).await {
+            self.restore_proton_session(id, &secrets, old_secret.as_deref(), previous)
+                .await;
+            return Err(e);
+        }
+        self.backends.forget(id).await;
+        let session = match self.backends.build(&account) {
+            Ok(session) => session,
+            Err(e) => {
+                self.restore_proton_session(id, &secrets, old_secret.as_deref(), previous)
+                    .await;
+                return Err(e);
+            }
+        };
+        let poll = previous.as_ref().map_or(DEFAULT_POLL, |(_, poll)| *poll);
+        if let Err(e) = self.engine.start(id, session, poll) {
+            self.restore_proton_session(id, &secrets, old_secret.as_deref(), previous)
+                .await;
+            return Err(e);
+        }
+        for service in self.engine.blocked(id).into_keys() {
+            self.engine.retry_service(id, service);
+        }
+        Ok(account)
+    }
+
+    /// Puts an old Proton session back after a failed reconnect and starts its loop again.
+    async fn restore_proton_session(
+        &self,
+        id: AccountId,
+        secrets: &Arc<dyn Secrets>,
+        old_secret: Option<&str>,
+        previous: Option<(Session, Duration)>,
+    ) {
+        if let Some(old) = old_secret {
+            let _ = secrets.store(id, SecretKind::ProtonSession, old).await;
+        }
+        if let Some((session, poll)) = previous {
+            let _ = self.engine.start(id, session, poll);
+        }
     }
 
     /// Adds the Account that `make` builds with a free tone and the sync window of the other

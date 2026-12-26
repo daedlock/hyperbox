@@ -249,6 +249,17 @@ All-day events can be created. `NewEvent` takes `when: When` in place of `start_
 - Sources do not change: every `put` (Google, Graph, CalDAV through `hyperbox-ical`) already writes an all-day event, as edits of all-day events use it. `sync::calendar::object::created` takes the value as it is.
 - The app: the quick create popover has an "All day" box at the end of the date row (artboard EventCreate). When it is on, the times go, and the save sends the day (`CalendarWeekModel.createAllDayEvent`). An all-day series repeats by date; a series shows its occurrences until the provider expands it, as a timed one does.
 
+### v19 note: native Proton Mail and Calendar (2026-12-23, accepted issue [#611](https://github.com/daedlock/hyperbox/issues/611))
+Variant-only additions to v13's Account record and v13's `SecretKind` (ADR 0016 D2, D9). No schema change: the services are JSON and the profile word stays `proton`.
+- `MailBackend::Proton` (JSON and store word `proton`): Proton Mail's native encrypted API. Its credential is `CredentialRef::Proton`.
+- `SubmitBackend::Proton`: Proton's encrypted send API. Proton keeps the Sent copy. Only the pair (Proton, Proton) is valid, as (Graph, Graph) and (Jmap, Jmap) are.
+- `CalendarBackend::Proton`: Proton Calendar of a native Proton Account. Its credential is `CredentialRef::Proton` and the mail service must be Proton too. `ServiceConfig::proton_calendar()` builds it.
+- `CredentialRef::Proton` and `SecretKind::ProtonSession` (keyring name `proton-session`): one JSON document with the session UID, access token, refresh token and key passphrase (`skp`). Hyperbox does not keep the account password.
+- `ProfileId::Proton` now covers native Proton Accounts and Proton Mail Bridge Accounts. Bridge Accounts keep `Imap` + `Smtp` with `CredentialRef::Password` and no Proton Calendar.
+- `hyperbox-proton` implements `MailSource`, `MailSubmission` and `CalendarSource`. Mail capabilities are `moves: true`, `object_ids: true`, `delta: History`, `push: None` (the engine polls the event stream), `server_search: false`, `draft_mirror: false`, `body_on_demand: true`. Calendar capabilities are `writes: true`, `poll: 300 s`, `scheduling: None` (invitations and RSVP are not implemented yet).
+- Signatures: Proton Calendar verifies signed event cards when the account has the author's address keys. It keeps cards from unknown external authors readable without verification, as the web client does.
+- Errors: a Proton send reports `SendUnconfirmed` only when Proton may have taken the message: a cut after a 2xx or with no status, a 5xx, or a 5xx envelope code. `Offline`, `Invalid` and a cut 4xx are not `SendUnconfirmed`. Calendar series keep one object revision built from the master and override record revisions, so a changed override is a conflict on delete too.
+
 ## Optimistic edits and recovery (HB-118)
 
 - The mail store and the action queue are separate SQLite databases. Before a flag or folder edit becomes visible, the queue saves the intended local result and the server action. Once the mail store has saved that result, the queue merges the action with unsent jobs and clears the intent in one transaction. Repeating an interrupted local write is safe.

@@ -42,6 +42,7 @@ use hyperbox_graph::{ConsentPage, Graph, GraphMail, MailboxLimit};
 use hyperbox_imap::setup::gmail_settings;
 use hyperbox_imap::{Credentials, ImapSettings, ImapSource, Sasl, SmtpSubmission};
 use hyperbox_jmap::Jmap;
+use hyperbox_proton::{ProtonCalendar, ProtonClient, ProtonMail};
 use url::Url;
 
 use alias_relay::AliasRelaySubmission;
@@ -80,6 +81,8 @@ pub struct Backends {
     pins: Mutex<HashMap<AccountId, Arc<AccountPins>>>,
     /// Microsoft's limits of each Account's mailbox, shared by every Graph client of it.
     graph_limits: Mutex<HashMap<AccountId, MailboxLimit>>,
+    /// One Proton session per Account, shared by mail, sending, calendar and week reads.
+    proton: Mutex<HashMap<AccountId, Arc<ProtonClient>>>,
     /// Where Graph requests go instead of Graph: a test fake's origin.
     #[cfg(any(test, feature = "fake"))]
     graph_origin: Option<String>,
@@ -101,6 +104,7 @@ impl Backends {
             smtp_off: Mutex::default(),
             pins: Mutex::default(),
             graph_limits: Mutex::default(),
+            proton: Mutex::default(),
             #[cfg(any(test, feature = "fake"))]
             graph_origin: None,
             caldav_net: OnceLock::new(),
@@ -229,7 +233,7 @@ impl Backends {
                         let gmail = Arc::new(GmailSource::new(tokens(), &api)?);
                         Arc::new(AliasRelaySubmission::new(smtp, gmail, &account.address))
                     }
-                    SignIn::Password | SignIn::Fastmail => smtp,
+                    SignIn::Password | SignIn::Fastmail | SignIn::Proton => smtp,
                 };
                 (source, submission)
             }
@@ -259,6 +263,15 @@ impl Backends {
                 }
                 let jmap = Arc::new(jmap);
                 (jmap.clone(), jmap)
+            }
+            Mail::Proton { window } => {
+                let client = self.proton_client(account, &secrets);
+                let mut proton = ProtonMail::with_client(client);
+                if let SyncWindow::Days(days) = window {
+                    proton = proton.with_window(days);
+                }
+                let proton = Arc::new(proton);
+                (proton.clone(), proton)
             }
             Mail::Graph { window } => {
                 let mail = self.graph_mail(account, account_tokens())?;
@@ -407,6 +420,11 @@ impl Backends {
     ) -> Option<Arc<dyn CalendarSource>> {
         match calendar {
             Calendar::Google => self.calendars.source(account.id, &account.address),
+            Calendar::Proton => {
+                let secrets = self.secrets.clone()?;
+                let client = self.proton_client(account, &secrets);
+                Some(Arc::new(ProtonCalendar::with_client(client)))
+            }
             Calendar::Graph => match self.graph(account, tokens()?) {
                 Ok(source) => Some(Arc::new(source)),
                 Err(e) => {
@@ -541,7 +559,20 @@ impl Backends {
         lock(&self.smtp_off).remove(&id);
         lock(&self.pins).remove(&id);
         lock(&self.graph_limits).remove(&id);
+        lock(&self.proton).remove(&id);
         self.calendars.forget(id).await;
+    }
+
+    /// The Account's one Proton client, kept while the process runs so mail and calendar
+    /// share the session tokens and refresh gate.
+    fn proton_client(&self, account: &Account, secrets: &Arc<dyn Secrets>) -> Arc<ProtonClient> {
+        let mut clients = lock(&self.proton);
+        if let Some(client) = clients.get(&account.id) {
+            return Arc::clone(client);
+        }
+        let client = Arc::new(ProtonClient::new(Arc::clone(secrets), account.id));
+        clients.insert(account.id, Arc::clone(&client));
+        client
     }
 
     /// The token source of the Account's running loop, else a new one that the next loop
@@ -587,9 +618,10 @@ pub fn moves_to_graph(account: &Account) -> bool {
 fn graph_resource(account: &Account) -> &'static Resource {
     match account.mail.backend {
         MailBackend::Graph => &MICROSOFT_GRAPH_MAIL,
-        MailBackend::Imap(_) | MailBackend::GmailRest | MailBackend::Jmap { .. } => {
-            &MICROSOFT_GRAPH
-        }
+        MailBackend::Imap(_)
+        | MailBackend::GmailRest
+        | MailBackend::Jmap { .. }
+        | MailBackend::Proton => &MICROSOFT_GRAPH,
     }
 }
 
@@ -625,6 +657,9 @@ enum Mail {
     /// JMAP reads and sends with the Account's password, the session at `session`; the
     /// server keeps the Sent copy.
     Jmap { session: String, window: SyncWindow },
+    /// Proton's native encrypted API reads and sends with the session in the keyring; Proton
+    /// keeps the Sent copy.
+    Proton { window: SyncWindow },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -640,11 +675,15 @@ enum SignIn {
     /// The Account's Fastmail refresh token from the keyring; one access token opens IMAP,
     /// SMTP (OAUTHBEARER) and CalDAV.
     Fastmail,
+    /// The Account's Proton session document from the keyring.
+    Proton,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Calendar {
     Google,
+    /// The Proton calendars of a native Proton Account, opened with its mail session.
+    Proton,
     /// The primary calendar on Microsoft Graph, with the mail's refresh token.
     Graph,
     /// The CalDAV home, the login name, what it signs in with, and the server's quirks as
@@ -697,7 +736,9 @@ impl Plan {
                         settings.sent_copy = !smtp.saves_sent;
                         (settings, false)
                     }
-                    SignIn::Password => (ImapSettings::from_account(account)?, false),
+                    SignIn::Password | SignIn::Proton => {
+                        (ImapSettings::from_account(account)?, false)
+                    }
                 };
                 Mail::ImapSmtp {
                     settings,
@@ -719,6 +760,10 @@ impl Plan {
                     window,
                 }
             }
+            // Proton reads and sends through its native encrypted API; Proton keeps Sent.
+            (MailBackend::Proton, SubmitBackend::Proton) if sign_in == SignIn::Proton => {
+                Mail::Proton { window }
+            }
             _ => {
                 return Err(Error::Invalid(
                     "This account's mail and sending servers do not fit together.".into(),
@@ -737,6 +782,11 @@ impl Plan {
         let calendar = account.calendar.as_ref()?;
         match &calendar.backend {
             CalendarBackend::GoogleApi => Some(Calendar::Google),
+            CalendarBackend::Proton => (calendar.credential == CredentialRef::Proton
+                && account.mail.credential == CredentialRef::Proton
+                && matches!(account.mail.backend, MailBackend::Proton)
+                && matches!(account.submit.backend, SubmitBackend::Proton))
+            .then_some(Calendar::Proton),
             // A Microsoft token goes only to Microsoft: the mail must sign in with Microsoft.
             CalendarBackend::Graph => (calendar.credential == CredentialRef::SameAsMail
                 && account.mail.credential
@@ -772,9 +822,10 @@ impl Plan {
                 };
                 let user = match &account.mail.backend {
                     MailBackend::Imap(endpoint) => endpoint.user.clone(),
-                    MailBackend::GmailRest | MailBackend::Graph | MailBackend::Jmap { .. } => {
-                        account.address.clone()
-                    }
+                    MailBackend::GmailRest
+                    | MailBackend::Graph
+                    | MailBackend::Jmap { .. }
+                    | MailBackend::Proton => account.address.clone(),
                 };
                 Some(Calendar::CalDav {
                     quirks: Quirks::from_discovered(&calendar.discovered, &home),
@@ -791,7 +842,7 @@ impl SignIn {
     /// How a bearer token signs in to IMAP and SMTP; `None` for a password.
     fn sasl(self) -> Option<Sasl> {
         match self {
-            Self::Password => None,
+            Self::Password | Self::Proton => None,
             Self::Google | Self::Microsoft => Some(Sasl::XOAuth2),
             // Fastmail's servers name OAUTHBEARER (RFC 7628), the open profile's mechanism.
             Self::Fastmail => Some(Sasl::OAuthBearer),
@@ -802,6 +853,7 @@ impl SignIn {
     fn of(profile: ProfileId, credential: &CredentialRef) -> Result<Self> {
         match credential {
             CredentialRef::Password => Ok(Self::Password),
+            CredentialRef::Proton => Ok(Self::Proton),
             CredentialRef::OAuth {
                 grant: GrantId::Mail,
             } => match profile.issuer() {

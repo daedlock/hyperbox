@@ -588,7 +588,9 @@ Item {
     // whole box with a glide; once the composer has been drawn there, the shell carries the pill to
     // it. The focus and the caret come in the frame it lands.
     function unfold(r, p) {
-        const moves = pillShows(r) && motion()
+        // A reply that comes back from the list shows its page first, and another page ends every
+        // motion (finish): it opens there with none, and takes the focus.
+        const moves = pillShows(r) && motion() && (r.origin !== "reply" || readerShows)
         if (moves && carried !== null) return wakeAt(Date.now() + 50)
         if (!moves) return restoreNow(r, p, flow.restoreSend(r))
         begin(p, "unfold")

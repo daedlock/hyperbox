@@ -34,6 +34,7 @@ KeyedListModel {
                 draftId: isLocal ? String(d.id) : "", serverMessage: isLocal ? -1 : d.id,
                 accountId: d.account, account: owner?.tone ?? 1,
                 from: d.to.length ? qsTr("To %1").arg(d.to.join(", ")) : qsTr("No recipients"),
+                avatarName: d.to[0] || "?",
                 subject: d.subject || qsTr("No subject"), snippet: d.snippet || "",
                 date: d.updated, status: "draft"
             })

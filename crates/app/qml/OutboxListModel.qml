@@ -19,6 +19,7 @@ KeyedListModel {
         entryKey: String(m.id), outboxId: m.id, accountId: m.account,
         account: accounts.find(a => a.id === m.account)?.tone ?? 1,
         from: m.to.length ? qsTr("To %1").arg(m.to.join(", ")) : qsTr("No recipients"),
+        avatarName: m.to[0] || "?",
         subject: m.subject || qsTr("No subject"), snippet: "",
         time: scheduled ? Format.sendTime(m.sendAt, true) : Format.mailTime(m.sendAt),
         status: m.state === "sending" || m.state === "failed" ? m.state

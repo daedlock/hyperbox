@@ -26,6 +26,8 @@ ThreadRowLayout {
 
     property url photoSource
     property string from
+    // Who the avatar stands for, when `from` is more than a name ("To Lina Haddad").
+    property string avatarName: ""
     // The text styles of the row (Theme.text); the font picker's preview gives its own family.
     property QtObject textStyles: Theme.text
     property string subject
@@ -369,7 +371,7 @@ ThreadRowLayout {
         id: avatar
         Avatar {
             photoSource: row.photoSource
-            name: row.from
+            name: row.avatarName || row.from
             size: row.avatarSize
         }
     }

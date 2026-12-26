@@ -893,10 +893,11 @@ Item {
         loadOriginal(state)
         return state
     }
+    function forwards(state) { return !!state && (state.kind === "forward" || state.forwardedMessage >= 0) }
     // The composer's title: its mode, or "New message".
     function titleOf(state) {
         if (!state) return ""
-        if (state.kind === "forward" || state.forwardedMessage >= 0) return qsTr("Forward")
+        if (forwards(state)) return qsTr("Forward")
         return state.kind === "replyAll" ? qsTr("Reply all") : state.kind === "replyList" ? qsTr("Reply to list")
             : isReply(state.kind) ? qsTr("Reply") : qsTr("New message")
     }

@@ -143,6 +143,8 @@ ColumnLayout {
         onDiscardClicked: root.replyLineDiscarded()
     }
     property real replyMessage: -1
+    // The box forwards that message.
+    property bool replyForwards: false
     property var replyLine: null
     // Settings › Compose › Default reply is Reply all: the cards' key hints swap.
     property bool replyAllFirst: false
@@ -978,6 +980,7 @@ ColumnLayout {
             onEditDraftClicked: root.draftEditRequested(message)
             onDiscardDraftClicked: root.draftDiscardRequested(message)
             replying: messageId === root.replyMessage
+            forwarding: root.replyForwards
             replyFocus: replying && root.replyFocus
             reply: collapsed ? null : replying ? root.replyEditor
                 : root.replyLine?.message === messageId ? root.draftLine : null

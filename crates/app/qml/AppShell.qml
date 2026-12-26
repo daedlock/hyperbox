@@ -2591,6 +2591,7 @@ AppFrame {
         stack.instantMotion: root.paged
         stack.menusOpen: !root.mailContentActive || actions.menusOpen || root.globalMenusOpen || compose.sheet.visible
         stack.replyMessage: compose.replyMessage
+        stack.replyForwards: compose.forwards(compose.replyState)
         stack.replyLine: compose.replyLine
         stack.outgoing: compose.sends.outgoingFor(root.threadShown)
         stack.sends: compose.sends

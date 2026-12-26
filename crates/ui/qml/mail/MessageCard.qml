@@ -107,8 +107,9 @@ T.Control {
     // grows in, and fades then collapses when it is set back to null. One item can move between
     // cards; the card it left only collapses.
     property Item reply: null
-    // The box is open here: the Reply button shows its active state.
+    // The box is open here. The Reply button shows its active state, but not for a forward.
     property bool replying: false
+    property bool forwarding: false
     // Focus is in the box: the accent ring goes round the whole card.
     property bool replyFocus: false
     readonly property bool hasReply: reply !== null
@@ -833,7 +834,7 @@ T.Control {
                             id: replyButton
                             objectName: "messageReplyButton"
                             visible: !root.readOnly && !root.draft
-                            active: root.replying
+                            active: root.replying && !root.forwarding
                             size: "sm"
                             onCard: true
                             icon.name: "reply"

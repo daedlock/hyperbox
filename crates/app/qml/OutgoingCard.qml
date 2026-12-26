@@ -201,6 +201,7 @@ Item {
         canReplyAll: (root.copy ?? root.view)?.can_reply_all === true
         replyAllFirst: root.stack.replyAllFirst
         replying: root.replying
+        forwarding: root.stack.replyForwards
         replyFocus: replying && root.stack.replyFocus
         reply: collapsed ? null : replying ? root.stack.replyEditor
             : root.stack.replyLine?.message === root.target || root.stack.replyLine?.message === root.messageId ? root.stack.draftLine : null

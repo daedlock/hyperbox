@@ -99,7 +99,8 @@ Item {
     }
     // Stops every scroll, and the view no longer counts as scrolling (new content replaces it).
     function halt() {
-        if (samples.length || stretch !== 0 || carried) interrupted = true
+        // A swipe at an edge or over a short message can have momentum without a single sample.
+        if (wheelSource.scrollActive() || samples.length || stretch !== 0 || carried) interrupted = true
         samples = []
         carried = null
         quiet.stop()

@@ -86,6 +86,30 @@ Item {
                 send(-8, Qt.ScrollMomentum)
                 send(0, Qt.ScrollEnd)
                 check(reader.contentY === start + 18 * scroller.touchpadFactor, "a missing lift blocked a new swipe")
+            } },
+            { what: "a swipe at the end of the second thread", then: () => {
+                reader.contentY = scroller.maxY()
+                send(0, Qt.ScrollBegin)
+                send(-12, Qt.ScrollUpdate)
+                check(reader.contentY === scroller.maxY() && scroller.samples.length === 0, "the swipe did not move the reader")
+                shell.listPane.currentIndex = first
+            } },
+            { what: "momentum from the end of the old thread", until: () => shown(first), then: () => {
+                check(reader.contentY === start, "the first thread reopened at the start")
+                send(-22, Qt.ScrollMomentum)
+                send(0, Qt.ScrollEnd)
+                check(reader.contentY === start, `momentum from the old thread moved the reader by ${reader.contentY - start} px`)
+                send(0, Qt.ScrollBegin)
+                shell.listPane.currentIndex = second
+            } },
+            { what: "a switch before the first delta", until: () => shown(second), then: () => {
+                send(-8, Qt.ScrollMomentum)
+                send(0, Qt.ScrollEnd)
+                check(reader.contentY === start, "a swipe with only a begin moved the new thread")
+                send(0, Qt.ScrollBegin)
+                send(0, Qt.ScrollEnd)
+                shell.listPane.currentIndex = first
+                check(!scroller.interrupted, "a finished swipe was still active at the switch")
             } }
         ]
     }

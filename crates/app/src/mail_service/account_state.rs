@@ -175,6 +175,22 @@ pub(crate) fn body_failure(error: &Error, now: i64) -> (&'static str, f64) {
     }
 }
 
+/// Why a request of the Account `name` failed, in the words of its state (`account_state`), for the
+/// banner while the state says nothing yet.
+pub(crate) fn request_failure(name: &str, error: &Error) -> String {
+    match error {
+        Error::Offline(_) => "Offline. Changes will sync when you reconnect.".to_owned(),
+        Error::Server {
+            retry_after: Some(_),
+            ..
+        } => format!("{name} asked Hyperbox to wait."),
+        Error::Server { .. } => format!("{name} is busy."),
+        Error::Auth(_) => format!("Sign in to {name} again."),
+        Error::Blocked { reason, .. } => reason.to_string(),
+        _ => format!("{name} could not sync."),
+    }
+}
+
 /// The footer status and `accountStatesJson` for the Accounts' states now. `since` keeps the
 /// time each state began; `now` is the time of this report.
 pub(super) fn state_texts(s: &Service, since: &mut Since, now: i64) -> (&'static str, String) {

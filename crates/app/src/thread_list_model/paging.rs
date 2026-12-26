@@ -14,6 +14,7 @@ use hyperbox_sync::AccountState;
 
 use super::rows::{Row, rows};
 use super::{PAGE, display, qobject};
+use crate::mail_service::account_state::request_failure;
 use crate::mailbox::Mailbox;
 use crate::service::service;
 
@@ -137,6 +138,20 @@ fn list_end(
         return line("end", None, 0);
     }
     line("", None, 0)
+}
+
+/// Why the first account whose folder did not come failed, in the words of the banner. A later
+/// page that failed is the list end's line.
+fn failed_folder(
+    windows: &HashMap<AccountId, FolderWindow>,
+    name: impl Fn(AccountId) -> String,
+) -> Option<String> {
+    windows
+        .iter()
+        .filter(|(_, f)| f.next.is_none())
+        .filter_map(|(account, f)| Some((*account, f.error.as_ref()?)))
+        .min_by_key(|(account, _)| *account)
+        .map(|(account, error)| request_failure(&name(account), error))
 }
 
 /// The next step of a near-end request. Progress is counted in conversations displayed,
@@ -326,13 +341,11 @@ impl qobject::ThreadListModel {
             .local_error
             .clone()
             .or_else(|| {
-                // A later page that failed is the list end's line, not the banner's.
-                self.folders
-                    .iter()
-                    .filter(|(_, f)| f.next.is_none())
-                    .filter_map(|(account, f)| Some((account, f.error.as_ref()?)))
-                    .min_by_key(|(account, _)| *account)
-                    .map(|(_, e)| e.to_string())
+                failed_folder(&self.folders, |account| {
+                    let accounts = service().accounts();
+                    let found = accounts.iter().find(|a| a.id == account);
+                    found.map(|a| a.name.clone()).unwrap_or_default()
+                })
             })
             .unwrap_or_default();
         let error = QString::from(error.as_str());
@@ -538,6 +551,50 @@ impl qobject::ThreadListModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_banner_says_a_failed_folder_in_words_for_people() {
+        let (work, home) = (AccountId(1), AccountId(2));
+        let name = |account| if account == work { "Work" } else { "Home" }.to_string();
+        let failed = |error: Error, later: bool| FolderWindow {
+            next: later.then(|| SyncCursor("p2".into())),
+            error: Some(error),
+            ..Default::default()
+        };
+        let refused = || Error::Offline("127.0.0.1: Connection refused (os error 61)".into());
+        let server = |retry_after| Error::Server {
+            message: "503 5.3.2".into(),
+            retry_after,
+        };
+        for (error, words) in [
+            (refused(), "Offline. Changes will sync when you reconnect."),
+            (server(Some(60)), "Work asked Hyperbox to wait."),
+            (server(None), "Work is busy."),
+            (Error::Auth("535".into()), "Sign in to Work again."),
+            (
+                Error::Rejected("BAD Unknown command".into()),
+                "Work could not sync.",
+            ),
+        ] {
+            let windows = HashMap::from([(work, failed(error, false))]);
+            assert_eq!(failed_folder(&windows, name).as_deref(), Some(words));
+        }
+        let windows = HashMap::from([(work, failed(refused(), true))]);
+        assert_eq!(
+            failed_folder(&windows, name),
+            None,
+            "a later page that failed is the list end's line"
+        );
+        let windows = HashMap::from([
+            (home, failed(server(None), false)),
+            (work, failed(server(Some(60)), false)),
+        ]);
+        assert_eq!(
+            failed_folder(&windows, name).as_deref(),
+            Some("Work asked Hyperbox to wait."),
+            "the first account that failed"
+        );
+    }
 
     #[test]
     fn the_list_end_says_why_no_more_rows_come() {

@@ -19,6 +19,9 @@ use hyperbox_core::debug_fetch::{self, Tag};
 use tokio::sync::{broadcast::error::RecvError, watch};
 use tokio::time::Instant;
 
+/// Server errors in a row that end a run of background downloads.
+const SERVER_ERRORS: u32 = 3;
+
 /// Bodies the reader downloads at once.
 pub const AT_ONCE: usize = 4;
 /// The longest a person waits for the bodies they opened; then the reader offers Retry
@@ -313,6 +316,7 @@ impl Worker {
         let account = self.account;
         // Gone, busy and refused bodies are not asked again in this run.
         let mut skip: HashSet<String> = HashSet::new();
+        let mut errors_in_a_row = 0;
         loop {
             let limit = BATCH.saturating_add(u32::try_from(skip.len()).unwrap_or(u32::MAX));
             let scope = folder.clone();
@@ -365,11 +369,21 @@ impl Worker {
                         log::info!("account {}: the server refused a body", account.0);
                         skip.insert(id);
                     }
+                    // One broken message, or a server that is down: the next ones tell.
+                    Err(Error::Server {
+                        retry_after: None, ..
+                    }) if errors_in_a_row + 1 < SERVER_ERRORS => {
+                        log::info!("account {}: the server failed on a body", account.0);
+                        errors_in_a_row += 1;
+                        skip.insert(id);
+                        continue;
+                    }
                     Err(e) => {
                         log::info!("account {}: bodies wait: {e}", account.0);
                         return;
                     }
                 }
+                errors_in_a_row = 0;
             }
             tokio::time::sleep(PAUSE).await;
         }

@@ -368,6 +368,33 @@ async fn a_refused_body_does_not_stop_the_older_bodies() {
     assert!(!t.body(3).await.missing);
 }
 
+/// A body that always gives a server error stopped the download of all older bodies. A server
+/// that is down gives the same error for each body: it gets three requests in a row, no more.
+#[tokio::test(start_paused = true)]
+async fn a_body_with_a_server_error_does_not_stop_the_older_bodies() {
+    let broken = || Error::Server {
+        message: "internal error".into(),
+        retry_after: None,
+    };
+    for (failing, asked) in [
+        (&["m1"][..], &["m1", "m2", "m3", "m4", "m5"][..]),
+        (&["m1", "m2", "m3", "m4", "m5"], &["m1", "m2", "m3"]),
+    ] {
+        let fake = gmail_fake(Some(14));
+        let page = (1..=5)
+            .map(|n| fake.summary(n, days_ago(f64::from(n))))
+            .collect();
+        fake.page(page, "c1", false);
+        for id in failing {
+            fake.script().body_errors.insert((*id).into(), broken());
+        }
+        let t = setup(gmail_account(), fake.clone()).await;
+        t.start();
+        run_for(5).await;
+        assert_eq!(fake.script().body_ids, asked);
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_auth_error_stops_the_background_bodies_at_once() {
     let fake = gmail_fake(Some(14));

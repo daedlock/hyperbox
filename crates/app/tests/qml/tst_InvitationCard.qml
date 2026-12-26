@@ -1,13 +1,14 @@
 import QtQuick
 import QtTest
 import Hyperbox
+import Hyperbox.Ui
 import "../../../ui/tests/support"
 
 // The invitation card's real controls. A click on Yes, Maybe and No answers through the
 // model (Engine::answer_invitation); the keyboard moves the focus with the arrows and answers with
 // Enter only; an answer that did not go shows its words and the answer from before, and the answer
 // works again; one the engine refused for good also locks the answer; "Open in calendar" on a guest's
-// answer asks for the calendar.
+// answer asks for the calendar. The card and the day beside it write the times as the region does.
 Item {
     id: test
     width: 900
@@ -131,7 +132,25 @@ Item {
                   check(find(named("invitationTally"), i => i.text !== undefined && i.text.indexOf("no answer") >= 0), "the tally")
                   click(named("invitationOpenCalendar"))
               } },
-            { what: "Open in calendar asks for the calendar", until: () => calendarAsks === 1 },
+            { what: "Open in calendar asks for the calendar", until: () => calendarAsks === 1, then: () => {
+                  Format.locale = Qt.locale("nl_NL")
+                  view.demoMode = false
+                  view.day = { events: [{ title: "Lunch", allDay: false, startMs: new Date(2026, 10, 11, 13, 0).getTime(), endMs: new Date(2026, 10, 11, 13, 30).getTime(),
+                      startMinute: 780, endMinute: 810, tone: 1, shade: 1, response: "yes", pending: false }] }
+                  test.shown = invitation({})
+              } },
+            { what: "a region with 24 hours", until: () => view.card.card.title === "Design review" && find(view, i => i.timeLabel !== undefined && i.occurrence?.title === "Lunch"),
+              then: () => {
+                  const block = title => find(view, i => i.timeLabel !== undefined && i.occurrence?.title === title)
+                  check(view.card.card.when.endsWith(" · 14:00–15:00"), "the card: " + view.card.card.when)
+                  check(block("Design review").timeLabel === "14:00 – 15:00", "the invitation in the day: " + block("Design review").timeLabel)
+                  check(block("Lunch").timeLabel === "13:00 – 13:30", "an event of the day: " + block("Lunch").timeLabel)
+                  check(find(view, i => i.text === "13:00"), "the hours of the day")
+                  Format.locale = Qt.locale("en_US")
+                  view.demoMode = true
+              } },
+            { what: "a region with 12 hours", until: () => view.card.card.when.endsWith("2–3 PM"),
+              then: () => check(find(view, i => i.text === "1 PM"), "the hours of the day") },
         ]
     }
 }

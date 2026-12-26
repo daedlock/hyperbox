@@ -3,8 +3,9 @@ import QtQuick.Layouts
 import Hyperbox.Ui
 
 // The day around an invitation (.inv__agenda): the person's own events of that day and the
-// invitation, on the calendar's event look. `agenda`: { day, note, from, to, px, events: [{ title,
-// time, start, end, tone, shade, response, pending, past, col, cols }] }, hours as numbers.
+// invitation, on the calendar's event look. `agenda`: { day, note, from, to, axis, px, events: [{
+// title, time, start, end, tone, shade, response, pending, past, col, cols }] }, hours as numbers and
+// `axis` their words.
 ColumnLayout {
     id: root
 
@@ -37,7 +38,6 @@ ColumnLayout {
             model: root.agenda ? root.agenda.to - root.agenda.from + 1 : 0
             delegate: Item {
                 required property int index
-                readonly property int at: root.agenda.from + index
                 x: 0
                 y: index * root.hour
                 width: grid.width
@@ -49,7 +49,7 @@ ColumnLayout {
                     style: Theme.text.axis
                     color: Theme.fgMuted
                     font.features: { "tnum": 1 }
-                    text: (parent.at % 12 || 12) + (parent.at < 12 ? " AM" : " PM")
+                    text: root.agenda.axis[parent.index] ?? ""
                     Rectangle { z: -1; anchors.fill: parent; color: Theme.surface }
                 }
             }

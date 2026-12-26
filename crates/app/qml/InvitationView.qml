@@ -16,6 +16,8 @@ ColumnLayout {
     property int accountTone: account?.tone ?? 1
     property string accountName: account?.name ?? ""
     property bool offline: false
+    // The demo writes its times as the approved screens; real mail as the region does.
+    property bool demoMode: MailService.nowMs > 0
     // The engine bridge: load(message, account), answer(value), json, answerFailed(text, retry).
     // A test can put its own here.
     property var model: InvitationModel {}
@@ -96,9 +98,11 @@ ColumnLayout {
     }
 
     function name(person) { return person ? person.name || person.email : "" }
-    // "2 PM", "2:30 PM".
+    // As the calendar writes a time: "2 PM", "2:30 PM", "14:00".
     function clock(date) {
-        return Format.locale.toString(date, date.getMinutes() === 0 ? "h AP" : "h:mm AP")
+        let format = demoMode ? "h:mm AP" : Format.locale.timeFormat(Locale.ShortFormat).replace(/\s*t+$/, "")
+        if (date.getMinutes() === 0 && /ap/i.test(format)) format = format.replace(/[:.]mm/, "")
+        return Format.locale.toString(date, format)
     }
     // "2–3 PM", "11 AM–12 PM": the AM or PM shows once when both ends share it.
     function span(start, end, dash) {
@@ -179,7 +183,8 @@ ColumnLayout {
             Object.assign(clash, { cols: 2, col: 1 })
         }
         const events = c.method === "cancel" ? others : others.concat([mine])
-        return { agenda: { day: start.toLocaleDateString(Format.locale, "ddd, MMM d"), from, to, px: clash ? 44 : 36, events }, clash }
+        const axis = Array.from({ length: to - from + 1 }, (_, i) => clock(new Date(2000, 0, 1, from + i)))
+        return { agenda: { day: start.toLocaleDateString(Format.locale, "ddd, MMM d"), from, to, axis, px: clash ? 44 : 36, events }, clash }
     }
     function state(c, day, now) {
         switch (c.kind) {

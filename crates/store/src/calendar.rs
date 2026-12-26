@@ -663,6 +663,11 @@ fn apply_changes(
     calendar_conflicts::refresh(db, id, update)?;
     for object in &update.objects {
         calendar_items::save_object(db, id, object)?;
+        // While a change of the series waits, its row keeps the EXDATEs of before: only the mark
+        // here hides the occurrence that was deleted.
+        if object.raw.is_some() && !pending.contains(&object.uid) {
+            calendar_items::forget_removed(db, id, &object.uid)?;
+        }
     }
     // The series whose master or exceptions this update changes: their occurrences are made
     // again for the range it read.

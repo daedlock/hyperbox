@@ -295,7 +295,7 @@ fn local_at(db: &Connection, calendar: i64, uid: &str, rid: &str) -> Result<bool
 /// Keeps the occurrence `rid` of `master` deleted: a synced exception marked `removed`, at the
 /// occurrence's original time so that a snapshot of its window sweeps it like any item. A row
 /// with local state at the key stays.
-fn write_removed(
+pub(crate) fn write_removed(
     db: &Connection,
     master: &Master,
     rid: &str,
@@ -407,7 +407,9 @@ fn drop_series(db: &Connection, calendar: i64, uid: &str, generation: i64) -> Re
 
 /// Removes the synced item `key` of `calendar`; an unknown key changes nothing. A removed
 /// occurrence of a stored master stays as a `removed` exception seen in `generation`; a removed
-/// master takes its series' synced rows with it.
+/// master takes its series' synced rows with it. An object with its text (CalDAV) names its
+/// deleted occurrences itself, in EXDATE: there a removed key is an override that went, and the
+/// occurrence follows the series again.
 pub(crate) fn remove_key(
     db: &Connection,
     calendar: i64,
@@ -415,6 +417,7 @@ pub(crate) fn remove_key(
     generation: i64,
 ) -> Result<()> {
     if let Some(rid) = &key.recurrence_id
+        && !has_text(db, calendar, &key.uid)?
         && let Some(master) = calendar_series::master(db, calendar, &key.uid)?
     {
         return write_removed(db, &master, rid, Some(generation));
@@ -439,6 +442,29 @@ pub(crate) fn remove_key(
         drop_series(db, calendar, &key.uid, generation)?;
     }
     Ok(())
+}
+
+/// The object `uid` is stored with its iCalendar text.
+fn has_text(db: &Connection, calendar: i64, uid: &str) -> Result<bool> {
+    db.prepare_cached(
+        "SELECT EXISTS(SELECT 1 FROM calendar_objects
+         WHERE calendar = ? AND uid = ? AND raw IS NOT NULL)",
+    )
+    .db()?
+    .query_row(params![calendar, uid], |r| r.get(0))
+    .db()
+}
+
+/// Forgets which occurrences of the object `uid` were deleted here: the text that came for it
+/// names every one that still is.
+pub(crate) fn forget_removed(db: &Connection, calendar: i64, uid: &str) -> Result<()> {
+    db.prepare_cached(&format!(
+        "DELETE FROM calendar_items WHERE calendar = ?1 AND uid = ?2 AND {SYNCED} AND {REMOVED}"
+    ))
+    .db()?
+    .execute(params![calendar, uid])
+    .db()
+    .map(drop)
 }
 
 /// The event whose `instance` is `uid`, unless a queued action removed it; else the
@@ -736,6 +762,8 @@ pub(crate) fn settle(db: &Connection, calendar: i64, uid: &str) -> Result<()> {
             if let Some((series, rid)) = series
                 && let Some(master) = calendar_series::master(db, calendar, &series)?
             {
+                // Its row is the provider's again, so that a read can bring the occurrence back.
+                remove(db, calendar, uid)?;
                 return write_removed(db, &master, &rid, None);
             }
             remove(db, calendar, uid)

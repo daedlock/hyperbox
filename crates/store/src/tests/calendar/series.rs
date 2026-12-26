@@ -5,7 +5,7 @@ use super::*;
 use crate::calendar::CalendarEvent;
 use crate::calendar_queue::{ActionEnd, LocalChange};
 use hyperbox_core::contract::calendar::{
-    Change, EventAction, EventEdit, Recurrence, Role, Rsvp, Scope,
+    CalendarObject, Change, EventAction, EventEdit, Recurrence, Role, Rsvp, Scope,
 };
 use hyperbox_core::contract::store::ObjectCopy;
 
@@ -1245,4 +1245,242 @@ fn a_change_of_one_moved_google_occurrence_is_queued_for_that_occurrence() {
         ),
         other => panic!("{other:?}"),
     }
+}
+
+const THE_9TH: &str = "20261109T080000Z";
+const THE_23RD: &str = "20261123T080000Z";
+
+/// The Standup series as a CalDAV object: with its text, whose EXDATEs name `deleted`.
+fn caldav_object(mut items: Vec<CalendarItem>, deleted: &[&str]) -> CalendarUpdate {
+    for item in &mut items {
+        item.instance = None;
+        if let ItemKind::Master {
+            recurrence: Recurrence::Rule { exdate, .. },
+        } = &mut item.kind
+        {
+            *exdate = deleted.iter().map(|rid| rid.to_string()).collect();
+        }
+    }
+    let mut update = update(Coverage::Delta, items, vec![]);
+    update.objects[0].raw = Some("BEGIN:VCALENDAR".into());
+    update
+}
+
+/// Applies `object` as CalDAV sends it: a change since the cursor, or with no cursor (the first
+/// read, and the one after a change of the person's went out) the whole window.
+fn sync_object(store: &mut SqliteStore, account: AccountId, mut object: CalendarUpdate) {
+    let sync = store.begin_calendar_sync(account, november()).unwrap();
+    if sync.cursor("primary").is_none() {
+        object.coverage = Some(Coverage::Window);
+    }
+    apply(store, account, november(), object);
+}
+
+fn caldav_series() -> (SqliteStore, AccountId, i64) {
+    let mut store = SqliteStore::in_memory().unwrap();
+    let account = store
+        .add_account(&Account {
+            profile: ProfileId::Fastmail,
+            ..imap_account(1)
+        })
+        .unwrap();
+    let first = caldav_object(vec![standup("Standup"), moved()], &["20261116T080000Z"]);
+    sync_object(&mut store, account, first);
+    assert_eq!(shown(&store, &november()), november_shown());
+    let calendar = store.calendars().unwrap()[0].id;
+    (store, account, calendar)
+}
+
+/// The starts of November's occurrences.
+fn starts(store: &SqliteStore) -> Vec<String> {
+    (shown(store, &november()).into_iter())
+        .map(|(start, _, _)| start)
+        .collect()
+}
+
+fn delete_one(store: &mut SqliteStore, calendar: i64, request: &str, uid: &str) {
+    store
+        .queue_calendar_action(
+            calendar,
+            &action(request, uid, Scope::This, Change::Delete),
+            LocalChange::Series {
+                uid,
+                series: None,
+                following: None,
+                answer: None,
+            },
+        )
+        .unwrap();
+}
+
+/// Another app puts a moved occurrence back: the object loses its override, and the
+/// occurrence shows at its normal time. One that the object names in EXDATE is deleted.
+#[test]
+fn an_occurrence_put_back_by_another_app_follows_its_series() {
+    for (deleted, expected) in [
+        (&["20261116T080000Z"][..], Some("2026-11-09T08:00:00Z")),
+        (&["20261116T080000Z", THE_9TH][..], None),
+    ] {
+        let (mut store, account, _) = caldav_series();
+        let mut back = caldav_object(vec![standup("Standup")], deleted);
+        back.removed = vec![moved().key];
+        sync_object(&mut store, account, back);
+        let ninth = (starts(&store).into_iter()).find(|s| s.starts_with("2026-11-09"));
+        assert_eq!(ninth.as_deref(), expected);
+    }
+}
+
+/// The person deletes an occurrence here, and another app brings it back later.
+#[test]
+fn an_occurrence_deleted_here_and_brought_back_elsewhere_shows() {
+    let (mut store, account, calendar) = caldav_series();
+    delete_one(&mut store, calendar, "d1", &format!("weekly_{THE_23RD}"));
+    let id = first_due(&store, account);
+    store
+        .finish_calendar_action(id, ActionEnd::Applied(None))
+        .unwrap();
+    let items = || vec![standup("Standup"), moved()];
+    let gone = caldav_object(items(), &["20261116T080000Z", THE_23RD]);
+    sync_object(&mut store, account, gone);
+    assert!(!starts(&store).contains(&"2026-11-23T08:00:00Z".to_owned()));
+    let back = caldav_object(items(), &["20261116T080000Z"]);
+    sync_object(&mut store, account, back);
+    assert_eq!(shown(&store, &november()), november_shown());
+}
+
+/// The same for a provider that names each occurrence (Google): the organizer brings back the
+/// one that the person deleted.
+#[test]
+fn an_occurrence_deleted_here_and_named_again_by_the_provider_shows() {
+    let (mut store, account, calendar) = filled();
+    delete_one(&mut store, calendar, "d1", "weekly_20261109T080000Z");
+    let id = first_due(&store, account);
+    store
+        .finish_calendar_action(id, ActionEnd::Applied(None))
+        .unwrap();
+    let ninth = |store: &SqliteStore| starts(store).iter().any(|s| s.starts_with("2026-11-09"));
+    assert!(!ninth(&store));
+    let mut delta = |removed, items| {
+        let changes = update(Coverage::Delta, items, removed);
+        apply(&mut store, account, november(), changes);
+        ninth(&store)
+    };
+    assert!(!delta(vec![moved().key], vec![]), "a read confirms it");
+    assert!(delta(vec![], vec![moved()]), "the organizer brings it back");
+}
+
+/// The person deletes an occurrence and then changes the whole series. A sync that names the
+/// deleted occurrence arrives before that change is out: the series keeps its old EXDATEs until
+/// then, and the occurrence stays hidden.
+#[test]
+fn a_deleted_occurrence_stays_hidden_while_a_change_of_its_series_waits() {
+    let (mut store, account, calendar) = caldav_series();
+    delete_one(&mut store, calendar, "d1", &format!("weekly_{THE_23RD}"));
+    let id = first_due(&store, account);
+    store
+        .finish_calendar_action(id, ActionEnd::Applied(None))
+        .unwrap();
+    store
+        .queue_calendar_action(
+            calendar,
+            &action("a1", "weekly", Scope::All, Change::Answer(Rsvp::Yes)),
+            LocalChange::Series {
+                uid: "weekly",
+                series: Some("weekly"),
+                following: None,
+                answer: Some(Rsvp::Yes),
+            },
+        )
+        .unwrap();
+    let the_23rd = "2026-11-23T08:00:00Z".to_owned();
+    assert!(!starts(&store).contains(&the_23rd));
+    let object = || {
+        let items = vec![standup("Standup"), moved()];
+        caldav_object(items, &["20261116T080000Z", THE_23RD])
+    };
+    sync_object(&mut store, account, object());
+    assert!(!starts(&store).contains(&the_23rd));
+    let id = first_due(&store, account);
+    store
+        .finish_calendar_action(id, ActionEnd::Applied(None))
+        .unwrap();
+    sync_object(&mut store, account, object());
+    assert!(!starts(&store).contains(&the_23rd));
+}
+
+/// A delete of one occurrence meets a newer version of the series, and the person keeps
+/// theirs: the occurrence stays hidden after the provider took it. Another occurrence that is
+/// deleted while that waits keeps its row until its own delete is done.
+#[test]
+fn an_occurrence_deleted_in_a_conflict_stays_hidden_after_keep_mine() {
+    let (mut store, account, calendar) = caldav_series();
+    delete_one(&mut store, calendar, "d1", &format!("weekly_{THE_23RD}"));
+    let mut remote = standup("Standup, renamed");
+    remote.instance = None;
+    let remote = CalendarObject {
+        uid: "weekly".into(),
+        revision: Some("\"m9\"".into()),
+        handle: "weekly".into(),
+        raw: Some("BEGIN:VCALENDAR".into()),
+        master: Some(remote),
+        overrides: vec![],
+    };
+    let id = first_due(&store, account);
+    store
+        .finish_calendar_action(id, ActionEnd::Conflict(Some(Box::new(remote))))
+        .unwrap();
+    store
+        .keep_calendar_version(calendar, "weekly", "k1")
+        .unwrap();
+    delete_one(&mut store, calendar, "d2", &format!("weekly_{THE_9TH}"));
+    let id = first_due(&store, account);
+    store
+        .finish_calendar_action(id, ActionEnd::Applied(None))
+        .unwrap();
+    assert_eq!(
+        starts(&store),
+        ["2026-11-02T08:00:00Z", "2026-11-30T08:00:00Z"]
+    );
+    let held = (series_rows(&store).into_iter()).find(|(rid, _, _)| rid == THE_9TH);
+    assert_eq!(held.unwrap().1, "deleted");
+}
+
+/// The provider's copy in a conflict follows its own text: an override that went is no
+/// deleted occurrence there either.
+#[test]
+fn an_override_that_goes_leaves_no_exdate_in_the_providers_copy() {
+    let (mut store, account, calendar) = caldav_series();
+    let uid = format!("weekly_{THE_23RD}");
+    delete_one(&mut store, calendar, "d1", &uid);
+    let (info, items) = store
+        .calendar_object(calendar, "weekly", ObjectCopy::Sent)
+        .unwrap()
+        .unwrap();
+    let (master, overrides) =
+        (items.into_iter()).partition::<Vec<_>, _>(|i| i.key.recurrence_id.is_none());
+    let remote = CalendarObject {
+        uid: info.uid,
+        revision: Some("\"m9\"".into()),
+        handle: info.handle,
+        raw: info.raw,
+        master: master.into_iter().next(),
+        overrides,
+    };
+    let id = first_due(&store, account);
+    store
+        .finish_calendar_action(id, ActionEnd::Conflict(Some(Box::new(remote))))
+        .unwrap();
+    let mut back = caldav_object(vec![standup("Standup")], &["20261116T080000Z"]);
+    back.removed = vec![moved().key];
+    sync_object(&mut store, account, back);
+    let remote = store.calendar_conflicts().unwrap()[0].copies.remote.clone();
+    let remote = remote.unwrap();
+    assert!(remote.overrides.is_empty());
+    let ItemKind::Master {
+        recurrence: Recurrence::Rule { exdate, .. },
+    } = remote.master.unwrap().kind
+    else {
+        panic!("a master");
+    };
+    assert_eq!(exdate, ["20261116T080000Z"]);
 }

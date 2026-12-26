@@ -12,6 +12,7 @@ use hyperbox_core::contract::{Error, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::BTreeMap;
 
+use crate::calendar_items::EVENT_ID;
 use crate::{Db, SqliteStore, calendar_items, calendar_series, codec};
 
 /// A conflict as the week shows it.
@@ -66,7 +67,8 @@ fn save(db: &Connection, calendar: i64, uid: &str, copies: &Conflict) -> Result<
 }
 
 /// The person's choice reached the provider (or nothing is left to choose): the conflict goes,
-/// its rows are the provider's again, and a row deleted here goes.
+/// its rows are the provider's again, and a row deleted here goes. A deleted occurrence of a
+/// series stays hidden until a read confirms it.
 pub(crate) fn resolved(db: &Connection, calendar: i64, uid: &str) -> Result<()> {
     db.prepare_cached("DELETE FROM calendar_conflicts WHERE calendar = ? AND uid = ?")
         .db()?
@@ -79,14 +81,23 @@ pub(crate) fn resolved(db: &Connection, calendar: i64, uid: &str) -> Result<()> 
     .db()?
     .execute(params![calendar, uid])
     .db()?;
-    db.prepare_cached(
-        "DELETE FROM calendar_items WHERE calendar = ?1 AND uid = ?2 AND state = 'deleted'
-         AND coalesce(instance, uid) NOT IN
-            (SELECT uid FROM calendar_action_rows WHERE calendar = ?1)",
-    )
-    .db()?
-    .execute(params![calendar, uid])
-    .db()?;
+    let deleted: Vec<String> = db
+        .prepare_cached(&format!(
+            "DELETE FROM calendar_items WHERE calendar = ?1 AND uid = ?2 AND state = 'deleted'
+             AND {EVENT_ID} NOT IN
+                (SELECT uid FROM calendar_action_rows WHERE calendar = ?1)
+             RETURNING recurrence_id"
+        ))
+        .db()?
+        .query_map(params![calendar, uid], |r| r.get(0))
+        .db()?
+        .collect::<rusqlite::Result<_>>()
+        .db()?;
+    if let Some(master) = calendar_series::master(db, calendar, uid)? {
+        for rid in deleted.iter().filter(|rid| !rid.is_empty()) {
+            calendar_items::write_removed(db, &master, rid, None)?;
+        }
+    }
     calendar_items::drop_empty_objects(db, calendar)?;
     db.prepare_cached(
         "DELETE FROM calendar_occurrences WHERE calendar = ?1 AND uid = ?2 AND NOT EXISTS(
@@ -182,12 +193,14 @@ fn put(object: &mut CalendarObject, item: CalendarItem) {
     }
 }
 
-/// The occurrence `rid` goes: its override, and for a series an EXDATE.
+/// The occurrence `rid` goes: its override, and for a series an EXDATE. A copy with its text
+/// has the EXDATEs of its own; there only the override went.
 fn take(object: &mut CalendarObject, rid: &str) {
     (object.overrides).retain(|o| o.key.recurrence_id.as_deref() != Some(rid));
-    if let Some(ItemKind::Master {
-        recurrence: Recurrence::Rule { exdate, .. },
-    }) = object.master.as_mut().map(|m| &mut m.kind)
+    if object.raw.is_none()
+        && let Some(ItemKind::Master {
+            recurrence: Recurrence::Rule { exdate, .. },
+        }) = object.master.as_mut().map(|m| &mut m.kind)
         && !exdate.iter().any(|x| x == rid)
     {
         exdate.push(rid.to_owned());

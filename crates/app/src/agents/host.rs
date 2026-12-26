@@ -1734,6 +1734,7 @@ mod tests {
                 name: Some("Support".into()),
                 email: "help@example.com".into(),
             },
+            hosted: None,
         }];
 
         // Designed signature on the primary address: forNew on, forReplies off.

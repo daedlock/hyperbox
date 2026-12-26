@@ -188,7 +188,7 @@ Item {
         const saved = savedDraft(m.draft_key)
         if (inWindow) awaiting = saved ? { draftId: saved.id, inWindow } : { serverMessage: m.id, inWindow }
         if (saved) resumeDraft(saved.id)
-        else Composer.openServerDraft(m.id)
+        else askServerDraft(m.id)
     }
     // A draft card's Discard: it opens the draft out of sight and discards it, with the toast's
     // Undo, as Discard on a draft line does.
@@ -199,8 +199,16 @@ Item {
         } else if (!discarding.includes(String(m.id))) {
             // Once: the answer to a second press would open the discarded draft again.
             discarding = discarding.concat([String(m.id)])
-            Composer.openServerDraft(m.id)
+            askServerDraft(m.id)
         }
+    }
+    // The server drafts asked for, by message id, until they come. Discard after Edit draft waits for
+    // the same answer: a second one would open the discarded draft again.
+    property var asking: []
+    function askServerDraft(id) {
+        if (asking.includes(String(id))) return
+        asking = asking.concat([String(id)])
+        Composer.openServerDraft(id)
     }
     // The drafts asked for only to be discarded: a draft's id, or a server draft's message id, as
     // Composer answers it (`asked`). Another draft or a new message can open before they come.
@@ -2154,6 +2162,7 @@ Item {
         target: Composer
 
         function onDraftOpened(json, asked) {
+            flow.asking = flow.asking.filter(x => x !== asked)
             let state = JSON.parse(json)
             // Discard on a draft's card or line.
             if (flow.takeDiscarding(asked)) {
@@ -2169,6 +2178,7 @@ Item {
             flow.openSaved(state, wanted?.inWindow === true)
         }
         function onDraftOpenFailed(text, asked) {
+            flow.asking = flow.asking.filter(x => x !== asked)
             if (!flow.takeDiscarding(asked) && flow.awaits(asked)) flow.awaiting = null
             flow.notify(text)
         }

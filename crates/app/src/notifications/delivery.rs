@@ -6,8 +6,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use cxx_qt::CxxQtThread;
 use cxx_qt_lib::QString;
+use hyperbox_core::contract::calendar::CalendarEvent;
 use hyperbox_core::contract::model::{AccountId, MessageId, Timestamp};
 use hyperbox_core::contract::store::NoticeMessage;
+use hyperbox_core::contract::{Error, Result};
 use hyperbox_desktop::notifications::{
     self as desktop, Category, NoticeEvent, NoticeId, Notifier, debug,
 };
@@ -105,7 +107,7 @@ enum Notifies {
     /// C1–C2: closes when the event ends.
     Reminder,
     /// C4: Yes, Maybe, No answer it; closes when it is answered (CR9).
-    Invitation { etag: String, series: bool },
+    Invitation { shown: Box<Seen> },
     /// C5: opens the event card.
     Change,
     /// C6, C8: the event is gone; the click opens its day.
@@ -120,6 +122,42 @@ const ANSWERS: [(&str, &str); 3] = [
     ("tentative", "Maybe"),
     ("declined", "No"),
 ];
+
+/// An answer sent from a notification.
+#[derive(Debug, Clone)]
+struct Answer {
+    event: i64,
+    account: AccountId,
+    title: String,
+    date: String,
+}
+
+/// The etag that an answer to the invitation `shown` goes out with: the event's own of `now`.
+/// Each answer of another guest gives the event a new one, and this answer still fits; it does
+/// not fit another time or place.
+fn answer_etag(shown: &Seen, now: &CalendarEvent, tz: &TimeZone) -> Result<String> {
+    let same = Seen::of(now, tz).is_none_or(|now| {
+        (now.start_ms, now.end_ms, &now.place) == (shown.start_ms, shown.end_ms, &shown.place)
+    });
+    if same {
+        Ok(now.details.etag.clone())
+    } else {
+        Err(Error::Invalid(
+            "The event has a new time or place. Open it to answer.".into(),
+        ))
+    }
+}
+
+/// Answers the invitation `shown` of the event `id`.
+async fn send_answer(id: i64, shown: &Seen, answer: String, request: String) -> Result<()> {
+    let now = service()
+        .calendar_read(move |store| store.calendar_event(id))
+        .await?;
+    let etag = answer_etag(shown, &now, &TimeZone::system())?;
+    let scope = if shown.series { "all" } else { "this" };
+    crate::calendar_week::mutations::act(format!("e:{id}"), etag, answer, scope.into(), request)
+        .await
+}
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -211,8 +249,10 @@ struct Delivery<N> {
     shown: HashMap<Key, (NoticeId, Notice)>,
     arrivals: HashMap<AccountId, Arrivals>,
     sign_in: std::collections::HashSet<AccountId>,
-    /// Answers sent from a notification, by request: the event, its title and day, for C9.
-    answers: HashMap<String, (i64, String, String)>,
+    /// Answers sent from a notification, by request, for C9.
+    answers: HashMap<String, Answer>,
+    /// The answers that could not be queued, with the reason: [`run`] tells the person.
+    refused: mpsc::UnboundedSender<(String, String)>,
     /// A calendar sync came in since the start: changes before it were made while away (CR3).
     synced: bool,
     /// The booking each booking notification opens.
@@ -222,9 +262,10 @@ struct Delivery<N> {
 }
 
 impl<N: Notifier> Delivery<N> {
-    fn new(desktop: Option<N>) -> Self {
+    fn new(desktop: Option<N>, refused: mpsc::UnboundedSender<(String, String)>) -> Self {
         Self {
             desktop,
+            refused,
             shown: HashMap::new(),
             arrivals: HashMap::new(),
             sign_in: Default::default(),
@@ -537,26 +578,11 @@ impl<N: Notifier> Delivery<N> {
                 .await;
             }
             Event::Outbox { account, id, .. } => self.withdraw(Key::Failed(account, id)).await,
-            Event::CalendarAction { account, outcome } => match outcome {
+            Event::CalendarAction { outcome, .. } => match outcome {
                 CalendarOutcome::Failed { requests, message }
                 | CalendarOutcome::Conflict { requests, message } => {
                     for request in requests {
-                        let Some((id, title, date)) = self.answers.remove(&request) else {
-                            continue;
-                        };
-                        // C9: the server would not take the answer; the card shows why.
-                        let notice = Notice {
-                            title: format!("Your answer to “{title}” was not sent"),
-                            body: line(&message),
-                            thread: None,
-                            event: Some(EventTarget {
-                                account,
-                                date,
-                                join: None,
-                                kind: Notifies::Change,
-                            }),
-                        };
-                        self.show(Key::Event(id), notice).await;
+                        self.answer_not_sent(&request, &message).await;
                     }
                 }
                 CalendarOutcome::Sent { request, .. } => {
@@ -566,6 +592,25 @@ impl<N: Notifier> Delivery<N> {
             },
             _ => {}
         }
+    }
+
+    /// C9: the answer did not go out; the notification says why, and a click opens the event.
+    async fn answer_not_sent(&mut self, request: &str, why: &str) {
+        let Some(answer) = self.answers.remove(request) else {
+            return;
+        };
+        let notice = Notice {
+            title: format!("Your answer to “{}” was not sent", answer.title),
+            body: line(why),
+            thread: None,
+            event: Some(EventTarget {
+                account: answer.account,
+                date: answer.date,
+                join: None,
+                kind: Notifies::Change,
+            }),
+        };
+        self.show(Key::Event(answer.event), notice).await;
     }
 
     /// Shows the calendar reminders that are due, withdraws the ones of events that ended or
@@ -850,8 +895,7 @@ impl<N: Notifier> Delivery<N> {
                         let conflict = watch_cal::conflict(e, f.id, current);
                         let body = watch_cal::invited(e, conflict, &clock);
                         let kind = Notifies::Invitation {
-                            etag: e.etag.clone(),
-                            series: e.series,
+                            shown: Box::new(e.clone()),
                         };
                         (title, body, kind, None)
                     }
@@ -934,7 +978,8 @@ impl<N: Notifier> Delivery<N> {
                 Key::Event(id),
                 Some(answer),
                 Some(EventTarget {
-                    kind: Notifies::Invitation { etag, series },
+                    kind: Notifies::Invitation { shown },
+                    account,
                     date,
                     ..
                 }),
@@ -942,22 +987,21 @@ impl<N: Notifier> Delivery<N> {
                 && ANSWERS.iter().any(|(a, _)| *a == answer)
             {
                 let request = format!("notification-{id}-{}", now_ms());
-                self.answers
-                    .insert(request.clone(), (id, notice.title.clone(), date.clone()));
-                let scope = if *series { "all" } else { "this" };
-                let (etag, answer) = (etag.clone(), answer.to_owned());
+                self.answers.insert(
+                    request.clone(),
+                    Answer {
+                        event: id,
+                        account: *account,
+                        title: notice.title.clone(),
+                        date: date.clone(),
+                    },
+                );
+                let (shown, answer) = (shown.clone(), answer.to_owned());
+                let refused = self.refused.clone();
                 service().spawn(async move {
-                    let key = format!("e:{id}");
-                    if let Err(e) = crate::calendar_week::mutations::act(
-                        key,
-                        etag,
-                        answer,
-                        scope.into(),
-                        request,
-                    )
-                    .await
-                    {
+                    if let Err(e) = send_answer(id, &shown, answer, request.clone()).await {
                         log::warn!("the answer could not be saved: {e}");
+                        let _ = refused.send((request, e.to_string()));
                     }
                 });
                 return;
@@ -1026,7 +1070,8 @@ pub(super) async fn run<N, F>(
     N: Notifier,
     F: Future<Output = desktop::Result<N>> + Send,
 {
-    let mut state = Delivery::<N>::new(None);
+    let (refused, mut refusals) = mpsc::unbounded_channel();
+    let mut state = Delivery::<N>::new(None, refused);
     let mut reconnect = tokio::time::interval(Duration::from_secs(30));
     // The next reminder pass: at the next reminder, and at least each minute, so a wake from
     // sleep or a changed clock is seen soon (CR6, CR7).
@@ -1083,6 +1128,7 @@ pub(super) async fn run<N, F>(
                     state.show(Key::AppUpdate, Notice { title, body, thread: None, event: None }).await;
                 }
             },
+            Some((request, why)) = refusals.recv() => state.answer_not_sent(&request, &why).await,
             _ = &mut reminder, if state.desktop.is_some() => {
                 let current = prefs.borrow().clone();
                 let next = state.remind(&current).await;
@@ -1213,7 +1259,7 @@ mod tests {
     async fn one_notification_per_account_updated_in_place_through_any_notifier() {
         use hyperbox_desktop::notifications::fake;
         let (notifier, driver) = fake::fake();
-        let mut delivery = Delivery::new(Some(notifier));
+        let mut delivery = Delivery::new(Some(notifier), mpsc::unbounded_channel().0);
         let work = Key::Mail(AccountId(1));
         let home = Key::Mail(AccountId(2));
         assert!(delivery.show(work, text("person1@example.com")).await);
@@ -1246,7 +1292,7 @@ mod tests {
         assert!(!delivery.show(work, text("person1@example.com")).await);
         assert!(!delivery.shown.contains_key(&work));
         driver.log().failing = false;
-        let mut none = Delivery::<fake::Fake>::new(None);
+        let mut none = Delivery::<fake::Fake>::new(None, mpsc::unbounded_channel().0);
         assert!(
             !none
                 .show(Key::Background, text("Hyperbox is still running"))
@@ -1258,7 +1304,7 @@ mod tests {
     async fn the_app_update_carries_its_next_step_and_stays_while_the_window_is_active() {
         use hyperbox_desktop::notifications::fake;
         let (notifier, driver) = fake::fake();
-        let mut delivery = Delivery::new(Some(notifier));
+        let mut delivery = Delivery::new(Some(notifier), mpsc::unbounded_channel().0);
         let notice = |title: &str| Notice {
             title: title.into(),
             body: String::new(),
@@ -1306,7 +1352,7 @@ mod tests {
     async fn no_reply_notifies_with_the_subject_unless_notifications_are_off() {
         use hyperbox_desktop::notifications::fake;
         let (notifier, driver) = fake::fake();
-        let mut delivery = Delivery::new(Some(notifier));
+        let mut delivery = Delivery::new(Some(notifier), mpsc::unbounded_channel().0);
         let prefs = |scope, foreground| Preferences {
             scope,
             accounts: BTreeMap::new(),
@@ -1344,6 +1390,66 @@ mod tests {
             Some(7),
             "a click opens the thread"
         );
+    }
+
+    fn invitation(start: i64, etag: &str) -> CalendarEvent {
+        use hyperbox_core::contract::calendar::{Details, Role, When};
+        CalendarEvent {
+            calendar: 1,
+            uid: "review".into(),
+            title: "Design review".into(),
+            when: When::Timed {
+                start,
+                end: start + 3_600_000,
+                timezone: "UTC".into(),
+            },
+            details: Details {
+                role: Role::Guest,
+                own_guest_copy: true,
+                etag: etag.into(),
+                location: "Room 4".into(),
+                ..Details::default()
+            },
+        }
+    }
+
+    #[test]
+    fn an_answer_goes_out_with_the_events_version_of_now() {
+        const AT_14: i64 = 1_795_269_600_000;
+        let shown = Seen::of(&invitation(AT_14, "1"), &TimeZone::UTC).unwrap();
+        // Another guest answered: a new version of the same invitation.
+        let etag = answer_etag(&shown, &invitation(AT_14, "2"), &TimeZone::UTC);
+        assert_eq!(etag.unwrap(), "2");
+        // The person said Yes to another time.
+        let moved = invitation(AT_14 + 3_600_000, "2");
+        assert!(answer_etag(&shown, &moved, &TimeZone::UTC).is_err());
+        let mut elsewhere = invitation(AT_14, "2");
+        elsewhere.details.location = "Room 6".into();
+        assert!(answer_etag(&shown, &elsewhere, &TimeZone::UTC).is_err());
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_did_not_go_out_says_so_and_opens_the_event() {
+        use hyperbox_desktop::notifications::fake;
+        let (notifier, driver) = fake::fake();
+        let mut delivery = Delivery::new(Some(notifier), mpsc::unbounded_channel().0);
+        let answer = Answer {
+            event: 7,
+            account: AccountId(1),
+            title: "Design review".into(),
+            date: "2026-11-21".into(),
+        };
+        delivery.answers.insert("notification-7".into(), answer);
+        let why = "The event has a new time or place. Open it to answer.";
+        delivery.answer_not_sent("notification-7", why).await;
+        assert!(delivery.answers.is_empty());
+        assert_eq!(
+            driver.log().shown[0].summary,
+            "Your answer to “Design review” was not sent"
+        );
+        assert_eq!(driver.log().shown[0].body, why);
+        let event = delivery.shown[&Key::Event(7)].1.event.clone().unwrap();
+        assert_eq!(event.kind, Notifies::Change);
     }
 
     #[test]

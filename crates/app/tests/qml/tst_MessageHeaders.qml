@@ -15,6 +15,7 @@ Item {
     property bool routeMenus: false
     readonly property var selection: ({ids: []})
     readonly property int currentThread: 1
+    readonly property bool draftsView: false
     function readerUsed() {}
     readonly property QtObject compose: QtObject {
         function open(kind, message) { test.requested = kind + " " + message }

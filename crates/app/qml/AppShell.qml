@@ -441,25 +441,31 @@ AppFrame {
         list.leavingThreads = []
         inbox.clearChecked()
         if (r.next >= 0) list.currentIndex = inbox.rowOf(r.next)
-        const n = r.rows.length
-        const threads = n === 1 ? qsTr("1 thread") : qsTr("%1 threads").arg(n.toLocaleString(Format.locale, "f", 0))
-        if (r.kind === "archive") {
-            offerUnarchive(r.rows.map(row => row.id))
+        if (r.kind === "archive" || r.kind === "delete") {
+            const ids = r.rows.map(row => row.id)
+            if (r.kind === "archive") offerUnarchive(ids)
+            else offerUndoTrash(ids)
             return
         }
         // Undo of the other moves comes with the engine's undo call.
-        compose.showToast({ message: ({ delete: qsTr("Moved %1 to Trash").arg(threads), inbox: qsTr("Moved %1 to Inbox").arg(threads),
-                                        move: qsTr("Moved %1 to %2").arg(threads).arg(r.name) })[r.kind],
-                            icon: r.kind === "delete" ? "trash" : "check" })
+        const threads = threadCount(r.rows.length)
+        compose.showToast({ message: r.kind === "inbox" ? qsTr("Moved %1 to Inbox").arg(threads) : qsTr("Moved %1 to %2").arg(threads).arg(r.name),
+                            icon: "check" })
     }
+    function threadCount(n) { return n === 1 ? qsTr("1 thread") : qsTr("%1 threads").arg(n.toLocaleString(Format.locale, "f", 0)) }
     // After an archive (E, the row's button, a row swipe, a selection): the toast offers Undo (Z).
     // The engine unarchives, as for Undo of Send and archive, and the first thread opens again in
     // the Inbox.
     function offerUnarchive(ids) {
-        const n = ids.length
-        const threads = n === 1 ? qsTr("1 thread") : qsTr("%1 threads").arg(n.toLocaleString(Format.locale, "f", 0))
-        compose.showToast({ message: qsTr("Archived %1").arg(threads), icon: "check", action: qsTr("Undo"), kbd: Keymap.hint("app.undo"), undo: true }, () => {
+        compose.showToast({ message: qsTr("Archived %1").arg(threadCount(ids.length)), icon: "check", action: qsTr("Undo"), kbd: Keymap.hint("app.undo"), undo: true }, () => {
             for (const id of ids) MailService.unarchiveThread(id)
+            if (root.mailbox === "inbox" && root.folder === "" && !inbox.searching) root.unarchived = ids[0]
+        })
+    }
+    // The same after a delete, from every path: Undo puts each message back in its own folders.
+    function offerUndoTrash(ids) {
+        compose.showToast({ message: qsTr("Moved %1 to Trash").arg(threadCount(ids.length)), icon: "trash", action: qsTr("Undo"), kbd: Keymap.hint("app.undo"), undo: true }, () => {
+            for (const id of ids) MailService.undoTrash(id)
             if (root.mailbox === "inbox" && root.folder === "" && !inbox.searching) root.unarchived = ids[0]
         })
     }
@@ -544,7 +550,7 @@ AppFrame {
     KeyAction { action: "view.zoomOut"; enabled: root.mailKeys && root.thread !== null; onActivated: pane.zoomTo(messageStack.stepZoom(-1)) }
     KeyAction { action: "view.zoomReset"; enabled: root.mailKeys && root.thread !== null; onActivated: pane.zoomTo(1) }
     KeyAction { action: "mail.archive"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.archive() }
-    KeyAction { action: "mail.delete"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.trash() }
+    KeyAction { action: "mail.delete"; enabled: root.mailKeys && (root.currentThread >= 0 || root.draftRowAimed); onActivated: root.trash() }
     KeyAction { action: "mail.star"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.toggleStar() }
     KeyAction { action: "mail.toggleRead"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.markUnread() }
     KeyAction { action: "mail.move"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: actions.runCurrent("move") }
@@ -936,6 +942,27 @@ AppFrame {
         accounts: root.accounts
         scope: root.scope
         active: root.draftsView
+    }
+
+    // Delete in Drafts discards one draft, with the toast's Undo, and never the thread it answers:
+    // the highlighted row's while the list has the focus, else the open thread's.
+    readonly property bool draftRowAimed: draftsView && list.currentIndex >= 0 && list.currentIndex < draftRows.count
+        && inside(Window.activeFocusItem, list)
+    // The newest draft that shows as a card in the open thread.
+    readonly property var draftCard: allMessages.slice().reverse().find(m => m.draft && !compose.coversDraft(m)) ?? null
+    readonly property bool threadHasDraft: compose.replying || compose.replyLine !== null || draftCard !== null
+    function discardDraft(via) {
+        if (via === "shortcut" && draftRowAimed) {
+            const row = draftRows.get(list.currentIndex)
+            if (row.draftId) compose.discardDraft(row.draftId)
+            else compose.discardDraftMessage({ id: row.serverMessage, draft_key: "" })
+        } else if (compose.replying) {
+            compose.discardReply()
+        } else if (compose.replyLine) {
+            compose.discardLine()
+        } else if (draftCard) {
+            compose.discardDraftMessage(draftCard)
+        }
     }
 
     // The words of the mailbox on screen: its title, and its empty state (reading.md "Mailboxes").

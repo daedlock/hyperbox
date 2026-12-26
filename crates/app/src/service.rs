@@ -58,6 +58,7 @@ mod private;
 mod senders;
 mod sign_in;
 pub mod staged;
+mod trashed;
 pub(crate) use file::Joined;
 pub use gmail::{BROWSER_TEXT, WAITING_TEXT};
 #[cfg(test)]
@@ -115,6 +116,8 @@ pub struct Service {
     pub engine: Engine,
     /// The person's changes on their way to the store.
     changes: Arc<changes::Changes>,
+    /// The undo of each delete, by its Thread, for the toast.
+    pub trashed: trashed::Trashed,
     /// The app's read connections (real mode); `None` in the demo, whose store is in memory.
     reads: Option<Arc<Reads>>,
     accounts: tokio::sync::watch::Sender<HashMap<AccountId, Account>>,
@@ -305,6 +308,7 @@ impl Service {
             runtime,
             engine: parts.engine,
             changes: Default::default(),
+            trashed: Default::default(),
             reads: parts.reads,
             accounts: tokio::sync::watch::Sender::new(parts.accounts),
             account_changes: Default::default(),
@@ -1600,6 +1604,7 @@ pub(crate) mod tests {
             runtime,
             engine: parts.engine,
             changes: Default::default(),
+            trashed: Default::default(),
             reads: parts.reads,
             accounts: tokio::sync::watch::Sender::new(parts.accounts),
             account_changes: Default::default(),

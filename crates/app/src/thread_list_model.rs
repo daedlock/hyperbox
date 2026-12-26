@@ -1291,8 +1291,13 @@ impl qobject::ThreadListModel {
     }
 
     fn trash(self: Pin<&mut Self>, thread: f64) {
+        if thread < 0.0 {
+            return;
+        }
+        let done = service().trashed.start(ThreadId(thread as i64));
         self.act(thread, |s, id| async move {
-            crate::commands::trash(&s.engine, id).await.map(drop)
+            let _ = done.send(crate::commands::trash(&s.engine, id).await?);
+            Ok(())
         });
     }
 

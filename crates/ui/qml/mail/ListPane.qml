@@ -98,7 +98,15 @@ T.Control {
     property bool plainRows: false
     // Optional resolver with accountId, email and a read-only photo source. Pooled rows release it.
     property Component photoResolver
-    property alias model: rows.model
+    property var model: null
+    // The view keeps rows that left the model for reuse, and gives them to a new model with the old
+    // one's roles: a discarded draft's row then showed as an Inbox thread that could not open. With
+    // reuse off it lets them go.
+    onModelChanged: {
+        rows.reuseItems = false
+        rows.model = model
+        rows.reuseItems = true
+    }
     property alias currentIndex: rows.currentIndex
     // compact | comfortable: the rows' density (the Appearance setting). A change keeps the
     // current row and the row at the top of the list.

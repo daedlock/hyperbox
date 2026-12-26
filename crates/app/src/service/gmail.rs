@@ -449,6 +449,7 @@ pub(super) mod tests {
                 backends: parts.backends,
                 calendar_epoch: Default::default(),
                 aliases: parts.aliases,
+                trashed: Default::default(),
                 now: None,
             };
             Self {

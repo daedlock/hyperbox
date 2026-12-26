@@ -294,7 +294,7 @@ ColumnLayout {
     KeyAction {
         action: "mail.details"
         enabled: root.visible && !root.menusOpen && !senderPopup.visible && root.messages.length > 0
-                 && root.Window.activeFocusItem?.cursorPosition === undefined
+                 && (root.Window.activeFocusItem?.cursorPosition === undefined || root.Window.activeFocusItem?.readOnly === true)
         onActivated: {
             root.detailsKeyUsed()
             root.toggleDetails(root.contextId())
@@ -303,7 +303,7 @@ ColumnLayout {
     KeyAction {
         action: "mail.viewOriginal"
         enabled: root.visible && !root.menusOpen && !senderPopup.visible && root.contextId() > 0
-                 && root.Window.activeFocusItem?.cursorPosition === undefined
+                 && (root.Window.activeFocusItem?.cursorPosition === undefined || root.Window.activeFocusItem?.readOnly === true)
         onActivated: root.originalRequested(root.contextId())
     }
     // The cards closed last keep their page, so a close and a reopen keep the selection and the

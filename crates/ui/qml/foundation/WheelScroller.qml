@@ -76,6 +76,8 @@ Item {
     // The glide that a new swipe stopped: { velocity, time }, or null. Its speed adds to the
     // next glide (GTK's velocity accumulation), so repeated swipes go further each time.
     property var carried: null
+    // A touchpad can still send momentum for the content that halt() replaced.
+    property bool interrupted: false
 
     // The bounds of contentY (or contentX), with the view's margins.
     function minY() { return flickable.originY - flickable.topMargin }
@@ -97,6 +99,13 @@ Item {
     }
     // Stops every scroll, and the view no longer counts as scrolling (new content replaces it).
     function halt() {
+        // A swipe at an edge or over a short message can have momentum without a single sample.
+        if (wheelSource.scrollActive() || samples.length || stretch !== 0 || carried) interrupted = true
+        samples = []
+        carried = null
+        quiet.stop()
+        bounce.stop()
+        setStretch(0)
         stop()
         recent.stop() // after step.stop(), which restarts it
     }
@@ -125,10 +134,17 @@ Item {
             wheel.accepted = false
             return
         }
+        // A new swipe can start without the old ScrollEnd or a ScrollBegin.
+        if (wheel.phase === Qt.ScrollBegin || wheel.phase === Qt.ScrollUpdate) interrupted = false
+        if (interrupted && wheel.phase === Qt.ScrollMomentum && wheel.pixelDelta.y !== 0) {
+            wheel.accepted = true
+            return
+        }
         // Wayland ends a touchpad scroll with a ScrollEnd of no distance. A sideways swipe ends
         // with one too; the item below that took the swipe needs it.
         if (wheel.phase === Qt.ScrollEnd) {
-            wheel.accepted = samples.length > 0 || stretch !== 0
+            wheel.accepted = interrupted || samples.length > 0 || stretch !== 0
+            interrupted = false
             springBack()
             startGlide()
             return

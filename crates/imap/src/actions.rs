@@ -8,7 +8,8 @@ use std::collections::HashSet;
 use crate::gmail;
 
 use base64::Engine;
-use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::alphabet;
+use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use hyperbox_core::contract::model::{FlagChanges, FolderRole};
 use hyperbox_core::contract::source::{Action, Applied, Change};
 use hyperbox_core::contract::{Error, Result};
@@ -432,13 +433,28 @@ fn encoding<'a>(part: &'a BodyStructure<'a>) -> Option<&'a ContentEncoding<'a>> 
     }
 }
 
+/// Takes data without padding and with stray bits at its end.
+const BASE64: GeneralPurpose = GeneralPurpose::new(
+    &alphabet::STANDARD,
+    GeneralPurposeConfig::new()
+        .with_decode_padding_mode(DecodePaddingMode::RequireNone)
+        .with_decode_allow_trailing_bits(true),
+);
+
 fn decode(encoding: &ContentEncoding<'_>, data: Vec<u8>) -> std::result::Result<Vec<u8>, String> {
     match encoding {
         ContentEncoding::Base64 => {
-            let clean: Vec<u8> = data
+            // RFC 2045 6.8: characters outside the alphabet are skipped, and `=` ends the data.
+            // Gateways leave the padding out or add a text after it.
+            let mut clean: Vec<u8> = data
                 .into_iter()
-                .filter(|b| !b.is_ascii_whitespace())
+                .take_while(|&b| b != b'=')
+                .filter(|&b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
                 .collect();
+            // One character left over holds no whole byte.
+            if clean.len() % 4 == 1 {
+                clean.pop();
+            }
             BASE64.decode(clean).map_err(|e| e.to_string())
         }
         ContentEncoding::QuotedPrintable => Ok(quoted_printable(&data)),
@@ -551,5 +567,27 @@ mod tests {
     fn decodes_base64_with_line_breaks() {
         let data = b"aGVs\r\nbG8=\r\n".to_vec();
         assert_eq!(decode(&ContentEncoding::Base64, data).unwrap(), b"hello");
+    }
+
+    /// RFC 2045 6.8: other characters are ignored, and the padding ends the data. Gateways and
+    /// list servers send such parts, and the file did not open.
+    #[test]
+    fn decodes_base64_that_is_not_exact() {
+        for (data, text) in [
+            ("aGVsbG8", "hello"),
+            ("aGVsbA=", "hell"),
+            ("aGVsbG8h", "hello!"),
+            ("aGVs\r\n--bG8=\r\n", "hello"),
+            ("aGVsbG8=\r\n\r\nSent through the list\r\n", "hello"),
+            ("aGVsbG8h\r\n====\r\nfooter\r\n", "hello!"),
+            ("aGVsbH==", "hell"),
+            ("", ""),
+        ] {
+            assert_eq!(
+                decode(&ContentEncoding::Base64, data.into()),
+                Ok(text.as_bytes().to_vec()),
+                "{data:?}"
+            );
+        }
     }
 }

@@ -745,12 +745,15 @@ T.Control {
                                 : root.smime === "invalid" ? qsTr("Invalid S/MIME") : qsTr("S/MIME untrusted")
                         }
                     }
-                    Badge {
-                        objectName: "messageDraftBadge"
-                        visible: root.draft
-                        tone: "accent"
-                        icon: "pencil"
-                        text: qsTr("Draft")
+                    Loader {
+                        active: root.draft
+                        visible: active
+                        sourceComponent: Badge {
+                            objectName: "messageDraftBadge"
+                            tone: "accent"
+                            icon: "pencil"
+                            text: qsTr("Draft")
+                        }
                     }
                     Item { Layout.fillWidth: true }
                 }

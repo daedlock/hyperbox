@@ -672,6 +672,57 @@ mod queue {
     }
 
     #[test]
+    fn a_change_that_this_version_cannot_read_does_not_stop_the_others() {
+        let mut store = SqliteStore::in_memory().unwrap();
+        let (_, cal) = synced(&mut store);
+        for (request, title) in [("e1", "First"), ("e2", "Second")] {
+            let local = renamed(&store, cal, title);
+            store
+                .queue_calendar_action(
+                    cal,
+                    &action(request, "review", "v1", edit(title)),
+                    LocalChange::Save(&[local]),
+                )
+                .unwrap();
+        }
+        let itip = Change::Itip {
+            method: hyperbox_core::contract::calendar::ItipMethod::Request,
+            ics: String::new(),
+            sender: "dalia@example.com".into(),
+        };
+        store
+            .queue_calendar_action(
+                cal,
+                &action("i1", "lunch", "", itip),
+                LocalChange::Save(&[]),
+            )
+            .unwrap();
+        // A newer version of Hyperbox made the first change.
+        store
+            .conn
+            .execute(
+                "UPDATE calendar_actions SET action = json_set(action, '$.change', json('{\"Later\":{}}'))
+                 WHERE request = 'e1'",
+                [],
+            )
+            .unwrap();
+        let lunch = due(&store);
+        assert_eq!(lunch.action.request, "i1");
+        store
+            .finish_calendar_action(lunch.id, ActionEnd::Applied(None))
+            .unwrap();
+        // The later change on the same event waits behind it, and nothing is lost.
+        assert!(matches!(
+            store.next_calendar_action(first(&store), 0).unwrap(),
+            Next::Idle
+        ));
+        assert_eq!(
+            store.queued_calendar_requests(first(&store)).unwrap(),
+            ["e1", "e2"]
+        );
+    }
+
+    #[test]
     fn two_edits_go_in_order_and_the_second_is_based_on_the_first_result() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("mail.db");

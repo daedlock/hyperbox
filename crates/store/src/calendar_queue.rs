@@ -15,8 +15,9 @@ use hyperbox_core::contract::{
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
+use crate::calendar::{CalendarEvent, unreadable};
 use crate::calendar_items::{self, EVENT_ID, EventJson, NAMED, REMOVED, Row};
-use crate::{Db, SqliteStore, calendar::CalendarEvent, codec};
+use crate::{Db, SqliteStore, codec};
 use crate::{calendar_conflicts, calendar_series};
 
 impl SqliteStore {
@@ -91,7 +92,8 @@ impl SqliteStore {
     }
 
     /// The first queued action of each object of `account`, in queue order: the first one
-    /// that is due.
+    /// that is due. One that this version cannot read (a newer version made it) stays in the
+    /// queue, with the later ones on its object behind it.
     pub fn next_calendar_action(&self, account: AccountId, now_ms: i64) -> Result<NextAction> {
         let mut stmt = self
             .conn
@@ -126,7 +128,13 @@ impl SqliteStore {
             .db()?;
         let mut wait = None;
         for row in rows {
-            let (queued, not_before) = row.db()?;
+            let (queued, not_before) = match row {
+                Err(e) if unreadable(&e) => {
+                    log::warn!("skipped an unreadable calendar change");
+                    continue;
+                }
+                row => row.db()?,
+            };
             if not_before > now_ms {
                 wait = Some(wait.map_or(not_before, |w: i64| w.min(not_before)));
                 continue;

@@ -10,7 +10,8 @@
 //!    else: `UID FETCH below:* (UID FLAGS)` and a diff with the known UIDs and flags.
 //!    Under `below`, a window of the newest waiting UIDs is read with INTERNALDATE and size.
 //! 3. Gone copies: a gone alias changes its Message's Folders; a gone Message with an alias
-//!    left becomes `Deleted` plus `New` for the alias, which then names the Message.
+//!    left becomes `Deleted` plus `New` for the alias, which then names the Message. A UID that
+//!    came and went between two syncs is `Deleted` too: a move can have given it to a Message.
 //! 4. The newest waiting messages across all mailboxes (by INTERNALDATE) are fetched: at most
 //!    `limit` sets of headers, flags, sizes and dates.
 //! 5. Copies of them that the source already knows are found by Message-ID (`UID SEARCH
@@ -41,6 +42,10 @@ const SEARCH_BATCH: usize = 16;
 /// seconds: a server can answer STATUS from a stale cache, and a flag changed elsewhere
 /// shows in no STATUS item.
 const FULL_CHECK_SECS: u64 = 15 * 60;
+/// The UIDs given out since the last sync that are checked for one that is gone, per mailbox. A
+/// sync comes soon after a move, so its UID is one of the first; UIDNEXT can jump by any number.
+const MOST_GIVEN: u32 = 1000;
+
 /// `full`: a person asked to refresh, so no mailbox is skipped after STATUS (contract v14c).
 pub(crate) async fn sync(
     session: &mut Session,
@@ -685,6 +690,20 @@ async fn scan(
         checked,
     };
 
+    // The UIDs that the mailbox gave out since the last sync and that no sync has named. Gmail
+    // keeps the id of a Message that moves.
+    let given: Vec<u32> = match folder.uidnext {
+        0 => Vec::new(),
+        _ if session.gmail() => Vec::new(),
+        first => (first..mailbox.uidnext.min(first.saturating_add(MOST_GIVEN)))
+            .filter(|uid| !folder.known.contains_key(uid))
+            .collect(),
+    };
+    let given_and_gone = |gone: &dyn Fn(&u32) -> bool| -> Vec<String> {
+        let uids = given.iter().filter(|uid| gone(uid));
+        uids.map(|&uid| state.remote_id(loc(uid))).collect()
+    };
+
     // Nothing changed: with QRESYNC every change (an expunge too) raises HIGHESTMODSEQ;
     // with CONDSTORE alone, an expunge shows only in the message count.
     let same_modseq = modseq > 0 && mailbox.highest_modseq == Some(modseq);
@@ -695,6 +714,7 @@ async fn scan(
     }
 
     if mailbox.exists == 0 {
+        run.deleted.extend(given_and_gone(&|_| true));
         run.vanished
             .extend(folder.known.keys().map(|&uid| loc(uid)));
         return Ok(Some(empty((below > 1).then_some(1))));
@@ -725,6 +745,8 @@ async fn scan(
             let answer = session
                 .uid_fetch(&region, "(UID FLAGS)", Some(&modifiers), Budget::Listing)
                 .await?;
+            run.deleted
+                .extend(given_and_gone(&|uid| answer.vanished.contains(uid)));
             run.vanished
                 .extend(answer.vanished.iter().map(|&uid| loc(uid)));
             // The line that could not be read can name a new message or gone ones.
@@ -750,6 +772,8 @@ async fn scan(
     };
     let mut new_above: BTreeSet<u32> = BTreeSet::new();
     if let Some(present) = &present {
+        run.deleted
+            .extend(given_and_gone(&|uid| !present.contains(uid)));
         let gone = known.iter().filter(|uid| !present.contains(uid));
         run.vanished.extend(gone.map(|&uid| loc(uid)));
         new_above.extend(present.iter().filter(|uid| !state.is_known(loc(**uid))));

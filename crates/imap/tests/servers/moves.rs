@@ -3,9 +3,9 @@
 
 use hyperbox_core::contract::Error;
 use hyperbox_core::contract::model::FlagChanges;
-use hyperbox_core::contract::source::{Action, Applied, MailSource};
+use hyperbox_core::contract::source::{Action, Applied, Change, MailSource};
 
-use crate::imap::{PLAIN, QRESYNC, World, new_messages, sync_all};
+use crate::imap::{CONDSTORE, PLAIN, QRESYNC, World, new_messages, sync_all};
 use hyperbox_conformance::servers::message;
 
 const DAY1: &str = "01-Nov-2026 10:00:00 +0000";
@@ -70,6 +70,61 @@ async fn trash_returns_the_copy_in_the_trash() {
     let (new_id, named) = apply_then_sync(&world, trash).await;
     assert_eq!(new_id, Applied::Renamed("Trash/104:1".into()));
     assert_eq!(named, ["Trash/104:1"]);
+}
+
+/// The store has the new id from the move, and the cursor of the sync before it does not. With
+/// `left`, another message is still in the Trash.
+async fn a_trashed_message_goes(capabilities: &[&str], left: bool) {
+    let world = World::new(capabilities).await;
+    let [gone, kept] = {
+        let mut s = world.imap.lock();
+        if left {
+            s.append("Trash", &message("0@example.com", "old"), DAY1, &[]);
+        }
+        ["1@example.com", "2@example.com"].map(|id| s.append("INBOX", &message(id, "x"), DAY1, &[]))
+    };
+    let source = world.source();
+    let (_, cursor) = sync_all(&source, None, 10).await;
+    let mut moved = Vec::new();
+    for uid in [gone, kept] {
+        let remote_id = format!("INBOX/101:{uid}");
+        match source.apply(&Action::Trash { remote_id }).await.unwrap() {
+            Applied::Renamed(id) => moved.push(id),
+            other => panic!("{other:?}"),
+        }
+    }
+    let first = 1 + u32::from(left);
+    assert_eq!(
+        moved,
+        [first, first + 1].map(|uid| format!("Trash/104:{uid}"))
+    );
+    // Another client deletes one of them before the next sync.
+    world.imap.lock().expunge("Trash", first);
+    let (calls, cursor) = sync_all(&source, Some(cursor), 10).await;
+    let deleted = |id: &String| {
+        let deleted = Change::Deleted {
+            remote_id: id.clone(),
+        };
+        calls.concat().contains(&deleted)
+    };
+    assert!(deleted(&moved[0]), "{calls:?}");
+    assert!(!deleted(&moved[1]), "{calls:?}");
+    // It deletes the last one too, and is asked about nothing twice.
+    world.imap.lock().expunge("Trash", first + 1);
+    let (calls, _) = sync_all(&source, Some(cursor), 10).await;
+    let last = Change::Deleted {
+        remote_id: moved[1].clone(),
+    };
+    assert_eq!(calls.concat(), [last]);
+}
+
+#[tokio::test]
+async fn a_trashed_message_that_another_client_deletes_before_the_next_sync_goes() {
+    for capabilities in [PLAIN, CONDSTORE, QRESYNC] {
+        for left in [false, true] {
+            a_trashed_message_goes(capabilities, left).await;
+        }
+    }
 }
 
 #[tokio::test]

@@ -289,3 +289,51 @@ async fn an_archive_refused_at_the_select_reaches_the_server_later() {
     assert!(!action_failed(&drain(&mut events)));
     engine.shutdown().await;
 }
+
+/// The person moves a message to the Trash, and another client empties the Trash before the next
+/// sync.
+#[tokio::test]
+async fn a_trashed_message_goes_when_another_client_empties_the_trash() {
+    let tls = localhost();
+    let imap = FakeImap::start(Mode::Tls, &tls, &["UIDPLUS", "MOVE"]).await;
+    {
+        let mut s = imap.lock();
+        s.add_mailbox("INBOX", &[], 101);
+        s.add_mailbox("Trash", &["\\Trash"], 104);
+        let mail = message("m1@example.com", "Plans");
+        s.append("INBOX", &mail, "01-Nov-2026 10:00:00 +0000", &[]);
+    }
+    let servers = settings((imap.address, Mode::Tls), (closed_port(), Mode::Tls));
+    let session = Session {
+        mail: Arc::new(source(servers.clone(), password(PASSWORD), &tls)),
+        submit: Arc::new(submission(&servers, password(PASSWORD), &tls)),
+        calendar: None,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(&dir).await;
+    let id = engine.add_account(imap_account()).await.unwrap();
+    engine.start(id, session, DEFAULT_POLL).unwrap();
+    until("first sync", &engine, id, || async {
+        stored(&engine, id).await.len() == 1
+    })
+    .await;
+    let thread = engine
+        .read(move |s| Ok(s.threads_for_remote(id, &["INBOX/101:1".into()])?[0]))
+        .await
+        .unwrap();
+    engine.trash(thread).await.unwrap();
+    // No wake here: a sync would see the message in the Trash.
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while stored(&engine, id).await[0].remote_id != "Trash/104:1" {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the message moves to the Trash");
+    imap.lock().expunge("Trash", 1);
+    until("the message goes", &engine, id, || async {
+        stored(&engine, id).await.is_empty()
+    })
+    .await;
+    engine.shutdown().await;
+}

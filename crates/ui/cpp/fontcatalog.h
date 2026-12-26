@@ -1,8 +1,10 @@
 #pragma once
 
 #include <QtCore/QObject>
+#include <QtCore/QPointF>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
+#include <QtGui/QFont>
 #include <QtQml/qqmlregistration.h>
 
 // The font families a person can pick for the interface (Settings › Appearance › Text): every
@@ -30,6 +32,8 @@ public:
     Q_INVOKABLE void refresh();
     // Whether the computer has the family now (a saved choice can be uninstalled).
     Q_INVOKABLE bool installed(const QString &family) const;
+    // Ascent (x) and descent (y) of `font`, without a per-Label FontMetrics QObject.
+    Q_INVOKABLE QPointF verticalMetrics(const QFont &font) const;
 
 signals:
     void familiesChanged();

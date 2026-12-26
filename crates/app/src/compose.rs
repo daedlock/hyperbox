@@ -238,7 +238,10 @@ impl Start {
     /// `from` is the address of the original's Account it is sent from (`sender::reply_from`).
     pub fn of(kind: Kind, original: &MessageMeta, own: &[&str], from: String) -> Self {
         let chips = |all| -> Vec<Recipient> {
-            let (to, cc) = reply_recipients(original, own, all);
+            let (mut to, cc) = reply_recipients(original, own, all);
+            if to.is_empty() && cc.is_empty() {
+                to = own_recipients(original, own, &from);
+            }
             let to = to.iter().map(|a| Recipient::new(a, Field::To));
             to.chain(cc.iter().map(|a| Recipient::new(a, Field::Cc)))
                 .collect()
@@ -682,6 +685,32 @@ pub fn reply_recipients(
     (to, cc)
 }
 
+/// Who a reply goes to when `meta` is between the person's own addresses only: its Reply-To when
+/// that is someone else (a contact form that mails its owner), else the own addresses other than
+/// `from`, which the reply is sent from, else that one (a note to yourself).
+fn own_recipients(meta: &MessageMeta, own: &[&str], from: &str) -> Vec<Address> {
+    let is_own = |a: &Address| own.iter().any(|o| o.eq_ignore_ascii_case(a.email.trim()));
+    let asked: Vec<Address> = (meta.reply_to.iter())
+        .filter(|a| !a.email.trim().is_empty() && !is_own(a))
+        .cloned()
+        .collect();
+    if !asked.is_empty() {
+        return asked;
+    }
+    let mut seen = HashSet::new();
+    let mut people: Vec<Address> = std::iter::once(&meta.from)
+        .chain(&meta.to)
+        .filter(|a| !a.email.trim().is_empty())
+        .filter(|a| seen.insert(a.email.trim().to_ascii_lowercase()))
+        .cloned()
+        .collect();
+    let other = |a: &Address| !a.email.trim().eq_ignore_ascii_case(from.trim());
+    if people.iter().any(other) {
+        people.retain(other);
+    }
+    people
+}
+
 /// The person got `meta` in Bcc: someone else sent it, and none of `own` is in its To or Cc.
 /// Machine mail (newsletters, announcement lists) and list mail are left out: they are sent
 /// to a list.
@@ -909,6 +938,38 @@ mod tests {
             (emails(&to), emails(&cc)),
             (vec!["lina@example.com"], vec!["omar@example.org"])
         );
+    }
+
+    /// Mail to yourself, and mail between two of your accounts: a reply goes to the other address,
+    /// and with no other one, to yourself. It never opens with an empty To.
+    #[test]
+    fn a_reply_between_my_own_addresses_has_a_recipient() {
+        const WORK: &str = "work@example.net";
+        let own = [ME, WORK];
+        let to = |from: &str, to: &str, sends_from: &str| {
+            let m = meta(person(None, from), vec![person(None, to)], vec![]);
+            let start = Start::of(Kind::Reply, &m, &own, sends_from.into());
+            let emails = |list: &[Recipient]| -> Vec<String> {
+                assert!(list.iter().all(|r| r.field == Field::To));
+                list.iter().map(|r| r.email.clone()).collect()
+            };
+            assert_eq!(emails(&start.reply), emails(&start.reply_all));
+            emails(&start.reply)
+        };
+        assert_eq!(to(ME, ME, ME), [ME], "a note to yourself");
+        assert_eq!(to(ME, WORK, WORK), [ME], "in the account that got it");
+        assert_eq!(to(ME, WORK, ME), [WORK], "in the account that sent it");
+    }
+
+    /// A contact form mails the owner of the site from the owner's own address, with the visitor in
+    /// Reply-To.
+    #[test]
+    fn a_reply_to_a_contact_form_goes_to_the_visitor() {
+        let mut m = meta(person(None, ME), vec![person(None, ME)], vec![]);
+        m.reply_to = vec![lina()];
+        let start = Start::of(Kind::Reply, &m, &[ME], ME.into());
+        let to: Vec<&str> = start.reply.iter().map(|r| r.email.as_str()).collect();
+        assert_eq!(to, [lina().email]);
     }
 
     #[test]

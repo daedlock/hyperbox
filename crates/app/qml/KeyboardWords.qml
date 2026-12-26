@@ -38,6 +38,7 @@ QtObject {
         { action: "app.commandPalette", label: qsTr("Command palette") },
         { action: "app.goMail", label: qsTr("Go to mail") },
         { action: "app.goCalendar", label: qsTr("Go to calendar") },
+        { action: "app.aliases", label: qsTr("Aliases"), note: qsTr("Finds your aliases in the command palette.") },
         { action: "app.back", label: qsTr("Back") },
         { action: "app.forward", label: qsTr("Forward") },
         { action: "app.focusNext", label: qsTr("Move the focus to the next pane"), note: qsTr("Sidebar, list, reader, then a toast.") },
@@ -152,7 +153,7 @@ QtObject {
     // The group of an action is a page choice, not a scope.
     readonly property var groups: [
         { name: qsTr("App"), word: qsTr("app"), sub: qsTr("In every page, unless a row says where."),
-          actions: ["app.quit", "app.settings", "app.commandPalette", "app.goMail", "app.goCalendar", "app.back", "app.forward",
+          actions: ["app.quit", "app.settings", "app.commandPalette", "app.goMail", "app.goCalendar", "app.aliases", "app.back", "app.forward",
                     "app.focusNext", "app.focusPrevious", "app.undo", "app.newMessage", "app.minimize"] },
         { name: qsTr("Mail and calendar"), word: qsTr("mail and calendar"), sub: qsTr("In both the mail and the calendar page."),
           actions: ["workspace.next", "workspace.previous", "workspace.search", "workspace.toggleSidebar", "workspace.shortcuts",
@@ -165,7 +166,7 @@ QtObject {
         { name: qsTr("Calendar"), word: qsTr("calendar"), sub: "",
           actions: ["calendar.newEvent", "calendar.today", "calendar.dayView", "calendar.weekView", "calendar.monthView", "calendar.editEvent"] },
         { name: qsTr("Composer"), word: qsTr("composer"), sub: qsTr("While you write a message. One press only. A key that types text needs %1.").arg(typingMods),
-          actions: ["compose.send", "compose.sendAndArchive", "compose.sendLater", "compose.popOut", "compose.attach", "compose.externalEditor"] },
+          actions: ["compose.send", "compose.sendAndArchive", "compose.sendLater", "compose.popOut", "compose.from", "compose.attach", "compose.externalEditor"] },
         { name: qsTr("Text editor"), word: qsTr("text editor"), sub: qsTr("Formats in a message you write. One press only. A key that types text needs %1.").arg(typingMods),
           actions: ["editor.bold", "editor.italic", "editor.underline", "editor.strikethrough", "editor.code", "editor.link", "editor.numberedList",
                     "editor.bulletedList", "editor.quote", "editor.indent", "editor.outdent", "editor.clearFormatting", "editor.pasteAsText", "editor.snippets"] },

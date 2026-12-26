@@ -258,6 +258,11 @@ pub mod qobject {
         /// JSON, best first.
         #[qinvokable]
         fn suggest(self: &Composer, text: &QString, exclude: &QString) -> QString;
+        /// The aliases by which the person at `email` knows the user, the newest first, when they
+        /// know no other address of the user: a JSON list.
+        #[qinvokable]
+        #[cxx_name = "aliasesKnownTo"]
+        fn aliases_known_to(self: &Composer, email: &QString) -> QString;
         /// Reads a change to the people for `suggest` that waits, without a composition: the
         /// search field's From and To pickers.
         #[qinvokable]
@@ -951,6 +956,10 @@ impl qobject::Composer {
         QString::from(to_json(&people).as_str())
     }
 
+    fn aliases_known_to(&self, email: &QString) -> QString {
+        QString::from(to_json(&self.contacts.aliases_of(&email.to_string())).as_str())
+    }
+
     fn clean_html(&self, html: &QString) -> QString {
         QString::from(Rich::parse(&html.to_string()).editor_html().as_str())
     }
@@ -1065,7 +1074,7 @@ async fn send_composition(s: &Service, json: &str) -> Result<Queued> {
     let mut draft = request
         .draft(original.as_ref().map(|o| (&o.meta, &o.body)), offset)
         .map_err(Error::Invalid)?;
-    draft.from = Some(sender::from(&record, request.from.as_deref()));
+    draft.from = Some(sender::sending_from(&record, request.from.as_deref()));
     // A reply keeps its provider thread and marks the Message it answers; a reply
     // from another Account is a new Message to the same people.
     let reply = original

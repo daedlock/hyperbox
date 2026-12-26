@@ -53,6 +53,7 @@ pub const ACTIONS: &[ActionDef] = &[
     action("app.commandPalette", &[App], &["Ctrl+K"]),
     action("app.goMail", &[App], &["G,M"]),
     action("app.goCalendar", &[App], &["G,C"]),
+    action("app.aliases", &[App], &["G,L"]),
     action("app.back", &[App], &["Alt+Left"]),
     action("app.forward", &[App], &["Alt+Right"]),
     action("app.focusNext", &[App], &["F6"]),
@@ -120,6 +121,7 @@ pub const ACTIONS: &[ActionDef] = &[
     action("compose.sendAndArchive", &[Compose], &["Ctrl+Alt+Enter"]),
     action("compose.sendLater", &[Compose], &["Ctrl+Shift+L"]),
     action("compose.popOut", &[Compose], &["Ctrl+Shift+Enter"]),
+    action("compose.from", &[Compose], &["Ctrl+Shift+F"]),
     action("compose.attach", &[Compose], &["Ctrl+Shift+A"]),
     action("compose.externalEditor", &[Compose], &["Ctrl+Shift+E"]),
     // The text editor's formats.

@@ -12,8 +12,12 @@ T.Control {
 
     property string name
     property string email
+    // Without a name, the address takes its place, once.
+    readonly property bool named: name !== "" && name !== email
     // "In Gmail · 23 threads · last on Tue", or "First message from this sender".
     property string meta
+    // The person's own alias (AliasBook.find), or null.
+    readonly property var alias: AliasBook.find(email)
     // The meta line is still loading: a skeleton bar shows instead.
     property bool loading: false
     property bool unknown: false
@@ -31,7 +35,7 @@ T.Control {
     implicitHeight: Math.round(Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding))
     padding: 14
     Accessible.role: Accessible.Dialog
-    Accessible.name: name
+    Accessible.name: named ? name : email
 
     background: Surface {
         level: Theme.shadow.popover
@@ -49,7 +53,7 @@ T.Control {
             Layout.fillHeight: false
             spacing: 12
             Avatar {
-                name: root.name
+                name: root.named ? root.name : root.email
                 size: 40
             }
             ColumnLayout {
@@ -59,6 +63,7 @@ T.Control {
                 spacing: 0
                 Label {
                     id: nameLabel
+                    visible: root.named
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     Layout.maximumWidth: Math.ceil(implicitWidth)
@@ -84,7 +89,7 @@ T.Control {
                         Layout.minimumWidth: 0
                         Layout.maximumWidth: Math.ceil(implicitWidth)
                         style: Theme.text.row
-                        color: Theme.fgMuted
+                        color: root.named ? Theme.fgMuted : Theme.fg
                         elide: Text.ElideRight
                         text: root.email
                         HoverHandler { id: emailHover }
@@ -104,6 +109,22 @@ T.Control {
                     }
                     Item { Layout.fillWidth: true }
                 }
+            }
+        }
+
+        RowLayout {
+            visible: root.alias !== null
+            Layout.fillWidth: true
+            Layout.fillHeight: false
+            spacing: 6
+            Icon { name: "alias"; size: 14; color: Theme.fgSubtle }
+            Label {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                style: Theme.text.caption
+                color: Theme.fgMuted
+                wrapMode: Text.Wrap
+                text: AliasBook.about(root.alias)
             }
         }
 
@@ -161,7 +182,7 @@ T.Control {
                 Layout.maximumWidth: implicitWidth
                 enabled: root.email !== ""
                 icon.name: root.unknown ? "shield-off" : "search"
-                text: root.unknown ? qsTr("Block sender") : qsTr("All mail from %1").arg(root.name.split(" ")[0])
+                text: root.unknown ? qsTr("Block sender") : root.named ? qsTr("All mail from %1").arg(root.name.split(" ")[0]) : qsTr("All mail")
                 onClicked: root.unknown ? root.blockClicked() : root.allMailClicked()
             }
             Item { Layout.fillWidth: true }

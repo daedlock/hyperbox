@@ -11,6 +11,8 @@ T.Control {
 
     // The person the reply goes to, as in "Reply to Lina".
     property string name
+    // That person's address is your own alias (AliasBook.find), or null.
+    property var alias: null
     property bool canReplyAll: true
     // Settings › Compose › Default reply is Reply all: R and the bar reply to all.
     property bool replyAllFirst: false
@@ -66,6 +68,11 @@ T.Control {
                 radius: Theme.radiusLg
             }
             onClicked: root.allFirst ? root.replyAllClicked() : root.replyClicked()
+            Tooltip {
+                x: main.leftPadding
+                visible: root.alias !== null && !root.allFirst && main.hovered
+                text: AliasBook.full(root.alias)
+            }
         }
 
         RowLayout {

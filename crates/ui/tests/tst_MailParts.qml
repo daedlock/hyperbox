@@ -302,11 +302,25 @@ Item {
             { label: "To", value: [{ name: "Hossam", email: "me@example.com" }, { name: "Omar Farouk" }], more: 12 },
             { label: "Signed by", value: "example.com", verified: "Verified" },
             { label: "Security", value: "Not encrypted", warning: "Sent without TLS" } ] }`)
-        // Header values from mail are text, never markup; people are joined by commas.
-        const from = find(details, c => c.textFormat === Text.StyledText && /Lina/.test(c.text))
-        check(from && from.text.indexOf("&lt;b&gt;Lina&lt;/b&gt;&nbsp;&amp;&nbsp;co") === 0, "a name with markup is escaped, got " + (from && from.text))
-        const to = find(details, c => c.textFormat === Text.StyledText && /Hossam/.test(c.text))
-        check(to && /me@example\.com<\/font>, Omar&nbsp;Farouk$/.test(to.text), "people are joined by commas, got " + (to && to.text))
+        // Header values from mail are text, never markup.
+        const pill = name => find(details, c => c.person?.name === name)
+        const name = find(pill("<b>Lina</b> & co"), c => c.textFormat !== undefined && /Lina/.test(c.text))
+        check(name && name.textFormat === Text.PlainText && name.text === "<b>Lina</b> & co", "a name with markup shows as it is, got " + (name && name.text))
+        check(pill("Hossam").note === "me@example.com" && pill("Omar Farouk").note === "", "each person is a pill with the name and the address")
+        let shown = null
+        details.personClicked.connect((anchor, person) => shown = [anchor, person.email])
+        pill("Hossam").clicked()
+        check(shown && shown[0] === pill("Hossam") && shown[1] === "me@example.com", "a click on a pill names its person")
+        check(pill("Hossam").tooltip === "", "an address that shows in full has no tooltip")
+        const long = make(`MessageDetails { width: 320; rows: [
+            { label: "From", value: { name: "Weekly newsletter team", email: "a.long.newsletter.address@example.com" }, copy: true },
+            { label: "Date", value: "Today" } ] }`)
+        const cut = find(long, c => c.person?.email !== undefined)
+        check(cut.cut && cut.tooltip === "Weekly newsletter team, a.long.newsletter.address@example.com", "a cut address shows in full in the tooltip, got " + cut.tooltip)
+        cut.parent.forceLayout()
+        const line = find(long, c => c.text === "Copy from")
+        check(Math.abs(line.mapToItem(long, 0, line.height / 2).y - cut.mapToItem(long, 0, cut.height / 2).y) <= 1, "the copy button is on the line of a pill that fills it")
+        long.destroy()
         check(find(details, c => c.text === "+12 more" && c.visible), "a long list ends in +12 more")
         // Trust words: Verified in success, warnings in warning, both at 500.
         const verified = labelWith(details, "Verified")

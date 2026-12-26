@@ -19,6 +19,7 @@ T.Popup {
         { title: qsTr("Navigate"), rows: [
             [qsTr("Next / previous"), control.pair("workspace.next", "workspace.previous")], [qsTr("Open / back"), Keymap.hint("mail.open") + " Esc"],
             [qsTr("Search"), Keymap.hint("workspace.search")], [qsTr("Command palette"), Keymap.hint("app.commandPalette")],
+            [qsTr("Aliases"), Keymap.hint("app.aliases")],
             [qsTr("Expand or collapse the sidebar"), Keymap.hint("workspace.toggleSidebar")], [qsTr("Go to account 1–9"), control.accounts()],
             [qsTr("Open or close the pane"), Keymap.hint("mail.togglePane")], [qsTr("Full view"), Keymap.hint("mail.toggleFullView")],
             [qsTr("Move focus: sidebar, list, reader, toast"), Keymap.hint("app.focusNext")], [qsTr("Go to Unified Inbox"), Keymap.hint("mail.goInbox")],
@@ -35,7 +36,8 @@ T.Popup {
             [qsTr("Reply all"), Keymap.hint(control.replyAllFirst ? "mail.reply" : "mail.replyAll")], [qsTr("Reply to list"), Keymap.hint("mail.replyList")],
             [qsTr("Forward"), Keymap.hint("mail.forward")], [qsTr("Send"), Keymap.hint("compose.send")],
             [qsTr("Send and archive"), Keymap.hint("compose.sendAndArchive")], [qsTr("Send later"), Keymap.hint("compose.sendLater")],
-            [qsTr("Pop out"), Keymap.hint("compose.popOut")], [qsTr("Attach files"), Keymap.hint("compose.attach")], [qsTr("Settings"), Keymap.hint("app.settings")]] },
+            [qsTr("Pop out"), Keymap.hint("compose.popOut")], [qsTr("Choose the From address"), Keymap.hint("compose.from")],
+            [qsTr("Attach files"), Keymap.hint("compose.attach")], [qsTr("Settings"), Keymap.hint("app.settings")]] },
         { title: qsTr("Format"), rows: [
             [qsTr("Bold"), Keymap.hint("editor.bold")], [qsTr("Italic"), Keymap.hint("editor.italic")], [qsTr("Underline"), Keymap.hint("editor.underline")],
             [qsTr("Strikethrough"), Keymap.hint("editor.strikethrough")], [qsTr("Code"), Keymap.hint("editor.code")], [qsTr("Link"), Keymap.hint("editor.link")],

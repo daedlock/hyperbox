@@ -77,15 +77,17 @@ Item {
 
     readonly property var accounts: JSON.parse(MailService.accountsJson)
     // Every address to send from: each account's own address, then its aliases, as
-    // { account, tone, address, name, own, signature } (`addresses` in accountsJson).
+    // { account, tone, address, name, own, hosted, signature } (`addresses` in accountsJson).
     readonly property var senders: accounts.reduce((all, a) => all.concat((a.addresses ?? [{ address: a.address, name: "", own: true, signature: null }])
-        .map(s => Object.assign({}, s, { account: a.id, tone: a.tone }))), [])
+        .map(s => Object.assign({}, s, { account: a.id, accountName: a.name, tone: a.tone }))), [])
+    Binding { target: AliasBook; property: "senders"; value: flow.senders }
     function sameAddress(a, b) { return String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase() }
     // The sender of `state`: its chosen address in its account, else that account's own address.
     function senderOf(state) {
         if (!state) return null
         const mine = senders.filter(s => s.account === state.account)
-        return mine.find(s => state.from && sameAddress(s.address, state.from)) ?? mine.find(s => s.own) ?? null
+        return mine.find(s => state.from && sameAddress(s.address, state.from))
+            ?? mine.find(s => state.from && s.hosted?.former.some(f => sameAddress(f, state.from))) ?? mine.find(s => s.own) ?? null
     }
     // The sender with `address` (the From pickers, the last From of a new message).
     function senderAt(address) { return senders.find(s => sameAddress(s.address, address)) ?? null }
@@ -709,17 +711,37 @@ Item {
     // The block a composer shows for `state`.
     function blockOf(state) { return state?.signature?.block && !state.signatureOff ? state.signature : null }
     // The person picked `address` in a From picker of `host` (`true`: the reply, `false`: the
-    // sheet, or a window).
+    // sheet, or a window). Hyperbox does not change it after that.
     function chooseFrom(host, address) {
         const sender = senderAt(address)
-        const state = stateOf(host)
-        if (!sender || !state) return
+        if (sender) takeFrom(host, sender, null)
+    }
+    function takeFrom(host, sender, autoFrom) {
+        if (!stateOf(host)) return
         const fields = fieldsOf(host, false)
         const editor = editorOf(host)
         const caret = editor.cursorPosition
-        const next = swapSignature(editor, Object.assign({}, fields, { account: sender.account, from: sender.address }))
+        const next = swapSignature(editor, Object.assign({}, fields, { account: sender.account, from: sender.address, autoFrom }))
         editor.cursorPosition = Math.min(caret, editor.length)
         setState(host, next)
+    }
+    // Mail to a person who knows the user only by an alias is from that alias, so it does not
+    // show them the real address. `autoFrom` is { by, account, from }: the recipient whose alias
+    // From shows ("" for none), and the sender without one. It is null once the person chose
+    // From. A reply has the address that its original came to.
+    function followAlias(host) {
+        const state = stateOf(host)
+        const auto = state?.autoFrom
+        if (!auto) return
+        const people = isReply(state.kind) ? [] : state.recipients.map(r => r.email.toLowerCase())
+        if (auto.by && people.includes(auto.by)) return
+        for (const by of people) {
+            const alias = JSON.parse(Composer.aliasesKnownTo(by)).map(a => senders.find(s =>
+                s.hosted?.enabled && !s.hosted.pending && [s.address].concat(s.hosted.former).some(f => sameAddress(f, a)))).find(s => s)
+            if (alias) return takeFrom(host, alias, Object.assign({}, auto, { by }))
+        }
+        const usual = auto.by ? senderOf(auto) : null
+        if (usual) takeFrom(host, usual, Object.assign({}, auto, { by: "" }))
     }
 
     // A reply or a forward of a message starts.
@@ -1249,6 +1271,7 @@ Item {
             form.title = titleOf(next)
             form.subject = next.subject
         }
+        followAlias(host)
         loadQuote(next)
         loadOriginal(next)
     }
@@ -1333,10 +1356,10 @@ Item {
             }), now)
         })
     }
-    // Focus into the box: the body with the caret at `caret`, or To for a new forward.
+    // Focus into the box: the body with the caret at `caret`, or To when nobody gets the mail yet.
     function focusReply(caret = -1) {
         if (!workspaceActive) return
-        if (replyState?.kind === "forward" && replyState.recipients.length === 0 && replyEditor.editor.length === 0) {
+        if (replyState?.recipients.length === 0 && replyEditor.editor.length === 0) {
             replyEditor.recipientEditor.toInput.forceActiveFocus()
         } else {
             replyEditor.editor.forceActiveFocus()
@@ -1362,6 +1385,7 @@ Item {
             else recipients[existing] = recipient
         }
         setState(host, Object.assign({}, state, { recipients, editedEmails: Array.from(edited) }))
+        followAlias(host)
     }
 
     function suggest(text, state) {
@@ -1400,8 +1424,11 @@ Item {
         // on its way to the Outbox goes there once.
         if (fileStatus(state) || sends.submitting(state.key) || !accounts.some(a => a.id === state.account) || textEditor.locked(state))
             return
+        const form = formOf(hostWhere(s => s.key === state.key) ?? sheet)
+        if (aliasFlow.holds(state, form)) return
         if (!options.checked && askBeforeSend(state, options))
             return
+        aliasFlow.leaves(state)
         Analytics.count(options.at ? "schedule_send" : "send", options.via ?? "button")
         const host = hostWhere(s => s.key === state.key) ?? sheet
         const watch = watchOf(formOf(host)?.sendButton ?? null, options.at ?? null)
@@ -1626,6 +1653,24 @@ Item {
                 }
             }
         }
+        // The first alias's setup, made on first use and kept: between the frames when the
+        // pointer or the keyboard comes to From (`prepareAliasSetup`), so that the dialog opens at once.
+        readonly property bool aliasSetupOpen: aliasSetupLoader.item?.visible ?? false
+        Loader {
+            id: aliasSetupLoader
+            active: false
+            asynchronous: true
+            sourceComponent: AliasSetup {
+                property string draftId
+                onBegan: address => aliasFlow.choose(draftId, address)
+            }
+        }
+        function prepareAliasSetup() { aliasSetupLoader.active = true }
+        function aliasSetup() {
+            aliasSetupLoader.asynchronous = false
+            aliasSetupLoader.active = true
+            return aliasSetupLoader.item
+        }
         function askPlain(opener) {
             plainAskLoader.active = true
             plainAskLoader.item.opener = opener
@@ -1633,6 +1678,12 @@ Item {
         }
     }
     ComposerPopups { id: popups }
+    function aliasSetup() { return popups.aliasSetup() }
+    // Aliases in From.
+    AliasFlow {
+        id: aliasFlow
+        compose: flow
+    }
     // Settings › Advanced (Main's `advancedSettings`): the person's own text editor.
     property QtObject editorSettings: null
     // "Open settings" on an editor that did not start: Settings › Advanced.
@@ -1950,7 +2001,8 @@ Item {
         const undo = via => flow.undo(r.outbox, slot, via ?? "toast")
         switch (target) {
         case "queued":
-            return { message: qsTr("Queued “%1” until you are back online").arg(subject), icon: "clock",
+            return { message: sends.waitsForAlias(r) ? qsTr("Hyperbox sends “%1” when the alias is ready").arg(subject)
+                         : qsTr("Queued “%1” until you are back online").arg(subject), icon: sends.waitsForAlias(r) ? "alias" : "clock",
                      action: qsTr("Undo"), kbd: Keymap.hint("app.undo"), tone: "", undo: true, act: undo }
         case "failed":
             // The main window's pill opens the Outbox, where the send waits; a compose window's
@@ -2318,6 +2370,7 @@ Item {
             flow.show({
                 key: flow.nextKey++, draftId: Composer.newDraftId(), thread: -1, kind: "new", message: -1,
                 account: a.account, from: a.from, forwardedMessage: message,
+                autoFrom: { by: "", account: a.account, from: a.from },
                 replies: { reply: [], replyAll: [] }, recipients: [], subject: a.subject, text: "",
                 plain: flow.plainByDefault(), attachments: [file], nextFilePos: 1, inWindow
             })
@@ -2343,11 +2396,12 @@ Item {
                 : flow.accountAt(origin ? origin.account : flow.threadAccount)
             const accountId = s.account >= 0 ? s.account : from ? (from.account ?? from.id) : -1
             const original = flow.senders.find(x => x.account === accountId && flow.sameAddress(x.address, s.from))
+            const fromAddress = s.kind === "new" ? (from?.address ?? "") : (original?.address ?? "")
             const draftId = Composer.newDraftId()
             flow.show({
                 key: flow.nextKey++, draftId, thread: s.kind === "new" ? -1 : origin ? origin.thread : flow.threadId, kind: s.kind, message: s.message, address: address,
                 account: accountId,
-                from: s.kind === "new" ? (from?.address ?? "") : (original?.address ?? ""),
+                from: fromAddress, autoFrom: { by: "", account: accountId, from: fromAddress },
                 replies: { reply: s.reply, replyAll: s.replyAll, replyList: s.replyList },
                 subjects: { reply: s.replySubject, forward: s.forwardSubject },
                 recipients: (address ? JSON.parse(Composer.recipients(address)) : s.kind === "replyAll" ? s.replyAll
@@ -2356,6 +2410,9 @@ Item {
                 subject: link?.subject || s.subject, text: link?.body ?? "", plain: flow.plainByDefault(),
                 inBcc: s.inBcc, inWindow: origin !== null, loading: s.loading
             })
+            // A new message can start with its recipients (Compose to a person, a mailto: link).
+            const host = flow.hostWhere(x => x.draftId === draftId)
+            if (host) flow.followAlias(host)
             // Text selected in the reader: the reply quotes only it, in its text.
             if (selection && flow.isReply(s.kind)) {
                 flow.quoteWaiting = { draftId, kind: "selection" }
@@ -2373,8 +2430,9 @@ Item {
             // A failure that came before the ack shows through the send, once.
             flow.pendingFailures = flow.pendingFailures.filter(m => m.id !== outbox)
             const from = flow.senderOf(r.state)
-            if (from)
-                settings.lastFrom = from.address
+            // An alias is for that person: the next message starts from its account's own address.
+            if (from && !r.state.autoFrom?.by)
+                settings.lastFrom = from.hosted ? flow.account(from.account).address : from.address
             // Undo was asked before the ack: the composer keeps the composition until it is back.
             if (r.undoing)
                 return
@@ -2512,6 +2570,7 @@ Item {
     Binding { target: flow.replyEditor; property: "attachments"; value: flow.filesOf(flow.replyState) }
     Binding { target: flow.replyEditor; property: "senders"; value: flow.senders }
     Binding { target: flow.replyEditor; property: "fromAddress"; value: flow.senderOf(flow.replyState)?.address ?? "" }
+    Binding { target: flow.replyEditor; property: "aliasOffer"; value: aliasFlow.offerFor(flow.replyState, popups.aliasSetupOpen) }
     Binding { target: flow.replyEditor; property: "canAttach"; value: !!flow.replyState && flow.replyState.account >= 0 }
     Binding { target: flow.replyEditor; property: "canSendAndArchive"; value: flow.canSendAndArchive(flow.replyState) }
     Binding { target: flow.replyEditor; property: "canSend"; value: !flow.fileStatus(flow.replyState) && flow.hasRecipient(flow.replyState, flow.replyEditor?.recipientEditor) }
@@ -2622,6 +2681,7 @@ Item {
         target: flow.replyEditor
         function onMoreClicked(anchor) { flow.openBookingMenu(anchor, flow.replyEditor) }
         function onFromChanged(address) { flow.chooseFrom(true, address) }
+        function onAliasAsked(what) { aliasFlow.ask(true, what) }
         function onAttachClicked() { flow.chooseFiles(flow.replyState) }
         function onFilesDropped(urls) { if (flow.replyState) flow.addFiles(flow.replyState.draftId, urls) }
         function onAttachmentOpened(i) { flow.previewFile(flow.replyState, flow.replyEditor, i) }
@@ -2689,6 +2749,8 @@ Item {
         onSnippetChosen: (index, from, to) => flow.insertSnippet(false, index, from, to)
         accounts: flow.senders
         fromAddress: flow.senderOf(flow.sheetState)?.address ?? ""
+        aliasOffer: aliasFlow.offerFor(flow.sheetState, popups.aliasSetupOpen)
+        onAliasAsked: what => aliasFlow.ask(false, what)
         recipients: flow.sheetState ? flow.sheetState.recipients : []
         inert: flow.sheetState !== null && flow.sends.submitting(flow.sheetState.key)
         sendButton.submitting: inert
@@ -2945,6 +3007,8 @@ Item {
             form.onSnippetChosen: (index, from, to) => flow.insertSnippet(w, index, from, to)
             form.accounts: flow.senders
             form.fromAddress: flow.senderOf(w.state)?.address ?? ""
+            form.aliasOffer: aliasFlow.offerFor(w.state, windowPopups.aliasSetupOpen)
+            form.onAliasAsked: what => aliasFlow.ask(w, what)
             form.recipients: w.state ? w.state.recipients : []
             form.inert: w.state !== null && flow.sends.submitting(w.state.key)
             form.sendButton.submitting: w.form.inert

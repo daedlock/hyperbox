@@ -17,6 +17,9 @@ pub const SENDER_NAME: &str = "sender_name";
 /// `settings` key: `{ "<lowercase address>": Signature }`.
 pub const SIGNATURES: &str = "signatures";
 
+/// `settings` key: the lowercase addresses of the aliases that the person deleted.
+const DELETED_ALIASES: &str = "deleted_aliases";
+
 /// A signature of the first stored form: the composer editor's HTML and its switches. The
 /// Gmail import still writes this form (docs/adr/0025: it reads as `Custom` everywhere).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,20 +88,51 @@ pub fn addresses(account: &Account) -> Vec<Address> {
 }
 
 /// The Account's from-address `chosen`, with its name; the Account's own address when `chosen`
-/// is none or is not one of its addresses.
+/// is none or is not one of its addresses. An alias answers to the names it had too.
 pub fn from(account: &Account, chosen: Option<&str>) -> Address {
     let all = addresses(account);
     chosen
+        .map(|c| now(account, c))
         .and_then(|c| all.iter().find(|a| same(&a.email, c)))
         .unwrap_or(&all[0])
         .clone()
 }
 
+/// The address as the Account has it now: an alias can have another name since then.
+fn now<'a>(account: &'a Account, address: &'a str) -> &'a str {
+    let renamed = account.identities.iter().find(|i| {
+        let former = i.hosted.iter().flat_map(|h| &h.former);
+        former.into_iter().any(|f| same(f, address))
+    });
+    renamed.map_or(address, |i| &i.address.email)
+}
+
+/// The From of a Message that leaves now. An address that the Account does not have (any more)
+/// stays as it is, and the engine refuses it: another one would show the person's address.
+pub fn sending_from(account: &Account, chosen: Option<&str>) -> Address {
+    let from = from(account, chosen);
+    match chosen.map(str::trim).filter(|c| !c.is_empty()) {
+        Some(chosen) if !same(&from.email, now(account, chosen)) => Address {
+            name: None,
+            email: chosen.to_owned(),
+        },
+        _ => from,
+    }
+}
+
 /// The address a reply or a forward of `original` is from: the one of the Account's addresses
 /// the original was sent to (To, then Cc, then Bcc), or the one it was sent from (a message of
-/// the person's own), else the Account's own address.
+/// the person's own), else the Account's own address. No mail can leave from an alias that is off.
 pub fn reply_from(account: &Account, original: &MessageMeta) -> String {
-    let all = addresses(account);
+    let mut all = addresses(account);
+    let off = |i: &Identity| i.hosted.as_ref().is_some_and(|h| !h.enabled);
+    all.retain(|a| {
+        let identity = account
+            .identities
+            .iter()
+            .find(|i| i.address.email == a.email);
+        !identity.is_some_and(off)
+    });
     let received = original.to.iter().chain(&original.cc).chain(&original.bcc);
     std::iter::once(&original.from)
         .filter(|a| all.iter().any(|own| same(&own.email, &a.email)))
@@ -109,12 +143,31 @@ pub fn reply_from(account: &Account, original: &MessageMeta) -> String {
         .clone()
 }
 
-/// The person's own addresses: every Account's address and aliases. They are never recipients
-/// of a reply.
+/// The addresses of the aliases that the person deleted. Old mail still names them.
+pub fn deleted_aliases(account: &Account) -> Vec<String> {
+    let stored = account.settings.get(DELETED_ALIASES);
+    let list = stored.and_then(Value::as_array).into_iter().flatten();
+    list.filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+pub fn set_deleted_aliases(account: &mut Account, addresses: Vec<String>) {
+    let settings = settings_object(account);
+    if addresses.is_empty() {
+        settings.remove(DELETED_ALIASES);
+    } else {
+        settings.insert(DELETED_ALIASES.into(), addresses.into());
+    }
+}
+
+/// The person's own addresses: every Account's address and aliases, also the deleted ones. They
+/// are recipients of a reply only when nobody else is left.
 pub fn own_addresses(accounts: &[Account]) -> Vec<String> {
     accounts
         .iter()
-        .flat_map(|a| addresses(a).into_iter().map(|a| a.email))
+        .flat_map(|a| {
+            let now = addresses(a).into_iter().map(|a| a.email);
+            now.chain(deleted_aliases(a))
+        })
         .collect()
 }
 
@@ -296,22 +349,25 @@ pub fn save_identity(account: &mut Account, email: &str, name: &str) -> Result<(
         .iter_mut()
         .find(|i| same(&i.address.email, email))
     {
+        // The alias service names its aliases itself.
+        Some(identity) if identity.hosted.is_some() => {}
         Some(identity) => identity.address.name = name,
         None => account.identities.push(Identity {
             address: Address {
                 name,
                 email: email.to_owned(),
             },
+            hosted: None,
         }),
     }
     Ok(())
 }
 
-/// Removes the alias `email` and its signature.
+/// Removes the alias `email` of the provider and its signature.
 pub fn remove_identity(account: &mut Account, email: &str) {
     account
         .identities
-        .retain(|i| !same(&i.address.email, email));
+        .retain(|i| i.hosted.is_some() || !same(&i.address.email, email));
     if let Some(list) = settings_object(account)
         .get_mut(SIGNATURES)
         .and_then(Value::as_object_mut)
@@ -344,7 +400,7 @@ pub fn draft_signature(account: &Account, email: &str, kind: super::Kind) -> Opt
 }
 
 /// The addresses as the composer's From and the account page show them: `[{ address, name,
-/// own, signature: { stored, design, text, forNew, forReplies, aboveQuote } | null }]`, the
+/// own, hosted: { id, note, enabled, used, lastUsed, pending, former } | null, signature: { stored, design, text, forNew, forReplies, aboveQuote } | null }]`, the
 /// Account's own address first. `stored` is the stored form as it is kept (the composer carries
 /// it in a draft; `SignatureView` draws it); `design` is `custom` for the first form.
 pub fn view(account: &Account) -> Value {
@@ -370,10 +426,26 @@ pub fn view(account: &Account) -> Value {
                 "address": a.email,
                 "name": a.name.unwrap_or_default(),
                 "own": n == 0,
+                "hosted": n.checked_sub(1).and_then(|n| hosted(&account.identities[n])),
                 "signature": signature,
             })
         })
         .collect()
+}
+
+/// An alias of Hyperbox's alias service, for the screens. `pending`: Hyperbox still makes it.
+fn hosted(identity: &Identity) -> Option<Value> {
+    let hosted = identity.hosted.as_ref()?;
+    Some(serde_json::json!({
+        "id": hosted.service_id.unwrap_or_default(),
+        "note": hosted.note,
+        "enabled": hosted.enabled,
+        "used": hosted.used,
+        "lastUsed": hosted.last_used.unwrap_or_default(),
+        "pending": hosted.service_id.is_none(),
+        // A draft can still name an address that the alias had.
+        "former": hosted.former,
+    }))
 }
 
 #[cfg(test)]
@@ -391,6 +463,7 @@ mod tests {
                 name: Some("Support".into()),
                 email: "Help@Example.com".into(),
             },
+            hosted: None,
         }];
         account
     }
@@ -507,6 +580,9 @@ mod tests {
     fn own_addresses_hold_every_alias() {
         let own = own_addresses(&[account()]);
         assert_eq!(own, ["me@example.com", "Help@Example.com"]);
+        let mut a = account();
+        set_deleted_aliases(&mut a, vec!["shop@alias.example".into()]);
+        assert_eq!(own_addresses(&[a])[2], "shop@alias.example");
     }
 
     fn first_form(html: &str) -> EditorSignature {

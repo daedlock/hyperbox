@@ -31,8 +31,12 @@ T.Control {
     // `name` the one people see), and the address the message is from. From is an inline Select;
     // a choice sends `fromChanged(address)`.
     property var accounts: []
-    readonly property alias fromSelect: fromSelect
+    readonly property alias fromField: fromField
+    readonly property alias fromSelect: fromField.select
     property string fromAddress
+    // What From offers about aliases (FromField's `offer`), and the person's choice there.
+    property var aliasOffer: null
+    signal aliasAsked(string what)
     readonly property alias recipientEditor: fields
     property alias recipients: fields.recipients
     property alias selectedRecipient: fields.selectedRecipient
@@ -212,6 +216,7 @@ T.Control {
             if (i === control) return true
         return false
     }
+    KeyAction { action: "compose.from"; enabled: control.keysOn; onActivated: fromField.open() }
     KeyAction { action: "compose.attach"; enabled: control.keysOn && control.canAttach; onActivated: control.attachClicked() }
     KeyAction { action: "compose.externalEditor"; enabled: control.keysOn && control.canUseEditor; onActivated: control.editorRequested() }
     KeyAction { action: "compose.sendLater"; enabled: control.keysOn && control.canSendLater; onActivated: control.openSendMenu() }
@@ -307,24 +312,14 @@ T.Control {
         }
         Separator {}
 
-        ComposeField {
+        FromField {
+            id: fromField
             Layout.fillWidth: true
-            label: qsTr("From")
-            labelFor: fromSelect.trigger
-
-            // .hb-from: the inline Select (28px, its fill 8 px to the left of the text).
-            Select {
-                id: fromSelect
-                enabled: control.accounts.length > 0
-                placeholder: qsTr("Choose an account")
-                variant: "inline"
-                label: qsTr("From")
-                // Room for a name and its address.
-                listWidth: 360
-                options: control.accounts.map(a => ({ value: a.address, label: a.name || a.address, hint: a.name ? a.address : "", account: a.tone }))
-                value: control.fromAddress
-                onActivated: address => { if (address !== control.fromAddress) control.fromChanged(address) }
-            }
+            senders: control.accounts
+            address: control.fromAddress
+            offer: control.aliasOffer
+            onChosen: address => control.fromChanged(address)
+            onAliasAsked: what => control.aliasAsked(what)
         }
 
         RecipientFields {

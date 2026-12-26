@@ -122,8 +122,9 @@ ColumnLayout {
                     readonly property var person: fields.recipients[modelData]
                     width: Math.min(implicitWidth, line.width)
                     name: person?.name || person?.email || ""
+                    email: person?.email ?? ""
                     invalid: person?.invalid ?? false
-                    external: !invalid && fields.externalEmails.includes((person?.email ?? "").toLowerCase())
+                    external: !invalid && !alias && fields.externalEmails.includes((person?.email ?? "").toLowerCase())
                     selected: modelData === fields.selectedRecipient
                     onRemoveClicked: fields.remove(modelData)
                 }
@@ -215,6 +216,8 @@ ColumnLayout {
 
     component RevealButton: T.Button {
         id: button
+        // On the line of a taller neighbour (the reply's mode switch).
+        anchors.verticalCenter: parent?.verticalCenter
         implicitWidth: Math.ceil(implicitContentWidth + leftPadding + rightPadding)
         implicitHeight: 24
         horizontalPadding: 6

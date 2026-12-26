@@ -15,6 +15,10 @@ T.Control {
     property string from
     // The recipient line under the sender, such as "to you, Omar".
     property string email: qsTr("to you")
+    // The person's own alias in From and among the recipients (AliasBook.find), or null: its line
+    // shows the mark of an alias, and names it in a tooltip.
+    property var fromAlias: null
+    property var toAlias: null
     property string time
     property string exactTime
     // ---- Send status: your own message on its way (SendStatus in the time slot) ----
@@ -731,7 +735,9 @@ T.Control {
                         restColor: Theme.fg
                         hoverColor: Theme.fg
                         text: root.from
-                        Accessible.description: qsTr("Show sender")
+                        leadingIcon: root.fromAlias ? "alias" : ""
+                        tooltip: AliasBook.full(root.fromAlias)
+                        Accessible.description: [tooltip, qsTr("Show sender")].filter(Boolean).join(", ")
                         onClicked: root.senderClicked(this)
                     }
                     Badge {
@@ -776,11 +782,13 @@ T.Control {
                             hoverColor: Theme.fgMuted
                             enabled: !root.readOnly
                             text: root.email
+                            leadingIcon: root.toAlias ? "alias" : ""
+                            tooltip: AliasBook.full(root.toAlias)
                             trailingIcon: root.readOnly ? "" : "chevron-down"
                             trailingIconFlipped: root.details !== null
                             Accessible.checkable: true
                             Accessible.checked: root.details !== null
-                            Accessible.description: root.details ? qsTr("Hide details") : qsTr("Show details")
+                            Accessible.description: [tooltip, root.details ? qsTr("Hide details") : qsTr("Show details")].filter(Boolean).join(", ")
                             onClicked: root.detailsClicked()
                         }
                         Item { Layout.fillWidth: true }

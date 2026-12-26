@@ -473,6 +473,31 @@ jobs:
           path: files/
           if-no-files-found: error
 
+  # The Linux cross build cannot run the vendored OpenSSL nmake build.
+  # Build static libraries with MSVC and the same dynamic CRT as the app.
+  openssl-windows:
+    needs: prepare
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            triplet: x64-windows-static-md
+          - arch: arm64
+            triplet: arm64-windows-static-md
+    steps:
+      - name: Build OpenSSL
+        shell: pwsh
+        run: |
+          vcpkg install openssl:${{ matrix.triplet }} --x-install-root="${{ runner.temp }}/openssl"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openssl-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/openssl/${{ matrix.triplet }}/include
+            ${{ runner.temp }}/openssl/${{ matrix.triplet }}/lib
+          retention-days: 1
+
   # Windows, built on Linux (docs/adr/0028): the cross toolchain of packaging/windows/cross-setup.sh,
   # then packaging/windows/build.sh makes Setup.exe, the portable zip and the update packages,
   # signed when the "release" environment has a certificate. The repo variable RUNNER_WINDOWS
@@ -480,7 +505,7 @@ jobs:
   # architectures build there, one after the other (one runner). arm64 is cross-compiled the same
   # way, with Qt's arm64 build and Rust's aarch64-pc-windows-msvc.
   build-windows:
-    needs: prepare
+    needs: [prepare, openssl-windows]
     strategy:
       fail-fast: false
       matrix:
@@ -602,6 +627,17 @@ jobs:
         with:
           path: ~/qt-win-${{ matrix.arch }}/download
           key: qt-win-${{ matrix.arch }}-6.12.0-${{ hashFiles('packaging/windows/cross-setup.sh') }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: openssl-${{ matrix.arch }}
+          path: ${{ runner.temp }}/openssl
+      - name: Use the target OpenSSL libraries
+        run: |
+          {
+            echo "OPENSSL_DIR=$RUNNER_TEMP/openssl"
+            echo "OPENSSL_NO_VENDOR=1"
+            echo "OPENSSL_STATIC=1"
+          } >> "$GITHUB_ENV"
       - name: Cross toolchain
         env:
           HYPERBOX_WIN_ARCH: ${{ matrix.arch }}

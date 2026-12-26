@@ -36,6 +36,8 @@ pub struct AccountView {
 
 #[derive(Debug, Serialize, PartialEq)]
 pub struct MessageView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub smime: Option<&'static str>,
     pub id: i64,
     /// The sender's name, or "You" for the Account's own address.
     pub from: String,
@@ -165,6 +167,7 @@ pub fn message_view(
             .iter()
             .any(|f| f.role == Some(FolderRole::Drafts) && meta.folders.contains(&f.id));
     MessageView {
+        smime: body.smime.as_ref().map(|s| s.label(&meta.from.email)),
         id: meta.id.0,
         from: if is_own(&meta.from, account) {
             "You".into()
@@ -474,6 +477,7 @@ mod tests {
             (
                 received,
                 MessageBody {
+                    smime: None,
                     text: Some("Hi".into()),
                     html: Some("<p>Hi <img src=\"https://cdn.example.com/a.png\"></p>".into()),
                     missing: false,
@@ -482,6 +486,7 @@ mod tests {
             (
                 sent,
                 MessageBody {
+                    smime: None,
                     text: Some("Thanks!\n\nSee you".into()),
                     html: None,
                     missing: false,
@@ -511,6 +516,7 @@ mod tests {
     fn text_only_mail_shows_its_text_as_blocks() {
         let lina = person(Some("Lina"), "lina@example.com");
         let body = MessageBody {
+            smime: None,
             text: Some("Hi! Quick heads-up:\r\nthe flight moved.\r\n\r\nLina\n".into()),
             html: None,
             missing: false,
@@ -536,6 +542,7 @@ mod tests {
     fn html_mail_has_no_paragraphs_and_says_when_it_loads_remote_content() {
         let lina = person(Some("Lina"), "Lina@Example.com");
         let body = |html: &str| MessageBody {
+            smime: None,
             text: Some("Hi".into()),
             html: Some(html.into()),
             missing: false,

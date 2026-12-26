@@ -1099,6 +1099,7 @@ mod tests {
     fn a_reply_quotes_the_original_and_threads_with_it() {
         let m = meta(lina(), vec![person(None, ME)], vec![]);
         let body = MessageBody {
+            smime: None,
             text: Some("Hi!\r\n\r\n> earlier\r\nLina\r\n".into()),
             html: None,
             missing: false,
@@ -1164,6 +1165,7 @@ mod tests {
     fn a_forward_carries_the_original_without_threading() {
         let m = meta(lina(), vec![person(None, ME)], vec![omar()]);
         let body = MessageBody {
+            smime: None,
             text: Some("The flight moved.".into()),
             html: None,
             missing: false,
@@ -1214,6 +1216,7 @@ mod tests {
 
     fn body(text: Option<&str>, html: Option<&str>) -> MessageBody {
         MessageBody {
+            smime: None,
             text: text.map(Into::into),
             html: html.map(Into::into),
             missing: false,

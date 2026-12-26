@@ -991,6 +991,7 @@ T.Control {
                 statusMotion: !root.plainRows
                 dimReadThreads: root.dimReadThreads
                 automated: model.automated ?? false
+                smime: model.smime ?? ""
                 attachment: model.attachment ?? false
                 starred: model.starred ?? false
                 id: threadRow

@@ -38,6 +38,7 @@ pub fn parse_draft(raw: &[u8]) -> Result<hyperbox_core::contract::model::Draft> 
         })
         .collect::<Result<_>>()?;
     Ok(Draft {
+        sign: None,
         from: Some(sender(&m)),
         reply_to: addresses(m.reply_to()),
         to: addresses(m.to()),
@@ -76,9 +77,37 @@ pub fn parse(
         .filter(|message| !message.parts.is_empty())
         .ok_or_else(|| Error::Parse(format!("{remote_id}: no message headers")))?;
     let headers: Vec<(&str, &str)> = message.headers_raw().collect();
+    let from = sender(&message);
+    let signed = crate::smime::inspect(&message);
+    // Parse only the authenticated entity for display. Do not mix unsigned
+    // siblings, epilogues or the detached signature into the message.
+    let inner = signed
+        .as_ref()
+        .and_then(|s| s.entity.as_deref())
+        .and_then(|data| MessageParser::default().parse(data))
+        .filter(|m| !m.parts.is_empty());
+    let content = inner.as_ref().unwrap_or(&message);
+    let mut files = attachments(content);
+    if inner.is_some() {
+        let prefix = if matches!(message.parts[0].body, PartType::Multipart(_)) {
+            "1."
+        } else {
+            "smime."
+        };
+        for file in &mut files {
+            file.part.insert_str(0, prefix);
+        }
+    }
     let body = MessageBody {
-        text: join_bodies(&message, &message.text_body, false),
-        html: join_bodies(&message, &message.html_body, true),
+        smime: signed.as_ref().map(|s| {
+            Box::new(if inner.is_some() {
+                s.status.clone()
+            } else {
+                hyperbox_core::contract::model::Smime::Invalid
+            })
+        }),
+        text: join_bodies(content, &content.text_body, false),
+        html: join_bodies(content, &content.html_body, true),
         missing: false,
     };
     let meta = MessageMeta {
@@ -90,7 +119,7 @@ pub fn parse(
         references: ids(message.references()),
         provider_thread: None,
         subject: message.subject().unwrap_or_default().trim().to_string(),
-        from: sender(&message),
+        from,
         reply_to: addresses(message.reply_to()),
         to: addresses(message.to()),
         cc: addresses(message.cc()),
@@ -99,7 +128,7 @@ pub fn parse(
         snippet: snippet(&body),
         flags: Flags::default(),
         folders: Vec::new(),
-        attachments: attachments(&message),
+        attachments: files,
         automated: automated(&headers),
         list_post: list_post(&headers),
         size: raw.len() as u64,
@@ -250,7 +279,16 @@ pub fn part(raw: &[u8], path: &str) -> Option<Vec<u8>> {
         return None;
     }
     let message = MessageParser::default().parse(raw)?;
-    let id = part_paths(&message).iter().position(|p| p == path)?;
+    if let Some(path) = path.strip_prefix("smime.") {
+        let entity = crate::smime::inspect(&message)?.entity?;
+        let inner = MessageParser::default().parse(entity.as_ref())?;
+        return decoded_part(&inner, path);
+    }
+    decoded_part(&message, path)
+}
+
+fn decoded_part(message: &Message<'_>, path: &str) -> Option<Vec<u8>> {
+    let id = part_paths(message).iter().position(|p| p == path)?;
     let part = message.parts.get(id)?;
     (!matches!(part.body, PartType::Multipart(_))).then(|| part.contents().to_vec())
 }
@@ -272,7 +310,17 @@ pub struct ContentPart {
 pub fn content_parts(raw: &[u8]) -> Vec<ContentPart> {
     let mut found = Vec::new();
     if let Some(message) = MessageParser::default().parse(raw) {
-        collect_content_parts(&message, &mut found);
+        if let Some(signed) = crate::smime::inspect(&message) {
+            if let Some(inner) = signed
+                .entity
+                .as_deref()
+                .and_then(|data| MessageParser::default().parse(data))
+            {
+                collect_content_parts(&inner, &mut found);
+            }
+        } else {
+            collect_content_parts(&message, &mut found);
+        }
     }
     found
 }
@@ -379,7 +427,7 @@ fn attachment_name(part: &MessagePart<'_>) -> String {
     }
 }
 
-fn mime_type(part: &MessagePart<'_>) -> String {
+pub(super) fn mime_type(part: &MessagePart<'_>) -> String {
     if let Some(ct) = part.content_type()
         && let Some(sub) = ct.subtype()
     {

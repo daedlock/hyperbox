@@ -588,6 +588,7 @@ mod tests {
     fn only_a_mail_that_paints_its_own_ground_is_designed() {
         let personal = include_str!("../../demo/mail/dalia-photos.html");
         let text = MessageBody {
+            smime: None,
             text: Some("Just text.".into()),
             html: None,
             missing: false,
@@ -676,6 +677,7 @@ mod tests {
 
     fn body(text: Option<&str>, html: Option<&str>) -> MessageBody {
         MessageBody {
+            smime: None,
             text: text.map(Into::into),
             html: html.map(Into::into),
             missing: false,
@@ -867,6 +869,7 @@ mod tests {
             1
         );
         let body = MessageBody {
+            smime: None,
             text: Some(text.into()),
             html: None,
             missing: false,
@@ -874,6 +877,7 @@ mod tests {
         assert!(renders(&body) && !shows_html(&body));
         assert_eq!(message_document(&body, true, "--hb-size:14px", true), doc);
         assert!(!renders(&MessageBody {
+            smime: None,
             text: Some(" \n".into()),
             html: None,
             missing: false

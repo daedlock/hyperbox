@@ -20,7 +20,7 @@ RUN apt-get update \
   && asound=$(apt-cache show libasound2t64 >/dev/null 2>&1 && echo libasound2t64 || echo libasound2) \
   && minizip=$(apt-cache show libminizip1t64 >/dev/null 2>&1 && echo libminizip1t64 || echo libminizip1) \
   && apt-get install -y --no-install-recommends "$asound" "$minizip" \
-      build-essential pkg-config curl ca-certificates git file python3 python3-venv \
+      build-essential pkg-config libssl-dev curl ca-certificates git file python3 python3-venv \
       libicu-dev libwayland-dev libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libfontconfig1-dev \
       libfreetype6-dev libdbus-1-3 libnss3 libnspr4 libxcomposite1 libxdamage1 libxrandr2 \
       libxtst6 libxkbfile1 libdrm2 libgbm1 libxshmfence1 libxkbcommon-x11-0 \

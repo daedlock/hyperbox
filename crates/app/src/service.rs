@@ -56,6 +56,7 @@ mod opening;
 mod private;
 mod senders;
 mod sign_in;
+mod smime;
 pub mod staged;
 pub(crate) use file::Joined;
 pub use gmail::{BROWSER_TEXT, WAITING_TEXT};
@@ -385,6 +386,7 @@ impl Service {
         }
         let store = SqliteStore::open(&path)?;
         let engine = Engine::open(Box::new(store), queue, DEFAULT_UNDO_WINDOW).await?;
+        engine.set_signing_keys(Arc::new(smime::Keys(Arc::clone(&secrets))))?;
         let saved = engine.read(|store| store.accounts()).await?;
         let mut backends = Backends::new(Some(Arc::clone(&secrets)), google);
         if let Some(microsoft) = microsoft {
@@ -394,7 +396,10 @@ impl Service {
         for account in saved {
             if adding::is_pending(&account) {
                 engine.remove_account(account.id).await?;
-                for kind in SecretKind::OF_ACCOUNT {
+                for kind in SecretKind::OF_ACCOUNT
+                    .into_iter()
+                    .chain([SecretKind::Smime])
+                {
                     let _ = secrets.delete(account.id, kind).await;
                 }
                 continue;
@@ -593,7 +598,10 @@ impl Service {
         });
         self.backends.forget(id).await;
         if let Some(secrets) = &self.secrets {
-            for kind in SecretKind::OF_ACCOUNT {
+            for kind in SecretKind::OF_ACCOUNT
+                .into_iter()
+                .chain([SecretKind::Smime])
+            {
                 if let Err(e) = secrets.delete(id, kind).await {
                     log::warn!("a removed account's secret stays in the keyring: {e}");
                 }

@@ -7,6 +7,7 @@ use hyperbox_core::contract::query;
 use super::*;
 
 const MISSING: MessageBody = MessageBody {
+    smime: None,
     text: None,
     html: None,
     missing: true,
@@ -136,4 +137,25 @@ fn remote_ids_since_leaves_out_older_messages() {
         ["b", "c"]
     );
     assert_eq!(f.store.remote_ids_since(f.account, 0).unwrap().len(), 3);
+}
+
+#[test]
+fn smime_follows_the_downloaded_body_and_only_the_newest_message() {
+    use hyperbox_core::contract::model::Smime;
+    let mut f = fixture();
+    let first = message(f.account, "first");
+    let mut signed = text("Signed");
+    signed.smime = Some(Box::new(Smime::Verified(first.from.email.clone())));
+    f.store.upsert_message(&first, &MISSING).unwrap();
+    f.store.set_body(f.account, "first", &[], &signed).unwrap();
+    f.store.upsert_message(&first, &MISSING).unwrap();
+    assert_eq!(read(&f, "first").1, signed);
+    assert_eq!(f.rows(&query::parse("").unwrap())[0].smime, signed.smime);
+    let mut next = reply(f.account, "second", "first");
+    next.date = first.date + 1;
+    f.add(&next);
+    let rows = f.rows(&query::parse("").unwrap());
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].smime.is_none());
+    assert_eq!(read(&f, "first").1, signed);
 }

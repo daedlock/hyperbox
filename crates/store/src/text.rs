@@ -246,12 +246,14 @@ mod tests {
     #[test]
     fn body_prefers_text() {
         let both = MessageBody {
+            smime: None,
             text: Some("plain".into()),
             html: Some("<p>html</p>".into()),
             missing: false,
         };
         assert_eq!(body(&both), "plain");
         let html = MessageBody {
+            smime: None,
             text: None,
             html: Some("<p>html</p>".into()),
             missing: false,

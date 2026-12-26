@@ -7,6 +7,7 @@
   writeShellScriptBin,
   writeText,
   pkg-config,
+  openssl,
   qt6,
   icu,
   fontconfig,
@@ -72,6 +73,7 @@ rustPlatform.buildRustPackage {
     qt6.wrapQtAppsHook
   ];
   buildInputs = qtModules ++ [
+    openssl
     icu
     fontconfig
     freetype

@@ -15,8 +15,8 @@ use crate::{Db, text, threading};
 const COLUMNS: &str = "account, thread, remote_id, message_id, in_reply_to, refs, \
     provider_thread, subject, sender, reply_to, to_list, cc_list, date, snippet, seen, starred, \
     answered, draft, attachments, has_attachments, automated, size, body_missing, bcc_list, \
-    list_post";
-const COLUMN_COUNT: usize = 25;
+    list_post, smime";
+const COLUMN_COUNT: usize = 26;
 
 fn placeholders() -> String {
     (1..=COLUMN_COUNT)
@@ -136,6 +136,7 @@ pub fn upsert(
         &body.missing,
         &bcc,
         &meta.list_post,
+        &body.smime.as_ref().map(json).transpose()?,
     ];
     let id = match own.map(|o| o.id) {
         Some(id) => {
@@ -185,12 +186,13 @@ pub fn set_body(
         return Ok(false);
     };
     conn.prepare_cached(
-        "UPDATE messages SET attachments = ?, has_attachments = ?, body_missing = 0 WHERE id = ?",
+        "UPDATE messages SET attachments = ?, has_attachments = ?, smime = ?, body_missing = 0 WHERE id = ?",
     )
     .db()?
     .execute(params![
         json(&attachments)?,
         attachments.iter().any(|a| !a.inline),
+        body.smime.as_ref().map(json).transpose()?,
         id.0
     ])
     .db()?;
@@ -235,7 +237,7 @@ fn save_body(
 /// The stored attachments and body of a Message.
 fn stored_body(conn: &Connection, id: MessageId) -> Result<(Vec<AttachmentInfo>, MessageBody)> {
     conn.prepare_cached(
-        "SELECT m.attachments, b.text, b.html FROM messages m
+        "SELECT m.attachments, b.text, b.html, m.smime FROM messages m
          LEFT JOIN bodies b ON b.message = m.id WHERE m.id = ?",
     )
     .db()?
@@ -243,6 +245,7 @@ fn stored_body(conn: &Connection, id: MessageId) -> Result<(Vec<AttachmentInfo>,
         Ok((
             r.get::<_, Json<_>>(0)?.0,
             MessageBody {
+                smime: r.get::<_, Option<Json<_>>>(3)?.map(|j| j.0),
                 text: r.get(1)?,
                 html: r.get(2)?,
                 missing: false,
@@ -318,7 +321,9 @@ pub fn set_folders(
             )));
         }
     }
-    conn.execute("DELETE FROM message_folders WHERE message = ?", [id.0])
+    conn.prepare_cached("DELETE FROM message_folders WHERE message = ?")
+        .db()?
+        .execute([id.0])
         .db()?;
     let mut add = conn
         .prepare_cached("INSERT OR IGNORE INTO message_folders (message, folder) VALUES (?, ?)")
@@ -348,7 +353,7 @@ macro_rules! message_columns {
          m.automated, m.size, b.text, b.html, m.reply_to,
          (SELECT json_group_array(folder) FROM (
              SELECT folder FROM message_folders WHERE message = m.id ORDER BY folder)),
-         m.body_missing, m.bcc_list, m.list_post"
+         m.body_missing, m.bcc_list, m.list_post, m.smime"
     };
 }
 
@@ -381,7 +386,7 @@ pub fn by_id(
         .db()?;
     stmt.query_row([id.0], |r| {
         let (meta, body) = read(r)?;
-        Ok((ThreadId(r.get(27)?), meta, body))
+        Ok((ThreadId(r.get(28)?), meta, body))
     })
     .optional()
     .db()
@@ -417,6 +422,7 @@ fn read(r: &Row<'_>) -> rusqlite::Result<(MessageMeta, MessageBody)> {
         size: r.get::<_, i64>(19)?.try_into().unwrap_or(0),
     };
     let body = MessageBody {
+        smime: r.get::<_, Option<Json<_>>>(27)?.map(|j| j.0),
         text: r.get(20)?,
         html: r.get(21)?,
         missing: r.get(24)?,

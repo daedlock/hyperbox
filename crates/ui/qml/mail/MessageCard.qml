@@ -13,6 +13,7 @@ T.Control {
 
     property url photoSource
     property string from
+    property string smime
     // The recipient line under the sender, such as "to you, Omar".
     property string email: qsTr("to you")
     property string time
@@ -733,6 +734,16 @@ T.Control {
                         text: root.from
                         Accessible.description: qsTr("Show sender")
                         onClicked: root.senderClicked(this)
+                    }
+                    Loader {
+                        active: root.smime !== ""
+                        visible: active
+                        sourceComponent: Badge {
+                            objectName: "messageSmime"
+                            tone: root.smime === "verified" ? "success" : root.smime === "invalid" ? "danger" : "warning"
+                            text: root.smime === "verified" ? qsTr("S/MIME verified")
+                                : root.smime === "invalid" ? qsTr("Invalid S/MIME") : qsTr("S/MIME untrusted")
+                        }
                     }
                     Badge {
                         objectName: "messageDraftBadge"

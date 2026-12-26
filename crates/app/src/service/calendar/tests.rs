@@ -902,6 +902,8 @@ fn app_starts_offline_after_upgrade_with_its_events() {
          UPDATE accounts SET settings = '{\"google_calendar\":true}';
          ALTER TABLE messages DROP COLUMN bcc_list;
          ALTER TABLE messages DROP COLUMN list_post;
+         ALTER TABLE messages DROP COLUMN smime;
+         ALTER TABLE threads DROP COLUMN smime;
          DROP TABLE calendar_reminders_fired;
          DROP TABLE calendar_seen;
          DROP TABLE calendar_seen_horizons;

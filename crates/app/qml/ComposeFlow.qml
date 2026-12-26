@@ -1179,10 +1179,12 @@ Item {
     // or a picked time in ms) and "Cancel if someone replies". They are part of the composition:
     // its draft and a pop out keep them.
     function choicesOf(button) {
-        return { remindDays: button.remindDays, remindAt: button.remindDate ? button.remindDate.getTime() : null,
+        return { sign: button.sign, remindDays: button.remindDays, remindAt: button.remindDate ? button.remindDate.getTime() : null,
                  cancelOnReply: button.cancelOnReply }
     }
     function restoreChoices(button, state) {
+        button.signDefault = Qt.binding(() => Composer.signDefault)
+        button.sign = state.sign ?? null
         button.remindDays = state.remindDays ?? 0
         button.remindDate = state.remindAt ? new Date(state.remindAt) : null
         button.cancelOnReply = !!state.cancelOnReply
@@ -1404,7 +1406,7 @@ Item {
             signature: flow.signatureUse(state),
             quoteInText: !!state.quoteInText, inlineFiles: inlineIds(state), filesAdded: !needsOriginal(state),
             at: options.at ? Math.floor(options.at.getTime() / 1000) : null,
-            remindAt: watch.remindAt, cancelOnReply: watch.cancelOnReply, undoMs
+            sign: state.sign, remindAt: watch.remindAt, cancelOnReply: watch.cancelOnReply, undoMs
         }))
     }
     // The fold of the reply box or the sheet into its countdown belongs to the undo window, so the

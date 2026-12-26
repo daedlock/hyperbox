@@ -168,6 +168,7 @@ mod tests {
 
     fn body(text: &str) -> MessageBody {
         MessageBody {
+            smime: None,
             text: Some(text.into()),
             html: None,
             missing: false,

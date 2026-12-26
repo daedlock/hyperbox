@@ -17,6 +17,7 @@ fn addr(name: Option<&str>, email: &str) -> Address {
 
 fn draft() -> Draft {
     Draft {
+        sign: None,
         from: Some(addr(Some("Zoë Ålund"), "zoe@example.com")),
         reply_to: vec![addr(Some("Trip desk"), "trips@example.com")],
         to: vec![

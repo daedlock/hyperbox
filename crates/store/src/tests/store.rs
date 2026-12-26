@@ -297,8 +297,13 @@ fn step_26_adds_the_list_address_and_keeps_every_message() {
     };
     // The schema 25 table: as this build's without the new column.
     let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute_batch("ALTER TABLE messages DROP COLUMN list_post; PRAGMA user_version = 25;")
-        .unwrap();
+    conn.execute_batch(
+        "ALTER TABLE messages DROP COLUMN list_post;
+         ALTER TABLE messages DROP COLUMN smime;
+         ALTER TABLE threads DROP COLUMN smime;
+         PRAGMA user_version = 25;",
+    )
+    .unwrap();
     drop(conn);
 
     let mut store = SqliteStore::open(&path).unwrap();
@@ -345,6 +350,7 @@ fn a_message_reads_back_as_saved() {
     meta.list_post = Some("trips@lists.example.com".into());
     meta.provider_thread = None;
     let body = MessageBody {
+        smime: None,
         text: Some("plain".into()),
         html: Some("<p>html</p>".into()),
         missing: false,
@@ -411,6 +417,7 @@ fn renaming_onto_a_header_keeps_the_cached_body_and_files() {
     let mut src = reply(f.account, "old", "a");
     src.attachments = vec![attachment(false)];
     let body = MessageBody {
+        smime: None,
         text: Some("Cached before the move".into()),
         html: Some("<p>Cached before the move</p>".into()),
         missing: false,

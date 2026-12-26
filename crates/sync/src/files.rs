@@ -462,6 +462,20 @@ impl Engine {
     }
 }
 
+/// Parts inside opaque CMS have no provider section number.
+pub(super) async fn opaque_part(
+    source: &dyn MailSource,
+    remote: &str,
+    part: &str,
+) -> Result<Vec<u8>> {
+    let raw = source.body(remote).await?;
+    let path = part.to_owned();
+    tokio::task::spawn_blocking(move || hyperbox_mime::part(&raw, &path))
+        .await
+        .map_err(|_| Error::Parse("Could not read the signed message.".into()))?
+        .ok_or_else(|| Error::NotFound("Signed attachment".into()))
+}
+
 /// Downloads one file into the cache, then tells everybody who waits.
 #[allow(clippy::too_many_arguments)]
 async fn transfer(
@@ -479,6 +493,9 @@ async fn transfer(
         moved.progress.send_replace((got, of));
     };
     let bytes = loop {
+        if info.part.starts_with("smime.") {
+            break opaque_part(&*source, &remote_id, &info.part).await;
+        }
         match source
             .fetch_attachment(&remote_id, &info.part, priority, progress)
             .await
@@ -726,7 +743,10 @@ async fn next_file(engine: &Engine, files: &Files) -> Result<Option<Key>> {
             failed.keys().cloned().collect::<HashSet<_>>()
         };
         let next = found.into_iter().find(|(message, info)| {
-            (files.may_prefetch)(info) && !failed.contains(&(*message, info.part.clone()))
+            // An opaque part would fetch the whole signed message regardless of the size limit.
+            !info.part.starts_with("smime.")
+                && (files.may_prefetch)(info)
+                && !failed.contains(&(*message, info.part.clone()))
         });
         if let Some((message, info)) = next {
             return Ok(Some((message, info.part)));

@@ -1092,6 +1092,22 @@ Item {
                     }
                 }
                 SettingRow {
+                    title: qsTr("Sign all messages with S/MIME")
+                    description: qsTr("Set up a certificate for each account under Accounts. If signing fails, the message stays in the Outbox.")
+                    note: Composer.signingError
+                    Switch {
+                        objectName: "signDefaultSwitch"
+                        text: qsTr("Sign all messages with S/MIME")
+                        hideLabel: true
+                        enabled: !Composer.signingBusy
+                        checked: Composer.signDefault
+                        onToggled: {
+                            Composer.changeSignDefault(checked)
+                            checked = Qt.binding(() => Composer.signDefault)
+                        }
+                    }
+                }
+                SettingRow {
                     title: qsTr("Undo send")
                     description: qsTr("How long sent mail waits, so you can take it back.")
                     Select {

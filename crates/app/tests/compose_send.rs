@@ -259,6 +259,7 @@ async fn an_html_forward_draft_survives_a_restart_and_sends_its_server_draft_mim
     let (meta, _) = newest(&engine, "Flight change for Friday").await;
     // A written HTML original with an inline image: the demo mail has none.
     let body = MessageBody {
+        smime: None,
         text: None,
         html: Some(
             "<html><body><table width=\"600\"><tr><td><img src=\"cid:logo@example.com\">\

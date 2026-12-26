@@ -352,7 +352,17 @@ pub struct Engine {
     inner: Arc<Inner>,
 }
 
+/// The app loads the selected identity from the keyring, off the GUI thread.
+pub trait SigningKeys: Send + Sync {
+    fn identity(
+        &self,
+        account: AccountId,
+        email: String,
+    ) -> hyperbox_core::contract::BoxFuture<'_, Result<hyperbox_mime::smime::Identity>>;
+}
+
 struct Inner {
+    signing_keys: std::sync::OnceLock<Arc<dyn SigningKeys>>,
     metered: tokio::sync::watch::Sender<bool>,
     power_saver: tokio::sync::watch::Sender<bool>,
     db: Db,
@@ -494,6 +504,7 @@ impl Engine {
             Arc::clone(&synced),
         ));
         let inner = Arc::new(Inner {
+            signing_keys: Default::default(),
             metered: Default::default(),
             power_saver: Default::default(),
             events: db.events.clone(),
@@ -603,6 +614,7 @@ impl Engine {
             calendar,
         } = session;
         let worker = Arc::new(Worker {
+            signing_keys: self.inner.signing_keys.get().cloned(),
             account,
             source: mail,
             submit,
@@ -942,6 +954,38 @@ impl Engine {
             .unwrap_or_default()
     }
 
+    /// Install before starting the first account.
+    pub fn set_signing_keys(&self, keys: Arc<dyn SigningKeys>) -> Result<()> {
+        self.inner
+            .signing_keys
+            .set(keys)
+            .map_err(|_| Error::Invalid("Signing keys already set.".into()))
+    }
+
+    pub async fn sign_default(&self) -> Result<bool> {
+        self.inner
+            .db
+            .call(|s| queue::sign_default(&s.queue.conn))
+            .await
+    }
+
+    pub async fn set_sign_default(&self, enabled: bool) -> Result<()> {
+        use queue::Db;
+        self.inner
+            .db
+            .call(move |s| {
+                s.queue
+                    .conn
+                    .execute(
+                        "UPDATE smime_default SET enabled = ? WHERE id = 1",
+                        [enabled],
+                    )
+                    .db()?;
+                Ok(())
+            })
+            .await
+    }
+
     /// Reads the store on a blocking thread, for the app's lists and the reader. It shares the
     /// engine's store: a read waits while a sync page (at most 200 Messages) is saved. The app
     /// can instead open its own read connection to the same database file (WAL).
@@ -973,6 +1017,9 @@ impl Engine {
             .get(&meta.account)
             .map(|r| Arc::clone(&r.worker.source))
             .ok_or_else(|| Error::Invalid("The account does not sync.".into()))?;
+        if part.starts_with("smime.") {
+            return files::opaque_part(&*source, &meta.remote_id, part).await;
+        }
         source.attachment(&meta.remote_id, part).await
     }
 

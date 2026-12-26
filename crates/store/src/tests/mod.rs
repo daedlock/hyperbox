@@ -158,6 +158,7 @@ fn mid(remote_id: &str) -> String {
 
 fn text(t: &str) -> MessageBody {
     MessageBody {
+        smime: None,
         text: Some(t.into()),
         html: None,
         missing: false,

@@ -139,11 +139,30 @@ impl Worker {
             };
             self.outbox_event(claimed.id, OutboxState::Sending);
             let (draft, message_id) = (claimed.draft.clone(), claimed.message_id.clone());
-            let built = tokio::task::spawn_blocking(move || {
-                hyperbox_mime::build(&draft, date, &message_id)
-            })
-            .await
-            .map_err(|e| Error::Storage(format!("a build task stopped: {e}")))?;
+            let built = async {
+                let identity = if draft.sign == Some(true) {
+                    let missing = || {
+                        Error::Invalid(
+                            "Set up an S/MIME certificate in Settings before sending.".into(),
+                        )
+                    };
+                    let keys = self.signing_keys.as_ref().ok_or_else(missing)?;
+                    let from = draft.from.as_ref().ok_or_else(missing)?;
+                    Some(keys.identity(account, from.email.clone()).await?)
+                } else {
+                    None
+                };
+                tokio::task::spawn_blocking(move || {
+                    let raw = hyperbox_mime::build(&draft, date, &message_id)?;
+                    match identity {
+                        Some(key) => key.sign(&raw),
+                        None => Ok(raw),
+                    }
+                })
+                .await
+                .map_err(|_| Error::Invalid("Could not prepare the message.".into()))?
+            }
+            .await;
             let result = match built {
                 Ok(raw) => {
                     let id = claimed.id;

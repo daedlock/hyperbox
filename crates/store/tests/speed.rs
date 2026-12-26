@@ -215,6 +215,7 @@ fn fill(store: &mut SqliteStore) {
                 size: 4000,
             };
             let body = MessageBody {
+                smime: None,
                 text: Some({
                     let count = 60 + rng.below(120);
                     words(&mut rng, count)

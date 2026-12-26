@@ -12,7 +12,7 @@ use crate::codec::{Json, role};
 use crate::{Db, text};
 
 const ROW: &str = "SELECT t.id, t.account, t.subject, t.senders, t.snippet, t.date, t.count,
-    t.unread, t.starred, t.automated, t.has_attachments";
+    t.unread, t.starred, t.automated, t.has_attachments, t.smime";
 /// `?1, ?2` is the end of the previous page, `?3` the page size. Clause values follow from `?4`.
 const AFTER_PAGE: &str = "(t.date, t.id) < (?1, ?2)";
 const NEWEST_FIRST: &str = "ORDER BY t.date DESC, t.id DESC";
@@ -40,6 +40,9 @@ pub fn threads(conn: &Connection, query: &Query, page: Page) -> Result<Vec<Threa
     for test in &mut plan.tests {
         if let Some(fts) = &test.fts {
             let n = fts_matches(conn, fts)?;
+            if n == 0 {
+                return Ok(Vec::new());
+            }
             sparse |= n <= SPARSE;
             test.scan_probes = n >= DENSE;
         }
@@ -166,6 +169,7 @@ pub(crate) struct Plan {
     pub(crate) tests: Vec<Test>,
     pub(crate) params: Vec<Value>,
     limit: usize,
+    thread_filter: String,
 }
 
 impl Plan {
@@ -176,6 +180,19 @@ impl Plan {
             Value::Integer(id.0),
             Value::Integer(page.limit.into()),
         ];
+        // Thread summaries can rule out a Message probe, but a match still
+        // needs every clause to hold for the same Message.
+        let mut thread_filter = String::new();
+        for clause in &query.clauses {
+            if !clause.negated {
+                match clause.term {
+                    Term::HasAttachment => thread_filter.push_str("t.has_attachments AND "),
+                    Term::Is(State::Unread) => thread_filter.push_str("t.unread AND "),
+                    Term::Is(State::Starred) => thread_filter.push_str("t.starred AND "),
+                    _ => {}
+                }
+            }
+        }
         let tests = query
             .clauses
             .iter()
@@ -185,6 +202,7 @@ impl Plan {
             tests,
             params,
             limit: page.limit as usize,
+            thread_filter,
         }
     }
 
@@ -203,8 +221,9 @@ impl Plan {
         format!(
             "{ROW} FROM (SELECT * FROM threads t WHERE {AFTER_PAGE} {NEWEST_FIRST}
                          LIMIT ?3 * {WINDOW_PER_ROW}) t
-             WHERE EXISTS (SELECT 1 FROM messages m WHERE m.thread = t.id AND {filter})
-             {NEWEST_FIRST} LIMIT ?3"
+             WHERE {}EXISTS (SELECT 1 FROM messages m WHERE m.thread = t.id AND {filter})
+             {NEWEST_FIRST} LIMIT ?3",
+            self.thread_filter
         )
     }
 
@@ -248,6 +267,7 @@ fn run(conn: &Connection, sql: &str, params: &[Value]) -> Result<Vec<ThreadRow>>
             starred: r.get(8)?,
             automated: r.get(9)?,
             has_attachments: r.get(10)?,
+            smime: r.get::<_, Option<Json<_>>>(11)?.map(|j| j.0),
         })
     })
     .db()?

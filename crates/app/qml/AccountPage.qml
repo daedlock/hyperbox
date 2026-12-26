@@ -1,4 +1,6 @@
 import QtQuick
+import QtQuick.Dialogs as Desktop
+import Hyperbox
 import QtQuick.Layouts
 import Hyperbox.Ui
 
@@ -691,6 +693,96 @@ SettingsPage {
         onSignatureRemoved: address => root.signatureRemoved(address)
         onSignatureWindowRequested: (address, name) => root.signatureWindowRequested(address, name)
         onImportClicked: root.importClicked()
+    }
+
+    SettingGroup {
+        id: smime
+        title: qsTr("S/MIME")
+        property string file
+        property string feedback
+        property bool saving: false
+        property real owner: root.account?.id ?? -1
+        onOwnerChanged: {
+            file = ""
+            feedback = ""
+            saving = false
+            passphrase.text = ""
+        }
+        Desktop.FileDialog {
+            id: certificate
+            title: qsTr("Choose a signing certificate")
+            nameFilters: [qsTr("PKCS#12 files (*.p12 *.pfx)")]
+            onAccepted: {
+                smime.file = String(selectedFile)
+                smime.feedback = ""
+                passphrase.text = ""
+                passphrase.input.forceActiveFocus()
+            }
+        }
+        Connections {
+            target: Composer
+            function onSmimeConfigured(account, ok) {
+                if (account !== smime.owner) return
+                smime.saving = false
+                smime.feedback = ok ? (smime.file ? qsTr("Certificate saved") : qsTr("Certificate removed"))
+                    : qsTr("Check the file, password, account address and system keyring.")
+                if (ok) smime.file = ""
+            }
+        }
+        SettingCard {
+            SettingRow {
+                title: qsTr("Signing certificate")
+                description: qsTr("Keep the PKCS#12 file in place. Hyperbox saves its path and password in your system keyring.")
+                note: smime.feedback
+                RowLayout {
+                    Button {
+                        objectName: "smimeChoose"
+                        text: qsTr("Choose file…")
+                        enabled: !smime.saving
+                        onClicked: certificate.open()
+                    }
+                    Button {
+                        objectName: "smimeRemove"
+                        text: smime.file ? qsTr("Cancel") : qsTr("Forget")
+                        enabled: !smime.saving
+                        onClicked: {
+                            passphrase.text = ""
+                            if (smime.file) smime.file = ""
+                            else {
+                                smime.saving = true
+                                Composer.configureSmime(smime.owner, "", "")
+                            }
+                        }
+                    }
+                }
+            }
+            SettingRow {
+                visible: smime.file !== ""
+                title: qsTr("Certificate password")
+                description: smime.file.split("/").pop()
+                RowLayout {
+                    TextField {
+                        id: passphrase
+                        objectName: "smimePassword"
+                        Layout.preferredWidth: Theme.px(160)
+                        label: qsTr("Certificate password")
+                        hideLabel: true
+                        echoMode: TextInput.Password
+                        readOnly: smime.saving
+                    }
+                    Button {
+                        objectName: "smimeSave"
+                        text: qsTr("Save")
+                        enabled: !smime.saving
+                        onClicked: {
+                            smime.saving = true
+                            Composer.configureSmime(smime.owner, smime.file, passphrase.text)
+                            passphrase.text = ""
+                        }
+                    }
+                }
+            }
+        }
     }
 
     SettingGroup {

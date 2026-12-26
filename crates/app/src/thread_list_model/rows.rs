@@ -33,10 +33,11 @@ pub(super) enum Role {
     Checked,
     Group,
     NoReply,
+    Smime,
 }
 
 impl Role {
-    pub(super) const ALL: [Role; 17] = [
+    pub(super) const ALL: [Role; 18] = [
         Role::ThreadId,
         Role::From,
         Role::Subject,
@@ -54,6 +55,7 @@ impl Role {
         Role::Checked,
         Role::Group,
         Role::NoReply,
+        Role::Smime,
     ];
 
     pub(super) fn id(self) -> i32 {
@@ -85,6 +87,7 @@ impl Role {
             Role::Checked => "checked",
             Role::Group => "group",
             Role::NoReply => "noReply",
+            Role::Smime => "smime",
         }
     }
 
@@ -111,6 +114,9 @@ impl Role {
             // The model knows the selection; `data()` answers it.
             Role::Checked => QVariant::from(&false),
             Role::Group => QVariant::from(&QString::from(row.group.as_str())),
+            Role::Smime => QVariant::from(&QString::from(thread.smime.as_ref().map_or("", |s| {
+                s.label(thread.senders.first().map_or("", |a| &a.email))
+            }))),
             Role::NoReply => QVariant::from(&row.no_reply),
         }
     }

@@ -111,6 +111,8 @@ RowLayout {
     // A reply: "Cancel if someone replies" shows under Send later.
     property bool canCancelOnReply: false
     property bool cancelOnReply: false
+    property bool signDefault: false
+    property var sign: null
 
     // When the reminder is due for a send at `sendAt` (a Date, or null for now); null for none.
     function remindFor(sendAt) {
@@ -123,6 +125,7 @@ RowLayout {
         remindDays = 0
         remindDate = null
         cancelOnReply = false
+        sign = null
     }
     function chooseRemind(days) {
         remindDate = null
@@ -310,6 +313,17 @@ RowLayout {
                 onTriggered: root.sendAndArchiveClicked()
             }
             MenuSeparator { visible: root.canArchive; height: visible ? implicitHeight : 0 }
+            MenuItem {
+                objectName: "smimeSign"
+                checkable: true
+                checked: root.sign ?? root.signDefault
+                text: qsTr("Sign with S/MIME")
+                onTriggered: {
+                    root.sign = !(root.sign ?? root.signDefault)
+                    checked = Qt.binding(() => root.sign ?? root.signDefault)
+                }
+            }
+            MenuSeparator {}
             MenuText { text: qsTr("Send later") }
             Preset { key: "laterToday" }
             Preset { key: "evening" }

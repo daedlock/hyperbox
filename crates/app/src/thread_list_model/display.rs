@@ -388,6 +388,7 @@ pub(super) fn virtual_row(
         count: u32::try_from(items.len()).unwrap_or(u32::MAX),
         senders,
         automated: items.iter().all(|i| i.automated),
+        smime: None,
         has_attachments: items.iter().any(|i| i.files),
         ..row.clone()
     }
@@ -479,6 +480,7 @@ mod tests {
                 unread: false,
                 starred: false,
                 automated: false,
+                smime: None,
                 has_attachments: false,
             },
             from: sender.into(),

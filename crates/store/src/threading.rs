@@ -85,11 +85,9 @@ pub fn place(
     let mut linked = linked.into_iter();
     let Some(target) = linked.next() else {
         return conn
-            .query_row(
-                "INSERT INTO threads (account) VALUES (?) RETURNING id",
-                [meta.account.0],
-                |r| r.get(0).map(ThreadId),
-            )
+            .prepare_cached("INSERT INTO threads (account) VALUES (?) RETURNING id")
+            .db()?
+            .query_row([meta.account.0], |r| r.get(0).map(ThreadId))
             .db();
     };
     for other in linked {
@@ -115,10 +113,11 @@ pub fn refresh(conn: &Connection, thread: ThreadId) -> Result<()> {
         starred: bool,
         automated: bool,
         has_attachments: bool,
+        smime: Option<String>,
     }
     let mut stmt = conn
         .prepare_cached(
-            "SELECT subject, sender, snippet, date, seen, starred, automated, has_attachments
+            "SELECT subject, sender, snippet, date, seen, starred, automated, has_attachments, smime
              FROM messages WHERE thread = ? ORDER BY date, id",
         )
         .db()?;
@@ -133,6 +132,7 @@ pub fn refresh(conn: &Connection, thread: ThreadId) -> Result<()> {
                 starred: r.get(5)?,
                 automated: r.get(6)?,
                 has_attachments: r.get(7)?,
+                smime: r.get(8)?,
             })
         })
         .db()?
@@ -155,7 +155,7 @@ pub fn refresh(conn: &Connection, thread: ThreadId) -> Result<()> {
     }
     conn.prepare_cached(
         "UPDATE threads SET date = ?, subject = ?, senders = ?, snippet = ?, count = ?,
-         unread = ?, starred = ?, automated = ?, has_attachments = ? WHERE id = ?",
+         unread = ?, starred = ?, automated = ?, has_attachments = ?, smime = ? WHERE id = ?",
     )
     .db()?
     .execute(params![
@@ -168,6 +168,7 @@ pub fn refresh(conn: &Connection, thread: ThreadId) -> Result<()> {
         rows.iter().any(|r| r.starred),
         rows.iter().all(|r| r.automated),
         rows.iter().any(|r| r.has_attachments),
+        last.smime,
         thread.0,
     ])
     .db()?;

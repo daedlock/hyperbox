@@ -448,6 +448,11 @@ const MIGRATIONS: &[Migration] = &[
     // 27: Twelve account colors. Tones 5 … 8 were rings in the colors of 1 … 4 and now name new
     // colors: an account with a ring (or a tone out of range) takes a free color. Frozen in `m27`.
     Code(m27::upgrade),
+    // 28: A NULL result means no signature has been checked.
+    Sql(r#"
+    ALTER TABLE messages ADD COLUMN smime TEXT;
+    ALTER TABLE threads ADD COLUMN smime TEXT;
+    "#),
 ];
 
 /// The schema version this build writes.

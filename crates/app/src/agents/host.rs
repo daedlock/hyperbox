@@ -747,7 +747,10 @@ impl Host for AppHost {
     ) -> Result<Value> {
         let own = self.own_addresses();
         let own_copy = own.clone();
-        let now = self.s().now.unwrap_or_else(|| now_ms() / 1000);
+        let now = match self.s().now {
+            Some(now) => now,
+            None => now_ms() / 1000,
+        };
         let needle = text.trim().replace('"', "");
         if needle.is_empty() {
             return Ok(json!({"people": []}));
@@ -1625,6 +1628,7 @@ mod tests {
         };
         let (closed, open) = (add("home@example.com"), add("work@example.com"));
         let body = MessageBody {
+            smime: None,
             text: Some("The offer".into()),
             html: None,
             missing: false,

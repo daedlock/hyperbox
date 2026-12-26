@@ -116,6 +116,8 @@ async fn edit_queued_offline_before_v16_is_sent_once_after_the_upgrade() {
             "ALTER TABLE calendar_actions DROP COLUMN recurrence_id;
              ALTER TABLE messages DROP COLUMN bcc_list;
              ALTER TABLE messages DROP COLUMN list_post;
+             ALTER TABLE messages DROP COLUMN smime;
+             ALTER TABLE threads DROP COLUMN smime;
              DROP TABLE calendar_reminders_fired;
              DROP TABLE calendar_seen;
              DROP TABLE calendar_seen_horizons;

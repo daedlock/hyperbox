@@ -312,6 +312,7 @@ mod tests {
 
     fn text(text: &str) -> MessageBody {
         MessageBody {
+            smime: None,
             text: Some(text.into()),
             html: None,
             missing: false,
@@ -319,6 +320,7 @@ mod tests {
     }
 
     const MISSING: MessageBody = MessageBody {
+        smime: None,
         text: None,
         html: None,
         missing: true,

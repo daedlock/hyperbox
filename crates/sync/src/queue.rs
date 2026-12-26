@@ -306,6 +306,12 @@ impl Queue {
         // A cache that any version may lack or ignore: no version, so an older Hyperbox still
         // opens the file.
         tx.execute_batch(crate::sent_bodies::SCHEMA).db()?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS smime_default (
+            id INTEGER PRIMARY KEY CHECK(id = 1), enabled INTEGER NOT NULL
+        ); INSERT OR IGNORE INTO smime_default VALUES (1, 0);",
+        )
+        .db()?;
         tx.execute(
             "UPDATE outbox SET state = 'failed', error = ?, submitting = 0 WHERE state = 'sending' AND submitting",
             [Error::SendUnconfirmed.to_string()],
@@ -1092,11 +1098,23 @@ fn count(n: i64) -> u64 {
     u64::try_from(n).unwrap_or(0)
 }
 
+pub(crate) fn sign_default(conn: &Connection) -> Result<bool> {
+    conn.query_row("SELECT enabled FROM smime_default WHERE id = 1", [], |r| {
+        r.get(0)
+    })
+    .db()
+}
+
 /// One Outbox Message, its attachments in `outbox_files`.
 pub(crate) fn insert_outbox(
     tx: &rusqlite::Transaction<'_>,
     mut new: NewOutbox,
 ) -> Result<OutboxId> {
+    // Resolve once, including calendar mail. A preference change must never
+    // turn a signed scheduled message or retry into unsigned mail.
+    if new.draft.sign.is_none() && sign_default(tx)? {
+        new.draft.sign = Some(true);
+    }
     let files = std::mem::take(&mut new.draft.attachments);
     let id: i64 = tx
         .query_row(

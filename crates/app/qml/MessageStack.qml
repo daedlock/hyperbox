@@ -934,6 +934,7 @@ ColumnLayout {
             // would load hidden for a message nobody opened.
             onCollapsedChanged: if (ready) root.bodyClosed(messageId, collapsed)
             unread: root.planUnread.has(messageId)
+            smime: message?.smime ?? ""
             from: message ? message.from : ""
             photoSource: senderPhoto.source
             SenderPhoto {

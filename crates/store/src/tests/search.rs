@@ -42,6 +42,7 @@ fn corpus() -> Corpus {
     receipt.flags.seen = true;
     receipt.date = JAN_1_2026 - 1;
     let html = MessageBody {
+        smime: None,
         text: None,
         html: Some(
             "<style>.gate { color: red }</style><p class=\"lisbon\">Thanks for your \

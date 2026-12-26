@@ -51,6 +51,15 @@ struct Candidate {
 /// length. `None` when the message cannot be parsed or does not fit without every part.
 pub(crate) fn split(raw: &[u8], fits: impl Fn(usize) -> bool) -> Option<Split> {
     let message = MessageParser::default().parse(raw)?;
+    // Graph rebuilds the skeleton on upload. Splitting a signed entity would
+    // silently invalidate its signature, so require a single MIME submission.
+    if message
+        .content_type()
+        .and_then(|ct| ct.subtype())
+        .is_some_and(|s| s.eq_ignore_ascii_case("signed"))
+    {
+        return None;
+    }
     let mut boundary = vec![None; message.parts.len()];
     for part in &message.parts {
         if let PartType::Multipart(children) = &part.body {
@@ -198,6 +207,16 @@ fn range(raw: &[u8], header: usize, boundary: &str) -> Option<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signed_messages_are_never_split_for_upload() {
+        let raw = message(&[0; 2048], &[], &[]);
+        let signed =
+            String::from_utf8(raw)
+                .unwrap()
+                .replacen("multipart/mixed", "multipart/signed", 1);
+        assert!(split(signed.as_bytes(), |_| true).is_none());
+    }
 
     fn b64(bytes: &[u8]) -> String {
         let text = STANDARD.encode(bytes);

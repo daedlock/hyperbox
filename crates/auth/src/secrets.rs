@@ -32,6 +32,8 @@ pub enum SecretKind {
     /// This install's key for the signature image host. It belongs to the install: the app
     /// keeps it under [`INSTALL_SECRETS`].
     ImageHostKey,
+    /// Local PKCS#12 path and passphrase. Never export with sign-ins.
+    Smime,
 }
 
 /// The id the booking key is kept under: no Account has it (store ids start at 1).
@@ -50,7 +52,7 @@ impl From<GrantId> for SecretKind {
 }
 
 impl SecretKind {
-    /// Every kind that belongs to an Account.
+    /// Account sign-ins that can move to another device.
     pub const OF_ACCOUNT: [SecretKind; 7] = [
         SecretKind::Password,
         SecretKind::CalendarPassword,
@@ -73,6 +75,7 @@ impl SecretKind {
             SecretKind::Password => "password",
             SecretKind::CalendarPassword => "calendar-password",
             SecretKind::BookingKey => "booking-api-key",
+            SecretKind::Smime => "smime-identity",
             SecretKind::ImageHostKey => "image-host-key",
         }
     }

@@ -101,6 +101,7 @@ impl Signals {
 const STREAMED: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub struct Worker {
+    pub signing_keys: Option<Arc<dyn crate::SigningKeys>>,
     pub account: AccountId,
     pub source: Arc<dyn MailSource>,
     pub submit: Arc<dyn MailSubmission>,

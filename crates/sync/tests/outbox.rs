@@ -2050,3 +2050,27 @@ async fn a_page_cut_off_mid_way_names_no_copy() {
     );
     assert_eq!(copies_told(&t.events()), [(id, stored.id, thread)]);
 }
+
+#[tokio::test(start_paused = true)]
+async fn signing_is_frozen_on_queue_and_never_falls_back_to_unsigned_mail() {
+    let t = online(gmail_account()).await;
+    assert!(!t.engine.sign_default().await.unwrap());
+    t.engine.set_sign_default(true).await.unwrap();
+    let id = t.engine.send(t.account, draft(), None, None).await.unwrap();
+    let mut explicit = draft();
+    explicit.sign = Some(false);
+    t.engine
+        .send(t.account, explicit, None, None)
+        .await
+        .unwrap();
+    t.engine.set_sign_default(false).await.unwrap();
+    run_for(12).await;
+    let rows = t.engine.outbox().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, id);
+    assert!(matches!(&rows[0].state, OutboxState::Failed(reason) if reason.contains("S/MIME")));
+    assert_eq!(t.fake.script().sent.len(), 1);
+    t.engine.send_now(id).await.unwrap();
+    run_for(2).await;
+    assert_eq!(t.fake.script().sent.len(), 1);
+}

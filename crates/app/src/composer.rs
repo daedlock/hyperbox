@@ -35,7 +35,20 @@ pub mod qobject {
         #[qproperty(QString, outbox_done_json, READ, NOTIFY, cxx_name = "outboxDoneJson")]
         #[qproperty(QString, drafts_json, READ, NOTIFY, cxx_name = "draftsJson")]
         #[qproperty(QString, owned_drafts_json, READ, NOTIFY, cxx_name = "ownedDraftsJson")]
+        #[qproperty(bool, sign_default, READ, NOTIFY, cxx_name = "signDefault")]
+        #[qproperty(bool, signing_busy, READ, NOTIFY, cxx_name = "signingBusy")]
+        #[qproperty(QString, signing_error, READ, NOTIFY, cxx_name = "signingError")]
         type Composer = super::ComposerRust;
+
+        #[qinvokable]
+        #[cxx_name = "changeSignDefault"]
+        fn change_sign_default(self: Pin<&mut Composer>, enabled: bool);
+        #[qinvokable]
+        #[cxx_name = "configureSmime"]
+        fn configure_smime(self: &Composer, account: i64, file: &QString, password: &QString);
+        #[qsignal]
+        #[cxx_name = "smimeConfigured"]
+        fn smime_configured(self: Pin<&mut Composer>, account: i64, ok: bool);
 
         #[qsignal]
         #[cxx_name = "draftSaved"]
@@ -338,6 +351,9 @@ const SUGGESTIONS: usize = 6;
 const SEARCH_PEOPLE: usize = 5;
 
 pub struct ComposerRust {
+    sign_default: bool,
+    signing_busy: bool,
+    signing_error: QString,
     outbox_json: QString,
     outbox_done_json: QString,
     drafts_json: QString,
@@ -351,6 +367,9 @@ pub struct ComposerRust {
 impl Default for ComposerRust {
     fn default() -> Self {
         Self {
+            sign_default: false,
+            signing_busy: true,
+            signing_error: QString::default(),
             outbox_json: QString::from("[]"),
             outbox_done_json: QString::from("[]"),
             drafts_json: QString::from("[]"),
@@ -595,6 +614,7 @@ fn to_json(value: &impl Serialize) -> String {
 
 impl cxx_qt::Initialize for qobject::Composer {
     fn initialize(mut self: Pin<&mut Self>) {
+        self.as_mut().signing_preference(None);
         let (tx, rx) = mpsc::unbounded_channel();
         self.as_mut().rust_mut().outbox_actions = Some(tx.clone());
         let reread = Arc::new(Notify::new());
@@ -671,6 +691,52 @@ impl cxx_qt::Initialize for qobject::Composer {
 }
 
 impl qobject::Composer {
+    fn change_sign_default(self: Pin<&mut Self>, enabled: bool) {
+        if !self.signing_busy {
+            self.signing_preference(Some(enabled));
+        }
+    }
+
+    fn signing_preference(mut self: Pin<&mut Self>, choice: Option<bool>) {
+        self.as_mut().rust_mut().signing_busy = true;
+        self.as_mut().signing_busy_changed();
+        let qt = self.qt_thread();
+        let s = service();
+        s.spawn_change(async move {
+            let result = match choice {
+                Some(enabled) => s.engine.set_sign_default(enabled).await.map(|()| enabled),
+                None => s.engine.sign_default().await,
+            };
+            let _ = qt.queue(move |mut composer| {
+                if let Ok(enabled) = result {
+                    composer.as_mut().rust_mut().sign_default = enabled;
+                    composer.as_mut().sign_default_changed();
+                    composer.as_mut().rust_mut().signing_error = QString::default();
+                } else {
+                    composer.as_mut().rust_mut().signing_error =
+                        QString::from("Could not access the signing preference. Try again.");
+                }
+                composer.as_mut().signing_error_changed();
+                composer.as_mut().rust_mut().signing_busy = false;
+                composer.signing_busy_changed();
+            });
+        });
+    }
+
+    fn configure_smime(&self, account: i64, file: &QString, password: &QString) {
+        let qt = self.qt_thread();
+        let s = service();
+        let password = zeroize::Zeroizing::new(password.to_string());
+        let file = file.to_string();
+        s.spawn_change(async move {
+            let ok = s
+                .configure_smime(AccountId(account), file, password)
+                .await
+                .is_ok();
+            let _ = qt.queue(move |composer| composer.smime_configured(account, ok));
+        });
+    }
+
     fn send_limit(&self, account: i64) -> i32 {
         let limit = match service().account(AccountId(account)) {
             Some(a) => {
@@ -1035,6 +1101,11 @@ async fn send_composition(s: &Service, json: &str) -> Result<Queued> {
             }
         }
     }
+    let sign = match state.get("sign") {
+        Some(serde_json::Value::Bool(enabled)) => Some(*enabled),
+        Some(serde_json::Value::Null) | None => None,
+        _ => return Err(Error::Invalid("Check the S/MIME signing choice.".into())),
+    };
     let options: SendOptions = serde_json::from_value(state.clone()).unwrap_or_else(|e| {
         log::warn!("the send options did not read: {e}");
         SendOptions::default()
@@ -1065,6 +1136,7 @@ async fn send_composition(s: &Service, json: &str) -> Result<Queued> {
     let mut draft = request
         .draft(original.as_ref().map(|o| (&o.meta, &o.body)), offset)
         .map_err(Error::Invalid)?;
+    draft.sign = sign;
     draft.from = Some(sender::from(&record, request.from.as_deref()));
     // A reply keeps its provider thread and marks the Message it answers; a reply
     // from another Account is a new Message to the same people.

@@ -280,6 +280,7 @@ mod tests {
 
     fn text(text: &str) -> String {
         snippet(&MessageBody {
+            smime: None,
             text: Some(text.into()),
             html: None,
             missing: false,
@@ -288,6 +289,7 @@ mod tests {
 
     fn html(html: &str) -> String {
         snippet(&MessageBody {
+            smime: None,
             text: None,
             html: Some(html.into()),
             missing: false,
@@ -399,6 +401,7 @@ mod tests {
     #[test]
     fn prefers_text_but_uses_html_when_text_is_blank() {
         let body = MessageBody {
+            smime: None,
             text: Some(" \n".into()),
             html: Some("<b>Bold</b> move".into()),
             missing: false,

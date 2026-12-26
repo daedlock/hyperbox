@@ -403,9 +403,31 @@ pub struct MessageMeta {
     pub size: u64,
 }
 
+/// Result at the time the MIME body was received. Only Verified binds the
+/// certificate to a single From address. Never infer this from mail headers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Smime {
+    Verified(String),
+    Untrusted,
+    Invalid,
+}
+
+impl Smime {
+    /// A provider can refresh the summary independently of the cached body.
+    pub fn label(&self, from: &str) -> &'static str {
+        match self {
+            Self::Verified(email) if email == from => "verified",
+            Self::Verified(_) | Self::Untrusted => "untrusted",
+            Self::Invalid => "invalid",
+        }
+    }
+}
+
 /// A Message's body, parsed from the raw MIME.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageBody {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smime: Option<Box<Smime>>,
     pub text: Option<String>,
     /// The HTML part as sent. Sanitizing and blocking remote content is the reader's job.
     pub html: Option<String>,
@@ -417,6 +439,9 @@ pub struct MessageBody {
 /// A Thread as a mail list shows it: one row.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadRow {
+    /// Applies only to the newest message, like the snippet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smime: Option<Box<Smime>>,
     pub id: ThreadId,
     pub account: AccountId,
     /// The oldest Message's subject.
@@ -441,6 +466,9 @@ pub struct ThreadRow {
 /// Outbox.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {
+    /// None follows the signing preference until the draft enters the Outbox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign: Option<bool>,
     /// Required to build: the sync engine fills it from the Account.
     pub from: Option<Address>,
     pub reply_to: Vec<Address>,

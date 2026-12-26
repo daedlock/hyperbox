@@ -48,6 +48,7 @@ ThreadRowLayout {
     // An Automated Message: dimmed so people stand out.
     property bool automated: false
     property bool attachment: false
+    property string smime
     // A filled star in the meta column; full strength in a dimmed row, as the account dot.
     property bool starred: false
     // The list is in multi-select: the lead column shows a checkbox, and `checked` selects.
@@ -103,7 +104,7 @@ ThreadRowLayout {
         + (status === "failed" || status === "notSent" ? qsTr(". Not sent") : status === "sending" ? qsTr(". Sending")
             : status === "countdown" ? qsTr(". Sending soon") : status === "queued" ? qsTr(". Queued") : status === "draft" ? qsTr(". Draft")
             : status === "waiting" ? qsTr(". Waiting for sign-in") : status === "noReply" ? qsTr(". No reply yet") : "")
-    Accessible.description: row.exactTime
+    Accessible.description: row.exactTime + (smime ? qsTr(". Latest message S/MIME signature %1").arg(smime) : "")
     Accessible.selected: multiselect ? checked : highlighted
 
     background: Rectangle {
@@ -283,6 +284,16 @@ ThreadRowLayout {
     ]
 
     metaItems: [
+        Loader {
+            active: row.smime !== ""
+            visible: active
+            sourceComponent: Label {
+                objectName: "rowSmime"
+                style: Theme.text.caption
+                text: row.smime === "verified" ? qsTr("Verified") : row.smime === "invalid" ? qsTr("Invalid") : qsTr("Untrusted")
+                color: row.smime === "verified" ? Theme.success : row.smime === "invalid" ? Theme.danger : Theme.warning
+            }
+        },
         Icon {
             visible: row.attachment
             name: "paperclip"

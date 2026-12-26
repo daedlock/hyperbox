@@ -21,6 +21,7 @@
 
 mod automated;
 mod build;
+mod entity;
 mod flowed;
 pub mod headers;
 mod imip;
@@ -30,6 +31,7 @@ mod snippet;
 
 pub use automated::{automated, automated_header, list_post};
 pub use build::{build, is_address};
+pub use entity::entity;
 pub use imip::{Authentication, Invitation, authentication, invitation};
 pub use original::Original;
 pub use parse::{ContentPart, content_parts, parse, parse_draft, part};

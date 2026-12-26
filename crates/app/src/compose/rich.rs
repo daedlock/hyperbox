@@ -931,12 +931,16 @@ fn decode(text: &str) -> String {
             .bytes()
             .take_while(|b| b.is_ascii_alphanumeric() || *b == b'#')
             .count();
-        let name = &rest[1..1 + name_len];
-        match entity(name) {
+        let mut end = 1 + name_len;
+        let next = rest.as_bytes().get(end);
+        if next == Some(&b';') {
+            end += 1;
+        }
+        // `&copy=1` in a link is a query, not a sign.
+        match hyperbox_mime::entity(&rest[1..end]).filter(|_| next != Some(&b'=')) {
             Some(c) => {
                 out.push(c);
-                let end = 1 + name_len;
-                rest = &rest[end + usize::from(rest.as_bytes().get(end) == Some(&b';'))..];
+                rest = &rest[end..];
             }
             None => {
                 out.push('&');
@@ -946,51 +950,6 @@ fn decode(text: &str) -> String {
     }
     out.push_str(rest);
     out
-}
-
-fn entity(name: &str) -> Option<char> {
-    if let Some(number) = name.strip_prefix('#') {
-        let code = match number.strip_prefix(['x', 'X']) {
-            Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-            None => number.parse().ok()?,
-        };
-        // A reference to nothing, a surrogate or past Unicode reads as the replacement character.
-        return Some(
-            char::from_u32(code)
-                .filter(|c| *c != '\0')
-                .unwrap_or('\u{fffd}'),
-        );
-    }
-    Some(match name {
-        "nbsp" => '\u{a0}',
-        "amp" => '&',
-        "lt" => '<',
-        "gt" => '>',
-        "quot" => '"',
-        "apos" => '\'',
-        "lsquo" => '‘',
-        "rsquo" => '’',
-        "ldquo" => '“',
-        "rdquo" => '”',
-        "ndash" => '–',
-        "mdash" => '—',
-        "hellip" => '…',
-        "bull" => '•',
-        "middot" => '·',
-        "copy" => '©',
-        "reg" => '®',
-        "trade" => '™',
-        "euro" => '€',
-        "pound" => '£',
-        "times" => '×',
-        "ensp" => '\u{2002}',
-        "emsp" => '\u{2003}',
-        "thinsp" => '\u{2009}',
-        "zwnj" => '\u{200c}',
-        "zwj" => '\u{200d}',
-        "shy" => '\u{ad}',
-        _ => return None,
-    })
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1401,6 +1360,20 @@ mod tests {
 
     fn text(html: &str) -> String {
         Rich::parse(html).text()
+    }
+
+    /// Old mail programs and newsletters write accents as names, and Windows-1252 as numbers; a
+    /// quote must not show the code. A link's `&copy=` is a query.
+    #[test]
+    fn accents_and_old_windows_references_decode() {
+        assert_eq!(
+            decode("caf&eacute; don&#146;t &Uuml;ber &ccaron; &copy 2026 &bogus; &"),
+            "café don’t Über č © 2026 &bogus; &"
+        );
+        assert_eq!(
+            decode("https://example.com/?a=1&copy=2&order=3&amp;reg=4"),
+            "https://example.com/?a=1&copy=2&order=3&reg=4"
+        );
     }
 
     #[test]

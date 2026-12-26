@@ -73,6 +73,12 @@ FocusScope {
         onPasswordRequired: root.passwordAsked = true
     }
 
+    LockedPdfPages {
+        id: locked
+        source: root.password === "" ? "" : pdf.source
+        password: root.password
+    }
+
     ListView {
         id: pages
         anchors.fill: parent
@@ -112,14 +118,34 @@ FocusScope {
                 radius: 0
                 color: "white" // the page's own paper, content: not a theme color
 
-                PdfPageImage {
-                    id: image
+                Loader {
                     anchors.fill: parent
-                    document: pdf
-                    currentFrame: pageItem.index
-                    asynchronous: true
-                    fillMode: Image.PreserveAspectFit
-                    sourceSize.width: Math.round(paper.width * Screen.devicePixelRatio)
+                    sourceComponent: root.password === "" ? pageOfFile : lockedPage
+                }
+                // Qt PDF's image plugin opens its own copy of the file and its own document for each
+                // job. PdfPageImage hands `pdf` and its file to the image reader thread, which went on
+                // reading both after the previewer had closed.
+                Component {
+                    id: pageOfFile
+                    Image {
+                        source: pdf.source
+                        currentFrame: pageItem.index
+                        asynchronous: true
+                        fillMode: Image.PreserveAspectFit
+                        sourceSize.width: Math.round(paper.width * Screen.devicePixelRatio)
+                    }
+                }
+                // The plugin takes no password. This page opens its own document too. No cache: no other
+                // viewer asks for its address again.
+                Component {
+                    id: lockedPage
+                    Image {
+                        source: locked.address === "" ? "" : locked.address + pageItem.index
+                        cache: false
+                        asynchronous: true
+                        fillMode: Image.PreserveAspectFit
+                        sourceSize.width: Math.round(paper.width * Screen.devicePixelRatio)
+                    }
                 }
                 Shape {
                     anchors.fill: parent

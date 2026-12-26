@@ -52,6 +52,7 @@ fn main() {
     unsafe {
         CxxQtBuilder::new_qml_module(module)
             .qt_module("Quick")
+            .qt_module("Pdf")
             .file("src/fonts.rs")
             .file("src/keymap.rs")
             .cpp_file("cpp/fonts.cpp")
@@ -61,6 +62,7 @@ fn main() {
             .cpp_files(["cpp/graphics.h", "cpp/graphics.cpp"])
             .cpp_files(["cpp/gesturesink.h", "cpp/gesturesink.cpp"])
             .cpp_files(["cpp/keylabel.h", "cpp/keylabel.cpp"])
+            .cpp_files(["cpp/lockedpdfpages.h", "cpp/lockedpdfpages.cpp"])
             .cpp_files(["cpp/relativetime.h", "cpp/relativetime.cpp"])
             .cpp_files(["cpp/richtextformatter.h", "cpp/richtextformatter.cpp"])
             .cpp_files(["cpp/wheelsource.h", "cpp/wheelsource.cpp"])

@@ -37,15 +37,32 @@ ColumnLayout {
         front.days.itemAt(offset + value.getDate() - 1)?.forceActiveFocus(Qt.TabFocusReason)
     }
     property Item front: first
+    property Item second: null
+    property Item third: null
+    function ensureNeighbors() {
+        if (!second) second = daysComponent.createObject(pages, { visible: false })
+        if (!third) third = daysComponent.createObject(pages, { visible: false })
+    }
     Component.onCompleted: {
         first.month = month
-        prepareSoon.restart()
+        if (visible) {
+            ensureNeighbors()
+            prepareSoon.restart()
+        }
+    }
+    onVisibleChanged: {
+        if (visible) {
+            ensureNeighbors()
+            prepareSoon.restart()
+        }
     }
     // The months before and after the one on the screen are built while the mini month rests, so
     // a month step (M17) shows a page that is built already: building 42 days costs about 2 ms.
+    // While the calendar page stays hidden at startup, only the current month is built.
     function monthFrom(step) { return new Date(front.month.getFullYear(), front.month.getMonth() + step, 1, 12) }
     function prepare() {
-        if (incoming.running || outgoing.running) return
+        if (!visible || incoming.running || outgoing.running) return
+        ensureNeighbors()
         const all = [first, second, third]
         const wanted = [monthFrom(-1), monthFrom(1)]
         const held = wanted.map(m => all.find(p => p !== front && p.month.getTime() === m.getTime()) ?? null)
@@ -61,6 +78,11 @@ ColumnLayout {
     onMonthChanged: {
         const from = front
         if (from.month.getTime() === month.getTime()) return
+        if (!visible) {
+            from.month = month
+            return
+        }
+        ensureNeighbors()
         const all = [first, second, third]
         const to = all.find(p => p !== from && p.month.getTime() === month.getTime())
             ?? all.find(p => p !== from && !p.visible) ?? (from === first ? second : first)
@@ -118,9 +140,8 @@ ColumnLayout {
         Gestures.onWheelStepped: steps => mini.monthStepped(-steps)
         property real swiped: 0
         Days { id: first }
-        Days { id: second; visible: false }
-        Days { id: third; visible: false }
     }
+    Component { id: daysComponent; Days {} }
 
     component Days: Item {
         id: page

@@ -29,14 +29,14 @@ Text {
     // shorter than the font (14 px Geist in a 16 px line), which is higher. Chrome rounds ascent and
     // descent to whole pixels and puts the baseline at floor(half-leading) + ascent, so baselines
     // land on whole pixels. This moves the glyphs there, with a transform, so the layout size does
-    // not change.
-    readonly property int _ascent: Math.round(metrics.ascent)
-    readonly property int _halfLeading: Math.floor((lineHeight - _ascent - Math.round(metrics.descent)) / 2)
-    readonly property real _qtBaseline: Math.min(metrics.ascent, lineHeight - metrics.descent)
+    // not change. Metrics come from `style` (shared per TextStyle instead of a FontMetrics per
+    // Label); a Label that overrides `font.pixelSize` scales those metrics linearly.
+    readonly property real _scale: style && style.font.pixelSize > 0 && font.pixelSize !== style.font.pixelSize
+        ? font.pixelSize / style.font.pixelSize : 1
+    readonly property real _rawAscent: (style?.ascent ?? font.pixelSize) * _scale
+    readonly property real _rawDescent: (style?.descent ?? 0) * _scale
+    readonly property int _ascent: Math.round(_rawAscent)
+    readonly property int _halfLeading: Math.floor((lineHeight - _ascent - Math.round(_rawDescent)) / 2)
+    readonly property real _qtBaseline: Math.min(_rawAscent, lineHeight - _rawDescent)
     transform: Translate { y: root._halfLeading + root._ascent - root._qtBaseline }
-
-    FontMetrics {
-        id: metrics
-        font: root.font
-    }
 }

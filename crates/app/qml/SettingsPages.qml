@@ -130,40 +130,40 @@ Item {
     // may change before the answer comes.
     property string fixing
     // Something here wants the keyboard: Esc and the mail's keys stay here.
-    readonly property bool busy: adding || fileShown || removeDialog.visible || agentPage.removeDialog.visible
+    readonly property bool busy: adding || fileShown || removeDialog.visible || (agentPageHost.item?.removeDialog.visible === true)
         || accountDrag.active
         || stack.currentItem === keyboardPage && keyboardPage.wantsEsc
         || stack.currentItem === bookingPage && bookingPage.busy
 
     // For the tests.
-    readonly property alias themeControl: themeControl
-    readonly property alias styleControl: styleControl
-    readonly property alias layoutControl: layoutControl
-    readonly property alias densityControl: densityControl
-    readonly property alias accountStyleControl: accountStyleControl
-    readonly property alias motionControl: motionControl
-    readonly property alias windowControl: windowControl
-    readonly property alias remoteImages: remoteImages
-    readonly property alias loginSwitch: loginSwitch
-    readonly property alias accountList: accountList
+    readonly property var themeControl: appearancePageHost.item?.themeControl ?? null
+    readonly property var styleControl: appearancePageHost.item?.styleControl ?? null
+    readonly property var layoutControl: appearancePageHost.item?.layoutControl ?? null
+    readonly property var densityControl: appearancePageHost.item?.densityControl ?? null
+    readonly property var accountStyleControl: appearancePageHost.item?.accountStyleControl ?? null
+    readonly property var motionControl: appearancePageHost.item?.motionControl ?? null
+    readonly property var windowControl: accountsPageHost.item?.windowControl ?? null
+    readonly property var remoteImages: privacyPageHost.item?.remoteImages ?? null
+    readonly property var loginSwitch: generalPageHost.item?.loginSwitch ?? null
+    readonly property var accountList: accountsPageHost.item?.accountList ?? null
     readonly property alias accountDrag: accountDrag
-    readonly property alias accountPage: accountPage
+    readonly property var accountPage: accountPageHost.item ?? accountPageHost
     readonly property alias removeDialog: removeDialog
     readonly property alias toast: toast
     readonly property alias stack: stack
-    readonly property alias listPage: listPage
-    readonly property alias aboutPage: aboutPage
-    readonly property alias updateStatus: updateStatus
+    readonly property var listPage: listPageHost.item ?? listPageHost
+    readonly property var aboutPage: aboutPageHost.item ?? aboutPageHost
+    readonly property var updateStatus: generalPageHost.item?.updateStatus ?? null
     readonly property alias bookingPage: bookingPage
-    readonly property alias aiPage: aiPage
-    readonly property alias agentPage: agentPage
-    readonly property alias connectPage: connectPage
-    readonly property alias commandPage: commandPage
-    readonly property alias snippetSettings: snippetSettings
-    readonly property alias importExportPage: importExportPage
+    readonly property var aiPage: aiPageHost.item ?? aiPageHost
+    readonly property var agentPage: agentPageHost.item ?? agentPageHost
+    readonly property var connectPage: connectPageHost.item ?? connectPageHost
+    readonly property var commandPage: commandPageHost.item ?? commandPageHost
+    readonly property var snippetSettings: appearancePageHost.item?.snippetSettings ?? null
+    readonly property var importExportPage: importExportPageHost.item ?? importExportPageHost
     readonly property alias fileImport: fileImport
     readonly property alias keyboardPage: keyboardPage
-    readonly property var sectionPages: [generalPage, appearancePage, keyboardPage, accountsPage, importExportPage, notificationsPage, privacyPage, bookingPage, aiPage, advancedPage, aboutPage]
+    readonly property var sectionPages: [generalPageHost, appearancePageHost, keyboardPage, accountsPageHost, importExportPageHost, notificationsPageHost, privacyPageHost, bookingPage, aiPageHost, advancedPageHost, aboutPageHost]
 
     // An account was added from Settings, with the calendars it connected.
     signal added(string name, var calendars)
@@ -190,24 +190,27 @@ Item {
     signal readingPaneChosen(string value)
 
     function openSection(name) {
-        sectionPages[sections.indexOf(name)].scrollTop()
+        const page = sectionPages[sections.indexOf(name)]
+        if (page.ensure) page.ensure()
+        page.scrollTop()
         section = name
         listOpen = false
         adding = false
         // An import goes on without its page, and shows again with its section.
-        importingFile = name === qsTr("Import and export") && importExportPage.importing
+        importingFile = name === qsTr("Import and export") && (importExportPageHost.item?.importing === true)
         accountId = -1
         closeAi()
     }
     function openAgent(id) {
-        agentPage.scrollTop()
-        agentPage.allActivity = false
+        const page = agentPageHost.ensure()
+        page.scrollTop()
+        page.allActivity = false
         agentId = id
         aiView = "agent"
         Agents.loadActivity(id, 4)
     }
     function connectAgent() {
-        connectPage.reset()
+        connectPageHost.ensure().reset()
         aiView = "new"
     }
     // Leaves the AI pages; a key that showed is gone with its page.
@@ -221,8 +224,9 @@ Item {
         listOpen = true
     }
     function openAccount(id) {
-        if (accountId !== id) accountPage.fixStep = ""
-        accountPage.scrollTop()
+        const page = accountPageHost.ensure()
+        if (accountId !== id) page.fixStep = ""
+        page.scrollTop()
         accountId = id
         MailService.requestServices(id)
         requestBridge()
@@ -234,18 +238,21 @@ Item {
     function focusUpdates(focus) {
         const name = focus === "notes" ? qsTr("About") : qsTr("General")
         if (section !== name || (narrow && listOpen)) openSection(name)
+        if (focus === "notes") {
+            aboutPageHost.ensure().allNotes.forceActiveFocus(Qt.TabFocusReason)
+            return
+        }
+        const status = generalPageHost.ensure().updateStatus
         if (focus === "updateNow") {
             updates.updateNow()
-            updateStatus.statusItem.forceActiveFocus(Qt.TabFocusReason)
+            status.statusItem.forceActiveFocus(Qt.TabFocusReason)
         } else if (focus === "check") {
             updates.check()
-            updateStatus.checkButton.forceActiveFocus(Qt.TabFocusReason)
+            status.checkButton.forceActiveFocus(Qt.TabFocusReason)
         } else if (focus === "command") {
-            updateStatus.commandField.button.forceActiveFocus(Qt.TabFocusReason)
+            status.commandField.button.forceActiveFocus(Qt.TabFocusReason)
         } else if (focus === "restart") {
-            updateStatus.primaryButton.forceActiveFocus(Qt.TabFocusReason)
-        } else if (focus === "notes") {
-            allNotes.forceActiveFocus(Qt.TabFocusReason)
+            status.primaryButton.forceActiveFocus(Qt.TabFocusReason)
         }
     }
 
@@ -256,12 +263,13 @@ Item {
     property bool wasNarrow: narrow
     function syncStack() {
         const page = sectionPages[sections.indexOf(section)]
-        const want = narrow ? (listOpen ? [listPage] : [listPage, page]) : [page]
-        if (section === qsTr("Accounts") && account !== null && !(narrow && listOpen)) want.push(accountPage)
+        const want = narrow ? (listOpen ? [listPageHost] : [listPageHost, page]) : [page]
+        if (section === qsTr("Accounts") && account !== null && !(narrow && listOpen)) want.push(accountPageHost)
         if (section === qsTr("AI") && !(narrow && listOpen)) {
-            const over = ({ agent: agent !== null ? agentPage : null, new: connectPage, command: agentCommand ? commandPage : null })[aiView]
+            const over = ({ agent: agent !== null ? agentPageHost : null, new: connectPageHost, command: agentCommand ? commandPageHost : null })[aiView]
             if (over) want.push(over)
         }
+        for (const p of want) if (p.ensure) p.ensure()
         const have = stack.pages
         const same = (a, b) => a.length === b.length && a.every((p, i) => p === b[i])
         if (same(want, have)) return
@@ -282,19 +290,19 @@ Item {
 
     // The account's "Archive folder" choice: read when its page opens and after each change.
     function requestArchive(fresh) {
-        if (fresh) accountPage.archiveFacts = null
+        if (fresh && accountPageHost.item) accountPageHost.item.archiveFacts = null
         if (account?.archivePicker) MailService.archiveFolders(account.id)
     }
     onAccountIdChanged: requestArchive(true)
 
     // FixBridgeCert: the certificates, whenever the card shows.
     function requestBridge() {
-        accountPage.bridgeFacts = null
+        if (accountPageHost.item) accountPageHost.item.bridgeFacts = null
         if (states.find(a => a.id === accountId)?.fix === "bridgeCert") MailService.bridgeCertificates(accountId)
     }
     // After openAccount: the focus on the card's first action, once the page is laid out.
     function focusFix() {
-        Qt.callLater(() => { if (accountPage.visible) accountPage.focusFix() })
+        Qt.callLater(() => { if (accountPageHost.visible && accountPageHost.item) accountPageHost.item.focusFix() })
     }
 
     // "Sign in again" for an account that signs in in the browser (Google or Microsoft).
@@ -319,12 +327,13 @@ Item {
         signInWaiting = false
         if (state === "cancelled") return
         // The sign-in worked, but the account still cannot read mail: the card says why.
-        if (state === "refused" || (state === "done" && accountPage.fix !== "")) {
-            accountPage.fixAnswered(state === "done" ? "done" : "refused")
+        const page = accountPageHost.item
+        if (state === "refused" || (state === "done" && page && page.fix !== "")) {
+            page?.fixAnswered(state === "done" ? "done" : "refused")
             if (state === "refused") return
         }
         showToast(text, state !== "done")
-        if (accountPage.visible && accountPage.signInButton?.visible) accountPage.signInButton.forceActiveFocus(Qt.OtherFocusReason)
+        if (accountPageHost.visible && page?.signInButton?.visible) page.signInButton.forceActiveFocus(Qt.OtherFocusReason)
     }
 
     // An account's sync health in the words of triage.md: [status, detail].
@@ -382,7 +391,7 @@ Item {
             if (error === "") AccountSetup.refresh()
         }
         function onArchiveFoldersFound(account, json) {
-            if (account === root.accountId) accountPage.archiveFacts = JSON.parse(json)
+            if (account === root.accountId && accountPageHost.item) accountPageHost.item.archiveFacts = JSON.parse(json)
         }
         function onAccountUpdated(account, error) {
             if (account === root.accountId) root.requestArchive(false)
@@ -406,17 +415,17 @@ Item {
             const name = root.accounts.find(a => a.id === account)?.name ?? ""
             if (account === root.accountId) {
                 if (state === "changed") root.requestBridge()
-                accountPage.fixAnswered(state)
+                accountPageHost.item?.fixAnswered(state)
             }
             if (state === "done")
                 root.showToast((root.fixing === "adminConsent" ? qsTr("%1 mail is syncing again") : qsTr("%1 is syncing again")).arg(name), false)
             root.fixing = ""
         }
         function onBridgeCertificatesFound(account, json) {
-            if (account === root.accountId) accountPage.bridgeFacts = JSON.parse(json)
+            if (account === root.accountId && accountPageHost.item) accountPageHost.item.bridgeFacts = JSON.parse(json)
         }
         function onServicesReady(account, json) {
-            if (account === root.accountId) accountPage.calendars = JSON.parse(json).calendars
+            if (account === root.accountId && accountPageHost.item) accountPageHost.item.calendars = JSON.parse(json).calendars
         }
         // "Sign in again" on an account's page.
         function onGoogleSignIn(account, state, text, url) {
@@ -470,48 +479,81 @@ Item {
         visible: !root.adding && !root.fileShown
         // A swipe took the top page off: the state follows, so syncStack finds nothing to do.
         onSwipedBack: {
-            if (root.aiView !== "" && ![agentPage, connectPage, commandPage].some(p => pages.includes(p))) root.closeAi()
-            else if (root.accountId >= 0 && !pages.includes(accountPage)) root.accountId = -1
-            else if (root.narrow && currentItem === listPage) root.listOpen = true
+            if (root.aiView !== "" && ![agentPageHost, connectPageHost, commandPageHost].some(p => pages.includes(p))) root.closeAi()
+            else if (root.accountId >= 0 && !pages.includes(accountPageHost)) root.accountId = -1
+            else if (root.narrow && currentItem === listPageHost) root.listOpen = true
         }
     }
 
     // A section's page: in a narrow window, "‹ Settings" goes back to the list.
     component Section: SettingsPage {
-        visible: false
         radius: root.island ? Theme.radiusMd : 0
         back: root.narrow ? qsTr("Settings") : ""
         onBackClicked: root.showList()
     }
 
-    // Narrow: the section list, each section with its icon and what it holds.
-    SettingsPage {
-        id: listPage
+    // Made the first time a section or sub-page shows, then kept: opening Settings builds only the
+    // page the person visits instead of all 11 sections and their sub-pages at once.
+    component LazyPage: Rectangle {
+        id: host
         visible: false
+        color: Theme.pageGround
         radius: root.island ? Theme.radiusMd : 0
-        title: qsTr("Settings")
-        back: qsTr("Back to mail")
-        onBackClicked: root.closed()
+        property bool made: false
+        property alias sourceComponent: loader.sourceComponent
+        readonly property alias item: loader.item
+        onVisibleChanged: if (visible) made = true
+        function ensure() {
+            if (!made) made = true
+            return loader.item
+        }
+        function scrollTop() { loader.item?.scrollTop?.() }
+        function enter(delay) {
+            if (!made) made = true
+            loader.item?.enter?.(delay)
+        }
+        Loader {
+            id: loader
+            anchors.fill: parent
+            active: host.made
+            focus: true
+        }
+    }
 
-        SettingCard {
-            Repeater {
-                model: root.sections
-                delegate: SettingRow {
-                    id: sectionRow
-                    required property string modelData
-                    title: modelData
-                    description: root.summaries[modelData]
-                    clickable: true
-                    onClicked: root.openSection(modelData)
-                    leading: RowIcon { name: root.icons[sectionRow.modelData] }
+    // Narrow: the section list, each section with its icon and what it holds.
+    LazyPage {
+        id: listPageHost
+        sourceComponent: SettingsPage {
+            id: listPage
+            radius: root.island ? Theme.radiusMd : 0
+            title: qsTr("Settings")
+            back: qsTr("Back to mail")
+            onBackClicked: root.closed()
+
+            SettingCard {
+                Repeater {
+                    model: root.sections
+                    delegate: SettingRow {
+                        id: sectionRow
+                        required property string modelData
+                        title: modelData
+                        description: root.summaries[modelData]
+                        clickable: true
+                        onClicked: root.openSection(modelData)
+                        leading: RowIcon { name: root.icons[sectionRow.modelData] }
+                    }
                 }
             }
         }
     }
 
-    Section {
-        id: generalPage
-        title: qsTr("General")
+    LazyPage {
+        id: generalPageHost
+        sourceComponent: Section {
+            id: generalPage
+            readonly property alias loginSwitch: loginSwitch
+            readonly property alias updateStatus: updateStatus
+            title: qsTr("General")
         lede: qsTr("How Hyperbox starts, shows senders and stays up to date on this computer.")
 
         readonly property QtObject flow: root.updates
@@ -810,10 +852,20 @@ Item {
             }
         }
     }
+    }
 
-    Section {
-        id: appearancePage
-        title: qsTr("Appearance")
+    LazyPage {
+        id: appearancePageHost
+        sourceComponent: Section {
+            id: appearancePage
+            readonly property alias themeControl: themeControl
+            readonly property alias styleControl: styleControl
+            readonly property alias layoutControl: layoutControl
+            readonly property alias densityControl: densityControl
+            readonly property alias accountStyleControl: accountStyleControl
+            readonly property alias motionControl: motionControl
+            readonly property alias snippetSettings: snippetSettings
+            title: qsTr("Appearance")
         lede: qsTr("How Hyperbox looks on this computer.")
 
         SettingGroup {
@@ -1161,11 +1213,13 @@ Item {
             id: snippetSettings
         }
     }
+    }
 
     // Settings › Keyboard: the keys of every action, and keys of one's own. Made the first time
     // it shows, then kept.
     Section {
         id: keyboardPage
+        visible: false
         title: qsTr("Keyboard")
         groupsTop: 0
         readonly property bool wantsEsc: keyboardLoader.item?.wantsEsc ?? false
@@ -1204,15 +1258,20 @@ Item {
     AccountOrder {
         id: accountDrag
         accounts: root.accounts
-        repeater: accountRepeater
+        repeater: accountsPageHost.item?.accountRepeater ?? null
         shown: root.visible && root.section === qsTr("Accounts") && root.accountId < 0
             && !root.adding && !(root.narrow && root.listOpen)
         onSaveFailed: error => root.showToast(error, true)
     }
 
-    Section {
-        id: accountsPage
-        title: qsTr("Accounts")
+    LazyPage {
+        id: accountsPageHost
+        sourceComponent: Section {
+            id: accountsPage
+            readonly property alias accountList: accountList
+            readonly property alias accountRepeater: accountRepeater
+            readonly property alias windowControl: windowControl
+            title: qsTr("Accounts")
         lede: qsTr("Your mail stays on this computer, and passwords stay in the system keyring.")
 
         SettingGroup {
@@ -1417,12 +1476,14 @@ Item {
             }
         }
     }
+    }
 
     // One account, over Accounts.
-    AccountPage {
-        id: accountPage
-        visible: false
-        radius: root.island ? Theme.radiusMd : 0
+    LazyPage {
+        id: accountPageHost
+        sourceComponent: AccountPage {
+            id: accountPage
+            radius: root.island ? Theme.radiusMd : 0
         account: root.account ?? { id: -1, tone: 1, name: "", address: "", provider: "", signIn: "", server: "" }
         accounts: root.accounts
         gravatar: root.privacy.gravatar
@@ -1491,10 +1552,13 @@ Item {
         onRemoveClicked: root.askRemove(root.account)
         onOpenNotifications: root.openSection(qsTr("Notifications"))
     }
+    }
 
-    Section {
-        id: notificationsPage
-        title: qsTr("Notifications")
+    LazyPage {
+        id: notificationsPageHost
+        sourceComponent: Section {
+            id: notificationsPage
+            title: qsTr("Notifications")
         lede: qsTr("Hyperbox tells you about new mail and bookings.")
 
         // What the system allows: Hyperbox can ask once; after that only the system's settings
@@ -1655,6 +1719,7 @@ Item {
             }
         }
     }
+    }
     Settings {
         id: composePrefs
         location: AppInfo.settingsFile
@@ -1674,15 +1739,18 @@ Item {
         if (category === "compose") {
             composePrefs.plainText = String(composePrefs.value("plainText", false)) === "true"
             composePrefs.undoSend = Number(composePrefs.value("undoSend", 5))
-            snippetSettings.reload()
+            appearancePageHost.item?.snippetSettings.reload()
         } else if (category === "booking") {
             bookingPrefs.notify = String(bookingPrefs.value("notify", true)) === "true"
         }
     }
 
-    Section {
-        id: privacyPage
-        title: qsTr("Privacy")
+    LazyPage {
+        id: privacyPageHost
+        sourceComponent: Section {
+            id: privacyPage
+            readonly property alias remoteImages: remoteImages
+            title: qsTr("Privacy")
         lede: qsTr("What Hyperbox loads from the web when it shows your mail.")
 
         SettingGroup {
@@ -1703,104 +1771,116 @@ Item {
             }
         }
     }
+    }
 
-    ImportExportPage {
-        id: importExportPage
-        visible: false
-        radius: root.island ? Theme.radiusMd : 0
-        back: root.narrow ? qsTr("Settings") : ""
-        onBackClicked: root.showList()
-        accounts: root.accounts
-        settings: root.movedValues
-        // An account that was added since the last look is no longer offered.
-        onVisibleChanged: if (visible) Migrate.scan()
-        onFileRequested: root.importingFile = true
-        onAccountsRequested: {
-            root.addingFromApps = true
-            root.adding = true
-        }
-        onNotice: (text, action, run) => root.showToast(text, false, action, run)
-        Connections {
-            target: Migrate
-            function onScanned(json) { importExportPage.mailApps = JSON.parse(json) }
+    LazyPage {
+        id: importExportPageHost
+        sourceComponent: ImportExportPage {
+            id: importExportPage
+            radius: root.island ? Theme.radiusMd : 0
+            back: root.narrow ? qsTr("Settings") : ""
+            onBackClicked: root.showList()
+            accounts: root.accounts
+            settings: root.movedValues
+            // An account that was added since the last look is no longer offered.
+            Component.onCompleted: Migrate.scan()
+            onVisibleChanged: if (visible) Migrate.scan()
+            onFileRequested: root.importingFile = true
+            onAccountsRequested: {
+                root.addingFromApps = true
+                root.adding = true
+            }
+            onNotice: (text, action, run) => root.showToast(text, false, action, run)
+            Connections {
+                target: Migrate
+                function onScanned(json) { importExportPage.mailApps = JSON.parse(json) }
+            }
         }
     }
 
     // Settings › AI: the person's own AI backend (docs/adr/0024) and agents over MCP (docs/adr/0023).
-    AiPage {
-        id: aiPage
-        visible: false
-        radius: root.island ? Theme.radiusMd : 0
-        back: root.narrow ? qsTr("Settings") : ""
-        onBackClicked: root.showList()
-        prefs: root.ai
-        backends: JSON.parse(AiBackends.backendsJson)
-        looking: AiBackends.looking
-        looked: AiBackends.looked
-        openUrl: url => root.openUrl(url)
-        onLookRequested: {
-            AiBackends.commands = root.ai.commands
-            AiBackends.refresh()
-        }
-        onModelsRequested: id => AiBackends.loadModels(id)
-        agents: root.aiAgents
-        columns: root.aiColumns
-        allowed: Agents.allowed
-        onAllowChanged: allowed => Agents.setAllowed(allowed)
-        onOpenAgent: id => root.openAgent(id)
-        onConnectClicked: root.connectAgent()
-    }
-    AgentPage {
-        id: agentPage
-        visible: false
-        radius: root.island ? Theme.radiusMd : 0
-        agent: root.agent ?? { id: -1, name: "", access: { accounts: {}, later: [] }, used: 0, made: 0, keyMade: 0, connected: false }
-        columns: root.aiColumns
-        allowed: Agents.allowed
-        onBackClicked: root.closeAi()
-        onAccessEdited: access => Agents.setAccess(root.agentId, JSON.stringify(access))
-        onAllowClicked: Agents.setAllowed(true)
-        onNewKeyClicked: Agents.newKey(root.agentId)
-        onRemoveConfirmed: {
-            const name = root.agent?.name ?? ""
-            Agents.remove(root.agentId)
-            root.closeAi()
-            root.showToast(qsTr("%1 removed").arg(name), false)
-        }
-        onUndoClicked: id => Agents.undo(id)
-        onOpenClicked: target => {
-            const kind = target.startsWith("drf_") ? "draft" : target.startsWith("evt_") ? "event" : ""
-            if (kind) Agents.openRequested(kind, -1, target.slice(4))
-        }
-        onMoreActivity: {
-            allActivity = true
-            Agents.loadActivity(root.agentId, 500)
+    LazyPage {
+        id: aiPageHost
+        sourceComponent: AiPage {
+            id: aiPage
+            radius: root.island ? Theme.radiusMd : 0
+            back: root.narrow ? qsTr("Settings") : ""
+            onBackClicked: root.showList()
+            prefs: root.ai
+            backends: JSON.parse(AiBackends.backendsJson)
+            looking: AiBackends.looking
+            looked: AiBackends.looked
+            openUrl: url => root.openUrl(url)
+            onLookRequested: {
+                AiBackends.commands = root.ai.commands
+                AiBackends.refresh()
+            }
+            onModelsRequested: id => AiBackends.loadModels(id)
+            agents: root.aiAgents
+            columns: root.aiColumns
+            allowed: Agents.allowed
+            onAllowChanged: allowed => Agents.setAllowed(allowed)
+            onOpenAgent: id => root.openAgent(id)
+            onConnectClicked: root.connectAgent()
         }
     }
-    AgentConnectPage {
-        id: connectPage
-        visible: false
-        radius: root.island ? Theme.radiusMd : 0
-        columns: root.aiColumns
-        onBackClicked: root.closeAi()
-        onCancelClicked: root.closeAi()
-        onMakeClicked: (name, kind, access) => {
-            root.pendingCommand = { name: name, kind: kind }
-            Agents.connectAgent(name, kind, JSON.stringify(access))
+    LazyPage {
+        id: agentPageHost
+        sourceComponent: AgentPage {
+            id: agentPage
+            radius: root.island ? Theme.radiusMd : 0
+            agent: root.agent ?? { id: -1, name: "", access: { accounts: {}, later: [] }, used: 0, made: 0, keyMade: 0, connected: false }
+            columns: root.aiColumns
+            allowed: Agents.allowed
+            onBackClicked: root.closeAi()
+            onAccessEdited: access => Agents.setAccess(root.agentId, JSON.stringify(access))
+            onAllowClicked: Agents.setAllowed(true)
+            onNewKeyClicked: Agents.newKey(root.agentId)
+            onRemoveConfirmed: {
+                const name = root.agent?.name ?? ""
+                Agents.remove(root.agentId)
+                root.closeAi()
+                root.showToast(qsTr("%1 removed").arg(name), false)
+            }
+            onUndoClicked: id => Agents.undo(id)
+            onOpenClicked: target => {
+                const kind = target.startsWith("drf_") ? "draft" : target.startsWith("evt_") ? "event" : ""
+                if (kind) Agents.openRequested(kind, -1, target.slice(4))
+            }
+            onMoreActivity: {
+                allActivity = true
+                Agents.loadActivity(root.agentId, 500)
+            }
         }
     }
-    AgentCommandPage {
-        id: commandPage
-        visible: false
-        radius: root.island ? Theme.radiusMd : 0
-        name: root.agentCommand?.name ?? ""
-        kind: root.agentCommand?.kind ?? "claude"
-        command: root.agentCommand ? Agents.command(kind, root.agentCommand.key) : ""
-        json: root.agentCommand ? Agents.command("other", root.agentCommand.key) : ""
-        plain: root.agentCommand ? Agents.executable + " mcp --key " + root.agentCommand.key : ""
-        connected: root.agentCommand ? (root.aiAgents.find(a => a.id === root.agentCommand.agent)?.connected ?? false) : false
-        onBackClicked: root.closeAi()
-        onCloseClicked: root.closeAi()
+    LazyPage {
+        id: connectPageHost
+        sourceComponent: AgentConnectPage {
+            id: connectPage
+            radius: root.island ? Theme.radiusMd : 0
+            columns: root.aiColumns
+            onBackClicked: root.closeAi()
+            onCancelClicked: root.closeAi()
+            onMakeClicked: (name, kind, access) => {
+                root.pendingCommand = { name: name, kind: kind }
+                Agents.connectAgent(name, kind, JSON.stringify(access))
+            }
+        }
+    }
+    LazyPage {
+        id: commandPageHost
+        sourceComponent: AgentCommandPage {
+            id: commandPage
+            radius: root.island ? Theme.radiusMd : 0
+            name: root.agentCommand?.name ?? ""
+            kind: root.agentCommand?.kind ?? "claude"
+            command: root.agentCommand ? Agents.command(kind, root.agentCommand.key) : ""
+            json: root.agentCommand ? Agents.command("other", root.agentCommand.key) : ""
+            plain: root.agentCommand ? Agents.executable + " mcp --key " + root.agentCommand.key : ""
+            connected: root.agentCommand ? (root.aiAgents.find(a => a.id === root.agentCommand.agent)?.connected ?? false) : false
+            onBackClicked: root.closeAi()
+            onCloseClicked: root.closeAi()
+        }
     }
     // The agent and kind whose command is being made.
     property var pendingCommand: null
@@ -1814,30 +1894,33 @@ Item {
             root.agentCommand = { agent: agent, name: named.name, kind: named.kind, key: key }
             root.aiView = "command"
             root.agentId = -1
-            commandPage.oneCommand = false
-            commandPage.scrollTop()
+            const page = commandPageHost.ensure()
+            page.oneCommand = false
+            page.scrollTop()
         }
         function onActivityReady(agent, json) {
-            if (agent === root.agentId) agentPage.activity = JSON.parse(json)
+            if (agent === root.agentId && agentPageHost.item) agentPageHost.item.activity = JSON.parse(json)
         }
         function onUndone(activity, error) {
             if (error !== "") root.showToast(error, true)
         }
         function onFailed(text) {
-            connectPage.making = false
+            if (connectPageHost.item) connectPageHost.item.making = false
             root.showToast(text, true)
         }
         // New activity, a new last use: the open page reads its lines again.
         function onAgentsJsonChanged() {
             if (root.aiView === "agent" && root.agentId >= 0)
-                Agents.loadActivity(root.agentId, agentPage.allActivity ? 500 : 4)
+                Agents.loadActivity(root.agentId, agentPageHost.item?.allActivity ? 500 : 4)
         }
     }
 
     // Settings › Advanced: message loading, server search and the text editor.
-    Section {
-        id: advancedPage
-        title: qsTr("Advanced")
+    LazyPage {
+        id: advancedPageHost
+        sourceComponent: Section {
+            id: advancedPage
+            title: qsTr("Advanced")
         lede: qsTr("Choose how Hyperbox loads messages, searches mail and opens your text editor. Changes apply right away.")
 
         SettingGroup {
@@ -1880,11 +1963,15 @@ Item {
             advanced: root.advanced
         }
     }
+    }
 
     // Settings › About: the version, what is new in it, and the source code.
-    Section {
-        id: aboutPage
-        title: qsTr("About")
+    LazyPage {
+        id: aboutPageHost
+        sourceComponent: Section {
+            id: aboutPage
+            readonly property alias allNotes: allNotes
+            title: qsTr("About")
         lede: qsTr("The version of Hyperbox on this computer, and where its code lives.")
 
         readonly property QtObject flow: root.updates
@@ -1951,7 +2038,7 @@ Item {
                     ExternalLink {
                         id: allNotes
                         text: qsTr("All release notes")
-                        onClicked: root.openUrl(updateStatus.releasesUrl)
+                        onClicked: root.openUrl(root.updateStatus?.releasesUrl ?? "https://github.com/daedlock/hyperbox/releases")
                     }
                 }
             }
@@ -2008,6 +2095,7 @@ Item {
                 }
             }
         }
+    }
     }
     // A row's leading icon on a tile, as in the narrow section list.
     component RowIcon: Rectangle {

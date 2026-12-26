@@ -327,8 +327,18 @@ QtObject {
 
     // Type. Use font and lineHeight together, with lineHeightMode: Text.FixedHeight.
     component TextStyle: QtObject {
+        id: textStyle
         property font font
         property int lineHeight
+        // Shared across every Label using this style (one FontMetrics per style instead of per Label).
+        readonly property real ascent: _metrics.ascent
+        readonly property real descent: _metrics.descent
+        readonly property FontMetrics _metrics: FontMetrics {
+            font.family: textStyle.font.family
+            font.pixelSize: textStyle.font.pixelSize
+            font.weight: textStyle.font.weight
+            font.letterSpacing: textStyle.font.letterSpacing
+        }
     }
     readonly property string fontMono: _firstInstalled(["Geist Mono", "JetBrains Mono", "monospace"])
     readonly property string fontSans: uiFont !== "" ? uiFont : _firstInstalled(["Geist", "Inter", "sans-serif"])

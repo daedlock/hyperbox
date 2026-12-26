@@ -28,7 +28,9 @@
 //!    the promoted copy keeps the remote id and the stashed delete is dropped.
 //!    A copy with no Message-ID, or one that is not printable ASCII, stays
 //!    its own Message. A step that stores no ids does not ask for another immediate page.
-//!    A mailbox whose fetch does not answer yields the rest of the step. Those UIDs are
+//!    A mailbox whose fetch does not answer yields the rest of the step. The failed UIDs
+//!    still spend the shared step budget, and a short run of refusals stops the per-UID
+//!    retry, so one mailbox cannot ask for every UID in every folder. Those UIDs are
 //!    retried a few at a time later, so one stuck mailbox does not block the others.
 //!    The copy seen first in list order names the Message when both are new; the others are
 //!    aliases. A hit in a mailbox this call did not scan is checked (EXAMINE, UIDVALIDITY,
@@ -65,6 +67,13 @@ const ID_STEP_UIDS: usize = 200;
 const ID_RETRY_UIDS: usize = 16;
 /// After the first batch, stop the step once this much time has passed.
 const ID_STEP_TIME: std::time::Duration = std::time::Duration::from_millis(1500);
+/// Consecutive tagged NO answers to a Message-ID fetch after which this step stops
+/// asking for one UID at a time. The batch itself counts. An answer resets the run,
+/// so one bad UID is still fetched alone when the messages around it succeed.
+const ID_ALONE_REFUSALS: usize = 4;
+/// Room a failed batch leaves when it would otherwise take the rest of the step.
+/// The next mailbox can still be asked. The last UID of room is spent, so the walk ends.
+const ID_FAIL_RESERVE: usize = 1;
 /// Without CONDSTORE, a mailbox whose STATUS did not change is still opened after this many
 /// seconds: a server can answer STATUS from a stale cache, and a flag changed elsewhere
 /// shows in no STATUS item.
@@ -1530,8 +1539,10 @@ struct Backfill {
 /// Mailboxes this call scanned come first. Mailboxes a window left for later come after
 /// them, in the same step, so their ids are stored without another full scan between batches.
 /// A mailbox that refuses EXAMINE is left unindexed and the step continues. A batch that
-/// stores nothing defers those UIDs and yields the mailbox, so a later mailbox still gets
-/// this step. A later call retries at most [`ID_RETRY_UIDS`] of them. A step that stores
+/// stores nothing defers those UIDs, spends them from the shared budget, and yields the
+/// mailbox. One UID of room is kept so the next mailbox is still asked; the deferred set
+/// is skipped on the next call, which is what leaves that mailbox a full step later.
+/// A later call retries at most [`ID_RETRY_UIDS`] of them. A step that stores
 /// no ids does not ask for another immediate page. Gmail does not use this index.
 /// Folder open and search do not call this.
 async fn backfill_indexed_ids(
@@ -1551,6 +1562,8 @@ async fn backfill_indexed_ids(
         tried: 0,
         started: std::time::Instant::now(),
         settled: false,
+        attempted: false,
+        refusals: 0,
     };
     let mut order = Vec::with_capacity(listed.len());
     for path in listed {
@@ -1619,21 +1632,59 @@ async fn backfill_indexed_ids(
     })
 }
 
-/// How far this backfill step has gone. `tried` counts UIDs that were stored, plus a
-/// retry slice. A batch that stored nothing does not add to it.
+/// How far this backfill step has gone. `tried` counts every UID a batch asked about,
+/// including a batch the server refused or left unsettled. `attempted` is set once any
+/// batch was fetched, so the time limit applies even when no UID settled. The clock
+/// starts at the backfill, and it is not checked until that first batch has run.
 struct StepBudget {
     tried: usize,
     started: std::time::Instant,
     settled: bool,
+    attempted: bool,
+    /// Tagged NO answers to a Message-ID fetch, in a row, across every mailbox this step.
+    refusals: usize,
 }
 
 impl StepBudget {
     fn exhausted(&self) -> bool {
-        self.tried >= ID_STEP_UIDS || (self.tried > 0 && self.started.elapsed() >= ID_STEP_TIME)
+        self.tried >= ID_STEP_UIDS || (self.attempted && self.started.elapsed() >= ID_STEP_TIME)
     }
 
     fn room(&self) -> usize {
         ID_STEP_UIDS.saturating_sub(self.tried)
+    }
+
+    /// Counts UIDs that were stored or otherwise settled, and the rest of their batch.
+    fn spend_answered(&mut self, uids: usize) {
+        self.tried += uids;
+        self.attempted = true;
+        self.settled = true;
+    }
+
+    /// Counts a batch that stored nothing. Leaves [`ID_FAIL_RESERVE`] when the batch
+    /// would take the rest of the step, so the next mailbox still starts. A batch that
+    /// fits spends every UID. The reserve itself is spent by the following mailbox.
+    fn spend_failed(&mut self, failed: usize) {
+        let room = self.room();
+        let spend = if room <= ID_FAIL_RESERVE {
+            failed.min(room)
+        } else {
+            failed.min(room - ID_FAIL_RESERVE)
+        };
+        self.tried += spend;
+        self.attempted = true;
+    }
+
+    fn note_refusal(&mut self) {
+        self.refusals += 1;
+    }
+
+    fn note_answer(&mut self) {
+        self.refusals = 0;
+    }
+
+    fn alone_stopped(&self) -> bool {
+        self.refusals >= ID_ALONE_REFUSALS
     }
 }
 
@@ -1663,7 +1714,7 @@ async fn index_indexable(
         if batch.is_empty() {
             break;
         }
-        let settled = backfill_message_ids(session, state, run, folder_id, &batch).await?;
+        let settled = backfill_message_ids(session, state, run, folder_id, &batch, budget).await?;
         let failed: Vec<u32> = batch
             .iter()
             .copied()
@@ -1675,12 +1726,14 @@ async fn index_indexable(
         after = *batch.last().expect("the batch is not empty");
         state.set_id_after(folder_id, after);
         if settled.is_empty() {
-            // A later readable UID in this mailbox waits for the next call. Counting
-            // the failed batch would leave no room for the next mailbox.
+            // This mailbox yielded. A later readable UID waits for the next call.
+            // The failed UIDs still spend the shared budget. `spend_failed` keeps one
+            // UID of room, and the deferral above is what gives the next mailbox a
+            // full step on the following call.
+            budget.spend_failed(batch.len());
             break;
         }
-        budget.settled = true;
-        budget.tried += batch.len();
+        budget.spend_answered(batch.len());
     }
     Ok(())
 }
@@ -1717,12 +1770,13 @@ async fn probe_deferred(
             "the mailbox changed during copy lookup".into(),
         ));
     }
-    let settled = backfill_message_ids(session, state, run, folder_id, &batch).await?;
+    let settled = backfill_message_ids(session, state, run, folder_id, &batch, budget).await?;
     let answered = settled.len() == batch.len();
-    if !settled.is_empty() {
-        budget.settled = true;
+    if settled.is_empty() {
+        budget.spend_failed(batch.len());
+    } else {
+        budget.spend_answered(batch.len());
     }
-    budget.tried += batch.len();
     if answered {
         state.clear_deferred(folder_id);
         index_indexable(session, state, run, folder_id, budget).await?;
@@ -1738,24 +1792,30 @@ async fn probe_deferred(
 /// Fetches Message-IDs for `uids` and stores each one that was answered or confirmed gone.
 ///
 /// A tagged NO while the connection is still usable is not an answer and does not fail
-/// the sync: the UID is retried alone, then left pending. A line the parser could not read
-/// (`incomplete`) is not an answer, and a complete FETCH that omits a UID is not proof
-/// that the UID is gone. A readable line with a UID and no header item is not proof that
-/// the message has no Message-ID. Those UIDs stay pending so a later copy can still join.
-/// A connection error still fails the call.
+/// the sync. The UID is retried alone until [`ID_ALONE_REFUSALS`] refusals in a row,
+/// counting the batch, and across every mailbox in the step. The rest stay pending.
+/// An answer resets that run, so one bad or stuck UID is still fetched alone when the
+/// others succeed. A line the parser could not read (`incomplete`) is not an answer,
+/// and a complete FETCH that omits a UID is not proof that the UID is gone. A readable
+/// line with a UID and no header item is not proof that the message has no Message-ID.
+/// Those UIDs stay pending so a later copy can still join. A connection error still
+/// fails the call.
 async fn backfill_message_ids(
     session: &mut Session,
     state: &mut State,
     run: &mut Run,
     folder: u32,
     uids: &[u32],
+    budget: &mut StepBudget,
 ) -> Result<BTreeSet<u32>> {
     if uids.is_empty() {
         return Ok(BTreeSet::new());
     }
+    budget.attempted = true;
     let set: UidSet = uids.iter().copied().collect();
     let mut settled = BTreeSet::new();
     if let Some(answer) = message_id_fetch(session, &set.to_string()).await? {
+        budget.note_answer();
         for fetched in &answer.messages {
             if uids.contains(&fetched.uid) && note_backfill_id(state, run, folder, fetched) {
                 settled.insert(fetched.uid);
@@ -1764,15 +1824,22 @@ async fn backfill_message_ids(
         if answer.incomplete {
             // The batch was cut off. Retry below only the UIDs that did not settle.
         }
+    } else {
+        budget.note_refusal();
     }
     for &uid in uids {
         if settled.contains(&uid) {
             continue;
         }
+        if budget.alone_stopped() {
+            break;
+        }
         let Some(one) = message_id_fetch(session, &uid.to_string()).await? else {
-            // NO for this UID. Leave it pending and try the next one.
+            // NO for this UID. Leave it pending. Another refusal in a row may stop the rest.
+            budget.note_refusal();
             continue;
         };
+        budget.note_answer();
         if !one.incomplete
             && let Some(fetched) = one.messages.iter().find(|message| message.uid == uid)
             && note_backfill_id(state, run, folder, fetched)
@@ -2002,5 +2069,63 @@ mod tests {
         assert!(!state.is_known(old));
         assert!(!state.is_alias(alias));
         assert_eq!(state.known_copy_in(archive, "m@example.com"), Some(alias));
+    }
+
+    fn fresh_budget() -> StepBudget {
+        StepBudget {
+            tried: 0,
+            started: std::time::Instant::now(),
+            settled: false,
+            attempted: false,
+            refusals: 0,
+        }
+    }
+
+    #[test]
+    fn a_failed_batch_that_fills_the_step_leaves_room_for_the_next_mailbox() {
+        let mut budget = fresh_budget();
+        budget.spend_failed(ID_STEP_UIDS);
+        assert!(
+            !budget.exhausted(),
+            "one failed mailbox took the whole step"
+        );
+        assert_eq!(budget.room(), ID_FAIL_RESERVE);
+        budget.spend_failed(ID_FAIL_RESERVE);
+        assert!(budget.exhausted());
+        assert!(budget.attempted);
+    }
+
+    #[test]
+    fn a_short_failed_batch_counts_every_uid() {
+        let mut budget = fresh_budget();
+        budget.spend_failed(ID_RETRY_UIDS);
+        assert_eq!(budget.tried, ID_RETRY_UIDS);
+        assert!(budget.attempted);
+        assert!(!budget.settled);
+        assert!(!budget.exhausted());
+    }
+
+    #[test]
+    fn the_time_limit_applies_after_a_failed_attempt_even_when_nothing_was_counted() {
+        let mut waiting = fresh_budget();
+        waiting.started = std::time::Instant::now()
+            .checked_sub(ID_STEP_TIME + std::time::Duration::from_secs(1))
+            .expect("the clock can go back one step");
+        assert!(!waiting.exhausted(), "the first batch must still run");
+        waiting.attempted = true;
+        assert!(waiting.exhausted());
+    }
+
+    #[test]
+    fn four_refusals_in_a_row_stop_the_per_uid_fallback_and_an_answer_resets_it() {
+        let mut budget = fresh_budget();
+        for _ in 0..ID_ALONE_REFUSALS - 1 {
+            budget.note_refusal();
+            assert!(!budget.alone_stopped());
+        }
+        budget.note_refusal();
+        assert!(budget.alone_stopped());
+        budget.note_answer();
+        assert!(!budget.alone_stopped());
     }
 }

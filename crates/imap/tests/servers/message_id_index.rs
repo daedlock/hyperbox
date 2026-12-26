@@ -2100,6 +2100,106 @@ async fn two_hundred_no_uids_do_not_starve_the_next_folder() {
     );
 }
 
+/// Mailboxes in the refusing multi-folder case. The first four exist on every fake server.
+const REFUSING_FOLDERS: &[&str] = &[
+    "INBOX", "Archive", "Sent", "Trash", "F1", "F2", "F3", "F4", "F5", "F6",
+];
+const REFUSING_PER_FOLDER: u32 = 200;
+/// Unbounded, the first sync of this case sends 2_010 Message-ID fetches.
+const FIRST_REFUSAL_FETCH_CAP: usize = 12;
+/// Unbounded, each later sync of this case sends 170 Message-ID fetches.
+const LATER_REFUSAL_FETCH_CAP: usize = 12;
+
+/// Ten folders of 200 messages, with the server refusing every Message-ID fetch.
+/// The first sync and the two after it must stay far below one fetch per UID.
+#[tokio::test]
+async fn a_refusing_server_does_not_fetch_every_uid_in_every_folder() {
+    let world = World::new(PLAIN).await;
+    {
+        let mut server = world.imap.lock();
+        for (n, path) in REFUSING_FOLDERS.iter().enumerate().skip(4) {
+            server.add_mailbox(path, &[], 200 + n as u32);
+        }
+        for (folder_at, path) in REFUSING_FOLDERS.iter().enumerate() {
+            for n in 1..=REFUSING_PER_FOLDER {
+                server.append(
+                    path,
+                    &message(
+                        &format!("m{folder_at}-{n}@example.com"),
+                        &format!("s{folder_at}-{n}"),
+                    ),
+                    DAY1,
+                    &[],
+                );
+            }
+        }
+    }
+    let source = world.source();
+    let (_, cursor) = sync_all(&source, None, 500).await;
+    for path in REFUSING_FOLDERS {
+        assert!(folder_indexed(&cursor, path), "{path} {}", cursor.0);
+    }
+    let mut cursor = without_message_id_index(&cursor);
+    world.imap.lock().message_id_fetch_no = true;
+    world
+        .imap
+        .lock()
+        .append("INBOX", &message("fresh@example.com", "fresh"), DAY2, &[]);
+    world.imap.lock().log.clear();
+
+    let mut counts = [0usize; 3];
+    let mut saw_fresh = false;
+    for (at, count) in counts.iter_mut().enumerate() {
+        let start = world.imap.lock().log.len();
+        let page = source.sync(Some(&cursor), 100).await.unwrap();
+        let log = world.imap.lock().log[start..].to_vec();
+        *count = log
+            .iter()
+            .filter(|line| is_message_id_backfill(line))
+            .count();
+        if new_messages(&page.changes)
+            .into_iter()
+            .any(|message| subject(message) == "fresh")
+        {
+            saw_fresh = true;
+        }
+        assert!(
+            log.iter().all(|line| !is_message_id_search(line)),
+            "sync {} searched Message-ID: {log:?}",
+            at + 1
+        );
+        cursor = page.cursor;
+    }
+    eprintln!(
+        "refusing Message-ID backfill fetches: first {}, second {}, third {}",
+        counts[0], counts[1], counts[2]
+    );
+    assert!(
+        saw_fresh,
+        "new mail was starved by the refusing backfill; fetches {counts:?}"
+    );
+    assert!(
+        (1..FIRST_REFUSAL_FETCH_CAP).contains(&counts[0]),
+        "first sync sent {} Message-ID fetches; want 1..{FIRST_REFUSAL_FETCH_CAP}",
+        counts[0]
+    );
+    assert!(
+        counts[1] < LATER_REFUSAL_FETCH_CAP,
+        "second sync sent {} Message-ID fetches; want < {LATER_REFUSAL_FETCH_CAP}",
+        counts[1]
+    );
+    assert!(
+        counts[2] < LATER_REFUSAL_FETCH_CAP,
+        "third sync sent {} Message-ID fetches; want < {LATER_REFUSAL_FETCH_CAP}",
+        counts[2]
+    );
+    assert!(
+        !folder_indexed(&cursor, "INBOX"),
+        "a refused mailbox was marked indexed: {}",
+        cursor.0
+    );
+}
+
 /// Deferred INBOX UIDs that are later expunged or learned must not stay in `id_defer`
 /// while one UID in that folder is still stuck. New mail on the same sync still arrives.
 #[tokio::test]

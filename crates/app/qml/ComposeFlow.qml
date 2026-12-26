@@ -2124,7 +2124,8 @@ Item {
     // Never while a text takes the key (the MessageStack rule).
     KeyAction {
         action: "app.undo"
-        enabled: !sheet.visible && !flow.menusOpen && flow.Window.activeFocusItem?.cursorPosition === undefined
+        enabled: !sheet.visible && !flow.menusOpen
+                 && (flow.Window.activeFocusItem?.cursorPosition === undefined || flow.Window.activeFocusItem?.readOnly === true)
                  && ((flow.undoAction !== null && flow.toast.visible) || flow.sends.undoable !== null)
         onActivated: flow.undoByKey()
     }

@@ -82,6 +82,7 @@ ReaderPane {
         folders: root.thread ? root.thread.folders : []
         starred: root.messages.some(m => m.starred)
         noReply: root.thread?.noReply ?? false
+        onReadingKey: event => root.flickable.readingKey(event)
     }
     // A thread that takes longer than delay-skeleton to load (LoadingEmptyKit,
     // "Loading thread").

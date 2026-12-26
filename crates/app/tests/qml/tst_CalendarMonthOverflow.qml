@@ -11,6 +11,8 @@ Item {
     property var activatedAt: null
     property var createdAt: null
     property var menuEvent: null
+    // What the month asked for since the last click or key, each with its event: one thing only.
+    property var asked: []
     property var menuPoint: null
     property point expectedPoint
     TestEvent { id: input }
@@ -23,12 +25,15 @@ Item {
         // The six weeks from Monday 26 October; day 17 is 12 November.
         Component.onCompleted: show({ start: new Date(2026,9,26,12), viewDate: new Date(2026,10,12,12),
             data: { events: Array.from({length:14}, (_, i) => ({key:"e:" + i, day:17, span:1, tone:1, shade:1,
-                allDay:i === 13, startMinute:600 + (12 - i) * 5, title:"Event " + i})) } })
+                allDay:i === 13, editable:true, startMinute:600 + (12 - i) * 5, title:"Event " + i})) } })
         onMenuRequested: (item, event, point) => {
+            test.asked.push("menu " + event.key)
             test.menuEvent = event.key
             test.menuPoint = point === null ? null : item.mapToItem(test, point.x, point.y)
         }
+        onDeleteRequested: (item, event) => test.asked.push("delete " + event.key + " at " + item.occurrence.key)
         onOpenEvent: (item, event, point) => {
+            test.asked.push("open " + event.key)
             test.anchor = item
             test.selected = event
             test.activatedAt = point === null ? null : item.mapToItem(test, point.x, point.y)
@@ -111,11 +116,13 @@ Item {
               then: () => {
                   const row = test.find(test.card().contentItem, item => item.objectName === "monthOverflowEvent_e:12")
                   test.expectedPoint = row.mapToItem(test, 7, 8)
+                  test.asked = []
                   input.mouseClick(row, 7, 8, Qt.RightButton, Qt.NoModifier, -1)
               } },
             { what: "a right click on an overflow row asks for its menu", until: () => !test.card().visible,
               then: () => {
                   if (test.menuEvent !== "e:12" || !test.menuPoint || Math.abs(test.menuPoint.y-test.expectedPoint.y)>1) { driver.fail("right-click overflow row lost position");return }
+                  if (test.asked.join() !== "menu e:12") { driver.fail("one menu, of the row, got " + test.asked.join()); return }
                   test.menuEvent = null
                   input.mouseClick(test.button(), 8, 8, Qt.LeftButton, Qt.NoModifier, -1)
               } },
@@ -127,6 +134,29 @@ Item {
             { what: "Shift F10 asks for the selected row's menu", until: () => !test.card().visible,
               then: () => {
                   if (test.menuEvent !== "e:12" || test.menuPoint !== null) { driver.fail("keyboard context menu for selected overflow row"); return }
+                  input.mouseClick(test.button(), 8, 8, Qt.LeftButton, Qt.NoModifier, -1)
+              } },
+            { what: "the overflow opens for Delete", until: () => test.card().opened,
+              then: () => {
+                  test.asked = []
+                  input.keyClick(Qt.Key_Down, Qt.NoModifier, -1)
+                  input.keyClick(Qt.Key_Delete, Qt.NoModifier, -1)
+              } },
+            { what: "Delete asks for the selected row's event only", until: () => !test.card().visible,
+              then: () => {
+                  if (test.asked.join() !== "delete e:12 at e:12") { driver.fail("delete of the selected row, got " + test.asked.join()); return }
+                  input.mouseClick(test.button(), 8, 8, Qt.LeftButton, Qt.NoModifier, -1)
+              } },
+            { what: "the overflow opens for a click on a row", until: () => test.card().opened
+                  && test.find(test.card().contentItem, item => item.objectName === "monthOverflowEvent_e:12"),
+              then: () => {
+                  test.asked = []
+                  const row = test.find(test.card().contentItem, item => item.objectName === "monthOverflowEvent_e:12")
+                  input.mouseClick(row, 7, 8, Qt.LeftButton, Qt.NoModifier, -1)
+              } },
+            { what: "the click opens the details of that event only", until: () => !test.card().visible,
+              then: () => {
+                  if (test.asked.join() !== "open e:12" || test.anchor.occurrence.key !== "e:12") { driver.fail("details of the clicked row, got " + test.asked.join()); return }
                   console.info("PASS: month chip, overflow pointer and context actions, keyboard focus")
               } },
         ]

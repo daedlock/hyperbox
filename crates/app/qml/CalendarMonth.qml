@@ -792,6 +792,8 @@ Item {
                         Accessible.onPressAction: dayList.selectEvent(modelData)
                         TapHandler {
                             acceptedButtons: Qt.RightButton
+                            // Takes the press: the event under the list would ask for its menu too.
+                            gesturePolicy: TapHandler.ReleaseWithinBounds
                             onTapped: eventPoint => dayList.selectEvent(listRow.modelData, listRow.mapToItem(dayList.anchorCell, eventPoint.position.x, eventPoint.position.y), "menu")
                         }
                         onClicked: dayList.selectEvent(modelData, listRow.mapToItem(dayList.anchorCell, pressX, pressY))

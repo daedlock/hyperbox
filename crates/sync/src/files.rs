@@ -794,8 +794,13 @@ pub fn private_dir(root: &Path, sub: &str) -> std::io::Result<PathBuf> {
 }
 
 /// A file name from mail, safe to use in a folder: no folders, no control characters, no
-/// leading dots (hidden files), at most 200 bytes, never empty.
+/// leading dots (hidden files), at most 200 bytes, never empty. On Windows, replace
+/// characters that Windows does not allow in a file name with underscores.
 pub fn safe_name(name: &str) -> String {
+    safe_name_for_os(name, cfg!(windows))
+}
+
+fn safe_name_for_os(name: &str, windows: bool) -> String {
     let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let clean: String = last.chars().filter(|c| !c.is_control()).collect();
     let clean = clean.trim().trim_start_matches('.').trim();
@@ -804,11 +809,32 @@ pub fn safe_name(name: &str) -> String {
         if out.len() + c.len_utf8() > 200 {
             break;
         }
-        out.push(c);
+        if windows && matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') {
+            out.push('_');
+        } else {
+            out.push(c);
+        }
     }
     if out.is_empty() {
         "attachment".into()
     } else {
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_name_for_os;
+
+    #[test]
+    fn only_windows_replaces_reserved_characters_in_attachment_names() {
+        for (name, expected) in [
+            ("Fwd: Test.eml", "Fwd_ Test.eml"),
+            (r#"Test "60".eml"#, "Test _60_.eml"),
+            ("文<件>|?*.txt", "文_件____.txt"),
+        ] {
+            assert_eq!(safe_name_for_os(name, true), expected);
+            assert_eq!(safe_name_for_os(name, false), name);
+        }
     }
 }

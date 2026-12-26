@@ -203,6 +203,7 @@ use hyperbox_sync::{AccountState, Event};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::oneshot;
 
 use crate::file_url::local_path;
 use crate::service::bridge::Trusted;
@@ -213,8 +214,7 @@ pub struct AccountSetupRust {
     needed: bool,
     syncing: QString,
     google_project: QString,
-    /// Ends the calendar sign-in that waits.
-    calendar_consent: Option<tokio::sync::oneshot::Sender<()>>,
+    calendar_sign_ins: SignIns,
     /// Counts `find`, `check` and `cancel` calls: an answer for an older call is dropped.
     run: u64,
     /// Stops the running `find` when a new run starts.
@@ -227,9 +227,44 @@ impl Default for AccountSetupRust {
             needed: service().needs_setup(),
             syncing: QString::from("[]"),
             google_project: QString::default(),
-            calendar_consent: None,
+            calendar_sign_ins: SignIns::default(),
             run: 0,
             cancel: Cancel::new(),
+        }
+    }
+}
+
+/// The calendar sign-ins in the browser: at most one waits, and a new one ends the one before.
+#[derive(Default)]
+struct SignIns {
+    /// The number of the newest sign-in.
+    newest: u64,
+    /// Ends the sign-in that waits.
+    cancel: Option<oneshot::Sender<()>>,
+}
+
+impl SignIns {
+    /// The number of a new sign-in, and what tells it to end.
+    fn start(&mut self) -> (u64, oneshot::Receiver<()>) {
+        self.cancel();
+        let (cancel, cancelled) = oneshot::channel();
+        self.cancel = Some(cancel);
+        self.newest += 1;
+        (self.newest, cancelled)
+    }
+
+    /// The sign-in `number` ended. False when a newer one waits: the page shows that one.
+    fn ended(&mut self, number: u64) -> bool {
+        let newest = number == self.newest;
+        if newest {
+            self.cancel = None;
+        }
+        newest
+    }
+
+    fn cancel(&mut self) {
+        if let Some(cancel) = self.cancel.take() {
+            let _ = cancel.send(());
         }
     }
 }
@@ -686,11 +721,7 @@ impl qobject::AccountSetup {
     }
 
     fn add_google_calendar(mut self: Pin<&mut Self>, account: f64) {
-        let (cancel, cancelled) = tokio::sync::oneshot::channel();
-        // A new sign-in ends the one that waits.
-        if let Some(old) = self.as_mut().rust_mut().calendar_consent.replace(cancel) {
-            let _ = old.send(());
-        }
+        let (number, cancelled) = self.as_mut().rust_mut().calendar_sign_ins.start();
         let qt = self.qt_thread();
         let browser_qt = self.qt_thread();
         let s = service();
@@ -711,20 +742,19 @@ impl qobject::AccountSetup {
                 Err(e) => ("failed", e.text()),
             };
             let _ = qt.queue(move |mut setup| {
-                setup.as_mut().rust_mut().calendar_consent = None;
-                setup.calendar_sign_in(
-                    QString::from(state),
-                    QString::from(text.as_str()),
-                    QString::default(),
-                )
+                if setup.as_mut().rust_mut().calendar_sign_ins.ended(number) {
+                    setup.calendar_sign_in(
+                        QString::from(state),
+                        QString::from(text.as_str()),
+                        QString::default(),
+                    )
+                }
             });
         });
     }
 
     fn cancel_google_calendar(mut self: Pin<&mut Self>) {
-        if let Some(cancel) = self.as_mut().rust_mut().calendar_consent.take() {
-            let _ = cancel.send(());
-        }
+        self.as_mut().rust_mut().calendar_sign_ins.cancel();
     }
 
     fn set_project(mut self: Pin<&mut Self>, project: String) {
@@ -1126,6 +1156,24 @@ fn preset_id(profile: &Profile) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    /// "Sign in for the calendar" pressed twice: the end of the first sign-in is not the end of
+    /// the second, which waits in the browser.
+    #[test]
+    fn a_new_calendar_sign_in_outlives_the_one_before() {
+        use tokio::sync::oneshot::error::TryRecvError;
+        let mut sign_ins = SignIns::default();
+        let (first, mut first_end) = sign_ins.start();
+        let (second, mut second_end) = sign_ins.start();
+        assert_eq!(first_end.try_recv(), Ok(()), "the first one ends");
+        assert!(!sign_ins.ended(first), "the page shows the second one");
+        assert_eq!(second_end.try_recv(), Err(TryRecvError::Empty));
+        sign_ins.cancel();
+        assert_eq!(second_end.try_recv(), Ok(()));
+        assert!(
+            sign_ins.ended(second),
+            "the page hears that it was cancelled"
+        );
+    }
 
     /// The file dialog's URL reads as a path, and the answer names the file and the project,
     /// or why the file is not a client; the secret never reaches QML.

@@ -543,12 +543,13 @@ AppFrame {
         shell: root
         stack: root.messageStack
     }
-    readonly property bool mailKeys: visible && mailContentActive && !overlay.visible && !actions.menusOpen && !globalMenusOpen
-        && !compose.sheet.visible && !compose.inlineEditing && !list.search.input.activeFocus
-        && !messageStack.senderOpen
-    KeyAction { action: "view.zoomIn"; enabled: root.mailKeys && root.thread !== null; onActivated: pane.zoomTo(messageStack.stepZoom(1)) }
-    KeyAction { action: "view.zoomOut"; enabled: root.mailKeys && root.thread !== null; onActivated: pane.zoomTo(messageStack.stepZoom(-1)) }
-    KeyAction { action: "view.zoomReset"; enabled: root.mailKeys && root.thread !== null; onActivated: pane.zoomTo(1) }
+    // Zoom works in a reply under the thread too: its keys are no letters.
+    readonly property bool zoomKeys: visible && mailContentActive && !overlay.visible && !actions.menusOpen && !globalMenusOpen
+        && !compose.sheet.visible && !list.search.input.activeFocus && !messageStack.senderOpen
+    readonly property bool mailKeys: zoomKeys && !compose.inlineEditing
+    KeyAction { action: "view.zoomIn"; enabled: root.zoomKeys && root.thread !== null; onActivated: pane.zoomTo(messageStack.stepZoom(1)) }
+    KeyAction { action: "view.zoomOut"; enabled: root.zoomKeys && root.thread !== null; onActivated: pane.zoomTo(messageStack.stepZoom(-1)) }
+    KeyAction { action: "view.zoomReset"; enabled: root.zoomKeys && root.thread !== null; onActivated: pane.zoomTo(1) }
     KeyAction { action: "mail.archive"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.archive() }
     KeyAction { action: "mail.delete"; enabled: root.mailKeys && (root.currentThread >= 0 || root.draftRowAimed); onActivated: root.trash() }
     KeyAction { action: "mail.star"; enabled: root.mailKeys && root.currentThread >= 0; onActivated: root.toggleStar() }

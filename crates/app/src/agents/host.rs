@@ -926,18 +926,13 @@ impl Host for AppHost {
 
     async fn create_draft(&self, input: DraftInput) -> Result<Written> {
         let s = self.s();
-        let mut state = match (input.kind.as_str(), input.message) {
+        let state = match (input.kind.as_str(), input.message) {
             ("new", _) => {
                 let account = input
                     .account
                     .and_then(|a| s.account(a))
                     .ok_or_else(|| Error::NotFound("There is no such account.".into()))?;
-                let mut state = serde_json::to_value(Start::new_message()).unwrap_or_default();
-                state["account"] = json!(account.id.0);
-                state["from"] = json!(account.address);
-                state["recipients"] = json!([]);
-                state["thread"] = json!(-1);
-                state
+                new_draft_state(&account, &input)
             }
             (kind, Some(message)) => {
                 let kind = match kind {
@@ -953,19 +948,7 @@ impl Host for AppHost {
                     .ok_or_else(|| Error::NotFound("The account is removed.".into()))?;
                 let own = self.own_addresses();
                 let own: Vec<&str> = own.iter().map(String::as_str).collect();
-                let from = compose::sender::reply_from(&account, &meta);
-                // The composer gets the original's files when the person opens the draft.
-                let start = Start::of(kind, &meta, &own, from).loading(&meta, &body);
-                let mut state = serde_json::to_value(&start).unwrap_or_default();
-                state["account"] = json!(account.id.0);
-                state["recipients"] = json!(match kind {
-                    Kind::Reply => start.reply.clone(),
-                    Kind::ReplyAll => start.reply_all.clone(),
-                    _ => Vec::new(),
-                });
-                state["replies"] = json!({"reply": start.reply, "replyAll": start.reply_all, "replyList": start.reply_list});
-                state["thread"] = json!(thread.0);
-                state
+                message_draft_state(&account, thread, &meta, &body, kind, &own, &input)
             }
             _ => {
                 return Err(Error::Invalid(
@@ -973,9 +956,6 @@ impl Host for AppHost {
                 ));
             }
         };
-        state["text"] = json!("");
-        state["attachments"] = json!([]);
-        apply(&mut state, &input);
         let key = uuid::Uuid::new_v4().to_string();
         let subject = state["subject"].as_str().unwrap_or_default().to_owned();
         self.save_draft(key.clone(), 1, state, None).await?;
@@ -1497,6 +1477,62 @@ fn agent_call(
     }
 }
 
+/// Builds the initial editor state for a new agent draft, including the sender's signature block
+/// when enabled for new mail.
+fn new_draft_state(account: &hyperbox_core::contract::model::Account, input: &DraftInput) -> Value {
+    let mut state = serde_json::to_value(Start::new_message()).unwrap_or_default();
+    state["account"] = json!(account.id.0);
+    state["from"] = json!(account.address);
+    state["recipients"] = json!([]);
+    state["thread"] = json!(-1);
+    finish_draft_state(state, account, &account.address, Kind::New, input)
+}
+
+/// Builds the initial editor state for an agent reply or forward draft, including the reply
+/// address's signature block when enabled for replies and forwards.
+fn message_draft_state(
+    account: &hyperbox_core::contract::model::Account,
+    thread: ThreadId,
+    meta: &hyperbox_core::contract::model::MessageMeta,
+    body: &hyperbox_core::contract::model::MessageBody,
+    kind: Kind,
+    own: &[&str],
+    input: &DraftInput,
+) -> Value {
+    let from = compose::sender::reply_from(account, meta);
+    // The composer gets the original's files when the person opens the draft.
+    let start = Start::of(kind, meta, own, from.clone()).loading(meta, body);
+    let mut state = serde_json::to_value(&start).unwrap_or_default();
+    state["account"] = json!(account.id.0);
+    state["recipients"] = json!(match kind {
+        Kind::Reply => start.reply.clone(),
+        Kind::ReplyAll => start.reply_all.clone(),
+        _ => Vec::new(),
+    });
+    state["replies"] = json!({
+        "reply": start.reply,
+        "replyAll": start.reply_all,
+        "replyList": start.reply_list,
+    });
+    state["thread"] = json!(thread.0);
+    finish_draft_state(state, account, &from, kind, input)
+}
+
+fn finish_draft_state(
+    mut state: Value,
+    account: &hyperbox_core::contract::model::Account,
+    from: &str,
+    kind: Kind,
+    input: &DraftInput,
+) -> Value {
+    state["text"] = json!("");
+    state["attachments"] = json!([]);
+    state["signature"] =
+        compose::sender::draft_signature(account, from, kind).unwrap_or(Value::Null);
+    apply(&mut state, input);
+    state
+}
+
 /// Puts the fields an agent gave into the editor state.
 fn apply(state: &mut Value, input: &DraftInput) {
     let lists = [
@@ -1684,5 +1720,222 @@ mod tests {
         assert_eq!(fold_quotes("no quote here"), "no quote here");
         let (short, was_cut) = cut("héllo wörld", 5);
         assert_eq!((short.as_str(), was_cut), ("héllo", true));
+    }
+
+    #[test]
+    fn create_draft_includes_signature_for_new_and_reply_and_respects_switches() {
+        use hyperbox_core::contract::model::{Flags, Identity, MessageBody, MessageMeta};
+        use serde::Deserialize;
+
+        let mut account = crate::service::gmail_api_account("me@example.com", "Gmail", 1);
+        account.id = AccountId(1);
+        account.identities = vec![Identity {
+            address: Address {
+                name: Some("Support".into()),
+                email: "help@example.com".into(),
+            },
+        }];
+
+        // Designed signature on the primary address: forNew on, forReplies off.
+        let mut sig = hyperbox_signature::Signature::builtin(
+            hyperbox_signature::Builtin::Plain,
+            hyperbox_signature::Fields {
+                name: "Lina Haddad".into(),
+                company: "Acme".into(),
+                ..Default::default()
+            },
+        );
+        sig.for_replies = false;
+        sig.above_quote = false;
+        let (stored, _) = crate::signature_editor::stored_with_mail(&sig).unwrap();
+        sender::set_designed_signature(&mut account, "me@example.com", stored).unwrap();
+
+        // New draft gets the signature block in both editor state and MIME body.
+        let new_input = DraftInput {
+            kind: "new".into(),
+            account: Some(AccountId(1)),
+            to: Some(vec!["sam@example.com".into()]),
+            subject: Some("Hello".into()),
+            body: Some("Checking in.".into()),
+            ..DraftInput::default()
+        };
+        let mut state = new_draft_state(&account, &new_input);
+        assert_eq!(state["signature"]["block"], true);
+        assert_eq!(state["signature"]["below"], false);
+        assert_eq!(state["signature"]["address"], "me@example.com");
+        let req = compose::Request::deserialize(&state).unwrap();
+        let body = req.body(None, 0);
+        assert!(body.text.contains("Checking in."));
+        assert!(body.text.contains("-- \nLina Haddad"));
+        assert!(body.html.as_deref().unwrap().contains("Lina Haddad"));
+
+        // Updating the draft preserves the signature.
+        let edit = DraftInput {
+            body: Some("Updated body.".into()),
+            ..DraftInput::default()
+        };
+        apply(&mut state, &edit);
+        assert_eq!(state["signature"]["block"], true);
+        let updated = compose::Request::deserialize(&state).unwrap().body(None, 0);
+        assert!(updated.text.contains("Updated body."));
+        assert!(updated.text.contains("-- \nLina Haddad"));
+
+        // Reply when forReplies is off: signature is null and omitted from the body.
+        let meta = MessageMeta {
+            id: MessageId(10),
+            account: AccountId(1),
+            remote_id: "r1".into(),
+            message_id: Some("m1@example.com".into()),
+            in_reply_to: None,
+            references: Vec::new(),
+            provider_thread: None,
+            subject: "Plans".into(),
+            from: Address {
+                name: Some("Sam".into()),
+                email: "sam@example.com".into(),
+            },
+            reply_to: Vec::new(),
+            to: vec![Address {
+                name: None,
+                email: "me@example.com".into(),
+            }],
+            cc: Vec::new(),
+            bcc: Vec::new(),
+            date: 1_794_303_660,
+            snippet: "Original text".into(),
+            flags: Flags::default(),
+            folders: Vec::new(),
+            attachments: Vec::new(),
+            automated: false,
+            list_post: None,
+            size: 1,
+        };
+        let original_body = MessageBody {
+            text: Some("Original message.".into()),
+            html: None,
+            missing: false,
+        };
+        let reply_input = DraftInput {
+            kind: "reply".into(),
+            message: Some(10),
+            body: Some("Sounds good.".into()),
+            ..DraftInput::default()
+        };
+        let own = ["me@example.com", "help@example.com"];
+        let no_reply_sig = message_draft_state(
+            &account,
+            ThreadId(5),
+            &meta,
+            &original_body,
+            Kind::Reply,
+            &own,
+            &reply_input,
+        );
+        assert_eq!(no_reply_sig["signature"], Value::Null);
+        let no_sig_body = compose::Request::deserialize(&no_reply_sig)
+            .unwrap()
+            .body(Some((&meta, &original_body)), 0);
+        assert!(!no_sig_body.text.contains("Lina Haddad"));
+
+        // Turn on forReplies (still aboveQuote = false): signature goes after the quote.
+        sender::set_signature_switches(&mut account, "me@example.com", true, false).unwrap();
+        let reply_below = message_draft_state(
+            &account,
+            ThreadId(5),
+            &meta,
+            &original_body,
+            Kind::Reply,
+            &own,
+            &reply_input,
+        );
+        assert_eq!(reply_below["signature"]["block"], true);
+        assert_eq!(reply_below["signature"]["below"], true);
+        let below_body = compose::Request::deserialize(&reply_below)
+            .unwrap()
+            .body(Some((&meta, &original_body)), 0);
+        let quote_pos = below_body.text.find("> Original message.").unwrap();
+        let sig_pos = below_body.text.find("-- \nLina Haddad").unwrap();
+        assert!(sig_pos > quote_pos, "signature should follow the quote");
+
+        // Turn on aboveQuote: signature goes above the quote.
+        sender::set_signature_switches(&mut account, "me@example.com", true, true).unwrap();
+        let reply_above = message_draft_state(
+            &account,
+            ThreadId(5),
+            &meta,
+            &original_body,
+            Kind::Reply,
+            &own,
+            &reply_input,
+        );
+        assert_eq!(reply_above["signature"]["below"], false);
+        let above_body = compose::Request::deserialize(&reply_above)
+            .unwrap()
+            .body(Some((&meta, &original_body)), 0);
+        let quote_pos = above_body.text.find("> Original message.").unwrap();
+        let sig_pos = above_body.text.find("-- \nLina Haddad").unwrap();
+        assert!(sig_pos < quote_pos, "signature should precede the quote");
+
+        // Forward follows the same replies-and-forwards switch and quote placement.
+        let fwd_input = DraftInput {
+            kind: "forward".into(),
+            message: Some(10),
+            to: Some(vec!["alex@example.com".into()]),
+            body: Some("FYI.".into()),
+            ..DraftInput::default()
+        };
+        let fwd_above = message_draft_state(
+            &account,
+            ThreadId(5),
+            &meta,
+            &original_body,
+            Kind::Forward,
+            &own,
+            &fwd_input,
+        );
+        assert_eq!(fwd_above["signature"]["block"], true);
+        assert_eq!(fwd_above["signature"]["below"], false);
+        let fwd_body = compose::Request::deserialize(&fwd_above)
+            .unwrap()
+            .body(Some((&meta, &original_body)), 0);
+        let fwd_header_pos = fwd_body.text.find("Forwarded message").unwrap();
+        let fwd_sig_pos = fwd_body.text.find("-- \nLina Haddad").unwrap();
+        assert!(
+            fwd_sig_pos < fwd_header_pos,
+            "forward signature should precede the forwarded message when aboveQuote is on"
+        );
+
+        // Reply to an alias picks the alias's own signature.
+        sender::set_signature(
+            &mut account,
+            "help@example.com",
+            sender::EditorSignature {
+                html: "<p>Support team</p>".into(),
+                for_new: false,
+                for_replies: true,
+                above_quote: true,
+            },
+        )
+        .unwrap();
+        let mut alias_meta = meta.clone();
+        alias_meta.to = vec![Address {
+            name: None,
+            email: "help@example.com".into(),
+        }];
+        let alias_reply = message_draft_state(
+            &account,
+            ThreadId(5),
+            &alias_meta,
+            &original_body,
+            Kind::Reply,
+            &own,
+            &reply_input,
+        );
+        assert_eq!(alias_reply["signature"]["address"], "help@example.com");
+        assert_eq!(alias_reply["signature"]["block"], true);
+        let alias_body = compose::Request::deserialize(&alias_reply)
+            .unwrap()
+            .body(Some((&alias_meta, &original_body)), 0);
+        assert!(alias_body.text.contains("-- \nSupport team"));
     }
 }

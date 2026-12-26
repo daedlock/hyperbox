@@ -9,7 +9,7 @@ rust-version.workspace = true
 [dependencies]
 # The lock of a Hyperbox file: the whole file is encrypted with the person's password (the age
 # format, scrypt).
-age = { version = "0.13", default-features = false }
+age = { version = "0.12", default-features = false }
 hyperbox-core.workspace = true
 # eM Client keeps its accounts in SQLite, read from an image in memory (`serialize`).
 rusqlite = { version = "0.40", features = ["bundled", "limits", "serialize"] }

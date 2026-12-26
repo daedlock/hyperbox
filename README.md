@@ -241,7 +241,7 @@ Most others show mail in a browser engine. Hyperbox lays it out with [litehtml](
 | Fastmail | Fastmail sign-in or app password | IMAP, SMTP | CalDAV |
 | iCloud | App password | IMAP, SMTP | CalDAV |
 | Yahoo, AOL, Zoho, GMX, WEB.DE, Yandex | App password | IMAP, SMTP | CalDAV |
-| Proton Mail | [Proton Mail Bridge](https://proton.me/mail/bridge) password | IMAP, SMTP through Bridge | — |
+| Proton Mail | Proton password, or [Proton Mail Bridge](https://proton.me/mail/bridge) password | Proton API, or IMAP and SMTP through Bridge | Proton Calendar for native accounts; none through Bridge |
 | A JMAP server, such as Stalwart | Password | JMAP, found from your address, with push | CalDAV, with push when it is on the same server |
 | Any other server | Password | IMAP, SMTP, found from your address | CalDAV, when the server publishes it |
 

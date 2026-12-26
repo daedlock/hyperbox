@@ -1,7 +1,7 @@
 # Mail pages, the reader and the composer
 
 ## Mail pages (litehtml, docs/adr/0022)
-- There is no Qt WebEngine. `MailDocument` (`crates/render`, QML module `Hyperbox.Render`) lays a mail out with litehtml (vendored in `crates/render/third_party`) and draws it as scene graph nodes. `MailPage.qml` wraps it with the reader's fade and background; `HtmlBody` shows a page in a card.
+- Mail rendering has no Qt WebEngine. `MailDocument` (`crates/render`, QML module `Hyperbox.Render`) lays a mail out with litehtml (vendored in `crates/render/third_party`) and draws it as scene graph nodes. `MailPage.qml` wraps it with the reader's fade and background; `HtmlBody` shows a page in a card. The only WebEngine view is Proton's isolated human-verification login step, which never shows mail.
 - What litehtml does not take: `:where()` and `:is()` with complex selectors (write plain selector lists), `break-spaces` (`pre-wrap`), `100vw` (`100%`), `details` semantics (the quote fold is CSS on `details.hb-quote[open]`; a click on its summary lays the page out again with ` open` on `id="hb-quote-N"`), web fonts, grid, transforms.
 - Layout runs in one shared layout thread (`LayoutWorker`). Never lay out, parse or decode on the GUI thread, and never touch a page's `m_document` from another thread: a layout at a new width takes the document and its container to the worker and brings them back with its result.
 - A result shows when its document, font, zoom, image policy and screen are still the page's, a late one too; one for another document is dropped. A width-only layout parses nothing, unless a media query answers otherwise at the new width or the document uses viewport units.

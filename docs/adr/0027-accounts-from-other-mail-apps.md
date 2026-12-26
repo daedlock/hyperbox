@@ -41,7 +41,7 @@ Where each app keeps these files, for each system and install, is the support ma
 ### How an account comes in
 - An IMAP account opens the existing sign-in step with the other app's servers. When a server has no encryption (Hyperbox has no plain-text option) or a value is missing, the server settings form opens first, with the reason, and with no Back to a sign-in step that would skip the check. No SMTP server is not a missing value when Hyperbox knows the provider's SMTP server.
 - A Gmail or Microsoft account (by the other app's server host or provider) uses the existing browser sign-in, and the provider's page offers the address first (`login_hint`). Every account takes its servers before its first step, so a Gmail account that goes on with an app password checks Gmail's servers, never those of the account before it.
-- A Proton Mail account on Proton Mail Bridge goes through Bridge's steps (Bridge's own certificate), as a typed address does.
+- A Proton Mail account on Proton Mail Bridge goes through Bridge's steps (Bridge's own certificate). A typed Proton address signs in directly to Proton.
 - An account that comes in takes the other app's label as its name ("Work"; a label that is only the address is not a name) and the person's name as the name people see with the address, unless Hyperbox has one already (Gmail's send-as list, for example). A label or name with control characters, or longer than 80 characters, is not taken.
 - The setup step gets the same answer that it gets for a typed address (the profile, the help pages, the calendar) from the same code. The servers came from an app that the person uses, so they count as verified.
 - A POP account is shown, but Hyperbox cannot add it: Hyperbox does not read POP.

@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
+import Hyperbox
 import Hyperbox.Ui
 
 // Settings › Accounts › one account (Hyperbox Screens, page Settings; the fix cards from artboards
@@ -33,6 +35,14 @@ SettingsPage {
     property string notifyText
     // The account's calendars, for the Services row.
     property int calendars: 0
+    // Native Proton sign-in again: the form, its process and the verification page.
+    property bool protonFormOpen: false
+    property bool protonSigningIn: false
+    property string protonPassword: ""
+    property string protonTotp: ""
+    property string protonMailbox: ""
+    property string protonChallenge: ""
+    property string protonProblem: ""
 
     // The card for what the account needs: outlookImap | fastmailPlan |
     // adminConsent | bridgeCert, else "". A fix that runs keeps its card: the account syncs (no card)
@@ -63,10 +73,12 @@ SettingsPage {
     readonly property bool google: account.signIn === "google"
     readonly property bool microsoft: account.signIn === "microsoft"
     readonly property bool proton: account.provider === "proton"
+    readonly property bool protonNative: account.protonNative === true
     readonly property bool imap: !google && !microsoft && !proton
     readonly property string providerName: account.providerName || (({
         google: qsTr("Google"), microsoft: qsTr("Microsoft"), fastmail: qsTr("Fastmail"),
-        icloud: qsTr("iCloud"), yahoo: qsTr("Yahoo"), proton: qsTr("Proton Mail Bridge")
+        icloud: qsTr("iCloud"), yahoo: qsTr("Yahoo"),
+        proton: root.protonNative ? qsTr("Proton Mail") : qsTr("Proton Mail Bridge")
     })[account.provider] ?? qsTr("IMAP"))
     // The other accounts' names by color, for the swatches' tooltips, and their marks.
     readonly property var usedBy: {
@@ -87,7 +99,15 @@ SettingsPage {
     readonly property alias swatches: swatches
     readonly property alias iconPicker: iconPicker
     readonly property Item signInButton: root.fix !== "" ? root.card.actionButton(root.fix === "adminConsent" ? 1 : 0)
-        : root.microsoft ? microsoftSignIn : signIn
+        : root.microsoft ? microsoftSignIn : root.protonNative ? protonSignInButton : signIn
+    readonly property alias protonForm: protonPopup
+    readonly property alias protonSignInRow: protonSignInRow
+    readonly property alias protonPasswordField: protonPasswordField
+    readonly property alias protonTotpField: protonTotpField
+    readonly property alias protonMailboxField: protonMailboxField
+    readonly property alias protonSubmitButton: protonSubmitButton
+    readonly property alias protonCancelButton: protonCancelButton
+    readonly property Item protonVerification: protonVerificationLoader.item
     readonly property alias microsoftSignInRow: microsoftSignInRow
     readonly property alias removeButton: remove
     readonly property alias fixCard: fixCard
@@ -152,6 +172,7 @@ SettingsPage {
     // Gmail's list is read.
     property bool importing: false
     signal signInAgain()
+    signal protonSignedIn(string name)
     signal removeClicked()
     signal openNotifications()
     // The card's actions: a page of the provider; Cancel while the browser waits; a new app
@@ -211,6 +232,40 @@ SettingsPage {
         fixStep = ""
         passwordField.text = ""
         Qt.callLater(() => fixCard.actionButton(0)?.forceActiveFocus(Qt.OtherFocusReason))
+    }
+    function openProtonSignIn() {
+        protonPassword = ""
+        protonTotp = ""
+        protonMailbox = ""
+        protonProblem = ""
+        protonChallenge = ""
+        protonFormOpen = true
+        Qt.callLater(() => protonPasswordField.input.forceActiveFocus(Qt.OtherFocusReason))
+    }
+    function submitProtonSignIn() {
+        if (!protonFormOpen || protonSigningIn || protonPassword === "") return
+        protonProblem = ""
+        protonSigningIn = true
+        AccountSetup.protonReconnect(root.account.id, JSON.stringify({
+            address: root.account.address,
+            totp: root.protonTotp,
+            mailboxPassword: root.protonMailbox
+        }), protonPassword)
+    }
+    function cancelProtonSignIn() {
+        if (!protonFormOpen && !protonSigningIn) return
+        if (protonSigningIn) AccountSetup.cancel()
+        protonChallenge = ""
+        protonSigningIn = false
+        protonFormOpen = false
+        protonProblem = ""
+        protonPassword = ""
+        protonTotp = ""
+        protonMailbox = ""
+    }
+    function acceptProtonVerification(token, kind) {
+        protonChallenge = ""
+        AccountSetup.protonVerify(token, kind)
     }
 
     // Saves a changed name; an empty one is refused (`enter`) or put back (leaving the field).
@@ -407,9 +462,23 @@ SettingsPage {
             }
             // Proton Mail Bridge. "Change Bridge password" comes with its flow.
             SettingRow {
+                id: protonSignInRow
                 visible: root.proton && root.fix === ""
-                title: qsTr("Proton Mail Bridge")
-                description: qsTr("Hyperbox keeps the Bridge password in your system keyring. Bridge must run on this computer.")
+                title: root.protonNative ? qsTr("Proton Mail") : qsTr("Proton Mail Bridge")
+                status: root.protonNative && root.signInExpired ? "danger" : ""
+                description: root.protonNative
+                    ? (root.signInExpired ? qsTr("Proton ended the sign-in. Mail, sending and calendar are paused until you sign in again.")
+                        : qsTr("Hyperbox signs in to Proton directly. Your mail is decrypted on this computer."))
+                    : qsTr("Hyperbox keeps the Bridge password in your system keyring. Bridge must run on this computer.")
+                Button {
+                    id: protonSignInButton
+                    visible: root.protonNative
+                    variant: root.signInExpired ? "primary" : "secondary"
+                    text: qsTr("Sign in again")
+                    loading: root.protonSigningIn
+                    loadingLabel: qsTr("Signing in…")
+                    onClicked: root.openProtonSignIn()
+                }
             }
 
             // Gmail.
@@ -653,6 +722,13 @@ SettingsPage {
                             : root.fix === "bridgeCert" ? qsTr("paused: Bridge certificate changed")
                             : qsTr("paused until Hyperbox is approved")
                         if (root.proton) {
+                            if (root.protonNative) {
+                                return [
+                                    { name: qsTr("Mail"), detail: qsTr("Proton API") },
+                                    { name: qsTr("Sending"), detail: qsTr("Proton API") },
+                                    { name: qsTr("Calendar"), detail: root.calendars === 1 ? qsTr("1 calendar · Proton API") : qsTr("%1 calendars · Proton API").arg(root.calendars) }
+                                ]
+                            }
                             const bridge = (host, port) => qsTr("Bridge · %1:%2").arg(host).arg(port)
                             const off = root.fix === "bridgeCert"
                             return [
@@ -719,6 +795,169 @@ SettingsPage {
                     onClicked: root.removeClicked()
                 }
             }
+        }
+    }
+
+    Connections {
+        target: AccountSetup
+        function onProtonVerification(json) {
+            if (!root.protonFormOpen || !root.protonSigningIn) return
+            root.protonChallenge = json
+        }
+        function onProtonReconnected(account, json) {
+            if (!root.protonSigningIn || account !== root.account.id) return
+            root.protonSigningIn = false
+            root.protonChallenge = ""
+            const answer = JSON.parse(json)
+            if (!answer.ok) {
+                root.protonProblem = answer.text || qsTr("Hyperbox could not sign in to Proton.")
+                Qt.callLater(() => root.protonPasswordField.input.forceActiveFocus(Qt.OtherFocusReason))
+                return
+            }
+            root.protonFormOpen = false
+            root.protonPassword = ""
+            root.protonTotp = ""
+            root.protonMailbox = ""
+            root.protonProblem = ""
+            root.protonSignedIn(answer.name || root.account.name)
+        }
+    }
+
+    T.Popup {
+        id: protonPopup
+        parent: T.Overlay.overlay
+        width: Math.min(480, (parent ? parent.width : 480) - 32)
+        height: Math.min(520, (parent ? parent.height : 520) - 32)
+        x: Math.round(((parent ? parent.width : 0) - width) / 2)
+        y: Math.round(((parent ? parent.height : 0) - height) / 2)
+        padding: 20
+        modal: true
+        focus: true
+        closePolicy: T.Popup.CloseOnEscape
+        visible: root.protonFormOpen
+        onClosed: if (root.protonFormOpen) root.cancelProtonSignIn()
+        T.Overlay.modal: Scrim {}
+        background: Surface {
+            level: Theme.shadow.popover
+            radius: Theme.radiusXl
+            color: Theme.surfaceRaised
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 12
+            Label {
+                Layout.fillWidth: true
+                style: Theme.text.title
+                text: qsTr("Sign in to Proton Mail again")
+            }
+            Label {
+                Layout.fillWidth: true
+                style: Theme.text.body
+                color: Theme.fgMuted
+                elide: Text.ElideRight
+                text: root.account.address
+            }
+            TextField {
+                id: protonPasswordField
+                Layout.fillWidth: true
+                label: qsTr("Proton password")
+                icon: "lock"
+                echoMode: TextInput.Password
+                readOnly: root.protonSigningIn
+                text: root.protonPassword
+                onTextChanged: {
+                    root.protonPassword = text
+                    if (root.protonProblem !== "") root.protonProblem = ""
+                }
+                Connections {
+                    target: protonPasswordField.input
+                    function onAccepted() { root.submitProtonSignIn() }
+                }
+            }
+            TextField {
+                id: protonTotpField
+                Layout.fillWidth: true
+                label: qsTr("Two-factor code (if enabled)")
+                icon: "lock"
+                readOnly: root.protonSigningIn
+                text: root.protonTotp
+                onTextChanged: root.protonTotp = text
+            }
+            TextField {
+                id: protonMailboxField
+                Layout.fillWidth: true
+                label: qsTr("Mailbox password (if separate)")
+                icon: "lock"
+                echoMode: TextInput.Password
+                readOnly: root.protonSigningIn
+                text: root.protonMailbox
+                onTextChanged: root.protonMailbox = text
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: root.protonProblem !== ""
+                style: Theme.text.caption
+                color: Theme.danger
+                wrapMode: Text.Wrap
+                text: root.protonProblem
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Item { Layout.fillWidth: true }
+                Button {
+                    id: protonCancelButton
+                    text: qsTr("Cancel")
+                    variant: "ghost"
+                    onClicked: root.cancelProtonSignIn()
+                }
+                Button {
+                    id: protonSubmitButton
+                    text: qsTr("Sign in")
+                    variant: "primary"
+                    loading: root.protonSigningIn
+                    loadingLabel: qsTr("Signing in…")
+                    enabled: root.protonPassword !== "" && !root.protonSigningIn
+                    onClicked: root.submitProtonSignIn()
+                }
+            }
+        }
+        onAboutToShow: Qt.callLater(() => protonPasswordField.input.forceActiveFocus(Qt.OtherFocusReason))
+    }
+
+    T.Popup {
+        id: protonVerificationPopup
+        parent: T.Overlay.overlay
+        width: parent ? parent.width : 640
+        height: parent ? parent.height : 720
+        x: 0
+        y: 0
+        padding: 0
+        modal: true
+        focus: true
+        closePolicy: T.Popup.NoAutoClose
+        visible: root.protonChallenge !== ""
+        T.Overlay.modal: Scrim {}
+        contentItem: Loader {
+            id: protonVerificationLoader
+            active: root.protonChallenge !== ""
+            source: "ProtonVerification.qml"
+            onLoaded: {
+                item.accepted.connect((token, kind) => root.acceptProtonVerification(token, kind))
+                item.cancelled.connect(() => root.cancelProtonSignIn())
+                if (root.protonChallenge !== "") {
+                    const challenge = JSON.parse(root.protonChallenge)
+                    item.methods = challenge.methods ?? []
+                    item.targetUrl = challenge.url
+                }
+            }
+        }
+    }
+    onProtonChallengeChanged: {
+        if (root.protonChallenge !== "" && protonVerificationLoader.item) {
+            const challenge = JSON.parse(root.protonChallenge)
+            protonVerificationLoader.item.methods = challenge.methods ?? []
+            protonVerificationLoader.item.targetUrl = challenge.url
         }
     }
 }

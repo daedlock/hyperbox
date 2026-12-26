@@ -499,6 +499,47 @@ fn each_calendar_record_builds_its_source() {
     }
 }
 
+/// A native Proton Account brings Proton Calendar on the same Proton session. A calendar
+/// record with another credential, or one attached to non-Proton mail, builds no calendar.
+#[test]
+fn a_proton_account_reads_its_calendar_on_its_proton_session() {
+    let proton = Account {
+        profile: ProfileId::Proton,
+        mail: ServiceConfig::new(MailBackend::Proton, CredentialRef::Proton),
+        submit: ServiceConfig::new(SubmitBackend::Proton, CredentialRef::Proton),
+        calendar: Some(ServiceConfig::proton_calendar()),
+        ..account(
+            ProfileId::Proton,
+            MailBackend::Proton,
+            SubmitBackend::Proton,
+            CredentialRef::Proton,
+        )
+    };
+    assert_eq!(Plan::of(&proton).unwrap().calendar, Some(Calendar::Proton));
+    assert!(
+        backends(MemorySecrets::new())
+            .build(&proton)
+            .unwrap()
+            .calendar
+            .is_some()
+    );
+
+    let no_session = Account {
+        calendar: Some(ServiceConfig::new(
+            CalendarBackend::Proton,
+            CredentialRef::SameAsMail,
+        )),
+        ..proton.clone()
+    };
+    assert_eq!(Plan::of(&no_session).unwrap().calendar, None);
+
+    let imap_mail = Account {
+        calendar: Some(ServiceConfig::proton_calendar()),
+        ..imap(ProfileId::Proton, "127.0.0.1", "127.0.0.1", false)
+    };
+    assert_eq!(Plan::of(&imap_mail).unwrap().calendar, None);
+}
+
 /// A calendar record Hyperbox cannot use builds no calendar part, and the mail still builds.
 #[test]
 fn an_unusable_caldav_record_builds_mail_without_a_calendar() {

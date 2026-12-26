@@ -113,6 +113,20 @@ Rectangle {
     // certificate Bridge showed (AccountSetup's `bridgeFound` answer).
     property string bridge: "looking"
     property var bridgeCertificate: null
+    // Native Proton sign-in fields: the two-factor code and a separate mailbox password.
+    property string protonTotp: ""
+    property string protonMailbox: ""
+    // The primary address of the signed-in Proton account, and whether its secret is ready.
+    property string protonPrimary: ""
+    property bool protonNativePending: false
+    // Proton's human-verification challenge while its web view shows: { url, methods }, or null.
+    property var protonChallenge: null
+    // The last token and method handed back to AccountSetup (for tests).
+    property var protonLastVerification: null
+    // The last native sign-in request sent to AccountSetup (for tests).
+    property var protonLastSignIn: null
+    // The last save request and password sent to AccountSetup (for tests).
+    property var protonLastSave: null
     // The re-check of a Bridge that is not running.
     property int bridgeRetryAfter: 5000
     // A browser sign-in waits or ended badly (Connecting, SetupMicrosoft waiting).
@@ -370,7 +384,8 @@ Rectangle {
         // checks Gmail's servers, never the previous account's.
         fill(account.found)
         profile = account.kind === "google" ? "google" : account.kind === "microsoft" ? "microsoft" : ""
-        // Proton Mail through Bridge: Bridge's own steps (its certificate), as for a typed address.
+        // A Proton account imported from another app has Bridge's local settings: use Bridge's
+        // steps here. A typed Proton address signs in directly (setUpProton).
         if (account.found.profile === "proton") {
             Qt.callLater(focusStep)
             return setUpBridge()
@@ -481,9 +496,13 @@ Rectangle {
     readonly property alias calendarHelp: calendarHelp
     readonly property alias calendarFacts: calendarFacts
     readonly property alias calendarPasswordField: calendarPasswordField
+    readonly property alias protonHelp: protonHelp
     readonly property alias bridgeHelp: bridgeHelp
     readonly property alias bridgeSteps: bridgeSteps
     readonly property alias bridgePasswordField: bridgePasswordField
+    readonly property alias protonTotpField: protonTotpField
+    readonly property alias protonMailboxField: protonMailboxField
+    readonly property Item protonVerification: protonVerificationLoader.item
     readonly property alias bridgeCard: bridgeCard
     readonly property alias importCard: importCard
     readonly property alias importList: importList
@@ -600,17 +619,11 @@ Rectangle {
                 text: browser.arg("Microsoft"), facts: []
             }
         case "proton":
-            // A custom domain found by its mail server records: DNS has no proof, so the
-            // person says yes to Bridge on this computer before Hyperbox connects to it.
-            return known ? {
-                icon: "check", tone: "success", title: qsTr("Proton account found"), subtitle: qsTr("From the known providers"),
-                text: qsTr("Proton Mail works in Hyperbox through Proton Mail Bridge, an app from Proton that runs on this computer. The next step shows how to set it up."),
+            return {
+                icon: "check", tone: "success", title: qsTr("Proton account found"),
+                subtitle: known ? qsTr("From the known providers") : qsTr("From the mail server records of %1").arg(domain),
+                text: qsTr("Hyperbox signs in to Proton directly and decrypts your mail on this computer. Proton never sees your password."),
                 facts: []
-            } : {
-                icon: "alert", tone: "warning", title: qsTr("Proton account found"),
-                subtitle: qsTr("From the mail server records of %1").arg(domain),
-                text: qsTr("Proton Mail works in Hyperbox through Proton Mail Bridge on this computer. Continue only if you use Bridge here: Hyperbox sends your Bridge password to it."),
-                facts: [{ label: qsTr("Mail"), value: qsTr("Proton Mail Bridge on this computer") }]
             }
         case "unverified":
             return {
@@ -683,6 +696,8 @@ Rectangle {
                 ? { tone: "danger", icon: "alert", action: qsTr("Edit sending settings"),
                     text: qsTr("Reading mail works, but sending does not: %1 did not accept the password.").arg(smtpHost) }
                 : null
+        case "proton":
+            return { tone: "danger", icon: "alert", action: "", text: problem && problem.text ? problem.text : qsTr("Hyperbox could not sign in to Proton.") }
         case "certificate":
             return { tone: "danger", icon: "shield-off", action: qsTr("Edit"),
                      text: qsTr("The certificate of %1 %2. Hyperbox connects only to servers it can verify. Check the server name.")
@@ -726,11 +741,12 @@ Rectangle {
         if (problemKind === "duplicate") return qsTr("Open it")
         if (step === "limits") return qsTr("Continue")
         if (step === "proton") {
+            if (bridge === "native") return qsTr("Sign in")
             if (bridge === "trust") return qsTr("Trust and connect")
             if (bridge === "notRunning" || bridge === "looking") return qsTr("Try again")
         }
         if (step === "address") {
-            if (result === "proton") return found.from === "profile" ? qsTr("Set up Bridge") : qsTr("Use Bridge on this computer")
+            if (result === "proton") return qsTr("Sign in")
             if (result === "google") return googleSignIn ? qsTr("Continue with Google") : qsTr("Continue")
             if (result === "microsoft") return qsTr("Continue with Microsoft")
             if (result === "notFound") return qsTr("Type settings")
@@ -743,7 +759,7 @@ Rectangle {
     }
     // The primary button runs: Looking…, Connecting…, a calendar check (T3a, T4), Bridge looked for.
     readonly property bool primaryLoading: !connected && (busy === "finding" || connecting || (step === "calendar" && busy === "calendar")
-        || (step === "proton" && bridge === "looking") || busy === "client" || calendarSignIn === "waiting")
+        || (step === "proton" && (bridge === "looking" || busy === "proton")) || busy === "saving" || busy === "client" || calendarSignIn === "waiting")
     readonly property string primaryLoadingText: busy === "finding" || (step === "proton" && bridge === "looking") ? qsTr("Looking…")
         : calendarSignIn === "waiting" ? qsTr("Waiting for Google…") : busy === "client" ? qsTr("Working…") : qsTr("Connecting…")
     readonly property string primaryIcon: connected ? "check"
@@ -763,7 +779,7 @@ Rectangle {
         if (step === "address") return wantsPassword ? password !== "" : result !== "" || AccountSetup.isAddress(address)
         if (step === "manual") return password !== "" && imapHost.trim() !== "" && smtpHost.trim() !== "" && user.trim() !== ""
         if (step === "gmailPassword") return AccountSetup.isAddress(address) && appPasswordValid
-        if (step === "proton" && bridge === "password") return password !== ""
+        if (step === "proton" && (bridge === "password" || bridge === "native")) return password !== ""
         if (step === "calendar") return calendarKind === "password" ? calendarPassword !== ""
             : calendarKind === "offline" || calendarKind === "other_host" || calendarUrl.trim() !== ""
         return true
@@ -788,6 +804,10 @@ Rectangle {
         // A save cannot be stopped half-way; a Google cancel waits for its answer; "Connected"
         // and the first sync close by themselves.
         if (busy === "cancelling" || busy === "saving" || connected || hold !== "") return
+        if (protonChallenge !== null) {
+            cancelProtonVerification()
+            return
+        }
         if (step === "calendar") {
             // Skip: the account is saved without a calendar.
             skipCalendar()
@@ -910,6 +930,7 @@ Rectangle {
         }
         if (step === "limits") return afterCheck()
         if (step === "proton") {
+            if (bridge === "native") return protonSignIn()
             if (bridge === "notRunning") return findBridge()
             if (bridge === "password") {
                 problem = null
@@ -941,7 +962,7 @@ Rectangle {
             case "notFound":
                 return edit()
             case "proton":
-                return setUpBridge()
+                return setUpProton()
             case "unverified":
                 if (!confirmed) {
                     confirmed = true
@@ -1007,13 +1028,67 @@ Rectangle {
         }
     }
 
-    // SetupProton: Bridge on this computer, then its password, then its certificate.
+    // SetupProton: sign in directly to Proton's native API.
+    function setUpProton() {
+        problem = null
+        password = ""
+        protonTotp = ""
+        protonMailbox = ""
+        protonChallenge = null
+        protonLastVerification = null
+        protonLastSignIn = null
+        protonLastSave = null
+        protonNativePending = false
+        protonPrimary = ""
+        bridgeCertificate = null
+        bridge = "native"
+        step = "proton"
+        Qt.callLater(focusStep)
+    }
+    // SetupProton: Bridge on this computer, then its password, then its certificate. Bridge stays
+    // an alternative for accounts that want it (direct sign-in is the default for typed addresses).
     function setUpBridge() {
         bridgeMissingTold = false
         problem = null
         password = ""
+        protonTotp = ""
+        protonMailbox = ""
+        protonChallenge = null
+        protonLastVerification = null
+        protonLastSignIn = null
+        protonLastSave = null
+        protonNativePending = false
+        protonPrimary = ""
+        bridgeCertificate = null
+        bridge = "looking"
         step = "proton"
         findBridge()
+        Qt.callLater(focusStep)
+    }
+    function protonSignIn() {
+        problem = null
+        protonChallenge = null
+        protonLastVerification = null
+        const request = {
+            address: address.trim(),
+            totp: protonTotp,
+            mailboxPassword: protonMailbox
+        }
+        protonLastSignIn = request
+        busy = "proton"
+        AccountSetup.protonSignIn(JSON.stringify(request), password)
+    }
+    function protonVerified(token, kind) {
+        protonLastVerification = { token: token, kind: kind }
+        protonChallenge = null
+        AccountSetup.protonVerify(token, kind)
+    }
+    function cancelProtonVerification() {
+        if (protonChallenge === null && busy !== "proton") return
+        protonChallenge = null
+        busy = ""
+        AccountSetup.cancel()
+        Qt.callLater(focusStep)
     }
     // A certificate seen before is never offered again: the person trusts the one found now.
     function findBridge() {
@@ -1041,18 +1116,23 @@ Rectangle {
     // The record AccountSetup.save gets: the passed settings, the profile and the calendar.
     function saveRequest() {
         return {
-            address: address.trim(), name: providerName, settings: checked.settings,
+            address: protonNativePending && protonPrimary !== "" ? protonPrimary : address.trim(),
+            name: providerName, settings: checked.settings,
             profile: found && found.profile ? found.profile : "generic",
             calendar: calendar ? { home_set: calendar.home_set, discovered: calendar.discovered } : null,
-            certificate: checkStep === "proton" ? bridgeCertificate : null,
-            jmap: checked.jmap ?? null
+            certificate: checkStep === "proton" && !protonNativePending ? bridgeCertificate : null,
+            jmap: checked.jmap ?? null,
+            protonNative: protonNativePending
         }
     }
 
     function save() {
         problem = null
         busy = "saving"
-        AccountSetup.save(JSON.stringify(saveRequest()), sentPassword(), calendar && calendar.own ? calendarPassword : "")
+        const request = saveRequest()
+        const password = protonNativePending ? "" : sentPassword()
+        protonLastSave = { request: request, password: password }
+        AccountSetup.save(JSON.stringify(request), password, calendar && calendar.own ? calendarPassword : "")
     }
 
     // The mail check passed: the calendar next (in place, with the checks), then the save.
@@ -1388,6 +1468,32 @@ Rectangle {
             root.applyFound(answer)
         }
         function onStage(side) { root.busy = side }
+        function onProtonChecked(json) {
+            if (root.step !== "proton" || root.busy !== "proton") return
+            root.busy = ""
+            root.protonChallenge = null
+            const answer = JSON.parse(json)
+            if (!answer.ok) {
+                root.protonNativePending = false
+                root.protonPrimary = ""
+                root.problem = {
+                    kind: answer.kind === "offline" ? "offline"
+                        : answer.kind === "keyring" ? "keyring" : "proton",
+                    text: answer.text ?? ""
+                }
+                return
+            }
+            root.protonPrimary = answer.primaryEmail || root.address.trim()
+            root.protonNativePending = true
+            root.checkStep = "proton"
+            root.checked = { settings: root.settings(), can_move: true, has_archive: true }
+            root.user = root.protonPrimary
+            root.save()
+        }
+        function onProtonVerification(json) {
+            if (root.step !== "proton" || root.busy !== "proton") return
+            root.protonChallenge = JSON.parse(json)
+        }
         function onBridgeFound(json) {
             if (root.step !== "proton" || root.bridge !== "looking") return
             const answer = JSON.parse(json)
@@ -1446,6 +1552,8 @@ Rectangle {
         }
         function onSaved(json) {
             root.busy = ""
+            root.protonNativePending = false
+            root.protonChallenge = null
             const answer = JSON.parse(json)
             if (answer.ok) {
                 root.addedName = answer.name
@@ -1684,7 +1792,8 @@ Rectangle {
             focusSmtp = false
             break
         case "proton":
-            if (bridge === "password") {
+            if (protonChallenge !== null) break
+            if (bridge === "password" || bridge === "native") {
                 bridgePasswordField.input.forceActiveFocus()
                 if (problemKind === "password") bridgePasswordField.input.selectAll()
             } else if (bridge === "looking") (backButton.visible ? backButton : importSkipButton).forceActiveFocus()
@@ -1866,7 +1975,7 @@ Rectangle {
     // A change of this key cross-fades the words and the slot. Everything else (a banner, a field
     // error, a check that ends, Bridge found not running again) changes in place.
     readonly property string viewKey: view + "/" + (view === "found" ? result
-        : view === "proton" ? (bridge === "password" ? "password" : "setup")
+        : view === "proton" ? (bridge === "password" ? "password" : bridge === "native" ? "native" : "setup")
         : view === "calendar" ? (calendarAddressCard ? "address" : calendarKind)
         : view === "browserError" && googleRefusal ? googleState : "")
         + (importing ? "/" + importIndex : "")
@@ -1907,7 +2016,9 @@ Rectangle {
         case "manual": return [qsTr("Server settings"), found && found.source !== "none"
             ? qsTr("Check the settings for %1. Your provider’s help pages list them.").arg(domain)
             : qsTr("Hyperbox found no settings for %1. Your provider’s help pages list them.").arg(domain)]
-        case "proton": return [qsTr("Add Proton Mail"), qsTr("Proton encrypts your mail, so mail apps read it through Proton Mail Bridge, an app from Proton on this computer.")]
+        case "proton": return root.bridge === "native"
+            ? [qsTr("Sign in to Proton Mail"), address.trim()]
+            : [qsTr("Add Proton Mail"), qsTr("Proton encrypts your mail, so mail apps read it through Proton Mail Bridge, an app from Proton on this computer.")]
         case "trust": return [qsTr("Trust the Bridge certificate"), qsTr("Bridge makes its own certificate, so no authority can vouch for it. Hyperbox trusts it for Bridge on this computer only, and stops if it ever changes.")]
         case "limits": return [qsTr("Almost ready"), qsTr("The connection works. One thing to know first.")]
         case "confirm": return [qsTr("Add this account?"), qsTr("Microsoft signed you in as %1.").arg(microsoftSignedIn ? microsoftSignedIn.address : "")]
@@ -2030,6 +2141,11 @@ Rectangle {
         // It adds only the calendar to this account; Google's limit is no wall for a gmail.com
         // address with its own app, a Workspace admin's block is.
         case "gmailCalendar": return refusedBy === "limit" && !workspace && calendarSignIn !== "connected" ? [own] : []
+        case "proton":
+            if (importing || working) return []
+            if (bridge === "native") return [{ key: "bridge", label: qsTr("Use Proton Mail Bridge instead") }]
+            if (["looking", "notRunning", "password"].includes(bridge)) return [{ key: "native", label: qsTr("Sign in directly instead") }]
+            return []
         default: return []
         }
     }
@@ -2306,7 +2422,7 @@ Rectangle {
                 // every few seconds.
                 SetupSteps {
                     id: bridgeSteps
-                    visible: root.shownView === "proton" && root.bridge !== "password"
+                    visible: root.shownView === "proton" && (root.bridge === "looking" || root.bridge === "notRunning")
                     Layout.fillWidth: true
                     steps: root.bridge === "notRunning"
                         ? [{ state: "warn", label: qsTr("Bridge is not running on this computer"),
@@ -2532,8 +2648,18 @@ Rectangle {
                 }
                 // SetupProton: how to set up Bridge.
                 HelpCard {
+                    id: protonHelp
+                    visible: root.shownView === "proton" && root.bridge === "native"
+                    Layout.fillWidth: true
+                    title: qsTr("Sign in directly")
+                    text: qsTr("Hyperbox decrypts your mail on this computer. Proton never sees your password.")
+                    steps: [qsTr("Enter your Proton password."),
+                            qsTr("Enter your two-factor code if two-factor authentication is on."),
+                            qsTr("Enter your mailbox password if your account has a separate one.")]
+                }
+                HelpCard {
                     id: bridgeHelp
-                    visible: root.shownView === "proton"
+                    visible: root.shownView === "proton" && root.bridge !== "native"
                     Layout.fillWidth: true
                     title: qsTr("Set up Bridge first")
                     headAction: qsTr("Get Bridge")
@@ -2755,18 +2881,39 @@ Rectangle {
                 }
                 TextField {
                     id: bridgePasswordField
-                    visible: root.shownView === "proton" && root.bridge === "password"
+                    visible: root.shownView === "proton" && (root.bridge === "password" || root.bridge === "native")
                     Layout.fillWidth: true
-                    label: qsTr("Bridge password")
+                    label: root.bridge === "native" ? qsTr("Proton password") : qsTr("Bridge password")
                     icon: "lock"
                     echoMode: TextInput.Password
                     readOnly: root.working
-                    error: root.bridgePasswordError
+                    error: root.bridge === "native" ? "" : root.bridgePasswordError
                     text: root.password
                     onTextChanged: {
                         root.password = text
-                        if (root.problemKind === "password") root.problem = null
+                        if (root.problemKind === "password" || root.problemKind === "proton") root.problem = null
                     }
+                }
+                TextField {
+                    id: protonTotpField
+                    visible: root.shownView === "proton" && root.bridge === "native"
+                    Layout.fillWidth: true
+                    label: qsTr("Two-factor code (if enabled)")
+                    icon: "lock"
+                    readOnly: root.working
+                    text: root.protonTotp
+                    onTextChanged: root.protonTotp = text
+                }
+                TextField {
+                    id: protonMailboxField
+                    visible: root.shownView === "proton" && root.bridge === "native"
+                    Layout.fillWidth: true
+                    label: qsTr("Mailbox password (if separate)")
+                    icon: "lock"
+                    echoMode: TextInput.Password
+                    readOnly: root.working
+                    text: root.protonMailbox
+                    onTextChanged: root.protonMailbox = text
                 }
                 // SetupCalendar notFound, checking, notCalendar: the calendar address.
                 TextField {
@@ -2849,8 +2996,13 @@ Rectangle {
                         Layout.alignment: Qt.AlignHCenter
                         Layout.topMargin: -2
                         links: root.shownLinks
-                        onPicked: key => key === "password" ? root.useAppPassword()
-                            : key === "ownapp" ? root.useOwnApp() : root.openGmail(root.gmailFrom)
+                        onPicked: key => {
+                            if (key === "password") root.useAppPassword()
+                            else if (key === "ownapp") root.useOwnApp()
+                            else if (key === "bridge") { AccountSetup.cancel(); root.setUpBridge() }
+                            else if (key === "native") { AccountSetup.cancel(); root.setUpProton() }
+                            else root.openGmail(root.gmailFrom)
+                        }
                     }
                     // The Gmail page: the two other paths.
                     ProviderList {
@@ -2923,6 +3075,29 @@ Rectangle {
                     }
                 }
             }
+        }
+    }
+
+    // Proton's human verification (API 9001): the web view opens only while a challenge waits.
+    Loader {
+        id: protonVerificationLoader
+        anchors.fill: parent
+        z: 100
+        active: root.protonChallenge !== null
+        source: "ProtonVerification.qml"
+        onLoaded: {
+            item.accepted.connect((token, kind) => root.protonVerified(token, kind))
+            item.cancelled.connect(() => root.cancelProtonVerification())
+            if (root.protonChallenge) {
+                item.methods = root.protonChallenge.methods ?? []
+                item.targetUrl = root.protonChallenge.url
+            }
+        }
+    }
+    onProtonChallengeChanged: {
+        if (root.protonChallenge !== null && protonVerificationLoader.item) {
+            protonVerificationLoader.item.methods = root.protonChallenge.methods ?? []
+            protonVerificationLoader.item.targetUrl = root.protonChallenge.url
         }
     }
 

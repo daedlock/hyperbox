@@ -325,7 +325,7 @@ jobs:
           host: mac
           target: desktop
           arch: clang_64
-          modules: qtpdf qtpositioning qtmultimedia qtshadertools
+          modules: qtwebengine qtpdf qtpositioning qtmultimedia qtshadertools
           cache: true
       # The same Qt on the Mac mini, installed once and kept.
       - name: Qt (self-hosted)
@@ -336,7 +336,7 @@ jobs:
             python3 -m venv "$HOME/.venvs/aqt"
             "$HOME/.venvs/aqt/bin/pip" install --quiet aqtinstall
             "$HOME/.venvs/aqt/bin/aqt" install-qt mac desktop "$QT_VERSION" clang_64 -O "$HOME/Qt" \
-              -m qtpdf qtpositioning qtmultimedia qtshadertools
+              -m qtwebengine qtpdf qtpositioning qtmultimedia qtshadertools
           fi
           echo "QT_ROOT_DIR=$qt" >> "$GITHUB_ENV"
       # vpk 1.3.39-g8d2844f runs on the .NET 10 runtime.

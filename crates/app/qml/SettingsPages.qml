@@ -1471,6 +1471,7 @@ Item {
         signInWaiting: root.signInWaiting && root.signingIn === root.accountId
         signInUrl: root.signInUrl
         onSignInAgain: root.reconnect()
+        onProtonSignedIn: name => root.showToast(qsTr("%1 is signed in again").arg(name), false)
         onOpenUrl: url => root.openUrl(url)
         onCancelSignIn: root.cancelSignIn()
         onChangePassword: password => {

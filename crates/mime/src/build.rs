@@ -293,6 +293,20 @@ pub fn is_address(email: &str) -> bool {
     valid_email(email.trim())
 }
 
+/// One mailbox for an address header: `Name <address>`, with the display name quoted or
+/// encoded when RFC 5322 requires it. `None` when the address cannot be written safely.
+pub fn format_mailbox(name: &str, email: &str) -> Option<String> {
+    let email = email.trim();
+    if !valid_email(email) {
+        return None;
+    }
+    let name = one_line(name);
+    if name.is_empty() || name.eq_ignore_ascii_case(email) {
+        return Some(email.to_owned());
+    }
+    Some(format!("{} <{email}>", phrase(&name).join(" ")))
+}
+
 /// ASCII `local@domain` with nothing that could end the header or the address. Non-ASCII
 /// addresses need SMTPUTF8, which Hyperbox does not send yet.
 fn valid_email(email: &str) -> bool {

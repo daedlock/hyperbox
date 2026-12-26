@@ -9,7 +9,7 @@ import "../../../ui/tests/support"
 // the words and the slot under it cross-fade. First run walks Other provider, the address, the
 // checks, the password (its provider link and Back), a refused password, the checks again and the
 // first sync. "Add another account" walks the server settings (the compact scene, a short window
-// that scrolls), Proton Mail Bridge, the Microsoft browser sign-in (open the browser again), "Add
+// that scrolls), Proton Mail native sign-in, the Microsoft browser sign-in (open the browser again), "Add
 // this account?" and Cancel. Real clicks and keys on each primary
 // action; the demo's answers are sent as AccountSetup's and MailService's signals.
 Item {
@@ -44,6 +44,21 @@ Item {
     }
     function key(k) {
         events.keyClick(k, Qt.NoModifier, -1)
+    }
+    // The demo finds Proton by its own domains, so the test sends the profile answer for the
+    // example.com address.
+    function protonFound(address) {
+        return JSON.stringify({
+            address: address, duplicate: false, known: "proton", name: "Proton Mail",
+            source: "preset", from: "profile", verified: true, profile: "proton",
+            calendar: false, calendar_host: null, fallback_user: null,
+            help: { app_password: null, settings: null, plans: null },
+            settings: {
+                imap: { host: "127.0.0.1", port: 1143, security: "starttls" },
+                smtp: { host: "127.0.0.1", port: 1025, security: "starttls" },
+                user: address, sent_copy: false
+            }
+        })
     }
     function sceneTop(flow) {
         return flow.sceneItem.mapToItem(test, 0, 0).y
@@ -210,39 +225,22 @@ Item {
             { what: "Back: what was found, the full scene", until: () => another.settled && another.view === "found" && another.sceneItem.width === 200,
               then: () => key(Qt.Key_Escape) },
 
-            // ---- Proton Mail Bridge ----
+            // ---- Proton Mail native sign-in ----
             { what: "the address again", until: () => another.settled && another.view === "address" && another.addressField.input.activeFocus,
               then: () => {
                   another.addressField.input.selectAll()
-                  type("lina@pm.me")
-                  key(Qt.Key_Return)
+                  type("lina@example.com")
+                  AccountSetup.found(test.protonFound("lina@example.com"))
               } },
             { what: "Proton found", until: () => another.settled && another.result === "proton",
               then: () => click(another.primaryButton) },
-            { what: "Bridge setup: the compact scene", layout: false, until: () => another.settled && another.view === "proton" && another.sceneItem.width === 120,
+            { what: "Proton sign-in: the compact scene", layout: false,
+              until: () => another.settled && another.view === "proton" && another.sceneItem.width === 120,
               then: () => {
-                  check(test.same(another) && another.bridgeHelp.visible, "the same scene, the Bridge how-to")
-                  AccountSetup.bridgeFound(JSON.stringify({ ok: true, fingerprint: "b42e917c0a5fd3681ec24b9077af13e56d08f13a9c52be0427d96a81f03ce722", valid_from: "2026-11-18" }))
+                  check(test.same(another) && another.protonHelp.visible, "the same scene, the direct sign-in how-to")
+                  key(Qt.Key_Escape)
               } },
-            { what: "the Bridge password", until: () => another.settled && another.bridgePasswordField.input.activeFocus,
-              then: () => {
-                  type("bridge-password")
-                  key(Qt.Key_Return)
-              } },
-            { what: "the trust", until: () => another.settled && another.view === "trust" && another.primaryButton.activeFocus,
-              then: () => {
-                  check(test.same(another), "the same scene")
-                  click(another.primaryButton)
-                  AccountSetup.cancel()
-              } },
-            { what: "the trusted check runs", layout: false, until: () => another.settled && another.view === "checking",
-              then: () => {
-                  check(another.checkRequest().certificate !== null, "with the certificate")
-                  AccountSetup.checked(JSON.stringify({ ok: false, side: "imap", kind: "password" }))
-              } },
-            { what: "a refused Bridge password", until: () => another.settled && another.bridgePasswordField.error !== "",
-              then: () => key(Qt.Key_Escape) },
-            { what: "Esc leaves Bridge", until: () => another.settled && another.view === "found", then: () => key(Qt.Key_Escape) },
+            { what: "Esc leaves Proton sign-in", until: () => another.settled && another.view === "found", then: () => key(Qt.Key_Escape) },
             { what: "Esc: the address", until: () => another.settled && another.view === "address", then: () => key(Qt.Key_Escape) },
 
             // ---- Microsoft: Add this account? ----

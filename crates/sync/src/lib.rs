@@ -659,6 +659,12 @@ impl Engine {
     ///
     /// Stops at the first error and returns it (`Offline` when the network is down); the
     /// bodies saved before it stay. `Error::Invalid` when the Account's loop does not run.
+    /// Stops an Account's loops without removing the Account or its data. Returns its session
+    /// and poll when they ran, so the caller can start it again after a new sign-in.
+    pub async fn stop_account(&self, account: AccountId) -> Option<(Session, Duration)> {
+        self.stop_loop(account).await
+    }
+
     pub async fn fetch_bodies(&self, thread: ThreadId) -> Result<()> {
         self.fetch_missing_bodies(thread, None).await
     }

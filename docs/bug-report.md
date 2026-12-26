@@ -9,7 +9,7 @@ Open the report on [GitHub](https://github.com/daedlock/hyperbox/issues/new?temp
 - The Hyperbox version. Open **Settings → About**. The first line of the log also shows it.
 - How you installed Hyperbox: the AppImage (the install script or a download), the AUR package `hyperbox-bin`, the macOS DMG, the Windows installer, or a source build.
 - Your system and its version: your distribution and your desktop (for example, Fedora 43 and GNOME on Wayland), your macOS version, or your Windows version.
-- The type of the account: Gmail, Microsoft (Outlook or Microsoft 365), Fastmail, iCloud, Yahoo, Proton Mail Bridge, or another IMAP server. Do not give the address.
+- The type of the account: Gmail, Microsoft (Outlook or Microsoft 365), Fastmail, iCloud, Yahoo, Proton Mail (native or through Proton Mail Bridge), or another IMAP server. Do not give the address.
 - The steps that cause the problem, what you expected, and what Hyperbox did.
 
 ## Where the files are

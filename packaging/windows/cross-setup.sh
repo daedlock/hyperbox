@@ -51,10 +51,11 @@ BASE=$REPO/desktop/qt6_$V/qt6_${V}_${PKG#win64_}
 for part in qtbase qtdeclarative qtsvg qttools qttranslations $EXTRA_PARTS; do
     fetch "$BASE/qt.qt6.$V.$PKG" "$part"
 done
-for addon in qtshadertools qtmultimedia qtimageformats; do
+for addon in qtshadertools qtmultimedia qtimageformats qtwebchannel qtpositioning; do
     fetch "$BASE/qt.qt6.$V.addons.$addon.$PKG" "$addon"
 done
 fetch "$REPO/extensions/qtpdf/$V/$QT_ARCH/extensions.qtpdf.$V.$PKG" qtpdf
+fetch "$REPO/extensions/qtwebengine/$V/$QT_ARCH/extensions.qtwebengine.$V.$PKG" qtwebengine
 # The x86_64 run-time DLLs come at the archive's top; a Qt install has them in bin.
 for dll in d3dcompiler_47.dll opengl32sw.dll; do
     if [ -f "$WIN/$dll" ]; then mv "$WIN/$dll" "$WIN/bin/"; fi

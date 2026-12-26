@@ -21,8 +21,12 @@ from pathlib import Path
 # Plugin folders that the app loads: the Windows platform, images (jpeg, gif, webp, svg icons),
 # and QtMultimedia's backend.
 PLUGINS = ["platforms", "imageformats", "iconengines", "multimedia"]
-# QML modules the app imports (`import QtQuick`, `QtCore`, `QtMultimedia`, `Qt.labs.platform`, …).
-QML = ["QML", "Qt", "QtCore", "QtMultimedia", "QtQml", "QtQuick"]
+# QML modules the app imports (`import QtQuick`, `QtCore`, `QtMultimedia`, `Qt.labs.platform`,
+# `QtWebEngine`, …).
+QML = [
+    "QML", "Qt", "QtCore", "QtMultimedia", "QtQml", "QtQuick",
+    "QtWebChannel", "QtWebEngine", "QtWebEngineCore", "QtWebEngineQuick", "QtPositioning",
+]
 # Parts of those that the app never loads (paths in the Qt folder). Only the Fusion controls
 # style (crates/app/src/platform/windows.rs) and Basic, which it builds on. QtMultimedia plays
 # media through Windows Media Foundation (the common formats), not FFmpeg's 60 MB of DLLs.
@@ -87,10 +91,21 @@ def main() -> None:
     for folder in PLUGINS:
         copy_tree(qt, qt / "plugins" / folder, out / "plugins" / folder)
     for module in QML:
-        copy_tree(qt, qt / "qml" / module, out / "qml" / module)
+        source = qt / "qml" / module
+        if source.exists():
+            copy_tree(qt, source, out / "qml" / module)
     for name in EXTRA:
         if (qt / "bin" / name).exists():
             shutil.copy2(qt / "bin" / name, out / name)
+    # Qt WebEngine runs its helper process from the app folder and loads its data beside it.
+    for name in ["QtWebEngineProcess.exe"]:
+        source = qt / "bin" / name
+        if source.exists():
+            shutil.copy2(source, out / name)
+    for name in ["resources", "translations/qtwebengine_locales"]:
+        source = qt / name
+        if source.exists():
+            copy_tree(qt, source, out / name)
     (out / "qt.conf").write_text(QT_CONF)
 
     # Qt's and the runtime's DLLs that anything in the folder needs, until no new one comes.

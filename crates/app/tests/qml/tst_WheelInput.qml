@@ -1,4 +1,4 @@
-// motion: a fast swipe glides on after the lift: input that moves
+// motion: a fast swipe and its momentum are input that moves
 import QtQuick
 import Hyperbox
 import Hyperbox.Ui
@@ -33,13 +33,17 @@ Item {
         return find(shell.readerPane, c => c.pageHeight !== undefined && c.ready !== undefined)
     }
 
-    // A touchpad swipe as Wayland sends it: ScrollBegin without a delta, `count` updates of `dy`
-    // pixels each (angle 12 × pixels), then ScrollEnd without a delta. dy < 0 scrolls down.
-    function swipe(item, dy, count) {
+    // A touchpad swipe: ScrollBegin, `count` updates, optional macOS momentum, then ScrollEnd.
+    function swipe(item, dy, count, momentum = false) {
         const p = item.mapToItem(null, item.width / 2, Math.min(item.height / 2, 200))
         WheelInput.send(p.x, p.y, 0, 0, Qt.ScrollBegin, true)
         for (let i = 0; i < count; i++)
             WheelInput.send(p.x, p.y, dy, 12 * dy, Qt.ScrollUpdate, true)
+        if (momentum) {
+            // Cocoa delivers the system's momentum before ScrollEnd.
+            WheelInput.send(p.x, p.y, -8, -16, Qt.ScrollMomentum, true)
+            WheelInput.send(p.x, p.y, -4, -8, Qt.ScrollMomentum, true)
+        }
         WheelInput.send(p.x, p.y, 0, 0, Qt.ScrollEnd, true)
     }
     // Mouse wheel notches: angle 120 each, no pixel delta, no phase. notches < 0 scrolls down.
@@ -108,17 +112,23 @@ Item {
                   Theme.motionScale = 1
                   reader.contentY = 0
                   test.before = 0
-                  swipe(htmlBody(), -6, 6)
-                  test.lifted = reader.contentY
+                  swipe(htmlBody(), -6, 6, Qt.platform.os === "osx")
+                  test.ended = reader.contentY
+                  test.endTime = Clock.micros()
               } },
-            { what: "a fast swipe over the HTML mail glides on after the lift", until: () => reader.contentY > test.lifted + 100,
+            { what: "the reader follows the platform's momentum",
+              until: () => Qt.platform.os === "osx" ? Clock.micros() - test.endTime >= 300000 : reader.contentY > test.ended + 100,
               then: () => {
-                  check(test.lifted === 90, "6 × 6 finger px move the reader 90 px before the lift, got " + test.lifted)
+                  if (Qt.platform.os === "osx") {
+                      check(test.ended === 120, "system momentum moves the reader 30 px after the swipe, got " + test.ended)
+                      check(reader.contentY === test.ended, "the reader stops at ScrollEnd, got " + (reader.contentY - test.ended) + " extra px")
+                  } else check(test.ended === 90, "6 × 6 finger px move the reader 90 px before the lift, got " + test.ended)
                   Theme.motionScale = 0
               } },
         ]
     }
-    property real lifted: 0
+    property real ended: 0
+    property real endTime: 0
     property real notchList: 0
     property real notchReader: 0
 }

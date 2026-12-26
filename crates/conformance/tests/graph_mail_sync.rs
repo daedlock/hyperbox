@@ -513,6 +513,149 @@ async fn a_removal_check_with_another_404_is_an_error_and_never_a_delete() {
     }));
 }
 
+/// Graph refuses every read of one message from now on.
+fn refuse_message_reads(fake: &FakeGraphMail, status: u16, code: &'static str) {
+    let mut state = fake.state();
+    state.failed_message_reads = usize::MAX;
+    state.message_read_failure = Some((status, code));
+}
+
+/// Where the changes leave the message `id`: the folders of its last change.
+fn folders_after(changes: &[Change], id: &str) -> Option<Vec<String>> {
+    changes.iter().rev().find_map(|c| match c {
+        Change::Summary(s) if s.remote_id == id => Some(s.folders.clone()),
+        Change::Folders { remote_id, folders } if remote_id == id => Some(folders.clone()),
+        _ => None,
+    })
+}
+
+/// Graph can refuse a message that left a folder (403 `ErrorAccessDenied`) for good. The message
+/// leaves that folder and is not deleted, and the round goes on: an error would give the same
+/// page for ever, and no folder would sync again.
+#[tokio::test]
+async fn a_removed_message_graph_refuses_leaves_its_folder_and_the_sync_goes_on() {
+    let fake = FakeGraphMail::start().await;
+    seed(&fake, JUNK, "ju", 3);
+    let mail = source(&fake);
+    let (_, cursor) = drain(&mail, None, 10).await;
+    fake.delete("ju00");
+    fake.delete("ju01");
+    fake.deliver(CLIENTS, "cl00", "After Junk", "2026-11-20T09:00:00Z");
+    refuse_message_reads(&fake, 403, "ErrorAccessDenied");
+
+    let (changes, cursor) = drain(&mail, Some(&cursor), 10).await;
+    let left = |id: &str| Change::Folders {
+        remote_id: id.into(),
+        folders: Vec::new(),
+    };
+    assert_eq!(changes[..2], [left("ju00"), left("ju01")]);
+    assert_eq!(ids(&changes), ["cl00"], "the folder after Junk syncs");
+
+    // The page is done: the next round has the new mail only, and asks for no message.
+    fake.deliver(INBOX, "in00", "New", "2026-11-20T10:00:00Z");
+    fake.take_seen();
+    let (changes, _) = drain(&mail, Some(&cursor), 10).await;
+    assert_eq!(ids(&changes), ["in00"]);
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    let seen = fake.take_seen();
+    assert!(!seen.iter().any(|s| s.path.contains("/me/messages/")));
+}
+
+/// A refused message that moved is in its new folder at the end, whatever folder comes first.
+/// Every page is read by a new `GraphMail`, as after an app stop.
+#[tokio::test]
+async fn a_moved_message_graph_refuses_is_in_its_new_folder_whatever_folder_comes_first() {
+    for (from, to) in [(CLIENTS, INBOX), (INBOX, CLIENTS)] {
+        let fake = FakeGraphMail::start().await;
+        fake.deliver(from, "m1", "Moved", "2026-11-20T09:00:00Z");
+        let (_, mut cursor) = drain(&source(&fake), None, 10).await;
+        fake.move_to("m1", to);
+        refuse_message_reads(&fake, 403, "ErrorAccessDenied");
+
+        let mut changes = Vec::new();
+        loop {
+            let page = source(&fake).sync(Some(&cursor), 10).await.unwrap();
+            changes.extend(page.changes);
+            cursor = page.cursor;
+            if !page.more {
+                break;
+            }
+        }
+        assert_eq!(
+            changes.len(),
+            2,
+            "both folders report the move: {changes:?}"
+        );
+        assert_eq!(
+            folders_after(&changes, "m1"),
+            Some(vec![to.to_owned()]),
+            "{from} to {to}: {changes:?}"
+        );
+    }
+}
+
+/// A move made after the old folder's turn: the new folder gives the message in this round, the
+/// old one its `@removed` in the next. When the message leaves the new folder too, it is in none.
+#[tokio::test]
+async fn a_refused_message_stays_in_the_folder_that_gave_it_until_it_leaves_that_one() {
+    let fake = FakeGraphMail::start().await;
+    fake.deliver(INBOX, "m1", "Moved", "2026-11-20T09:00:00Z");
+    let mail = source(&fake);
+    let (_, cursor) = drain(&mail, None, 10).await;
+    refuse_message_reads(&fake, 403, "ErrorAccessDenied");
+
+    let inbox = mail.sync(Some(&cursor), 10).await.unwrap();
+    fake.move_to("m1", CLIENTS);
+    let (changes, cursor) = drain(&mail, Some(&inbox.cursor), 10).await;
+    assert_eq!(
+        folders_after(&changes, "m1"),
+        Some(vec![CLIENTS.to_owned()])
+    );
+    let (changes, cursor) = drain(&mail, Some(&cursor), 10).await;
+    assert_eq!(
+        changes,
+        [Change::Folders {
+            remote_id: "m1".into(),
+            folders: vec![CLIENTS.into()],
+        }],
+        "the Inbox reports the move"
+    );
+
+    fake.delete("m1");
+    let (changes, _) = drain(&mail, Some(&cursor), 10).await;
+    assert_eq!(folders_after(&changes, "m1"), Some(Vec::new()));
+    assert!(!changes.iter().any(|c| matches!(c, Change::Deleted { .. })));
+}
+
+/// Only a 403 `ErrorAccessDenied` is about the one message. Any other refusal can be about the
+/// mailbox or pass: it is an error, and the same page comes again.
+#[tokio::test]
+async fn a_removal_check_with_another_refusal_is_an_error() {
+    let fake = FakeGraphMail::start().await;
+    seed(&fake, INBOX, "in", 1);
+    let mail = source(&fake);
+    let (_, cursor) = drain(&mail, None, 10).await;
+    fake.move_to("in00", TRASH);
+
+    for (status, code) in [
+        (403, "Authorization_RequestDenied"),
+        (403, "Forbidden"),
+        (400, "ErrorAccessDenied"),
+        (503, "ErrorAccessDenied"),
+    ] {
+        refuse_message_reads(&fake, status, code);
+        let answer = mail.sync(Some(&cursor), 10).await;
+        assert!(answer.is_err(), "{status} {code}: {answer:?}");
+    }
+
+    fake.state().failed_message_reads = 0;
+    let (changes, _) = drain(&mail, Some(&cursor), 10).await;
+    assert_eq!(
+        folders_after(&changes, "in00"),
+        Some(vec![TRASH.to_owned()])
+    );
+}
+
 /// Two folders deleted for good while one of them has a saved page link (Deleted Items
 /// emptied mid-way through a first sync): they leave the cursor, and the sync ends, also after
 /// a restart from the saved cursor. The next round does not ask for them.

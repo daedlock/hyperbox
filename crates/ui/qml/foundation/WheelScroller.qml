@@ -2,9 +2,9 @@ import QtQuick
 import Hyperbox.Ui
 
 // Native wheel and touchpad scrolling for a Flickable (docs/adr/0008):
-// - a touchpad moves the content with the fingers and glides on when they lift
-//   fast (exponential friction, as GTK); a new swipe during a glide adds to its speed, as in GTK;
-//   fingers that stop before they lift do not glide;
+// - a touchpad moves the content with the fingers (`touchpadFactor`). On macOS the system supplies
+//   momentum. Elsewhere a fast lift starts a glide (exponential friction, as GTK); a new swipe
+//   during a glide adds to its speed; fingers that stop before they lift do not glide;
 // - a mouse wheel moves one step per notch (GTK's step: the view height to the power 2/3, scaled
 //   by the desktop's wheel lines), eased over duration-fast; more notches extend the same move;
 //   with Smooth scrolling off (`Theme.smoothScrolling`), each notch and reading key moves at once,
@@ -13,7 +13,8 @@ import Hyperbox.Ui
 // - `overscroll`, on a platform whose scroll views are `elastic` (macOS; GNOME and KDE stop at the
 //   edge): a touchpad past the start or the end moves the content on with resistance, as AppKit's
 //   NSScrollView (`stiffness`: 1 px per 20 px of finger travel), and it springs back when the
-//   fingers lift, as AppKit's rebound; a glide that runs into an end bounces there. A transform
+//   fingers lift, as AppKit's rebound. System momentum releases the stretch and can scroll
+//   up to an end, but cannot pull past it. A glide that runs into an end bounces there. A transform
 //   moves the content: contentY stays at the end, so the view lays out nothing. A view that
 //   opts in keeps such a scroll (the item below no longer gets it), so only outer views set it.
 //   Not under reduced motion. A mouse never stretches and never scrolls past an end, as on macOS, where only a trackpad or a
@@ -75,6 +76,8 @@ Item {
     // The glide that a new swipe stopped: { velocity, time }, or null. Its speed adds to the
     // next glide (GTK's velocity accumulation), so repeated swipes go further each time.
     property var carried: null
+    // A touchpad can still send momentum for the content that halt() replaced.
+    property bool interrupted: false
 
     // The bounds of contentY (or contentX), with the view's margins.
     function minY() { return flickable.originY - flickable.topMargin }
@@ -96,6 +99,13 @@ Item {
     }
     // Stops every scroll, and the view no longer counts as scrolling (new content replaces it).
     function halt() {
+        // A swipe at an edge or over a short message can have momentum without a single sample.
+        if (wheelSource.scrollActive() || samples.length || stretch !== 0 || carried) interrupted = true
+        samples = []
+        carried = null
+        quiet.stop()
+        bounce.stop()
+        setStretch(0)
         stop()
         recent.stop() // after step.stop(), which restarts it
     }
@@ -124,10 +134,17 @@ Item {
             wheel.accepted = false
             return
         }
+        // A new swipe can start without the old ScrollEnd or a ScrollBegin.
+        if (wheel.phase === Qt.ScrollBegin || wheel.phase === Qt.ScrollUpdate) interrupted = false
+        if (interrupted && wheel.phase === Qt.ScrollMomentum && wheel.pixelDelta.y !== 0) {
+            wheel.accepted = true
+            return
+        }
         // Wayland ends a touchpad scroll with a ScrollEnd of no distance. A sideways swipe ends
         // with one too; the item below that took the swipe needs it.
         if (wheel.phase === Qt.ScrollEnd) {
-            wheel.accepted = samples.length > 0 || stretch !== 0
+            wheel.accepted = interrupted || samples.length > 0 || stretch !== 0
+            interrupted = false
             springBack()
             startGlide()
             return
@@ -160,7 +177,14 @@ Item {
 
     // Overscroll: the fingers move past an end, or back from it. True when it took `dy`.
     function overStretch(dy, wheel) {
-        if (!overscroll || !elastic || Theme.motionScale === 0 || dy === 0) return false
+        if (!overscroll || !elastic || Theme.motionScale === 0) return false
+        // Cocoa sends ScrollEnd after momentum. Start the rebound once, and let later packets
+        // scroll within the bounds without taking hold of the rebound again.
+        if (wheel.phase === Qt.ScrollMomentum) {
+            springBack()
+            return false
+        }
+        if (dy === 0) return false
         if (bounce.running) {
             bounce.stop()
             stretch = shift.y * stiffness * touchpadFactor
@@ -295,6 +319,13 @@ Item {
     }
 
     function startGlide() {
+        // Cocoa sends ScrollEnd after the system's momentum. A second glide would move the
+        // view past the final position and keep it moving when the fingers touch down again.
+        if (Qt.platform.os === "osx") {
+            samples = []
+            carried = null
+            return
+        }
         const now = Date.now()
         const recentSamples = samples.filter(s => now - s.t <= sampleWindow)
         const before = carried

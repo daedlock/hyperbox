@@ -220,6 +220,26 @@ Item {
         if (closedReply && inThread(closedReply.message)) show(closedReply)
         else if (storedReply) open(storedReply.kind, storedReply.message)
     }
+    // Discard on the open reply box. A reply on its way to the Outbox stays with its send.
+    function discardReply() {
+        if (!replyState || sends.submitting(replyState.key)) return
+        const state = replyFields()
+        replyState = null
+        discard(state)
+        replyLeft(state.message)
+    }
+    // Discards the saved draft `id`, wherever it is: in the reply box, on the closed line or stored.
+    function discardDraft(id) {
+        if (replyState?.draftId === id) {
+            discardReply()
+        } else if (closedReply?.draftId === id) {
+            const state = closedReply
+            closedReply = null
+            discard(state)
+        } else {
+            discardSaved(id)
+        }
+    }
     function discardLine() {
         if (closedReply && inThread(closedReply.message)) {
             const state = closedReply
@@ -2124,7 +2144,8 @@ Item {
     // Never while a text takes the key (the MessageStack rule).
     KeyAction {
         action: "app.undo"
-        enabled: !sheet.visible && !flow.menusOpen && flow.Window.activeFocusItem?.cursorPosition === undefined
+        enabled: !sheet.visible && !flow.menusOpen
+                 && (flow.Window.activeFocusItem?.cursorPosition === undefined || flow.Window.activeFocusItem?.readOnly === true)
                  && ((flow.undoAction !== null && flow.toast.visible) || flow.sends.undoable !== null)
         onActivated: flow.undoByKey()
     }
@@ -2613,13 +2634,7 @@ Item {
         function onSendLaterChosen(when) { if (flow.workspaceActive) flow.send(flow.replyFields(), { at: when, via: "reply_box" }) }
         function onSendAndArchiveClicked() { if (flow.workspaceActive) flow.send(flow.replyFields(), { archive: true, via: "reply_box" }) }
         function onCloseRequested() { flow.closeReply() }
-        function onDiscardClicked() {
-            if (flow.sends.submitting(flow.replyState?.key)) return
-            const state = flow.replyFields()
-            flow.replyState = null
-            flow.discard(state)
-            flow.replyLeft(state.message)
-        }
+        function onDiscardClicked() { flow.discardReply() }
         function onPopOutClicked() { flow.popOut(flow.replyEditor) }
         function onQuoteOpened() { flow.openQuote(true) }
         function onSnippetChosen(index, from, to) { flow.insertSnippet(true, index, from, to) }

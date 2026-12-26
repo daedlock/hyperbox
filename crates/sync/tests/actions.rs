@@ -8,11 +8,12 @@ use hyperbox_conformance::mail::*;
 use hyperbox_conformance::store::*;
 use hyperbox_core::contract::Error;
 use hyperbox_core::contract::model::{
-    Account, ArchiveMode, CredentialRef, FlagChanges, Flags, GrantId, MailBackend, ProfileId,
+    Account, ArchiveMode, CredentialRef, FlagChanges, Flags, FolderId, GrantId, MailBackend,
+    MessageId, ProfileId,
 };
 use hyperbox_core::contract::query::Query;
 use hyperbox_core::contract::session::Session;
-use hyperbox_core::contract::source::{Action, Change};
+use hyperbox_core::contract::source::{Action, Change, RemoteFolder};
 use hyperbox_sync::{DEFAULT_POLL, DEFAULT_UNDO_WINDOW, Engine, Event};
 
 const OFFLINE: Error = Error::Offline(String::new());
@@ -508,6 +509,142 @@ async fn move_to_and_trash() {
             }
         ]
     );
+}
+
+/// A thread with a received Message (1), your own answer (2) and a Message that was in the trash
+/// before (3).
+async fn answered_thread(account: Account, folders: Vec<RemoteFolder>, names: [&str; 3]) -> Setup {
+    let fake = Fake::new(folders);
+    let messages = (1..)
+        .zip(names)
+        .map(|(n, folder)| new(n, &[folder], Flags::default(), Some("t-1")))
+        .collect();
+    fake.page(messages, "c1", false);
+    let t = setup(account, fake).await;
+    t.start();
+    run_for(1).await;
+    let (thread, _) = t.find(1).await;
+    for n in 2..=3 {
+        assert_eq!(t.find(n).await.0, thread, "one thread");
+    }
+    t
+}
+
+/// Each Message with its Folders, as the undo of a trash gives them back.
+async fn own_folders(t: &Setup, numbers: &[u32]) -> Vec<(MessageId, Vec<FolderId>)> {
+    let mut own = Vec::new();
+    for n in numbers {
+        let meta = t.find(*n).await.1;
+        own.push((meta.id, meta.folders));
+    }
+    own
+}
+
+#[tokio::test(start_paused = true)]
+async fn imap_restore_puts_each_message_back_in_its_own_folder() {
+    let t = answered_thread(imap_account(), imap_folders(), ["INBOX", "Sent", "Trash"]).await;
+    let own = own_folders(&t, &[1, 2]).await;
+    let (thread, _) = t.find(1).await;
+    t.engine.trash(thread).await.unwrap();
+    run_for(1).await;
+    let sent = t.fake.script().applied.len();
+
+    // Offline: at once here, and on the server when it answers again.
+    t.fake.script().down = Some(OFFLINE);
+    t.engine.restore(own.clone()).await.unwrap();
+    assert_eq!(own_folders(&t, &[1, 2]).await, own);
+    assert_eq!(
+        t.find(3).await.1.folders,
+        vec![t.folder_id("Trash").await],
+        "it was deleted before, and stays so"
+    );
+    t.fake.script().down = None;
+    run_for(120).await;
+    assert_eq!(
+        t.fake.script().applied[sent..],
+        [
+            move_("m1", &["INBOX"], &["Trash"]),
+            move_("m2", &["Sent"], &["Trash"])
+        ]
+    );
+
+    // A second Undo finds nothing in the trash.
+    t.engine.restore(own).await.unwrap();
+    run_for(1).await;
+    assert_eq!(t.fake.script().applied.len(), sent + 2);
+}
+
+/// Gmail refuses a change of its Sent label, and gives it back by itself.
+#[tokio::test(start_paused = true)]
+async fn gmail_restore_does_not_name_the_labels_the_server_fills() {
+    let t = answered_thread(gmail_account(), gmail_folders(), ["INBOX", "SENT", "TRASH"]).await;
+    let own = own_folders(&t, &[1, 2]).await;
+    let (thread, _) = t.find(1).await;
+    t.engine.trash(thread).await.unwrap();
+    run_for(1).await;
+    let sent = t.fake.script().applied.len();
+    t.engine.restore(own.clone()).await.unwrap();
+    assert_eq!(own_folders(&t, &[1, 2]).await, own);
+    run_for(1).await;
+    assert_eq!(
+        t.fake.script().applied[sent..],
+        [
+            move_("m1", &["INBOX"], &["TRASH"]),
+            move_("m2", &[], &["TRASH"])
+        ]
+    );
+}
+
+/// An Undo before the delete reached the server, then the app stops: the next start leaves the
+/// Message in its Folder.
+#[tokio::test(start_paused = true)]
+async fn an_offline_trash_and_its_undo_survive_a_restart() {
+    let fake = Fake::new(imap_folders());
+    fake.page(vec![inbox(1)], "c1", false);
+    let dir = tempfile::tempdir().unwrap();
+    let queue = dir.path().join("queue.sqlite3");
+    {
+        let engine = Engine::open(file_store(&dir), &queue, DEFAULT_UNDO_WINDOW)
+            .await
+            .unwrap();
+        let account = engine.add_account(imap_account()).await.unwrap();
+        engine
+            .start(account, Session::single(fake.clone()), DEFAULT_POLL)
+            .unwrap();
+        run_for(1).await;
+        fake.script().down = Some(OFFLINE);
+        let page = hyperbox_core::contract::store::Page {
+            before: None,
+            limit: 10,
+        };
+        let thread = engine
+            .read(move |s| s.threads(&Query::default(), page))
+            .await
+            .unwrap()[0]
+            .id;
+        let meta = engine
+            .read(move |s| s.thread(thread))
+            .await
+            .unwrap()
+            .remove(0)
+            .0;
+        engine.trash(thread).await.unwrap();
+        run_for(10).await;
+        engine.restore(vec![(meta.id, meta.folders)]).await.unwrap();
+        run_for(10).await;
+    }
+    let restarted = Fake::new(imap_folders());
+    restarted.seed(&[inbox(1)]);
+    let engine = Engine::open(file_store(&dir), &queue, DEFAULT_UNDO_WINDOW)
+        .await
+        .unwrap();
+    let account = engine.read(|s| s.accounts()).await.unwrap().remove(0).id;
+    engine
+        .start(account, Session::single(restarted.clone()), DEFAULT_POLL)
+        .unwrap();
+    run_for(120).await;
+    let s = restarted.script();
+    assert_eq!(s.server["m1"].folders, ["INBOX"], "{:?}", s.applied);
 }
 
 #[tokio::test(start_paused = true)]

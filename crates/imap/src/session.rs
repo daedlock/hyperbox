@@ -736,7 +736,39 @@ impl Session {
     /// where basic search also fails (such as Exchange's `BAD User is authenticated but not
     /// connected.`), returns an error so passing session failures never turn search off.
     pub(crate) async fn try_uid_search(&mut self, search: Command) -> Result<Option<Vec<u32>>> {
+        let answer = self.search_lines(search).await;
+        self.known_search(answer).await
+    }
+
+    /// [`Self::try_uid_search`] for `HEADER Message-ID`. Yandex answers this key with
+    /// `NO [UNAVAILABLE]` every time, so `Ok(None)` also comes after several busy answers in a
+    /// row, each with a basic search that works.
+    pub(crate) async fn try_message_id_search(
+        &mut self,
+        search: Command,
+    ) -> Result<Option<Vec<u32>>> {
         match self.search_lines(search).await {
+            Err(ReplyError::Busy(message)) if self.usable() => {
+                if self.simple_search_works().await? && self.limits.message_id_search_busy() {
+                    Ok(None)
+                } else {
+                    Err(ReplyError::Busy(message).into_error())
+                }
+            }
+            answer => {
+                if answer.is_ok() {
+                    self.limits.message_id_search_worked();
+                }
+                self.known_search(answer).await
+            }
+        }
+    }
+
+    async fn known_search(
+        &mut self,
+        answer: std::result::Result<Option<Vec<u32>>, ReplyError>,
+    ) -> Result<Option<Vec<u32>>> {
+        match answer {
             Ok(uids) => Ok(Some(uids.unwrap_or_default())),
             Err(ReplyError::Bad(message)) if self.usable() => {
                 if self.simple_search_works().await? {
@@ -1412,6 +1444,7 @@ fn info<'a>(outcome: &'a Outcome<'_>) -> &'a str {
 /// command forms (`UID SEARCH`) never turn search off on a passing operational `NO`.
 enum ReplyError {
     Bad(String),
+    Busy(String),
     Other(Error),
 }
 
@@ -1425,6 +1458,10 @@ impl ReplyError {
     fn into_error(self) -> Error {
         match self {
             Self::Bad(message) => Error::Rejected(message),
+            Self::Busy(message) => Error::Server {
+                message,
+                retry_after: None,
+            },
             Self::Other(error) => error,
         }
     }
@@ -1446,10 +1483,7 @@ fn check(
             message,
             retry_after: Some(THROTTLE_SECS),
         })),
-        _ if is_busy(text) => Err(ReplyError::Other(Error::Server {
-            message,
-            retry_after: None,
-        })),
+        _ if is_busy(text) => Err(ReplyError::Busy(message)),
         Status::No if sign_in => Err(ReplyError::Other(Error::Auth(message))),
         Status::Bad => Err(ReplyError::Bad(message)),
         _ => Err(ReplyError::Other(Error::Rejected(message))),

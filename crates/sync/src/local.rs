@@ -136,6 +136,68 @@ pub fn trash(s: &mut State, thread: ThreadId) -> Result<Changed> {
     apply(s, t.account.id, steps)
 }
 
+/// Undoes [`trash`]: each Message goes back to exactly its own Folders in `messages` (all of one
+/// Account). A Message that left the trash since stays where it is, and one that is gone is left
+/// out; when all are gone it is `NotFound`.
+pub fn restore(s: &mut State, messages: &[(MessageId, Vec<FolderId>)]) -> Result<Changed> {
+    let store = s.store.as_ref();
+    let mut found = Vec::new();
+    for (id, folders) in messages {
+        match message(store, *id) {
+            Ok(meta) => found.push((meta, folders)),
+            Err(Error::NotFound(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let Some((first, _)) = found.first() else {
+        return Err(Error::NotFound("The deleted messages are gone.".into()));
+    };
+    let account = account(store, first.account)?;
+    let all = store.folders(account.id)?;
+    let trash = all.iter().find(|f| f.role == Some(FolderRole::Trash));
+    let in_trash = |m: &MessageMeta| match trash {
+        Some(t) => m.folders.contains(&t.id),
+        None => m.folders.is_empty(),
+    };
+    let mut steps = Vec::new();
+    for (meta, folders) in found.iter().filter(|(m, _)| in_trash(m)) {
+        let back: Vec<&Folder> = all.iter().filter(|f| folders.contains(&f.id)).collect();
+        let labels = account.semantics.labels;
+        let mut add: Vec<&Folder> = back
+            .iter()
+            .copied()
+            .filter(|f| !server_fills(f, labels))
+            .collect();
+        if add.is_empty() && !labels {
+            // Only in a virtual mailbox: the server still needs a target.
+            add.clone_from(&back);
+        }
+        if add.is_empty() && !labels {
+            return Err(Error::Rejected(
+                "The folder of the deleted message is gone. Move the message from Trash.".into(),
+            ));
+        }
+        let action = Action::Move {
+            remote_id: meta.remote_id.clone(),
+            add: add.iter().map(|f| f.remote_id.clone()).collect(),
+            remove: trash.iter().map(|f| f.remote_id.clone()).collect(),
+        };
+        steps.push((meta, back.iter().map(|f| f.id).collect(), action));
+    }
+    apply(s, account.id, steps)
+}
+
+/// Folders that the server fills itself, so a move must not name them: Gmail's Sent, Drafts and
+/// All Mail labels, and the virtual mailboxes of an IMAP server.
+fn server_fills(folder: &Folder, labels: bool) -> bool {
+    match folder.role {
+        Some(FolderRole::All) => true,
+        Some(FolderRole::Sent | FolderRole::Drafts) => labels,
+        Some(FolderRole::Starred | FolderRole::Important) => !labels,
+        _ => false,
+    }
+}
+
 /// With `add_always`, the action names every `add` Folder, also one the Message is in already.
 fn folder_change<'a>(
     s: &mut State,

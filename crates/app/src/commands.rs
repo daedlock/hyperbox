@@ -21,12 +21,15 @@ pub enum Undo {
     Unarchive {
         thread: i64,
     },
-    /// Each Message back in the Folders it was in (the folders a move or the trash took or
-    /// gave).
+    /// The Folders that a move took from or gave to the Thread's Messages.
     Folders {
         thread: i64,
         add: Vec<i64>,
         remove: Vec<i64>,
+    },
+    /// Out of the trash: each Message with the Folders it was in.
+    Restore {
+        messages: Vec<(i64, Vec<i64>)>,
     },
 }
 
@@ -129,36 +132,33 @@ pub async fn move_to(
     }])
 }
 
-/// To the trash; the undo moves the Messages back to the Folders they were in.
+/// To the trash; the undo puts each Message back in the Folders it was in. A Message that was in
+/// the trash before stays there.
 pub async fn trash(engine: &Engine, thread: ThreadId) -> Result<Vec<Undo>> {
-    let (folders, trash) = engine
+    let messages = engine
         .read(move |store| {
             let messages = store.thread(thread)?;
-            let account = messages
-                .first()
-                .map(|(m, _)| m.account)
-                .ok_or_else(|| Error::NotFound("This thread is gone.".into()))?;
+            let Some((first, _)) = messages.first() else {
+                return Err(Error::NotFound("This thread is gone.".into()));
+            };
             let trash = store
-                .folders(account)?
+                .folders(first.account)?
                 .into_iter()
                 .find(|f| f.role == Some(FolderRole::Trash))
-                .map(|f| f.id.0);
-            let mut folders: Vec<i64> = messages
-                .iter()
-                .flat_map(|(m, _)| m.folders.iter().map(|f| f.0))
-                .filter(|f| Some(*f) != trash)
-                .collect();
-            folders.sort_unstable();
-            folders.dedup();
-            Ok((folders, trash))
+                .map(|f| f.id);
+            Ok(messages
+                .into_iter()
+                .filter(|(m, _)| trash.is_none_or(|t| !m.folders.contains(&t)))
+                .map(|(m, _)| (m.id.0, m.folders.iter().map(|f| f.0).collect()))
+                .collect::<Vec<_>>())
         })
         .await?;
     engine.trash(thread).await?;
-    Ok(vec![Undo::Folders {
-        thread: thread.0,
-        add: folders,
-        remove: trash.into_iter().collect(),
-    }])
+    Ok(if messages.is_empty() {
+        Vec::new()
+    } else {
+        vec![Undo::Restore { messages }]
+    })
 }
 
 /// Runs undo steps, newest first; stops at the first error.
@@ -189,6 +189,16 @@ pub async fn undo(engine: &Engine, steps: Vec<Undo>) -> Result<()> {
                         remove.into_iter().map(FolderId).collect(),
                     )
                     .await?
+            }
+            Undo::Restore { messages } => {
+                let messages = messages
+                    .into_iter()
+                    .map(|(id, folders)| {
+                        let folders = folders.into_iter().map(FolderId).collect();
+                        (MessageId(id), folders)
+                    })
+                    .collect();
+                engine.restore(messages).await?;
             }
         }
     }

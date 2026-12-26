@@ -21,6 +21,7 @@ public:
     using QQuickItem::QQuickItem;
 
     bool fingers() const { return m_fingers; }
+    Q_INVOKABLE bool scrollActive() const { return m_scrollActive; }
 
 signals:
     void fingersChanged();
@@ -30,4 +31,5 @@ protected:
 
 private:
     bool m_fingers = false;
+    bool m_scrollActive = false;
 };

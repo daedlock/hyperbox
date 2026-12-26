@@ -159,6 +159,25 @@ fn organize_offline_survives_a_crash_and_undo_puts_every_thread_back() {
         }
         let restored = mail(&engine).await;
         assert_eq!(ids(&restored), ids(&before));
+        let trashed = engine
+            .read({
+                let thread = threads[1];
+                move |store| store.thread(thread)
+            })
+            .await
+            .unwrap();
+        for (m, _) in trashed {
+            let sorted = |mut list: Vec<i64>| {
+                list.sort_unstable();
+                list
+            };
+            let was = before.iter().find(|(id, _)| *id == m.id.0).unwrap();
+            assert_eq!(
+                sorted(m.folders.iter().map(|f| f.0).collect()),
+                sorted(was.1.clone()),
+                "a deleted message is back in its own folders"
+            );
+        }
         for ((id, folders), (_, was)) in restored.iter().zip(&before) {
             assert_eq!(
                 folders.contains(&inbox_id),

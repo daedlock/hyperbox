@@ -277,6 +277,7 @@ Window {
                 }
                 function searchSender(address) { win.shell.senderSearchRequested(address) }
                 function offerUnarchive(ids) { win.shell.offerUnarchive(ids) }
+                function offerUndoTrash(ids) { win.shell.offerUndoTrash(ids) }
                 function refuse(entry) { root.notify(entry.reason) }
                 function openShortcutSheet(via) {
                     win.shell.windowRequested()

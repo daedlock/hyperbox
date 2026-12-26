@@ -22,6 +22,10 @@ ColumnLayout {
     property bool noReply: false
     // The subject line: ReaderPane shows the subject in its toolbar once this has scrolled away.
     readonly property alias title: subjectLine
+    // Reading keys (Space, PageDown, arrows…) bubble to the reader pane while the subject has focus.
+    signal readingKey(var event)
+
+    onSubjectChanged: subjectLine.deselect()
 
     // .hb-threadhead: gap 8px; margin-bottom 14px (the parent's spacing comes on top).
     spacing: 8
@@ -29,14 +33,41 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         spacing: 8
-        Label {
+        TextEdit {
             id: subjectLine
             Layout.fillWidth: true
-            Layout.maximumWidth: Math.ceil(implicitWidth)
-            style: Theme.text.title
-            wrapMode: Text.Wrap
+            Layout.minimumWidth: 0
+            Layout.maximumWidth: Math.ceil(Math.max(subjectMetrics.advanceWidth, subjectMetrics.boundingRect.width)) + 1
+            // A TextEdit has no line height: add the title style's CSS half-leading as vertical
+            // padding so the first line sits where Label put it and aligns with the star.
+            readonly property int halfLeading: Math.max(0, Math.floor((Theme.text.title.lineHeight - Math.round(titleFont.ascent) - Math.round(titleFont.descent)) / 2))
+            topPadding: halfLeading
+            bottomPadding: Math.max(0, Theme.text.title.lineHeight - Math.round(titleFont.ascent) - Math.round(titleFont.descent) - halfLeading)
+            leftPadding: 0
+            rightPadding: 0
+            readOnly: true
+            selectByMouse: true
+            cursorVisible: false
+            activeFocusOnTab: false
+            textFormat: TextEdit.PlainText
+            wrapMode: TextEdit.Wrap
+            renderType: TextEdit.NativeRendering
+            font.family: Theme.text.title.font.family
+            font.pixelSize: Theme.text.title.font.pixelSize
+            font.weight: Theme.text.title.font.weight
+            font.letterSpacing: Theme.text.title.font.letterSpacing
+            color: Theme.fg
+            selectionColor: Theme.highlight
+            selectedTextColor: Theme.fg
             text: root.subject
             Accessible.role: Accessible.Heading
+            Accessible.readOnly: true
+            Accessible.name: root.subject
+            Keys.onPressed: event => root.readingKey(event)
+
+            HoverHandler { cursorShape: Qt.IBeamCursor }
+            FontMetrics { id: titleFont; font: subjectLine.font }
+            TextMetrics { id: subjectMetrics; font: subjectLine.font; text: root.subject }
         }
         Icon {
             objectName: "headerStar"

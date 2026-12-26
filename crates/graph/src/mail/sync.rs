@@ -21,6 +21,10 @@
 //!   `Folders`, and any other answer is an error (the page comes again). A removal
 //!   is never a blind delete: a move that one folder's page gives before the other's would
 //!   otherwise lose the message.
+//! - Graph can refuse to show that message for good (403 `ErrorAccessDenied`). An error would
+//!   give the same page for ever and stop every folder, so the message leaves the folder that
+//!   reported it and is not deleted. When its new folder gave it before that, it stays there:
+//!   the cursor keeps the folder of the messages the deltas gave last.
 //! - A later round gives a changed message "with at least the updated properties" (Microsoft),
 //!   so an entry can hold the read mark alone. The sync then reads the whole message: a summary
 //!   made from the entry would empty the stored sender, subject and date.
@@ -58,6 +62,9 @@ const CURSOR_TAG: &str = "graph-mail1";
 const OLDER_TAG: &str = "graph-older1";
 const FOLDER_PAGE_TAG: &str = "graph-folder1";
 const DAY: i64 = 86_400;
+/// Messages in [`Given`], about 300 bytes each in the cursor: two full pages. The two folders of
+/// a move report it in one round or in two that follow each other, so a short list is enough.
+const GIVEN_LIMIT: usize = 200;
 
 /// The cursor as JSON in [`SyncCursor`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +79,29 @@ struct State {
     /// The sync window in days the cursor was made with; `None`: all mail.
     #[serde(default)]
     days: Option<u32>,
+    #[serde(default)]
+    given: Given,
+}
+
+/// The folder of each of the messages the deltas gave last, as (message, folder), the newest
+/// last. It answers for a message that left another folder and that Graph refuses to show.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Given(Vec<(String, String)>);
+
+impl Given {
+    fn add(&mut self, id: &str, folder: &str) {
+        self.0.retain(|(known, _)| known != id);
+        self.0.push((id.into(), folder.into()));
+        let over = self.0.len().saturating_sub(GIVEN_LIMIT);
+        self.0.drain(..over);
+    }
+
+    /// The message left `folder`: the other folder that gave it, if any.
+    fn left(&mut self, id: &str, folder: &str) -> Option<String> {
+        self.0.retain(|(known, at)| known != id || at != folder);
+        let (_, at) = self.0.iter().find(|(known, _)| known == id)?;
+        Some(at.clone())
+    }
 }
 
 /// The cursor of `older` as JSON: the window edge in Unix seconds, and Graph's next link.
@@ -231,13 +261,15 @@ impl GraphMail {
                         && folder.inbox
                         && received.is_some_and(|r| folder.newest.is_none_or(|n| r > n));
                     folder.newest = folder.newest.max(received);
+                    state.given.add(&id, &folder.id);
                     changes.push(Change::Summary(message.summary(arrived)));
                 }
                 Said::Removed => removed.push(id),
             }
         }
         for id in removed {
-            changes.push(self.removal(&id).await?);
+            let given = state.given.left(&id, &folder.id);
+            changes.push(self.removal(&id, given).await?);
         }
         match link {
             Link::Next(next) => folder.link = Some(next.to_string()),
@@ -632,8 +664,9 @@ impl GraphMail {
     }
 
     /// What became of a message that left a folder: `Deleted` when Graph has it no more, else
-    /// the folder it is in now.
-    async fn removal(&self, id: &str) -> Result<Change> {
+    /// the folder it is in now. When Graph refuses to show it, that is the other folder that
+    /// gave it, or none.
+    async fn removal(&self, id: &str, given: Option<String>) -> Result<Change> {
         let mut url = self.api.url(&["me", "messages", id]);
         url.query_pairs_mut()
             .append_pair("$select", "id,parentFolderId");
@@ -644,6 +677,16 @@ impl GraphMail {
         if error::is_item_not_found(answer.status, &answer.body) {
             return Ok(Change::Deleted {
                 remote_id: id.into(),
+            });
+        }
+        if error::is_item_denied(answer.status, &answer.body) {
+            log::warn!(
+                "Microsoft Graph refused to show a message that left a folder: \
+                 it leaves that folder here too and is not deleted"
+            );
+            return Ok(Change::Folders {
+                remote_id: id.into(),
+                folders: given.into_iter().collect(),
             });
         }
         if !answer.is_success() {
@@ -757,6 +800,7 @@ mod tests {
             turn: 0,
             no_headers: false,
             days: None,
+            given: Given(vec![("m".into(), "f".into())]),
         };
         assert_eq!(State::read(&state.cursor()).unwrap(), state);
         let mut moved = state.clone();
@@ -781,6 +825,37 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_cursor_from_before_it_kept_where_messages_are_is_still_read() {
+        let mut old: Value = serde_json::from_str(
+            &State {
+                tag: CURSOR_TAG.into(),
+                ..State::default()
+            }
+            .cursor()
+            .0,
+        )
+        .unwrap();
+        old.as_object_mut().unwrap().remove("given").unwrap();
+        let state = State::read(&SyncCursor(old.to_string())).unwrap();
+        assert_eq!(state.given, Given::default());
+    }
+
+    #[test]
+    fn the_cursor_keeps_where_the_last_messages_are_and_no_more() {
+        let mut given = Given::default();
+        for n in 0..GIVEN_LIMIT {
+            given.add(&format!("m{n}"), "a");
+        }
+        given.add("m9", "b");
+        assert_eq!(given.left("m9", "c").as_deref(), Some("b"), "the last one");
+        assert_eq!(given.left("m9", "b"), None, "it left that one too");
+        given.add("new", "a");
+        given.add("newer", "a");
+        assert_eq!(given.0.len(), GIVEN_LIMIT);
+        assert_eq!(given.left("m0", "c"), None, "the oldest went");
     }
 
     /// Fuzz-style: random bytes and mangled Graph pages never panic; they are an error or a

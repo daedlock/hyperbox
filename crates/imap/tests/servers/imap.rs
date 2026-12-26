@@ -3191,6 +3191,157 @@ async fn temporary_bad_on_uid_search_never_disables_search_forms() {
     );
 }
 
+/// Yandex's answer to every `UID SEARCH HEADER Message-ID`; its other searches work.
+const YANDEX_REFUSAL: &str = "NO [UNAVAILABLE] UID SEARCH Backend error.";
+
+#[tokio::test]
+async fn new_mail_arrives_when_message_id_search_is_always_unavailable() {
+    let world = World::new(PLAIN).await;
+    {
+        let mut s = world.imap.lock();
+        s.reject_search_keys = vec!["HEADER".into()];
+        s.search_refusal = YANDEX_REFUSAL.into();
+        s.append(
+            "INBOX",
+            &message("old@example.com", "old"),
+            "01-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+    }
+    let source = world.source();
+    let (_, cursor) = sync_all(&source, None, 10).await;
+
+    // Two messages at once: the compound OR search is refused too.
+    for id in ["one", "two"] {
+        world.imap.lock().append(
+            "INBOX",
+            &message(&format!("{id}@example.com"), id),
+            "02-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+    }
+    for _ in 0..2 {
+        assert!(matches!(
+            source.sync(Some(&cursor), 10).await,
+            Err(Error::Server { .. })
+        ));
+    }
+    let third = source.sync(Some(&cursor), 10).await.unwrap();
+    assert_eq!(new_messages(&third.changes).len(), 2);
+
+    // The refused search is not sent again.
+    world.imap.lock().append(
+        "INBOX",
+        &message("three@example.com", "three"),
+        "03-Nov-2026 10:00:00 +0000",
+        &[],
+    );
+    let before = world.imap.lock().log.len();
+    let later = source.sync(Some(&third.cursor), 10).await.unwrap();
+    assert_eq!(new_messages(&later.changes).len(), 1);
+    assert!(
+        !world.imap.lock().log[before..]
+            .iter()
+            .any(|l| l.contains("HEADER Message-ID"))
+    );
+}
+
+#[tokio::test]
+async fn queued_trash_passes_when_message_id_search_is_always_unavailable() {
+    let world = World::new(PLAIN).await;
+    {
+        let mut s = world.imap.lock();
+        s.reject_search_keys = vec!["HEADER".into()];
+        s.search_refusal = YANDEX_REFUSAL.into();
+        s.append(
+            "INBOX",
+            &message("one@example.com", "one"),
+            "01-Nov-2026 10:00:00 +0000",
+            &[],
+        );
+    }
+    let source = world.source();
+    let trash = Action::Trash {
+        remote_id: "INBOX/101:1".into(),
+    };
+    for _ in 0..2 {
+        assert!(matches!(
+            source.apply(&trash).await,
+            Err(Error::Server { .. })
+        ));
+    }
+    assert_eq!(source.apply(&trash).await.unwrap(), Applied::Unknown);
+    assert!(world.imap.lock().uids("INBOX").is_empty());
+}
+
+#[tokio::test]
+async fn passing_unavailable_never_disables_message_id_search() {
+    let world = World::new(PLAIN).await;
+    {
+        let mut s = world.imap.lock();
+        for id in ["one", "two"] {
+            s.append(
+                "INBOX",
+                &message(&format!("{id}@example.com"), id),
+                "01-Nov-2026 10:00:00 +0000",
+                &[],
+            );
+        }
+    }
+    let source = world.source();
+    let (_, mut cursor) = sync_all(&source, None, 10).await;
+
+    // Two refusals before each success never add up to three in a row.
+    for uid in [1, 2] {
+        world.imap.lock().copy("INBOX", uid, "Archive");
+        for _ in 0..2 {
+            world
+                .imap
+                .lock()
+                .fail_next("UID SEARCH HEADER", YANDEX_REFUSAL);
+            assert!(matches!(
+                source.sync(Some(&cursor), 10).await,
+                Err(Error::Server { .. })
+            ));
+        }
+        let retry = source.sync(Some(&cursor), 10).await.unwrap();
+        assert!(new_messages(&retry.changes).is_empty());
+        assert!(retry.changes.iter().any(|c| matches!(
+            c,
+            Change::Folders { folders, .. } if folders == &["INBOX", "Archive"]
+        )));
+        cursor = retry.cursor;
+    }
+
+    // A server that is busy for every search does not count, however long it lasts.
+    world.imap.lock().append(
+        "INBOX",
+        &message("three@example.com", "three"),
+        "02-Nov-2026 10:00:00 +0000",
+        &[],
+    );
+    world.imap.lock().copy("INBOX", 3, "Archive");
+    for _ in 0..4 {
+        {
+            let mut s = world.imap.lock();
+            s.fail_next("UID SEARCH HEADER", YANDEX_REFUSAL);
+            s.fail_next("UID SEARCH UNSEEN", "NO [UNAVAILABLE] busy");
+        }
+        assert!(matches!(
+            source.sync(Some(&cursor), 10).await,
+            Err(Error::Server { .. })
+        ));
+        world.imap.lock().failures.clear();
+    }
+    let before = world.imap.lock().log.len();
+    source.sync(Some(&cursor), 10).await.unwrap();
+    assert!(
+        world.imap.lock().log[before..]
+            .iter()
+            .any(|l| l.contains("HEADER Message-ID"))
+    );
+}
+
 #[tokio::test]
 async fn removing_folder_when_header_search_refused_is_rejected() {
     let world = World::new(PLAIN).await;

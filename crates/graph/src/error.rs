@@ -5,6 +5,7 @@
 //! | 401, also after one token refresh | `Auth`: sign in again |
 //! | 403 with `AADSTS65001` or `consent_required` | `Blocked(AdminConsent)` |
 //! | 403 `ErrorAccessDenied` or `Authorization_RequestDenied` to the calendar list, a delta page or a send | `Blocked(AdminConsent)`: the tenant did not approve Hyperbox (for a send: the token has no `Mail.Send`) |
+//! | 403 `ErrorAccessDenied` to the check of a message that left a mail folder | no error: the message leaves that folder ([`is_item_denied`]) |
 //! | other 403 (one event read, such as a private master in a shared calendar; a write to a calendar the person cannot change) | `Rejected` |
 //! | a delta answer 410, or a 4xx with `syncStateNotFound` or `resyncRequired` | `CursorExpired`: sync again from the start (the calendar window, the mail folder) |
 //! | other 404, 410 | `NotFound` |
@@ -79,6 +80,20 @@ pub(crate) fn is_item_not_found(status: StatusCode, body: &[u8]) -> bool {
         && code(body).is_some_and(|c| c.eq_ignore_ascii_case("ErrorItemNotFound"))
 }
 
+/// Graph refuses this one item: a 403 with `ErrorAccessDenied`. Another 403 can be about the
+/// mailbox or the tenant.
+pub(crate) fn is_item_denied(status: StatusCode, body: &[u8]) -> bool {
+    status == StatusCode::FORBIDDEN
+        && code(body).is_some_and(|c| c.eq_ignore_ascii_case("ErrorAccessDenied"))
+        && !wants_consent(body)
+}
+
+/// A 403 that says the tenant did not approve Hyperbox, whatever its code.
+fn wants_consent(body: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(body);
+    text.contains("AADSTS65001") || text.contains("consent_required")
+}
+
 /// Graph refused a create because an event with its `transactionId` exists: the create was
 /// made by an earlier try.
 pub(crate) fn is_duplicate_transaction(status: StatusCode, body: &[u8]) -> bool {
@@ -116,10 +131,10 @@ pub(crate) fn from_status(
             .is_some_and(|c| names.iter().any(|n| c.eq_ignore_ascii_case(n)))
     };
     if status == StatusCode::FORBIDDEN {
-        let text = String::from_utf8_lossy(body);
-        let consent = text.contains("AADSTS65001") || text.contains("consent_required");
         let denied = is(&["ErrorAccessDenied", "Authorization_RequestDenied"]);
-        if consent || (denied && matches!(asked, Asked::Read | Asked::Delta | Asked::Send)) {
+        if wants_consent(body)
+            || (denied && matches!(asked, Asked::Read | Asked::Delta | Asked::Send))
+        {
             return Error::Blocked {
                 reason: Blocked::AdminConsent,
                 help: None,
@@ -415,6 +430,23 @@ mod tests {
             &body("ErrorItemNotFound")
         ));
         assert!(!is_conflict(StatusCode::CONFLICT, b""));
+    }
+
+    #[test]
+    fn a_403_is_about_the_item_only_with_its_code_and_without_a_consent_text() {
+        let denied = body("ErrorAccessDenied");
+        assert!(is_item_denied(StatusCode::FORBIDDEN, &denied));
+        assert!(!is_item_denied(StatusCode::NOT_FOUND, &denied));
+        assert!(!is_item_denied(StatusCode::TOO_MANY_REQUESTS, &denied));
+        for other in [body("Authorization_RequestDenied"), body("Forbidden")] {
+            assert!(!is_item_denied(StatusCode::FORBIDDEN, &other));
+        }
+        assert!(!is_item_denied(StatusCode::FORBIDDEN, b""));
+        for text in ["AADSTS65001: consent", "consent_required"] {
+            let consent =
+                format!(r#"{{"error":{{"code":"ErrorAccessDenied","message":"{text}"}}}}"#);
+            assert!(!is_item_denied(StatusCode::FORBIDDEN, consent.as_bytes()));
+        }
     }
 
     #[test]

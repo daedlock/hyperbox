@@ -174,7 +174,13 @@ Item {
             } },
             { what: "Delete in a window", until: () => ready(test.windows[0]), then: () => key(Qt.Key_Delete) },
             { what: "the deleted thread's window closes",
-              until: () => test.closed === 5 && test.windows.length === 0 && shell.threads.rowOf(test.open) < 0 },
+              until: () => test.closed === 5 && test.windows.length === 0 && shell.threads.rowOf(test.open) < 0,
+              then: () => {
+                  check(shell.toast.message === "Moved 1 thread to Trash" && shell.toast.action === "Undo", "the main window offers Undo of the delete")
+                  shell.toast.actionClicked()
+              } },
+            { what: "Undo brings the deleted thread back", until: () => shell.threads.rowOf(test.open) >= 0, then: () => shell.toast.dismiss() },
+            { what: "the toast is gone", until: () => !shell.toast.visible },
         ]
     }
 }

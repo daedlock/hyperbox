@@ -13,6 +13,7 @@ Item {
     // The actions of a thread's own window (ReaderWindow): no list there to select in, and no
     // second window.
     property bool windowed: false
+    readonly property bool inDrafts: !windowed && shell.draftsView
     // Archive, Delete, a move or a spam mark took these threads from where they were.
     signal moved(var ids)
     readonly property alias menu: menu
@@ -99,6 +100,11 @@ Item {
             ? action("notSpam", qsTr("Not spam"), "inbox", "", rows.some(c => c.inboxId < 0) ? qsTr("This account has no Inbox folder.") : "")
             // Plain text: spam can be undone ("Not spam"), so only Delete is red (artboard MenuThread).
             : action("spam", qsTr("Mark as spam"), "spam", "", rows.some(c => c.spamId < 0) ? qsTr("This account has no Spam folder.") : ""))
+        // In Drafts the row is the draft: nothing here deletes the thread it answers.
+        if (inDrafts) {
+            if (shell.threadHasDraft) entries.push(action("discardDraft", qsTr("Discard draft"), "trash", Keymap.hint("mail.delete"), "", true))
+            return entries
+        }
         // Permanent deletion needs the provider operation and a confirmation first.
         if (rows.every(c => c.canDelete)) entries.push(action("delete", qsTr("Delete"), "trash", Keymap.hint("mail.delete"), "", true))
         return entries
@@ -155,6 +161,11 @@ Item {
     // `alone`: act on `id` only, also while it is checked.
     // `via`: the path the person took, for the usage count ("shortcut", "toolbar", "palette", "row_swipe"…).
     function request(id, kind, anchor, x, y, keyboard, command, bulk = false, above = false, via = "shortcut", alone = false) {
+        // At once: the answer about the thread could come after another mailbox opened.
+        if (command === "delete" && inDrafts) {
+            shell.discardDraft(via)
+            return
+        }
         if (id < 0) return
         const ids = !alone && (bulk || selected.includes(id)) ? selected.slice() : [id]
         pending = { id, ids, kind, point: anchor ? anchor.mapToItem(actions, x, y) : Qt.point(0, 0),
@@ -280,6 +291,7 @@ Item {
         case "select": toggleSelection(c.id); return
         case "selectUnread": shell.selectUnread(); return
         case "clear": shell.threads.clearChecked(); return
+        case "discardDraft": shell.discardDraft(via); return
         }
         // On the selection, the rows that leave go together (ActionBar README "Motion").
         if (onChecked(rows) && ["archive", "delete", "inbox"].includes(id)) {
@@ -300,6 +312,7 @@ Item {
         }
         const ids = rows.map(row => row.id)
         if (id === "archive") shell.offerUnarchive(ids)
+        else if (id === "delete") shell.offerUndoTrash(ids)
         if (["archive", "delete", "spam", "notSpam", "inbox"].includes(id)) moved(ids)
     }
     Menu {

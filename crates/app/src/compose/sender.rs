@@ -320,6 +320,29 @@ pub fn remove_identity(account: &mut Account, email: &str) {
     }
 }
 
+/// The composer signature block for a draft of `kind` from `email`, matching `ComposeFlow.qml`'s
+/// `signatureFor`: `{ address, stored, below, block: true }`, or `None` when the address has no
+/// usable signature or its switch for `kind` is off.
+pub fn draft_signature(account: &Account, email: &str, kind: super::Kind) -> Option<Value> {
+    let addr = from(account, Some(email));
+    let stored = stored_signature(account, &addr.email)?;
+    sending(stored)?;
+    let flag = |key: &str| stored.get(key).and_then(Value::as_bool).unwrap_or(true);
+    let enabled = if kind == super::Kind::New {
+        flag("forNew")
+    } else {
+        flag("forReplies")
+    };
+    enabled.then(|| {
+        serde_json::json!({
+            "address": addr.email,
+            "stored": stored,
+            "below": kind != super::Kind::New && !flag("aboveQuote"),
+            "block": true,
+        })
+    })
+}
+
 /// The addresses as the composer's From and the account page show them: `[{ address, name,
 /// own, signature: { stored, design, text, forNew, forReplies, aboveQuote } | null }]`, the
 /// Account's own address first. `stored` is the stored form as it is kept (the composer carries
@@ -642,5 +665,66 @@ mod tests {
             view[1]["signature"]["stored"]["html"],
             "<p>Support team</p>"
         );
+    }
+
+    #[test]
+    fn draft_signature_matches_switches_and_position() {
+        let mut a = account();
+        assert_eq!(
+            draft_signature(&a, "me@example.com", super::super::Kind::New),
+            None
+        );
+
+        // Designed signature: forNew defaults to true, forReplies is false in `designed()`.
+        set_designed_signature(&mut a, "me@example.com", designed()).unwrap();
+        let new_sig = draft_signature(&a, "me@example.com", super::super::Kind::New).unwrap();
+        assert_eq!(new_sig["address"], "me@example.com");
+        assert_eq!(new_sig["block"], true);
+        assert_eq!(new_sig["below"], false);
+        assert_eq!(new_sig["stored"]["v"], 2);
+        assert_eq!(
+            draft_signature(&a, "me@example.com", super::super::Kind::Reply),
+            None
+        );
+        assert_eq!(
+            draft_signature(&a, "me@example.com", super::super::Kind::Forward),
+            None
+        );
+
+        // Enable replies, place below the quote.
+        set_signature_switches(&mut a, "me@example.com", true, false).unwrap();
+        let reply_sig = draft_signature(&a, "me@example.com", super::super::Kind::Reply).unwrap();
+        assert_eq!(reply_sig["below"], true);
+        assert_eq!(reply_sig["block"], true);
+        let fwd_sig = draft_signature(&a, "me@example.com", super::super::Kind::Forward).unwrap();
+        assert_eq!(fwd_sig["below"], true);
+
+        // Above the quote: below is false for replies too.
+        set_signature_switches(&mut a, "me@example.com", true, true).unwrap();
+        let above_sig =
+            draft_signature(&a, "me@example.com", super::super::Kind::ReplyAll).unwrap();
+        assert_eq!(above_sig["below"], false);
+
+        // First-form signature on an alias with forNew off and forReplies on.
+        set_signature(
+            &mut a,
+            "help@example.com",
+            EditorSignature {
+                html: "<p>Support team</p>".into(),
+                for_new: false,
+                for_replies: true,
+                above_quote: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            draft_signature(&a, "help@example.com", super::super::Kind::New),
+            None
+        );
+        let alias_sig = draft_signature(&a, "help@example.com", super::super::Kind::Reply).unwrap();
+        assert_eq!(alias_sig["address"], "Help@Example.com");
+        assert_eq!(alias_sig["below"], true);
+        assert_eq!(alias_sig["block"], true);
+        assert_eq!(alias_sig["stored"]["html"], "<p>Support team</p>");
     }
 }

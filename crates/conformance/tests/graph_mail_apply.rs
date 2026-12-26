@@ -1,14 +1,14 @@
 //! `GraphMail::apply` on the fake Graph mail service: read, flag, move, archive and
 //! trash; errors by kind; the interrupted cases (a change Graph stored but did not confirm,
 //! offline, an old cursor, an app restart); and, through the engine, a refused sign-in that
-//! stops the queue and a move during a full sync's sweep.
+//! stops the queue, a move during a full sync's sweep and a message Graph refuses to show.
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hyperbox_conformance::gmail::FakeToken;
 use hyperbox_conformance::graph_mail::{
-    FakeFolder, FakeGraphMail, INBOX, PROJECTS, SENT, TOKEN, TRASH,
+    FakeFolder, FakeGraphMail, INBOX, JUNK, PROJECTS, SENT, TOKEN, TRASH,
 };
 use hyperbox_conformance::store::file_store;
 use hyperbox_core::contract::model::{
@@ -31,6 +31,13 @@ fn source(fake: &FakeGraphMail) -> GraphMail {
 
 fn source_with(fake: &FakeGraphMail, token: &str) -> GraphMail {
     GraphMail::routed(FakeToken::new(token), &fake.uri(), &MailboxLimit::new()).unwrap()
+}
+
+/// Graph refuses every read of one message from now on (403 `ErrorAccessDenied`).
+fn refuse_message_reads(fake: &FakeGraphMail) {
+    let mut state = fake.state();
+    state.failed_message_reads = usize::MAX;
+    state.message_read_failure = Some((403, "ErrorAccessDenied"));
 }
 
 /// Every call until `more` is false; the changes in order and the last cursor.
@@ -499,6 +506,10 @@ impl Run {
         self.engine.start(self.id, session, DEFAULT_POLL).unwrap();
     }
 
+    fn idle(&self) -> bool {
+        self.engine.account_state(self.id) == Some(hyperbox_sync::AccountState::Idle)
+    }
+
     async fn rows(&self) -> Vec<String> {
         let id = self.id;
         let mut rows = self.engine.read(move |s| s.remote_ids(id)).await.unwrap();
@@ -760,4 +771,75 @@ async fn a_lost_move_answer_then_a_restart_with_an_old_cursor_loses_nothing() {
     assert!(fake.state().messages.values().all(|m| !m.deleted));
     assert_eq!(folder_of(&fake, "m1"), PROJECTS);
     run.engine.shutdown().await;
+}
+
+/// A message that left Junk, and Graph refuses to say more (403 `ErrorAccessDenied`): it leaves
+/// Junk in the store and is not deleted, and the folders after Junk still sync.
+#[tokio::test]
+async fn a_removed_message_graph_refuses_leaves_its_folder_and_later_folders_sync() {
+    let fake = FakeGraphMail::start().await;
+    fake.deliver(JUNK, "j1", "Offer", "2026-11-20T09:00:00Z");
+    fake.deliver(JUNK, "j2", "Prize", "2026-11-20T10:00:00Z");
+    let run = Run::new().await;
+    run.start(&fake, Arc::new(source(&fake)));
+    run.until("the first sync", async |r| {
+        r.rows().await == ["j1", "j2"] && r.idle()
+    })
+    .await;
+
+    fake.delete("j1");
+    fake.deliver(PROJECTS, "p1", "Project", "2026-11-20T11:00:00Z");
+    refuse_message_reads(&fake);
+    run.engine.wake(run.id);
+    run.until("the mail of a folder after Junk", async |r| {
+        r.rows().await == ["j1", "j2", "p1"]
+    })
+    .await;
+
+    assert!(run.folders_of("j1").await.is_empty());
+    assert_eq!(run.folders_of("j2").await, [JUNK]);
+    run.engine.shutdown().await;
+}
+
+/// A message moved to the Inbox, whose page comes first. The app stops before the old folder's
+/// page is saved, and Graph then refuses the message: it stays in the Inbox, also when the app
+/// stops again after the page's changes were saved and before its cursor was.
+#[tokio::test]
+async fn a_moved_message_graph_refuses_after_a_restart_stays_in_its_new_folder() {
+    let fake = FakeGraphMail::start().await;
+    fake.deliver(PROJECTS, "p1", "Project", "2026-11-20T09:00:00Z");
+    let run = Run::new().await;
+    run.start(&fake, Arc::new(source(&fake)));
+    run.until("the first sync", async |r| {
+        r.rows().await == ["p1"] && r.idle()
+    })
+    .await;
+    fake.state().failed_message_reads = usize::MAX;
+    fake.move_to("p1", INBOX);
+    run.engine.wake(run.id);
+    run.until("the old folder's page failed", async |r| {
+        matches!(
+            r.engine.account_state(r.id),
+            Some(hyperbox_sync::AccountState::Offline(_))
+        )
+    })
+    .await;
+    assert_eq!(run.folders_of("p1").await, [INBOX]);
+    run.engine.shutdown().await;
+    let cut = file_store(&run.dir).cursor(run.id).unwrap().unwrap();
+
+    refuse_message_reads(&fake);
+    let mut run = run;
+    for time in ["the page", "the page again"] {
+        file_store(&run.dir).set_cursor(run.id, &cut).unwrap();
+        run.engine = Run::open(&run.dir).await;
+        run.start(&fake, Arc::new(source(&fake)));
+        let id = run.id;
+        run.until(time, async |r| {
+            r.engine.read(move |s| s.cursor(id)).await.unwrap() != Some(cut.clone()) && r.idle()
+        })
+        .await;
+        assert_eq!(run.folders_of("p1").await, [INBOX], "{time}");
+        run.engine.shutdown().await;
+    }
 }

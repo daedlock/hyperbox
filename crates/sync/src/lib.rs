@@ -1017,6 +1017,12 @@ impl Engine {
         self.local(move |s| local::trash(s, thread)).await
     }
 
+    /// Undoes [`Engine::trash`]: each Message in the trash goes back to its own Folders, as they
+    /// were before. `Error::NotFound` when no Message is left.
+    pub async fn restore(&self, messages: Vec<(MessageId, Vec<FolderId>)>) -> Result<()> {
+        self.local(move |s| local::restore(s, &messages)).await
+    }
+
     /// The reminders that fired ("No reply yet"), with their Threads as the store has them now.
     pub async fn reminders(&self) -> Result<Vec<Reminder>> {
         self.inner.db.call(replies::reminders).await

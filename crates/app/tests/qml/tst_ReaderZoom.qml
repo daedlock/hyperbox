@@ -38,6 +38,7 @@ Item {
 
     property real clock: 1000
     property real startY: 0
+    property real momentumStart: 0
     readonly property var list: shell.listPane.listView
     // The WheelScroller's step for one notch.
     function notch() { return Math.pow(Math.max(1, list.height), 2 / 3) * Qt.styleHints.wheelScrollLines / 3 }
@@ -47,6 +48,7 @@ Item {
     function center(item) { return item.mapToItem(null, item.width / 2, Math.min(item.height / 2, 200)) }
     function begin(p) { WheelInput.sendAt(p.x, p.y, 0, 0, 0, 0, Qt.ScrollBegin, true, 0, clock) }
     function update(p, dy) { clock += 10; WheelInput.sendAt(p.x, p.y, 0, dy, 0, 12 * dy, Qt.ScrollUpdate, true, 0, clock) }
+    function momentum(p, dy) { clock += 10; WheelInput.sendAt(p.x, p.y, 0, dy, 0, 2 * dy, Qt.ScrollMomentum, true, 0, clock) }
     function end(p) { WheelInput.sendAt(p.x, p.y, 0, 0, 0, 0, Qt.ScrollEnd, true, 0, clock); clock += 1000 }
 
     Item {
@@ -79,6 +81,36 @@ Item {
                   test.end(p)
               } },
             { what: "the list springs back when the fingers lift", until: () => test.stretch().y === 0,
+              then: () => {
+                  const p = test.center(test.list)
+                  test.begin(p)
+                  for (let i = 0; i < 4; i++) test.update(p, 20)
+                  const held = test.stretch().y
+                  check(held > 0, "the fingers stretch the list")
+                  test.momentum(p, 16)
+                  check(test.stretch().y <= held, "momentum does not pull the list farther: " + test.stretch().y)
+                  test.momentumStart = Clock.micros()
+              } },
+            { what: "the list returns during momentum, before ScrollEnd", until: () => Clock.micros() - test.momentumStart >= 400000,
+              then: () => {
+                  const p = test.center(test.list)
+                  check(test.stretch().y === 0, "the list is back at its top during momentum: " + test.stretch().y)
+                  test.momentum(p, 4)
+                  check(test.stretch().y === 0, "late momentum cannot stretch the list again: " + test.stretch().y)
+                  test.end(p)
+              } },
+            { what: "a swipe reaches the top in momentum", until: () => test.stretch().y === 0,
+              then: () => {
+                  const p = test.center(test.list)
+                  const top = test.list.originY - test.list.topMargin
+                  test.list.contentY = top + 10
+                  test.begin(p)
+                  test.momentum(p, 20)
+                  test.momentum(p, 10)
+                  check(test.list.contentY === top && test.stretch().y === 0, "momentum reaches the top and stops there")
+                  test.end(p)
+              } },
+            { what: "the fingers reverse at the top", until: () => test.stretch().y === 0,
               then: () => {
                   const p = test.center(test.list)
                   const top = test.list.contentY

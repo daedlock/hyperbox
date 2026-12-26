@@ -184,7 +184,10 @@ Item {
         paletteItems = []
         request(target, "palette", null, 0, 0, false, "", onSelection, false, "palette", !onSelection)
     }
-    function runCurrent(id, via = "shortcut") { request(target, "action", null, 0, 0, false, id, onSelection, false, via, !onSelection) }
+    function runCurrent(id, via = "shortcut") {
+        if (via === "shortcut" && onSelection && shell.pageJustLeft) return
+        request(target, "action", null, 0, 0, false, id, onSelection, false, via, !onSelection)
+    }
     // The reader's toolbar: the thread it shows, never the selection.
     function runOpen(thread, id) { request(thread, "action", null, 0, 0, false, id, false, false, "toolbar", true) }
     function showOpen(thread, button) { request(thread, "menu", button, 0, button.height, false, "", false, false, "toolbar", true) }

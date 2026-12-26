@@ -1370,10 +1370,16 @@ AppFrame {
     property real pagedThread: -1
     function followThread() {
         if (readerPaged && pendingThread < 0 && pagedThread >= 0 && pagedThread !== currentThread
-                && (currentThread < 0 || (!draftsView && inbox.rowOf(pagedThread) < 0)))
+                && (currentThread < 0 || (!draftsView && inbox.rowOf(pagedThread) < 0))) {
+            pageLeft.restart()
             showPage(1)
+        }
         pagedThread = currentThread
     }
+    // The thread page just closed by itself: a second press of the same key was for its thread, not
+    // for the checked ones that the list has.
+    readonly property alias pageJustLeft: pageLeft.running
+    Timer { id: pageLeft; interval: Application.styleHints.mouseDoubleClickInterval }
     Shortcut {
         sequence: "Escape"
         enabled: navigation.available && navigation.backToParent && (!root.selecting || root.page === 2)

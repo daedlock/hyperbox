@@ -109,11 +109,11 @@ Item {
               } },
             { what: "a narrow window shows one column, at once", until: () => test.pages.narrow && !test.settings.nav.visible,
               then: () => {
-                  check(test.stack.depth === 2 && test.stack.pages[0] === test.pages.listPage, "the list under the section, got " + test.stack.depth)
+                  check(test.stack.depth === 2 && test.stack.holds(test.stack.pages[0], test.pages.listPage), "the list under the section, got " + test.stack.depth)
                   check(test.stack.currentItem.visible && !test.stack.busy, "the section stays, with no motion")
                   test.click(test.find(test.stack.currentItem, "Settings"))
               } },
-            { what: "Settings goes back to the list", until: () => !test.stack.busy && test.stack.currentItem === test.pages.listPage,
+            { what: "Settings goes back to the list", until: () => !test.stack.busy && test.stack.holds(test.stack.currentItem, test.pages.listPage),
               then: () => {
                   check(test.stack.depth === 1, "the list is the one page")
                   const row = test.findBy(test.pages.listPage, c => c.title === "Privacy")
@@ -127,7 +127,7 @@ Item {
                   test.stack.moveSwipe(test.stack.width * 0.6)
                   test.stack.endSwipe(0)
               } },
-            { what: "a swipe goes back to the list", until: () => !test.stack.busy && test.stack.currentItem === test.pages.listPage,
+            { what: "a swipe goes back to the list", until: () => !test.stack.busy && test.stack.holds(test.stack.currentItem, test.pages.listPage),
               then: () => {
                   check(test.stack.depth === 1 && test.pages.listOpen, "the list is open in the state too, got depth " + test.stack.depth)
                   test.click(test.findBy(test.pages.listPage, c => c.title === "Privacy"))
@@ -137,13 +137,13 @@ Item {
                   main.requestActivate()
                   events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1)
               } },
-            { what: "Esc goes back to the list", until: () => !test.stack.busy && test.stack.currentItem === test.pages.listPage && test.settings !== null,
+            { what: "Esc goes back to the list", until: () => !test.stack.busy && test.stack.holds(test.stack.currentItem, test.pages.listPage) && test.settings !== null,
               then: () => {
                   main.width = 1280
               } },
             { what: "a wide window shows the menu and the section again", until: () => !test.pages.narrow && test.settings.nav.visible,
               then: () => {
-                  check(test.stack.depth === 1 && test.stack.currentItem !== test.pages.listPage, "the section is the one page")
+                  check(test.stack.depth === 1 && !test.stack.holds(test.stack.currentItem, test.pages.listPage), "the section is the one page")
                   main.width = 720
               } },
             { what: "narrow again", until: () => test.pages.narrow,
@@ -151,7 +151,7 @@ Item {
                   test.pages.showList()
                   main.requestActivate()
               } },
-            { what: "the list shows", until: () => test.stack.currentItem === test.pages.listPage && !test.stack.busy,
+            { what: "the list shows", until: () => test.stack.holds(test.stack.currentItem, test.pages.listPage) && !test.stack.busy,
               then: () => events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1) },
             { what: "Esc on the list goes back to the mail", until: () => !test.settings.visible && test.shell.visible,
               then: () => main.width = 1280 },

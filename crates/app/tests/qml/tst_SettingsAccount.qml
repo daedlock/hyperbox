@@ -90,7 +90,7 @@ Item {
                   check(row !== null, "a row for " + test.first.name)
                   events.mouseClick(row, 120, row.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
               } },
-            { what: "a click on the card opens its page", until: () => test.page.visible && !test.pages.stack.busy,
+            { what: "a click on the card opens its page", until: () => test.page?.visible && !test.pages.stack.busy,
               then: () => {
                   check(test.page.nameField.text === test.first.name, "the page shows " + test.first.name)
                   check(!test.pages.accountList.visible, "the list is hidden")

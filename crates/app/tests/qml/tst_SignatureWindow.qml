@@ -76,7 +76,7 @@ Item {
                   const row = test.findBy(test.pages.accountList, c => c.objectName === "accountRow" && c.title === test.first.name)
                   events.mouseClick(row, 120, row.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
               } },
-            { what: "the account page", until: () => test.page.visible && !test.pages.stack.busy && test.sending.visible,
+            { what: "the account page", until: () => test.page?.visible && !test.pages.stack.busy && test.sending?.visible,
               then: () => {
                   // The window is made once and kept: made here, its search reads this fixture
                   // (never the store) and an upload never ends.
@@ -187,7 +187,7 @@ Item {
                   check(!test.win.editor.dirty, "nothing to save")
                   test.click(test.named("signatureTurnOnAi"))
               } },
-            { what: "Turn on AI closes the sheet and opens Settings › AI", until: () => !test.win.visible && test.pages.aiPage.visible && test.pages.section === qsTr("AI"),
+            { what: "Turn on AI closes the sheet and opens Settings › AI", until: () => !test.win.visible && test.pages.aiPage?.visible && test.pages.section === qsTr("AI"),
               then: () => main.editSignature(test.first.id, test.first.tone, test.first.address, "") },
             { what: "the sheet opens again", until: () => test.win.opened && !!test.named("signatureHideTip"),
               then: () => test.click(test.named("signatureHideTip")) },

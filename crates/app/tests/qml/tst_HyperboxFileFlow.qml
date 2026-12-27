@@ -30,7 +30,7 @@ Item {
         timeout: 15000
         steps: [
             { what: "the app is up", until: () => !!app.main && !!app.shell(), then: () => app.main.openSettingsSection(qsTr("Import and export")) },
-            { what: "the other mail apps are found", until: () => page().appsButton.enabled && app.settled(page().appsButton), then: () => {
+            { what: "the other mail apps are found", until: () => page()?.appsButton.enabled && app.settled(page().appsButton), then: () => {
                 check(page().appsText === "Thunderbird and Geary: 3 accounts you can add", "got " + page().appsText)
                 app.click(page().appsButton)
             } },

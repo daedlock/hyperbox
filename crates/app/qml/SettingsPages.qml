@@ -147,20 +147,20 @@ Item {
     readonly property var loginSwitch: generalPageHost.item?.loginSwitch ?? null
     readonly property var accountList: accountsPageHost.item?.accountList ?? null
     readonly property alias accountDrag: accountDrag
-    readonly property var accountPage: accountPageHost.item ?? accountPageHost
+    readonly property var accountPage: accountPageHost.item
     readonly property alias removeDialog: removeDialog
     readonly property alias toast: toast
     readonly property alias stack: stack
-    readonly property var listPage: listPageHost.item ?? listPageHost
-    readonly property var aboutPage: aboutPageHost.item ?? aboutPageHost
+    readonly property var listPage: listPageHost.item
+    readonly property var aboutPage: aboutPageHost.item
     readonly property var updateStatus: generalPageHost.item?.updateStatus ?? null
     readonly property alias bookingPage: bookingPage
-    readonly property var aiPage: aiPageHost.item ?? aiPageHost
-    readonly property var agentPage: agentPageHost.item ?? agentPageHost
-    readonly property var connectPage: connectPageHost.item ?? connectPageHost
-    readonly property var commandPage: commandPageHost.item ?? commandPageHost
+    readonly property var aiPage: aiPageHost.item
+    readonly property var agentPage: agentPageHost.item
+    readonly property var connectPage: connectPageHost.item
+    readonly property var commandPage: commandPageHost.item
     readonly property var snippetSettings: appearancePageHost.item?.snippetSettings ?? null
-    readonly property var importExportPage: importExportPageHost.item ?? importExportPageHost
+    readonly property var importExportPage: importExportPageHost.item
     readonly property alias fileImport: fileImport
     readonly property alias keyboardPage: keyboardPage
     readonly property var sectionPages: [generalPageHost, appearancePageHost, keyboardPage, accountsPageHost, importExportPageHost, notificationsPageHost, privacyPageHost, bookingPage, aiPageHost, advancedPageHost, aboutPageHost]

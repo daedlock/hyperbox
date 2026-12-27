@@ -325,16 +325,16 @@ Item {
                   check(rows.length === test.accounts, "one row per account, got " + rows.length)
                   test.click(rows[1])
               } },
-            { what: "a row opens its account's page", until: () => test.pages.accountPage.visible && !test.pages.stack.busy,
+            { what: "a row opens its account's page", until: () => test.pages.accountPage?.visible && !test.pages.stack.busy,
               then: () => {
                   check(test.pages.accountPage.account.id === JSON.parse(MailService.accountsJson)[1].id, "the page of the row's account")
                   test.click(test.named("accountNotifications"))
               } },
-            { what: "New mail opens Notifications", until: () => test.settings.section === "Notifications" && !test.pages.accountPage.visible && !test.pages.stack.busy,
+            { what: "New mail opens Notifications", until: () => test.settings.section === "Notifications" && !test.pages.accountPage?.visible && !test.pages.stack.busy,
               then: () => test.nav("Accounts") },
             { what: "Accounts again", until: () => test.pages.accountList.visible && !test.pages.stack.busy,
               then: () => test.click(test.pages.accountList.children[0].children.filter(c => c.objectName === "accountRow")[0]) },
-            { what: "the first account's page", until: () => test.pages.accountPage.visible && !test.pages.stack.busy,
+            { what: "the first account's page", until: () => test.pages.accountPage?.visible && !test.pages.stack.busy,
               then: () => test.click(test.pages.accountPage.removeButton) },
             { what: "Remove account opens the dialog", until: () => test.settings.removeDialog.opened,
               then: () => {
@@ -369,7 +369,7 @@ Item {
                   test.shell.openAccountSettings(test.shell.accounts[0].id)
               } },
             { what: "the sign-in shortcut opens the selected account",
-              until: () => test.settings && test.settings.pages.accountPage.visible,
+              until: () => test.settings && test.settings.pages.accountPage?.visible,
               then: () => {
                   check(test.settings === test.kept, "the second open shows the kept Settings view, not a new one")
                   const page = test.settings.pages.accountPage

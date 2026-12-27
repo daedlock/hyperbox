@@ -70,7 +70,8 @@ Item {
                   check(test.pages.themeControl === null, "Appearance stays unloaded until visited")
                   check(test.pages.accountList === null, "Accounts stays unloaded until visited")
                   check(test.pages.remoteImages === null, "Privacy stays unloaded until visited")
-                  check(test.pages.accountPage.nameField === undefined, "AccountPage stays unloaded until visited")
+                  check(test.pages.accountPage === null, "AccountPage stays unloaded until visited")
+                  check(test.pages.listPage === null, "ListPage stays unloaded until narrow")
                   test.pages.openSection(qsTr("Appearance"))
               } },
             { what: "Appearance loads on first visit",
@@ -89,11 +90,11 @@ Item {
             { what: "Privacy loads on first visit",
               until: () => test.pages.remoteImages !== null && test.pages.remoteImages.visible && !test.pages.stack.busy,
               then: () => {
-                  check(test.pages.aboutPage.allNotes === undefined, "About stays unloaded until visited")
+                  check(test.pages.aboutPage === null, "About stays unloaded until visited")
                   test.pages.openSection(qsTr("About"))
               } },
             { what: "About loads on first visit",
-              until: () => test.pages.aboutPage.allNotes !== undefined && test.pages.aboutPage.visible && !test.pages.stack.busy }
+              until: () => test.pages.aboutPage !== null && test.pages.aboutPage.visible && !test.pages.stack.busy }
         ]
     }
 }

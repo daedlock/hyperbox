@@ -3684,7 +3684,7 @@ async fn id_is_sent_before_examine_when_the_server_advertises_it() {
     assert!(id.starts_with("ID (name Hyperbox version "), "{id}");
     assert!(
         id.contains(&format!(
-            " version {} vendor Hyperbox os ",
+            " version {} vendor Hyperbox)",
             hyperbox_core::version()
         )),
         "{id}"

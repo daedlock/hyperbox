@@ -230,17 +230,10 @@ impl Session {
         if !self.has("ID") {
             return Ok(());
         }
-        let os = match std::env::consts::OS {
-            "macos" => "macOS",
-            "windows" => "Windows",
-            "linux" => "Linux",
-            other => other,
-        };
         let escape = |value: &str| value.replace('\\', "\\\\").replace('"', "\\\"");
         let command = Command::new("ID").raw(format!(
-            "(\"name\" \"Hyperbox\" \"version\" \"{}\" \"vendor\" \"Hyperbox\" \"os\" \"{}\")",
+            "(\"name\" \"Hyperbox\" \"version\" \"{}\" \"vendor\" \"Hyperbox\")",
             escape(hyperbox_core::version()),
-            escape(os),
         ));
         match self.run(command, is_id).await {
             Ok(_) => Ok(()),

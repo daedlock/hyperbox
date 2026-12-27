@@ -125,18 +125,18 @@ Item {
                   events.keyClick(Qt.Key_Space, Qt.NoModifier, -1)
               } },
             { what: "clicking or pressing Return/Space on a drag handle does not open the account page",
-              until: () => test.pages.accountList.visible && !test.page.visible,
+              until: () => test.pages.accountList.visible && !test.page?.visible,
               then: () => {
-                  check(!test.page.visible, "account page stayed closed after clicking/pressing Return/Space on handle")
+                  check(!test.page?.visible, "account page stayed closed after clicking/pressing Return/Space on handle")
                   // Clicking the row body still opens the account page.
                   const row = test.accountRows()[0]
                   events.mouseClick(row, 160, row.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
               } },
             { what: "clicking the row body still opens its account page",
-              until: () => test.page.visible && !test.pages.stack.busy,
+              until: () => test.page?.visible && !test.pages.stack.busy,
               then: () => test.click(test.findBy(test.page, c => c.clicked !== undefined && c.title === undefined && c.text === "Accounts")) },
             { what: "back on Accounts, drag row 0 below row 2",
-              until: () => test.pages.accountList.visible && !test.page.visible && !test.pages.stack.busy,
+              until: () => test.pages.accountList.visible && !test.page?.visible && !test.pages.stack.busy,
               then: () => {
                   const rows = test.accountRows()
                   test.rowsBeforeDrag = rows.slice()

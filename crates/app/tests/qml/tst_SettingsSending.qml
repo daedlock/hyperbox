@@ -74,7 +74,7 @@ Item {
                   const row = test.findBy(test.pages.accountList, c => c.objectName === "accountRow" && c.title === test.first.name)
                   events.mouseClick(row, 120, row.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
               } },
-            { what: "the account page shows the sending groups", until: () => test.page.visible && !test.pages.stack.busy && test.sending.visible,
+            { what: "the account page shows the sending groups", until: () => test.page?.visible && !test.pages.stack.busy && test.sending?.visible,
               then: () => {
                   check(test.sending.account?.id === test.first.id, "the page shows the account: " + JSON.stringify(test.sending.account))
                   check(test.sending.nameField.text === "", "no name yet")

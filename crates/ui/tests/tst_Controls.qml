@@ -13,8 +13,19 @@ Item {
         return Qt.colorEqual(a, b)
     }
     function make(qml) {
-        return Qt.createQmlObject("import Hyperbox.Ui; " + qml, root)
+        return Qt.createQmlObject("import QtQuick; import Hyperbox.Ui; " + qml, root)
     }
+    function expectedShift(ascent, descent, lineHeight) {
+        const a = Math.round(ascent)
+        const hl = Math.floor((lineHeight - a - Math.round(descent)) / 2)
+        const qtBase = Math.min(ascent, lineHeight - descent)
+        return hl + a - qtBase
+    }
+    function refShift(family, pixelSize, weight, lineHeight) {
+        refMetrics.font = Qt.font({ family: family, pixelSize: pixelSize, weight: weight })
+        return expectedShift(refMetrics.ascent, refMetrics.descent, lineHeight)
+    }
+    FontMetrics { id: refMetrics }
     // The fill colors of the brand mark in a button: the Icon's Shapes (under its Loader), one
     // ShapePath each.
     function markFills(button) {
@@ -66,6 +77,69 @@ Item {
         check(bold.font.family === Theme.fontSans && bold.font.pixelSize === 13 && bold.font.weight === 600,
               "a Label with font.weight keeps its style's family and size, got " + bold.font.family + " " + bold.font.pixelSize)
         bold.destroy()
+
+        // A Label whose family differs from its style's uses its own font metrics (for any family),
+        // even when Theme.uiFont selects an interface font with different metrics.
+        const monoCaption = refShift(Theme.fontMono, Theme.text.caption.font.pixelSize, Theme.text.caption.font.weight, Theme.text.caption.lineHeight)
+        const monoBody = refShift(Theme.fontMono, Theme.text.body.font.pixelSize, Theme.text.body.font.weight, Theme.text.body.lineHeight)
+        const installed = Qt.fontFamilies()
+        const preferred = ["Georgia", "Avenir Next", "Noteworthy", "DejaVu Serif", "Liberation Serif", "Times New Roman"].filter(f => installed.includes(f))
+        const candidates = preferred.concat(installed)
+        let altFamily = ""
+        let fallbackFamily = ""
+        for (const f of candidates) {
+            if (f === Theme.fontMono) continue
+            const altCap = refShift(f, Theme.text.caption.font.pixelSize, Theme.text.caption.font.weight, Theme.text.caption.lineHeight)
+            const altBod = refShift(f, Theme.text.body.font.pixelSize, Theme.text.body.font.weight, Theme.text.body.lineHeight)
+            const capDiff = Math.abs(altCap - monoCaption) > 0.2
+            const bodDiff = Math.abs(altBod - monoBody) > 0.2
+            if (capDiff && bodDiff) {
+                altFamily = f
+                break
+            }
+            if (fallbackFamily === "" && (capDiff || bodDiff)) fallbackFamily = f
+        }
+        if (altFamily === "") altFamily = fallbackFamily
+        check(altFamily !== "", "found an installed font with metrics distinct from " + Theme.fontMono)
+        if (altFamily !== "") {
+            const altBody = refShift(altFamily, Theme.text.body.font.pixelSize, Theme.text.body.font.weight, Theme.text.body.lineHeight)
+            const mono12 = refShift(Theme.fontMono, 12, Theme.text.body.font.weight, 18)
+            try {
+                Theme.uiFont = altFamily
+                const monoCapLbl = make(`Label { style: Theme.text.caption; font.family: Theme.fontMono; text: "code" }`)
+                const monoBodyLbl = make(`Label { style: Theme.text.body; font.family: Theme.fontMono; text: "code" }`)
+                const monoSizedLbl = make(`Label { style: Theme.text.body; font.family: Theme.fontMono; font.pixelSize: 12; lineHeight: 18; text: "code" }`)
+                const matchingAltLbl = make(`Label { style: Theme.text.body; font.family: ${JSON.stringify(altFamily)}; text: "fixed" }`)
+                check(Math.abs(monoCapLbl.transform[0].y - monoCaption) < 0.01,
+                      `mono caption with uiFont=${altFamily}: got ${monoCapLbl.transform[0].y}, want ${monoCaption}`)
+                check(Math.abs(monoBodyLbl.transform[0].y - monoBody) < 0.01,
+                      `mono body with uiFont=${altFamily}: got ${monoBodyLbl.transform[0].y}, want ${monoBody}`)
+                check(Math.abs(monoSizedLbl.transform[0].y - mono12) < 0.01,
+                      `mono 12/18 with uiFont=${altFamily}: got ${monoSizedLbl.transform[0].y}, want ${mono12}`)
+                check(Math.abs(matchingAltLbl.transform[0].y - altBody) < 0.01,
+                      `matching family body with uiFont=${altFamily}: got ${matchingAltLbl.transform[0].y}, want ${altBody}`)
+                // Switching Theme.uiFont away keeps the fixed-family Label aligned to its own metrics.
+                Theme.uiFont = ""
+                check(Math.abs(matchingAltLbl.transform[0].y - altBody) < 0.01,
+                      `arbitrary family ${altFamily} after uiFont reset: got ${matchingAltLbl.transform[0].y}, want ${altBody}`)
+                const plainStyleLbl = make(`Label {
+                    style: QtObject {
+                        property font font: Qt.font({ family: ${JSON.stringify(altFamily)}, pixelSize: 14, weight: 400 })
+                        property int lineHeight: 22
+                    }
+                    text: "plain"
+                }`)
+                check(Math.abs(plainStyleLbl.transform[0].y - altBody) < 0.01,
+                      `plain style object without ascent: got ${plainStyleLbl.transform[0].y}, want ${altBody}`)
+                for (const l of [monoCapLbl, monoBodyLbl, monoSizedLbl, matchingAltLbl, plainStyleLbl]) {
+                    const ownFm = Array.from(l.data).filter(o => String(o).indexOf("FontMetrics") >= 0)
+                    check(ownFm.length === 0, "custom-family Label creates no per-instance FontMetrics, got " + ownFm.length)
+                    l.destroy()
+                }
+            } finally {
+                Theme.uiFont = ""
+            }
+        }
         // Attachment actions: in at 0 ms when focus is within the chip (CSS :focus-within).
         const chip = make(`Attachment { name: "brief.pdf"; size: "84 KB" }`)
         const actions = chip.contentItem.children.find(c => c.opacity !== undefined && c.children.length === 2 && c.children[0].icon && c.children[0].icon.name === "eye")

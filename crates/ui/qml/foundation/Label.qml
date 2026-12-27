@@ -29,14 +29,17 @@ Text {
     // shorter than the font (14 px Geist in a 16 px line), which is higher. Chrome rounds ascent and
     // descent to whole pixels and puts the baseline at floor(half-leading) + ascent, so baselines
     // land on whole pixels. This moves the glyphs there, with a transform, so the layout size does
-    // not change.
-    readonly property int _ascent: Math.round(metrics.ascent)
-    readonly property int _halfLeading: Math.floor((lineHeight - _ascent - Math.round(metrics.descent)) / 2)
-    readonly property real _qtBaseline: Math.min(metrics.ascent, lineHeight - metrics.descent)
+    // not change. Metrics come from `style` (shared per TextStyle instead of a FontMetrics per
+    // Label) when the label keeps the style's family; a different pixel size scales them linearly,
+    // and any other family or plain style object reads its own font's metrics through FontCatalog.
+    readonly property bool _useStyleMetrics: !!style && style.ascent !== undefined && font.family === style.font.family
+    readonly property real _scale: _useStyleMetrics && style.font.pixelSize > 0 && font.pixelSize !== style.font.pixelSize
+        ? font.pixelSize / style.font.pixelSize : 1
+    readonly property point _ownMetrics: _useStyleMetrics ? Qt.point(0, 0) : FontCatalog.verticalMetrics(font)
+    readonly property real _rawAscent: _useStyleMetrics ? style.ascent * _scale : _ownMetrics.x
+    readonly property real _rawDescent: _useStyleMetrics ? style.descent * _scale : _ownMetrics.y
+    readonly property int _ascent: Math.round(_rawAscent)
+    readonly property int _halfLeading: Math.floor((lineHeight - _ascent - Math.round(_rawDescent)) / 2)
+    readonly property real _qtBaseline: Math.min(_rawAscent, lineHeight - _rawDescent)
     transform: Translate { y: root._halfLeading + root._ascent - root._qtBaseline }
-
-    FontMetrics {
-        id: metrics
-        font: root.font
-    }
 }

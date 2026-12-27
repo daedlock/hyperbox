@@ -283,7 +283,22 @@ pub fn theme_qml(tokens: &Tokens) -> Result<String, Error> {
     q.push_str(
         "\n    // Type. Use font and lineHeight together, with lineHeightMode: Text.FixedHeight.\n",
     );
-    q.push_str("    component TextStyle: QtObject {\n        property font font\n        property int lineHeight\n    }\n");
+    q.push_str(
+        "    component TextStyle: QtObject {\n\
+         \x20       id: textStyle\n\
+         \x20       property font font\n\
+         \x20       property int lineHeight\n\
+         \x20       // Shared across every Label using this style (one FontMetrics per style instead of per Label).\n\
+         \x20       readonly property real ascent: _metrics.ascent\n\
+         \x20       readonly property real descent: _metrics.descent\n\
+         \x20       readonly property FontMetrics _metrics: FontMetrics {\n\
+         \x20           font.family: textStyle.font.family\n\
+         \x20           font.pixelSize: textStyle.font.pixelSize\n\
+         \x20           font.weight: textStyle.font.weight\n\
+         \x20           font.letterSpacing: textStyle.font.letterSpacing\n\
+         \x20       }\n\
+         \x20   }\n",
+    );
     for (key, stack) in &tokens.typography.families {
         let families = font_families(stack);
         let refs: Vec<&str> = families.iter().map(String::as_str).collect();

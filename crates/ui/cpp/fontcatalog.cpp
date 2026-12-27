@@ -4,6 +4,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QThreadPool>
 #include <QtGui/QFontDatabase>
+#include <QtGui/QFontMetricsF>
 #include <algorithm>
 
 namespace {
@@ -72,4 +73,10 @@ void FontCatalog::refresh()
 bool FontCatalog::installed(const QString &family) const
 {
     return QFontDatabase::hasFamily(family);
+}
+
+QPointF FontCatalog::verticalMetrics(const QFont &font) const
+{
+    const QFontMetricsF metrics(font);
+    return QPointF(metrics.ascent(), metrics.descent());
 }

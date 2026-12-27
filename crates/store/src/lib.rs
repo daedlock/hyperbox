@@ -16,7 +16,7 @@ mod search;
 mod text;
 mod threading;
 
-pub use contacts::{Correspondent, correspondents_in};
+pub use contacts::{Correspondent, correspondents_in, known_by_in};
 /// The newest schema of the mail database that this build reads and writes.
 pub use schema::VERSION as SCHEMA_VERSION;
 pub use text::html_to_plain;

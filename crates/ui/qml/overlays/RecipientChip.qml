@@ -14,6 +14,10 @@ T.Control {
     id: control
 
     property string name
+    // The address behind the name. The person's own alias has its mark, and the real address in
+    // the tooltip.
+    property string email
+    readonly property var alias: AliasBook.find(email)
     property bool invalid: false
     property bool external: false
     property bool selected: false
@@ -37,7 +41,10 @@ T.Control {
     hoverEnabled: true
     Accessible.role: Accessible.StaticText
     Accessible.name: invalid ? qsTr("%1, not a valid address").arg(name)
-        : external ? qsTr("%1, outside your domains").arg(name) : name
+        : external ? qsTr("%1, outside your domains").arg(name)
+        : alias ? qsTr("%1, %2").arg(name).arg(about) : name
+    // The chip shows a name, or the address itself.
+    readonly property string about: name === email ? AliasBook.about(alias) : AliasBook.full(alias)
     Accessible.selected: selected
 
     background: Rectangle {
@@ -52,6 +59,12 @@ T.Control {
     contentItem: RowLayout {
         spacing: control.spacing
 
+        Icon {
+            visible: control.alias !== null
+            name: "alias"
+            size: 14
+            color: Theme.fgMuted
+        }
         Label {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
@@ -96,7 +109,7 @@ T.Control {
     }
 
     Tooltip {
-        visible: (control.invalid || control.external) && control.hovered && !remove.hovered
-        text: control.invalid ? qsTr("Not a valid address") : qsTr("Outside your domains")
+        visible: text !== "" && control.hovered && !remove.hovered
+        text: control.invalid ? qsTr("Not a valid address") : control.external ? qsTr("Outside your domains") : control.about
     }
 }

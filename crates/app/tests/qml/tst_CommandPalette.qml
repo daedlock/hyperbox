@@ -56,6 +56,8 @@ Item {
         function showWorkspace(calendar) { calls.push(calendar ? "calendar" : "mail") }
         function showSettings() { calls.push("settings") }
         function openBookingAt(view) { calls.push("booking " + view) }
+        function openAliases(account, make) { calls.push("aliases " + account + " " + make) }
+        function showAliases() { center.open("shortcut", globals.aliasWord) }
         function openSettingsSection(name) { calls.push("section " + name) }
     }
     QtObject { id: appearance; property string mode: "dark" }
@@ -73,6 +75,22 @@ Item {
             readonly property var sections: ["Appearance", "Accounts", "About"]
             property string section: "Accounts"
             readonly property bool busy: false
+        }
+    }
+    // The mail shell of two accounts; the first has an alias that works, one that is off and one that
+    // is not made yet.
+    Item {
+        id: mail
+        readonly property QtObject compose: QtObject {
+            property string said
+            readonly property var senders: [
+                { account: 1, tone: 1, address: "sam@example.com", own: true, hosted: null },
+                { account: 1, tone: 1, address: "blue.fern@alias.example", own: false, hosted: { id: 1, note: "Shoe shop", enabled: true, pending: false } },
+                { account: 1, tone: 1, address: "old.pond@alias.example", own: false, hosted: { id: 2, note: "Old shop", enabled: false, pending: false } },
+                { account: 1, tone: 1, address: "new.leaf@alias.example", own: false, hosted: { id: 3, note: "New shop", enabled: true, pending: true } },
+                { account: 2, tone: 2, address: "sam@example.org", own: true, hosted: null }
+            ]
+            function showToast(toast) { said = toast.message }
         }
     }
     GlobalCommands { id: globals; host: host; appearance: appearance; updates: updates; settings: settingsView }
@@ -169,6 +187,25 @@ Item {
                 key(Qt.Key_Return)
             } },
             { what: "Enter opens the section", until: () => !box.visible && host.calls.includes("section Appearance"), then: () => {
+                globals.mailShell = mail
+                center.open()
+            } },
+            { what: "one row for all aliases", until: () => box.opened, then: () => {
+                check(labels("Aliases").join() === "Aliases" && caps("Aliases") === "G L", "got " + labels("Aliases"))
+                item("Aliases").run()
+            } },
+            { what: "it finds the aliases of every account", until: () => box.visible && box.query === "alias", then: () => {
+                check(labels("Aliases").join() === "Copy alias: blue.fern@alias.example,Make an alias,Make an alias,Show aliases", "got " + labels("Aliases"))
+                check(box.items[0].hint === "for Shoe shop · to sam@example.com" && box.items.every(i => i.icon === "alias"), "the alias names its account: " + box.items[0].hint)
+                check(box.items[2].hint === "for sam@example.org", "an alias for the second account: " + box.items[2].hint)
+                box.items[2].run()
+                box.items[3].run()
+                check(host.calls.slice(-2).join() === "aliases 2 true,aliases 1 false", "ran " + host.calls)
+                key(Qt.Key_Return)
+            } },
+            { what: "Enter copies the alias", until: () => !box.visible && mail.compose.said !== "", then: () => {
+                check(mail.compose.said === "Copied blue.fern@alias.example", mail.compose.said)
+                globals.mailShell = null
                 host.settingsOpen = true
                 center.open()
             } },

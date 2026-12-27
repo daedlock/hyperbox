@@ -30,7 +30,7 @@ Item {
         const taken = new Set()
         const result = []
         for (const source of sources) {
-            const groups = source.groups()
+            const groups = source.groups(text)
             const own = new Set()
             for (const group of groups) {
                 const items = group.items.filter(item => !item.id || !taken.has(item.id))
@@ -43,10 +43,11 @@ Item {
         return result
     }
     // `via`: the path that opened it (Ctrl K by default), for the usage count.
-    function open(via = "shortcut") {
+    // `query`: what it already searches for.
+    function open(via = "shortcut", query = "") {
         Analytics.count("palette", via)
         for (const source of activeSources) source.prepare?.()
-        box.query = ""
+        box.query = query
         box.open()
         box.input.forceActiveFocus()
     }

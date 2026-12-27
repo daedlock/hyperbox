@@ -43,6 +43,7 @@ use hyperbox_sync::{DEFAULT_POLL, DEFAULT_UNDO_WINDOW, Engine};
 use tokio::runtime::Runtime;
 
 mod adding;
+pub(crate) mod aliases;
 pub(crate) mod booking;
 pub mod bridge;
 pub(crate) mod caldav;
@@ -131,6 +132,8 @@ pub struct Service {
     /// What each Account syncs with, and the sessions its sign-ins replace.
     backends: Backends,
     calendar_epoch: std::sync::atomic::AtomicU64,
+    /// The aliases that hide an Account's address.
+    pub(crate) aliases: aliases::Aliases,
     /// The demo's fixed "now" (Unix seconds), so times read as the approved screens; `None` for
     /// real mail.
     pub now: Option<Timestamp>,
@@ -211,6 +214,7 @@ fn start_once() -> std::result::Result<&'static Service, OpenFailure> {
     let service = SERVICE.get_or_init(|| started);
     // These need the service's final place.
     service.save_first_certificates();
+    service.start_aliases();
     if moves_run() {
         service.start_moves();
         crate::migrate::file::Working::clean();
@@ -313,6 +317,7 @@ impl Service {
             sign_in: sign_in::BrowserSignIn::system(),
             backends: parts.backends,
             calendar_epoch: Default::default(),
+            aliases: parts.aliases,
             now,
         };
         Ok(service)
@@ -335,6 +340,8 @@ impl Service {
         // The demo's mail and its clock (`Format.now`) are at DEMO_NOW: what the person sends
         // there is dated then too, or it would show a month from now.
         engine.date_mail_at(DEMO_NOW);
+        let aliases = aliases::Aliases::new(&Mode::Demo);
+        engine.set_mail_names(Arc::new(aliases::Names(aliases.directory.clone())));
         let mut accounts = HashMap::new();
         for account in demo_accounts() {
             let account = match stage {
@@ -348,8 +355,9 @@ impl Service {
                 (None, Some(n)) => Session::single(Arc::new(DemoSource::repeated(tone, n))),
                 (None, None) => Session::single(Arc::new(DemoSource::new(tone))),
             };
-            engine.start(id, session, DEFAULT_POLL)?;
-            accounts.insert(id, Account { id, ..account });
+            let account = Account { id, ..account };
+            engine.start(id, aliases.session(&account, session), DEFAULT_POLL)?;
+            accounts.insert(id, account);
         }
         Ok(Parts {
             engine,
@@ -357,6 +365,7 @@ impl Service {
             accounts,
             secrets: None,
             backends: Backends::new(None, None),
+            aliases,
         })
     }
 
@@ -394,6 +403,11 @@ impl Service {
         if let Some(microsoft) = microsoft {
             backends = backends.with_microsoft(microsoft);
         }
+        let aliases = aliases::Aliases::new(&Mode::Real {
+            data: data.to_owned(),
+            offline: !sync,
+        });
+        engine.set_mail_names(Arc::new(aliases::Names(aliases.directory.clone())));
         let mut accounts = HashMap::new();
         for account in saved {
             if adding::is_pending(&account) {
@@ -404,8 +418,15 @@ impl Service {
                 continue;
             }
             if sync {
+                // Before the first mail from an alias leaves.
+                if account.identities.iter().any(|i| i.hosted.is_some()) {
+                    aliases.load_key(account.id, secrets.as_ref()).await;
+                }
                 match backends.build(&account) {
-                    Ok(session) => engine.start(account.id, session, DEFAULT_POLL)?,
+                    Ok(session) => {
+                        let session = aliases.session(&account, session);
+                        engine.start(account.id, session, DEFAULT_POLL)?;
+                    }
                     Err(e) => log::warn!("account {} does not sync: {e}", account.id.0),
                 }
             }
@@ -418,6 +439,7 @@ impl Service {
             accounts,
             secrets: Some(secrets),
             backends,
+            aliases,
         })
     }
 
@@ -555,11 +577,17 @@ impl Service {
         let account = Account { id, ..account };
         self.engine.update_account(account.clone()).await?;
         self.engine
-            .start(id, self.backends.build(&account)?, DEFAULT_POLL)?;
+            .start(id, self.session(&account)?, DEFAULT_POLL)?;
         self.accounts.send_modify(|map| {
             map.insert(id, account.clone());
         });
         Ok(account)
+    }
+
+    /// What the Account syncs with; its mail from an alias goes through the alias service.
+    fn session(&self, account: &Account) -> Result<Session> {
+        let session = self.backends.build(account)?;
+        Ok(self.aliases.session(account, session))
     }
 
     /// Saves a new password for a password Account whose server refused the old one (the
@@ -591,13 +619,15 @@ impl Service {
             return Err(Error::Invalid("This account is already removed.".into()));
         };
         self.revoke_google_grants(&account).await;
+        self.forget_aliases(id);
         self.engine.remove_account(id).await?;
         self.accounts.send_modify(|map| {
             map.remove(&id);
         });
         self.backends.forget(id).await;
         if let Some(secrets) = &self.secrets {
-            for kind in SecretKind::OF_ACCOUNT {
+            let kinds = SecretKind::OF_ACCOUNT.into_iter();
+            for kind in kinds.chain([SecretKind::AliasKey]) {
                 if let Err(e) = secrets.delete(id, kind).await {
                     log::warn!("a removed account's secret stays in the keyring: {e}");
                 }
@@ -1191,6 +1221,7 @@ struct Parts {
     accounts: HashMap<AccountId, Account>,
     secrets: Option<Arc<dyn Secrets>>,
     backends: Backends,
+    aliases: aliases::Aliases,
 }
 
 /// A new IMAP Account with a password (id 0 until the store saves it). Gmail servers typed
@@ -1582,6 +1613,7 @@ pub(crate) mod tests {
             sign_in: sign_in::BrowserSignIn::system(),
             backends: parts.backends,
             calendar_epoch: Default::default(),
+            aliases: parts.aliases,
             now: None,
         }
     }

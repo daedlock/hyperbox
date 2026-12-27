@@ -448,6 +448,7 @@ pub(super) mod tests {
                 sign_in: BrowserSignIn::with(timeout),
                 backends: parts.backends,
                 calendar_epoch: Default::default(),
+                aliases: parts.aliases,
                 trashed: Default::default(),
                 now: None,
             };

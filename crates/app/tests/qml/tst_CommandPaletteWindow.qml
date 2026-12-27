@@ -54,7 +54,7 @@ Item {
                 key(Qt.Key_K, Qt.ControlModifier)
             } },
             { what: "Mail: the thread's actions, Mail, then the app", until: () => box.opened && box.groups.length > 0 && box.groups[0].title === "Actions", then: () => {
-                check(titles().startsWith("Actions,Mail,Folders,Workspace,Appearance"), "Mail groups, got " + titles())
+                check(titles().startsWith("Actions,Mail,Folders,Workspace,Aliases,Appearance"), "Mail groups, got " + titles())
                 check(box.items.find(i => i.label === "Go to Mail").current, "Mail is the page on show")
                 type("new event")
                 key(Qt.Key_Return)
@@ -62,7 +62,7 @@ Item {
             { what: "New event opens Calendar with a new event", until: () => !box.visible && main.displayingCalendar && calendar.creating, then: () => key(Qt.Key_Escape) },
             { what: "the new event closes", until: () => !calendar.creating && calendar.paletteKeys, then: () => key(Qt.Key_K, Qt.ControlModifier) },
             { what: "Calendar: Calendar, then the app", until: () => box.opened && box.groups.length > 0, then: () => {
-                check(titles().startsWith("Calendar,Workspace,Appearance"), "Calendar groups, got " + titles())
+                check(titles().startsWith("Calendar,Workspace,Aliases,Appearance"), "Calendar groups, got " + titles())
                 check(box.items.find(i => i.label === "Go to Calendar").current, "Calendar is the page on show")
                 key(Qt.Key_Escape)
             } },
@@ -72,7 +72,7 @@ Item {
                 return main.settingsOpen && !!settings
             }, then: () => key(Qt.Key_K, Qt.ControlModifier) },
             { what: "the Settings palette", until: () => box.opened && box.groups.length > 0, then: () => {
-                check(titles().startsWith("Settings,Workspace,Appearance"), "Settings groups, got " + titles())
+                check(titles().startsWith("Settings,Workspace,Aliases,Appearance"), "Settings groups, got " + titles())
                 type("notifications")
                 key(Qt.Key_Return)
             } },
@@ -97,7 +97,25 @@ Item {
             { what: "the picked command stays until the palette is gone", until: () => !box.visible && shell.readingPane === "bottom", then: () => {
                 Theme.motionScale = 0
                 check(!emptied, "the palette showed no matches while it closed")
-            } }
+                shell.listPane.listView.forceActiveFocus()
+            } },
+            { what: "the key for aliases", until: () => shell.mailKeys, then: () => { key(Qt.Key_G); key(Qt.Key_L) } },
+            { what: "the palette finds aliases", until: () => box.opened && box.query === "alias", then: () => key(Qt.Key_Escape) },
+            { what: "it closes", until: () => !box.visible && shell.mailKeys, then: () => key(Qt.Key_K, Qt.ControlModifier) },
+            { what: "the palette has one row for them", until: () => box.opened && box.groups.length > 0, then: () => {
+                check(box.items.filter(i => i.label === "Aliases").length === 1, "one row")
+                box.items.find(i => i.label === "Aliases").run()
+            } },
+            { what: "the row does the same", until: () => box.visible && box.query === "alias", then: () => {
+                const makes = box.items.filter(i => i.label === "Make an alias")
+                check(makes.length === 3 && makes[1].hint === "for sam@example.net", "one for each account: " + JSON.stringify(makes))
+                box.close()
+                makes[1].run()
+            } },
+            { what: "an alias for that account: its page, and the first one's setup", until: () => {
+                const page = main.settingsOpen ? find(main.contentItem, item => item.pages?.sections !== undefined && item.visible)?.pages.accountPage : null
+                return !!page?.visible && page.account?.address === "sam@example.net" && !!page.aliases.setup.item?.opened
+            }, then: () => key(Qt.Key_Escape) }
         ]
     }
 }

@@ -230,6 +230,7 @@ mod tests {
                 name: Some("Help".into()),
                 email: "help@example.com".into(),
             },
+            hosted: None,
         });
         a.settings["unified"] = json!(false);
         a.settings = account_icons::with_icon(&a.settings, "house").unwrap();
@@ -252,6 +253,7 @@ mod tests {
                 name: None,
                 email: "help@example.com".into(),
             },
+            hosted: None,
         });
         let list = [account(4, "other@example.com"), a];
         for address in [" ana@example.com", "HELP@example.com "] {

@@ -29,6 +29,7 @@ Each lesson cost an agent time once. The rule comes first, then the reason.
 - A signal or property cannot be named `left`, `right`, `top` or `bottom` on an Item: the anchor lines have these names.
 - A handler or binding in an object (`foo: () => foo.all()`) finds the object's own property `foo` before the file's id `foo`. Give the property another name than the id it takes.
 - `onSomethingChanged` can run before the bindings that read `something`. React to the property you need (`onImportOfferedChanged`), not to its source.
+- A change handler (`onStateChanged`) runs before the bindings that depend on the same property. A function it calls that reads such a binding is one state behind: calculate the value inside the function.
 
 ## Making parts and keeping them
 - A Popup (ToolTip, Menu, Drawer) makes its `contentItem` and `background` when the popup is made, not when it opens. A part that every control holds goes in a Loader with `active: control.visible`; a costly hidden part is made only while visible.
@@ -37,6 +38,7 @@ Each lesson cost an agent time once. The rule comes first, then the reason.
 - A Repeater whose model is a JS array makes every delegate again when the array is built again. A delegate that animates gets a count model and reads its data by index (`Sidebar.qml` groups).
 - An object made from a `Component` keeps the context it was made in, and `createObject(parent)` makes `parent` its QObject parent (a later `parent` change moves only the visual parent). An object that must outlive its host is made with a longer-lived owner.
 - A QML singleton is made on first use. Touch it at load if it starts work (`tst_DesktopTheme.qml`).
+- A dialog that a click will probably open next is made before the click, with an asynchronous Loader and asynchronous images. Making it in the click costs several frames.
 
 ## Lists
 - Never give a ListView a Transition (`add`, `remove`, `displaced`), not even a disabled one, and never use `ListView.delayRemove` in a list whose model changes in batches: Qt 6.12 then shows rows of the wrong index. List motion is the delegate's own (`ListPane.qml`, `tst_ListPaneEdits`).
@@ -45,6 +47,8 @@ Each lesson cost an agent time once. The rule comes first, then the reason.
 - A `ListView` with `reuseItems` that gets a new model drops its pool first (`ListPane.onModelChanged`: reuse off, set the model, reuse on). Qt 6.12 keeps the delegates of removed rows and gives them to the new model with the old one's roles, so its new roles are `undefined`.
 - The kit `Select` makes its list on the first open: `select.list` is null until then.
 - A Repeater whose array model is computed again on each choice makes all its rows again: the clicked box loses its focus, and the next click lands on an unplaced row. Give it a model that does not change with the choice (the keys), and let the row look up the rest.
+- A JavaScript array as a model makes every row again on each new value, so a text field in a row loses its text and focus. Assign the array only when its content changes, and keep the current index (`FromField`, `Listbox`).
+- A closed list must make no rows: bind its model to the open state, or each data change builds rows that nobody sees.
 - A window that unloads its content with a list on show sets the list's `model` to null first (`OriginalWindow.unload`). The list goes a turn later, and with rows still to make it warns "Cannot create delegate" now and then.
 - Rich text with a fixed `line-height` puts the glyphs at the foot of the line; `Label` puts them in its middle, as CSS does. Text beside a `Label` moves up by half of the free space (`SourceView.lift`).
 

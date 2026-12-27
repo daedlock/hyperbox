@@ -6,7 +6,7 @@ import Hyperbox.Ui
 // The full headers of one message, inside its card: label and value rows, then View original and
 // Copy message ID. MessageDetails { rows: [{ label: qsTr("From"), value: { name: "…", email: "…" }, copy: true }] }
 // A row: { label, value, more, verified, warning, copy, copied }. `value` is a string, a person
-// { name, email }, or a list of them. `more` adds "+N more"; `verified` (success) and `warning` add
+// { name, email }, or a list of them: each person is a pill (personClicked). `more` adds "+N more"; `verified` (success) and `warning` add
 // a status; `copy` shows a Copy button on hover or focus, and "Copied" for a moment after a copy.
 // Header values come from mail: they are shown as plain text, never as markup.
 T.Control {
@@ -18,6 +18,11 @@ T.Control {
     // Draws the hover of one row without input, for the gallery: its index, or -1.
     property int forceHoverRow: -1
 
+    // The space over and under a 16 px text line that makes it as high as a pill.
+    readonly property int lead: 3
+
+    // A click on a person's pill; `anchor` is the pill, for the card that opens.
+    signal personClicked(Item anchor, var person)
     signal copyClicked(string label)
     signal moreClicked(string label)
     signal viewOriginalClicked()
@@ -26,18 +31,9 @@ T.Control {
     // The row that shows "Copied" after its Copy button, for durationCopied.
     property int copiedRow: -1
 
-    // Escapes text from mail for a StyledText label.
-    function escaped(text) {
-        return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
-    }
-    // A value as StyledText: each person is the name in fg and the address in fg-muted, one
-    // unbreakable unit (no-break spaces); people are joined by commas, where lines break. Between
-    // name and address: a three-per-em space (4 px at 12 px, the CSS margin) held by word joiners.
-    function valueText(value) {
-        const list = typeof value === "string" || value.length === undefined ? [value] : Array.from(value)
-        const unit = text => escaped(text).replace(/ /g, "&nbsp;")
-        return list.map(v => typeof v === "string" ? escaped(v)
-            : (v.name ? unit(v.name) : "") + (v.email ? `${v.name ? "\u2060\u2004\u2060" : ""}<font color="${Theme.fgMuted}">${unit(v.email)}</font>` : "")).join(", ")
+    // The people of a value; a string has none.
+    function personsIn(value) {
+        return typeof value === "string" || !value ? [] : value.length === undefined ? [value] : Array.from(value)
     }
 
     implicitWidth: Math.round(Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding))
@@ -77,7 +73,7 @@ T.Control {
     contentItem: ColumnLayout {
         spacing: 0
 
-        // .hb-details__grid: columns 92px and the rest, gap 6px 12px, 400 12px/16px.
+        // .hb-details__grid: columns 92px and the rest, gap 4px 12px, lines of 22px, 400 12px/16px.
         GridLayout {
             Layout.fillWidth: true
             Layout.fillHeight: false
@@ -85,13 +81,14 @@ T.Control {
             Layout.rightMargin: 14
             columns: 2
             columnSpacing: 12
-            rowSpacing: 6
+            rowSpacing: 4
 
             Repeater {
-                model: root.rows
+                model: root.rows.length
                 delegate: Label {
-                    required property var modelData
                     required property int index
+                    readonly property var modelData: root.rows[index] ?? ({})
+                    topPadding: root.lead
                     Layout.row: index
                     Layout.column: 0
                     Layout.alignment: Qt.AlignTop
@@ -100,36 +97,52 @@ T.Control {
                     Layout.maximumWidth: 92
                     style: Theme.text.caption
                     color: Theme.fgSubtle
-                    text: modelData.label
+                    text: modelData.label ?? ""
                 }
             }
             Repeater {
-                model: root.rows
+                model: root.rows.length
                 // dd: the value, then "+N more", the status and the copy action. They wrap as one
-                // flex line does: 8 px apart (the 2 px spacing plus a 6 px trailing pad on each
-                // part), 2 px between lines.
+                // flex line does: 4 px apart, 8 px after the value (a trailing or leading pad).
                 delegate: Flow {
                     id: value
-                    required property var modelData
                     required property int index
+                    readonly property var modelData: root.rows[index] ?? ({})
+                    readonly property var people: root.personsIn(modelData.value)
                     readonly property bool showHover: hover.hovered || root.forceHoverRow === index
-                    readonly property int gap: 6
+                    readonly property int gap: 4
+                    // The widest part. One that fills the line keeps the copy button on that line.
+                    readonly property real room: width - rightPadding - (modelData.copy ? spacing + 1 : 0)
                     Layout.row: index
                     Layout.column: 1
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    spacing: 2
+                    spacing: 4
+                    // The copy button shows over this pad, so it never makes an empty line.
+                    rightPadding: modelData.copy ? copy.width : 0
 
                     HoverHandler { id: hover }
 
+                    // By count: a sync brings the message again, and an open card keeps its pill.
+                    Repeater {
+                        model: value.people.length
+                        delegate: PersonPill {
+                            required property int index
+                            // A long address ends at the column edge (a content rule: its own width).
+                            width: Math.min(implicitWidth, value.room)
+                            person: value.people[index] ?? ({})
+                            onClicked: root.personClicked(this, person)
+                        }
+                    }
                     Label {
-                        // A long list wraps at the column edge (a content rule: the text's own width).
-                        width: Math.min(implicitWidth, value.width)
-                        rightPadding: value.gap
+                        visible: typeof value.modelData.value === "string"
+                        width: Math.min(implicitWidth, value.room)
+                        topPadding: root.lead
+                        bottomPadding: root.lead
                         style: Theme.text.caption
-                        textFormat: Text.StyledText
+                        textFormat: Text.PlainText
                         wrapMode: Text.Wrap
-                        text: root.valueText(value.modelData.value)
+                        text: visible ? value.modelData.value : ""
                     }
                     // .hb-details__more: 500 12px/16px, fg-muted, underlined.
                     T.AbstractButton {
@@ -137,7 +150,10 @@ T.Control {
                         visible: (value.modelData.more ?? 0) > 0
                         implicitWidth: Math.round(implicitContentWidth + leftPadding + rightPadding)
                         implicitHeight: Math.round(implicitContentHeight + topPadding + bottomPadding)
+                        leftPadding: value.gap
                         rightPadding: value.gap
+                        topPadding: root.lead
+                        bottomPadding: root.lead
                         text: qsTr("+%1 more").arg(value.modelData.more)
                         Accessible.role: Accessible.Button
                         Accessible.name: text
@@ -151,7 +167,6 @@ T.Control {
                         background: Item {
                             FocusRing {
                                 visible: more.visualFocus
-                                anchors.rightMargin: value.gap
                                 radius: Theme.radiusXs
                             }
                         }
@@ -167,7 +182,10 @@ T.Control {
                             id: status
                             required property var modelData
                             visible: modelData.on
+                            leftPadding: value.gap
                             rightPadding: value.gap
+                            topPadding: root.lead
+                            bottomPadding: root.lead
                             spacing: 4
                             Accessible.role: Accessible.StaticText
                             Accessible.name: modelData.text
@@ -186,12 +204,13 @@ T.Control {
                             }
                         }
                     }
-                    // .hb-details__copy: margin -6px 0, so the 26 px button keeps the 16 px line;
+                    // .hb-details__copy: margin -2px 0, so the 26 px button keeps the 22 px line;
                     // shown on hover of the row or on keyboard focus.
                     Item {
                         visible: !!value.modelData.copy && !value.modelData.copied && root.copiedRow !== value.index
-                        implicitWidth: copy.implicitWidth + value.gap
-                        implicitHeight: 16
+                        // A Flow leaves out an item without a width.
+                        implicitWidth: 1
+                        implicitHeight: 22
                         IconButton {
                             id: copy
                             anchors.verticalCenter: parent.verticalCenter

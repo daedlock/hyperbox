@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Templates as T
+import Qt.labs.qmlmodels
 import Hyperbox.Ui
 
 // The list under a Select or a field (.hb-listbox): a raised card, 280 px wide by default, at
@@ -10,6 +11,8 @@ import Hyperbox.Ui
 // and End move the keyboard's current option and skip disabled ones; letters move to the next
 // option that starts with them; Enter or a click chooses; Esc and Tab close with no change
 // (`dismissed(move)`). The opener places it and gives focus back.
+// A list with groups (the composer's From): { separator: true } draws a line between them, and
+// `nested` puts an option under the one before it.
 T.Popup {
     id: control
 
@@ -22,14 +25,16 @@ T.Popup {
     // Taller lists scroll (.hb-listbox: 320 px; the time list of the booking hours: 244 px).
     property real maximumHeight: 320
 
-    readonly property var items: options.map(o => typeof o === "string" ? { value: o, label: o } : o)
+    // `row` is what the list draws: "option" or "separator".
+    readonly property var items: options.map(o => typeof o === "string" ? { row: "option", value: o, label: o }
+        : Object.assign({ row: o.separator ? "separator" : "option" }, o))
 
     signal chosen(var value)
     // Closed by Esc (`move` 0), Tab (1) or Shift Tab (-1): the opener moves focus on by `move`.
     signal dismissed(int move)
 
     function enabledAt(i) {
-        return i >= 0 && i < items.length && !items[i].disabled
+        return i >= 0 && i < items.length && items[i].row === "option" && !items[i].disabled
     }
     // The next option from `from`, `step` at a time, that is not disabled; `from` when none.
     function step(from, by) {
@@ -100,22 +105,10 @@ T.Popup {
         WheelScroller { id: scroller; flickable: list }
         T.ScrollBar.vertical: ScrollBar { scrolling: scroller.scrolling }
 
-        delegate: ListOption {
-            required property var modelData
-            required property int index
-            width: ListView.view.width
-            text: modelData.label
-            hint: modelData.hint ?? ""
-            detail: modelData.detail ?? ""
-            iconName: modelData.icon ?? ""
-            account: modelData.account ?? 0
-            mark: modelData.color ?? "transparent"
-            disabled: modelData.disabled ?? false
-            reason: modelData.reason ?? ""
-            current: index === ListView.view.currentIndex
-            showCheck: control.value !== undefined
-            checked: control.value !== undefined && modelData.value === control.value
-            onClicked: control.choose(index)
+        delegate: DelegateChooser {
+            role: "row"
+            DelegateChoice { roleValue: "option"; delegate: optionRow }
+            DelegateChoice { roleValue: "separator"; delegate: separatorRow }
         }
 
         Keys.onPressed: event => {
@@ -144,6 +137,32 @@ T.Popup {
             event.accepted = true
             list.positionViewAtIndex(list.currentIndex, ListView.Contain)
         }
+    }
+
+    Component {
+        id: optionRow
+        ListOption {
+            required property var modelData
+            required property int index
+            width: ListView.view.width
+            text: modelData.label
+            hint: modelData.hint ?? ""
+            detail: modelData.detail ?? ""
+            iconName: modelData.icon ?? ""
+            account: modelData.account ?? 0
+            nested: modelData.nested ?? false
+            mark: modelData.color ?? "transparent"
+            disabled: modelData.disabled ?? false
+            reason: modelData.reason ?? ""
+            current: index === ListView.view.currentIndex
+            showCheck: control.value !== undefined
+            checked: control.value !== undefined && modelData.value === control.value
+            onClicked: control.choose(index)
+        }
+    }
+    Component {
+        id: separatorRow
+        MenuSeparator { width: ListView.view.width }
     }
 
     background: Surface {

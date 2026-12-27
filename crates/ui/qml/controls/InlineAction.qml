@@ -12,6 +12,17 @@ T.AbstractButton {
     property int weight: style.font.weight
     property color restColor: Theme.fg
     property color hoverColor: Theme.fg
+    // A quieter text after it, such as the address after a name.
+    property string note
+    property color restFill: "transparent"
+    property color hoverFill: Theme.surfaceCardHover
+    property color pressedFill: Theme.surfaceCardPressed
+    property real radius: Theme.radiusXs
+    // The line is too narrow for the text or the note.
+    readonly property bool cut: label.truncated || noteLabel.truncated
+    // An icon before the text, such as the mark of an alias, and what the text stands for.
+    property string leadingIcon: ""
+    property string tooltip
     // An icon after the text, such as the chevron that opens the message details.
     property string trailingIcon: ""
     property bool trailingIconFlipped: false
@@ -35,6 +46,12 @@ T.AbstractButton {
 
     contentItem: RowLayout {
         spacing: 4
+        Icon {
+            visible: control.leadingIcon !== ""
+            name: control.leadingIcon
+            size: 14
+            color: Theme.fgSubtle
+        }
         Label {
             id: label
             Layout.fillWidth: true
@@ -44,6 +61,16 @@ T.AbstractButton {
             color: control.showHover || control.showActive ? control.hoverColor : control.restColor
             elide: Text.ElideRight
             text: control.text
+        }
+        Label {
+            id: noteLabel
+            visible: control.note !== ""
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            style: control.style
+            color: Theme.fgMuted
+            elide: Text.ElideRight
+            text: control.note
         }
         Icon {
             visible: control.trailingIcon !== ""
@@ -55,11 +82,23 @@ T.AbstractButton {
     }
 
     background: Rectangle {
-        radius: Theme.radiusXs
-        color: control.showActive ? Theme.surfaceCardPressed : control.showHover ? Theme.surfaceCardHover : "transparent"
+        radius: control.radius
+        color: control.showActive ? control.pressedFill : control.showHover ? control.hoverFill : control.restFill
         FocusRing {
             visible: control.visualFocus
-            radius: Theme.radiusXs
+            radius: control.radius
         }
+    }
+
+    // A press opens something under the text: the tooltip goes, until the pointer or the keyboard
+    // comes back.
+    property bool pressedOnce: false
+    onPressed: pressedOnce = true
+    onHoveredChanged: if (!hovered) pressedOnce = false
+    onActiveFocusChanged: if (!activeFocus) pressedOnce = false
+
+    Tooltip {
+        visible: control.tooltip !== "" && !control.pressedOnce && (control.hovered || control.visualFocus)
+        text: control.tooltip
     }
 }

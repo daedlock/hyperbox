@@ -238,7 +238,10 @@ impl Start {
     /// `from` is the address of the original's Account it is sent from (`sender::reply_from`).
     pub fn of(kind: Kind, original: &MessageMeta, own: &[&str], from: String) -> Self {
         let chips = |all| -> Vec<Recipient> {
-            let (to, cc) = reply_recipients(original, own, all);
+            let (mut to, cc) = reply_recipients(original, own, all);
+            if to.is_empty() {
+                to = own_recipients(original, &from, cc.is_empty());
+            }
             let to = to.iter().map(|a| Recipient::new(a, Field::To));
             to.chain(cc.iter().map(|a| Recipient::new(a, Field::Cc)))
                 .collect()
@@ -682,6 +685,29 @@ pub fn reply_recipients(
     (to, cc)
 }
 
+/// The To of a reply from `from` when only the person's own addresses are left: mail between two
+/// of their accounts or aliases is answered as mail between two people is. `alone`: nobody else
+/// gets the reply, so mail to oneself goes back to its sender.
+fn own_recipients(meta: &MessageMeta, from: &str, alone: bool) -> Vec<Address> {
+    let answers = |a: &Address| from.trim().eq_ignore_ascii_case(a.email.trim());
+    let mut to = if answers(&meta.from) {
+        meta.to.clone()
+    } else if !meta.reply_to.is_empty() {
+        meta.reply_to.clone()
+    } else {
+        vec![meta.from.clone()]
+    };
+    let mut seen = HashSet::new();
+    to.retain(|a| {
+        let email = a.email.trim().to_ascii_lowercase();
+        !email.is_empty() && !answers(a) && seen.insert(email)
+    });
+    if to.is_empty() && alone {
+        to.push(meta.from.clone());
+    }
+    to
+}
+
 /// The person got `meta` in Bcc: someone else sent it, and none of `own` is in its To or Cc.
 /// Machine mail (newsletters, announcement lists) and list mail are left out: they are sent
 /// to a list.
@@ -1081,6 +1107,38 @@ mod tests {
         let m = meta(lina(), vec![person(None, "work@example.net")], vec![]);
         let (_, cc) = reply_recipients(&m, &[ME, "work@example.net"], true);
         assert!(cc.is_empty());
+    }
+
+    #[test]
+    fn mail_between_my_own_addresses_is_answered_too() {
+        let (work, alias) = ("work@example.net", "lucky.maple31@alias.example");
+        let own = [ME, work, alias];
+        let start = |m: &MessageMeta, from: &str| {
+            let start = Start::of(Kind::Reply, m, &own, from.into());
+            let list = |chips: &[Recipient]| -> Vec<(String, Field)> {
+                chips.iter().map(|r| (r.email.clone(), r.field)).collect()
+            };
+            (list(&start.reply), list(&start.reply_all))
+        };
+        let to = |email: &str| vec![(email.to_string(), Field::To)];
+        // One account wrote to the alias of another one: each side answers the other.
+        let m = meta(person(None, work), vec![person(None, alias)], vec![]);
+        assert_eq!(start(&m, alias), (to(work), to(work)));
+        assert_eq!(start(&m, work), (to(alias), to(alias)));
+        // Someone else in Cc stays in Reply all.
+        let m = meta(person(None, work), vec![person(None, ME)], vec![lina()]);
+        let all = [to(work), vec![("lina@example.com".into(), Field::Cc)]].concat();
+        assert_eq!(start(&m, ME), (to(work), all));
+        // Mail to oneself goes back to oneself, but not next to somebody else.
+        let m = meta(
+            person(None, ME),
+            vec![person(None, " ME@example.com")],
+            vec![],
+        );
+        assert_eq!(start(&m, ME), (to(ME), to(ME)));
+        let m = meta(person(None, ME), vec![], vec![lina()]);
+        let cc = vec![("lina@example.com".to_string(), Field::Cc)];
+        assert_eq!(start(&m, ME), (to(ME), cc));
     }
 
     #[test]

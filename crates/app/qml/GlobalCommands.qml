@@ -20,9 +20,9 @@ Item {
     readonly property bool onCalendar: !host.settingsOpen && host.calendarOpen
 
     // The toast where the person looks: Calendar has its own, the mail shell's shows elsewhere.
-    function copied(title) {
-        if (onCalendar && calendarPage) calendarPage.bookingCopied(title)
-        else mailShell?.compose.showToast({ message: qsTr("Copied the link to %1").arg(title) })
+    function say(message, icon = "check") {
+        if (onCalendar && calendarPage) calendarPage.say(message, icon)
+        else mailShell?.compose.showToast({ message, icon })
     }
     // updates.md, the palette: one of "Restart to update", "Update now", "Check for updates".
     function updateItems() {
@@ -44,9 +44,32 @@ Item {
         const open = view => commands.host.openBookingAt(view)
         if (!BookingKit.turnedOn) return [{ id: "setupBooking", label: qsTr("Set up booking"), icon: "link", run: () => open("setup") }]
         return BookingKit.eventTypes.map(t => ({ id: "copyBooking:" + t.id, label: qsTr("Copy booking link: %1").arg(t.title), icon: "copy",
-                                                run: () => { BookingKit.copy(t.url); commands.copied(t.title) } }))
+                                                run: () => { BookingKit.copy(t.url); commands.say(qsTr("Copied the link to %1").arg(t.title)) } }))
             .concat([{ id: "newEventType", label: qsTr("New event type"), icon: "plus", run: () => open("new") },
                      { id: "bookings", label: qsTr("Bookings"), icon: "people", run: () => open("bookings") }])
+    }
+
+    // The aliases of every account (docs/adr/0031). They can be many, so the full list has one row
+    // for them, and a search shows each with the account that gets its mail.
+    readonly property string aliasWord: qsTr("alias")
+    function aliasItems(query) {
+        const senders = mailShell?.compose.senders ?? []
+        const accounts = senders.filter(s => s.own)
+        if (!accounts.length) return []
+        if (query === "") return [{ id: "aliases", label: qsTr("Aliases"), icon: "alias", kbd: Keymap.hint("app.aliases"), run: () => commands.host.showAliases() }]
+        const aliases = senders.filter(s => s.hosted && !s.hosted.pending)
+        const realOf = alias => accounts.find(a => a.account === alias.account)?.address ?? ""
+        return aliases.filter(s => s.hosted.enabled).map(s => ({
+            id: "copyAlias:" + s.address, label: qsTr("Copy alias: %1").arg(s.address), icon: "alias",
+            hint: s.hosted.note ? qsTr("for %1 · to %2").arg(s.hosted.note).arg(realOf(s)) : qsTr("to %1").arg(realOf(s)),
+            run: () => { BookingKit.copy(s.address); commands.say(qsTr("Copied %1").arg(s.address), "alias") }
+        })).concat(accounts.map(a => ({
+            id: "makeAlias:" + a.account, label: qsTr("Make an alias"), icon: "alias", hint: qsTr("for %1").arg(a.address),
+            run: () => commands.host.openAliases(a.account, true)
+        })), accounts.filter(a => aliases.some(s => s.account === a.account)).map(a => ({
+            id: "showAliases:" + a.account, label: qsTr("Show aliases"), icon: "alias", hint: qsTr("of %1").arg(a.address), keywords: aliasWord,
+            run: () => commands.host.openAliases(a.account, false)
+        })))
     }
 
     CommandSource {
@@ -65,7 +88,7 @@ Item {
     CommandSource {
         id: app
         rank: 2
-        groups: () => {
+        groups: query => {
             const w = commands.host
             const workspace = [{ id: "compose", label: qsTr("Compose"), icon: "pencil", kbd: commands.onMail ? Keymap.hint("mail.compose") : "", run: () => w.composeFromLaunch() }]
             if (commands.calendarPage?.defaultCalendar)
@@ -79,6 +102,7 @@ Item {
                 .map(([value, label]) => ({ id: "mode:" + value, label, icon: "droplet", current: commands.appearance.mode === value,
                                             run: () => commands.appearance.mode = value }))
             const groups = [{ title: qsTr("Workspace"), items: workspace.concat(commands.updateItems()) },
+                            { title: qsTr("Aliases"), items: commands.aliasItems(query) },
                             { title: qsTr("Appearance"), items: theme },
                             { title: qsTr("Booking"), items: commands.bookingItems() }]
             if (!w.settingsOpen)

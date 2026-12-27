@@ -178,6 +178,7 @@ Window {
                         const who = !m ? "" : m.from !== "You" ? m.from : to ? (to.name || to.email.split("@")[0]) : ""
                         return who.split(" ")[0]
                     }
+                    alias: answered ? AliasBook.find((answered.from !== "You" ? answered.sender : answered.to?.[0])?.email) : null
                     canReplyAll: answered?.can_reply_all === true
                     replyAllFirst: win.shell.defaultReplyAll
                     forwardOffline: answered !== null && pane.stack.forwardBlocked(answered.id) !== ""

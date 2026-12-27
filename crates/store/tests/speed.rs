@@ -339,4 +339,18 @@ fn first_page_and_search_with_100k_messages() {
             "correspondents took {first:?} / {median:?}"
         );
     }
+
+    // Whom the people know the user by, read with them when the user has aliases.
+    let (own, aliases) = own.split_at(20);
+    let t = Instant::now();
+    let known = store.known_by(own, aliases, |_| None).unwrap();
+    let took = t.elapsed();
+    println!(
+        "{:<38} first {took:>9.2?}  rows {}",
+        "known_by",
+        known.len()
+    );
+    if !cfg!(debug_assertions) {
+        assert!(took < CORRESPONDENTS_LIMIT, "known_by took {took:?}");
+    }
 }

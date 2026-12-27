@@ -353,11 +353,11 @@ Item {
     // A seam for tests: the dialog that picks a Hyperbox file.
     property var openFileDialog: d => d.open()
     property var toastRun: null
-    function showToast(message, error, action = "", run = null) {
+    function showToast(message, error, action = "", run = null, icon = "check") {
         toast.action = action
         toastRun = run
         toast.tone = error ? "error" : ""
-        toast.icon = error ? "alert" : "check"
+        toast.icon = error ? "alert" : icon
         toast.message = message
         toast.show()
     }
@@ -1435,6 +1435,9 @@ Item {
         signingIn: root.signingIn >= 0 && root.signingIn === root.accountId
         onBackClicked: root.accountId = -1
         onRenamed: name => MailService.updateAccount(root.account.id, name, root.account.tone)
+        // Its toasts are about aliases.
+        onToasted: (message, undo) => root.showToast(message, false, undo ? qsTr("Undo") : "", undo, "alias")
+        onFailed: message => root.showToast(message, true)
         onColorChosen: tone => MailService.updateAccount(root.account.id, root.account.name, tone)
         onIconChosen: name => MailService.setAccountIcon(root.account.id, name)
         onAvatarUsed: MailService.useAccountAvatar(root.account.id)

@@ -2162,6 +2162,7 @@ dependencies = [
  "env_filter",
  "getrandom 0.3.4",
  "hyperbox-ai",
+ "hyperbox-aliases",
  "hyperbox-analytics",
  "hyperbox-auth",
  "hyperbox-avatars",
@@ -2225,6 +2226,23 @@ dependencies = [
  "tokio",
  "tokio-util",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "hyperbox-aliases"
+version = "0.0.0-dev"
+dependencies = [
+ "hyperbox-core",
+ "hyperbox-mime",
+ "hyperbox-net",
+ "jiff 0.2.43",
+ "log",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+ "wiremock",
 ]
 
 [[package]]

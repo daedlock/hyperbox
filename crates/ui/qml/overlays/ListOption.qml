@@ -27,6 +27,8 @@ T.ItemDelegate {
     // An icon name, or an account tone 1 … 8 (the account's mark) as the lead.
     property string iconName
     property int account: 0
+    // Under the option before it (an account's alias): the lead starts where that one's label does.
+    property bool nested: false
     // The mark's own color (a calendar's); else the account tone's.
     property color mark: "transparent"
     property bool current: false
@@ -36,6 +38,8 @@ T.ItemDelegate {
     // Draws a state without input, for the gallery: hover.
     property string forceState: ""
 
+    // An address after a name reads as the name does, and keeps its domain when it is cut.
+    readonly property bool hintIsAddress: /^\S+@/.test(hint)
     readonly property bool person: address !== ""
     readonly property bool showHover: !disabled && (hovered || forceState === "hover")
     readonly property color foreground: disabled ? Theme.fgDisabled : Theme.fg
@@ -44,7 +48,7 @@ T.ItemDelegate {
     implicitHeight: Math.round(Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding))
     // .hb-option: min-height 30px, padding 0 8px, gap 10px; 7 px above and below a detail.
     readonly property bool twoLines: detail !== "" && !person
-    leftPadding: 8
+    leftPadding: nested ? 28 : 8
     rightPadding: 8
     topPadding: twoLines ? 7 : 0
     bottomPadding: twoLines ? 7 : 0
@@ -130,7 +134,8 @@ T.ItemDelegate {
             Label {
                 visible: !marked.active
                 Layout.fillWidth: true
-                Layout.minimumWidth: 0
+                // An alias stays whole; its hint is cut first.
+                Layout.minimumWidth: control.nested ? Math.min(Math.ceil(implicitWidth), parent.width) : 0
                 Layout.maximumWidth: control.hint !== "" ? Math.ceil(implicitWidth) : Number.POSITIVE_INFINITY
                 style: control.labelStyle
                 color: control.foreground
@@ -155,10 +160,10 @@ T.ItemDelegate {
                 visible: control.hint !== ""
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                style: Theme.text.caption
+                style: control.hintIsAddress ? Theme.text.control : Theme.text.caption
                 color: control.disabled ? Theme.fgDisabled : Theme.fgSubtle
-                elide: Text.ElideRight
-                text: control.hint
+                elide: control.hintIsAddress ? Text.ElideMiddle : Text.ElideRight
+                text: (control.hintIsAddress ? "· " : "") + control.hint
             }
         }
         // .hb-option__check: a 15 px column on every option of a list that has a value.

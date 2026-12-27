@@ -55,7 +55,9 @@ impl SecretService {
         let Some(item) = items.first() else {
             return Ok(None);
         };
-        let secret = item.secret().await.map_err(keyring_error)?;
+        // KeePassXC can lock individual items even when their collection is unlocked.
+        let locked = item.is_locked().await.map_err(keyring_error)?;
+        let secret = read_item(locked, item.unlock(), item.secret()).await?;
         String::from_utf8(secret.as_bytes().to_vec())
             .map(Some)
             .map_err(|_| Error::Storage(format!("the {} in the keyring is not text", kind.name())))
@@ -119,6 +121,19 @@ impl Names {
     }
 }
 
+/// A refused or closed prompt is a storage error, not a missing credential.
+/// Do not poll the read until the client has permission.
+async fn read_item(
+    locked: bool,
+    unlock: impl Future<Output = oo7::Result<()>>,
+    read: impl Future<Output = oo7::Result<oo7::Secret>>,
+) -> Result<oo7::Secret> {
+    if locked {
+        unlock.await.map_err(keyring_error)?;
+    }
+    read.await.map_err(keyring_error)
+}
+
 fn keyring_error(e: oo7::Error) -> Error {
     Error::Storage(format!("the keyring failed: {e}"))
 }
@@ -128,6 +143,40 @@ mod tests {
     use hyperbox_core::contract::model::GrantId;
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_locked_item_is_read_only_after_approval() {
+        let approved = std::cell::Cell::new(false);
+        let unlock = async {
+            approved.set(true);
+            Ok(())
+        };
+        let read = async {
+            assert!(approved.get());
+            Ok(oo7::Secret::text("test password"))
+        };
+        let secret = read_item(true, unlock, read).await.unwrap();
+        assert_eq!(secret.as_bytes(), b"test password");
+    }
+
+    #[tokio::test]
+    async fn refusing_or_closing_the_prompt_stops_the_read() {
+        // KeePassXC reports both actions as a dismissed Secret Service prompt.
+        let unlock = async { Err(oo7::dbus::Error::Dismissed.into()) };
+        let read = async { panic!("must not request a secret after dismissal") };
+        assert!(matches!(
+            read_item(true, unlock, read).await,
+            Err(Error::Storage(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_unlocked_item_needs_no_prompt() {
+        let unlock = async { panic!("already authorized") };
+        let read = async { Ok(oo7::Secret::text("test password")) };
+        let secret = read_item(false, unlock, read).await.unwrap();
+        assert_eq!(secret.as_bytes(), b"test password");
+    }
 
     #[test]
     fn attributes_name_the_app_the_account_and_the_kind() {

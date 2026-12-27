@@ -73,7 +73,7 @@ Item {
               then: () => click(more()) },
             { what: "the message's More offers it", until: () => entry("savePdf"),
               then: () => click(entry("savePdf")) },
-            { what: "the save dialog opens with the subject", until: () => test.shell.readerActions.pdfDialog.visible,
+            { what: "the save dialog opens with the subject", until: () => test.shell.readerActions.pdfDialog?.visible,
               then: () => {
                   const dialog = test.shell.readerActions.pdfDialog
                   check(decodeURIComponent(dialog.selectedFile.toString()).endsWith("/Your receipt from Flyrail.pdf"), "named after the subject: " + dialog.selectedFile)
@@ -89,8 +89,17 @@ Item {
               then: () => {
                   check(test.saved.ok, "saved: " + test.saved.detail)
                   check(test.saved.detail.endsWith("/hyperbox-tst-save.pdf"), "the file's URL: " + test.saved.detail)
-                  console.info("Save as PDF verified")
               } },
+            { what: "the accepted dialog is destroyed", timeout: 5000, until: () => test.shell.readerActions.pdfDialog === null,
+              then: () => test.shell.readerActions.savePdf(test.shell.currentThread, -1, "Another subject") },
+            { what: "the next save suggests the new subject", until: () => test.shell.readerActions.pdfDialog?.visible,
+              then: () => {
+                  const dialog = test.shell.readerActions.pdfDialog
+                  check(decodeURIComponent(dialog.selectedFile.toString()).endsWith("/Another subject.pdf"), "the new subject: " + dialog.selectedFile)
+                  dialog.reject()
+              } },
+            { what: "the rejected dialog is destroyed", timeout: 5000, until: () => test.shell.readerActions.pdfDialog === null,
+              then: () => console.info("Save as PDF verified") },
         ]
     }
 }

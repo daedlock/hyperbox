@@ -18,7 +18,7 @@ Item {
     signal moved(var ids)
     readonly property alias menu: menu
     readonly property alias picker: picker
-    readonly property alias pdfDialog: pdfDialog
+    property FileDialog pdfDialog: null
     readonly property bool menusOpen: menu.visible || picker.visible
     readonly property real outlinedThread: menu.visible && !messageTarget && !fromBar ? menuThread : -1
     // The checked threads, in check order (ThreadListModel selection).
@@ -138,11 +138,13 @@ Item {
     function savePdf(thread, message, subject) {
         if (thread < 0 || !stack.reader) return
         const folder = StandardPaths.writableLocation(StandardPaths.DownloadLocation)
-        pdfDialog.request = { thread, message, look: stack.look, font: Theme.text.body.font.family,
-                              size: Theme.text.body.font.pixelSize, blockRemote: stack.blockRemoteImages,
-                              allowed: stack.imagesFrom, once: Object.keys(stack.loadOnce).filter(id => stack.loadOnce[id]).map(Number) }
-        pdfDialog.currentFolder = folder
-        pdfDialog.selectedFile = stack.reader.pdfSuggestedFileUrl(folder, subject)
+        const request = { thread, message, look: stack.look, font: Theme.text.body.font.family,
+                          size: Theme.text.body.font.pixelSize, blockRemote: stack.blockRemoteImages,
+                          allowed: stack.imagesFrom, once: Object.keys(stack.loadOnce).filter(id => stack.loadOnce[id]).map(Number) }
+        // Qt's XDG portal keeps the first file name for the life of the dialog.
+        pdfDialog = pdfDialogComponent.createObject(actions, {
+            request, currentFolder: folder, selectedFile: stack.reader.pdfSuggestedFileUrl(folder, subject)
+        })
         pdfDialog.open()
     }
     function toggleSelection(id) {
@@ -322,16 +324,20 @@ Item {
         id: menu
         objectName: "readerContextMenu"
     }
-    FileDialog {
-        id: pdfDialog
-        objectName: "pdfDialog"
-        property var request: null
-        title: qsTr("Save as PDF")
-        fileMode: FileDialog.SaveFile
-        defaultSuffix: "pdf"
-        nameFilters: [qsTr("PDF documents (*.pdf)")]
-        onAccepted: {
-            if (request && stack.reader) stack.reader.savePdf(JSON.stringify(Object.assign({ file: selectedFile.toString() }, request)))
+    Component {
+        id: pdfDialogComponent
+        FileDialog {
+            objectName: "pdfDialog"
+            required property var request
+            title: qsTr("Save as PDF")
+            fileMode: FileDialog.SaveFile
+            defaultSuffix: "pdf"
+            nameFilters: [qsTr("PDF documents (*.pdf)")]
+            onAccepted: {
+                if (stack.reader) stack.reader.savePdf(JSON.stringify(Object.assign({ file: selectedFile.toString() }, request)))
+                destroy()
+            }
+            onRejected: destroy()
         }
     }
     Connections {

@@ -55,8 +55,10 @@ RowLayout {
         IconButton { text: qsTr("Next") + " " + bar.viewMode; kbd: Keymap.hint("workspace.next"); size: "sm"; icon.name: "chevron-right"; onClicked: bar.stepRequested(1) }
     }
     CrossFadeLabel {
-        Layout.minimumWidth: 0
-        Layout.fillWidth: false
+        // Let the title and account elide before pushing search into the window buttons.
+        Layout.minimumWidth: search.visible ? Math.min(implicitWidth, Theme.controlSm + Theme.space4) : 0
+        Layout.fillWidth: true
+        Layout.maximumWidth: implicitWidth
         text: Format.locale.toString(bar.title, bar.titleMode === "day" ? "MMM d" : "MMMM")
         style: Theme.text.title
         elide: Text.ElideRight
@@ -69,7 +71,8 @@ RowLayout {
         color: Theme.fgMuted
     }
     CrossFadeLabel {
-        visible: bar.pageWidth > 1120
+        // The dock and window buttons can leave a wide page with a narrow toolbar.
+        visible: bar.pageWidth > 1120 && bar.width >= 850
         text: bar.titleMode === "week" ? qsTr("Week %1").arg(bar.weekNumber(bar.rangeStart)) : ""
         style: Theme.text.caption
         color: Theme.fgSubtle
@@ -77,6 +80,9 @@ RowLayout {
     // M6: the scope chip fades in and out; it keeps its name while it fades out.
     Button {
         id: chip
+        Layout.fillWidth: true
+        Layout.maximumWidth: implicitWidth
+        Layout.minimumWidth: Math.min(implicitWidth, leftPadding + iconSize + spacing + Theme.controlSm + rightPadding)
         readonly property bool shown: bar.scopeName !== "" && bar.pageWidth >= 850
         visible: false
         size: "sm"; variant: "ghost"
@@ -127,6 +133,9 @@ RowLayout {
     SearchField {
         id: search
         kbd: Keymap.hint("workspace.search")
+        Layout.fillWidth: true
+        Layout.minimumWidth: 120
+        Layout.maximumWidth: 160
         Layout.preferredWidth: 160
         visible: bar.pageWidth >= 1160
         placeholderText: qsTr("Search this view"); clearable: hasQuery

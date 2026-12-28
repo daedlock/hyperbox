@@ -136,6 +136,7 @@ Item {
         }
         for (const id of Object.keys(writes))
             if (writes[id].state.message === pendingId) writes[id] = { state: moved(writes[id].state), remove: writes[id].remove }
+        Composer.draftsAnswerCopy(pendingId, copyId)
     }
     Connections {
         target: flow.sends

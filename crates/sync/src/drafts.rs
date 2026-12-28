@@ -858,6 +858,30 @@ impl Engine {
         }).await
     }
 
+    /// The saved drafts that answer the person's own Message `pending` (its id while it leaves) answer
+    /// `copy`, the server's copy of it, from now on. Nothing else of them changes, so their revision
+    /// stays. `true` when there was one.
+    pub async fn drafts_answer_copy(&self, pending: i64, copy: MessageId) -> Result<bool> {
+        self.inner
+            .db
+            .call(move |s| {
+                let changed = s
+                    .queue
+                    .conn
+                    .prepare_cached(
+                        "UPDATE local_drafts SET summary = json_set(summary, '$.message', ?2),
+                             editor = json_set(editor, '$.message', ?2)
+                         WHERE json_valid(summary) AND json_valid(editor)
+                             AND json_extract(summary, '$.message') = ?1",
+                    )
+                    .db()?
+                    .execute([pending, copy.0])
+                    .db()?;
+                Ok(changed > 0)
+            })
+            .await
+    }
+
     pub async fn owned_draft_locations(&self) -> Result<Vec<DraftLocation>> {
         self.inner
             .db

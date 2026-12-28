@@ -404,6 +404,19 @@ impl qobject::Composer {
         QString::from(problem)
     }
 
+    pub(super) fn drafts_answer_copy(&self, pending: f64, copy: f64) {
+        let qt = self.qt_thread();
+        let s = service();
+        let (pending, copy) = (pending as i64, MessageId(copy as i64));
+        s.spawn(async move {
+            match s.engine.drafts_answer_copy(pending, copy).await {
+                Ok(true) => refresh(s, &qt).await,
+                Ok(false) => {}
+                Err(e) => log::warn!("the drafts that answer a sent message: {e}"),
+            }
+        });
+    }
+
     pub(super) fn open_server_draft(&self, message: f64) {
         let qt = self.qt_thread();
         let actions = self.outbox_actions.clone();

@@ -6,7 +6,7 @@ use hyperbox_conformance::engine::*;
 use hyperbox_conformance::mail::*;
 use hyperbox_conformance::store::*;
 use hyperbox_core::contract::Error;
-use hyperbox_core::contract::model::{AccountId, Address, Draft, Flags, FolderRole};
+use hyperbox_core::contract::model::{AccountId, Address, Draft, Flags, FolderRole, MessageId};
 use hyperbox_core::contract::session::Session;
 use hyperbox_core::contract::source::Action;
 use hyperbox_sync::{DEFAULT_POLL, DEFAULT_UNDO_WINDOW, EditorDraft, Engine};
@@ -220,4 +220,43 @@ async fn an_interrupted_discard_trashes_the_draft_once_after_a_restart() {
         .unwrap();
     assert_eq!(left, 0);
     drop(engine);
+}
+
+/// A draft on the person's own Message was saved with the id that the Message had while it left. Once
+/// the server's copy is here, the draft is of the copy, also after a new start.
+#[tokio::test(start_paused = true)]
+async fn the_drafts_of_a_sent_message_go_to_its_copy() {
+    let t = setup(imap_account(), server()).await;
+    let state = |message: i64| format!(r#"{{"message":{message},"text":"Later."}}"#);
+    let answering = |key: &str, message: i64| EditorDraft {
+        key: key.into(),
+        editor: state(message),
+        summary: format!(r#"{{"id":"{key}","message":{message}}}"#),
+        ..editor(t.account, 1)
+    };
+    let other = "55555555-1234-4123-8123-555555555555";
+    // One whose state does not read stays as it is.
+    let broken = EditorDraft {
+        editor: "{".into(),
+        ..answering("66666666-1234-4123-8123-666666666666", -8)
+    };
+    for draft in [answering(KEY, -8), answering(other, -9), broken] {
+        t.engine.save_editor(draft, None).await.unwrap();
+    }
+
+    let copy = MessageId(12);
+    assert!(t.engine.drafts_answer_copy(-8, copy).await.unwrap());
+    assert!(!t.engine.drafts_answer_copy(-8, copy).await.unwrap());
+    let saved = async |key: &str| t.engine.editor(key.into(), None).await.unwrap().unwrap();
+    assert_eq!(saved(KEY).await, state(12));
+    assert_eq!(saved(other).await, state(-9));
+    let summaries = t.engine.editor_summaries().await.unwrap().join("");
+    assert!(
+        summaries.contains(&format!(r#""{KEY}","message":12"#)),
+        "{summaries}"
+    );
+    assert!(
+        summaries.contains(&format!(r#""{other}","message":-9"#)),
+        "{summaries}"
+    );
 }

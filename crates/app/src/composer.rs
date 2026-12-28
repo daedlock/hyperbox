@@ -105,6 +105,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openServerDraft"]
         fn open_server_draft(self: &Composer, message: f64);
+        /// The saved drafts that answer your own message `pending` answer `copy`, the server's copy of
+        /// it, from now on. `draftsJson` follows.
+        #[qinvokable]
+        #[cxx_name = "draftsAnswerCopy"]
+        fn drafts_answer_copy(self: &Composer, pending: f64, copy: f64);
         /// Waits a short time for the draft writes queued before it: empty when every draft is
         /// saved, else why not, for people.
         #[qinvokable]

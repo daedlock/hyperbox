@@ -271,6 +271,7 @@ fn main() {
             .cpp_file("cpp/diagnostics.cpp")
             .cpp_file("cpp/memory.cpp")
             .cpp_file("cpp/wheel.cpp")
+            .cpp_files(["cpp/loading_row.h", "cpp/loading_row.cpp"])
             .cpp_file("cpp/qml_dev.cpp")
             .cpp_file("cpp/clipboard_file.cpp")
             .cpp_file("cpp/attachment_cache.cpp")
@@ -289,7 +290,17 @@ fn main() {
                 if wayland {
                     cc.define("HYPERBOX_QT_WAYLAND", None);
                 }
-                for module in ["QtCore", "QtGui", "QtWaylandClient", "QtWaylandGlobal"] {
+                cc.include(&qt.platform);
+                // QtQml, QtQmlModels and QtQuick: the list in loading_row.cpp.
+                for module in [
+                    "QtCore",
+                    "QtGui",
+                    "QtQml",
+                    "QtQmlModels",
+                    "QtQuick",
+                    "QtWaylandClient",
+                    "QtWaylandGlobal",
+                ] {
                     let private = qt.private(module);
                     cc.include(private.join(module));
                     cc.include(private);
@@ -301,6 +312,8 @@ fn main() {
 
 /// Where the Qt of this build keeps its headers (QMAKE, else qmake6, else qmake).
 struct QtHeaders {
+    /// The folder with `qplatformdefs.h`, which some private headers include by name.
+    platform: PathBuf,
     headers: PathBuf,
     libs: PathBuf,
     version: String,
@@ -321,12 +334,15 @@ impl QtHeaders {
             .as_deref()
             .map_or(vec!["qmake6", "qmake"], |q| vec![q]);
         for qmake in candidates {
-            if let (Some(headers), Some(libs), Some(version)) = (
+            if let (Some(data), Some(spec), Some(headers), Some(libs), Some(version)) = (
+                query(qmake, "QT_INSTALL_ARCHDATA"),
+                query(qmake, "QMAKE_XSPEC"),
                 query(qmake, "QT_INSTALL_HEADERS"),
                 query(qmake, "QT_INSTALL_LIBS"),
                 query(qmake, "QT_VERSION"),
             ) {
                 return Self {
+                    platform: PathBuf::from(data).join("mkspecs").join(spec),
                     headers: PathBuf::from(headers),
                     libs: PathBuf::from(libs),
                     version,

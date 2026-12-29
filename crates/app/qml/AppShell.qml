@@ -2044,6 +2044,7 @@ AppFrame {
             : qsTr("Could not search %1.").arg(issue.name)
         return searched + " · " + details
     }
+    LoadingRow { view: list.listView }
     ListPane {
         id: list
         refreshAvailable: root.accounts.length > 0
